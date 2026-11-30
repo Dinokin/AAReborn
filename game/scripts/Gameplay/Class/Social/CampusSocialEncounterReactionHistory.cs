@@ -11,7 +11,7 @@ internal sealed partial class CampusSocialState
         var actor = _actors[observer];
         if (actor.Events(summonsEvent).Any())
         {
-            actor.RecordEvent(
+            actor.Status.RecordEvent(
                 noticedSummonsEvent,
                 0,
                 firstObservedSeat,
@@ -54,7 +54,7 @@ internal sealed partial class CampusSocialState
                 return;
         }
 
-        _actors[observer].RecordEvent(
+        _actors[observer].Status.RecordEvent(
             historyType,
             historyValue,
             firstObservedSeat,

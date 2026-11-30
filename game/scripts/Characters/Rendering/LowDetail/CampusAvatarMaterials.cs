@@ -54,12 +54,12 @@ internal sealed class CampusAvatarMaterials : IDisposable
         bool outdoorShoes,
         CardModelOverrides? overrides)
     {
-        _skin = ReadColor(card, OriginalCardFields.SkinColor);
-        _hair = ReadColor(card, OriginalCardFields.HairColor);
-        _brow = ReadColor(card, OriginalCardFields.EyebrowColor);
-        _leftEye = ReadColor(card, OriginalCardFields.LeftEyeColor);
-        _rightEye = ReadColor(card, OriginalCardFields.RightEyeColor);
-        _glasses = ReadColor(card, OriginalCardFields.GlassesColor);
+        _skin = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.SkinColor);
+        _hair = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.HairColor);
+        _brow = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.EyebrowColor);
+        _leftEye = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.LeftEyeColor);
+        _rightEye = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.RightEyeColor);
+        _glasses = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.GlassesColor);
         FormattableString irisName = $"{(male ? 's' : 'a')}00_12_00_00_{card[OriginalCardFields.EyeTexture]:D2}.bmp";
         _irisTexture = FormattableString.Invariant(irisName);
         FormattableString highlightName = $"{(male ? 's' : 'a')}00_13_00_00_{card[OriginalCardFields.EyeHighlight]:D2}.bmp";
@@ -71,7 +71,7 @@ internal sealed class CampusAvatarMaterials : IDisposable
         _tanOpacity = card[OriginalCardFields.TanOpacity] / 100f;
         for (int outfitColorIndex = 0; outfitColorIndex < _outfit.Length; outfitColorIndex++)
         {
-            _outfit[outfitColorIndex] = OpaqueColor(outfit.Palette[outfitColorIndex]);
+            _outfit[outfitColorIndex] = CharacterModel.ReadAppearanceColor(outfit.Palette[outfitColorIndex]);
         }
     }
 
@@ -318,17 +318,5 @@ internal sealed class CampusAvatarMaterials : IDisposable
         clampedRed,
         clampedGreen,
         clampedBlue);
-    }
-
-    private static Color ReadColor(ReadOnlySpan<byte> colorBytes, int colorByteOffset)
-    {
-        return OpaqueColor(OriginalCardFields.ReadColor(colorBytes, colorByteOffset));
-    }
-
-    private static Color OpaqueColor(uint argb)
-    {
-        uint opaqueRgba = (argb << 8) | 0xffu;
-
-        return new Color(opaqueRgba);
     }
 }

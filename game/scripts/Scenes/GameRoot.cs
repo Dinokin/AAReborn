@@ -84,10 +84,10 @@ public partial class GameRoot : Control
         transitionLayer.AddChild(_notifications);
         transitionLayer.MoveChild(_notifications, _fade.GetIndex());
 
-        var background = Texture("sp_14_00_00.bmp");
-        _quitPanel = Texture("sp_02_00_00.tga");
-        var yesArt = Texture("sp_02_01_00.tga");
-        var noArt = Texture("sp_02_01_01.tga");
+        var background = Assets.Instance.Texture("sp_14_00_00.bmp");
+        _quitPanel = Assets.Instance.Texture("sp_02_00_00.tga");
+        var yesArt = Assets.Instance.Texture("sp_02_01_00.tga");
+        var noArt = Assets.Instance.Texture("sp_02_01_01.tga");
         if (background is null || _quitPanel is null || yesArt is null || noArt is null || !_menu.BindButtons() || !LoadMenuFeedback())
         {
             ShowMissingAssets();
@@ -137,7 +137,7 @@ public partial class GameRoot : Control
         _confirmSound = Sound(MenuSound.Confirm);
         _cancelSound = Sound(MenuSound.Cancel);
         _listSound = Sound(MenuSound.List);
-        _cursor = Texture("sp_08_00_02.tga");
+        _cursor = Assets.Instance.Texture("sp_08_00_02.tga");
         if (_selectSound is null || _confirmSound is null || _cancelSound is null ||
             _listSound is null || _cursor is null)
         {
@@ -156,11 +156,6 @@ public partial class GameRoot : Control
         string cueFileName = $"dse_00_{slot:00}.wav";
 
         return assets.Sound(cueFileName);
-    }
-
-    private static Texture2D? Texture(string file)
-    {
-        return Assets.Instance.Texture(file);
     }
 
     private static T Instantiate<T>(string path) where T : Node
@@ -778,7 +773,7 @@ public partial class GameRoot : Control
             PlayClick(_selectSound);
         }
 
-        var panel = action == MenuAction.Title ? Texture("sp_02_00_01.tga") : _quitPanel;
+        var panel = action == MenuAction.Title ? Assets.Instance.Texture("sp_02_00_01.tga") : _quitPanel;
         if (panel is not null)
         {
             var prompt = action == MenuAction.Title ? PromptAction.Title : PromptAction.Quit;
@@ -789,14 +784,14 @@ public partial class GameRoot : Control
     private void RequestDelete()
     {
         PlayClick(_listSound);
-        global::Godot.Texture2D? deletePanel = Texture("sp_02_00_03.tga");
+        global::Godot.Texture2D? deletePanel = Assets.Instance.Texture("sp_02_00_03.tga");
         OpenPrompt(PromptAction.DeleteSave, deletePanel);
     }
 
     private void RequestTransferOut()
     {
         PlayClick(_selectSound);
-        global::Godot.Texture2D? transferOutPanel = Texture("sp_02_00_04.tga");
+        global::Godot.Texture2D? transferOutPanel = Assets.Instance.Texture("sp_02_00_04.tga");
         OpenPrompt(PromptAction.TransferOut, transferOutPanel);
     }
 

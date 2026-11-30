@@ -15,9 +15,9 @@ internal static class CharacterStencil
 
     private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass);
 
-    internal static void Apply(Material material, XxMeshStencil stencil, bool outline = false)
+    internal static void Apply(Material material, XxMeshStencil stencil)
     {
-        var operation = stencil.Operation(outline);
+        var operation = stencil.Operation(outline: false);
         if (operation != XxStencilOperation.None)
             Apply(material, operation, stencil.Reference, CharacterDrawPass.Early);
     }

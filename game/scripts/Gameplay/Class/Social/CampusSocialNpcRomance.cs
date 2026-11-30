@@ -10,7 +10,6 @@ internal sealed partial class CampusSocialState
         int action,
         int initiator,
         int recipient,
-        ClassData details,
         int conversationRoom)
     {
         return action is >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp && initiator != recipient && _actors.ContainsKey(initiator) &&
@@ -31,7 +30,6 @@ internal sealed partial class CampusSocialState
             action,
             initiator,
             recipient,
-            details,
             conversationRoom))
         {
             return null;

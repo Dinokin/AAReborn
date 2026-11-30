@@ -17,7 +17,7 @@ internal sealed partial class CampusConversationLines
         int greetingSpeakerSeat = speakerSeat;
         int greetingRowIndex = initiatedGreeting ? InitiatedDateGreetingRow : ReceivedDateGreetingRow;
 
-        return Read(greetingSpeakerSeat, greetingRowIndex, null);
+        return ReadDialogueRow(greetingSpeakerSeat, greetingRowIndex, null);
     }
 
     internal CampusConversationLine[] DateResult(int speakerSeat, int dateOutcomeTier)
@@ -25,7 +25,7 @@ internal sealed partial class CampusConversationLines
         int resultSpeakerSeat = speakerSeat;
         int resultRowIndex = dateOutcomeTier == MinimumDateOutcomeTier ? MinimumDateOutcomeReplyRow : OtherDateOutcomeRow;
 
-        return Read(resultSpeakerSeat, resultRowIndex, null);
+        return ReadDialogueRow(resultSpeakerSeat, resultRowIndex, null);
     }
 
 }

@@ -131,7 +131,7 @@ internal sealed partial class CampusSocialState
         const int publicSlapWitnessEvent = 16;
         if (observer != initiator && observer != victim && _actors.TryGetValue(observer, out var actor))
         {
-            actor.RecordEvent(
+            actor.Status.RecordEvent(
                 publicSlapWitnessEvent,
                 0,
                 initiator,
@@ -144,7 +144,7 @@ internal sealed partial class CampusSocialState
         const int contestWitnessEvent = 13;
         if (observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
         {
-            actor.RecordEvent(
+            actor.Status.RecordEvent(
                 contestWitnessEvent,
                 0,
                 visible,

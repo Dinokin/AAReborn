@@ -120,7 +120,7 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        draw ??= Draw;
+        draw ??= CampusRandom.Draw;
         var asker = _actors[initiator];
         var responder = _actors[recipient];
         bool followerCrossing = action == (int)CampusAction.FollowMe && initiatorDestination.HasValue;
@@ -139,8 +139,8 @@ internal sealed partial class CampusSocialState
         bool initiatorHasLover = asker.HasLover(recipient) || HasOtherLover(initiator, recipient);
         bool pendingMeeting = recipientHasPendingMeeting || responder.Status.HasMeetings;
         bool recipientHasOtherLover = HasOtherLover(recipient, initiator);
-        bool receivedReprimand = HasDailyAcceptedReceived(recipient, (int)CampusAction.Reprimand);
-        bool receivedFriendlinessAdvice = HasDailyAcceptedReceived(recipient, (int)CampusAction.EncourageFriendliness);
+        bool receivedReprimand = HasDailyReceived(recipient, (int)CampusAction.Reprimand, acceptedOnly: true);
+        bool receivedFriendlinessAdvice = HasDailyReceived(recipient, (int)CampusAction.EncourageFriendliness, acceptedOnly: true);
         int ambienceRow = ResponseAmbienceFactorRow();
         int responseScore = action == (int)CampusAction.GustOfWind ? 0 : _conflictRules!.Score(
             action,
@@ -283,8 +283,8 @@ internal sealed partial class CampusSocialState
         {
             //Manual46 is not exposed by Incoming. Preserve its existing backend
             //timing here; the native UI records the kiss later in459590.
-            asker.RecordEvent(4, 0, recipient);
-            responder.RecordEvent(4, 0, initiator);
+            asker.Status.RecordEvent(4, 0, recipient);
+            responder.Status.RecordEvent(4, 0, initiator);
         }
 
         if (action == (int)CampusAction.AskAboutSexWithSomeone && response == (int)CampusResponse.Accepted)
@@ -336,13 +336,13 @@ internal sealed partial class CampusSocialState
             // 0x455760 stores the Ignore request and the common conflict result before advancing action tallies.
             if (action == (int)CampusAction.AskToIgnore && subject is { } ignoredSeat)
             {
-                asker.RecordEvent(
+                asker.Status.RecordEvent(
                     65,
                     response,
                     initiator,
                     recipient,
                     ignoredSeat);
-                responder.RecordEvent(
+                responder.Status.RecordEvent(
                     65,
                     response,
                     initiator,
@@ -385,23 +385,23 @@ internal sealed partial class CampusSocialState
 
             if (response == (int)CampusResponse.Accepted && action is (int)CampusAction.Kiss or (int)CampusAction.RequestKiss && !playerResponse.HasValue)
             {
-                asker.RecordEvent(4, 0, recipient);
-                responder.RecordEvent(4, 0, initiator);
+                asker.Status.RecordEvent(4, 0, recipient);
+                responder.Status.RecordEvent(4, 0, initiator);
             }
 
             if (response == (int)CampusResponse.Accepted && action == (int)CampusAction.Touch)
             {
-                asker.RecordEvent(5, 0, recipient);
+                asker.Status.RecordEvent(5, 0, recipient);
             }
 
             if (response == (int)CampusResponse.Refused && action == (int)CampusAction.InviteToEncounter)
             {
-                asker.RecordEvent(
+                asker.Status.RecordEvent(
                     72,
                     0,
                     recipient,
                     initiator);
-                responder.RecordEvent(
+                responder.Status.RecordEvent(
                     72,
                     0,
                     recipient,
@@ -410,7 +410,7 @@ internal sealed partial class CampusSocialState
 
             if (response == (int)CampusResponse.Pardon)
             {
-                responder.RecordEvent(71, 1, initiator);
+                responder.Status.RecordEvent(71, 1, initiator);
             }
 
             asker.Status.RecordAction(
@@ -516,7 +516,7 @@ internal sealed partial class CampusSocialState
 
             if (RepeatedRefusal())
             {
-                responder.RecordEvent(69, 0, initiator);
+                responder.Status.RecordEvent(69, 0, initiator);
             }
 
             int effectRow = CurrentEffects().MoodRow;
@@ -746,7 +746,7 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        draw ??= Draw;
+        draw ??= CampusRandom.Draw;
         bool initiatorWon = predeterminedWinner is { } selected
             ? selected == initiator.Seat : CampusConflictRules.InitiatorWinsFight(
                 initiator,
@@ -775,13 +775,13 @@ internal sealed partial class CampusSocialState
         loser.SetOpinion(winner.Seat, 0x48, true);
         loser.RefreshGrievance(winner.Seat);
         int initiatorHistoryResult = initiatorWon ? 0 : 1;
-        initiator.RecordEvent(
+        initiator.Status.RecordEvent(
             30,
             initiatorHistoryResult,
             initiator.Seat,
             recipient.Seat);
         int recipientHistoryResult = initiatorWon ? 1 : 0;
-        recipient.RecordEvent(
+        recipient.Status.RecordEvent(
             30,
             recipientHistoryResult,
             initiator.Seat,
@@ -826,27 +826,11 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    internal IEnumerable<CampusPendingMeeting> PendingMeetings(int recipient)
-    {
-        return _actors.TryGetValue(recipient, out var actor)
-            ? actor.Status.IncomingMeetings.Where(
-                meeting => _actors.ContainsKey(meeting.Requester))
-            : [];
-    }
-
-    internal void ClearPendingMeetings()
-    {
-        foreach (var actor in _actors.Values)
-        {
-            actor.Status.ClearMeetings();
-        }
-    }
-
     internal void RecordFollowTimeout(int follower, int leader)
     {
         if (_actors.TryGetValue(leader, out var actor))
         {
-            actor.RecordEvent(67, 0, follower); // 0x570170 records the departing follower on the leader.
+            actor.Status.RecordEvent(67, 0, follower); // 0x570170 records the departing follower on the leader.
         }
     }
 }

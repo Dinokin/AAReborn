@@ -61,7 +61,7 @@ internal sealed partial class AauCardMetadata
 
     internal static byte[]? CreatorSaveChunk(ReadOnlySpan<byte> chunk, byte[]? existingCard)
     {
-        var existingChunk = existingCard is null ? [] : RosterCard.AauChunk(existingCard.AsSpan(0, RosterCard.PreviewLength(existingCard)));
+        var existingChunk = existingCard is null ? [] : RosterCard.AauChunkFromCard(existingCard);
         if (chunk.SequenceEqual(existingChunk))
             return null;
 

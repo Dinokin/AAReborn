@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering;
 using AAReborn.AssetLoading;
 using Godot;
 using AAReborn.Characters;
@@ -958,10 +959,7 @@ public partial class CreatorScreen
         };
         hex.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         row.AddChild(hex);
-        byte red = (byte)(packedColor >> 16);
-        byte green = (byte)(packedColor >> 8);
-        byte blue = (byte)packedColor;
-        var color = Color.Color8(red, green, blue);
+        var color = CharacterModel.ReadAppearanceColor(packedColor);
 
         void DisplayColor(Color selected)
         {

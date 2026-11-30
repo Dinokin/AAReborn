@@ -88,7 +88,7 @@ internal sealed partial class CampusAutonomy
             _period,
             available,
             _social,
-            Draw,
+            _draw,
             _clock,
             null);
         if (group is null)
@@ -145,14 +145,13 @@ internal sealed partial class CampusAutonomy
         global::AAReborn.Gameplay.Class.Social.CampusSocialState pairSelectionSocialState = _social;
         global::AAReborn.Gameplay.Class.Social.CampusGroupTask pairSelectionTask = group;
         global::AAReborn.Gameplay.Class.ClassData classDetails = _class;
-        global::System.Func<int> pairSelectionDraw = Draw;
         global::AAReborn.Gameplay.AI.NpcPlanner pairSelectionPlanner = _planner;
         int destinationOccupantCount = RoomOccupants(group.DestinationRoom);
 
         return pairSelectionSocialState.SelectGroupEncounterPairs(
             pairSelectionTask,
             classDetails,
-            pairSelectionDraw,
+            _draw,
             pairSelectionPlanner,
             destinationOccupantCount,
             CanSeeEncounterForGroup);
@@ -307,7 +306,7 @@ internal sealed partial class CampusAutonomy
             var replies = groupState.Task.Participants.ToArray();
             CampusRandom.Shuffle(
                 replies,
-                Draw);
+                _draw);
             groupState.ReplySeat = replies[0];
         }
         // 5A9E90 starts state 8 on the leader with 59FD00's selected invitee.

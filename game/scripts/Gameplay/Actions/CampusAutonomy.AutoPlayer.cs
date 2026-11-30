@@ -11,14 +11,6 @@ internal sealed partial class CampusAutonomy
     {
         get; private set;
     }
-    internal bool AutoPlayerControlled
-    {
-        get
-        {
-            return _world.HasAutoPlayer;
-        }
-    }
-
     internal bool ManualPlayerFollowingActivity
     {
         get

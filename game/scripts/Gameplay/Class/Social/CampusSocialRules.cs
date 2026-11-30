@@ -1109,7 +1109,7 @@ internal sealed partial class CampusSocialRules
         relation.Apply(
             transformedPoints,
             draw,
-            () => relationshipOwner.RecordEvent(70, 0, relationshipTarget.Seat));
+            () => relationshipOwner.Status.RecordEvent(70, 0, relationshipTarget.Seat));
         _refreshRelationshipOpinions(relationshipOwner, relationshipTarget);
 
         return true;

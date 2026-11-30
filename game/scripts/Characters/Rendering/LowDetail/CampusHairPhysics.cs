@@ -214,7 +214,7 @@ internal sealed class CampusHairPhysics
             foreach (var bone in bones)
                 bone.Position += direction * (bone.Motion.GravityScale * milliseconds * Gravity);
 
-            // DEVIATION: 5B89B0 advances CRT random state for zero force; campus hair omits those unused draws. Reason: rendering cadence must not advance the gameplay random stream.
+            // DEVIATION: 5B89B0 advances CRT random state for zero force; campus hair omits those unused draws. Reason: zero-force impulses have no effect.
             foreach (var bone in bones)
                 bone.Position += bone.Displacement;
 

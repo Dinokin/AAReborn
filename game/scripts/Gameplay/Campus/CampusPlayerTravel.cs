@@ -371,11 +371,8 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
         _advanceRequested |= manual;
     }
 
-    internal bool TakeAdvance(bool manual)
+    internal void ClearAdvanceRequest()
     {
-        bool requested = manual || _advanceRequested;
         _advanceRequested = false;
-
-        return requested;
     }
 }

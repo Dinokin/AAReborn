@@ -3,7 +3,6 @@ using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Creator.Rendering;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
@@ -381,7 +380,6 @@ public partial class CharacterPreview : TextureRect
         bool resetCamera = true,
         bool outdoorShoes = false,
         int? conversationClip = null,
-        int? catalogThumbnailKind = null,
         CharacterModel.EncounterOutfit? previewOutfit = null,
         CharacterModel.ConversationLiquid? conversationLiquid = null,
         CharacterModel.ConversationClothing? conversationClothing = null)
@@ -406,37 +404,30 @@ public partial class CharacterPreview : TextureRect
         try
         {
             var lighting = _conversationView is { } view ? view.PrepareLighting(false) : PrepareLighting(resetCamera);
-            if (catalogThumbnailKind is { } selectedCatalogThumbnailKind)
+            var wardrobeMode = (EditorInput || WardrobeEditor, resetCamera) switch
             {
-                _model = CreatorThumbnailRenderer.BuildCatalogModel(selected, (CatalogThumbnailKind)selectedCatalogThumbnailKind, lighting);
-            }
-            else
-            {
-                var wardrobeMode = (EditorInput || WardrobeEditor, resetCamera) switch
-                {
-                    (false, _) => CharacterModel.WardrobePreviewMode.ReadOnly,
-                    (true, true) => CharacterModel.WardrobePreviewMode.Edit,
-                    (true, false) => CharacterModel.WardrobePreviewMode.KeepEditPose
-                };
-                var built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip,
-                    bindFaceAnimation: animate => _animateFace = animate,
-                    bindGazeTarget: setter => _setGazeTarget = setter,
-                    lighting: lighting,
-                    bindPalette: update => _updatePalette = update,
-                    previewOutfit: previewOutfit,
-                    bindShape: EditorInput ? update => _updateShape = update : null,
-                    bindAppearance: EditorInput ? update => _updateAppearance = update : null,
-                    conversationLiquid: conversationLiquid, conversationClothing: conversationClothing);
-                _model = built.Model;
-                MeshParts = built.MeshParts;
-                _wardrobeActions = built.WardrobeActions;
-                _changeConversationPose = built.ChangeConversationPose;
-                _changeUseCase = built.ChangeUseCase;
-                _updateAauSliders = built.UpdateAauSliders;
-                _updateEyeTextures = built.UpdateEyeTextures;
-                _editorAnimation = built.EditorAnimation;
-                _setEditorLookAtCamera = built.SetEditorLookAtCamera;
-            }
+                (false, _) => CharacterModel.WardrobePreviewMode.ReadOnly,
+                (true, true) => CharacterModel.WardrobePreviewMode.Edit,
+                (true, false) => CharacterModel.WardrobePreviewMode.KeepEditPose
+            };
+            var built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip,
+                bindFaceAnimation: animate => _animateFace = animate,
+                bindGazeTarget: setter => _setGazeTarget = setter,
+                lighting: lighting,
+                bindPalette: update => _updatePalette = update,
+                previewOutfit: previewOutfit,
+                bindShape: EditorInput ? update => _updateShape = update : null,
+                bindAppearance: EditorInput ? update => _updateAppearance = update : null,
+                conversationLiquid: conversationLiquid, conversationClothing: conversationClothing);
+            _model = built.Model;
+            MeshParts = built.MeshParts;
+            _wardrobeActions = built.WardrobeActions;
+            _changeConversationPose = built.ChangeConversationPose;
+            _changeUseCase = built.ChangeUseCase;
+            _updateAauSliders = built.UpdateAauSliders;
+            _updateEyeTextures = built.UpdateEyeTextures;
+            _editorAnimation = built.EditorAnimation;
+            _setEditorLookAtCamera = built.SetEditorLookAtCamera;
             // In a shared world the two independently animated BPS rigs must still collide only with themselves.
             if (_conversationView is not null)
                 _model.GetNode<CharacterPhysics>("CharacterPhysics").UseUpperCollisionLayers = true;
@@ -514,17 +505,6 @@ public partial class CharacterPreview : TextureRect
         _setEditorLookAtCamera = null;
         _nativeBlink = new();
         SetConversationVoice(null);
-    }
-
-    internal void FrameCatalogThumbnail(int catalogFramingKind = (int)CatalogThumbnailKind.General)
-    {
-        if (_model is not null && CreatorThumbnailRenderer.CatalogFraming(_model, (CatalogThumbnailKind)catalogFramingKind) is { } framing)
-        {
-            _focus = framing.Focus;
-            _distance = framing.Distance;
-            _yaw = _pitch = 0;
-            UpdateCamera();
-        }
     }
 
     internal void FreezeAnimation()

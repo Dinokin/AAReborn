@@ -94,7 +94,7 @@ public partial class EncounterScreen
         }
     }
 
-    private void TickEncounterAudio(double delta)
+    private void TickEncounterAudio()
     {
         foreach (var speaker in _encounterSpeakers)
         {

@@ -92,8 +92,8 @@ internal partial class CharacterConversationAnimation : Node
         if (!editorAnimation)
         {
             // Conversation setup 0x4498D4 draws the period and initial clock independently.
-            animation._breathingPeriodMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.DrawPresentation() % BreathingPeriodRange;
-            animation._breathingClockMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.DrawPresentation() % BreathingPeriodRange;
+            animation._breathingPeriodMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
+            animation._breathingClockMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
             physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(initialClip);
         }
 

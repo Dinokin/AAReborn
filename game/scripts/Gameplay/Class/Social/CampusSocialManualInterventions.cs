@@ -123,7 +123,7 @@ internal sealed partial class CampusSocialState
         //43C280 emits31 before43C220 redirects a manual fight interruption.
         if (actionId == (int)CampusAction.FightIntervention)
         {
-            _actors[observer].RecordEvent(
+            _actors[observer].Status.RecordEvent(
                 ManualFightInterventionHistoryType,
                 0,
                 selected,
@@ -302,8 +302,4 @@ internal sealed partial class CampusSocialState
         task.Cancelled = !task.Completed;
     }
 
-    internal bool CancelManualPendingFight(CampusSocialOutcome fight)
-    {
-        return _pendingFights.Remove(fight);
-    }
 }

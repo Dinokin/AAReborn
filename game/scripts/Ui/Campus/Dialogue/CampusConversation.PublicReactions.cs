@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using Godot;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
@@ -110,7 +111,7 @@ internal sealed partial class CampusConversation
     {
         if (_manualSlap is null || !_social.CompleteManualPublicSlap(
             _manualSlap,
-            CampusSocialState.Draw))
+            CampusRandom.Draw))
         {
             return;
         }

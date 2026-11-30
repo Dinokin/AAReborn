@@ -226,7 +226,7 @@ public partial class RosterTransfer : ClassMenuScreen
         _scroll.AddThemeStyleboxOverride("scroll_focus", scrollFocusStyle);
         var grabber = new StyleBoxTexture
         {
-            Texture = Texture("sp_01_02_03.tga")
+            Texture = Assets.Instance.Texture("sp_01_02_03.tga")
         };
         foreach (var style in new[]
         {
@@ -242,10 +242,10 @@ public partial class RosterTransfer : ClassMenuScreen
         _picker.AddChild(_scroll);
 
         var scrollUp = AddButton(_picker, "ScrollUp", TransferScrollUpBounds);
-        scrollUp.TextureHover = Texture("sp_01_02_04.bmp");
+        scrollUp.TextureHover = Assets.Instance.Texture("sp_01_02_04.bmp");
         scrollUp.Pressed += () => _scroll.Value--;
         var scrollDown = AddButton(_picker, "ScrollDown", TransferScrollDownBounds);
-        scrollDown.TextureHover = Texture("sp_01_02_05.bmp");
+        scrollDown.TextureHover = Assets.Instance.Texture("sp_01_02_05.bmp");
         scrollDown.Pressed += () => _scroll.Value++;
 
         for (var rowPosition = 0; rowPosition < RowCount; rowPosition++)
@@ -260,7 +260,7 @@ public partial class RosterTransfer : ClassMenuScreen
                 TransferListWidth,
                 TransferRowHeight);
             var rowButton = AddButton(rowParent, rowNodeName, rowBounds);
-            rowButton.TextureNormal = Texture("sp_10_00_08.bmp");
+            rowButton.TextureNormal = Assets.Instance.Texture("sp_10_00_08.bmp");
             AddArt(rowButton, TransferRowSelectionBounds, "sp_10_00_09.tga").Name = "Selection";
             AddLabel(rowButton, TransferRowTextBounds).Name = "Text";
             rowButton.Pressed += () => SelectCard(rowIndex);
@@ -292,7 +292,7 @@ public partial class RosterTransfer : ClassMenuScreen
             Size = bounds.Size,
             MouseFilter = MouseFilterEnum.Ignore,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            Texture = asset is null ? null : Texture(asset),
+            Texture = asset is null ? null : Assets.Instance.Texture(asset),
         };
         parent.AddChild(art);
 
@@ -357,7 +357,7 @@ public partial class RosterTransfer : ClassMenuScreen
 
     private void FilterCards()
     {
-        _tabArt.Texture = Texture(TabArt[_gender]);
+        _tabArt.Texture = Assets.Instance.Texture(TabArt[_gender]);
         _visibleCards = Cards.Where(
             card => card.Member.Gender == _gender).ToList();
         OrderCards();
@@ -440,7 +440,7 @@ public partial class RosterTransfer : ClassMenuScreen
         float sortY = _sortIcon.Position.Y;
         sortIcon.Position = new Vector2(sortX, sortY);
         string sortArt = _ascending ? "sp_01_02_08.tga" : "sp_01_02_09.tga";
-        _sortIcon.Texture = Texture(sortArt);
+        _sortIcon.Texture = Assets.Instance.Texture(sortArt);
     }
 
     private void RefreshRows()

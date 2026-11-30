@@ -1,4 +1,3 @@
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
@@ -13,7 +12,7 @@ internal sealed record CampusSnapshot(CampusPeriodCheckpoint Clock, CampusWorldC
     internal required CampusPresentationCheckpoint VisibleState { get; init; }
 }
 
-internal sealed record CampusSessionCheckpoint(double PlaytimeMs, CampusRandomState Random, IReadOnlyDictionary<int, Guid> CharacterIds, IReadOnlyDictionary<int, Guid> RemovedCharacterIds);
+internal sealed record CampusSessionCheckpoint(double PlaytimeMs, IReadOnlyDictionary<int, Guid> CharacterIds, IReadOnlyDictionary<int, Guid> RemovedCharacterIds);
 
 internal sealed record CampusPlayerCheckpoint(CampusPlayerActivitiesCheckpoint Activities, CampusPlayerTravelActionsCheckpoint Travel, int PeriodNewcomer, bool PregnancyExpulsionPending)
 {

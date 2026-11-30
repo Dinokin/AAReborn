@@ -25,7 +25,7 @@ internal sealed class EncounterPreferenceVoices
     {
         // 497E80 creates a non-looping type-12 record with native priority B (4).
         internal EncounterVoiceTable.Entry Voice =>
-            new(VoiceId, Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false, -1, -1, -1, -1, -1, -1, false, []);
+            new(VoiceId, Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false, -1, -1, -1, -1, -1, -1, false);
     }
 
     internal sealed record Context(int SelfParts, int PartnerParts, int Compatibility, bool Expression, bool FirstExperience, bool FemalePair);

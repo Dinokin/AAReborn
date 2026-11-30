@@ -22,10 +22,10 @@ internal sealed record NativeClassState(byte[] Header, Dictionary<int, NativeMem
 
 internal sealed record EncodedClassSave(byte[] Bytes, NativeClassState NativeState);
 
-internal readonly record struct NativeStatusLayout(int ActionsStart, int ActionsEnd, int FixedStart, int HistoryStart, int HistoryTypeCount)
+internal readonly record struct NativeStatusLayout(int ActionsStart, int FixedStart, int HistoryStart, int HistoryTypeCount)
 {
-    private static readonly NativeStatusLayout LegacyInitial = new(8, 16, 40, 1884, 75);
-    private static readonly NativeStatusLayout CurrentInitial = new(8, 16, 40, 1888, 81);
+    private static readonly NativeStatusLayout LegacyInitial = new(8, 40, 1884, 75);
+    private static readonly NativeStatusLayout CurrentInitial = new(8, 40, 1888, 81);
 
     internal static NativeStatusLayout Initial(int version)
     {
@@ -371,7 +371,6 @@ internal static partial class ClassSaveFile
             }
         }
 
-        var actionsEnd = reader.Position - start;
         for (var direction = 0; direction < ActionVectorCount; direction++)
             reader.SkipVector(AgreementRecordBytes);
 
@@ -393,7 +392,7 @@ internal static partial class ClassSaveFile
             }
         }
 
-        return new NativeStatusLayout(actionsStart, actionsEnd, fixedStart, historyStart, historyCount);
+        return new NativeStatusLayout(actionsStart, fixedStart, historyStart, historyCount);
     }
 
     internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveTrailer trailer)

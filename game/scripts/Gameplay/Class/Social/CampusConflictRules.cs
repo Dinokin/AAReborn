@@ -830,14 +830,6 @@ internal sealed class CampusConflictRules
         return RosterCard.ReadFightingStyle(actor.Card);
     }
 
-    internal static void SetFightStyle(Actor actor, int style)
-    {
-        byte[] card = (byte[])actor.Card.Clone();
-        RosterCard.WriteFightingStyle(card, unchecked((byte)(style % FightStyleCount)));
-        actor.Card = card;
-        actor.CardChanged = true;
-    }
-
     // The original applies different private-room modifiers by recipient gender (0x445220).
     private static bool PrivateRoomFor(int? room, int gender)
     {

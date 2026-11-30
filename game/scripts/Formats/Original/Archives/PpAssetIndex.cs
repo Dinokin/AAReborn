@@ -31,10 +31,6 @@ internal sealed class PpAssetIndex
         bool IsRetail,
         Dictionary<string, Member> Members);
 
-    public PpAssetIndex(string installationRoot) : this(new DesktopInstallationFiles(Path.Combine(installationRoot, "data")))
-    {
-    }
-
     internal PpAssetIndex(IInstallationFiles files)
     {
         _files = files;
@@ -49,11 +45,6 @@ internal sealed class PpAssetIndex
             .Where(
                 name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .Order(StringComparer.Ordinal);
-    }
-
-    public byte[]? Read(string pack, string member)
-    {
-        return Read(pack, member, null);
     }
 
     internal byte[]? Read(string pack, string member, ArchiveFileCache? handles)

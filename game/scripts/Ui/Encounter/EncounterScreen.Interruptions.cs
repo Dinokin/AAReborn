@@ -111,15 +111,5 @@ public partial class EncounterScreen
 
     // Leave GUI events available to the overlaid original conversation controls,
     // but withhold them from the underlying scene's wheel/camera/playback handlers.
-    private bool HandleInterruptionInput(InputEvent inputEvent)
-    {
-        return Session.InterruptionPending || _encounterInterruptionOverlay is not null;
-    }
-
-    // The overlay owns speech, poses and timing through CampusConversation._Process.
-    // Returning early only suspends this scene's progression; campus NPCs keep running.
-    private bool ProcessInterruption(double delta)
-    {
-        return Session.InterruptionPending || _encounterInterruptionOverlay is not null;
-    }
+    private bool IsInterruptionActive => Session.InterruptionPending || _encounterInterruptionOverlay is not null;
 }

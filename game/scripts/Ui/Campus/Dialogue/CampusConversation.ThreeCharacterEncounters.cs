@@ -69,7 +69,7 @@ internal sealed partial class CampusConversation
         Action<int, int> say,
         int additionalOutroRow)
     {
-        int additional = _session.BeginThreeCharacterEncounter(_encounterInterruption!, RoomId, ThreeCharacterEncounterStarted);
+        int additional = _session.BeginThreeCharacterEncounter(_encounterInterruption!, ThreeCharacterEncounterStarted);
         var backdrop = new ColorRect
         {
             Name = "ThreeCharacterBackdrop",

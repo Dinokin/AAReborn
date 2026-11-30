@@ -25,7 +25,6 @@ public partial class GameSession
     private readonly Queue<ModuleRosterCommand> _moduleRosterChanges = [];
     private bool _applyingModuleRoster;
 
-    internal CampusSchoolDay? ModuleSchoolDay => Social.SchoolDay;
 
     internal void SelectModulePlayer(AauTriggerEvent signal, int seat)
     {
@@ -67,7 +66,7 @@ public partial class GameSession
     private void ChangeModuleRoster(AauTriggerEvent signal, int seat, AauModuleRosterOperation operation, RosterMember? replacement = null)
     {
         // DEVIATION: AA2U changes the native class immediately. Commit campus changes between scheduler ticks so gameplay and the scene adopt the same roster.
-        bool defer = _phase == ClassPhase.Campus && ModuleSchoolDay is not null && !_applyingModuleRoster;
+        bool defer = _phase == ClassPhase.Campus && Social.SchoolDay is not null && !_applyingModuleRoster;
         var previous = defer ? _moduleRosterChanges.LastOrDefault(ChangesThisSeat)?.Change : null;
         Guid? occupant = previous is null ? ModuleMemberAt(seat)?.CharacterId : previous.Replacement?.CharacterId;
         if (occupant is null && operation != AauModuleRosterOperation.Add)

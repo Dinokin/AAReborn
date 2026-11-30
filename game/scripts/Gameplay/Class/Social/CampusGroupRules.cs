@@ -56,11 +56,6 @@ internal sealed class CampusGroupRules
         return action is >= FirstGroupAction and <= (int)CampusAction.GatherAround or GroupEncounterAction;
     }
 
-    internal static bool SupportsPlayer(int action)
-    {
-        return Supports(action);
-    }
-
     internal static bool UsesRoomArrival(int action)
     {
         return action is >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GroupTakeRest;
@@ -105,7 +100,7 @@ internal sealed class CampusGroupRules
         Func<int, int, bool>? reachable = null,
         bool includeManualPlayer = false)
     {
-        return (Supports(action) || IsManualPlayer(initiatorSeat, details) && SupportsPlayer(action)) &&
+        return Supports(action) &&
         initiatorSeat != candidate.Seat && (!IsManualPlayer(candidate.Seat, details) || includeManualPlayer) &&
         InvitationReachesRoom(action, initiatorRoom, candidate.Room, reachable) &&
         candidate.Room is >= 0 and < PublicRoomCount &&

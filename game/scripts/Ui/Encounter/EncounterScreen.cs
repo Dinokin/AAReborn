@@ -377,7 +377,7 @@ public partial class EncounterScreen : Control
 
     public override void _Process(double delta)
     {
-        if (ProcessInterruption(delta))
+        if (IsInterruptionActive)
         {
             return;
         }
@@ -390,7 +390,7 @@ public partial class EncounterScreen : Control
             _motion.SetProtection(_renderedProtection);
         }
 
-        TickEncounterAudio(delta);
+        TickEncounterAudio();
         TickEncounterEffects();
         TickPreferenceHearts(delta);
         if (Session.Ending || _paused)
@@ -491,16 +491,6 @@ public partial class EncounterScreen : Control
 
             RefreshProp();
         }
-    }
-
-    private bool CanChangePosition(EncounterStyle style)
-    {
-        return PositionControlsAvailable() && Session.CanSelectPosition(style);
-    }
-
-    private bool PositionControlsAvailable()
-    {
-        return Session.CanChangeRenderedPosition();
     }
 
     private bool ChangePosition(EncounterStyle style, bool swapped, bool checkAvailability)
@@ -707,7 +697,7 @@ public partial class EncounterScreen : Control
         // 496310 unlocks End at the outside-finish handoff. 496910 unlocks it after ordinary completion.
         return Session.Finishing
             || (!OutsideFinishEffectActive && Session.EndingPhase == EncounterEndingPhase.Completion && _style is { Category: >= (int)EncounterStyleCategory.CaressClimax })
-            || CurrentEncounterInputMode() == EncounterInputMode.AiExitLocked;
+            || Session.InputMode() == EncounterInputMode.AiExitLocked;
     }
 
     private void RefreshPlayerEndButton()

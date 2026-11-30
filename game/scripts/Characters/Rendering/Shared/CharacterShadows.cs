@@ -90,19 +90,6 @@ internal sealed partial class CharacterShadows : Node
         }
     }
 
-    internal void PrepareThumbnail(
-        Node3D model,
-        Camera3D camera,
-        Vector3 direction,
-        bool shadowsEnabled)
-    {
-        Attach(
-            model,
-            camera,
-            direction,
-            shadowsEnabled);
-    }
-
     internal static void ReleaseThumbnailResources()
     {
         _jitter?.Dispose();
@@ -200,7 +187,7 @@ internal sealed partial class CharacterShadows : Node
         }
     }
 
-    private void Attach(
+    internal void Attach(
         Node3D model,
         Camera3D viewCamera,
         Vector3 lightDirection,

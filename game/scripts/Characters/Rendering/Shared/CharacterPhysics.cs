@@ -328,9 +328,9 @@ internal partial class CharacterPhysics : Node3D
             if (body.RigidBody.Freeze)
                 continue;
 
-            var weights = new Vector3(CampusRandom.DrawPresentationUnit(), CampusRandom.DrawPresentationUnit(), CampusRandom.DrawPresentationUnit());
+            var weights = new Vector3(CampusRandom.DrawUnit(), CampusRandom.DrawUnit(), CampusRandom.DrawUnit());
             var weightedDirection = direction * weights;
-            float magnitude = CampusRandom.DrawPresentationUnit() * strength;
+            float magnitude = CampusRandom.DrawUnit() * strength;
             // DEVIATION: original integrated BPS impulses in Bullet; now Godot uses its physics tick and bound body mass. Reason: Godot owns rigid-body integration.
             if (weightedDirection != Vector3.Zero && magnitude != 0)
                 body.RigidBody.ApplyCentralImpulse(weightedDirection.Normalized() * magnitude * body.Definition.LinearFactor);

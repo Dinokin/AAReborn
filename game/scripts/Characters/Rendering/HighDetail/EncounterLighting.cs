@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay.Campus;
 
@@ -5,7 +6,6 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal sealed class EncounterLighting
 {
-    private const int LightingRandomRange = 32768;
     private const int EveningLightingProfile = 2;
     private const int DayLightingProfile = 1;
 
@@ -76,7 +76,7 @@ internal sealed class EncounterLighting
 
     internal void Rotate(bool propPresent, Func<int>? draw = null)
     {
-        int rotation = draw is null ? Random.Shared.Next(LightingRandomRange) : draw();
+        int rotation = (draw ?? CampusRandom.Draw)();
         Source.Rotate(rotation);
         OtherCharacter.CopyOrientationFrom(Source);
         if (propPresent)

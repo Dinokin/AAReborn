@@ -22,7 +22,7 @@ public partial class GameSession
     internal void RequestModuleEncounter(int initiator, int recipient)
     {
         if (initiator == recipient || ModuleMemberAt(initiator) is null || ModuleMemberAt(recipient) is null ||
-            ModuleSchoolDay is not { } schoolDay || !schoolDay.HasStudent(initiator) || !schoolDay.HasStudent(recipient))
+            Social.SchoolDay is not { } schoolDay || !schoolDay.HasStudent(initiator) || !schoolDay.HasStudent(recipient))
             return;
 
         int room = schoolDay.Room(initiator);
@@ -36,7 +36,7 @@ public partial class GameSession
             return appearance;
 
         modules.BeginHighDetailAppearance(seat);
-        var context = new AauHighDetailContext(seat, (int)appearance.Clothing);
+        var context = new AauHighDetailContext(seat) { Clothing = (int)appearance.Clothing };
         modules.Dispatch(new(AauEventId.HighDetailInitializing, seat, context));
 
         return appearance with { Clothing = (ClothingPreviewState)context.Clothing, Style = ModuleMemberAt(seat)?.ActiveAauAppearance, UseStoredStyle = false };
@@ -210,7 +210,7 @@ public partial class GameSession
             if (continuation.Restart)
                 Social.SimulateRestartedEncounter(request, day, styles);
             else
-                Social.SimulateEncounter(request, day, styles);
+                Social.SimulateEncounterSession(request, day, styles);
 
             return null;
         }

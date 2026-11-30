@@ -137,7 +137,7 @@ public partial class CampusScreen
         }
 
         _skipClassEncounter = continuation.DeferredEncounter ?? _skipClassEncounter;
-        BeginPeriodTransition(false);
+        BeginPeriodTransition();
     }
 
     private CampusPeriod NextRequestedPeriod()

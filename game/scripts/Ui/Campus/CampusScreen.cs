@@ -135,7 +135,7 @@ public partial class CampusScreen : Control
     private void InitializeCampus()
     {
         var session = GameSession.Instance;
-        session.AttachCampusClock(_periodClock, ReadSaveAvailability, CaptureSnapshot);
+        session.AttachCampusClock(_periodClock, CanSaveSnapshot, CaptureSnapshot);
         session.ModuleCharacterChanged += ApplyModuleCharacter;
         TreeExiting += DisconnectModuleCharacters;
         GameSettings.Instance.ValueChanged += ApplyAutoPlayerSettings;
@@ -207,7 +207,7 @@ public partial class CampusScreen : Control
                 _details,
                 _world,
                 session.Social,
-                new CampusAutonomyCallbacks(ReadPlayerLocation, PlayerArrived, _population.GestureDuration, CampusSocialState.Draw)
+                new CampusAutonomyCallbacks(ReadPlayerLocation, PlayerArrived, _population.GestureDuration)
                 {
                     ReadMember = Assets.Instance.ReadMember,
                     ChangeClub = session.ChangeCampusClub,
@@ -1039,7 +1039,7 @@ public partial class CampusScreen : Control
 
     private void ApplyConversationAction(CampusSocialOutcome outcome)
     {
-        ApplyConversationCost(outcome);
+        _periodClock.ChargeConversation(outcome, TimedPeriod);
         // 458D70 updates the manual recipient's club before the reply effects.
         ApplyRecruitment(outcome, CampusRecruitmentMilestone.Accepted);
     }
@@ -1190,7 +1190,7 @@ public partial class CampusScreen : Control
             return;
         }
         _playerActivity = false;
-        if (initiator == _details.PlayerSeat && CampusGroupRules.SupportsPlayer(actionId))
+        if (initiator == _details.PlayerSeat && CampusGroupRules.Supports(actionId))
             _hud.Show();
 
         RefreshHud();
@@ -1318,11 +1318,7 @@ public partial class CampusScreen : Control
         int encounterRoom = request.EncounterRoom;
         bool isEvening = Period == CampusPeriod.Evening;
 
-        return roomView.CreateEncounterBackdrop(
-            encounterRoom,
-            isEvening,
-            request.InitiatorSeat,
-            request.RecipientSeat);
+        return roomView.CreateEncounterBackdrop(encounterRoom, isEvening);
     }
 
     private void WalkToFloor(Vector2 position)
@@ -1842,10 +1838,11 @@ public partial class CampusScreen : Control
             return;
         }
 
-        BeginPeriodTransition(Travel.TakeAdvance(manual));
+        Travel.ClearAdvanceRequest();
+        BeginPeriodTransition();
     }
 
-    private void AdvancePeriodCore(bool manual)
+    private void AdvancePeriodCore()
     {
         StopWalking();
         StopNpcVoice();
@@ -1920,7 +1917,7 @@ public partial class CampusScreen : Control
         GameSession.Instance.PlaceCampusPeriod(_world, _autonomy, nextPeriod, entry.Station is not null);
         _actor.Transform = _world.PlayerLocation.Pose;
         ShowClassmates();
-        RefreshAutoPlayerPopulationPose();
+        _autonomy?.RefreshAutoPlayerPose();
     }
 
     private PeriodRoomEntry? PreparePeriodRoom(CampusPeriod period)

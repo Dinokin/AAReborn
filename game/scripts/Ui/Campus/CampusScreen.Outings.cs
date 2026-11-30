@@ -1,6 +1,5 @@
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Audio;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
@@ -364,7 +363,7 @@ public partial class CampusScreen
             if (_world.Location(companion) is not { Room: (int)CampusRoom.Karaoke })
                 continue;
 
-            var candidate = song is null ? KaraokeAudio.LoadRandomTrack(Assets.Instance, _details.Roster[companion].Personality) : null;
+            var candidate = song is null ? Assets.Instance.LoadKaraokeTrack(_details.Roster[companion].Personality) : null;
             var gesture = candidate is null ? CampusGesture.KaraokeSeated : CampusGesture.KaraokeSinging;
             _world.SetMotion(companion, new(false)
             {

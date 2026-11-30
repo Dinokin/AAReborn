@@ -24,7 +24,7 @@ internal sealed class CharacterMouthVariation
     internal CharacterMouthVariation(Func<int>? random = null)
     {
         // Explicit samples allow isolated tests.
-        _random = random ?? CampusRandom.DrawPresentation;
+        _random = random ?? CampusRandom.Draw;
         _interval = NextRandomSample() % IntervalRange + MinimumIntervalMilliseconds;
     }
 

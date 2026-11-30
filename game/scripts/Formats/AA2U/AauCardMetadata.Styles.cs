@@ -11,12 +11,12 @@ internal sealed partial class AauCardMetadata
 
     internal static IReadOnlyList<AauCardStyle> ReadStyles(byte[] card)
     {
-        return ReadStyleLayout(CardStyleChunk(card))?.Records ?? [];
+        return ReadStyleLayout(RosterCard.AauChunkFromCard(card))?.Records ?? [];
     }
 
     internal static byte[] ProjectStyleCard(byte[] original, byte[] projectionBase, AauCardStyle style)
     {
-        var metadata = CardStyleChunk(original)[TagPrefixBytes..^TagBytes];
+        var metadata = RosterCard.AauChunkFromCard(original)[TagPrefixBytes..^TagBytes];
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         writer.Write(metadata[..VersionTagBytes]);
@@ -94,11 +94,6 @@ internal sealed partial class AauCardMetadata
     {
         writer.Write("SDUA"u8);
         writer.Write(packed);
-    }
-
-    private static ReadOnlySpan<byte> CardStyleChunk(byte[] card)
-    {
-        return RosterCard.AauChunk(card.AsSpan(0, RosterCard.PreviewLength(card)));
     }
 
     private static string ReadStyleName(BinaryReader reader)

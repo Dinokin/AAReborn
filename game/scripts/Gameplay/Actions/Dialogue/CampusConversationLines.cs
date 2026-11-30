@@ -76,27 +76,14 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         int dialogueRowIndex = outcome.Action == (int)CampusAction.LewdReward
             ? rewardRow : outcome.InitiatorSeat == details.PlayerSeat ? playerInvitedRow : partnerInvitedRow;
 
-        return Read(speaker, dialogueRowIndex, null);
-    }
-
-    internal CampusConversationLine[] Greeting(int speakerSeat)
-    {
-        var greetingContext = new CampusGreetingContext(0, [], []);
-        var selection = social.SelectGreeting(
-            speakerSeat,
-            details.PlayerSeat,
-            details,
-            period,
-            greetingContext);
-
-        return ReadGreeting(speakerSeat, selection);
+        return ReadDialogueRow(speaker, dialogueRowIndex, null);
     }
 
     internal CampusConversationLine[] ReadGreeting(int speakerSeat, CampusGreetingSelection selection)
     {
         int dialogueRowIndex = (int)selection.Row;
 
-        return Read(speakerSeat, dialogueRowIndex, null);
+        return ReadDialogueRow(speakerSeat, dialogueRowIndex, null);
     }
 
     internal CampusConversationLine[] Opening(
@@ -110,7 +97,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         {
             int forcedOpeningRowIndex = actionId + ForcedOpeningRowOffset;
 
-            return Read(player, forcedOpeningRowIndex, subject);
+            return ReadDialogueRow(player, forcedOpeningRowIndex, subject);
         }
 
         return Select(
@@ -136,7 +123,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     internal CampusConversationLine[] Interruption(int speakerSeat, int dialogueRowIndex)
     {
-        return Read(speakerSeat, dialogueRowIndex, null);
+        return ReadDialogueRow(speakerSeat, dialogueRowIndex, null);
     }
 
     internal CampusConversationLine[] EncounterEnding(int speakerSeat, int encounterResultCode)
@@ -145,7 +132,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         int firstRow = details.Roster[speakerSeat].Gender == FemaleDialogueGender ? FemaleEncounterEndingRow : MaleEncounterEndingRow;
         int endingRowIndex = firstRow + encounterResultCode;
 
-        return Read(speakerSeat, endingRowIndex, null);
+        return ReadDialogueRow(speakerSeat, endingRowIndex, null);
     }
 
     internal CampusConversationLine[] Reply(
@@ -159,14 +146,14 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     {
         if (responseCode == (int)CampusResponse.Pardon)
         {
-            return Read(partner, PardonReplyRow, subject);
+            return ReadDialogueRow(partner, PardonReplyRow, subject);
         }
 
         // 45B360 selects the reply before recording this attempt. 462D50 honors the 4E0EE0 exemptions.
         if (responseCode == (int)CampusResponse.Refused &&
             (CampusAction)actionId is not (CampusAction.Grumble or >= CampusAction.Insult and <= CampusAction.ForceEncounter or CampusAction.FollowMe or CampusAction.NeverMind or >= CampusAction.LewdReward and <= CampusAction.PublicSlap or CampusAction.UnpromptedKiss or >= CampusAction.AnnounceCheating and <= CampusAction.UnpromptedEncounter) &&
             social.RecentAttempts(player, partner, actionId) >= RepeatedRefusalMinimumPriorAttempts)
-            return Read(partner, RepeatedRefusalReplyRow, subject);
+            return ReadDialogueRow(partner, RepeatedRefusalReplyRow, subject);
 
         string replyRole = actionId == (int)CampusAction.NeverMind ? "受動" : responseCode == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
         bool studyIntent = actionId == (int)CampusAction.StudyAtHome && score < StudyIntentMaximumScore;
@@ -192,7 +179,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             _ => throw new ArgumentOutOfRangeException(nameof(response)),
         };
 
-        return Read(partner, row, null);
+        return ReadDialogueRow(partner, row, null);
     }
 
     private CampusConversationLine[] Select(
@@ -238,7 +225,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
                     return ReadDialogueRow(speaker, dialogueRowIndex, subject, exchange);
                 }
 
-                return Read(speaker, dialogueRowIndex, subject);
+                return ReadDialogueRow(speaker, dialogueRowIndex, subject);
             }
         }
 
@@ -297,12 +284,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
                 actionId: actionId) == true;
     }
 
-    private CampusConversationLine[] Read(int speakerSeat, int dialogueRowIndex, int? subject)
-    {
-        return ReadDialogueRow(speakerSeat, dialogueRowIndex, subject, null);
-    }
-
-    private CampusConversationLine[] ReadDialogueRow(int speakerSeat, int dialogueRowIndex, int? subject, ExchangeParticipants? exchange)
+    private CampusConversationLine[] ReadDialogueRow(int speakerSeat, int dialogueRowIndex, int? subject, ExchangeParticipants? exchange = null)
     {
         int personality = details.Roster[speakerSeat].Personality;
         if (!_personalities.TryGetValue(personality, out var table))
@@ -415,8 +397,4 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         return clip;
     }
 
-    private static string[][] Rows(string file)
-    {
-        return OriginalConversationTables.ReadSharedRows(file, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember);
-    }
 }

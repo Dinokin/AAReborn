@@ -1,6 +1,5 @@
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Settings;
 
 namespace AAReborn.Ui.Campus;
@@ -27,9 +26,7 @@ public partial class CampusScreen
         }
     }
 
-    internal bool CanSaveSnapshot => ReadSaveAvailability();
-
-    private bool ReadSaveAvailability()
+    internal bool CanSaveSnapshot()
     {
         // DEVIATION: AAU can save during period changes; AAReborn waits for the campus controls. Reason: resume a playable state.
         return IsVisibleInTree() && CanProcess() && ReadControlAvailability() is { RoomReady: true, Locks: CampusControlLock.None } &&
@@ -57,10 +54,5 @@ public partial class CampusScreen
         double deadline = CampusPeriodClock.SecondsPerMinute * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble();
 
         return new(TimedPeriod, deadline);
-    }
-
-    private void ApplyConversationCost(CampusSocialOutcome? outcome)
-    {
-        _periodClock.ChargeConversation(outcome, TimedPeriod);
     }
 }

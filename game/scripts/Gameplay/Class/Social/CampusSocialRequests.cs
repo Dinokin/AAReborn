@@ -130,7 +130,7 @@ internal sealed partial class CampusSocialStatus
         }
 
         entries.Add(new(counterpartSeat, exam, 0));
-        Changed = true;
+        _planningCopy = null;
     }
 
     internal void RemoveOutgoingEncounterAgreement(int counterpartSeat)
@@ -139,7 +139,7 @@ internal sealed partial class CampusSocialStatus
         if (index >= 0)
         {
             _agreements[1].RemoveAt(index);
-            Changed = true;
+            _planningCopy = null;
         }
     }
 }

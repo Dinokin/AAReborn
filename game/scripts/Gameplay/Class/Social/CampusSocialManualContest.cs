@@ -54,9 +54,9 @@ internal sealed partial class CampusSocialState
         const int contestParticipantHistoryType = 23;
         const int contestedActorHistoryType = 24;
         const int contestResultCounter = 2;
-        _actors[other].RecordEvent(contestedActorHistoryType, winner ?? -1, selected, observer);
-        _actors[selected].RecordEvent(contestParticipantHistoryType, winner == observer ? 0 : winner == selected ? 1 : -1, other, selected);
-        _actors[observer].RecordEvent(contestParticipantHistoryType, winner == selected ? 0 : winner == observer ? 1 : -1, other, observer);
+        _actors[other].Status.RecordEvent(contestedActorHistoryType, winner ?? -1, selected, observer);
+        _actors[selected].Status.RecordEvent(contestParticipantHistoryType, winner == observer ? 0 : winner == selected ? 1 : -1, other, selected);
+        _actors[observer].Status.RecordEvent(contestParticipantHistoryType, winner == selected ? 0 : winner == observer ? 1 : -1, other, observer);
         if (winner is { } victor)
             _actors[victor].Status.IncrementFixedCounter(contestResultCounter);
     }

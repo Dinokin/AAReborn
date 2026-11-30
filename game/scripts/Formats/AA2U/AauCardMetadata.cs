@@ -101,8 +101,7 @@ internal sealed partial class AauCardMetadata
     {
         try
         {
-            int preview = RosterCard.PreviewLength(card);
-            var chunk = RosterCard.AauChunk(card.AsSpan(0, preview));
+            var chunk = RosterCard.AauChunkFromCard(card);
             if (chunk.IsEmpty)
                 return null;
 

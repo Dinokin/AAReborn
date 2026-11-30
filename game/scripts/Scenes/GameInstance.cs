@@ -32,7 +32,7 @@ public partial class GameInstance : Node
 
         string executableDirectory = Path.GetDirectoryName(OS.GetExecutablePath())!;
         var location = ResolveInstallation(executableDirectory);
-        Assets.ConfigureInstallation(location.Directory, location.Error);
+        Assets.ConfigureFiles(location.Directory is { } directory ? new DesktopInstallationFiles(directory) : null, location.Error);
     }
 
     internal static string? OpenAndroidFolder(string treeUri)

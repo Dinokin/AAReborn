@@ -89,16 +89,11 @@ internal sealed partial class CampusAutonomy
                 targetAvailable),
             (operationToken, pair) => FightReactionOperationEnabled(observerSeat, operationToken, pair),
             (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis),
-            Draw);
+            _draw);
     }
 
     private bool FightReactionOperationEnabled(int observer, int operationToken, (int FirstSeat, int SecondSeat) pair)
     {
-        bool AdditionalSettingEnabled(string settingKey)
-        {
-            return CampusSocialRules.AdditionalFlag(settingKey);
-        }
-
         if (operationToken == (int)NpcReactionToken.FightIntervention)
         {
             bool playerPair = pair.FirstSeat == _class.PlayerSeat || pair.SecondSeat == _class.PlayerSeat;
@@ -107,7 +102,7 @@ internal sealed partial class CampusAutonomy
                 NativeContactAndInterruptionMode,
                 playerPair,
                 automaticPlayer,
-                AdditionalSettingEnabled))
+                CampusSocialRules.AdditionalFlag))
             {
                 return false;
             }
@@ -116,12 +111,12 @@ internal sealed partial class CampusAutonomy
         switch ((NpcReactionToken)operationToken)
         {
             case NpcReactionToken.Fight:
-                return !AdditionalSettingEnabled("disable_violence");
+                return !CampusSocialRules.AdditionalFlag("disable_violence");
             case NpcReactionToken.Gather:
-                return !AdditionalSettingEnabled("disable_everyone_actions");
+                return !CampusSocialRules.AdditionalFlag("disable_everyone_actions");
             case NpcReactionToken.SummonTeacher:
             case NpcReactionToken.Escape:
-                return !AdditionalSettingEnabled("prevent_npc_escape");
+                return !CampusSocialRules.AdditionalFlag("prevent_npc_escape");
             case NpcReactionToken.None:
             case NpcReactionToken.FightIntervention:
             case NpcReactionToken.ContestConversation:
@@ -191,7 +186,7 @@ internal sealed partial class CampusAutonomy
         {
             var candidates = _class.Roster.Keys.Where(
                 candidateSeat => IsFightRoomTarget(observer, candidateSeat, resolving: true)).ToArray();
-            CampusRandom.Shuffle(candidates, Draw);
+            CampusRandom.Shuffle(candidates, _draw);
             //Actual592D80 failure: no effects, no timer reset, no lower category.
             if (candidates.Length == 0)
             {
@@ -200,18 +195,13 @@ internal sealed partial class CampusAutonomy
 
             int selectedTargetSeat = candidates[0];
 
-            bool AdditionalSettingEnabled(string settingKey)
-            {
-                return CampusSocialRules.AdditionalFlag(settingKey);
-            }
-
             bool playerTarget = selectedTargetSeat == _class.PlayerSeat;
             bool automaticPlayer = observer == _class.PlayerSeat && GameSession.EffectiveAutoPlayer;
             if (!CampusIntrusionReactionRules.InteractionEnabled(
                 NativePublicContactMode,
                 playerTarget,
                 automaticPlayer,
-                AdditionalSettingEnabled))
+                CampusSocialRules.AdditionalFlag))
             {
                 return false;
             }
@@ -222,19 +212,19 @@ internal sealed partial class CampusAutonomy
             };
             if (!_social.CanResolveConflict((int)CampusAction.Fight, observer, selectedTargetSeat))
             {
-                return BlockPublicReaction(choice, "fight contact unavailable");
+                return true; // Fight contact unavailable.
             }
 
             var fightPlan = new NpcPlan((int)CampusAction.Fight, selectedTargetSeat, observerRoom);
             var routine = new Routine(observer, fightPlan, running: true);
             if (!FinalizeFightReaction())
             {
-                return BlockPublicReaction(choice, "original fight reaction effect tables unavailable");
+                return true; // Original fight reaction effect tables unavailable.
             }
 
             if (!PrepareLeg(routine))
             {
-                return BlockPublicReaction(choice, "fight target approach route unavailable");
+                return true; // Fight target approach route unavailable.
             }
 
             _routines[observer] = routine;
@@ -254,12 +244,12 @@ internal sealed partial class CampusAutonomy
                     otherFighterSeat)
                 : _social.CanResolveFightInterruption(observer, choice.TargetSeat, otherFighterSeat)))
             {
-                return BlockPublicReaction(choice, "native65 selected triple or Ignore888 stream");
+                return true; // Native65 selected triple or Ignore888 stream.
             }
 
             if (!FinalizeFightReaction())
             {
-                return BlockPublicReaction(choice, "original fight reaction effect tables unavailable");
+                return true; // Original fight reaction effect tables unavailable.
             }
 
             return BeginPublicConversationReactionApproach(
@@ -274,7 +264,7 @@ internal sealed partial class CampusAutonomy
             bool summonTeacher = PrepareFightTeacherSummons(observer, choice);
             if (!FinalizeFightReaction())
             {
-                return BlockPublicReaction(choice, "original fight reaction effect tables unavailable");
+                return true; // Original fight reaction effect tables unavailable.
             }
 
             if (summonTeacher)
@@ -295,7 +285,7 @@ internal sealed partial class CampusAutonomy
         {
             if (!FinalizeFightReaction())
             {
-                return BlockPublicReaction(choice, "original fight reaction effect tables unavailable");
+                return true; // Original fight reaction effect tables unavailable.
             }
 
             return BeginPublicFightObservation(
@@ -309,7 +299,7 @@ internal sealed partial class CampusAutonomy
         {
             if (!FinalizeFightReaction())
             {
-                return BlockPublicReaction(choice, "original fight reaction effect tables unavailable");
+                return true; // Original fight reaction effect tables unavailable.
             }
 
             switch ((NpcReactionToken)choice.Token)
@@ -321,7 +311,6 @@ internal sealed partial class CampusAutonomy
                     return BeginPublicReactionGather(
                         observer,
                         observerRoom,
-                        choice,
                         busy);
                 case NpcReactionToken.Escape:
                     return BeginPublicReactionEscape(
@@ -349,7 +338,7 @@ internal sealed partial class CampusAutonomy
                 case NpcReactionToken.EncounterGroup:
                 default:
 
-                    return BlockPublicReaction(choice, "unimplemented native fight operation");
+                    return true; // Unimplemented native fight operation.
             }
         }
 
@@ -361,7 +350,7 @@ internal sealed partial class CampusAutonomy
                     observer,
                     choice.TargetSeat,
                     otherFighterSeat,
-                    Draw))
+                    _draw))
             {
                 return false;
             }

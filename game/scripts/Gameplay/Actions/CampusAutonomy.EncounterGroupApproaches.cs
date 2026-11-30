@@ -89,7 +89,7 @@ internal sealed partial class CampusAutonomy
 
         if (!routine.PublicPursuitInitialized)
         {
-            routine.PublicPursuitLimitMilliseconds = GroupEncounterPursuitMinimumMilliseconds + Draw() % GroupEncounterPursuitDelayChoices;
+            routine.PublicPursuitLimitMilliseconds = GroupEncounterPursuitMinimumMilliseconds + _draw() % GroupEncounterPursuitDelayChoices;
             routine.PublicPursuitElapsedMilliseconds = 0;
             routine.PublicPursuitInitialized = true;
         }
@@ -156,17 +156,15 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
-    internal bool CompletePlayerGroupEncounterApproach(int recipient)
+    internal void CompletePlayerGroupEncounterApproach(int recipient)
     {
         if (!_groupEncounterApproaches.TryGetValue(_class.PlayerSeat, out var approach) ||
             approach.Request.RecipientSeat != recipient)
         {
-            return false;
+            return;
         }
 
         CompleteGroupEncounterApproach(approach);
-
-        return true;
     }
 
     private void CompleteGroupEncounterApproach(GroupEncounterApproach approach)

@@ -428,12 +428,13 @@ internal static class CharacterAppearanceMotion
 
                     samples[sampleCoordinate] = animationKey;
                 }
-                var collectedTrack = new CharacterFaceAnimation.MorphTrack(
-                    mesh,
-                    collectedIndices.Mesh,
-                    collectedIndices.Morph,
-                    mode,
-                    samples);
+                var collectedTrack = new CharacterFaceAnimation.MorphTrack(samples)
+                {
+                    Mesh = mesh,
+                    MeshIndices = collectedIndices.Mesh,
+                    MorphIndices = collectedIndices.Morph,
+                    MorphMode = mode
+                };
                 collect.Add(collectedTrack);
             }
             float currentEyeOpenness = eyeOpenness ?? MaximumOpenness;

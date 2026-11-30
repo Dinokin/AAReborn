@@ -1,4 +1,5 @@
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Campus;
@@ -36,7 +37,6 @@ internal sealed class CampusMusicTiming
     private const float ModerateMusicDelayScale = 0.3f;
     private const int ImmediateMusicFadeMilliseconds = 300;
     private const int RegularMusicFadeMilliseconds = 1500;
-    private const int RandomSampleUpperBound = 32768;
 
     private readonly Func<int> _draw;
     private double _millisecondFraction;
@@ -66,7 +66,7 @@ internal sealed class CampusMusicTiming
 
     internal CampusMusicTiming(Func<int>? draw = null)
     {
-        _draw = draw ?? (() => Random.Shared.Next(RandomSampleUpperBound));
+        _draw = draw ?? CampusRandom.Draw;
     }
 
     internal CampusAmbienceCheckpoint CaptureCheckpoint()
@@ -96,7 +96,7 @@ internal sealed class CampusMusicTiming
     {
         var selected = CampusMusicRules.Resolve(snapshot);
 
-        return selected.SuppressEvaluation ? null : new(selected.TrackId, 0, selected.Reason);
+        return selected.SuppressEvaluation ? null : new(selected.TrackId, 0);
     }
 
     private void ResetDelay()
@@ -194,7 +194,7 @@ internal sealed class CampusMusicTiming
                 return null;
             }
 
-            return new(immediate, ImmediateMusicFadeMilliseconds, selected.Reason);
+            return new(immediate, ImmediateMusicFadeMilliseconds);
         }
 
         SampleElapsedMilliseconds = unchecked(SampleElapsedMilliseconds + elapsedMilliseconds);
@@ -219,7 +219,7 @@ internal sealed class CampusMusicTiming
         if (!_resampleAfterOverride && ElapsedMilliseconds < DelayMilliseconds)
         {
             return snapshot.IsPlaying || snapshot.TransitionPending
-                ? null : new(snapshot.CurrentTrack, 0, CampusMusicReason.RestartCurrent);
+                ? null : new(snapshot.CurrentTrack, 0);
         }
 
         LastWinningScore = selected.Score;
@@ -233,9 +233,9 @@ internal sealed class CampusMusicTiming
         ResetDelay();
 
         if (!request && !snapshot.IsPlaying && !snapshot.TransitionPending)
-            return new(selected.TrackId, 0, CampusMusicReason.RestartCurrent);
+            return new(selected.TrackId, 0);
 
-        return request ? new CampusMusicRequest(selected.TrackId, RegularMusicFadeMilliseconds, selected.Reason) : null;
+        return request ? new CampusMusicRequest(selected.TrackId, RegularMusicFadeMilliseconds) : null;
     }
 
     private static bool IsPriorityOverride(int track)

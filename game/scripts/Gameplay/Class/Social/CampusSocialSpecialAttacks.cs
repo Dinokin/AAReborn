@@ -59,8 +59,8 @@ internal sealed partial class CampusSocialState
         void RecordContact(int ownerSeat, int counterpartSeat)
         {
             var actor = _actors[ownerSeat];
-            actor.RecordEvent(SpecialAttackContactHistory, SpecialAttackContactValue, counterpartSeat);
-            actor.RecordEvent(SpecialAttackConversationHistory, SpecialAttackContactValue, counterpartSeat);
+            actor.Status.RecordEvent(SpecialAttackContactHistory, SpecialAttackContactValue, counterpartSeat);
+            actor.Status.RecordEvent(SpecialAttackConversationHistory, SpecialAttackContactValue, counterpartSeat);
             actor.RefreshContactHistory(counterpartSeat);
         }
     }
@@ -127,21 +127,4 @@ internal sealed partial class CampusSocialState
         return !actor.Opinion(recipient, SpecialAttackLoverOpinion) && hasOtherIntent && hasInitiatorHistory && hasRecipientHistory;
     }
 
-    internal sealed partial class Actor
-    {
-        internal void RefreshSpecialAttackOpinions(int targetSeat)
-        {
-            if (!HasOpinion(targetSeat))
-            {
-                return;
-            }
-
-            bool loverIntent = HasTrait(SpecialAttackEvilTrait) && HasLover(targetSeat) &&
-                Opinion(targetSeat, ObservedLoverOpinion) && Opinion(targetSeat, ObservedLoverLoveOpinion);
-            bool otherIntent = HasTrait(SpecialAttackEvilTrait) && Opinion(targetSeat, ObservedOtherOpinion) &&
-                Opinion(targetSeat, ObservedOtherNeutralOpinion);
-            SetOpinion(targetSeat, SpecialAttackLoverOpinion, loverIntent);
-            SetOpinion(targetSeat, SpecialAttackOtherOpinion, otherIntent);
-        }
-    }
 }

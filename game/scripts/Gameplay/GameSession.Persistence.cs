@@ -12,21 +12,6 @@ namespace AAReborn.Gameplay;
 
 public partial class GameSession
 {
-    public bool HasSaves()
-    {
-        return ClassSaveStore.HasSaves();
-    }
-
-    public IReadOnlyList<ClassSave> Catalog()
-    {
-        return ClassSaveStore.Catalog();
-    }
-
-    public ClassSave? ReadSave(string id)
-    {
-        return ClassSaveStore.Read(id);
-    }
-
     public Error SaveActive(bool replace = false)
     {
         if (_phase == ClassPhase.Campus && (_captureCampusSnapshot is null || _canSaveCampus?.Invoke() != true))
@@ -76,7 +61,7 @@ public partial class GameSession
         var characterIds = _active!.Roster.ToDictionary(entry => entry.Key, entry => entry.Value.CharacterId);
         var removedIds = _active.RemovedMembers.ToDictionary(entry => entry.Key, entry => entry.Value.Identity.CharacterId);
 
-        return new(_elapsedMs, GameplayRandom.CaptureState(), characterIds, removedIds);
+        return new(_elapsedMs, characterIds, removedIds);
     }
 
     private ClassSaveResume? CaptureResume()

@@ -35,12 +35,12 @@ internal sealed partial class CampusSocialState
         ConsumeEarnedManualEncounterAgreements(partner);
         if (outcome.Action == (int)CampusAction.StudyAtHomeWithEncounter)
         {
-            _actors[_playerSeat].RecordEvent(
+            _actors[_playerSeat].Status.RecordEvent(
                 HomeEncounterHistory,
                 0,
                 _playerSeat,
                 partner);
-            _actors[partner].RecordEvent(
+            _actors[partner].Status.RecordEvent(
                 HomeEncounterHistory,
                 0,
                 _playerSeat,

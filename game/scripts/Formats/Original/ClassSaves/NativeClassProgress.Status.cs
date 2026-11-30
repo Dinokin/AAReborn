@@ -95,7 +95,6 @@ internal static partial class NativeClassProgress
         source.BaseStream.Position = basis.StatusLayout.ActionsStart;
         WriteActions(writer, source, basis.Status, memory.ReceivedActions);
         WriteActions(writer, source, basis.Status, memory.SentActions);
-        int actionsEnd = (int)stream.Position;
 
         foreach (var agreements in memory.Agreements)
         {
@@ -149,7 +148,7 @@ internal static partial class NativeClassProgress
             WriteHistory(writer, type, entries);
         }
 
-        return new(stream.ToArray(), new(actionsStart, actionsEnd, fixedStart, historyStart, historyTypeCount));
+        return new(stream.ToArray(), new(actionsStart, fixedStart, historyStart, historyTypeCount));
     }
 
     private static ActionProgress[] ReadActions(BinaryReader reader)

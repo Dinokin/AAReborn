@@ -46,7 +46,6 @@ internal sealed partial class NpcPlanner
                 actionId,
                 actorSeat,
                 candidate.Seat,
-                details,
                 candidate.Room),
             >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss =>
                 social.CanResolvePublicAffection(actionId, actorSeat, candidate.Seat),
@@ -145,7 +144,7 @@ internal sealed partial class NpcPlanner
             case var requested when CampusSocialState.IsRequestConversation(requested):
                 return true;
             default:
-                bool supported = social.SupportsAction(candidateActionId);
+                bool supported = CampusSocialRules.Supports(candidateActionId);
                 bool isDisabledBadRumor = candidateActionId == (int)CampusAction.SpreadBadRumor && Setting("disable_insults_and_rumors");
 
                 return supported && !isDisabledBadRumor;

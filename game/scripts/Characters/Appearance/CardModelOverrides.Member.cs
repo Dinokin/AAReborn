@@ -24,7 +24,7 @@ internal sealed partial class CardModelOverrides
         if (appearance is not null)
         {
             overrides ??= new CardModelOverrides();
-            overrides.WithAppearance(appearance);
+            overrides.SetAppearance(appearance);
         }
 
         if (member.EditedAauSliders is { } sliders)

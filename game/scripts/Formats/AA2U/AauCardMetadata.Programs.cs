@@ -18,7 +18,7 @@ internal sealed partial class AauCardMetadata
         if (card.Length == 0)
             return AauModuleCardData.Empty;
 
-        var chunk = RosterCard.AauChunk(card.AsSpan(0, RosterCard.PreviewLength(card)));
+        var chunk = RosterCard.AauChunkFromCard(card);
         if (chunk.IsEmpty)
             return AauModuleCardData.Empty;
 

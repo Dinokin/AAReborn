@@ -24,7 +24,6 @@ internal sealed record CreatorThumbnailRequest(
     string CatalogField,
     int ChoiceId,
     int Gender,
-    int UseCase,
     string? FileName,
     int Generation,
     Vector2I RenderSize)

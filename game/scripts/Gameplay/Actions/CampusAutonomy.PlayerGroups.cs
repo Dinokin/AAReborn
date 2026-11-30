@@ -41,10 +41,10 @@ internal sealed partial class CampusAutonomy
             period,
             available,
             _social,
-            Draw,
+            _draw,
             _clock,
             aboutSeat,
-            HasDirectExit);
+            _world.Routes.HasExit);
         if (group is { ActionId: EncounterGroupAction, Participants.Count: > 0 })
         {
             group = group with
@@ -54,25 +54,19 @@ internal sealed partial class CampusAutonomy
         }
 
         return group;
-
-        bool HasDirectExit(int origin, int destination)
-        {
-            return _world.Routes.GetExits(origin).Contains(destination);
-        }
     }
 
     private IReadOnlyList<CampusEncounterRequest> SelectPlayerGroupPairs(CampusGroupTask group, int proposalRoom)
     {
         var social = _social;
         var details = _class;
-        Func<int> draw = Draw;
         var planner = _planner;
         int occupants = RoomOccupants(proposalRoom);
 
         return social.SelectGroupEncounterPairs(
             group,
             details,
-            draw,
+            _draw,
             planner,
             occupants,
             CanSeeEncounterForGroup);

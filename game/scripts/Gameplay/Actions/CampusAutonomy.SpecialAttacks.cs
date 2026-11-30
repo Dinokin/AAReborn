@@ -10,7 +10,7 @@ internal sealed partial class CampusAutonomy
         get; set;
     }
 
-    internal event Action<CampusSpecialAttackRequest, CampusSpecialRemoval[]>? NpcSpecialAttackCompleted;
+    internal event Action<CampusSpecialRemoval[]>? NpcSpecialAttackCompleted;
 
     private bool BeginSpecialAttack(Routine routine, int targetSeat)
     {
@@ -45,7 +45,7 @@ internal sealed partial class CampusAutonomy
         Finish(routine);
         if (NpcSpecialAttackCompleted is { } completed)
         {
-            completed.Invoke(request, removals);
+            completed.Invoke(removals);
         }
         else
         {

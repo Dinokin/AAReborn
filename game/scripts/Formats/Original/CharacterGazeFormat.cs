@@ -8,7 +8,6 @@ internal static class CharacterGazeFormat
     internal const int SlotCount = 32;
     private const int DescriptorHeaderBytes = 5;
     private const int DescriptorParameterWords = 12;
-    private const float ExtendedDescriptorScale = 1.0099999904632568f;
     private const int AuthoredTargetCount = 10;
     private const int LookTargetFileBytes = 844;
     private const int MatrixFloatCount = 16;
@@ -101,19 +100,7 @@ internal static class CharacterGazeFormat
 
     internal sealed record Descriptor(string[] Targets, IReadOnlyDictionary<int, Parameters> Slots)
     {
-        public byte ExtendedMode
-        {
-            get; init;
-        }
-        public float Scale
-        {
-            get; init;
-        }
         public float Convergence
-        {
-            get; init;
-        }
-        public byte Correction
         {
             get; init;
         }
@@ -158,17 +145,19 @@ internal static class CharacterGazeFormat
                 throw new InvalidDataException("Invalid gaze descriptor record.");
         }
 
-        byte correction = eyes && mode == DescriptorMode.Extended ? reader.ReadByte() : (byte)0;
-        float convergence = eyes && mode == DescriptorMode.Extended ? reader.ReadSingle() : 0;
+        float convergence = 0;
+        if (eyes && mode == DescriptorMode.Extended)
+        {
+            _ = reader.ReadByte();
+            convergence = reader.ReadSingle();
+        }
+
         if (!float.IsFinite(convergence) || reader.BaseStream.Position != reader.BaseStream.Length)
             throw new InvalidDataException("Invalid gaze descriptor trailer.");
 
         return new Descriptor(names, slots)
         {
-            ExtendedMode = (byte)mode,
-            Scale = mode == DescriptorMode.Standard ? 1 : ExtendedDescriptorScale,
-            Convergence = convergence,
-            Correction = correction
+            Convergence = convergence
         };
     }
 

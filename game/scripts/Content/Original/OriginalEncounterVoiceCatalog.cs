@@ -109,9 +109,8 @@ internal static class OriginalEncounterVoiceCatalog
                         _ => (int)EncounterVoiceSpeed.Any
                     };
                     bool playOnce = rowFields[13] == "1";
-                    string[] conditionNames = rowFields[14] == "-" ? [] : rowFields[14].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
                     Entry expandedVoiceEntry = new(voiceRowId, variantVoiceStem, voiceKindCode, loopVoice, allowedPartMask, priorityRank, allowEqualPriorityInterrupt,
-                        kissRequirement, publicSpaceRequirement, preferenceRequirement, expressionRequirement, unwillingRequirement, requiredSpeedClass, playOnce, conditionNames)
+                        kissRequirement, publicSpaceRequirement, preferenceRequirement, expressionRequirement, unwillingRequirement, requiredSpeedClass, playOnce)
                     {
                         SourceRecord = sourceRecord + variantIndex,
                         NativeConditions = nativeConditions,

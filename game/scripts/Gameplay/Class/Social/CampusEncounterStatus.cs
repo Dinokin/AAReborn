@@ -31,7 +31,7 @@ internal sealed partial class CampusSocialStatus
             if (_fixedCounters[(int)counter] != amount)
             {
                 _fixedCounters[(int)counter] = amount;
-                Changed = true;
+                _planningCopy = null;
             }
 
             return;
@@ -97,7 +97,7 @@ internal sealed partial class CampusSocialStatus
             return;
 
         _encounterCounters[new(kind, seat)] = count;
-        Changed = true;
+        _planningCopy = null;
     }
 
     private static int ActivityIndex(CampusActivityWord kind, int seat)
@@ -117,7 +117,7 @@ internal sealed partial class CampusSocialStatus
             return;
 
         _activityWords[index] = count;
-        Changed = true;
+        _planningCopy = null;
     }
 
     internal void IncrementContactActivity(int seat)
@@ -133,7 +133,7 @@ internal sealed partial class CampusSocialStatus
     internal void SetEncounterPartner(int partnerSlot, string name)
     {
         _encounterPartners[partnerSlot] = name;
-        Changed = true;
+        _planningCopy = null;
     }
 
 }

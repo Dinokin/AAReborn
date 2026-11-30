@@ -48,10 +48,6 @@ internal static class CharacterBodyVisibility
         }
     }
 
-    internal static HashSet<string> TransparentPreviewMaterials(bool male)
-    {
-        return OriginalBodyVisibility.TransparentMaterials(male);
-    }
 
     internal static HashSet<string> HiddenPreviewFrames(XxFrame root, IEnumerable<OriginalBodyVisibility.Branch> branches, HashSet<string>? accessoryFrames)
     {

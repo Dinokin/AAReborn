@@ -89,8 +89,8 @@ internal sealed partial class CampusSocialState
         }
         if (actionId == (int)CampusAction.MurderNotice)
         {
-            sender.RecordEvent(19, 0, sender.Seat, receiver.Seat);
-            receiver.RecordEvent(19, 0, sender.Seat, receiver.Seat);
+            sender.Status.RecordEvent(19, 0, sender.Seat, receiver.Seat);
+            receiver.Status.RecordEvent(19, 0, sender.Seat, receiver.Seat);
         }
     }
 
@@ -179,8 +179,8 @@ internal sealed partial class CampusSocialState
 
         if (actionId is GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction)
         {
-            sender.RecordEvent(AutomaticKissHistoryType, 0, recipient);
-            receiver.RecordEvent(AutomaticKissHistoryType, 0, initiator);
+            sender.Status.RecordEvent(AutomaticKissHistoryType, 0, recipient);
+            receiver.Status.RecordEvent(AutomaticKissHistoryType, 0, initiator);
         }
 
         RecordForcedConversationOutcome(actionId, sender, receiver);
@@ -220,7 +220,7 @@ internal sealed partial class CampusSocialState
             //history merge policy determines the resulting single entry.
             if (repeatedAliasAttempt)
             {
-                receiver.RecordEvent(AutomaticRepeatedAttemptHistoryType, 0, initiator);
+                receiver.Status.RecordEvent(AutomaticRepeatedAttemptHistoryType, 0, initiator);
             }
 
             var moodSourceActor = receiver;
@@ -303,7 +303,7 @@ internal sealed partial class CampusSocialState
         //439510→51AE00: only the departing sender owns event3.
         if (_actors.TryGetValue(initiator, out var sender))
         {
-            sender.RecordEvent(AutomaticPartingHistoryType, 0, recipient);
+            sender.Status.RecordEvent(AutomaticPartingHistoryType, 0, recipient);
         }
     }
 }

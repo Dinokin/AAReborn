@@ -66,7 +66,7 @@ internal sealed partial class CampusSocialState
         return new(conversationOutcome, winner, duration);
     }
 
-    internal void CancelPublicFight(CampusSocialOutcome outcome)
+    internal void CancelPendingFight(CampusSocialOutcome outcome)
     {
         _pendingFights.Remove(outcome);
     }

@@ -34,7 +34,7 @@ internal sealed partial class CampusAutonomy
         int speaker = participants[0];
         for (int index = 1; index < participants.Count; index++)
         {
-            if (Draw() % (index + 1) == 0)
+            if (_draw() % (index + 1) == 0)
                 speaker = participants[index];
         }
 

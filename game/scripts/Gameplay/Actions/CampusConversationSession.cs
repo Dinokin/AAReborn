@@ -280,12 +280,12 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     internal static double DrawManualContestDecisionDelay()
     {
         // 44FB60 seeds this once per conversation for the NPC decision at 44D210.
-        return (ManualContestDecisionMinimumMilliseconds + CampusSocialState.Draw() % ManualContestDecisionDelayChoices) / ManualContestMillisecondsPerSecond;
+        return (ManualContestDecisionMinimumMilliseconds + CampusRandom.Draw() % ManualContestDecisionDelayChoices) / ManualContestMillisecondsPerSecond;
     }
 
     internal CampusResponse ResolveManualContestChallenge()
     {
-        var response = social.ResolveManualContestChallenge(ManualIntervention!, CampusSocialState.Draw);
+        var response = social.ResolveManualContestChallenge(ManualIntervention!, CampusRandom.Draw);
         if (response == CampusResponse.Refused)
             ManualContestResult = CampusConversationContestResult.ChallengeAvoided;
 
@@ -312,7 +312,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         var task = ManualIntervention!;
         ManualContestResult = selection switch
         {
-            null => social.SelectManualContestResult(task, CampusSocialState.Draw),
+            null => social.SelectManualContestResult(task, CampusRandom.Draw),
             EncounterPartnerSelection.ApproachedParticipant => CampusConversationContestResult.ApproachedParticipant,
             EncounterPartnerSelection.Observer => CampusConversationContestResult.Observer,
             EncounterPartnerSelection.Neither => CampusConversationContestResult.Neither,
@@ -333,7 +333,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
 
     internal bool CompleteManualContest()
     {
-        return social.CompleteManualContest(ManualIntervention!, ManualContestResult, CampusSocialState.Draw);
+        return social.CompleteManualContest(ManualIntervention!, ManualContestResult, CampusRandom.Draw);
     }
 
     internal CampusConversationReservation Reservation(bool encounterInterruption, bool publicSlap, bool promisedDate)
@@ -399,10 +399,10 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
             TryArmGust(room);
     }
 
-    internal int BeginThreeCharacterEncounter(CampusEncounterInterruption task, int room, Action<CampusThreeCharacterEncounter>? begin)
+    internal int BeginThreeCharacterEncounter(CampusEncounterInterruption task, Action<CampusThreeCharacterEncounter>? begin)
     {
         var additional = task.ObserverSeat == details.PlayerSeat ? task.OtherSeat : task.ObserverSeat;
-        var encounter = new CampusThreeCharacterEncounter(details.PlayerSeat, task.TargetSeat, additional, room);
+        var encounter = new CampusThreeCharacterEncounter(details.PlayerSeat, task.TargetSeat, additional);
         begin?.Invoke(encounter);
         social.CompleteThreeCharacterEncounter(encounter);
         Action = (int)CampusAction.ThreeCharacterEncounter;
@@ -451,11 +451,11 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         {
             var initiator = Incoming ? Partner : details.PlayerSeat;
             var recipient = Incoming ? details.PlayerSeat : Partner;
-            Outcome = social.ResolveManualNeverMindConversation(initiator, recipient, CampusSocialState.Draw, room);
+            Outcome = social.ResolveManualNeverMindConversation(initiator, recipient, CampusRandom.Draw, room);
         }
         else if (CampusSocialState.IsForcedConversation(Action))
         {
-            Outcome = social.ResolveManualForcedConversation(Action, Partner, details.PlayerSeat, CampusSocialState.Draw, Subject);
+            Outcome = social.ResolveManualForcedConversation(Action, Partner, details.PlayerSeat, CampusRandom.Draw, Subject);
         }
         else if (Incoming && Outcome is { Response: (int)CampusResponse.Accepted } outcome)
         {
@@ -492,7 +492,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
 
     internal bool TryArmGust(int room, Func<int>? readDraw = null)
     {
-        var draw = readDraw ?? CampusSocialState.Draw;
+        var draw = readDraw ?? CampusRandom.Draw;
         var roll = draw() % GustDrawRange;
 
         var member = details.Roster[Partner];

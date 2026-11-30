@@ -61,7 +61,7 @@ internal sealed partial class CampusAutonomy
         var outingState = NpcOutingStateFor(gathering);
         if (gathering.ActionId == (int)CampusAction.GoHome && !outingState.HomeDeparted)
         {
-            _social.ApplyPairedActivity(gathering.ActionId, gathering.Initiator, _class.PlayerSeat, Draw);
+            _social.ApplyPairedActivity(gathering.ActionId, gathering.Initiator, _class.PlayerSeat, _draw);
             outingState.HomeDeparted = true;
         }
 
@@ -186,7 +186,7 @@ internal sealed partial class CampusAutonomy
             TransferNpcPairOutingSeat(participantSeat, venue);
 
         // Always consumed, including the daytime path that skips phase1.
-        outingState.Until = _clock + (NpcOutingMinimumMilliseconds + Draw() % NpcPairOutingDelayChoices) / NpcOutingMillisecondsPerSecond;
+        outingState.Until = _clock + (NpcOutingMinimumMilliseconds + _draw() % NpcPairOutingDelayChoices) / NpcOutingMillisecondsPerSecond;
         outingState.Phase = _period == CampusPeriod.Evening ? NpcOutingPhase.Transition : NpcOutingPhase.Activity;
     }
 
@@ -244,7 +244,7 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        outingState.Until = _clock + (NpcOutingMinimumMilliseconds + Draw() % NpcGroupOutingDelayChoices) / NpcOutingMillisecondsPerSecond;
+        outingState.Until = _clock + (NpcOutingMinimumMilliseconds + _draw() % NpcGroupOutingDelayChoices) / NpcOutingMillisecondsPerSecond;
         outingState.Phase = _period == CampusPeriod.Evening ? NpcOutingPhase.Activity : NpcOutingPhase.Complete;
 
         return false;
@@ -296,7 +296,7 @@ internal sealed partial class CampusAutonomy
                 continue;
             }
             // 4E13B0 walks to a matching station exit before reporting departure readiness.
-            var path = _world.Routes.PathToActivityStationExit(location.Pose.Origin, venue, Draw);
+            var path = _world.Routes.PathToActivityStationExit(location.Pose.Origin, venue, _draw);
             routine.Points.Clear();
             if (QueueLeg(routine, RoutineStage.Departing, path))
             {
@@ -350,7 +350,7 @@ internal sealed partial class CampusAutonomy
                 group.ActionId,
                 group.Initiator,
                 group.Participants,
-                Draw,
+                _draw,
                 absencePeriod: CampusSocialState.IsCampusTime(_class, _period) ? _period : null,
                 contactsApplied: true);
 
@@ -363,7 +363,7 @@ internal sealed partial class CampusAutonomy
             gathering.Invitees,
             _class,
             _period,
-            Draw);
+            _draw);
     }
 
     private bool ContinueNpcHome(Gathering gathering, NpcOutingState outingState)
@@ -386,7 +386,7 @@ internal sealed partial class CampusAutonomy
                 (int)CampusAction.GoHome,
                 initiator,
                 partner,
-                Draw);
+                _draw);
             outingState.HomeDeparted = true;
             foreach (int participantSeat in gathering.Seats)
             {
@@ -431,7 +431,7 @@ internal sealed partial class CampusAutonomy
     private void ReturnNpcOuting(Gathering gathering)
     {
         // 59EF20 transfers every task member, including anyone still en route when the deadline wins.
-        _world.PlaceOutingStationReturn(new(gathering.ActionId, gathering.Initiator, gathering.Invitees), shared: true, Draw);
+        _world.PlaceOutingStationReturn(new(gathering.ActionId, gathering.Initiator, gathering.Invitees), shared: true, _draw);
         foreach (int returningSeat in gathering.Seats)
         {
             if (_routines.TryGetValue(returningSeat, out var routine))

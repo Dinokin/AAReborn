@@ -262,8 +262,8 @@ internal sealed partial class CampusSocialState
                 EncounterSecondContactHistoryType
             })
             {
-                roles[firstRole].RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
-                roles[secondRole].RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
+                roles[firstRole].Status.RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
+                roles[secondRole].Status.RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
             }
         }
 
@@ -421,7 +421,7 @@ internal sealed partial class CampusSocialState
             }
             if (repeatedRefusal)
             {
-                responder.RecordEvent(repeatedRefusalHistoryType, 0, observer);
+                responder.Status.RecordEvent(repeatedRefusalHistoryType, 0, observer);
             }
         }
 

@@ -14,7 +14,6 @@ internal sealed partial class CampusSocialState
         int secondObservedSeat,
         IReadOnlyList<int> sameRoomOthers,
         IReadOnlySet<int> encounterSeats,
-        IReadOnlySet<int> busySeats,
         IReadOnlySet<int>? pairedSeats = null,
         bool isGroupEncounterPair = false,
         bool firstForced = false)

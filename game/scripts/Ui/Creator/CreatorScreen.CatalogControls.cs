@@ -261,7 +261,7 @@ public partial class CreatorScreen
         }
 
         button.Text = "…";
-        RegisterCatalogThumbnail(new(button, catalogField, choice, Document.Gender, scroll, _useCase)
+        RegisterCatalogThumbnail(new(button, catalogField, choice, Document.Gender, scroll)
         {
             PatternSlot = patternSlot
         });

@@ -289,7 +289,7 @@ public partial class EncounterScreen
 
         void SelectPosition(EncounterStyle candidate)
         {
-            if (!CanChangePosition(candidate))
+            if (!Session.CanChangeRenderedPosition() || !Session.CanSelectPosition(candidate))
                 return;
 
             SelectCueRequested?.Invoke();

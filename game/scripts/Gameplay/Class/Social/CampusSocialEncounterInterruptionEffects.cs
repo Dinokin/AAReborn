@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Encounters;
 
@@ -68,7 +69,7 @@ internal sealed partial class CampusSocialState
         var applied = _appliedEncounterInterruptions;
         var marker = new object();
         applied.Add(interruptionResult, marker);
-        draw ??= Draw;
+        draw ??= CampusRandom.Draw;
         Actor[] roles = [observer, targetActor, otherActor];
 
         if (interruption.ActionId == (int)CampusAction.ContestEncounter)

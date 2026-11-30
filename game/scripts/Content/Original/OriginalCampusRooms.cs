@@ -122,15 +122,7 @@ internal sealed class OriginalCampusRooms
 
     internal sealed record Backdrop(string File, Rect2 Bounds, BackdropMode Mode);
 
-    internal sealed record Door(
-        int Destination,
-        Rect2 Bounds,
-        string[] Anchors,
-        Vector2? HintPosition,
-        bool RequiresFollower = false)
-    {
-        internal CampusRoomDoor Route { get; } = new(Destination, Anchors, RequiresFollower);
-    }
+    internal sealed record Door(CampusRoomDoor Route, Rect2 Bounds, Vector2? HintPosition);
 
     internal sealed record Hotspot(Rect2 Bounds, Vector2 HintPosition, string Anchor);
     internal sealed record Clothes(
@@ -305,13 +297,7 @@ internal sealed class OriginalCampusRooms
                 {
                     string[] anchors = hotspotRow[5..7].Where(
                         name => name.Length > 0 && name != "-1").ToArray();
-                    var door = new Door(
-                        destination,
-                        area,
-                        anchors,
-                        hint,
-                        RequiresFollower: requiresFollower);
-                    doors.Add(door);
+                    doors.Add(new(new(destination, anchors, requiresFollower), area, hint));
                 }
             }
             string model = MemberName(carriers, 0);
@@ -335,9 +321,9 @@ internal sealed class OriginalCampusRooms
             string seatGroup = end3DRowIndex + SeatGroupRowOffset < rows.Length ? rows[end3DRowIndex + SeatGroupRowOffset][0] : "";
             int[] exits = doors
                 .Where(
-                    door => !door.RequiresFollower)
+                    door => !door.Route.RequiresFollower)
                 .Select(
-                    door => door.Destination)
+                    door => door.Route.Destination)
                 .Distinct()
                 .ToArray();
             var room = new Room(

@@ -60,10 +60,6 @@ public partial class CreatorScreen : Control
     private static readonly Vector2I CreatorErrorDialogSize = new(460, 160);
     private const double PreviewRefreshDelaySeconds = 0.08;
     internal event Action? Closed;
-    internal int? InitialGender
-    {
-        get; init;
-    }
     private readonly CreatorHistory _history = new();
     private CreatorDocument Document
     {
@@ -117,18 +113,6 @@ public partial class CreatorScreen : Control
         TreeExiting += ReleaseThumbnailResources;
         TreeExiting += () => CloseCreatorPopover(false);
         Layout();
-        try
-        {
-            if (InitialGender is int gender)
-            {
-                global::AAReborn.Characters.Creator.CreatorDocument initialDocument = CreatorDocument.New(gender);
-                LoadDocument(initialDocument, null);
-            }
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException)
-        {
-            ShowError(error.Message);
-        }
     }
 
     private void LoadDocument(CreatorDocument document, string? path)

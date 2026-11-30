@@ -10,11 +10,7 @@ internal sealed class CharacterExpressionTransition
     {
         Idle = 0, Finishing = 1, Blending = 2
     }
-    internal readonly record struct SampledChannel(
-        int PreviousExpressionIndex,
-        int CurrentExpressionIndex,
-        float Progress,
-        ChannelState State);
+    internal readonly record struct SampledChannel(int PreviousExpressionIndex, float Progress);
 
     private int _previousExpressionIndex;
     private int _currentExpressionIndex;
@@ -22,34 +18,16 @@ internal sealed class CharacterExpressionTransition
     private double _transitionEndMilliseconds;
     private bool _complete = true;
 
-    public int DurationMilliseconds
-    {
-        get;
-        set;
-    } = DefaultDurationMilliseconds;
-    public CharacterExpressionTransition(int initialIndex = 0)
-    {
-        _previousExpressionIndex = _currentExpressionIndex = initialIndex;
-    }
-
-    public bool Select(int expressionIndex, double animationMilliseconds, bool immediate = false)
+    public void Select(int expressionIndex, double animationMilliseconds)
     {
         if (expressionIndex == _currentExpressionIndex)
-        {
-            return false;
-        }
+            return;
 
-        if (!immediate)
-        {
-            _previousExpressionIndex = _currentExpressionIndex;
-        }
-
+        _previousExpressionIndex = _currentExpressionIndex;
         _currentExpressionIndex = expressionIndex;
         _begin = animationMilliseconds;
-        _transitionEndMilliseconds = animationMilliseconds + Math.Max(DurationMilliseconds, 0);
-        _complete = immediate;
-
-        return true;
+        _transitionEndMilliseconds = animationMilliseconds + DefaultDurationMilliseconds;
+        _complete = false;
     }
 
     // Supply the animation clock, which pauses with playback. Do not use a
@@ -58,31 +36,19 @@ internal sealed class CharacterExpressionTransition
     {
         if (_complete)
         {
-            return new(
-                _previousExpressionIndex,
-                _currentExpressionIndex,
-                1,
-                ChannelState.Idle);
+            return new(_previousExpressionIndex, 1);
         }
 
         if (animationMilliseconds >= _transitionEndMilliseconds)
         {
             _complete = true;
 
-            return new(
-                _previousExpressionIndex,
-                _currentExpressionIndex,
-                1,
-                ChannelState.Finishing);
+            return new(_previousExpressionIndex, 1);
         }
         double elapsed = animationMilliseconds - _begin;
         double duration = _transitionEndMilliseconds - _begin;
         float fraction = duration == 0 || elapsed == 0 ? 0 : (float)(elapsed / duration);
 
-        return new(
-            _previousExpressionIndex,
-            _currentExpressionIndex,
-            fraction,
-            ChannelState.Blending);
+        return new(_previousExpressionIndex, fraction);
     }
 }

@@ -114,7 +114,7 @@ internal sealed partial class CampusSocialState
                 draw,
                 moodSource) && aftermathEffectRow == 5)
             {
-                moodOwner.RecordEvent(4, 0, moodSource.Seat);
+                moodOwner.Status.RecordEvent(4, 0, moodSource.Seat);
             }
         }
 

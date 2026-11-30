@@ -13,7 +13,6 @@ internal sealed partial class NpcPlanner
         CampusPeriod period,
         int actorMood,
         ClassData details,
-        NpcCandidate[] targets,
         IReadOnlyList<NpcCandidate> subjects,
         CampusSocialState social)
     {
@@ -26,47 +25,10 @@ internal sealed partial class NpcPlanner
             period,
             actorMood,
             details,
-            targets,
             subjects,
             social);
 
         return CoefficientProduct(_actionFactors, _columns[action].ActionFactorColumn, coefficientRows);
-    }
-
-    private float RecipientWeight(
-        int action,
-        int coefficientColumn,
-        int actorSeat,
-        NpcCandidate target,
-        int? recipientOfTopic,
-        CampusPeriod period,
-        int actorMood,
-        ClassData details,
-        CampusSocialState social)
-    {
-        if (!MaySelectOrdinaryCandidate(actorSeat, target.Seat, details) || social.AiActivity(target.Seat).IsLunchWithdrawn)
-        {
-            return 0;
-        }
-
-        var coefficientRows = new SortedSet<int>();
-        EmitRecipientFlags(
-            coefficientRows,
-            action,
-            coefficientColumn,
-            actorSeat,
-            target,
-            recipientOfTopic,
-            period,
-            actorMood,
-            details,
-            social);
-
-        return CoefficientProduct(
-            _targetFactors,
-            coefficientColumn,
-            coefficientRows,
-            stopAtZero: true);
     }
 
     private float RecipientWeightInWorld(

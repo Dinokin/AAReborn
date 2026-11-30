@@ -272,7 +272,7 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
                         continue;
 
                     int previousRoom = path[stepIndex - 1];
-                    if (GetExits(previousRoom).Contains(path[stepIndex]))
+                    if (HasExit(previousRoom, path[stepIndex]))
                         continue;
                 }
 

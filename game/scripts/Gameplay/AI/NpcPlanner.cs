@@ -179,29 +179,7 @@ internal sealed partial class NpcPlanner
             _pendingRetries.Add(seat, retry);
     }
 
-    internal NpcPlan? Plan(
-        int actorSeat,
-        int actorRoom,
-        CampusPeriod period,
-        ClassData details,
-        IReadOnlyList<NpcCandidate> candidates,
-        CampusSocialState social,
-        IReadOnlyList<NpcCandidate>? aboutCandidates = null)
-    {
-        var inputs = new PlanningInputs(new(actorSeat, actorRoom), period, details, social)
-        {
-            Candidates = candidates,
-            Subjects = aboutCandidates
-        };
-
-        var result = new Selection();
-        foreach (var calculate in Select(inputs, null, result))
-            calculate();
-
-        return result.Plan;
-    }
-
-    private IEnumerable<Action> Select(PlanningInputs inputs, PlanningWork? work, Selection result)
+    private IEnumerable<Action> Select(PlanningInputs inputs, PlanningWork work, Selection result)
     {
         var (actor, period, details, social) = inputs;
         int actorSeat = actor.Seat;
@@ -227,20 +205,20 @@ internal sealed partial class NpcPlanner
         {
             NpcPlan? selected;
             int retryFactor = Math.Min((int)retry, PlannerRetryFactorLimit);
-            if (work is null || !work.BranchWeights.TryGetValue(retryFactor, out var branchWeights))
+            if (!work.BranchWeights.TryGetValue(retryFactor, out var branchWeights))
             {
                 branchWeights =
                 [
                     new(PlannerPassiveBranch, BranchWeight(PlannerPassiveBranch, retryFactor, actorSeat, actorRoom, period, details, aboutCandidates ?? candidates, social)),
                     new(PlannerTargetedBranch, BranchWeight(PlannerTargetedBranch, retryFactor, actorSeat, actorRoom, period, details, aboutCandidates ?? candidates, social))
                 ];
-                work?.BranchWeights.Add(retryFactor, branchWeights);
+                work.BranchWeights.Add(retryFactor, branchWeights);
             }
 
             int branch = Pick(branchWeights, drawWhenEmpty: true, fallback: PlannerPassiveBranch);
             if (branch == PlannerTargetedBranch)
             {
-                work?.PrepareEligibility();
+                work.PrepareEligibility();
                 var selectedTargets = aboutCandidates ?? targets;
                 var attempt = new TargetedAttempt(inputs, targets, selectedTargets, moodAxis);
                 foreach (var calculate in TryTargeted(attempt, sociability, work, result))
@@ -248,17 +226,17 @@ internal sealed partial class NpcPlanner
                 selected = result.Plan;
                 // 579E1D ages selection history before checking whether the targeted attempt succeeded.
                 social.AgeSelectionHistory(actorSeat);
-                work?.AgeActionWeights();
+                work.AgeActionWeights();
                 if (selected is { Action: (int)CampusAction.ResumeMeeting } meeting)
                 {
-                    work?.ReadMeeting(meeting.TargetSeat!.Value);
+                    work.ReadMeeting(meeting.TargetSeat!.Value);
                     yield return RestoreMeeting;
-                    if (selected.HasValue && work is not null)
+                    if (selected.HasValue)
                         work.RestoredMeeting = meeting.TargetSeat;
 
                     void RestoreMeeting()
                     {
-                        selected = RestoreMeetingCommand(meeting, targets, selectedTargets);
+                        selected = RestoreMeetingCommand(meeting, selectedTargets);
                     }
                 }
             }
@@ -280,7 +258,7 @@ internal sealed partial class NpcPlanner
         result.Plan = null;
         yield break;
 
-        NpcPlan? RestoreMeetingCommand(NpcPlan meeting, NpcCandidate[] recipients, IReadOnlyList<NpcCandidate> subjects)
+        NpcPlan? RestoreMeetingCommand(NpcPlan meeting, IReadOnlyList<NpcCandidate> subjects)
         {
             int recipient = meeting.TargetSeat!.Value;
             if (social.ActiveMeetingCommand(actorSeat, recipient) is not { } saved)
@@ -302,7 +280,7 @@ internal sealed partial class NpcPlanner
                     return false;
 
                 var coefficientRows = new SortedSet<int>();
-                EmitActionFlags(coefficientRows, saved.Action, actorSeat, actorRoom, period, moodAxis, details, recipients, subjects, social);
+                EmitActionFlags(coefficientRows, saved.Action, actorSeat, actorRoom, period, moodAxis, details, subjects, social);
                 if (!Allows(_actionFactors, columns.ActionFactorColumn, coefficientRows) ||
                     !AllowsTarget(new NpcCandidate(recipient, meeting.Room), columns.Recipient, null))
                     return false;
@@ -496,7 +474,7 @@ internal sealed partial class NpcPlanner
         return branchWeight;
     }
 
-    private IEnumerable<Action> TryTargeted(TargetedAttempt attempt, int sociability, PlanningWork? work, Selection result)
+    private IEnumerable<Action> TryTargeted(TargetedAttempt attempt, int sociability, PlanningWork work, Selection result)
     {
         result.Plan = null;
         var (inputs, targets, subjects, moodAxis) = attempt;
@@ -509,12 +487,11 @@ internal sealed partial class NpcPlanner
             : targets;
         // 57A090 weighs every group before57A3E0 filters its actions. An empty
         // selected group fails its action draw and participates in the retry loop.
-        var weightedGroups = work?.GroupWeights;
+        var weightedGroups = work.GroupWeights;
         if (weightedGroups is null)
         {
             yield return CalculateGroups;
-            if (work is not null)
-                work.GroupWeights = weightedGroups;
+            work.GroupWeights = weightedGroups;
         }
 
         int group = Pick(
@@ -527,13 +504,13 @@ internal sealed partial class NpcPlanner
             yield break;
         }
 
-        if (work is null || !work.ActionWeights.TryGetValue(group, out var actionWeights))
+        if (!work.ActionWeights.TryGetValue(group, out var actionWeights))
         {
             var enabled = _groups[group].Where(IsEnabled).ToArray();
             actionWeights = new ChoiceWeight[enabled.Length];
             if (enabled.Length != 0)
                 yield return CalculateActions;
-            work?.ActionWeights.Add(group, actionWeights);
+            work.ActionWeights.Add(group, actionWeights);
 
             void CalculateActions()
             {
@@ -557,12 +534,12 @@ internal sealed partial class NpcPlanner
             recipientTargets = subjects.Where(CanObserveTarget).OrderBy(candidate => candidate.Seat).ToArray();
 
         var eligible = groupAction ? recipientTargets : Array.FindAll(recipientTargets, CanTarget);
-        if (work is null || !work.RecipientWeights.TryGetValue(actionId, out var recipientWeights))
+        if (!work.RecipientWeights.TryGetValue(actionId, out var recipientWeights))
         {
             recipientWeights = new ChoiceWeight[eligible.Length];
             if (eligible.Length != 0)
                 yield return CalculateRecipients;
-            work?.RecipientWeights.Add(actionId, recipientWeights);
+            work.RecipientWeights.Add(actionId, recipientWeights);
 
             void CalculateRecipients()
             {
@@ -612,7 +589,7 @@ internal sealed partial class NpcPlanner
         }
 
         int? about = null;
-        if (columns.About is { } aboutColumn)
+        if (columns.About is not null)
         {
             var others = subjects.Where(
                 candidate => candidate.Seat != recipient && candidate.Seat != actorSeat &&
@@ -624,12 +601,12 @@ internal sealed partial class NpcPlanner
             }
 
             var topics = others.OrderBy(candidate => candidate.Seat).ToArray();
-            if (work is null || !work.TopicWeights.TryGetValue((actionId, recipient), out var weightedTopicSubjects))
+            if (!work.TopicWeights.TryGetValue((actionId, recipient), out var weightedTopicSubjects))
             {
                 weightedTopicSubjects = new ChoiceWeight[topics.Length];
                 if (topics.Length != 0)
                     yield return CalculateTopics;
-                work?.TopicWeights.Add((actionId, recipient), weightedTopicSubjects);
+                work.TopicWeights.Add((actionId, recipient), weightedTopicSubjects);
 
                 void CalculateTopics()
                 {
@@ -673,12 +650,12 @@ internal sealed partial class NpcPlanner
         {
             weightedGroups = new ChoiceWeight[_groups.Length];
             for (int index = 0; index < weightedGroups.Length; index++)
-                weightedGroups[index] = new(index, GroupWeight(index, actorSeat, actorRoom, period, moodAxis, sociability, details, targets, social));
+                weightedGroups[index] = new(index, GroupWeight(index, actorSeat, actorRoom, period, moodAxis, sociability, details, social));
         }
 
         ChoiceWeight WeighAction(int candidateAction)
         {
-            return new(candidateAction, ActionWeight(candidateAction, actorSeat, actorRoom, period, moodAxis, details, targets, subjects, social));
+            return new(candidateAction, ActionWeight(candidateAction, actorSeat, actorRoom, period, moodAxis, details, subjects, social));
         }
 
         ChoiceWeight WeighRecipient(NpcCandidate candidate)
@@ -718,7 +695,7 @@ internal sealed partial class NpcPlanner
         }
     }
 
-    private NpcPlan? PlanPassive(PlanningInputs inputs, int sociability, int moodAxis, PlanningWork? work)
+    private NpcPlan? PlanPassive(PlanningInputs inputs, int sociability, int moodAxis, PlanningWork work)
     {
         var (actor, period, details, social) = inputs;
         int actorSeat = actor.Seat;
@@ -727,7 +704,7 @@ internal sealed partial class NpcPlanner
         var candidates = inputs.Subjects ?? inputs.Candidates;
         int trainingClubRoom = CampusSchedule.ActivityRoomId(CampusPeriod.ClubActivity, details, member) ?? (int)CampusRoom.AthleticField;
         // 585C00/585D80: prepare, wander, train, or leave. Readiness is reset each period.
-        var operationWeights = work?.PassiveWeights;
+        var operationWeights = work.PassiveWeights;
         if (operationWeights is null)
         {
             operationWeights =
@@ -737,8 +714,7 @@ internal sealed partial class NpcPlanner
                 Weight(PassiveOperation.Train, !Setting("disable_training_study_and_clubs")),
                 Weight(PassiveOperation.GoHome, schoolDay is not null && !Setting("prevent_npc_going_home"))
             ];
-            if (work is not null)
-                work.PassiveWeights = operationWeights;
+            work.PassiveWeights = operationWeights;
         }
         int selectedOperation = Pick(operationWeights);
         if (selectedOperation < 0)
@@ -1024,7 +1000,7 @@ internal sealed partial class NpcPlanner
             operationWeight *= Factor(_passive, 31, operationColumn);
         }
 
-        return NativeIntegerWeight(operationWeight);
+        return CampusAiMath.RoundWeight(operationWeight);
     }
 
     private float TrainingWeight(
@@ -1093,7 +1069,7 @@ internal sealed partial class NpcPlanner
             diligentTraitColumn,
             hasDiligentTrait);
 
-        return NativeIntegerWeight(adjustedTrainingWeight);
+        return CampusAiMath.RoundWeight(adjustedTrainingWeight);
     }
 
     private float RoomWeight(
@@ -1242,7 +1218,7 @@ internal sealed partial class NpcPlanner
             candidateRoom,
             hasRecentFightLoss);
 
-        return NativeIntegerWeight(destinationWeight);
+        return CampusAiMath.RoundWeight(destinationWeight);
     }
 
     private static int Affinity(int actorSeat, int targetSeat, CampusSocialState social)
@@ -1361,11 +1337,6 @@ internal sealed partial class NpcPlanner
         }
 
         return new(selected, selectedWidth);
-    }
-
-    private static float NativeIntegerWeight(float floatWeight)
-    {
-        return CampusAiMath.RoundWeight(floatWeight);
     }
 
     private static float Apply(

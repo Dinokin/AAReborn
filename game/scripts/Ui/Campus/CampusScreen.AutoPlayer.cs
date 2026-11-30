@@ -37,11 +37,6 @@ public partial class CampusScreen
         }
     }
 
-    private void RefreshAutoPlayerPopulationPose()
-    {
-        _autonomy?.RefreshAutoPlayerPose();
-    }
-
     private void RefreshModulePlayerAppearance(int seat)
     {
         if (seat == _details.PlayerSeat && _avatar is not null)
@@ -57,7 +52,7 @@ public partial class CampusScreen
     {
         var location = _world.PlayerLocation;
         bool wasPending = RoomProjectionPending;
-        if (!force && _autonomy?.AutoPlayerControlled != true && !wasPending && location.Room == _room.PresentedRoom)
+        if (!force && (_autonomy is null || !_world.HasAutoPlayer) && !wasPending && location.Room == _room.PresentedRoom)
             return;
 
         // DEVIATION: original AAReborn acknowledged entry before the room could be shown. The view now confirms entry. Reason: missing art needs a retry.

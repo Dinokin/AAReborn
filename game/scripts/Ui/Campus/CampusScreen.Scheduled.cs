@@ -46,7 +46,7 @@ public partial class CampusScreen
         }
     }
 
-    private void BeginPeriodTransition(bool manual)
+    private void BeginPeriodTransition()
     {
         if (_periodTransition is not null && _events.Phase == CampusEventPhase.Result)
         {
@@ -75,7 +75,7 @@ public partial class CampusScreen
             _periodBell.Play();
             _periodBellStarted = Time.GetTicksUsec();
         }
-        _events.BeginPeriod(manual);
+        _events.BeginPeriod();
         ShowPeriodTransition().MouseFilter = MouseFilterEnum.Stop;
         RefreshHud();
         UpdateClassmateRing();
@@ -101,7 +101,7 @@ public partial class CampusScreen
     {
         // Selecting the period's newcomer puts that seat first in the saved list.
         _periodNewcomerSeat = GameSession.Instance.Social.NewcomerSeats.FirstOrDefault(-1);
-        _events.BeginPeriod(manual: false);
+        _events.BeginPeriod();
         SetScheduledPresentation(true);
         ShowPeriodTransition().MouseFilter = MouseFilterEnum.Ignore;
         if (resultShown)
@@ -195,7 +195,7 @@ public partial class CampusScreen
         if (_events.CanReveal(_periodBellRemaining))
         {
             ClearScheduledControls();
-            AdvancePeriodCore(_events.ManualAdvance);
+            AdvancePeriodCore();
             if (_goingHome)
             {
                 return true;
@@ -259,7 +259,7 @@ public partial class CampusScreen
     {
         if (_events.ResultExpired(delta, AutoPlayer))
         {
-            BeginPeriodTransition(manual: false);
+            BeginPeriodTransition();
         }
     }
 
@@ -411,7 +411,7 @@ public partial class CampusScreen
         bool advance = input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left };
         if (_events.Phase == CampusEventPhase.Result && advance)
         {
-            BeginPeriodTransition(manual: false);
+            BeginPeriodTransition();
             GetViewport().SetInputAsHandled();
 
             return true;

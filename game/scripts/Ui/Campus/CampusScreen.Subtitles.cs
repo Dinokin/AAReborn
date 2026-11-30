@@ -79,7 +79,7 @@ public partial class CampusScreen
         if (_worldEncounter is { } encounter && (encounter.EncounterRoom != _currentRoom || encounter.Includes(seat) || _autonomy?.EncounterInterruptionObserverSeat == seat))
             return null;
 
-        Vector3? head = seat == _details.PlayerSeat && _autonomy?.AutoPlayerControlled == true && _avatar is { } player && player.IsVisibleInTree()
+        Vector3? head = seat == _details.PlayerSeat && _autonomy is not null && _world.HasAutoPlayer && _avatar is { } player && player.IsVisibleInTree()
             ? player.SubtitleHeadPosition
             : _population.SubtitleHeadPosition(seat);
 

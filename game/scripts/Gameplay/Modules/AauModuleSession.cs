@@ -42,9 +42,9 @@ internal abstract record AauEventContext;
 
 internal sealed record AauTriggerEvent(AauEventId Id, int Seat, AauEventContext? Context = null, Func<int>? Draw = null);
 
-internal sealed record AauHighDetailContext(int Seat, int OriginalClothing) : AauEventContext
+internal sealed record AauHighDetailContext(int Seat) : AauEventContext
 {
-    internal int Clothing { get; set; } = OriginalClothing;
+    internal required int Clothing { get; set; }
 }
 
 internal sealed partial class AauModuleSession

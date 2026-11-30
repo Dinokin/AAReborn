@@ -201,6 +201,7 @@ internal sealed partial class CampusAutonomy
     private readonly ClassData _class;
     private readonly CampusWorld _world;
     private readonly CampusAutonomyCallbacks _callbacks;
+    private readonly Func<int> _draw;
     private readonly CampusSocialState _social;
     private readonly CampusConversationActions _conversations;
     private readonly CampusGroupRules _groupRules = new();
@@ -219,11 +220,12 @@ internal sealed partial class CampusAutonomy
         _class = details;
         _world = world;
         _callbacks = callbacks;
+        _draw = callbacks.Draw ?? CampusRandom.Draw;
         _social = social;
         _conversations = new CampusConversationActions(social);
         _social.ActiveAutonomy = this;
         _social.AiActivitySource = ReadAiActivity;
-        _planner = new NpcPlanner(Draw, callbacks.ReadMember, world.SchoolDay, () => PublicSlapPrompt is not null);
+        _planner = new NpcPlanner(_draw, callbacks.ReadMember, world.SchoolDay, () => PublicSlapPrompt is not null);
         if (callbacks.Checkpoint is { } checkpoint)
         {
             RestoreCheckpoint(checkpoint);
@@ -460,8 +462,8 @@ internal sealed partial class CampusAutonomy
             var player = _class.PlayerSeat;
             var canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke(plan.Action, actorRoom) == true && !GameSession.EffectiveAutoPlayer && !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action");
             var task = canAskPlayer
-                ? _groupRules.BeginIncoming(plan.Action, actorSeat, actorRoom, _class, period, candidates, _social, Draw, _clock, plan.AboutSeat, (from, to) => _world.Routes.GetExits(from).Contains(to))
-                : _groupRules.Begin(plan.Action, actorSeat, actorRoom, _class, period, candidates, _social, Draw, _clock, plan.AboutSeat, (from, to) => _world.Routes.GetExits(from).Contains(to));
+                ? _groupRules.BeginIncoming(plan.Action, actorSeat, actorRoom, _class, period, candidates, _social, _draw, _clock, plan.AboutSeat, _world.Routes.HasExit)
+                : _groupRules.Begin(plan.Action, actorSeat, actorRoom, _class, period, candidates, _social, _draw, _clock, plan.AboutSeat, _world.Routes.HasExit);
 
             if (task != null)
             {
@@ -617,7 +619,7 @@ internal sealed partial class CampusAutonomy
                     return;
 
                 if (routine.Plan.Action is >= SoloIntelligenceTrainingAction and <= SoloClubTrainingAction)
-                    _social.CompleteTraining(routine.Seat, routine.Plan.Action, Draw);
+                    _social.CompleteTraining(routine.Seat, routine.Plan.Action, _draw);
 
                 Finish(routine);
             }
@@ -812,7 +814,7 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
-        if (AdvanceOrdinaryLinkMotion(routine, delta))
+        if (AdvanceOrdinaryLinkMotion(routine))
             return;
 
         if (routine.Stage is not (RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach or RoutineStage.Local or RoutineStage.Departing) || _world.Location(routine.Seat) is not { } location)
@@ -1115,7 +1117,7 @@ internal sealed partial class CampusAutonomy
         if (TryCancelPublicContact(routine))
             return;
 
-        if (TryCancelPublicFight(routine))
+        if (TryCancelPendingFight(routine))
             return;
 
         if (TryCancelPublicConversationReaction(routine))
@@ -1169,7 +1171,7 @@ internal sealed partial class CampusAutonomy
             return false;
 
         var teacherRunThresholdOffset = _world.Location(GameSession.TeacherSeat) is { } teacher && teacher.Room == currentRoom ? TeacherWanderRunThresholdOffset : 0;
-        var roll = Draw() % WanderRunRollChoices;
+        var roll = _draw() % WanderRunRollChoices;
 
         // AA2Play 0x575e10 mood and teacher adjustment for action -1.
         return _social.MoodAxis(actorSeat) switch
@@ -1222,7 +1224,7 @@ internal sealed partial class CampusAutonomy
         if (routine.ObservingFight || routine.PublicReactionEscape || _encounterReactionActors.Contains(routine.Seat))
             return (bonus + ObservationAnimationRate) * teacher * trait;
 
-        _ = Draw(); // 56C8CE consumes a draw even though its result is overwritten.
+        _ = _draw(); // 56C8CE consumes a draw even though its result is overwritten.
         var wanderMoodAxis = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? RunningArousedMood : _social.MoodAxis(routine.Seat);
         float[] moodSpeed = [EnergeticWanderAnimationRate, EmbarrassedWanderAnimationRate, JealousWanderAnimationRate, AngryWanderAnimationRate, SadWanderAnimationRate, RelaxedWanderAnimationRate, 1, SeriousWanderAnimationRate, NormalWanderAnimationRate];
 

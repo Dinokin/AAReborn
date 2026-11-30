@@ -88,7 +88,7 @@ internal sealed partial class AauModuleSession
             GustEnabled = false;
 
         if (current.DeferredStyle && _game.ModuleMemberAt(seat)?.CharacterId == current.Character)
-            _game.ModuleSchoolDay?.RefreshAppearance(seat);
+            _game.Social.SchoolDay?.RefreshAppearance(seat);
     }
 
     internal int HighDetailConversationSeat(int slot)
@@ -123,12 +123,12 @@ internal sealed partial class AauModuleSession
         state.Style = index;
         if (HighDetailAt(seat) is { } presented && presented.Character == member.CharacterId)
         {
-            _game.ModuleSchoolDay?.DeferStyle(seat, previous);
+            _game.Social.SchoolDay?.DeferStyle(seat, previous);
             presented.DeferredStyle = true;
         }
         else
         {
-            _game.ModuleSchoolDay?.RefreshAppearance(seat);
+            _game.Social.SchoolDay?.RefreshAppearance(seat);
         }
     }
 
@@ -184,7 +184,7 @@ internal sealed partial class AauModuleSession
         if (_game.ModuleMemberAt(seat) is null)
             return -1;
 
-        return _game.ModuleSchoolDay?.Outfit(seat) ?? (int)WardrobeSlot.Uniform;
+        return _game.Social.SchoolDay?.Outfit(seat) ?? (int)WardrobeSlot.Uniform;
     }
 
     private void SetClothing(int seat, int clothing, AauTriggerEvent signal)
@@ -200,7 +200,7 @@ internal sealed partial class AauModuleSession
         else
         {
             var clothingState = (ClothingPreviewState)state;
-            if (_game.ModuleSchoolDay is { } schoolDay && schoolDay.HasStudent(seat))
+            if (_game.Social.SchoolDay is { } schoolDay && schoolDay.HasStudent(seat))
                 schoolDay.SetClothingState(seat, clothingState, fromModule: true);
 
             if (HighDetailAt(seat) is { } appearance)
@@ -214,7 +214,7 @@ internal sealed partial class AauModuleSession
             return;
 
         int effectiveBranch = (uint)branch <= LastSkirtBranch ? branch : NoSkirt;
-        _game.ModuleSchoolDay!.SetSkirtState(seat, effectiveBranch);
+        _game.Social.SchoolDay!.SetSkirtState(seat, effectiveBranch);
         if (HighDetailAt(seat) is { } appearance)
             appearance.Wardrobe = (appearance.Wardrobe ?? new()) with { Skirt = effectiveBranch };
     }
@@ -224,13 +224,13 @@ internal sealed partial class AauModuleSession
         if (!HasSkirt(seat))
             return NoSkirt;
 
-        var appearance = _game.ModuleSchoolDay!.Appearance(seat);
+        var appearance = _game.Social.SchoolDay!.Appearance(seat);
         return appearance.Skirt ?? Math.Min((int)appearance.ReadOutfit(_game.ModuleMemberAt(seat)!).SkirtLength, LastSkirtBranch);
     }
 
     private bool HasSkirt(int seat)
     {
-        if (_game.ModuleMemberAt(seat) is not { ModelGender: 1 } member || _game.ModuleSchoolDay is not { } schoolDay || !schoolDay.HasStudent(seat))
+        if (_game.ModuleMemberAt(seat) is not { ModelGender: 1 } member || _game.Social.SchoolDay is not { } schoolDay || !schoolDay.HasStudent(seat))
             return false;
 
         var appearance = schoolDay.Appearance(seat);

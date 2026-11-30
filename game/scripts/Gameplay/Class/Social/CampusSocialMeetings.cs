@@ -23,19 +23,6 @@ internal sealed partial class CampusSocialState
         return -1;
     }
 
-    internal void EnterMeetingPeriod(CampusPeriod incoming)
-    {
-        //519D30 promotes only when entering these free-time periods.
-        if (incoming is not (CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs or CampusPeriod.Evening))
-        {
-            return;
-        }
-        foreach (var actor in _actors.Values)
-        {
-            actor.Status.PromoteMeetings();
-        }
-    }
-
     internal CampusDeferredCommand? ActiveMeetingCommand(int initiator, int recipient)
     {
         return _actors[initiator].Status.ActiveMeetingCommand(recipient, normalizeRequest: _planningPreferences is null);

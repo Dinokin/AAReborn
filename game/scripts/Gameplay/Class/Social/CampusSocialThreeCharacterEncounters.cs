@@ -1,13 +1,9 @@
-using AAReborn.Gameplay.Actions;
-
 namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed record CampusThreeCharacterEncounter(
     int InitiatorSeat,
     int RecipientSeat,
-    int ThirdSeat,
-    int EncounterRoom,
-    int ActionId = (int)CampusAction.JoinThreeCharacterEncounter);
+    int ThirdSeat);
 
 internal sealed partial class CampusSocialState
 {
@@ -76,7 +72,7 @@ internal sealed partial class CampusSocialState
 
         ownerActor.Status.AddEncounterCounter(EncounterCounterKind.CombinedClimaxes, ThreeCharacterPairClimaxes, partner.Seat);
         ownerActor.Status.AddEncounterCounter(EncounterCounterKind.SharedClimaxes, 1, partner.Seat);
-        ownerActor.RecordEvent(ThreeCharacterEncounterEvent, 0, partner.Seat);
+        ownerActor.Status.RecordEvent(ThreeCharacterEncounterEvent, 0, partner.Seat);
         int previousCompatibility = ownerActor.CompatibilityWith(partner.Seat);
         int minimumCompatibility = previousCompatibility > 0 ? 1 : 0;
         int increased = previousCompatibility + ThreeCharacterCompatibilityGain;

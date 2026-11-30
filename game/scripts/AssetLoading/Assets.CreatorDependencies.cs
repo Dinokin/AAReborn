@@ -91,11 +91,7 @@ public partial class Assets
             return packs;
 
         var matchedPacks = packs.ToArray();
-        var dependencyCapture = _creatorCapture;
-        var utf8Encoding = Encoding.UTF8;
-        var packListing = string.Join("\n", matchedPacks);
-        var packListingBytes = utf8Encoding.GetBytes(packListing);
-        dependencyCapture.Record("packs", prefix, member, packListingBytes);
+        _creatorCapture.Record("packs", prefix, member, EncodePackListing(matchedPacks));
 
         return matchedPacks;
     }
@@ -109,7 +105,7 @@ public partial class Assets
             case "registered":
                 return _installation?.ReadRegisteredMember(dependency.Pack, dependency.Member);
             case "packs":
-                return ReadPackDependency(dependency);
+                return EncodePackListing(_installation?.MemberPacks(dependency.Pack, dependency.Member) ?? []);
             case "pattern":
                 return ReadPatternDependency(dependency);
             case "loose":
@@ -122,13 +118,9 @@ public partial class Assets
         }
     }
 
-    private byte[] ReadPackDependency(CreatorAssetDependency dependency)
+    private static byte[] EncodePackListing(IEnumerable<string> packs)
     {
-        var encoding = Encoding.UTF8;
-        var packs = _installation?.MemberPacks(dependency.Pack, dependency.Member) ?? [];
-        var listing = string.Join("\n", packs);
-
-        return encoding.GetBytes(listing);
+        return Encoding.UTF8.GetBytes(string.Join("\n", packs));
     }
 
     private byte[]? ReadPatternDependency(CreatorAssetDependency dependency)

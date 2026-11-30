@@ -196,7 +196,7 @@ internal sealed partial class CampusAutonomy
                 continue;
 
             var stems = NpcEncounterVoiceStems[group];
-            var stem = stems[Draw() % stems.Length];
+            var stem = stems[_draw() % stems.Length];
             var suffix = "_" + stem;
             var voice = new CharacterVoiceClip(member.Personality, new CharacterVoiceAddress(suffix, CharacterVoiceSource.Suffix));
             if (_world.Location(speakerSeat) is not { } actor || _callbacks.PrepareSpeech?.Invoke(new(speakerSeat, actor.Room, voice)) is not { } playback)
@@ -263,7 +263,7 @@ internal sealed partial class CampusAutonomy
         if (elapsed < ParticipantReactionDelayMilliseconds)
             return null;
 
-        var reaction = _social.SelectEncounterParticipantReaction(participant, request, perception.PerceivedSeats, perception.OtherRoomSeats, Draw);
+        var reaction = _social.SelectEncounterParticipantReaction(participant, request, perception.PerceivedSeats, perception.OtherRoomSeats, _draw);
         if (reaction.HasValue)
             _encounterParticipantElapsed[participant] = 0;
 
@@ -299,7 +299,7 @@ internal sealed partial class CampusAutonomy
     private void CompleteNpcEncounter(Routine routine, NpcEncounterState encounter)
     {
         var request = encounter.Session.Request;
-        _social.RecordEncounterExit(request, encounter.Session, Draw);
+        _social.RecordEncounterExit(request, encounter.Session, _draw);
         RestoreNpcEncounterClothing(request);
         encounter.Ending = true;
         encounter.Style = null;
@@ -329,10 +329,10 @@ internal sealed partial class CampusAutonomy
 
     private void AdvanceNpcEncounter(Routine routine, NpcEncounterState encounter, bool starting)
     {
-        encounter.Style = encounter.Session.AdvanceSimulation(encounter.Styles, Draw);
+        encounter.Style = encounter.Session.AdvanceSimulation(encounter.Styles, _draw);
         // 43FA10 consumes the next deadline even on the final failed selection.
         if (!starting || encounter.Style is not null)
-            routine.Until = _clock + (NpcEncounterMinimumMilliseconds + Draw() % NpcEncounterDelayChoices) / EncounterMillisecondsPerSecond;
+            routine.Until = _clock + (NpcEncounterMinimumMilliseconds + _draw() % NpcEncounterDelayChoices) / EncounterMillisecondsPerSecond;
 
         if (encounter.Style is null)
         {
@@ -370,7 +370,7 @@ internal sealed partial class CampusAutonomy
         {
             SpeechStopped?.Invoke(encounter.Session.Request.InitiatorSeat);
             SpeechStopped?.Invoke(encounter.Session.Request.RecipientSeat);
-            _social.RecordInterruptedEncounterExit(encounter.Session.Request, encounter.Session, Draw);
+            _social.RecordInterruptedEncounterExit(encounter.Session.Request, encounter.Session, _draw);
             RestoreNpcEncounterClothing(encounter.Session.Request);
         }
     }

@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using Godot;
 using AAReborn.Gameplay.Class;
 
@@ -115,7 +116,7 @@ internal sealed partial class ClubPicker : ClassMenuScreen
             Size = bounds.Size,
             MouseFilter = MouseFilterEnum.Ignore,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            Texture = Texture(file),
+            Texture = Assets.Instance.Texture(file),
         };
         parent.AddChild(art);
 

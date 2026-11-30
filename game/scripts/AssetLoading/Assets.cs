@@ -50,11 +50,6 @@ public partial class Assets : Node
         Instance = this;
     }
 
-    internal static void ConfigureInstallation(string? directory, string error)
-    {
-        ConfigureFiles(directory is null ? null : new DesktopInstallationFiles(directory), error);
-    }
-
     internal static void ConfigureFiles(IInstallationFiles? files, string error)
     {
         _configuredFiles = files;
@@ -91,7 +86,7 @@ public partial class Assets : Node
 
     public Texture2D? Texture(string name)
     {
-        return Texture(UiPack, name);
+        return Texture(UiPack, name, _textures);
     }
 
     internal Texture2D? Texture(string pack, string name)
@@ -258,14 +253,14 @@ public partial class Assets : Node
         });
     }
 
-    internal AudioStream? LoadKaraokeTrack(int personality, Func<int, int> chooseTrackIndex)
+    internal AudioStream? LoadKaraokeTrack(int personality)
     {
         if (_installation is not { } installation || Personalities.Find(personality) is not { } entry)
             return null;
 
         try
         {
-            return installation.ReadKaraokeTrack(entry.DisplayName, chooseTrackIndex);
+            return installation.ReadKaraokeTrack(entry.DisplayName);
         }
         catch (Exception error) when (IsAssetError(error))
         {
@@ -618,7 +613,7 @@ public partial class Assets : Node
             return bytes is null ? null : AudioDecoder.Decode(bytes, name);
         }
 
-        public AudioStream? ReadKaraokeTrack(string personality, Func<int, int> chooseTrackIndex)
+        public AudioStream? ReadKaraokeTrack(string personality)
         {
             // 5A01E0 checks WAV and Ogg files in the singer's original sound folder.
             var relative = $"sound/{personality}";
@@ -633,7 +628,7 @@ public partial class Assets : Node
             if (songs.Length == 0)
                 return null;
 
-            var song = songs[chooseTrackIndex(songs.Length)];
+            var song = songs[Random.Shared.Next(songs.Length)];
 
             var songBytes = ReadLoose(song);
             var songFileName = Path.GetFileName(song);
