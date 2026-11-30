@@ -151,10 +151,9 @@ public partial class CreatorScreen
             _bottom
         })
         {
-            Panel chromePanel = panel;
             StringName panelStyleName = "panel";
             StyleBox chromeStyle = Chrome();
-            chromePanel.AddThemeStyleboxOverride(panelStyleName, chromeStyle);
+            panel.AddThemeStyleboxOverride(panelStyleName, chromeStyle);
         }
 
         var role = Text(_top, "CHARACTER CREATOR", ChromeLabelFontSize);
@@ -211,7 +210,6 @@ public partial class CreatorScreen
         {
             string name = category.ToString();
             Node navigationParent = _nav;
-            string categoryLabel = name;
             float categoryY = NavigationStartY + NavigationStep * categoryRow++;
             Rect2 categoryBounds = new(
                 NavigationButtonX,
@@ -220,8 +218,8 @@ public partial class CreatorScreen
                 NavigationButtonHeight);
             var button = IconButton(
                 navigationParent,
-                categoryLabel,
-                categoryLabel,
+                name,
+                name,
                 categoryBounds,
                 () => SelectCategory(category));
             button.Alignment = HorizontalAlignment.Center;
@@ -371,11 +369,10 @@ public partial class CreatorScreen
         CloseCreatorPopover(false);
         float width = Mathf.Max(MinimumCreatorWidth, Size.X);
         float height = Mathf.Max(MinimumCreatorHeight, Size.Y);
-        float contentTop = HeaderHeight;
         float viewWidth = width - NavigationWidth - InspectorWidth;
         float inspectorX = width - InspectorWidth;
-        float viewHeight = height - contentTop - FooterHeight;
-        float inspectorHeight = height - contentTop;
+        float viewHeight = height - HeaderHeight - FooterHeight;
+        float inspectorHeight = height - HeaderHeight;
         float bottomY = height - FooterHeight;
         var topBounds = new Rect2(
             0,
@@ -389,12 +386,12 @@ public partial class CreatorScreen
             inspectorHeight);
         var inspectorBounds = new Rect2(
             inspectorX,
-            contentTop,
+            HeaderHeight,
             InspectorWidth,
             inspectorHeight);
         var viewBounds = new Rect2(
             NavigationWidth,
-            contentTop,
+            HeaderHeight,
             viewWidth,
             viewHeight);
         var bottomBounds = new Rect2(
@@ -408,7 +405,7 @@ public partial class CreatorScreen
         Bounds(_previewBackdrop, viewBounds);
         Bounds(_preview, viewBounds);
         Bounds(_bottom, bottomBounds);
-        float cameraY = contentTop + CameraToolsInset;
+        float cameraY = HeaderHeight + CameraToolsInset;
         float cameraX = NavigationWidth + CameraToolsInset;
         var cameraBounds = new Rect2(
             cameraX,
@@ -419,7 +416,7 @@ public partial class CreatorScreen
 
         float propertyTop = _category == CreatorCategory.Identity ? IdentityPropertyTop : OtherPropertyTop;
         float propertyWidth = InspectorWidth - PropertyHorizontalMargins;
-        float propertyHeight = height - contentTop - propertyTop - PropertyBottomMargin;
+        float propertyHeight = height - HeaderHeight - propertyTop - PropertyBottomMargin;
         var propertyBounds = new Rect2(
             PropertyLeftMargin,
             propertyTop,
@@ -481,12 +478,11 @@ public partial class CreatorScreen
                 MouseDefaultCursorShape = CursorShape.PointingHand
             };
             button.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
-            Button sectionButton = button;
             StringName normalStyleName = "normal";
             Color sectionBackground = name == Section ? Accent : new Color("30333b");
             Color? sectionBorder = name == Section ? new Color("69b5ff") : new Color("525660");
             StyleBox sectionStyle = Box(sectionBackground, sectionBorder);
-            sectionButton.AddThemeStyleboxOverride(normalStyleName, sectionStyle);
+            button.AddThemeStyleboxOverride(normalStyleName, sectionStyle);
             _sectionTabs.AddChild(button);
             button.Pressed += () =>
             {
@@ -557,9 +553,8 @@ public partial class CreatorScreen
         Color thumbnailBackground = new("8d8b92");
         Color? thumbnailBorder = selected ? new Color("63b5ff") : new Color("a1a0a6");
         var style = Box(thumbnailBackground, thumbnailBorder);
-        StyleBoxFlat thumbnailStyle = style;
         int borderWidth = selected ? ThumbnailSelectedBorderWidth : ThumbnailBorderWidth;
-        thumbnailStyle.SetBorderWidthAll(borderWidth);
+        style.SetBorderWidthAll(borderWidth);
         style.ContentMarginLeft = ThumbnailMargin;
         style.ContentMarginRight = ThumbnailMargin;
         style.ContentMarginTop = ThumbnailMargin;
@@ -593,50 +588,44 @@ public partial class CreatorScreen
             },
             DefaultFontSize = DefaultTextFontSize
         };
-        Theme panelTheme = theme;
         StringName panelStyleName = "panel";
         StringName panelControlType = "Panel";
         StyleBox panelStyle = Chrome();
-        panelTheme.SetStylebox(panelStyleName, panelControlType, panelStyle);
+        theme.SetStylebox(panelStyleName, panelControlType, panelStyle);
         foreach (string controlType in new[]
         {
             "Button",
             "OptionButton"
         })
         {
-            Theme normalTheme = theme;
             StringName normalStyleName = "normal";
             StringName normalControlType = controlType;
             var normalBackground = new Color("30333b");
             var normalBorder = new Color("565963");
             StyleBox normalStyle = Box(normalBackground, normalBorder);
-            normalTheme.SetStylebox(normalStyleName, normalControlType, normalStyle);
-            Theme hoverTheme = theme;
+            theme.SetStylebox(normalStyleName, normalControlType, normalStyle);
             StringName hoverStyleName = "hover";
             StringName hoverControlType = controlType;
             var hoverBackground = new Color("3c424d");
             var hoverBorder = new Color("8694a8");
             StyleBox hoverStyle = Box(hoverBackground, hoverBorder);
-            hoverTheme.SetStylebox(hoverStyleName, hoverControlType, hoverStyle);
-            Theme pressedTheme = theme;
+            theme.SetStylebox(hoverStyleName, hoverControlType, hoverStyle);
             StringName pressedStyleName = "pressed";
             StringName pressedControlType = controlType;
             var pressedBackground = new Color("2879d1");
             StyleBox pressedStyle = Box(pressedBackground, Accent);
-            pressedTheme.SetStylebox(pressedStyleName, pressedControlType, pressedStyle);
-            Theme disabledTheme = theme;
+            theme.SetStylebox(pressedStyleName, pressedControlType, pressedStyle);
             StringName disabledStyleName = "disabled";
             StringName disabledControlType = controlType;
             var disabledBackground = new Color("292c33");
             var disabledBorder = new Color("41444c");
             StyleBox disabledStyle = Box(disabledBackground, disabledBorder);
-            disabledTheme.SetStylebox(disabledStyleName, disabledControlType, disabledStyle);
-            Theme focusTheme = theme;
+            theme.SetStylebox(disabledStyleName, disabledControlType, disabledStyle);
             StringName focusStyleName = "focus";
             StringName focusControlType = controlType;
             var focusBorder = new Color("8bc9ff");
             StyleBox focusStyle = Box(Colors.Transparent, focusBorder);
-            focusTheme.SetStylebox(focusStyleName, focusControlType, focusStyle);
+            theme.SetStylebox(focusStyleName, focusControlType, focusStyle);
             theme.SetColor("font_color", controlType, Ink);
             var disabledFontColor = new Color("858a96");
             theme.SetColor("font_disabled_color", controlType, disabledFontColor);
@@ -666,19 +655,17 @@ public partial class CreatorScreen
             "TextEdit"
         })
         {
-            Theme inputNormalTheme = theme;
             StringName inputNormalStyleName = "normal";
             StringName inputNormalControlType = controlType;
             var inputBackground = new Color("1e2128");
             var inputBorder = new Color("4c505a");
             StyleBox inputNormalStyle = Box(inputBackground, inputBorder);
-            inputNormalTheme.SetStylebox(inputNormalStyleName, inputNormalControlType, inputNormalStyle);
-            Theme inputFocusTheme = theme;
+            theme.SetStylebox(inputNormalStyleName, inputNormalControlType, inputNormalStyle);
             StringName inputFocusStyleName = "focus";
             StringName inputFocusControlType = controlType;
             var focusedInputBackground = new Color("1e2128");
             StyleBox inputFocusStyle = Box(focusedInputBackground, Accent);
-            inputFocusTheme.SetStylebox(inputFocusStyleName, inputFocusControlType, inputFocusStyle);
+            theme.SetStylebox(inputFocusStyleName, inputFocusControlType, inputFocusStyle);
             theme.SetColor("font_color", controlType, Ink);
         }
         var trackColor = new Color("535761");
@@ -693,16 +680,14 @@ public partial class CreatorScreen
         theme.SetStylebox("slider", "HSlider", track);
         theme.SetStylebox("grabber_area", "HSlider", fill);
         theme.SetStylebox("grabber_area_highlight", "HSlider", fill);
-        Theme sliderGrabberTheme = theme;
         StringName sliderGrabberName = "grabber";
         StringName sliderGrabberControlType = "HSlider";
         Texture2D sliderGrabberIcon = CreatorIcons.Get("knob");
-        sliderGrabberTheme.SetIcon(sliderGrabberName, sliderGrabberControlType, sliderGrabberIcon);
-        Theme sliderHighlightTheme = theme;
+        theme.SetIcon(sliderGrabberName, sliderGrabberControlType, sliderGrabberIcon);
         StringName sliderHighlightName = "grabber_highlight";
         StringName sliderHighlightControlType = "HSlider";
         Texture2D sliderHighlightIcon = CreatorIcons.Get("knob");
-        sliderHighlightTheme.SetIcon(sliderHighlightName, sliderHighlightControlType, sliderHighlightIcon);
+        theme.SetIcon(sliderHighlightName, sliderHighlightControlType, sliderHighlightIcon);
         var scrollTrackColor = new Color("24272e");
         var scrollTrack = Box(scrollTrackColor, scrollTrackColor);
         scrollTrack.ContentMarginLeft = ScrollbarThemeMargin;
@@ -715,17 +700,15 @@ public partial class CreatorScreen
         thumb.SetBorderWidthAll(0);
         theme.SetStylebox("scroll", "VScrollBar", scrollTrack);
         theme.SetStylebox("grabber", "VScrollBar", thumb);
-        Theme scrollbarHighlightTheme = theme;
         StringName scrollbarHighlightName = "grabber_highlight";
         StringName scrollbarHighlightControlType = "VScrollBar";
         var highlightedScrollbarBackground = new Color("8793a5");
         StyleBox scrollbarHighlightStyle = Box(highlightedScrollbarBackground);
-        scrollbarHighlightTheme.SetStylebox(scrollbarHighlightName, scrollbarHighlightControlType, scrollbarHighlightStyle);
-        Theme scrollbarPressedTheme = theme;
+        theme.SetStylebox(scrollbarHighlightName, scrollbarHighlightControlType, scrollbarHighlightStyle);
         StringName scrollbarPressedName = "grabber_pressed";
         StringName scrollbarPressedControlType = "VScrollBar";
         StyleBox scrollbarPressedStyle = Box(Accent);
-        scrollbarPressedTheme.SetStylebox(scrollbarPressedName, scrollbarPressedControlType, scrollbarPressedStyle);
+        theme.SetStylebox(scrollbarPressedName, scrollbarPressedControlType, scrollbarPressedStyle);
 
         return theme;
     }

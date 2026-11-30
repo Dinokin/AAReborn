@@ -50,7 +50,6 @@ internal sealed partial class CampusSocialState
         if (candidates.Length >= GroupEncounterMedianNineMinimum)
         {
             int step = candidates.Length / GroupEncounterMedianDivisor;
-            int firstStep = step;
             int secondStep = step * 2;
             int middleBefore = middle - step;
             int middleAfter = middle + step;
@@ -59,7 +58,7 @@ internal sealed partial class CampusSocialState
             SortGroupEncounterMedian(
                 candidates,
                 0,
-                firstStep,
+                step,
                 secondStep);
             SortGroupEncounterMedian(
                 candidates,
@@ -73,7 +72,7 @@ internal sealed partial class CampusSocialState
                 last);
             SortGroupEncounterMedian(
                 candidates,
-                firstStep,
+                step,
                 middle,
                 lastBefore);
         }

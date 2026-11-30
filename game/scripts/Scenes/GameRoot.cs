@@ -1022,14 +1022,12 @@ public partial class GameRoot : Control
             "color:a",
             1.0,
             duration);
-        Tween swapTween = tween;
         Callable swapCallback = Callable.From(
             swap);
-        swapTween.TweenCallback(
+        tween.TweenCallback(
             swapCallback);
-        Tween revealTween = tween;
         double revealSeconds = revealDuration ?? duration;
-        Reveal(revealTween, revealSeconds);
+        Reveal(tween, revealSeconds);
     }
 
     private Tween BeginFade(Color tint, float alpha)

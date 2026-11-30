@@ -258,11 +258,11 @@ public partial class CharacterPreview : TextureRect
     public override void _Ready()
     {
         VisibilityChanged += _cameraTouch.Reset;
-        if (_conversationView is { } view)
+        if (_conversationView != null)
         {
-            view._secondParticipant = this;
+            _conversationView._secondParticipant = this;
             _camera.AddToGroup(CharacterShadows.SharedShadowCameraGroup);
-            Material = view.Material;
+            Material = _conversationView.Material;
         }
         else
         {
@@ -296,9 +296,9 @@ public partial class CharacterPreview : TextureRect
         _viewport.AddChild(new WorldEnvironment { Environment = _displayEnvironment });
         _viewport.AddChild(_camera);
         _viewport.AddChild(new CharacterDrawOrder { DirectionalShadowLight = _lightingPass });
-        if (CameraCenterMarker is { } marker)
+        if (CameraCenterMarker != null)
         {
-            marker.Texture = LoadCameraCenter();
+            CameraCenterMarker.Texture = LoadCameraCenter();
         }
 
         _viewport.AddChild(_lightingPass);
@@ -308,16 +308,16 @@ public partial class CharacterPreview : TextureRect
 
     public override void _ExitTree()
     {
-        if (_conversationView is { } view)
+        if (_conversationView != null)
         {
             ClearModel();
-            view.SetConversationPartner(null);
-            view._secondParticipant = null;
-            if (view.PreviewAvailable)
+            _conversationView.SetConversationPartner(null);
+            _conversationView._secondParticipant = null;
+            if (_conversationView.PreviewAvailable)
             {
-                view._model!.Show();
-                view.Texture = _viewport.GetTexture();
-                view.UpdateConversationViewport();
+                _conversationView._model!.Show();
+                _conversationView.Texture = _viewport.GetTexture();
+                _conversationView.UpdateConversationViewport();
             }
             else
             {
@@ -344,9 +344,9 @@ public partial class CharacterPreview : TextureRect
 
     private void UpdateConversationViewport()
     {
-        if (_conversationView is { } view)
+        if (_conversationView != null)
         {
-            view.UpdateConversationViewport();
+            _conversationView.UpdateConversationViewport();
 
             return;
         }
@@ -402,7 +402,7 @@ public partial class CharacterPreview : TextureRect
         CameraCenterMarker?.Hide();
         try
         {
-            var lighting = _conversationView is { } view ? view.PrepareLighting(false) : PrepareLighting(resetCamera);
+            var lighting = _conversationView != null ? _conversationView.PrepareLighting(false) : PrepareLighting(resetCamera);
             var wardrobeMode = (EditorInput || WardrobeEditor, resetCamera) switch
             {
                 (false, _) => CharacterModel.WardrobePreviewMode.ReadOnly,
@@ -723,10 +723,9 @@ public partial class CharacterPreview : TextureRect
         {
             if (rig.FindBone(name) is var bone && bone >= 0)
             {
-                Node3D modelRoot = model;
                 Vector3 targetInSkeletonSpace = rig.GetBoneGlobalPose(bone).Origin;
 
-                return modelRoot.ToGlobal(targetInSkeletonSpace);
+                return model.ToGlobal(targetInSkeletonSpace);
             }
         }
 
@@ -834,11 +833,11 @@ public partial class CharacterPreview : TextureRect
         }
         if (inputEvent is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } button)
         {
-            if (CameraCenterMarker is { } marker)
+            if (CameraCenterMarker != null)
             {
                 bool dragging = button.Pressed || (button.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right)) != 0;
                 bool showFocus = GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true;
-                marker.Visible = dragging && showFocus;
+                CameraCenterMarker.Visible = dragging && showFocus;
             }
 
             return;
@@ -849,10 +848,10 @@ public partial class CharacterPreview : TextureRect
         }
 
         var buttons = motion.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right);
-        if (CameraCenterMarker is { } center)
+        if (CameraCenterMarker != null)
         {
             bool showFocus = GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true;
-            center.Visible = buttons != 0 && showFocus;
+            CameraCenterMarker.Visible = buttons != 0 && showFocus;
         }
 
         var delta = motion.Relative;
@@ -884,10 +883,10 @@ public partial class CharacterPreview : TextureRect
         if (_cameraTouch.Handle(input) is not { } gesture)
             return false;
 
-        if (CameraCenterMarker is { } marker)
+        if (CameraCenterMarker != null)
         {
             bool showFocus = GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true;
-            marker.Visible = _cameraTouch.Active && showFocus;
+            CameraCenterMarker.Visible = _cameraTouch.Active && showFocus;
         }
         if (gesture.Orbit != Vector2.Zero)
             OrbitCamera(gesture.Orbit);
@@ -933,13 +932,13 @@ public partial class CharacterPreview : TextureRect
         var orbit = Basis.FromEuler(angles);
         var cameraPosition = _focus + orbit.Z * _distance;
         _camera.Transform = new Transform3D(orbit, cameraPosition);
-        if (CameraCenterMarker is { } marker)
+        if (CameraCenterMarker != null)
         {
             // The native marker is a two-unit billboard at the center of projection.
             float halfFov = Mathf.DegToRad(_camera.Fov) * 0.5f;
             float diameter = Size.Y / (Mathf.Tan(halfFov) * _distance);
-            marker.Size = new Vector2(diameter, diameter);
-            marker.Position = Position + (Size - marker.Size) * 0.5f;
+            CameraCenterMarker.Size = new Vector2(diameter, diameter);
+            CameraCenterMarker.Position = Position + (Size - CameraCenterMarker.Size) * 0.5f;
         }
     }
 

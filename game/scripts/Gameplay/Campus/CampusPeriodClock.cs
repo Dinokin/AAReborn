@@ -116,10 +116,10 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     internal void ChargeConversation(CampusSocialOutcome? outcome, bool timed)
     {
         int playerSeat = details.PlayerSeat;
-        if (timed || outcome is not { Response: (int)CampusResponse.Accepted } accepted || accepted.InitiatorSeat != playerSeat)
+        if (timed || outcome is not { Response: (int)CampusResponse.Accepted } || outcome.InitiatorSeat != playerSeat)
             return;
 
-        ChargeCommand(accepted.Action, playerSeat);
+        ChargeCommand(outcome.Action, playerSeat);
     }
 
     internal void ChargeGroupEncounter(bool timed)

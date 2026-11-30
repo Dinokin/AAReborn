@@ -181,9 +181,8 @@ internal static class CharacterAppearanceMotion
         var locals = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
         if (edit is not null)
         {
-            byte[] editMotionBytes = edit;
             HashSet<string> frameNames = byName.Keys.ToHashSet(StringComparer.Ordinal);
-            var keys = ReadKeys(editMotionBytes, frameNames);
+            var keys = ReadKeys(edit, frameNames);
             foreach (var (name, track) in keys)
             {
                 var local = byName[name].Transform;
@@ -341,9 +340,8 @@ internal static class CharacterAppearanceMotion
         }
 
         var locals = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
-        byte[] hairMotionBytes = motion;
         HashSet<string> hairFrameNames = byName.Keys.ToHashSet(StringComparer.Ordinal);
-        var keys = ReadKeys(hairMotionBytes, hairFrameNames);
+        var keys = ReadKeys(motion, hairFrameNames);
         foreach (var (name, track) in keys)
         {
             // The original length control only changes scale on tracks with both endpoint keys.

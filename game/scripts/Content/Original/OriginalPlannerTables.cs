@@ -49,12 +49,11 @@ internal static class OriginalPlannerTables
                 continue;
             }
 
-            int actionFactorColumn = ordinal;
             int recipientFactorColumn = (int)mappingRow[2];
             int? topicFactorColumn = selectorColumnCount > 1 ? (int)mappingRow[3] : null;
             int? selfTopicFactorColumn = selectorColumnCount > 2 ? (int)mappingRow[4] : null;
             var columnMapping = new OriginalActionColumns(
-                actionFactorColumn,
+                ordinal,
                 recipientFactorColumn,
                 topicFactorColumn,
                 selfTopicFactorColumn);

@@ -690,7 +690,7 @@ internal sealed partial class CampusSocialState
 
         internal int CycleRisk(int cycleDay)
         {
-            int? pregnancyChance = _planningPreferences is { } preferences ? preferences.PregnancyChance : ConfiguredPregnancyChance();
+            int? pregnancyChance = _planningPreferences != null ? _planningPreferences.PregnancyChance : ConfiguredPregnancyChance();
             if (pregnancyChance.HasValue)
                 return pregnancyChance.Value;
 
@@ -744,19 +744,15 @@ internal sealed partial class CampusSocialState
         var loser = initiatorWon ? recipient : initiator;
         // 0x45CB40 invokes 0x543120 and 0x53DE00 for the participants in initiator order.
         ApplyResult(initiator, recipient, initiatorWon);
-        Actor recipientResultOwner = recipient;
-        Actor initiatorOpponent = initiator;
         bool recipientWon = !initiatorWon;
-        ApplyResult(recipientResultOwner, initiatorOpponent, recipientWon);
-        CampusSocialRules initiatorMoodRules = rules;
+        ApplyResult(recipient, initiator, recipientWon);
         int initiatorMoodRow = initiatorWon ? FightWinnerEffectRow : FightLoserEffectRow;
-        initiatorMoodRules.ApplyTrainingMood(
+        rules.ApplyTrainingMood(
             initiatorMoodRow,
             initiator,
             draw);
-        CampusSocialRules recipientMoodRules = rules;
         int recipientMoodRow = initiatorWon ? FightLoserEffectRow : FightWinnerEffectRow;
-        recipientMoodRules.ApplyTrainingMood(
+        rules.ApplyTrainingMood(
             recipientMoodRow,
             recipient,
             draw);

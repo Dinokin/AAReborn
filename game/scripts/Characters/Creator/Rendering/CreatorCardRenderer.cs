@@ -169,10 +169,9 @@ internal static class CreatorCardRenderer
             viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var compositeImage = viewport.GetTexture().GetImage();
-            Image outputImage = compositeImage;
             int outputWidth = portrait ? PortraitOutputSize.X : CoverOutputSize.X;
             int outputHeight = portrait ? PortraitOutputSize.Y : CoverOutputSize.Y;
-            outputImage.Resize(outputWidth, outputHeight, Image.Interpolation.Lanczos);
+            compositeImage.Resize(outputWidth, outputHeight, Image.Interpolation.Lanczos);
 
             return compositeImage.SavePngToBuffer();
         }
@@ -218,10 +217,9 @@ internal static class CreatorCardRenderer
             float nameScale = Math.Min(1, widthRatio);
             int scaledFontSize = (int)(NameFontSize * nameScale);
             int fontSize = Math.Min(NameFontSize, scaledFontSize);
-            Label nameLabel = label;
             StringName fontSizeName = "font_size";
             int boundedFontSize = Math.Max(MinimumFontSize, fontSize);
-            nameLabel.AddThemeFontSizeOverride(fontSizeName, boundedFontSize);
+            label.AddThemeFontSizeOverride(fontSizeName, boundedFontSize);
             label.AddThemeColorOverride("font_color", Colors.White);
             label.AddThemeColorOverride("font_outline_color", Colors.Black);
             label.AddThemeConstantOverride("outline_size", NameOutlineSize);

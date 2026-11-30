@@ -535,8 +535,6 @@ internal static partial class CharacterModel
             if (part is "tikubi_00" or "Kmoza_00")
             {
                 bool hair = part == "Kmoza_00";
-                Dictionary<string, byte[]> detailEmbeddedTextures = textures;
-                XxSurface detailSurface = surface;
                 string detailTextureName = hair ? _bodyHairTexture : _bodyDetailTexture;
                 Color selectedDetailTint = hair ? _bodyHairTint : new Color(
                     1,
@@ -545,8 +543,8 @@ internal static partial class CharacterModel
                     _bodyDetailOpacity);
                 var detail = BodyDetailMaterial(
                     native,
-                    detailEmbeddedTextures,
-                    detailSurface,
+                    textures,
+                    surface,
                     detailTextureName,
                     selectedDetailTint,
                     hair);
@@ -742,10 +740,8 @@ internal static partial class CharacterModel
             {
                 if (!_garmentUpdates.TryGetValue(garment, out var updates))
                 {
-                    Dictionary<int, List<Action>> garmentUpdateLists = _garmentUpdates;
-                    int garmentPartIndex = garment;
                     List<Action> garmentMaterialUpdates = updates = [];
-                    garmentUpdateLists.Add(garmentPartIndex, garmentMaterialUpdates);
+                    _garmentUpdates.Add(garment, garmentMaterialUpdates);
                 }
 
                 var properties = surface with
@@ -1783,10 +1779,8 @@ internal static partial class CharacterModel
                 {
                     float verticalBlendWeight = (pixelY - skinAbove) / (float)(skinBelow - skinAbove);
                     var skin = above.Lerp(below, verticalBlendWeight);
-                    int targetPixelX = pixelX;
-                    int targetPixelY = pixelY;
                     Color softenedPixelColor = image.GetPixel(pixelX, pixelY).Lerp(skin, LipShadeBlend);
-                    image.SetPixel(targetPixelX, targetPixelY, softenedPixelColor);
+                    image.SetPixel(pixelX, pixelY, softenedPixelColor);
                 }
             }
         }

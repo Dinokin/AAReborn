@@ -157,9 +157,8 @@ public partial class CampusScreen
     {
         _events.Fade(delta);
         // 447F40 -> 449680: the period controller fades out over 1000 ms.
-        var fadeTarget = fade;
         float alpha = (float)Math.Clamp(_events.TransitionElapsed, 0, 1);
-        fadeTarget.Color = new Color(
+        fade.Color = new Color(
             0,
             0,
             0,
@@ -222,10 +221,9 @@ public partial class CampusScreen
 
         TickScheduledEffort(delta);
         // 448000 -> 4495F0 uses a separate 800 ms reveal, not the paired-activity fade.
-        var fadeTarget = fade;
         double revealProgress = 1 - _events.TransitionElapsed / PeriodRevealSeconds;
         float alpha = (float)Math.Clamp(revealProgress, 0, 1);
-        fadeTarget.Color = new Color(
+        fade.Color = new Color(
             0,
             0,
             0,

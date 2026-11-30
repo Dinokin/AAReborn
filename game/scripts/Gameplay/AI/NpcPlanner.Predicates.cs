@@ -45,9 +45,8 @@ internal sealed partial class NpcPlanner
         {
             if (social.HasTrait(actorSeat, traitIndex))
             {
-                SortedSet<int> groupCoefficientRows = coefficientRows;
                 int traitFactorRow = 21 + traitIndex;
-                groupCoefficientRows.Add(traitFactorRow);
+                coefficientRows.Add(traitFactorRow);
             }
         }
 

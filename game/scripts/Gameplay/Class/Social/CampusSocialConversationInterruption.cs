@@ -283,11 +283,10 @@ internal sealed partial class CampusSocialState
                 _conversationInterruptMoods![moodRow],
                 _conversationInterruptTraits!,
                 moodOwner.HasTrait);
-            Actor moodOwnerActor = moodOwner;
             IEnumerable<Actor> moodSourceActors = roles.Where(
                 recipient => recipient != moodOwner);
             ApplyMoodValues(
-                moodOwnerActor,
+                moodOwner,
                 points,
                 moodSourceActors);
         }

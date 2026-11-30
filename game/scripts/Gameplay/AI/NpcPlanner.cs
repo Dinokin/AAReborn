@@ -335,13 +335,11 @@ internal sealed partial class NpcPlanner
                 reservedSeat => population.Any(
                     candidate => candidate.Seat == reservedSeat && candidate.Room == actorRoom));
         float baseWeight = Factor(_branch, 0, branchColumn);
-        var sociabilityFactors = _branch;
         int sociabilityRow = 1 + sociability;
-        float sociabilityFactor = Factor(sociabilityFactors, sociabilityRow, branchColumn);
+        float sociabilityFactor = Factor(_branch, sociabilityRow, branchColumn);
         float sociabilityWeight = baseWeight * sociabilityFactor;
-        var moodFactors = _branch;
         int moodRow = 6 + moodAxis;
-        float moodFactor = Factor(moodFactors, moodRow, branchColumn);
+        float moodFactor = Factor(_branch, moodRow, branchColumn);
         float branchWeight = sociabilityWeight * moodFactor;
 
         void MultiplyFactor(int coefficientRow, bool enabled)
@@ -413,42 +411,38 @@ internal sealed partial class NpcPlanner
         bool needsPreparation = !ready;
         MultiplyFactor(29, needsPreparation);
         float weightBeforeReservationPresence = branchWeight;
-        var reservationPresenceFactors = _branch;
         bool waitingWithReservedPerson = waiting && reservedPersonPresent;
         branchWeight = Apply(
             weightBeforeReservationPresence,
-            reservationPresenceFactors,
+            _branch,
             30,
             branchColumn,
             waitingWithReservedPerson);
         float weightBeforeEveningReadiness = branchWeight;
-        var eveningReadinessFactors = _branch;
         bool hasRepeatedUnreadyEveningAttempts = period == CampusPeriod.Evening && !ready && social.PeriodSentAttempts(actorSeat) >= PlannerSentAttemptThreshold;
         branchWeight = Apply(
             weightBeforeEveningReadiness,
-            eveningReadinessFactors,
+            _branch,
             31,
             branchColumn,
             hasRepeatedUnreadyEveningAttempts);
         float weightBeforeGoHomeRefusal = branchWeight;
-        var goHomeRefusalFactors = _branch;
         bool hasIncomingGoHomeRefusal = Enumerable.Range(0, GameSession.SeatCount).Any(
             otherSeat => social.RecentRefusals(otherSeat, actorSeat, (int)CampusAction.GoHome) != 0);
         branchWeight = Apply(
             weightBeforeGoHomeRefusal,
-            goHomeRefusalFactors,
+            _branch,
             32,
             branchColumn,
             hasIncomingGoHomeRefusal);
         float weightBeforeEveningOuting = branchWeight;
-        var eveningOutingFactors = _branch;
         bool hasAcceptedEveningOuting = details.Weekday != DayOfWeek.Sunday && period == CampusPeriod.Evening && ready &&
-            Enumerable.Range((int)CampusAction.HaveFun, PlannerActivityInvitationCount).Any(
-                outingActionId => social.PeriodConversationAcceptances(actorSeat, outingActionId, sent: false) != 0 ||
-                social.PeriodConversationAcceptances(actorSeat, outingActionId, sent: true) != 0);
+                                        Enumerable.Range((int)CampusAction.HaveFun, PlannerActivityInvitationCount).Any(
+                                            outingActionId => social.PeriodConversationAcceptances(actorSeat, outingActionId, sent: false) != 0 ||
+                                                              social.PeriodConversationAcceptances(actorSeat, outingActionId, sent: true) != 0);
         branchWeight = Apply(
             weightBeforeEveningOuting,
-            eveningOutingFactors,
+            _branch,
             33,
             branchColumn,
             hasAcceptedEveningOuting);
@@ -461,9 +455,8 @@ internal sealed partial class NpcPlanner
         if (refusals >= firstRefusalThreshold)
         {
             float previousWeight = branchWeight;
-            var refusalFactors = _branch;
             int refusalRow = refusals >= finalRefusalThreshold ? finalRefusalRow : firstRefusalRow + (refusals - firstRefusalThreshold) / refusalBucketSize;
-            float refusalFactor = Factor(refusalFactors, refusalRow, branchColumn);
+            float refusalFactor = Factor(_branch, refusalRow, branchColumn);
             branchWeight = previousWeight * refusalFactor;
         }
 
@@ -566,7 +559,6 @@ internal sealed partial class NpcPlanner
             work.Result = destination is >= 0 and < PlannerPublicRoomCount && recipientTargets.Any(
                 groupCandidate =>
                 {
-                    ClassData classDetails = details;
                     bool includeManualPlayer = !AutoPlayer;
 
                     return CampusGroupRules.CanInvite(
@@ -574,7 +566,7 @@ internal sealed partial class NpcPlanner
                         actorSeat,
                         actorRoom,
                         groupCandidate,
-                        classDetails,
+                        details,
                         includeManualPlayer: includeManualPlayer);
                 })
                 ? new NpcPlan(actionId, null, destination) : null;
@@ -849,9 +841,8 @@ internal sealed partial class NpcPlanner
             social.DailyConversationAcceptances(actorSeat, encouragementActionId, sent: false) != 0)
             .ToArray();
         float baseWeight = Factor(_passive, 0, operationColumn);
-        var moodTable = _passive;
         int moodRow = 1 + moodAxis;
-        float moodWeight = Factor(moodTable, moodRow, operationColumn);
+        float moodWeight = Factor(_passive, moodRow, operationColumn);
         float operationWeight = baseWeight * moodWeight;
         float weightBeforeSeriousTrait = operationWeight;
         bool hasSeriousTrait = social.HasTrait(actorSeat, 14);
@@ -877,9 +868,8 @@ internal sealed partial class NpcPlanner
             12,
             operationColumn,
             isNotEvening);
-        var readinessFactors = _passive;
         int readinessRow = ready ? 14 : 13;
-        operationWeight *= Factor(readinessFactors, readinessRow, operationColumn);
+        operationWeight *= Factor(_passive, readinessRow, operationColumn);
 
         void MultiplyFactor(int coefficientRow, bool enabled)
         {
@@ -945,9 +935,8 @@ internal sealed partial class NpcPlanner
         {
             if (acceptedEncouragements[encouragementKind])
             {
-                var encouragementFactors = _passive;
                 int encouragementRow = 24 + encouragementKind;
-                operationWeight *= Factor(encouragementFactors, encouragementRow, operationColumn);
+                operationWeight *= Factor(_passive, encouragementRow, operationColumn);
             }
         }
 
@@ -1005,27 +994,24 @@ internal sealed partial class NpcPlanner
         int week = Math.Max(elapsedDays, 0) / daysPerWeek;
         if (week is 1 or 3 or 5)
         {
-            var weekFactors = _rooms;
             int weekRow = 1 + (week - 1) / trainingWeekStride;
-            trainingWeight *= Factor(weekFactors, weekRow, trainingColumn);
+            trainingWeight *= Factor(_rooms, weekRow, trainingColumn);
         }
 
-        var categoryFactors = _rooms;
         int categoryRow = clubCategory switch
         {
             < PlannerPhysicalClubCategoryCount => 4,
             < PlannerLastClubCategory => 5,
             _ => 6,
         };
-        trainingWeight *= Factor(categoryFactors, categoryRow, trainingColumn);
+        trainingWeight *= Factor(_rooms, categoryRow, trainingColumn);
         for (int encouragementKind = 0; encouragementKind < PlannerRecommendationCount; encouragementKind++)
         {
             int encouragementActionId = (int)CampusAction.EncourageStudy + encouragementKind;
             if (social.DailyConversationAcceptances(actorSeat, encouragementActionId, sent: false) != 0)
             {
-                var encouragementFactors = _rooms;
                 int encouragementRow = 7 + encouragementKind;
-                trainingWeight *= Factor(encouragementFactors, encouragementRow, trainingColumn);
+                trainingWeight *= Factor(_rooms, encouragementRow, trainingColumn);
             }
         }
 
@@ -1074,15 +1060,13 @@ internal sealed partial class NpcPlanner
             candidate => candidate.Room == candidateRoom);
         int weekdayIndex = (int)details.Weekday;
         float destinationWeight = Factor(_rooms, 0, candidateRoom);
-        var weekdayFactors = _rooms;
         int weekdayCoefficientRow = actorSeat == GameSession.TeacherSeat ? 11 : weekdayIndex == (int)DayOfWeek.Sunday ? 10 : period == CampusPeriod.BeforeClass ? 1 : 1 + weekdayIndex;
-        destinationWeight *= Factor(weekdayFactors, weekdayCoefficientRow, candidateRoom);
+        destinationWeight *= Factor(_rooms, weekdayCoefficientRow, candidateRoom);
         // 586BD6 calls51A500(room,1), then selects each reserved/unreserved
         // pair by actor gender. Both request vectors1AC and1CC participate.
-        var reservationFactors = _rooms;
         int reservationBaseRow = social.HasRoomReservation(actorSeat, candidateRoom) ? 13 : 15;
         int reservationRow = reservationBaseRow + gender;
-        destinationWeight *= Factor(reservationFactors, reservationRow, candidateRoom);
+        destinationWeight *= Factor(_rooms, reservationRow, candidateRoom);
         float weightBeforeDatePromise = destinationWeight;
         bool hasSundayMorningDatePromise = weekdayIndex == (int)DayOfWeek.Sunday && period == CampusPeriod.BeforeClass &&
             Enumerable.Range(0, GameSession.SeatCount).Any(
@@ -1135,28 +1119,24 @@ internal sealed partial class NpcPlanner
             isInOwnRestroom);
         if (candidateRoom == clubActivityRoom && period is CampusPeriod.BeforeClass or CampusPeriod.Evening)
         {
-            var clubPeriodFactors = _rooms;
             int clubPeriodRow = period == CampusPeriod.BeforeClass ? 23 : 24;
-            destinationWeight *= Factor(clubPeriodFactors, clubPeriodRow, candidateRoom);
+            destinationWeight *= Factor(_rooms, clubPeriodRow, candidateRoom);
         }
 
         if (sociability <= 1 && empty)
         {
-            var emptyRoomFactors = _rooms;
             int emptyRoomRow = 25 + sociability;
-            destinationWeight *= Factor(emptyRoomFactors, emptyRoomRow, candidateRoom);
+            destinationWeight *= Factor(_rooms, emptyRoomRow, candidateRoom);
         }
 
         if (social.HasTrait(actorSeat, 31) && moodAxis == PlannerArousedMoodAxis && period == CampusPeriod.Evening)
         {
-            var moodFactors = _rooms;
             int moodRoomRow = empty ? 28 + gender : 27;
-            destinationWeight *= Factor(moodFactors, moodRoomRow, candidateRoom);
+            destinationWeight *= Factor(_rooms, moodRoomRow, candidateRoom);
         }
 
-        var genderFactors = _rooms;
         int genderRow = 32 + gender;
-        destinationWeight *= Factor(genderFactors, genderRow, candidateRoom);
+        destinationWeight *= Factor(_rooms, genderRow, candidateRoom);
         float weightBeforeSweatyTrait = destinationWeight;
         int sweatyTraitRow = 34 + gender;
         bool hasSweatyTrait = social.HasTrait(actorSeat, 32);
@@ -1168,10 +1148,9 @@ internal sealed partial class NpcPlanner
             hasSweatyTrait);
         if (weekdayIndex != (int)DayOfWeek.Sunday && period is CampusPeriod.BeforeClass or CampusPeriod.Evening)
         {
-            var uniformFactors = _rooms;
             int uniformBaseRow = clubCategory >= PlannerPhysicalClubCategoryCount ? 36 : !ready ? 38 : 40;
             int uniformRow = uniformBaseRow + (period == CampusPeriod.Evening ? 1 : 0);
-            destinationWeight *= Factor(uniformFactors, uniformRow, candidateRoom);
+            destinationWeight *= Factor(_rooms, uniformRow, candidateRoom);
         }
 
         const int fightOutcomeHistoryType = 30;

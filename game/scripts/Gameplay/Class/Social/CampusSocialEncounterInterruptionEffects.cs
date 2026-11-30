@@ -66,9 +66,8 @@ internal sealed partial class CampusSocialState
             return;
         }
 
-        var applied = _appliedEncounterInterruptions;
         var marker = new object();
-        applied.Add(interruptionResult, marker);
+        _appliedEncounterInterruptions.Add(interruptionResult, marker);
         draw ??= CampusRandom.Draw;
         Actor[] roles = [observer, targetActor, otherActor];
 
@@ -98,10 +97,9 @@ internal sealed partial class CampusSocialState
             for (int moodOwnerRole = 0; moodOwnerRole < roles.Length; moodOwnerRole++)
             {
                 Actor moodOwnerActor = roles[moodOwnerRole];
-                int effectOwnerRole = moodOwnerRole;
                 bool ownerWasForcedRecipient = Reluctant(roles[moodOwnerRole]);
                 int contestMoodRow = CampusEncounterInterruptionEffects.EndMoodRow(
-                    effectOwnerRole,
+                    moodOwnerRole,
                     contestEffectOutcome,
                     originalEncounterForced,
                     ownerWasForcedRecipient);
@@ -207,15 +205,12 @@ internal sealed partial class CampusSocialState
                 otherActor,
                 observer);
             //53E2D0 reads the resulting current relationships after those updates.
-            Actor noticeObserverActor = observer;
             int observerNoticeMoodRow = IsNeutral(observer.Seat, targetActor.Seat) && IsNeutral(observer.Seat, otherActor.Seat) ? 6 : 5;
-            ApplyMood(noticeObserverActor, observerNoticeMoodRow);
-            Actor noticeTargetActor = targetActor;
+            ApplyMood(observer, observerNoticeMoodRow);
             int targetNoticeMoodRow = IsNeutral(targetActor.Seat, observer.Seat) ? 7 : 8;
-            ApplyMood(noticeTargetActor, targetNoticeMoodRow);
-            Actor noticeOtherActor = otherActor;
+            ApplyMood(targetActor, targetNoticeMoodRow);
             int otherNoticeMoodRow = IsNeutral(otherActor.Seat, observer.Seat) ? 7 : 8;
-            ApplyMood(noticeOtherActor, otherNoticeMoodRow);
+            ApplyMood(otherActor, otherNoticeMoodRow);
         }
 
         if (original is not null && (targetActor.IsPlayer || otherActor.IsPlayer))
@@ -235,9 +230,8 @@ internal sealed partial class CampusSocialState
                 return;
             }
 
-            var relationships = _relationships;
             var relationshipKey = (relationshipOwner.Seat, recipient.Seat);
-            if (!relationships.TryGetValue(relationshipKey, out var relation))
+            if (!_relationships.TryGetValue(relationshipKey, out var relation))
             {
                 return;
             }

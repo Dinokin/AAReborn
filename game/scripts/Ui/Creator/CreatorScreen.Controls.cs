@@ -183,11 +183,10 @@ public partial class CreatorScreen
         }
         foreach (var (name, button) in _categories)
         {
-            Button categoryButton = button;
             StringName normalStyleName = "normal";
             bool isCurrentCategory = name == _category;
             StyleBox categoryStyle = NavigationStyle(isCurrentCategory);
-            categoryButton.AddThemeStyleboxOverride(normalStyleName, categoryStyle);
+            button.AddThemeStyleboxOverride(normalStyleName, categoryStyle);
         }
 
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
@@ -723,19 +722,17 @@ public partial class CreatorScreen
                         return new CreatorCatalog.Choice(shoeId, shoeLabel);
                     })
                 .ToList();
-            List<CreatorCatalog.Choice> indoorShoeChoices = shoes;
             int selectedIndoorShoesId = outfit.IndoorShoes;
             Choice(
                 "Indoor shoes",
-                indoorShoeChoices,
+                shoes,
                 selectedIndoorShoesId,
                 indoorShoesId => Change(
                     d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { IndoorShoes = (byte)indoorShoesId }));
-            List<CreatorCatalog.Choice> outdoorShoeChoices = shoes;
             int selectedOutdoorShoesId = outfit.OutdoorShoes;
             Choice(
                 "Outdoor shoes",
-                outdoorShoeChoices,
+                shoes,
                 selectedOutdoorShoesId,
                 outdoorShoesId => Change(
                     d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { OutdoorShoes = (byte)outdoorShoesId }));
@@ -1043,17 +1040,15 @@ public partial class CreatorScreen
         if (at < 0)
         {
             at = select.ItemCount;
-            OptionButton choicePicker = select;
             string unavailableLabel = $"Unavailable ({selected})";
-            choicePicker.AddItem(unavailableLabel, selected);
+            select.AddItem(unavailableLabel, selected);
             select.SetItemDisabled(at, true);
         }
         select.Select(at);
         select.ItemSelected += itemIndex =>
         {
-            OptionButton choicePicker = select;
             int selectedItemIndex = (int)itemIndex;
-            int selectedChoiceId = choicePicker.GetItemId(selectedItemIndex);
+            int selectedChoiceId = select.GetItemId(selectedItemIndex);
             changed(selectedChoiceId);
         };
 

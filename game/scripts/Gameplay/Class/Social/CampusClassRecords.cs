@@ -29,10 +29,9 @@ internal sealed partial class CampusSocialState
 
         bool HasFlag(int displayOpinionIndex)
         {
-            Actor opinionOwner = owner;
             int opinionField = displayOpinionIndex + OpinionFlagOffset;
 
-            return opinionOwner.Opinion(subjectSeat, opinionField);
+            return owner.Opinion(subjectSeat, opinionField);
         }
 
         foreach (int priorityOpinionIndex in OpinionPriority)

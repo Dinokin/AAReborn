@@ -958,9 +958,8 @@ public partial class SettingsScreen : Control
             key,
             () =>
             {
-                HSlider boundSlider = slider;
                 double settingPercent = _settings.GetValue(group, key).AsDouble();
-                boundSlider.SetValueNoSignal(settingPercent);
+                slider.SetValueNoSignal(settingPercent);
             });
         slider.ValueChanged += percent => _settings.SetValue(group, key, percent);
 
@@ -1240,9 +1239,8 @@ public partial class SettingsScreen : Control
 
     private void RefreshBinding(string group, string key)
     {
-        var bindings = _bindings;
         var settingIdentity = (group, key);
-        if (bindings.TryGetValue(settingIdentity, out var updates))
+        if (_bindings.TryGetValue(settingIdentity, out var updates))
         {
             foreach (Action update in updates)
             {

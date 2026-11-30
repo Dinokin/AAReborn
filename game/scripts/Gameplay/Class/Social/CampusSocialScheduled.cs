@@ -100,12 +100,12 @@ internal sealed partial class CampusSocialState
                     }
                     teacherMultiplier = GroupTeacherFactors[Math.Clamp(adjustedTeacherGrade, 0, ScheduledMaximumGrade)];
                 }
-                Actor pupilActor = actor;
+
                 float weightedMoodAverage = actor.Mood.CurrentAverage(GroupTrainingWeights) * teacherMultiplier;
                 int pupilOutcomeTier = CampusSocialRules.PickActivityOutcomeTier(
                     weightedMoodAverage,
                     draw);
-                Complete(pupilActor, pupilOutcomeTier);
+                Complete(actor, pupilOutcomeTier);
             }
         }
 
@@ -204,9 +204,8 @@ internal sealed partial class CampusSocialState
 
             outcomes[actor.Seat] = participantOutcome;
             // 53DF80 uses the scheduled flag and selects54+result, including absence53.
-            CampusSocialRules moodRules = rules;
             int moodRow = 54 + participantOutcome;
-            moodRules.ApplyTrainingMood(
+            rules.ApplyTrainingMood(
                 moodRow,
                 actor,
                 draw);

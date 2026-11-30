@@ -116,7 +116,6 @@ public partial class CampusScreen
 
         void AddArt(string name, string file, Rect2 bounds)
         {
-            Control dialoguePanel = panel;
             Node artNode = new TextureRect
             {
                 Name = name,
@@ -126,7 +125,7 @@ public partial class CampusScreen
                 MouseFilter = MouseFilterEnum.Ignore,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             };
-            dialoguePanel.AddChild(artNode);
+            panel.AddChild(artNode);
         }
 
         Label AddLabel(

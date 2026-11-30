@@ -88,11 +88,10 @@ internal sealed partial class CampusSocialState
                     3);
                 int gain = outcomes.Values.Sum(
                     pupilOutcome => pupilOutcome switch { 0 => -3, 1 => -1, 4 => 2, 5 => 4, _ => 0 });
-                Actor examTeacher = teacher;
                 int intelligenceGain = assessmentKind == 0 ? gain : 0;
                 int strengthGain = assessmentKind == 1 ? gain : 0;
                 int teacherClubCategory = AssessmentClubCategory(teacher);
-                examTeacher.Train(intelligenceGain, strengthGain, teacherClubCategory);
+                teacher.Train(intelligenceGain, strengthGain, teacherClubCategory);
             }
             if (teacher is not null)
             {
@@ -138,9 +137,8 @@ internal sealed partial class CampusSocialState
                         6 => 40,
                         _ => 0
                     };
-                    Actor clubTeacher = teacher;
                     int clubTrainingCategory = AssessmentClubCategory(teacher);
-                    clubTeacher.Train(gain, gain, clubTrainingCategory);
+                    teacher.Train(gain, gain, clubTrainingCategory);
                 }
             }
         }
@@ -166,11 +164,10 @@ internal sealed partial class CampusSocialState
             {
                 if (actor != otherActor)
                 {
-                    Actor opinionOwner = actor;
                     int counterpartSeat = otherActor.Seat;
                     bool hasAgreement = actor.Status.EncounterAgreement(0, otherActor.Seat) is not null ||
                         actor.Status.EncounterAgreement(1, otherActor.Seat) is not null;
-                    opinionOwner.SetOpinion(counterpartSeat, 0x3f, hasAgreement);
+                    actor.SetOpinion(counterpartSeat, 0x3f, hasAgreement);
                 }
             }
         }
@@ -254,9 +251,8 @@ internal sealed partial class CampusSocialState
 
         void Add(int outcome, int ticketCount)
         {
-            List<int> weightedTickets = tickets;
             IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, ticketCount);
-            weightedTickets.AddRange(outcomeTickets);
+            tickets.AddRange(outcomeTickets);
         }
     }
 
@@ -313,9 +309,8 @@ internal sealed partial class CampusSocialState
 
         void Add(int outcome, int[] weights)
         {
-            List<int> weightedTickets = tickets;
             IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, weights[band]);
-            weightedTickets.AddRange(outcomeTickets);
+            tickets.AddRange(outcomeTickets);
         }
     }
 

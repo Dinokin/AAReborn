@@ -379,10 +379,9 @@ internal sealed partial class CampusAutonomy
             }
             // 5A0530 releases the leader towards their own home. The follower shares
             // that destination even when their genders differ; 5A1050 runs once.
-            var social = _social;
             int initiator = gathering.Initiator;
             int partner = gathering.Invitees[0];
-            social.ApplyPairedActivity(
+            _social.ApplyPairedActivity(
                 (int)CampusAction.GoHome,
                 initiator,
                 partner,

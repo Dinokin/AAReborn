@@ -496,12 +496,11 @@ internal partial class CharacterPhysics : Node3D
         int parentBoneIndex = rig.Skeleton.GetBoneParent(bone);
         var parentOrigin = parentBoneIndex >= 0 && bodyDefinition.Revision && bodyDefinition.CopyTranslation
             ? rig.Skeleton.GetBoneGlobalPose(parentBoneIndex).AffineInverse() * initial.Origin : Vector3.Zero;
-        RigidBody3D boundRigidBody = rigidBody;
         var boundBody = new Body(
             rig,
             bone,
             bodyDefinition,
-            boundRigidBody,
+            rigidBody,
             pose,
             initial,
             parentBoneIndex,
@@ -723,9 +722,8 @@ internal partial class CharacterPhysics : Node3D
         {
             if (!force.IsZeroApprox())
             {
-                RigidBody3D forceBodyA = bodyA;
                 Vector3 reactionForce = -force;
-                forceBodyA.ApplyForce(reactionForce, offsetA);
+                bodyA.ApplyForce(reactionForce, offsetA);
             }
 
             if (!torque.IsZeroApprox())

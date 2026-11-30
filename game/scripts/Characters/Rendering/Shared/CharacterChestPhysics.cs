@@ -127,10 +127,8 @@ internal partial class CharacterChestPhysics : Node
 
                     string anchorHelperName = CharacterChestFit.HelperName(frames, response.Anchor);
                     int anchor = FindBone(anchorHelperName);
-                    List<Chain> sideChains = chains;
-                    Group interpolatedGroup = response;
                     Transform3D initialLocalPose = skeleton.GetBonePose(bone);
-                    Chain createdChain = new Chain(bone, interpolatedGroup, initialLocalPose)
+                    Chain createdChain = new Chain(bone, response, initialLocalPose)
                     {
                         AnchorRest = fit.ResolveHelper(frames, chainIndex, response.Anchor),
                         OutputRest = fit.ResolveHelper(frames, chainIndex, response.OutputHelperSlot),
@@ -139,7 +137,7 @@ internal partial class CharacterChestPhysics : Node
                         RotationReference = frames.Length > 1 ? FindBone(frames[1]) : -1,
                         TipDepth = chainIndex == TipChain ? fit.TipDepth : null,
                     };
-                    sideChains.Add(createdChain);
+                    chains.Add(createdChain);
                 }
                 sides[side] = chains.ToArray();
             }
@@ -264,9 +262,8 @@ internal partial class CharacterChestPhysics : Node
                         Advance(chain, delta);
                     }
 
-                    Chain outputChain = chain;
                     Transform3D evaluatedLocalPose = Evaluate(chain, chain);
-                    WritePose(outputChain, evaluatedLocalPose);
+                    WritePose(chain, evaluatedLocalPose);
                 }
                 continue;
             }
