@@ -7,7 +7,7 @@ internal sealed partial class CampusAutonomy
 {
     private readonly Dictionary<int, (int FirstSeat, int SecondSeat)[]> _conversationReactionViews = [];
 
-    private void ObserveConversationReactions(int observer, IReadOnlyCollection<int> perceived)
+    private void ObserveConversationReactions(int observer, IReadOnlyCollection<int> perceived, IReadOnlyCollection<int> pairedSeats)
     {
         var observerActivity = ReadAiActivity(observer);
         if (observerActivity.AiState == (int)CampusAiState.Executing || observerActivity.IsEncounterActive || _encounterParticipants.Contains(observer))
@@ -16,7 +16,7 @@ internal sealed partial class CampusAutonomy
         }
 
         var pairs = new List<(int FirstSeat, int SecondSeat)>();
-        foreach (int visible in perceived)
+        foreach (int visible in pairedSeats)
         {
             //553220/553CF0 use controller state, including the screen-owned
             //manual pair.45A6D0 explicitly leaves menu operation at−1.

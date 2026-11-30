@@ -62,17 +62,22 @@ internal sealed class VoiceMouth
 
             _pcm = new byte[samples.Length * StereoFrameBytes];
             for (var frameIndex = 0; frameIndex < samples.Length; frameIndex++)
-            for (var channel = 0; channel < StereoChannels; channel++)
-            {
-                var channelSampleOffset = frameIndex * StereoFrameBytes + channel * PcmSampleBytes;
-                var channelSampleBytes = _pcm.AsSpan(channelSampleOffset, PcmSampleBytes);
-                var scaledSample = (int)(samples[frameIndex][channel] * PcmAmplitudeScale);
-                var sample = (short)Math.Clamp(scaledSample, short.MinValue, short.MaxValue);
-                BinaryPrimitives.WriteInt16LittleEndian(channelSampleBytes, sample);
-            }
+                for (var channel = 0; channel < StereoChannels; channel++)
+                {
+                    var channelSampleOffset = frameIndex * StereoFrameBytes + channel * PcmSampleBytes;
+                    var channelSampleBytes = _pcm.AsSpan(channelSampleOffset, PcmSampleBytes);
+                    var scaledSample = (int)(samples[frameIndex][channel] * PcmAmplitudeScale);
+                    var sample = (short)Math.Clamp(scaledSample, short.MinValue, short.MaxValue);
+                    BinaryPrimitives.WriteInt16LittleEndian(channelSampleBytes, sample);
+                }
 
             playback.Stop();
         }
+    }
+
+    internal void Reset()
+    {
+        _previousLevel = 0;
     }
 
     internal float Sample(double seconds, bool playing)

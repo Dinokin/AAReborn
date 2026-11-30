@@ -425,7 +425,6 @@ public partial class CampusScreen : Control
 
             return;
         }
-        UpdateCampusMusic(delta);
         if (!RoomAvailable || _map.Visible || _goingHome || _groupSubject is not null)
         {
             return;

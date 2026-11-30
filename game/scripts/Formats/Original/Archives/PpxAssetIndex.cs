@@ -150,6 +150,11 @@ internal sealed class PpxAssetIndex : IDisposable
 
     public byte[]? Read(string pack, string member)
     {
+        return Read(pack, member, null);
+    }
+
+    internal byte[]? Read(string pack, string member, ArchiveFileCache? handles)
+    {
         string normalizedPack = NormalizePack(pack);
         string normalizedMember = NormalizeName(member);
         var key = new MemberKey(normalizedPack, normalizedMember);
@@ -195,10 +200,10 @@ internal sealed class PpxAssetIndex : IDisposable
                 {
                     case UncompressedChunk:
                         long archiveOffset = chunk.ArchiveOffset + (long)indexedMember.ChunkOffset;
-                        memberBytes = ReadBytes(chunk.ArchivePath, archiveOffset, memberByteCount);
+                        memberBytes = ReadBytes(chunk.ArchivePath, archiveOffset, memberByteCount, handles);
                         break;
                     case ZstandardChunk:
-                        var decoded = ReadDecodedChunk(chunk);
+                        var decoded = ReadDecodedChunk(chunk, handles);
                         int offsetInChunk = (int)indexedMember.ChunkOffset;
                         memberBytes = decoded.AsSpan(offsetInChunk, memberByteCount).ToArray();
                         break;
@@ -361,7 +366,7 @@ internal sealed class PpxAssetIndex : IDisposable
         }
     }
 
-    private byte[] ReadDecodedChunk(Chunk chunk)
+    private byte[] ReadDecodedChunk(Chunk chunk, ArchiveFileCache? handles)
     {
         for (var entry = decodedChunks.First; entry != null; entry = entry.Next)
         {
@@ -384,7 +389,7 @@ internal sealed class PpxAssetIndex : IDisposable
         string archivePath = chunk.ArchivePath;
         long chunkArchiveOffset = chunk.ArchiveOffset;
         int compressedByteCount = (int)chunk.CompressedBytes;
-        var compressed = ReadBytes(archivePath, chunkArchiveOffset, compressedByteCount);
+        var compressed = ReadBytes(archivePath, chunkArchiveOffset, compressedByteCount, handles);
         byte[] compressedChunkBytes = compressed;
         long decodedByteCount = (long)chunk.DecodedBytes;
         var decoded = GD.Decompress(compressedChunkBytes, decodedByteCount, FileAccess.CompressionMode.Zstd);
@@ -409,19 +414,16 @@ internal sealed class PpxAssetIndex : IDisposable
         return decoded;
     }
 
-    private byte[] ReadBytes(string path, long archiveOffset, int byteCount)
+    private byte[] ReadBytes(string path, long archiveOffset, int byteCount, ArchiveFileCache? handles)
     {
-        using var stream = _files.OpenRead(path);
-        if (archiveOffset > stream.Length || byteCount > stream.Length - archiveOffset)
+        using var file = ArchiveFileCache.Open(_files, path, handles);
+        long length = RandomAccess.GetLength(file.Handle);
+        if (archiveOffset > length || byteCount > length - archiveOffset)
         {
             throw new InvalidDataException("PPX payload no longer fits in its archive.");
         }
 
-        stream.Position = archiveOffset;
-        var bytes = new byte[byteCount];
-        stream.ReadExactly(bytes);
-
-        return bytes;
+        return file.ReadBytes(archiveOffset, byteCount);
     }
 
     private static string ReadName(BinaryReader reader)

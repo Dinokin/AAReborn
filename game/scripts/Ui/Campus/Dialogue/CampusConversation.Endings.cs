@@ -73,7 +73,7 @@ internal sealed partial class CampusConversation
         }
 
         _gameEndingComplete = true;
-        _voice.Stop();
+        StopLineVoice();
         _gameEndingFinished!.Invoke();
     }
 

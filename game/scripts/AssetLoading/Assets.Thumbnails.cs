@@ -12,7 +12,7 @@ public partial class Assets
         {
         }
 
-        internal BackgroundReadScope(Assets source) : this(new Installation(source._installation!))
+        internal BackgroundReadScope(Assets source) : this(source.CopyInstallation())
         {
         }
 

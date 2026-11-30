@@ -314,14 +314,14 @@ internal sealed partial class CampusConversation
         {
             _encounterInterruptionComplete = true;
             var result = _session.ResolveEncounterInterruption(task, _encounterInterruptionResponse, new(_encounterInterruptionChoice, _encounterInterruptionWinner));
-            _voice.Stop();
+            StopLineVoice();
             _encounterInterruptionFinished?.Invoke(result);
         }
     }
 
     private void Choice(bool fight, Action<int> answered)
     {
-        _voice.Stop();
+        StopLineVoice(keepObserverChallenge: true);
         _phase = Phase.EncounterInterruptionChoice;
         _session.ObserveTalk(_interruptionTalkState, 0);
         _caption.Text = "";

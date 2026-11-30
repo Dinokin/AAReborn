@@ -38,6 +38,10 @@ internal sealed partial class CampusConversation
             CameraMode = GustOpeningCameraPreset
         };
         BeginLines(Phase.GustOpening, [opening]);
+    }
+
+    private void PlayGustEffect()
+    {
         if (Assets.Instance.Sound("dse_00_13.wav") is { } sound)
         {
             _gustEffect = new AudioStreamPlayer
@@ -104,7 +108,7 @@ internal sealed partial class CampusConversation
         {
             case Phase.GustOpening:
                 _gustAdvanceRequested = true;
-                if (_voice.Playing || _gustStageElapsed < GustMinimumOpeningSeconds)
+                if (LineVoiceActive || _gustStageElapsed < GustMinimumOpeningSeconds)
                 {
                     return;
                 }
@@ -130,7 +134,7 @@ internal sealed partial class CampusConversation
 
     private void OpenGustChoices()
     {
-        _voice.Stop();
+        StopLineVoice();
         _phase = Phase.GustChoice;
         _session.ObserveTalk(AauPlayerTalkState.Reply, 0);
         _gustStageElapsed = 0;

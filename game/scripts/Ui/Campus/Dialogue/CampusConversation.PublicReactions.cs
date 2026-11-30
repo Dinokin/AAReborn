@@ -91,7 +91,7 @@ internal sealed partial class CampusConversation
 
     private void AdvancePublicSlap()
     {
-        if (_voice.Playing)
+        if (LineVoiceActive)
         {
             return;
         }
@@ -116,7 +116,7 @@ internal sealed partial class CampusConversation
         }
 
         _session.WaitForTalkChoice();
-        _voice.Stop();
+        StopLineVoice();
         Closed?.Invoke();
     }
 }

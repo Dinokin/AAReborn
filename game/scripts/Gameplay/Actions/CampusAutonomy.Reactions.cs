@@ -19,13 +19,19 @@ internal sealed partial class CampusAutonomy
     private readonly Dictionary<int, PublicReactionView> _publicReactionViews = [];
     private sealed record PublicPerception(int[] OtherRoomSeats, int[] PerceivedSeats);
     private readonly Dictionary<int, int[]> _aggregatePerceivedSeats = [];
+    private readonly record struct WitnessActivity(bool HasPartnerInAction, bool HasSoloGesture);
+    private readonly record struct ObservationActor(int Seat, CampusActorLocation? Location, int Gender, WitnessActivity Activity);
+    private sealed record ObservationView(PublicReactionView Reaction, int[] PerceivedSeats, int[] PairedSeats, int[] SoloSeats);
+    private readonly ObservationActor[] _observationActors = new ObservationActor[GameSession.SeatCount];
+    private readonly CampusAiActivity[] _observedActivities = new CampusAiActivity[GameSession.SeatCount];
+    private ObservationFrame? _observationFrame;
+    private Task? _observationPreparation;
+    private uint _observingSeats;
 
     private PublicPerception ReadPublicPerception(int observer)
     {
         if (!TryTargetLocation(observer, out var actor))
-        {
             return new([], []);
-        }
 
         var sameRoom = new List<int>();
         var near = new List<int>();
@@ -33,30 +39,111 @@ internal sealed partial class CampusAutonomy
         foreach (int otherSeat in _class.Roster.Keys)
         {
             if (otherSeat == observer || !TryTargetLocation(otherSeat, out var otherLocation) || otherLocation.Room != actor.Room)
-            {
                 continue;
-            }
 
             sameRoom.Add(otherSeat);
-            if (actor.Room is < 0 or >= PublicActivityRoomLimit)
-            {
-                continue;
-            }
-
-            float distance = actor.Pose.Origin.DistanceTo(otherLocation.Pose.Origin);
-            if (distance <= PublicEncounterNearDistance)
-            {
-                near.Add(otherSeat);
-            }
-            else if (CanObserveEncounter(actor.Pose, otherLocation.Pose))
-            {
-                seen.Add(otherSeat);
-            }
+            if (actor.Room is >= 0 and < PublicActivityRoomLimit)
+                CollectVisibleSeat(EncounterVisibility(actor.Pose, otherLocation.Pose), otherSeat, near, seen);
         }
         near.AddRange(seen);
 
         return new(sameRoom.ToArray(), near.ToArray());
     }
+
+    private static void CollectVisibleSeat(Visibility visibility, int seat, List<int> near, List<int> seen)
+    {
+        switch (visibility)
+        {
+            case Visibility.Outside:
+                break;
+            case Visibility.Near:
+                near.Add(seat);
+                break;
+            case Visibility.Seen:
+                seen.Add(seat);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(visibility));
+        }
+    }
+
+    private sealed class ObservationFrame
+    {
+        private readonly ObservationActor[] _actors;
+        private readonly Dictionary<int, List<int>> _rooms = [];
+        private readonly ObservationView?[] _views;
+
+        internal ObservationFrame(ReadOnlySpan<ObservationActor> actors)
+        {
+            _actors = actors.ToArray();
+            _views = new ObservationView?[_actors.Length];
+            for (int index = 0; index < _actors.Length; index++)
+            {
+                if (_actors[index].Location is not { } location)
+                    continue;
+
+                if (!_rooms.TryGetValue(location.Room, out var occupants))
+                    _rooms.Add(location.Room, occupants = []);
+                occupants.Add(index);
+            }
+        }
+
+        internal bool Matches(ReadOnlySpan<ObservationActor> actors)
+        {
+            return actors.SequenceEqual(_actors);
+        }
+
+        internal void Prepare()
+        {
+            // The simulation consumes the roster forwards. Preparing from the other end lets it use each view as soon as it is available.
+            for (int index = _actors.Length - 1; index >= 0; index--)
+                if (_actors[index].Location is { } location)
+                    Read(index, location);
+        }
+
+        internal ObservationView Read(int index, CampusActorLocation location)
+        {
+            if (Volatile.Read(ref _views[index]) is { } prepared)
+                return prepared;
+
+            var occupants = _rooms[location.Room];
+            var near = new List<int>();
+            var seen = new List<int>();
+            if (location.Room is >= 0 and < PublicActivityRoomLimit)
+                foreach (int other in occupants)
+                    if (other != index)
+                        CollectVisibleSeat(EncounterVisibility(location.Pose, _actors[other].Location!.Value.Pose), other, near, seen);
+
+            near.AddRange(seen);
+            int[] perceived = new int[near.Count];
+            List<int>? pairs = null;
+            List<int>? solo = null;
+            List<int>? intruders = null;
+            List<int>? properOccupants = null;
+            bool misplaced = CampusIntrusionReactionRules.WrongGenderRoom(location.Room, _actors[index].Gender);
+            for (int position = 0; position < near.Count; position++)
+            {
+                ref readonly var other = ref _actors[near[position]];
+                perceived[position] = other.Seat;
+                if (other.Activity.HasPartnerInAction)
+                    (pairs ??= []).Add(other.Seat);
+                if (other.Activity.HasSoloGesture)
+                    (solo ??= []).Add(other.Seat);
+
+                bool otherMisplaced = CampusIntrusionReactionRules.WrongGenderRoom(location.Room, other.Gender);
+                if (!misplaced && otherMisplaced)
+                    (intruders ??= []).Add(other.Seat);
+                else if (misplaced && !otherMisplaced)
+                    (properOccupants ??= []).Add(other.Seat);
+            }
+
+            var reaction = new PublicReactionView(occupants.Count - 1, intruders?.ToArray() ?? [], properOccupants?.ToArray() ?? []);
+            var result = new ObservationView(reaction, perceived, pairs?.ToArray() ?? [], solo?.ToArray() ?? []);
+
+            return Interlocked.CompareExchange(ref _views[index], result, null) ?? result;
+        }
+    }
+
     private readonly Dictionary<(int ReactionCategory, int OperationToken, string Reason), int> _blockedPublicReactions = [];
     private bool _publicReactionPromptOpened;
     internal IReadOnlyDictionary<(int ReactionCategory, int OperationToken, string Reason), int> BlockedPublicReactions
@@ -74,6 +161,7 @@ internal sealed partial class CampusAutonomy
         // A period/UI reset must retain it and the existing planner's timers.
         _publicReactionViews.Clear();
         _aggregatePerceivedSeats.Clear();
+        _observationFrame = null;
         _conversationReactionViews.Clear();
         _affectionReactionViews.Clear();
         _publicAffections.Clear();
@@ -96,46 +184,76 @@ internal sealed partial class CampusAutonomy
     //56E430 task pass, whose task3 handler dispatches572A40 contact.
     private void ObservePublicReactions()
     {
+        int count = 0;
+        uint capturedSeats = 0;
+        foreach (var (seat, member) in _class.Roster)
+        {
+            var activity = ReadAiActivity(seat);
+            var witnessActivity = new WitnessActivity(activity.PartnerSeat.HasValue && (activity.IsEncounterActive || activity.AiState == (int)CampusAiState.Executing), activity.GestureId == (int)CampusGesture.SoloEncounter);
+            _observationActors[count++] = new(seat, TryTargetLocation(seat, out var location) ? location : null, member.Gender, witnessActivity);
+            _observedActivities[seat] = activity;
+            capturedSeats |= 1u << seat;
+        }
+
+        var actors = _observationActors.AsSpan(0, count);
+        if (_observationPreparation is { IsCompleted: true } finished)
+        {
+            finished.GetAwaiter().GetResult();
+            _observationPreparation = null;
+        }
+
+        if (_observationFrame is null || !_observationFrame.Matches(actors))
+        {
+            _observationFrame = new(actors);
+            if (count > 1 && _observationPreparation is null && _planning?.OutstandingScore is not { IsCompleted: false } && _discardedScore is not { IsCompleted: false })
+                _observationPreparation = Task.Run(_observationFrame.Prepare);
+        }
+
         _publicReactionViews.Clear();
         _conversationReactionViews.Clear();
         _affectionReactionViews.Clear();
         _fightReactionViews.Clear();
-        foreach (int observer in _class.Roster.Keys)
-        {
-            if (!TryTargetLocation(observer, out var actor) || !_class.Roster.TryGetValue(observer, out var member))
-            {
-                _social.RefreshActivityOpinions(observer);
-                continue;
-            }
 
-            var view = ReadPublicPerception(observer);
-            var sameRoom = view.OtherRoomSeats;
-            var perceived = view.PerceivedSeats;
-            _aggregatePerceivedSeats[observer] = perceived;
-            foreach (int perceivedSeat in perceived)
+        // No controller or module runs during observation. The shuffled action pass and immediate UI reads use live state.
+        _observingSeats = capturedSeats;
+        try
+        {
+            for (int index = 0; index < count; index++)
             {
-                _social.ObservePrivateRoomIntrusion(observer, perceivedSeat, actor.Room);
+                ref readonly var actor = ref actors[index];
+                if (actor.Location is { } location)
+                    ApplyPublicObservation(actor.Seat, location.Room, _observationFrame.Read(index, location));
+                else
+                    _social.RefreshActivityOpinions(actor.Seat);
             }
-            _publicReactions.Observe(observer, perceived);
-            _social.RefreshActivityOpinions(observer);
-            ObserveEncounterWitnesses(observer, perceived);
-            _social.ObserveSoloEncounterWitnesses(observer, perceived);
-            ObserveConversationReactions(observer, perceived);
-            ObserveFightReactions(observer, perceived);
-            ObserveAffectionReactions(observer, perceived);
-            ObserveMassageWitnesses(observer, perceived);
-            bool misplaced = CampusIntrusionReactionRules.WrongGenderRoom(actor.Room, member.Gender);
-            int[] intruders = !misplaced ? perceived.Where(
-                intruderSeat =>
-                CampusIntrusionReactionRules.WrongGenderRoom(actor.Room, _class.Roster[intruderSeat].Gender)).ToArray() : [];
-            int[] occupants = misplaced ? perceived.Where(
-                roomOccupantSeat =>
-                !CampusIntrusionReactionRules.WrongGenderRoom(actor.Room, _class.Roster[roomOccupantSeat].Gender)).ToArray() : [];
-            // 590F75 collects55CC60's whole-room list separately from511240.
-            // 5925DA..592601 uses that list minus self for rows105/106, so an
-            // unseen classmate elsewhere in the same room still counts.
-            _publicReactionViews[observer] = new(sameRoom.Length, intruders, occupants);
         }
+        finally
+        {
+            _observingSeats = 0;
+        }
+    }
+
+    private void ApplyPublicObservation(int observer, int room, ObservationView view)
+    {
+        var perceived = view.PerceivedSeats;
+        _aggregatePerceivedSeats[observer] = perceived;
+        _social.ObservePrivateRoomIntrusions(observer, perceived, room);
+
+        _publicReactions.Observe(observer, perceived);
+        _social.RefreshActivityOpinions(observer);
+        if (view.PairedSeats.Length != 0)
+            ObserveEncounterWitnesses(observer, view.PairedSeats);
+        if (view.SoloSeats.Length != 0)
+            _social.ObserveSoloEncounterWitnesses(observer, view.SoloSeats);
+        if (view.PairedSeats.Length != 0 || _publicSlaps.Count != 0 || _publicConversationReactions.Count != 0 || _manualInterventions.Count != 0)
+            ObserveConversationReactions(observer, perceived, view.PairedSeats);
+        if (view.PairedSeats.Length != 0)
+        {
+            ObserveFightReactions(observer, view.PairedSeats);
+            ObserveAffectionReactions(observer, view.PairedSeats);
+            ObserveMassageWitnesses(observer, view.PairedSeats);
+        }
+        _publicReactionViews[observer] = view.Reaction;
     }
 
     // Category1 encounter observation precedes this call. Category3 precedes7;

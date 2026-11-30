@@ -1,7 +1,5 @@
 using AAReborn.Content.Original;
 using Godot;
-using AAReborn.AssetLoading;
-using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Gameplay.Actions;
@@ -123,22 +121,7 @@ internal sealed partial class CampusConversation
         _lines = script.Lines;
         _categories.Hide();
         _actions.Hide();
-        DisplayEncounterInterruptionLine();
-    }
-
-    private void DisplayEncounterInterruptionLine()
-    {
         DisplayLine(_lineIndex);
-        _caption.Text = _encounterPhaseCaption;
-        int speakerSeat = _encounterInterruptionSpeaker;
-        var member = _details.Roster[speakerSeat];
-        if (CharacterVoice.LoadClip(Assets.Instance, _lines[_lineIndex].Voice(member.Personality)) is not { } voice)
-            return;
-
-        _remaining = 0;
-        PlayConversationVoice(voice, member, member.Personality);
-        var preview = speakerSeat == _session.InterruptedPartner ? _interruptionPreview! : _preview;
-        preview.SetConversationVoice(_voice);
     }
 
     private void TickEncounterInterruptionVoices(double delta)
@@ -155,7 +138,7 @@ internal sealed partial class CampusConversation
         if (_lineIndex + 1 < _lines.Length)
         {
             _lineIndex++;
-            DisplayEncounterInterruptionLine();
+            DisplayLine(_lineIndex);
         }
         else
         {
@@ -168,7 +151,7 @@ internal sealed partial class CampusConversation
         if (_waitingForManualContestDecision && _remaining > 0)
             return;
 
-        _voice.Stop();
+        StopLineVoice();
         AdvanceEncounterInterruption();
     }
 }

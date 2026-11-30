@@ -39,6 +39,7 @@ public partial class Assets : Node
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AudioStream?> _sounds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Lock _installationGate = new();
     private Installation? _installation;
     private static string _installationConfigurationError = "";
 
@@ -74,8 +75,12 @@ public partial class Assets : Node
         CloseClassVoices();
         Task.WhenAll(_closingVoiceReaders).GetAwaiter().GetResult();
         _closingVoiceReaders.Clear();
-        _installation?.Dispose();
-        _installation = null;
+        lock (_installationGate)
+        {
+            _installation?.Dispose();
+            _installation = null;
+        }
+
         _configuredFiles = null;
         _textures.Clear();
         _sounds.Clear();
@@ -120,6 +125,7 @@ public partial class Assets : Node
         {
             assets.ClassCacheGeneration++;
             assets.CloseClassVoices();
+            assets._installation?.ResetArchiveFiles(classActive);
             assets._classVoices = classActive && assets._installation is { } installation ? new(installation) : null;
             assets._menuVoices.Clear();
         }
@@ -317,8 +323,26 @@ public partial class Assets : Node
             if (files is AndroidInstallationFiles android)
                 android.CompleteMount();
 
-            _installation = candidate;
-            candidate = null;
+            var previous = _installation;
+            if (previous is not null)
+            {
+                Closing?.Invoke();
+                if (previous.Files is AndroidInstallationFiles previousFolder)
+                    previousFolder.ResetDirectoryCache(classActive: false);
+
+                _textures.Clear();
+                _sounds.Clear();
+            }
+
+            lock (_installationGate)
+            {
+                _installation = candidate;
+                candidate = null;
+                if (previous is not null)
+                    ResetClassCaches(classActive: _classVoices is not null);
+            }
+
+            previous?.Dispose();
             var backgroundCacheKey = $"{UiPack}/{background.ResourceName}";
             _textures.Add(backgroundCacheKey, background);
             _sounds.Add(cue.ResourceName, cue);
@@ -331,6 +355,17 @@ public partial class Assets : Node
         finally
         {
             candidate?.Dispose();
+        }
+    }
+
+    private Installation CopyInstallation()
+    {
+        lock (_installationGate)
+        {
+            if (_installation is null)
+                throw new IOException("The AA2 installation is closed.");
+
+            return new(_installation);
         }
     }
 
@@ -415,15 +450,19 @@ public partial class Assets : Node
         private string DataPath => Files.DataDirectory;
         private readonly PpxAssetIndex _packed;
         private readonly PpAssetIndex _retail;
+        private readonly bool _ownsArchiveFiles;
+        private ArchiveFileCache? _archiveFiles;
         internal Lazy<OriginalPersonalityCatalog> Personalities { get; }
         internal Lazy<SubtitleCatalog> Subtitles { get; }
 
         public Installation(IInstallationFiles files) : this(files, new PpxAssetIndex(files))
         {
+            _ownsArchiveFiles = true;
         }
 
         public Installation(Installation source) : this(source.Files, new PpxAssetIndex(source._packed))
         {
+            _archiveFiles = Volatile.Read(ref source._archiveFiles);
         }
 
         private Installation(IInstallationFiles files, PpxAssetIndex packed)
@@ -453,7 +492,9 @@ public partial class Assets : Node
                     return shadowed;
             }
 
-            return _packed.Read(pack, member) ?? _retail.Read(pack, member);
+            var handles = Volatile.Read(ref _archiveFiles);
+
+            return _packed.Read(pack, member, handles) ?? _retail.Read(pack, member, handles);
         }
 
         private static bool IsLeaf(string name)
@@ -602,7 +643,15 @@ public partial class Assets : Node
 
         public void Dispose()
         {
+            if (_ownsArchiveFiles)
+                ResetArchiveFiles(classActive: false);
+
             _packed.Dispose();
+        }
+
+        public void ResetArchiveFiles(bool classActive)
+        {
+            Interlocked.Exchange(ref _archiveFiles, classActive ? new(Files) : null)?.Dispose();
         }
 
         public void ClearDecodedArchiveCache()

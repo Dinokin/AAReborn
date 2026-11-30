@@ -260,7 +260,6 @@ public partial class CampusScreen
         // until control returns to the normal campus controller.
         _periodClock.AdvanceDuringEncounter(delta, TimedPeriod);
 
-        UpdateCampusMusic(delta);
         RefreshEncounterBackground();
     }
 }
