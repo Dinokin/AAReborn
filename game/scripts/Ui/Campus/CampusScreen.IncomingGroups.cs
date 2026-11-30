@@ -83,9 +83,21 @@ public partial class CampusScreen
         {
             double captionDuration = line.Caption.Length * CaptionSecondsPerCharacter;
             _incomingGroupCaptionRemaining = Math.Clamp(captionDuration, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
-            _incomingGroupVoice = PreparePlayerGroupLine(initiatorSeat, line.Caption, line.Voice(member.Personality));
+            var clip = line.Voice(member.Personality);
+            _incomingGroupVoice = group.ActionId == (int)CampusAction.GroupBefriend
+                ? PreparePlayerGroupLine(initiatorSeat, line.Caption, clip)
+                : PrepareGroupVoice(initiatorSeat, clip, PresentInvitation);
             _incomingGroupVoice.WhenStarted(CallGroup);
             StartIncomingGroupVoice();
+
+            double PresentInvitation(AudioStream? voice)
+            {
+                // DEVIATION: original played the invitation before the choices; now a matching optional subtitle can stay in a bubble through the reply. Reason: keep the translated request readable.
+                if (voice is not null && FindCampusSubtitle(voice, group.SubjectSeat) is { } subtitle)
+                    _speechBubbles?.BeginInvitation(initiatorSeat, subtitle);
+
+                return PlayGroupVoice(initiatorSeat, _details.Roster[initiatorSeat], voice);
+            }
         }
         else
         {

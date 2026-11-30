@@ -9,7 +9,7 @@ internal partial class CampusSpeechBubbles : Control
     private const float HeadGap = 8;
     private const float BubbleSeparation = 5;
 
-    private sealed record Bubble(AudioStreamPlayer Player, string Text, SubtitlePlate Plate);
+    private sealed record Bubble(AudioStreamPlayer? Player, string Text, SubtitlePlate Plate);
 
     private readonly Dictionary<int, Bubble> _bubbles = [];
     private readonly List<Rect2> _occupied = [];
@@ -29,6 +29,19 @@ internal partial class CampusSpeechBubbles : Control
     }
 
     internal void Begin(int speakerSeat, AudioStreamPlayer player, string? text)
+    {
+        if (_bubbles.TryGetValue(speakerSeat, out var bubble) && bubble.Player is null)
+            return;
+
+        SetBubble(speakerSeat, player, text);
+    }
+
+    internal void BeginInvitation(int speakerSeat, string text)
+    {
+        SetBubble(speakerSeat, null, text);
+    }
+
+    private void SetBubble(int speakerSeat, AudioStreamPlayer? player, string? text)
     {
         RemoveBubble(speakerSeat);
         if (text is null)
@@ -60,30 +73,39 @@ internal partial class CampusSpeechBubbles : Control
             RemoveBubble(seat);
     }
 
+    internal void ClearInvitation()
+    {
+        foreach (var (seat, bubble) in _bubbles)
+            if (bubble.Player is null)
+                RemoveBubble(seat);
+    }
+
     public override void _Process(double delta)
     {
         _occupied.Clear();
         foreach (var (seat, bubble) in _bubbles)
         {
-            if (!bubble.Player.HasStreamPlayback())
+            if (bubble.Player is { } player && !player.HasStreamPlayback())
             {
                 RemoveBubble(seat);
                 continue;
             }
 
-            if (_projectSpeaker(seat) is not { } head)
+            var speakerAnchor = _projectSpeaker(seat);
+            if (speakerAnchor is null && bubble.Player is not null)
             {
                 bubble.Plate.Hide();
                 continue;
             }
 
+            var head = speakerAnchor ?? new Vector2(Size.X * 0.5f, RoomMargin);
             var plateSize = bubble.Plate.Size;
             float left = Mathf.Clamp(head.X - plateSize.X * 0.5f, RoomMargin, Mathf.Max(RoomMargin, Size.X - plateSize.X - RoomMargin));
             float top = Mathf.Max(RoomMargin, head.Y - plateSize.Y - HeadGap - SubtitlePlate.PointerHeight);
             var bounds = FitBubble(new(new Vector2(left, top), plateSize));
 
             bubble.Plate.Position = bounds.Position;
-            bubble.Plate.AimPointer(head - bounds.Position - new Vector2(0, HeadGap));
+            bubble.Plate.AimPointer(speakerAnchor.HasValue ? head - bounds.Position - new Vector2(0, HeadGap) : Vector2.Zero);
             bubble.Plate.Show();
             _occupied.Add(bounds);
         }
