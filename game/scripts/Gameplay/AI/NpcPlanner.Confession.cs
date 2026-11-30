@@ -137,11 +137,8 @@ internal sealed partial class NpcPlanner
         const int extendedOpinionOffset = 0x23;
         for (int opinionCoefficientRow = firstOpinionRow; opinionCoefficientRow <= lastOpinionRow; opinionCoefficientRow++)
         {
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState opinionSocial = social;
-            int opinionOwnerSeat = actorSeat;
-            int opinionTargetSeat = recipient;
             int opinionByteOffset = opinionOffset + opinionCoefficientRow - firstOpinionRow;
-            bool coefficientApplies = opinionSocial.HasOpinionFlag(opinionOwnerSeat, opinionTargetSeat, opinionByteOffset);
+            bool coefficientApplies = social.HasOpinionFlag(actorSeat, recipient, opinionByteOffset);
 
             AddCoefficientRowIf(coefficientRows, opinionCoefficientRow, coefficientApplies);
         }

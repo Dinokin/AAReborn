@@ -274,14 +274,14 @@ internal static class OriginalSettingsFormat
             ("boy_blue", "ManSimpleColor_B"),
             ("boy_opacity", "ManSimpleColor_A"));
 
-        void AddSound(string channel, string name, Scale scale)
+        void AddSound(string channel, string name)
         {
             string volumeKey = channel + "_volume";
             var volumeField = (volumeKey, name);
             Add(
                 "sound",
                 "Volume",
-                scale,
+                Scale.HundredthsOfDb,
                 volumeField);
             string enabledKey = channel + "_enabled";
             var enabledField = (enabledKey, name);
@@ -291,10 +291,10 @@ internal static class OriginalSettingsFormat
                 Scale.Muted,
                 enabledField);
         }
-        AddSound("bgm", "Bgm", Scale.HundredthsOfDb);
-        AddSound("voice", "Pcm", Scale.HundredthsOfDb);
-        AddSound("effects", "DSe", Scale.HundredthsOfDb);
-        AddSound("intimate_effects", "HSe", Scale.HundredthsOfDb);
+        AddSound("bgm", "Bgm");
+        AddSound("voice", "Pcm");
+        AddSound("effects", "DSe");
+        AddSound("intimate_effects", "HSe");
         Add(
             "additional",
             "Volume",

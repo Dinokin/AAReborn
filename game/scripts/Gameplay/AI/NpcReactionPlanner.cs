@@ -152,19 +152,7 @@ internal sealed class NpcReactionPlanner
         var used = new bool[candidates.Count];
         for (int attempt = 0; attempt < candidates.Count; attempt++)
         {
-            // 4320E0 builds and shuffles the unused-index vector on every draw.
-            // One shuffle of the original candidate vector consumes different RNG.
-            var untriedCandidateIndices = Enumerable.Range(0, candidates.Count)
-                .Where(
-                    candidateIndex => !used[candidateIndex])
-                .ToArray();
-            for (int shuffleIndex = 1; shuffleIndex < untriedCandidateIndices.Length; shuffleIndex++)
-            {
-                int swap = draw() % (shuffleIndex + 1);
-                (untriedCandidateIndices[shuffleIndex], untriedCandidateIndices[swap]) = (untriedCandidateIndices[swap], untriedCandidateIndices[shuffleIndex]);
-            }
-            int selected = untriedCandidateIndices[0];
-            used[selected] = true;
+            int selected = CampusRandom.DrawUntriedIndex(used, draw);
             int targetSeat = candidates[selected];
             if (RememberedCategory(actor, targetSeat) == reactionCategory)
             {
@@ -257,31 +245,11 @@ internal sealed class NpcReactionPlanner
         var used = new bool[candidates.Count];
         for (int attempt = 0; attempt < candidates.Count; attempt++)
         {
-            var untriedCandidateIndices = Enumerable.Range(0, candidates.Count)
-                .Where(
-                    candidateIndex => !used[candidateIndex])
-                .ToArray();
-            for (int shuffleIndex = 1; shuffleIndex < untriedCandidateIndices.Length; shuffleIndex++)
-            {
-                int swap = draw() % (shuffleIndex + 1);
-                (untriedCandidateIndices[shuffleIndex], untriedCandidateIndices[swap]) = (untriedCandidateIndices[swap], untriedCandidateIndices[shuffleIndex]);
-            }
-            int selected = untriedCandidateIndices[0];
-            used[selected] = true;
+            int selected = CampusRandom.DrawUntriedIndex(used, draw);
             var pair = candidates[selected];
 
-            bool Remembered(int targetSeat, int partner)
-            {
-                if (RememberedCategory(actor, targetSeat) != reactionCategory)
-                {
-                    return false;
-                }
-                var targetKey = (actor, targetSeat);
-
-                return _rememberedPartners.GetValueOrDefault(targetKey, NoRememberedPartner) == partner;
-            }
-
-            if (Remembered(pair.FirstSeat, pair.SecondSeat) && Remembered(pair.SecondSeat, pair.FirstSeat))
+            if (RemembersPair(actor, pair.FirstSeat, pair.SecondSeat, (NpcReactionCategory)reactionCategory) &&
+                RemembersPair(actor, pair.SecondSeat, pair.FirstSeat, (NpcReactionCategory)reactionCategory))
             {
                 continue;
             }

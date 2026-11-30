@@ -132,8 +132,8 @@ internal sealed partial class CampusSocialState
 
         var rules = GetRules()!;
         int response = playerResponseOverride ?? RollResponse();
-        var moduleReply = playerResponseOverride is null && Modules is { WatchesNpcReply: true }
-            ? ApplyModuleNpcReply(null, new(initiator, actionId, response, score), recipient, draw)
+        var moduleReply = playerResponseOverride is null && Modules is { WatchesNpcReply: true } modules
+            ? modules.BeforeNpcReply(recipient, new(initiator, actionId, response, score), draw)
             : null;
         if (moduleReply is not null)
         {
@@ -395,7 +395,6 @@ internal sealed partial class CampusSocialState
                     CompletePromisedDate(
                         asker.Seat,
                         promisedPartnerSeat,
-                        null,
                         draw);
                 }
             }
@@ -469,7 +468,6 @@ internal sealed partial class CampusSocialState
     internal int? CompletePromisedDate(
         int initiator,
         int recipient,
-        int? playerChoice,
         Func<int>? draw = null)
     {
         if (initiator == recipient || !_actors.TryGetValue(initiator, out var asker) ||
@@ -486,7 +484,7 @@ internal sealed partial class CampusSocialState
             asker,
             attendees,
             draw,
-            playerChoice);
+            playerChoice: null);
         if (activityOutcome is not { } activityOutcomeTier)
         {
             return null;

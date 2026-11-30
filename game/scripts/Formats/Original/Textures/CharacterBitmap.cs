@@ -61,19 +61,16 @@ internal static class CharacterBitmap
 
     public static Error Load(Image image, byte[] bitmapBytes)
     {
+        if (bitmapBytes.Length < MinimumHeaderBytes || !bitmapBytes.AsSpan().StartsWith("BM"u8))
+            return image.LoadBmpFromBuffer(bitmapBytes);
+
         // Some outfit mods store 32-bit ARGB rather than BGRA. Their BITFIELDS
         // masks are authoritative; the generic BMP loader reads these as BGRA.
-        if (bitmapBytes.Length >= MinimumHeaderBytes && bitmapBytes.AsSpan().StartsWith("BM"u8) && (Compression)ReadInt(CompressionOffset) is Compression.Bitfields or Compression.AlphaBitfields)
-        {
-            return LoadBitfields(image, bitmapBytes);
-        }
-        if (bitmapBytes.Length < MinimumHeaderBytes || !bitmapBytes.AsSpan().StartsWith("BM"u8) || ReadUshort(DepthOffset) != IndexedDepth)
-        {
-            return image.LoadBmpFromBuffer(bitmapBytes);
-        }
-
         var compression = (Compression)ReadInt(CompressionOffset);
-        if (compression is not (Compression.Rgb or Compression.Rle8))
+        if (compression is Compression.Bitfields or Compression.AlphaBitfields)
+            return LoadBitfields(image, bitmapBytes, compression);
+
+        if (ReadUshort(DepthOffset) != IndexedDepth || compression is not (Compression.Rgb or Compression.Rle8))
             return image.LoadBmpFromBuffer(bitmapBytes);
 
         int width = ReadInt(WidthOffset);
@@ -220,7 +217,7 @@ internal static class CharacterBitmap
         }
     }
 
-    private static Error LoadBitfields(Image image, byte[] bitmapBytes)
+    private static Error LoadBitfields(Image image, byte[] bitmapBytes, Compression compression)
     {
         ushort ReadUshort(int byteOffset)
         {
@@ -249,7 +246,7 @@ internal static class CharacterBitmap
         int signedHeight = ReadInt(HeightOffset);
         int depth = ReadUshort(DepthOffset);
         int height = signedHeight == int.MinValue ? 0 : Math.Abs(signedHeight);
-        bool alpha = header >= AlphaDibHeaderBytes || (Compression)ReadInt(CompressionOffset) == Compression.AlphaBitfields;
+        bool alpha = header >= AlphaDibHeaderBytes || compression == Compression.AlphaBitfields;
         int maskEnd = alpha ? AlphaMaskEnd : AlphaMaskOffset;
         long stride = ((long)width * depth + StrideAlignmentBits - 1) / StrideAlignmentBits * StrideAlignmentBytes;
         long minimumPixelOffset = (long)FileHeaderBytes + header;

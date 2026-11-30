@@ -32,7 +32,7 @@ public partial class CampusScreen
     private void OpenClubPicker(Transform3D desk)
     {
         _clubDeskArrival = null;
-        SetPlayerRunning(false);
+        StopPlayerRunning();
         if (!CanChangeClub())
             return;
 

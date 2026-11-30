@@ -90,10 +90,9 @@ internal sealed partial class CampusAutonomy
         int initiatorRoom = actor.Room;
         global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
         _world.Move(initiatorSeat, initiatorRoom, initiatorFacingPose);
-        int recipientSeat = targetSeat;
         int recipientRoom = partner.Room;
         global::Godot.Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-        _world.Move(recipientSeat, recipientRoom, recipientFacingPose);
+        _world.Move(targetSeat, recipientRoom, recipientFacingPose);
         _world.SetMotion(routine.Seat, new(false)
         {
             Action = routine.Plan.Action,

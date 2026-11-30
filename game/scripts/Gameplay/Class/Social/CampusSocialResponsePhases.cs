@@ -28,16 +28,6 @@ internal sealed partial class CampusSocialState
     private const int RecipientMoodBlock = 9;
     private const int RomanceMoodRowOffset = 5;
 
-    private AauNpcReplyContext? ApplyModuleNpcReply(int? playerResponse, AauNpcReplyContext reply, int recipient, Func<int> draw)
-    {
-        if (playerResponse.HasValue || Modules is not { WatchesNpcReply: true } modules)
-            return null;
-
-        modules.BeforeNpcReply(recipient, reply, draw);
-
-        return reply;
-    }
-
     private void CompleteModuleNpcReply(int recipient, AauNpcReplyContext? reply, Func<int> draw)
     {
         if (reply is not null)

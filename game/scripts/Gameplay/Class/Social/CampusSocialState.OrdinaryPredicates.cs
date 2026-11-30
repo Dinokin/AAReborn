@@ -34,16 +34,9 @@ internal sealed partial class CampusSocialState
             ? actor.Status.OrdinaryReservedSeats : [];
     }
 
-    internal bool HasOrdinaryDailyAction(
-        int owner,
-        int other,
-        int action,
-        bool sent)
+    internal bool HasOrdinaryDailyAction(int owner, int other, int action)
     {
-        global::System.Collections.Generic.Dictionary<(int Initiator, int Recipient, int Action), global::AAReborn.Gameplay.Class.Social.CampusActionRecord> dailyConversations = _daily;
-        (int, int, int action) conversationKey = sent ? (owner, other, action) : (other, owner, action);
-
-        return dailyConversations.ContainsKey(conversationKey);
+        return _daily.ContainsKey((owner, other, action));
     }
 
     internal bool HasOrdinaryStoredAction(

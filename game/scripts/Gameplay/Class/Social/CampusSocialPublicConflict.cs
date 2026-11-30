@@ -25,7 +25,7 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        RecordPublicPairContact(initiator, recipient); //43C610→455610.
+        RecordPublicPairContact(_actors[initiator], _actors[recipient]); //43C610→455610.
         var outcome = ResolveConflict(
             actionId,
             initiator,
@@ -50,9 +50,7 @@ internal sealed partial class CampusSocialState
                     recipient
                 })
                 {
-                    RecordPublicPairContact(speaker, subjectSeat);
-                    _actors[speaker].RefreshContactHistory(subjectSeat);
-                    _actors[subjectSeat].RefreshContactHistory(speaker);
+                    RecordConversationContact(speaker, subjectSeat);
                 }
             }
         });
@@ -63,11 +61,11 @@ internal sealed partial class CampusSocialState
         return outcome;
     }
 
-    private void RecordPublicPairContact(int initiator, int recipient)
+    private static void RecordPublicPairContact(Actor initiator, Actor recipient)
     {
-        _actors[initiator].Status.RecordEvent(0, 1, recipient);
-        _actors[recipient].Status.RecordEvent(0, 1, initiator);
-        _actors[initiator].Status.RecordEvent(1, 1, recipient);
-        _actors[recipient].Status.RecordEvent(1, 1, initiator);
+        initiator.Status.RecordEvent(EncounterFirstContactHistoryType, 1, recipient.Seat);
+        recipient.Status.RecordEvent(EncounterFirstContactHistoryType, 1, initiator.Seat);
+        initiator.Status.RecordEvent(EncounterSecondContactHistoryType, 1, recipient.Seat);
+        recipient.Status.RecordEvent(EncounterSecondContactHistoryType, 1, initiator.Seat);
     }
 }

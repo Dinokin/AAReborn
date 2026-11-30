@@ -6,10 +6,10 @@ namespace AAReborn.Characters.Appearance;
 
 internal sealed partial class CardModelOverrides
 {
-    internal XxModel ApplySubmeshRules(XxModel model)
+    internal void ApplySubmeshRules(XxModel model)
     {
         if (_metadata.Outlines.Count == 0 && _metadata.SubmeshOutlines.Count == 0 && _metadata.SubmeshShadows.Count == 0)
-            return model;
+            return;
 
         foreach (var frame in CharacterModel.Frames(model.Root))
         {
@@ -66,7 +66,5 @@ internal sealed partial class CardModelOverrides
                 frame.Surfaces[i] = surface;
             }
         }
-
-        return model;
     }
 }

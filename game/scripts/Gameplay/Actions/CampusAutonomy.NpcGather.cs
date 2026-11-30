@@ -42,7 +42,9 @@ internal sealed partial class CampusAutonomy
             case NpcGatherPhase.CheckInvitees:
                 return CheckNpcGatherInvitees(gathering);
             case NpcGatherPhase.WaitForAnnouncement:
-                return WaitForNpcGatherAnnouncement(gathering);
+                WaitForNpcGatherAnnouncement(gathering);
+
+                return false;
             case NpcGatherPhase.RouteParticipants:
                 RouteNpcGatherParticipants(gathering);
                 break;
@@ -133,16 +135,12 @@ internal sealed partial class CampusAutonomy
         return false;
     }
 
-    private bool WaitForNpcGatherAnnouncement(Gathering gathering)
+    private void WaitForNpcGatherAnnouncement(Gathering gathering)
     {
         if (_clock < gathering.GroupSpeechUntil)
-        {
-            return false;
-        }
+            return;
 
         _npcGathers[gathering] = NpcGatherPhase.RouteParticipants;
-
-        return false;
     }
 
     private void RouteNpcGatherParticipants(Gathering gathering)

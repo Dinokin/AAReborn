@@ -173,7 +173,6 @@ public partial class ClassMenuScreen : Control
         string file,
         Material material)
     {
-        global::Godot.TextureButton overlayButton = button;
         global::Godot.Node overlayTexture = new TextureRect
         {
             Name = name,
@@ -181,6 +180,6 @@ public partial class ClassMenuScreen : Control
             Material = material,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        overlayButton.AddChild(overlayTexture);
+        button.AddChild(overlayTexture);
     }
 }

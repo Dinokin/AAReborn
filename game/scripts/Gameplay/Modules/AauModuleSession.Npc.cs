@@ -46,9 +46,11 @@ internal sealed partial class AauModuleSession
 
     internal bool WatchesNpcReply => HasListeners(AauEventId.NpcResponse) || HasListeners(AauEventId.NpcAfterResponse);
 
-    internal void BeforeNpcReply(int recipient, AauNpcReplyContext reply, Func<int> draw)
+    internal AauNpcReplyContext BeforeNpcReply(int recipient, AauNpcReplyContext reply, Func<int> draw)
     {
         Dispatch(new(AauEventId.NpcResponse, recipient, reply, draw));
+
+        return reply;
     }
 
     internal void AfterNpcReply(int recipient, AauNpcReplyContext reply, Func<int> draw)

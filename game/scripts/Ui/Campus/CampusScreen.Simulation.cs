@@ -114,9 +114,9 @@ public partial class CampusScreen
         _actor.Transform = _world.PlayerLocation.Pose;
     }
 
-    private void SetPlayerRunning(bool running)
+    private void StopPlayerRunning()
     {
-        Travel.SetRunning(running);
+        Travel.SetRunning(false);
         _avatar?.SetRunning(Travel.ManualMotion.Running);
     }
 

@@ -171,12 +171,11 @@ internal sealed partial class CampusAutonomy
             }
             //15 suppresses the old task handler, not55BF20's physical pass.
             //The cached mover loses translation ownership only at5init.
-            int pendingMoverSeat = targetSeat;
             bool pendingMoverWalking = previousMover.MotionPending;
             bool pendingMoverRunning = previousMover.Running;
             int pendingMoverActionId = previousMover.MotionActionId;
             float pendingMoverAnimationRate = previousMover.AnimationRate * MovementScaleFor(targetSeat);
-            _world.SetMotion(pendingMoverSeat, new(pendingMoverWalking, pendingMoverRunning)
+            _world.SetMotion(targetSeat, new(pendingMoverWalking, pendingMoverRunning)
             {
                 Action = pendingMoverActionId,
                 Rate = pendingMoverAnimationRate

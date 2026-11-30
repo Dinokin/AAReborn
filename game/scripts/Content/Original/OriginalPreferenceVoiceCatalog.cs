@@ -22,35 +22,30 @@ internal static class OriginalPreferenceVoiceCatalog
     internal static Entry[] Read(byte[] tableBytes)
     {
         var text = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!.GetString(tableBytes);
-        return text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Skip(1)
-            .Select(line => line.TrimEnd('\r').Split('\t', StringSplitOptions.TrimEntries))
-            .Where(preferenceRow => preferenceRow.Length >= MinimumColumnCount && int.TryParse(preferenceRow[VoiceIdColumn], out _))
-            .Select(preferenceRow =>
-            {
-                string entryKey = preferenceRow[KeyColumn];
-                int voiceId = int.Parse(preferenceRow[VoiceIdColumn]);
-                string[] linkedKeys = preferenceRow[LinksColumn] == "-" ? [] : preferenceRow[LinksColumn].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                int vocabularyRequirement = ParseRequirementValue(preferenceRow[VocabularyColumn]);
-                int expressionRequirement = ParseRequirementValue(preferenceRow[ExpressionColumn]);
-                int selfPartMask = preferenceRow[SelfPartsColumn] == "-" ? -1 : EncounterStyle.PartsMask(preferenceRow[SelfPartsColumn]);
-                int partnerPartMask = preferenceRow[PartnerPartsColumn] == "-" ? -1 : EncounterStyle.PartsMask(preferenceRow[PartnerPartsColumn]);
-                int firstExperienceRequirement = ParseRequirementValue(preferenceRow[FirstExperienceColumn]);
-                int femalePairRequirement = ParseRequirementValue(preferenceRow[FemalePairColumn]);
+        var entries = new List<Entry>();
+        foreach (string line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1))
+        {
+            var preferenceRow = line.TrimEnd('\r').Split('\t', StringSplitOptions.TrimEntries);
+            if (preferenceRow.Length < MinimumColumnCount || !int.TryParse(preferenceRow[VoiceIdColumn], out int voiceId))
+                continue;
 
-                return new Entry(
-                    entryKey,
-                    voiceId,
-                    linkedKeys,
-                    vocabularyRequirement,
-                    expressionRequirement,
-                    selfPartMask,
-                    partnerPartMask,
-                    firstExperienceRequirement,
-                    femalePairRequirement,
-                    preferenceRow[StemColumn]);
-            })
-            .ToArray();
+            string[] linkedKeys = preferenceRow[LinksColumn] == "-" ? [] : preferenceRow[LinksColumn].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            int selfPartMask = preferenceRow[SelfPartsColumn] == "-" ? -1 : EncounterStyle.PartsMask(preferenceRow[SelfPartsColumn]);
+            int partnerPartMask = preferenceRow[PartnerPartsColumn] == "-" ? -1 : EncounterStyle.PartsMask(preferenceRow[PartnerPartsColumn]);
+            entries.Add(new Entry(
+                preferenceRow[KeyColumn],
+                voiceId,
+                linkedKeys,
+                ParseRequirementValue(preferenceRow[VocabularyColumn]),
+                ParseRequirementValue(preferenceRow[ExpressionColumn]),
+                selfPartMask,
+                partnerPartMask,
+                ParseRequirementValue(preferenceRow[FirstExperienceColumn]),
+                ParseRequirementValue(preferenceRow[FemalePairColumn]),
+                preferenceRow[StemColumn]));
+        }
+
+        return entries.ToArray();
     }
 
     private static int ParseRequirementValue(string text)

@@ -71,9 +71,8 @@ internal sealed partial class CampusWorld
             bool absent = false;
             if (social.HasTrait(seat, MorningAbsentmindedTrait))
             {
-                var tickets = lottery;
                 int ticket = draw() % ArrivalLotteryTickets;
-                absent = tickets[ticket];
+                absent = lottery[ticket];
             }
             var arrivalKind = absent ? MorningArrivalKind.Absent : details.Clubs[clubIndex].Category < PhysicalClubCategoryCount ? MorningArrivalKind.Club :
                 seat == GameSession.TeacherSeat ? MorningArrivalKind.Teacher : social.HasTrait(seat, MorningSeriousTrait) ? MorningArrivalKind.Classroom :

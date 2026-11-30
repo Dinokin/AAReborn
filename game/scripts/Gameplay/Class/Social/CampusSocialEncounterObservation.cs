@@ -50,14 +50,12 @@ internal sealed partial class CampusSocialState
         var otherRelation = lovesFirst ? secondRelation : firstRelation;
         actor.SetOpinion(lover, ObservedLoverOpinion, true);
         global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor loverOpinionOwner = actor;
-        int observedLoverSeat = lover;
         bool loverNotStronglyLoved = loverRelation.Levels[0] != 0;
-        loverOpinionOwner.SetOpinion(observedLoverSeat, ObservedLoverLoveOpinion, loverNotStronglyLoved);
+        loverOpinionOwner.SetOpinion(lover, ObservedLoverLoveOpinion, loverNotStronglyLoved);
         actor.SetOpinion(nonLoverSeat, ObservedOtherOpinion, true);
         global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor nonLoverOpinionOwner = actor;
-        int observedNonLoverSeat = nonLoverSeat;
         bool neutralTowardNonLover = otherRelation.Levels[0] == 2 && otherRelation.Levels[1] == 2;
-        nonLoverOpinionOwner.SetOpinion(observedNonLoverSeat, ObservedOtherNeutralOpinion, neutralTowardNonLover);
+        nonLoverOpinionOwner.SetOpinion(nonLoverSeat, ObservedOtherNeutralOpinion, neutralTowardNonLover);
         actor.RecordEncounterConcern(lover);
         foreach (int observedSeat in new[]
         {

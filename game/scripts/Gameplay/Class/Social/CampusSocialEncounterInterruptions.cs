@@ -18,23 +18,12 @@ internal sealed partial class CampusSocialState
 
     internal void RecordEncounterInterruptionContacts(int observer, int selected, int otherSeat)
     {
-        foreach (var (firstSeat, secondSeat) in new[]
-        {
-            (observer, selected),
-            (observer, otherSeat),
-            (selected, otherSeat)
-        })
-        {
-            foreach (int contactHistoryType in new[]
-            {
-                EncounterFirstContactHistoryType,
-                EncounterSecondContactHistoryType
-            })
-            {
-                _actors[firstSeat].Status.RecordEvent(contactHistoryType, 1, secondSeat);
-                _actors[secondSeat].Status.RecordEvent(contactHistoryType, 1, firstSeat);
-            }
-        }
+        var observerActor = _actors[observer];
+        var selectedActor = _actors[selected];
+        RecordPublicPairContact(observerActor, selectedActor);
+        var otherActor = _actors[otherSeat];
+        RecordPublicPairContact(observerActor, otherActor);
+        RecordPublicPairContact(selectedActor, otherActor);
     }
 
     internal CampusConversationInterruptionOutcome? ResolveNpcEncounterInterruption(
@@ -64,12 +53,12 @@ internal sealed partial class CampusSocialState
 
         Actor[] roles = [_actors[observer], _actors[selected], _actors[otherSeat]];
         int controllerResponse = actionId == (int)CampusAction.ContestEncounter ? (int)CampusResponse.Accepted : (int)CampusResponse.Refused;
-        Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Target);
+        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
         bool targetHasAcceptedIgnoreRequest = roles[(int)EncounterInterruptionRole.Target].Events(ignoreRequestHistoryType).Any(
             ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, selected, observer));
         if (!targetHasAcceptedIgnoreRequest)
         {
-            Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Target);
+            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
             roles[(int)EncounterInterruptionRole.Observer].Status.RecordAction(
                 selected,
                 actionId,
@@ -95,9 +84,9 @@ internal sealed partial class CampusSocialState
             ApplyEffects();
         }
 
-        Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Target);
-        Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Other);
-        Contact((int)EncounterInterruptionRole.Target, (int)EncounterInterruptionRole.Other);
+        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
+        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Other]);
+        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Target], roles[(int)EncounterInterruptionRole.Other]);
         if (actionId == (int)CampusAction.ContestEncounter)
         {
             //43CE70 keeps5882E0's provisional effects and draws, then forces acceptance.
@@ -167,19 +156,6 @@ internal sealed partial class CampusSocialState
             controllerResponse,
             contestResult,
             winner);
-
-        void Contact(int firstRole, int secondRole)
-        {
-            foreach (int contactHistoryType in new[]
-            {
-                EncounterFirstContactHistoryType,
-                EncounterSecondContactHistoryType
-            })
-            {
-                roles[firstRole].Status.RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
-                roles[secondRole].Status.RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
-            }
-        }
 
         void ApplyEffects()
         {

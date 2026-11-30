@@ -80,28 +80,13 @@ internal sealed partial class CampusAutonomy
             available.Add(candidate);
         }
 
-        var group = _groupRules.BeginIncoming(
-            EncounterGroupAction,
-            observer,
-            proposalRoom,
-            _class,
-            _period,
-            available,
-            _social,
-            _draw,
-            _clock,
-            null);
+        var group = CampusGroupRules.Begin(new(EncounterGroupAction, new(observer, proposalRoom), _period), available, GroupContext, includeManualPlayer: true);
         if (group is null)
         {
             return false;
         }
 
-        var gathering = new Gathering(
-            group.ActionId,
-            group.Initiator,
-            group.DestinationRoom,
-            group.Participants,
-            group);
+        var gathering = new Gathering(group);
         StartGathering(gathering);
         busy.UnionWith(gathering.Seats);
 
@@ -140,21 +125,9 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private IReadOnlyList<CampusEncounterRequest> SelectEncounterGroupPairs(CampusGroupTask group)
+    private IReadOnlyList<CampusEncounterRequest> SelectEncounterGroupPairs(CampusGroupTask group, int room)
     {
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState pairSelectionSocialState = _social;
-        global::AAReborn.Gameplay.Class.Social.CampusGroupTask pairSelectionTask = group;
-        global::AAReborn.Gameplay.Class.ClassData classDetails = _class;
-        global::AAReborn.Gameplay.AI.NpcPlanner pairSelectionPlanner = _planner;
-        int destinationOccupantCount = RoomOccupants(group.DestinationRoom);
-
-        return pairSelectionSocialState.SelectGroupEncounterPairs(
-            pairSelectionTask,
-            classDetails,
-            _draw,
-            pairSelectionPlanner,
-            destinationOccupantCount,
-            CanSeeEncounterForGroup);
+        return _social.SelectGroupEncounterPairs(group, _class, _draw, _planner, RoomOccupants(room), CanSeeEncounterForGroup);
     }
 
     private bool CanSeeEncounterForGroup(int observer)
@@ -236,7 +209,7 @@ internal sealed partial class CampusAutonomy
     {
         if (groupState.Route == EncounterGroupRoute.PlayerParticipant)
         {
-            groupState.Encounters = SelectEncounterGroupPairs(groupState.Task);
+            groupState.Encounters = SelectEncounterGroupPairs(groupState.Task, groupState.Task.DestinationRoom);
         }
 
         ReleaseEncounterGathering(gathering, dispatch: true, fall: true);
@@ -276,7 +249,7 @@ internal sealed partial class CampusAutonomy
             }
 
             if (groupState.Route == EncounterGroupRoute.NonChat)
-                groupState.Encounters = SelectEncounterGroupPairs(groupState.Task);
+                groupState.Encounters = SelectEncounterGroupPairs(groupState.Task, groupState.Task.DestinationRoom);
 
             groupState.FacingUntil = _clock + EncounterGroupFacingSeconds;
         }

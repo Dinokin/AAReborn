@@ -66,11 +66,12 @@ internal sealed partial class CampusAutonomy
                 accepted = true;
                 break;
             case NpcReactionToken.Escape:
-                accepted = BeginPublicReactionEscape(
+                BeginPublicReactionEscape(
                     observer,
                     actor.Room,
                     continuationChoice,
                     busy);
+                accepted = true;
                 break;
             case NpcReactionToken.Observe:
             case NpcReactionToken.ObserveAlternate:

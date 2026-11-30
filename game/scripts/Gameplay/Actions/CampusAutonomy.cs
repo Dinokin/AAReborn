@@ -112,6 +112,10 @@ internal sealed partial class CampusAutonomy
 
     private sealed record Gathering(int ActionId, int Initiator, int DestinationRoom, IReadOnlyList<int> Invitees, CampusGroupTask? Group)
     {
+        internal Gathering(CampusGroupTask group) : this(group.ActionId, group.Initiator, group.DestinationRoom, group.Participants, group)
+        {
+        }
+
         internal IEnumerable<int> Seats => Invitees.Prepend(Initiator);
 
         internal bool Failed;
@@ -204,7 +208,6 @@ internal sealed partial class CampusAutonomy
     private readonly Func<int> _draw;
     private readonly CampusSocialState _social;
     private readonly CampusConversationActions _conversations;
-    private readonly CampusGroupRules _groupRules = new();
     private readonly CampusLowTalk _lowTalk;
     private readonly Dictionary<int, Routine> _routines = [];
     private readonly List<Gathering> _gatherings = [];
@@ -435,6 +438,8 @@ internal sealed partial class CampusAutonomy
         return busy;
     }
 
+    private CampusGroupContext GroupContext => new(_class, _social, _draw, _clock) { Reachable = _world.Routes.HasExit };
+
     private sealed record PlanExecution(NpcCandidate Actor, CampusPeriod Period, List<NpcCandidate> Candidates, HashSet<int> ReservedSeats);
 
     internal int? ModuleDestination(int seat)
@@ -461,9 +466,7 @@ internal sealed partial class CampusAutonomy
         {
             var player = _class.PlayerSeat;
             var canAskPlayer = OpenIncomingGroup is not null && CanAskPlayerToJoinGroup?.Invoke(plan.Action, actorRoom) == true && !GameSession.EffectiveAutoPlayer && !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action");
-            var task = canAskPlayer
-                ? _groupRules.BeginIncoming(plan.Action, actorSeat, actorRoom, _class, period, candidates, _social, _draw, _clock, plan.AboutSeat, _world.Routes.HasExit)
-                : _groupRules.Begin(plan.Action, actorSeat, actorRoom, _class, period, candidates, _social, _draw, _clock, plan.AboutSeat, _world.Routes.HasExit);
+            var task = CampusGroupRules.Begin(new(plan.Action, actor, period, plan.AboutSeat), candidates, GroupContext, canAskPlayer);
 
             if (task != null)
             {
@@ -475,7 +478,7 @@ internal sealed partial class CampusAutonomy
                     return true;
                 }
 
-                var gathering = new Gathering(task.ActionId, task.Initiator, task.DestinationRoom, task.Participants, task);
+                var gathering = new Gathering(task);
                 StartGathering(gathering);
                 busy.UnionWith(gathering.Seats);
             }

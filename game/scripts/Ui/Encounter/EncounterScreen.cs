@@ -583,11 +583,8 @@ public partial class EncounterScreen : Control
 
     private bool TryWardrobe(EncounterWardrobeControl wardrobeCommand)
     {
-        var wardrobeState = _motion.WardrobeState(wardrobeCommand);
-        if (!Session.CanApplyWardrobe(wardrobeState.Visible, wardrobeState.Enabled))
-        {
+        if (!Session.CanApplyWardrobe(_motion.IsWardrobeControlVisible(wardrobeCommand)))
             return false;
-        }
 
         try
         {

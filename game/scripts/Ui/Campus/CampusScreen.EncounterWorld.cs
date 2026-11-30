@@ -41,21 +41,6 @@ public partial class CampusScreen
             _periodTransition is null && ActiveFight is null && _activities.IncomingGroup is null && _groupSubject is null && !_goingHome;
     }
 
-    internal void CompleteEncounterInterruption()
-    {
-        _autonomy?.CompleteEncounterInterruption();
-    }
-
-    internal void CompleteEncounterInterruptionResult(CampusEncounterInterruptionResult interruptionResult)
-    {
-        _autonomy?.CompletePlayerEncounterInterruption(interruptionResult);
-    }
-
-    internal void FinalizePendingEncounters()
-    {
-        _autonomy?.FinalizePendingEncounters();
-    }
-
     internal void EnableEncounterInterruptions(Func<bool>? ready = null)
     {
         if (_worldEncounter is { } request)
@@ -107,7 +92,7 @@ public partial class CampusScreen
             Travel.Stop();
             _statueArrival = null;
             _hud.SetTarget("");
-            SetPlayerRunning(false);
+            StopPlayerRunning();
         }
         _autonomy.StageRenderedEncounter(request);
         _actor.Transform = _world.PlayerLocation.Pose;

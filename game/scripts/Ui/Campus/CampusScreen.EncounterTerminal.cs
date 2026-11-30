@@ -51,7 +51,7 @@ public partial class CampusScreen
         _encounterTerminalActive = true;
         _encounterTerminalReturnsTitle = returnToTitle;
         _encounterTerminalElapsed = 0;
-        FinalizePendingEncounters();
+        _autonomy?.FinalizePendingEncounters();
         StopWalking();
         StopNpcVoice();
         ClearPlayerGroupLine();

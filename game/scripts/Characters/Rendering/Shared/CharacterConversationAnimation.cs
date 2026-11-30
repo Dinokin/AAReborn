@@ -575,12 +575,10 @@ internal partial class CharacterConversationAnimation : Node
             else
             {
                 // Native sparse-key selection deliberately extrapolates outside the range.
-                Track lowerTrack = track;
                 int lowerSearchFrame = (int)frame;
-                lower = Lower(lowerTrack, lowerSearchFrame);
-                Track upperTrack = track;
+                lower = Lower(track, lowerSearchFrame);
                 int upperSearchFrame = (int)frame + 1;
-                upper = Upper(upperTrack, upperSearchFrame);
+                upper = Upper(track, upperSearchFrame);
             }
             int lowerKeyByteOffset = track.KeyOffset(lower);
             int upperKeyByteOffset = track.KeyOffset(upper);

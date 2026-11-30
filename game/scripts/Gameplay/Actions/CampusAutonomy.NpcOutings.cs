@@ -209,7 +209,9 @@ internal sealed partial class CampusAutonomy
 
                 return false;
             case NpcOutingPhase.Transition:
-                return ContinueNpcGroupDeparture(gathering, outingState, venue);
+                ContinueNpcGroupDeparture(gathering, outingState, venue);
+
+                return false;
             case NpcOutingPhase.Activity:
                 // 574B80 still starts the station exit leg for NPCs who reach the station during the evening hold.
                 QueueNpcOutingStationLegs(gathering, outingState, venue);
@@ -226,14 +228,14 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private bool ContinueNpcGroupDeparture(Gathering gathering, NpcOutingState outingState, int venue)
+    private void ContinueNpcGroupDeparture(Gathering gathering, NpcOutingState outingState, int venue)
     {
         QueueNpcOutingStationLegs(gathering, outingState, venue);
         foreach (int participantSeat in gathering.Seats)
         {
             if (AtNpcOutingExit(participantSeat, outingState))
             {
-                TransferNpcOutingSeat(participantSeat, (int)CampusRoom.Station, venue);
+                TransferNpcOutingSeat(participantSeat, venue);
             }
         }
         // AE0 starts accumulating in phase1, after the setup update.
@@ -241,13 +243,11 @@ internal sealed partial class CampusAutonomy
             seat => _world.Location(seat) is { } location && location.Room == venue) &&
             _clock < outingState.StartedAt + NpcGroupDepartureTimeoutSeconds)
         {
-            return false;
+            return;
         }
 
         outingState.Until = _clock + (NpcOutingMinimumMilliseconds + _draw() % NpcGroupOutingDelayChoices) / NpcOutingMillisecondsPerSecond;
         outingState.Phase = _period == CampusPeriod.Evening ? NpcOutingPhase.Activity : NpcOutingPhase.Complete;
-
-        return false;
     }
 
     private bool ContinueManualGroupOutingDeparture(Gathering gathering, CampusGroupTask group)
@@ -264,7 +264,7 @@ internal sealed partial class CampusAutonomy
             foreach (int seat in gathering.Seats)
             {
                 if (AtNpcOutingExit(seat, outingState))
-                    TransferNpcOutingSeat(seat, (int)CampusRoom.Station, venue);
+                    TransferNpcOutingSeat(seat, venue);
             }
         }
 
@@ -328,9 +328,9 @@ internal sealed partial class CampusAutonomy
         return location.Pose;
     }
 
-    private void TransferNpcOutingSeat(int participantSeat, int from, int destination)
+    private void TransferNpcOutingSeat(int participantSeat, int destination)
     {
-        if (_world.Location(participantSeat) is { } location && location.Room == from)
+        if (_world.Location(participantSeat) is { } location && location.Room == (int)CampusRoom.Station)
         {
             _world.Move(participantSeat, destination, location.Pose);
         }
@@ -405,9 +405,8 @@ internal sealed partial class CampusAutonomy
                 {
                     // 573E20 retains the home destination when geometry is unavailable.
                     routine.Stage = RoutineStage.PendingRoute;
-                    int waitingParticipantSeat = participantSeat;
                     int waitingPartnerSeat = gathering.Partner(participantSeat);
-                    _world.SetMotion(waitingParticipantSeat, new(false)
+                    _world.SetMotion(participantSeat, new(false)
                     {
                         Action = (int)CampusAction.GoHome,
                         Partner = waitingPartnerSeat

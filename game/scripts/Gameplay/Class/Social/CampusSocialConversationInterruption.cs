@@ -100,8 +100,8 @@ internal sealed partial class CampusSocialState
         //4397E0 reuses the old pair controller via43C0E0/43C610 before43C280.
         //587C00 returns0 for63..68 before its lottery/effects.43DC30 contacts
         //a second time; the ordinary action tally therefore records response0.
-        Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Target);
-        Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Target);
+        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
+        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
         roles[(int)EncounterInterruptionRole.Observer].Status.RecordAction(
             selected,
             actionId,
@@ -170,15 +170,15 @@ internal sealed partial class CampusSocialState
                 _ => pardonMoodRow,
             };
             ApplyMood((int)EncounterInterruptionRole.Other, otherMoodRow);
-            Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Target);
-            Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Other);
-            Contact((int)EncounterInterruptionRole.Target, (int)EncounterInterruptionRole.Other);
+            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
+            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Other]);
+            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Target], roles[(int)EncounterInterruptionRole.Other]);
         }
         else
         {
-            Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Target);
-            Contact((int)EncounterInterruptionRole.Observer, (int)EncounterInterruptionRole.Other);
-            Contact((int)EncounterInterruptionRole.Target, (int)EncounterInterruptionRole.Other);
+            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
+            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Other]);
+            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Target], roles[(int)EncounterInterruptionRole.Other]);
             //43CF30..3E/5882E0: response owner is role2 (+24). Preserve the
             //native roles even though the subsequent Ans voice belongs to1.
             if (ResolveConversationChallenge(
@@ -254,19 +254,6 @@ internal sealed partial class CampusSocialState
             return Love(ownerSeat, targetSeat) == 2 && RelationshipLevel(ownerSeat, targetSeat, 1) == 2;
         }
 
-        void Contact(int firstRole, int secondRole)
-        {
-            foreach (int contactHistoryType in new[]
-            {
-                EncounterFirstContactHistoryType,
-                EncounterSecondContactHistoryType
-            })
-            {
-                roles[firstRole].Status.RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
-                roles[secondRole].Status.RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
-            }
-        }
-
         void ApplyRelation(
             float[][] table,
             int effectRow,
@@ -309,12 +296,11 @@ internal sealed partial class CampusSocialState
                 _conversationInterruptTraits!,
                 moodOwner.HasTrait);
             global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor moodOwnerActor = moodOwner;
-            int[] moodPoints = points;
             global::System.Collections.Generic.IEnumerable<global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor> moodSourceActors = roles.Where(
                 recipient => recipient != moodOwner);
             ApplyMoodValues(
                 moodOwnerActor,
-                moodPoints,
+                points,
                 moodSourceActors);
         }
 
@@ -366,8 +352,8 @@ internal sealed partial class CampusSocialState
             }
         }
 
-        var moduleReply = Modules is { WatchesNpcReply: true }
-            ? ApplyModuleNpcReply(null, new(observer, actionId, challengeResponse, score), otherSeat, draw)
+        var moduleReply = Modules is { WatchesNpcReply: true } modules
+            ? modules.BeforeNpcReply(otherSeat, new(observer, actionId, challengeResponse, score), draw)
             : null;
         if (moduleReply is not null)
         {

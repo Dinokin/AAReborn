@@ -1217,14 +1217,12 @@ internal sealed partial class CampusSocialRules
             high,
             0,
             highCount);
-        int[] outcomeTickets = tickets;
         int lowerOutcomeTier = high - 1;
-        int lowerTicketStart = highCount;
         int lowerTicketCount = tickets.Length - highCount;
         Array.Fill(
-            outcomeTickets,
+            tickets,
             lowerOutcomeTier,
-            lowerTicketStart,
+            highCount,
             lowerTicketCount);
         CampusRandom.Shuffle(
             tickets,

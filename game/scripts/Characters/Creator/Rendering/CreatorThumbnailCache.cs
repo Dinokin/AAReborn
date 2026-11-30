@@ -72,7 +72,23 @@ internal sealed class CreatorThumbnailCache
 
         bool DependenciesMatch(CreatorAssetDependency[] dependencies)
         {
-            return Valid(dependencies, validated);
+            if (dependencies.Length == 0)
+                return false;
+
+            foreach (var dependency in dependencies)
+            {
+                var query = (dependency.Kind, dependency.Pack, dependency.Member);
+                if (!validated.TryGetValue(query, out string? checksum))
+                {
+                    checksum = CreatorAssetDependency.Hash(Assets.Instance.ReadCreatorDependency(dependency));
+                    validated[query] = checksum;
+                }
+
+                if (checksum != dependency.Checksum)
+                    return false;
+            }
+
+            return true;
         }
     }
 
@@ -95,34 +111,6 @@ internal sealed class CreatorThumbnailCache
         Touch(key);
 
         return cachedTexture.Texture;
-    }
-
-    private static bool Valid(CreatorAssetDependency[] dependencies, Dictionary<(string Kind, string Pack, string Member), string>? validated)
-    {
-        if (dependencies.Length == 0)
-        {
-            return false;
-        }
-
-        foreach (var dependency in dependencies)
-        {
-            var query = (dependency.Kind, dependency.Pack, dependency.Member);
-            if (validated is null || !validated.TryGetValue(query, out string? checksum))
-            {
-                byte[]? dependencyBytes = Assets.Instance.ReadCreatorDependency(dependency);
-                checksum = CreatorAssetDependency.Hash(dependencyBytes);
-                if (validated is not null)
-                {
-                    validated[query] = checksum;
-                }
-            }
-            if (checksum != dependency.Checksum)
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     internal void StoreImage(string key, Image image, CreatorAssetDependency[] dependencies)

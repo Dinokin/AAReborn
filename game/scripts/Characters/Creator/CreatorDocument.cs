@@ -395,9 +395,8 @@ internal sealed partial class CreatorDocument
             throw new ArgumentOutOfRangeException(nameof(traitIndex));
         }
 
-        string traitFieldKey = traitKey;
         uint traitFlag = enabled ? 1u : 0u;
-        Set(traitFieldKey, traitFlag);
+        Set(traitKey, traitFlag);
     }
 
     internal void SetStatistic(string key, int tier)
@@ -412,9 +411,8 @@ internal sealed partial class CreatorDocument
         int minimumStatisticValue = low[tier];
         int maximumExclusive = high[tier] + 1;
         uint statisticValue = (uint)random.Next(minimumStatisticValue, maximumExclusive);
-        string statisticTierKey = key;
         uint statisticTier = (uint)tier;
-        Set(statisticTierKey, statisticTier);
+        Set(key, statisticTier);
         string statisticValueKey = key + "Value";
         Set(statisticValueKey, statisticValue);
         string statisticRankKey = key + "Rank";

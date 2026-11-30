@@ -143,12 +143,11 @@ internal sealed partial class CharacterShadows : Node
         }
 
         var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
-        global::Godot.Node3D characterModel = model;
         global::Godot.Camera3D sceneViewCamera = camera;
         global::Godot.Vector3 modelShadowDirection = direction;
         bool showCharacterShadows = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
         Attach(
-            characterModel,
+            model,
             sceneViewCamera,
             modelShadowDirection,
             showCharacterShadows);

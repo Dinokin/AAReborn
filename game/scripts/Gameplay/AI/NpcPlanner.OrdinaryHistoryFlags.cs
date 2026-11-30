@@ -100,9 +100,8 @@ internal sealed partial class NpcPlanner
                     3));
 
         AddCoefficientRowIf(coefficientRows, 61, tsundereWithPrimaryAndReciprocalSecondaryLoveOrHate);
-        int orientationActorSeat = actorSeat;
         bool sameGenderForOrientation = details.Roster[actorSeat].Gender == details.Roster[recipient].Gender;
-        int orientation = OrientationPair(orientationActorSeat, sameGenderForOrientation, social);
+        int orientation = OrientationPair(actorSeat, sameGenderForOrientation, social);
         bool trendyWithTopPopularityAndReducedOrientationMatch = social.HasTrait(actorSeat, 7) && orientation < 1 && tier == highestTier;
 
         AddCoefficientRowIf(coefficientRows, 65, trendyWithTopPopularityAndReducedOrientationMatch);
@@ -667,15 +666,7 @@ internal sealed partial class NpcPlanner
                 86
             }.Any(
                 actionId =>
-            social.HasOrdinaryDailyAction(
-                actorSeat,
-                recipient,
-                actionId,
-                true) || social.HasOrdinaryDailyAction(
-                    recipient,
-                    actorSeat,
-                    actionId,
-                    true));
+            social.HasOrdinaryDailyAction(actorSeat, recipient, actionId) || social.HasOrdinaryDailyAction(recipient, actorSeat, actionId));
 
         AddCoefficientRowIf(coefficientRows, 294, loverWithoutAcceptedKissVariantToday);
         bool loverWithoutAcceptedTouchToday = lover && !DailyAccepted((int)CampusAction.Touch);

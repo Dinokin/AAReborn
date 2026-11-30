@@ -39,7 +39,10 @@ public partial class Assets
 
         model.ValidateMaterialIndices();
         if (overrides is not null)
-            model = overrides.ApplySubmeshRules(model with { Root = overrides.ApplyTransforms(model.Root, modelName) });
+        {
+            model = model with { Root = overrides.ApplyTransforms(model.Root, modelName) };
+            overrides.ApplySubmeshRules(model);
+        }
 
         foreach (var name in model.Textures.Keys.ToArray())
             if (ReadGlobalTexture(name) is { } replacement)

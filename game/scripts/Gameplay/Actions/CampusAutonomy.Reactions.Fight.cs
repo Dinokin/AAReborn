@@ -274,11 +274,13 @@ internal sealed partial class CampusAutonomy
                 busy.Add(GameSession.TeacherSeat);
             }
 
-            return BeginPublicReactionEscape(
+            BeginPublicReactionEscape(
                 observer,
                 observerRoom,
                 choice,
                 busy);
+
+            return true;
         }
 
         bool DispatchObservation()
@@ -313,11 +315,13 @@ internal sealed partial class CampusAutonomy
                         observerRoom,
                         busy);
                 case NpcReactionToken.Escape:
-                    return BeginPublicReactionEscape(
+                    BeginPublicReactionEscape(
                         observer,
                         observerRoom,
                         choice,
                         busy);
+
+                    return true;
                 case NpcReactionToken.FightIntervention:
                 case NpcReactionToken.ContestConversation:
                 case NpcReactionToken.ConversationIntervention:

@@ -49,15 +49,12 @@ internal sealed partial class EncounterVoiceTable
             [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.VirtueAtMostTwo]] = self.Actor.Virtue <= 1,
             [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.VirtueAtLeastThree]] = self.Actor.Virtue >= 2,
             [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.OutsideSexualOrientation]] = VoiceOrientationWeights[orientationIndex] <= 1,
-            // Controller+64 is initialized to zero; no stock nonzero producer is confirmed.
-            [OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.BeingWatched]] = false,
         };
         if (playback.Style is { } style)
         {
             voiceConditions[OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.UnprotectedInsertion]] = session.PairMode == (int)EncounterPairMode.Mixed && !session.Condom;
             voiceConditions[OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.MaleLeading]] = style.ForcedPrimaryGender == 0 && !primary && partner.Gender == 0;
             voiceConditions[OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.FemaleLeading]] = style.ForcedPrimaryGender == 1 && primary && self.Gender == 1;
-            voiceConditions[OriginalEncounterVoiceCatalog.ConditionNames[EncounterVoiceCondition.SimultaneousClimax]] = style.ClimaxRoles.Contains('両');
         }
 
         var unwilling = (selfRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0;

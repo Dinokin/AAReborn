@@ -25,7 +25,7 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        RecordPublicPairContact(initiator, recipient); //43C610 prelude455610.
+        RecordPublicPairContact(_actors[initiator], _actors[recipient]); //43C610 prelude455610.
         if (HasFightIgnoreHistory(recipient, initiator))
         {
             // 43C610 uses the recipient-only stream and bypasses 43DC30's response history.
@@ -61,7 +61,7 @@ internal sealed partial class CampusSocialState
                 ? initiator : recipient;
             duration = (draw() % FightDurationChoices + FightMinimumDurationSeconds) * FightMillisecondsPerSecond;
         }
-        RecordPublicPairContact(initiator, recipient);
+        RecordPublicPairContact(_actors[initiator], _actors[recipient]);
 
         return new(conversationOutcome, winner, duration);
     }

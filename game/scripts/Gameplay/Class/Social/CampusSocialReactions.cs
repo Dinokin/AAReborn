@@ -219,7 +219,7 @@ internal sealed partial class CampusSocialState
         var recipientActor = _actors[recipient];
         var rules = _rules!;
         // 43C610 calls455610 before the forced-response effect stage.
-        Contact();
+        RecordPublicPairContact(actor, recipientActor);
         int actorRow = recipientActor.HasTrait(31) ? 172 : 171;
         int otherRow = actor.HasTrait(31) ? 172 : 171;
         // 43C827..43C84A: initiator-owned relation first, then recipient-owned.
@@ -263,7 +263,7 @@ internal sealed partial class CampusSocialState
             draw,
             actor);
         // 43DC30 performs a second455610, then4561F0 emits28 to both owners.
-        Contact();
+        RecordPublicPairContact(actor, recipientActor);
         actor.Status.RecordEvent(
             28,
             0,
@@ -302,13 +302,5 @@ internal sealed partial class CampusSocialState
             1,
             100,
             actorRow);
-
-        void Contact()
-        {
-            actor.Status.RecordEvent(0, 1, recipient);
-            recipientActor.Status.RecordEvent(0, 1, initiator);
-            actor.Status.RecordEvent(1, 1, recipient);
-            recipientActor.Status.RecordEvent(1, 1, initiator);
-        }
     }
 }

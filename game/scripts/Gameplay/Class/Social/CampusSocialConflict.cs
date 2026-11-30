@@ -194,14 +194,14 @@ internal sealed partial class CampusSocialState
         AauNpcReplyContext? moduleReply = null;
         Actor? replySubject = null;
         // 587C00 exits before 588A80 for Gust of Wind.
-        if (playerResponse is null && action != (int)CampusAction.GustOfWind && Modules is { WatchesNpcReply: true })
+        if (playerResponse is null && action != (int)CampusAction.GustOfWind && Modules is { WatchesNpcReply: true } modules)
         {
             replySubject = subject is { } about ? _actors[about] : null;
-            moduleReply = ApplyModuleNpcReply(null, new(initiator, action, response, responseScore), recipient, draw);
+            moduleReply = modules.BeforeNpcReply(recipient, new(initiator, action, response, responseScore), draw);
             if (!ModuleReplyParticipantsCurrent(asker, responder, replySubject))
                 return null;
 
-            response = moduleReply!.Response;
+            response = moduleReply.Response;
             responseScore = moduleReply.Chance;
         }
 

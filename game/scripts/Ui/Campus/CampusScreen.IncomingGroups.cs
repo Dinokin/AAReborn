@@ -128,12 +128,6 @@ public partial class CampusScreen
         return true;
     }
 
-    private void StartPlayerEncounterGroupFall()
-    {
-        PlayPlayerGesture(CampusGesture.FightFall);
-        _playerSlapPose = true;
-    }
-
     private void SpendPlayerEncounterGroupCost()
     {
         _periodClock.ChargeGroupEncounter(TimedPeriod);

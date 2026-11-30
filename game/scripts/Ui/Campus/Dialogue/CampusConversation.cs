@@ -987,14 +987,13 @@ internal sealed partial class CampusConversation : Control
         if (replyLines is null)
         {
             var dialogue = _dialogue;
-            int replyActionId = actionId;
             int partner = _session.Partner;
             int player = _details.PlayerSeat;
             var replySubject = subject;
             int response = _session.Outcome?.Response ?? (int)CampusResponse.Refused;
             int score = _session.Outcome?.Score ?? 0;
             replyLines = dialogue.Reply(
-                replyActionId,
+                actionId,
                 partner,
                 player,
                 replySubject,

@@ -807,16 +807,14 @@ public partial class WardrobeScreen
                     _preview.ChangeWardrobePose();
                 }
 
-                global::System.Action<global::Godot.Vector2> positionChanged = change;
                 global::Godot.Vector2 normalizedPoint = (button.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
-                positionChanged(normalizedPoint);
+                change(normalizedPoint);
                 dragControl.AcceptEvent();
             }
             else if (dragging && input is InputEventMouseMotion motion)
             {
-                global::System.Action<global::Godot.Vector2> positionChanged = change;
                 global::Godot.Vector2 normalizedPoint = (motion.Position / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
-                positionChanged(normalizedPoint);
+                change(normalizedPoint);
                 dragControl.AcceptEvent();
             }
         };

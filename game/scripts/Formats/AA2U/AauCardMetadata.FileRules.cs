@@ -44,8 +44,7 @@ internal sealed partial class AauCardMetadata
     internal static byte[] ReplaceMetadata(byte[] card, int preview, ReadOnlySpan<byte> metadata)
     {
         var original = RosterCard.AauChunk(card.AsSpan(0, preview));
-        var tagStart = RosterCard.FindAauTags(card, preview);
-        var start = original.IsEmpty ? preview - PngChunkOverheadBytes : tagStart - TagPrefixBytes;
+        var start = original.IsEmpty ? preview - PngChunkOverheadBytes : RosterCard.FindAauTags(card, preview) - TagPrefixBytes;
         var after = start + original.Length;
         var chunkLength = metadata.Length + PngChunkOverheadBytes;
         var delta = chunkLength - original.Length;

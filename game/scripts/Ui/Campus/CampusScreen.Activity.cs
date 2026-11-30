@@ -85,10 +85,9 @@ public partial class CampusScreen
         _fightRemaining -= delta;
         if (_fightStep is (int)ManualFightPhase.FadeOut or (int)ManualFightPhase.FadeIn && _fightFade is { } fade)
         {
-            var fadeTarget = fade;
             double fadeProgress = _fightStep == (int)ManualFightPhase.FadeOut ? 1 - FightFadeRate * _fightRemaining : FightFadeRate * _fightRemaining;
             float alpha = (float)Math.Clamp(fadeProgress, 0, 1);
-            fadeTarget.Color = new Color(
+            fade.Color = new Color(
                 0,
                 0,
                 0,
@@ -169,14 +168,9 @@ public partial class CampusScreen
         _autonomy?.CompleteManualFight(fight.Outcome, winner);
         _manualFight = null;
         if (winner == _details.PlayerSeat)
-        {
             _avatar?.ClearGesture();
-        }
         else
-        {
-            PlayPlayerGesture(CampusGesture.FightFall);
-            _playerSlapPose = true;
-        }
+            ShowFallenPlayer();
 
         return true;
     }

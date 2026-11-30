@@ -133,11 +133,10 @@ internal sealed partial class CharacterLighting : Node
         material.SetShaderParameter("native_light_ambient", ambient);
         material.SetShaderParameter("native_global_ambient", actor.GlobalAmbient);
         material.SetShaderParameter("native_shadow_direction", binding.ShadowSource.ShadowDirection);
-        global::Godot.ShaderMaterial shadowMaterial = material;
         global::Godot.StringName shadowEnabledParameter = "native_shadow_enabled";
         global::Godot.Variant shadowsEnabled = binding.ShadowSource.ShadowDirection.LengthSquared() > MinimumShadowDirectionSquared &&
             (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
-        shadowMaterial.SetShaderParameter(shadowEnabledParameter, shadowsEnabled);
+        material.SetShaderParameter(shadowEnabledParameter, shadowsEnabled);
         RefreshToonLighting(material);
     }
 

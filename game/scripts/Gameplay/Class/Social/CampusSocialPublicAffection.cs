@@ -40,7 +40,7 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        RecordPublicPairContact(initiator, recipient);
+        RecordPublicPairContact(_actors[initiator], _actors[recipient]);
 
         var outcome = ResolveConflict(
             action,

@@ -324,9 +324,8 @@ public partial class EncounterScreen
             var rows = categoryRows[openCategoryIndex].ToArray();
             int height = rows.Length * PositionHeight + (rows.Length - 1) * PositionGap;
             float minimumTop = FrameSize.Y / 2 - MenuHalfHeight;
-            float upperStripTop = minimumTop;
             float lowerStripTopLimit = FrameSize.Y / 2 + MenuHalfHeight - height;
-            float maximumTop = Mathf.Max(upperStripTop, lowerStripTopLimit);
+            float maximumTop = Mathf.Max(minimumTop, lowerStripTopLimit);
             float centeredSubmenuTop = categoryButton.Position.Y + CategoryControlHalfHeight - height * 0.5f;
             float top = Mathf.Clamp(centeredSubmenuTop, minimumTop, maximumTop);
 
@@ -397,9 +396,8 @@ public partial class EncounterScreen
                 }
 
                 var command = (EncounterWardrobeControl)wardrobeIndex;
-                var wardrobeControlState = _motion.WardrobeState(command);
-                button.Visible = wardrobeControlState.Visible;
-                SetEncounterButtonEnabled(button, !UsesEncounterAi && wardrobeControlState.Enabled);
+                button.Visible = _motion.IsWardrobeControlVisible(command);
+                SetEncounterButtonEnabled(button, !UsesEncounterAi);
                 if (button.Visible)
                 {
                     float wardrobeX = FrameSize.X - WardrobeRightInset - WardrobeButtonStep * shown++;
@@ -414,12 +412,6 @@ public partial class EncounterScreen
     {
         _controlsLooping = looping;
         _refreshEncounterControls?.Invoke();
-    }
-
-    private void SetEncounterTerminalChoice(Func<bool>? tryFinish)
-    {
-        _setEncounterTerminalChoice?.Invoke(
-            tryFinish);
     }
 
     private static Control AddControlLayer(Control parentControl, string name)

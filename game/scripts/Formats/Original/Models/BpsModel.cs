@@ -246,12 +246,10 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
     private static Vector3 Vector(byte[] recordFieldBytes, int offset)
     {
         float x = Float(recordFieldBytes, offset);
-        byte[] yFieldData = recordFieldBytes;
         int yByteOffset = offset + sizeof(float);
-        float y = Float(yFieldData, yByteOffset);
-        byte[] zFieldData = recordFieldBytes;
+        float y = Float(recordFieldBytes, yByteOffset);
         int zByteOffset = offset + 2 * sizeof(float);
-        float z = Float(zFieldData, zByteOffset);
+        float z = Float(recordFieldBytes, zByteOffset);
 
         return new(x, y, z);
     }
@@ -284,9 +282,8 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
 
     private static string ReadName(BinaryReader reader)
     {
-        global::System.IO.BinaryReader nameReader = reader;
         int nameByteCount = Count(reader, 1);
-        byte[] name = Read(nameReader, nameByteCount);
+        byte[] name = Read(reader, nameByteCount);
         for (int i = 0; i < name.Length; i++)
         {
             name[i] ^= byte.MaxValue;

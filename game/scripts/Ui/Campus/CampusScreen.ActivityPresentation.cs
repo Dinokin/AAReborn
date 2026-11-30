@@ -144,9 +144,8 @@ public partial class CampusScreen
         double elapsed = _activityFadeElapsed + delta;
         _activityFadeElapsed = Math.Min(ActivityFadeSeconds, elapsed);
         float blend = (float)(_activityFadeElapsed / ActivityFadeSeconds);
-        var fadeTarget = view;
         float alpha = _activityRevealing ? 1 - blend : blend;
-        fadeTarget.Color = new Color(
+        view.Color = new Color(
             0,
             0,
             0,

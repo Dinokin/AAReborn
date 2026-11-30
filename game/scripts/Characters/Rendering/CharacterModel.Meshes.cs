@@ -11,16 +11,9 @@ namespace AAReborn.Characters.Rendering;
 
 internal static partial class CharacterModel
 {
-    private static XxModel ReadModel(
-        string pack,
-        string name,
-        CardModelOverrides? overrides = null)
+    private static XxModel ReadModel(string name, CardModelOverrides? overrides)
     {
-        var file = ReadModelAsset(
-            pack,
-            name,
-            null,
-            overrides);
+        var file = ReadModelAsset(Maker, name, null, overrides);
 
         return ParseModelAsset(name, file, overrides);
     }
@@ -131,9 +124,8 @@ internal static partial class CharacterModel
 
         HairPart? ReadPart(string archive, string template, string motionTemplate)
         {
-            string archiveTemplate = archive;
             string archiveDetailSuffix = lowDetail ? "l" : "";
-            string pack = archiveTemplate.Replace("%s", archiveDetailSuffix, StringComparison.Ordinal);
+            string pack = archive.Replace("%s", archiveDetailSuffix, StringComparison.Ordinal);
             global::System.FormattableString flipSuffixFormat = $"{flip:D2}";
             string flipSuffix = FormattableString.Invariant(flipSuffixFormat);
             string modelPrefix = lowDetail ? "L" : "AS";
@@ -165,16 +157,14 @@ internal static partial class CharacterModel
                 : null;
 
             global::AAReborn.Formats.Original.Models.XxModel hairModel = ParseModelAsset(name, hair, overrides);
-            byte[]? hairMotionBytes = motion;
-            string hairArchive = pack;
             string hairPhysicsName = Path.ChangeExtension(name, ".bps");
             global::AAReborn.Formats.Original.Models.BpsModel? hairPhysics = ReadPhysics(
-                hairArchive,
+                pack,
                 hairPhysicsName,
                 null,
                 overrides);
 
-            return new HairPart(hairModel, hairMotionBytes, hairPhysics);
+            return new HairPart(hairModel, motion, hairPhysics);
         }
     }
 
@@ -344,8 +334,7 @@ internal static partial class CharacterModel
             shapes.Add(shape);
         }
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
-        global::Godot.ArrayMesh targetMesh = mesh;
         int surfaceIndex = mesh.GetSurfaceCount() - 1;
-        targetMesh.SurfaceSetMaterial(surfaceIndex, material);
+        mesh.SurfaceSetMaterial(surfaceIndex, material);
     }
 }

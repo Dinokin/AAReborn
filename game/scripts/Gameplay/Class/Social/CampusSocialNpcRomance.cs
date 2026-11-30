@@ -35,7 +35,7 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        RecordPublicPairContact(initiator, recipient);
+        RecordPublicPairContact(_actors[initiator], _actors[recipient]);
 
         return ResolveRomanceCore(
             action,
@@ -47,7 +47,7 @@ internal sealed partial class CampusSocialState
             outcome =>
             {
                 beforeEffects?.Invoke(outcome);
-                RecordPublicPairContact(initiator, recipient);
+                RecordPublicPairContact(_actors[initiator], _actors[recipient]);
             },
             playerResponseOverride: null,
             nativeNpc: true);
