@@ -1,6 +1,5 @@
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Class.Social;
 

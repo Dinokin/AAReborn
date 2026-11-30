@@ -1,6 +1,3 @@
-using Godot;
-using AAReborn.Characters;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;

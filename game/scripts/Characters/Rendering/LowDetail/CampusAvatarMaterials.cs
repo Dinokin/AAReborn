@@ -1,6 +1,4 @@
 using AAReborn.Content.Original;
-using System.Buffers.Binary;
-using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;

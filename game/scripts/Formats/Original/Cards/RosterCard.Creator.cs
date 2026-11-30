@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Text;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Personalities;

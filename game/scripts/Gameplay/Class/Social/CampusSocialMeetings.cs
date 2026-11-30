@@ -1,5 +1,4 @@
 using AAReborn.Gameplay.AI;
-using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Gameplay.Class.Social;
 

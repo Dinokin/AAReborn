@@ -1,7 +1,6 @@
 using AAReborn.Content.Original;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
-using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
@@ -755,9 +754,9 @@ internal static partial class CharacterModel
             {
                 if (!_garmentUpdates.TryGetValue(garment, out var updates))
                 {
-                    global::System.Collections.Generic.Dictionary<int, global::System.Collections.Generic.List<global::System.Action>> garmentUpdateLists = _garmentUpdates;
+                    Dictionary<int, List<Action>> garmentUpdateLists = _garmentUpdates;
                     int garmentPartIndex = garment;
-                    global::System.Collections.Generic.List<global::System.Action> garmentMaterialUpdates = updates = [];
+                    List<Action> garmentMaterialUpdates = updates = [];
                     garmentUpdateLists.Add(garmentPartIndex, garmentMaterialUpdates);
                 }
 
@@ -818,8 +817,8 @@ internal static partial class CharacterModel
                 {
                     if (!_paletteUpdates.TryGetValue(colorOffset, out var updates))
                     {
-                        global::System.Collections.Generic.Dictionary<int, global::System.Collections.Generic.List<global::System.Action>> paletteUpdateLists = _paletteUpdates;
-                        global::System.Collections.Generic.List<global::System.Action> paletteMaterialUpdates = updates = [];
+                        Dictionary<int, List<Action>> paletteUpdateLists = _paletteUpdates;
+                        List<Action> paletteMaterialUpdates = updates = [];
                         paletteUpdateLists.Add(colorOffset, paletteMaterialUpdates);
                     }
 
@@ -1147,26 +1146,26 @@ internal static partial class CharacterModel
                 material.SetShaderParameter("toon_ramp", ramp);
             }
 
-            global::Godot.StringName baseColorParameter = "base_color";
-            global::Godot.Color baseColor = tint == Colors.White && texture is null ? native.Color : tint;
-            global::Godot.Variant baseColorRgb = Rgb(baseColor);
+            StringName baseColorParameter = "base_color";
+            Color baseColor = tint == Colors.White && texture is null ? native.Color : tint;
+            Variant baseColorRgb = Rgb(baseColor);
             material.SetShaderParameter(baseColorParameter, baseColorRgb);
             bool sharpDecal = pattern is not null || (GarmentPart)garment == GarmentPart.Socks;
             if (texture is not null)
             {
-                global::Godot.StringName decalParameter = sharpDecal ? "sharp_decal" : "decal";
+                StringName decalParameter = sharpDecal ? "sharp_decal" : "decal";
                 material.SetShaderParameter(decalParameter, texture);
             }
 
             material.SetShaderParameter("use_sharp_decal", sharpDecal);
-            global::Godot.StringName diffuseParameter = "diffuse";
-            global::Godot.Variant diffuseRgb = Rgb(native.Color);
+            StringName diffuseParameter = "diffuse";
+            Variant diffuseRgb = Rgb(native.Color);
             material.SetShaderParameter(diffuseParameter, diffuseRgb);
-            global::Godot.StringName ambientParameter = "ambient";
-            global::Godot.Variant ambientRgb = Rgb(native.Ambient);
+            StringName ambientParameter = "ambient";
+            Variant ambientRgb = Rgb(native.Ambient);
             material.SetShaderParameter(ambientParameter, ambientRgb);
-            global::Godot.StringName emissiveParameter = "emissive";
-            global::Godot.Variant emissiveRgb = Rgb(native.Emissive);
+            StringName emissiveParameter = "emissive";
+            Variant emissiveRgb = Rgb(native.Emissive);
             material.SetShaderParameter(emissiveParameter, emissiveRgb);
             material.SetShaderParameter("two_sided", surface.TwoSided);
             material.SetShaderParameter("alpha_cutoff", cutoff);
@@ -1800,7 +1799,7 @@ internal static partial class CharacterModel
                     var skin = above.Lerp(below, verticalBlendWeight);
                     int targetPixelX = pixelX;
                     int targetPixelY = pixelY;
-                    global::Godot.Color softenedPixelColor = image.GetPixel(pixelX, pixelY).Lerp(skin, LipShadeBlend);
+                    Color softenedPixelColor = image.GetPixel(pixelX, pixelY).Lerp(skin, LipShadeBlend);
                     image.SetPixel(targetPixelX, targetPixelY, softenedPixelColor);
                 }
             }

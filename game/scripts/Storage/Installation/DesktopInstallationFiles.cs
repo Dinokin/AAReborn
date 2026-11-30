@@ -47,7 +47,7 @@ internal sealed class DesktopInstallationFiles(string dataDirectory) : IInstalla
 
     public FileStream OpenArchiveRead(string path)
     {
-        return new(path, FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     }
 
     public ArchiveFileVersion? ArchiveVersion(string path)
@@ -59,7 +59,7 @@ internal sealed class DesktopInstallationFiles(string dataDirectory) : IInstalla
 
     public FileStream CreateNewFile(string path)
     {
-        return new FileStream(path, FileMode.CreateNew, System.IO.FileAccess.Write);
+        return new FileStream(path, FileMode.CreateNew, FileAccess.Write);
     }
 
     public void CreateDirectory(string path)

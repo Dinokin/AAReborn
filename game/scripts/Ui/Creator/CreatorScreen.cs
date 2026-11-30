@@ -6,8 +6,6 @@ using AAReborn.Characters.Creator;
 using AAReborn.Characters.Creator.Rendering;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Formats.Original;
-using AAReborn.Ui.Wardrobe;
 
 namespace AAReborn.Ui.Creator;
 
@@ -223,10 +221,10 @@ public partial class CreatorScreen : Control
             _preview.SetBackdrop(_previewBackdrop.Texture);
         }
         _previewMember = Document.ToMember();
-        global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
-        global::AAReborn.Characters.Rendering.CharacterRenderCard previewCard = new(_previewMember);
+        CharacterPreview characterPreview = _preview;
+        CharacterRenderCard previewCard = new(_previewMember);
         int previewUseCase = _useCase;
-        global::AAReborn.Characters.Rendering.CharacterModel.EncounterOutfit? previewOutfit = PreviewOutfit();
+        CharacterModel.EncounterOutfit? previewOutfit = PreviewOutfit();
         characterPreview.Display(
             previewCard,
             previewUseCase,

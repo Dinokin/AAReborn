@@ -343,7 +343,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                     float glossOffsetX = Scalar(gloss, 0);
                     float glossOffsetY = Scalar(gloss, 4);
                     float glossOffsetZ = Scalar(gloss, 8);
-                    global::Godot.Vector3 glossLocalOffset = new Vector3(glossOffsetX, glossOffsetY,
+                    Vector3 glossLocalOffset = new Vector3(glossOffsetX, glossOffsetY,
                         glossOffsetZ);
                     float glossDotLimit = Scalar(gloss, 12);
                     sphericalGloss = new XxHairGloss(reference, glossLocalOffset, glossDotLimit);

@@ -1,5 +1,4 @@
 using Godot;
-using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;

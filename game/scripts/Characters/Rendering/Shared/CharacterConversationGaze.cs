@@ -236,7 +236,7 @@ internal sealed class CharacterConversationGaze
         {
             _eyesChanged = false;
             var previousEyeParameters = ParametersAt(_eyes, _previousSlot);
-            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Clock eyeTransitionClock = _eyeClock;
+            Clock eyeTransitionClock = _eyeClock;
             uint slotTransitionMilliseconds = selectedEyeParameters.Algorithm == GazeAlgorithm.Damped ? 0 : previousEyeParameters.Duration;
             eyeTransitionClock.Reset(slotTransitionMilliseconds, previousEyeParameters.Delay);
             _eyeTransition = _eyeClock.Active;
@@ -255,15 +255,15 @@ internal sealed class CharacterConversationGaze
             _eyesRegion = eyesRegion;
             if (selectedEyeParameters.Algorithm == GazeAlgorithm.Averted)
             {
-                global::Godot.Vector3 rightYawAxis = Vector3.Up;
+                Vector3 rightYawAxis = Vector3.Up;
                 float rightPreviousYaw = _right.Side ? previousEyeParameters.YawNegative : previousEyeParameters.YawPositive;
-                global::Godot.Basis rightPreviousYawBasis = new Basis(rightYawAxis,
+                Basis rightPreviousYawBasis = new Basis(rightYawAxis,
                     rightPreviousYaw);
                 var rightCandidate = new Transform3D(rightPreviousYawBasis, rightLocal.Origin);
                 var leftPrevious = MirrorYaw(previousEyeParameters);
-                global::Godot.Vector3 leftYawAxis = Vector3.Up;
+                Vector3 leftYawAxis = Vector3.Up;
                 float leftPreviousYaw = _left.Side ? leftPrevious.YawNegative : leftPrevious.YawPositive;
-                global::Godot.Basis leftPreviousYawBasis = new Basis(leftYawAxis,
+                Basis leftPreviousYawBasis = new Basis(leftYawAxis,
                     leftPreviousYaw);
                 var leftCandidate = new Transform3D(leftPreviousYawBasis, leftLocal.Origin);
                 if (Region(
@@ -394,7 +394,7 @@ internal sealed class CharacterConversationGaze
     {
         if (rightEyeParameters.Algorithm is not (GazeAlgorithm.Averted or GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion))
         {
-            global::Godot.Transform3D instantRightPose = Instant(
+            Transform3D instantRightPose = Instant(
                 rightEyeParameters,
                 rightLocalPose,
                 rp,
@@ -402,7 +402,7 @@ internal sealed class CharacterConversationGaze
                 rc,
                 dt,
                 _right.Damped);
-            global::Godot.Transform3D instantLeftPose = Instant(
+            Transform3D instantLeftPose = Instant(
                 lp,
                 leftLocalPose,
                 lparent,
@@ -477,11 +477,11 @@ internal sealed class CharacterConversationGaze
             var pitch = Axis(pitchVector, Vector3.Back, pitchLimit).Rotation;
 
             float rightYaw = _right.Side ? rightEyeParameters.YawNegative : rightEyeParameters.YawPositive;
-            global::Godot.Basis rightAvertedBasis = new Basis(Vector3.Up, rightYaw) * pitch;
-            global::Godot.Transform3D rightAvertedPose = new Transform3D(rightAvertedBasis, rightLocalPose.Origin);
+            Basis rightAvertedBasis = new Basis(Vector3.Up, rightYaw) * pitch;
+            Transform3D rightAvertedPose = new Transform3D(rightAvertedBasis, rightLocalPose.Origin);
             float leftYaw = _left.Side ? lp.YawNegative : lp.YawPositive;
-            global::Godot.Basis leftAvertedBasis = new Basis(Vector3.Up, leftYaw) * pitch;
-            global::Godot.Transform3D leftAvertedPose = new Transform3D(leftAvertedBasis, leftLocalPose.Origin);
+            Basis leftAvertedBasis = new Basis(Vector3.Up, leftYaw) * pitch;
+            Transform3D leftAvertedPose = new Transform3D(leftAvertedBasis, leftLocalPose.Origin);
 
             return new EyePoses(rightAvertedPose,
                 leftAvertedPose);
@@ -508,7 +508,7 @@ internal sealed class CharacterConversationGaze
         {
             Algorithm = algorithm
         };
-        global::Godot.Transform3D trackedRightPose = Instant(
+        Transform3D trackedRightPose = Instant(
             rightParameters,
             rightLocalPose,
             rp,
@@ -521,7 +521,7 @@ internal sealed class CharacterConversationGaze
         {
             Algorithm = algorithm
         };
-        global::Godot.Transform3D trackedLeftPose = Instant(
+        Transform3D trackedLeftPose = Instant(
             leftParameters,
             leftLocalPose,
             lparent,
@@ -600,15 +600,15 @@ internal sealed class CharacterConversationGaze
         {
             PreviousPose = CurrentPose;
             Damped = CurrentPose;
-            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Clock transitionClock = _clock;
+            Clock transitionClock = _clock;
             uint slotTransitionMilliseconds = nextParameters.Algorithm == GazeAlgorithm.Damped ? 0 : old.Duration;
             transitionClock.Reset(slotTransitionMilliseconds, old.Delay);
             _away = false;
             if (nextParameters.Algorithm == GazeAlgorithm.Averted)
             {
-                global::Godot.Vector3 aversionYawAxis = Vector3.Up;
+                Vector3 aversionYawAxis = Vector3.Up;
                 float previousAversionYaw = Side ? old.YawNegative : old.YawPositive;
-                global::Godot.Basis aversionYawBasis = new Basis(aversionYawAxis, previousAversionYaw);
+                Basis aversionYawBasis = new Basis(aversionYawAxis, previousAversionYaw);
                 var candidate = new Transform3D(aversionYawBasis, authoredLocalPose.Origin);
                 if (Region(
                     old,
@@ -684,7 +684,7 @@ internal sealed class CharacterConversationGaze
 
                     return instantPose;
                 }
-                global::Godot.Transform3D regionSourcePose = selectedParameters.Algorithm == GazeAlgorithm.Averted ? Cached : new Transform3D(Basis.Identity, sourcePose.Origin);
+                Transform3D regionSourcePose = selectedParameters.Algorithm == GazeAlgorithm.Averted ? Cached : new Transform3D(Basis.Identity, sourcePose.Origin);
                 bool useUnboundedYaw = selectedParameters.Algorithm != GazeAlgorithm.Averted;
                 bool scaleToleranceByDistance = selectedParameters.Algorithm == GazeAlgorithm.Averted;
                 var region = Region(
@@ -721,7 +721,7 @@ internal sealed class CharacterConversationGaze
                 {
                     _region = region.Inside;
                     PreviousPose = Damped = CurrentPose;
-                    global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Clock regionTransitionClock = _clock;
+                    Clock regionTransitionClock = _clock;
                     uint regionTransitionMilliseconds = region.Inside ? selectedParameters.Algorithm == GazeAlgorithm.ImmediateRegion ? 0 : selectedParameters.EnterDuration : selectedParameters.ReturnDuration;
                     uint regionTransitionDelayMilliseconds = region.Inside ? selectedParameters.EnterDelay : selectedParameters.ReturnDelay;
                     regionTransitionClock.Reset(regionTransitionMilliseconds,
@@ -878,7 +878,7 @@ internal sealed class CharacterConversationGaze
             yawBasis = Basis.FromScale(sourceScale);
         }
 
-        global::Godot.Basis gazeBasis = yawBasis * pitch;
+        Basis gazeBasis = yawBasis * pitch;
 
         return new Transform3D(gazeBasis, authoredLocalPose.Origin);
     }
@@ -892,7 +892,7 @@ internal sealed class CharacterConversationGaze
         var world = parentPose * new Transform3D(Basis.Identity, authoredLocalPose.Origin);
         var originRelativeTarget = world.AffineInverse() * modelTarget;
         float mirroredTargetX = -originRelativeTarget.X;
-        global::Godot.Vector3 mirroredYawVector = new Vector3(mirroredTargetX, 0, originRelativeTarget.Z);
+        Vector3 mirroredYawVector = new Vector3(mirroredTargetX, 0, originRelativeTarget.Z);
         var yaw = Axis(mirroredYawVector, Vector3.Back, NoAngleCap);
         float bound = originRelativeTarget.X < 0 ? parameters.YawPositive : -parameters.YawNegative;
         float angle = ClampYaw(
@@ -922,7 +922,7 @@ internal sealed class CharacterConversationGaze
             yawBasis = Basis.FromScale(sourceScale);
         }
 
-        global::Godot.Basis gazeBasis = yawBasis * pitch;
+        Basis gazeBasis = yawBasis * pitch;
 
         return new Transform3D(gazeBasis, authoredLocalPose.Origin);
     }
@@ -1050,9 +1050,9 @@ internal sealed class CharacterConversationGaze
 
     private static Basis UnitBasis(Basis basis)
     {
-        global::Godot.Vector3 unitXAxis = basis.X.Normalized();
-        global::Godot.Vector3 unitYAxis = basis.Y.Normalized();
-        global::Godot.Vector3 unitZAxis = basis.Z.Normalized();
+        Vector3 unitXAxis = basis.X.Normalized();
+        Vector3 unitYAxis = basis.Y.Normalized();
+        Vector3 unitZAxis = basis.Z.Normalized();
 
         return new(unitXAxis, unitYAxis, unitZAxis);
     }

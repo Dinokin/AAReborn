@@ -1,8 +1,5 @@
 using Godot;
-using AAReborn.Characters;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.AI;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Actions;
@@ -158,7 +155,7 @@ internal sealed partial class CampusAutonomy
         });
         int initiatorSeat = routine.Seat;
         int initiatorRoom = actor.Room;
-        global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, recipient.Pose.Origin);
+        Transform3D initiatorFacingPose = Face(actor.Pose, recipient.Pose.Origin);
         _world.Move(initiatorSeat, initiatorRoom, initiatorFacingPose);
         if (previousMover is not null)
         {
@@ -325,7 +322,7 @@ internal sealed partial class CampusAutonomy
         {
             if (contact.PendingMover is { } pending)
             {
-                global::AAReborn.Gameplay.Actions.CampusAutonomy.Routine pendingMoverRoutine = pending;
+                Routine pendingMoverRoutine = pending;
                 float pendingMotionDeltaSeconds = (float)(_publicContactFrameMilliseconds / CampusMillisecondsPerSecond) * MovementScaleFor(pending.Seat);
                 AdvanceMotion(pendingMoverRoutine, pendingMotionDeltaSeconds);
             }
@@ -343,9 +340,9 @@ internal sealed partial class CampusAutonomy
         contact.TurnProgress = Math.Clamp(turnProgress, 0, 1);
         int turningRecipientSeat = contact.Recipient;
         int recipientRoom = recipient.Room;
-        global::Godot.Quaternion turnRotation = contact.TurnFrom.Slerp(contact.TurnTo, contact.TurnProgress);
-        global::Godot.Basis turnBasis = new Basis(turnRotation);
-        global::Godot.Transform3D turnPose = new Transform3D(
+        Quaternion turnRotation = contact.TurnFrom.Slerp(contact.TurnTo, contact.TurnProgress);
+        Basis turnBasis = new Basis(turnRotation);
+        Transform3D turnPose = new Transform3D(
             turnBasis, recipient.Pose.Origin);
         _world.Move(turningRecipientSeat, recipientRoom, turnPose);
     }

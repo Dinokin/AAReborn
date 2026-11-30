@@ -2,7 +2,6 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Gameplay.Events;
 
 namespace AAReborn.Formats.Reborn;
 

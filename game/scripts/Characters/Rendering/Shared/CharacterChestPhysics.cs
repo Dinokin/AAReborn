@@ -1,4 +1,3 @@
-using AAReborn.Formats.Original.Models;
 using static AAReborn.Formats.Original.Models.TtyPreset;
 using static AAReborn.Characters.Rendering.Shared.TtySpring;
 using Godot;
@@ -78,7 +77,7 @@ internal partial class CharacterChestPhysics : Node
 
         try
         {
-            if (TtyPreset.Decode(presetBytes, ChainCount) is not { } descriptor)
+            if (Decode(presetBytes, ChainCount) is not { } descriptor)
                 return null;
 
             var names = descriptor.Names;
@@ -128,10 +127,10 @@ internal partial class CharacterChestPhysics : Node
 
                     string anchorHelperName = CharacterChestFit.HelperName(frames, response.Anchor);
                     int anchor = FindBone(anchorHelperName);
-                    global::System.Collections.Generic.List<global::AAReborn.Characters.Rendering.Shared.CharacterChestPhysics.Chain> sideChains = chains;
+                    List<Chain> sideChains = chains;
                     Group interpolatedGroup = response;
-                    global::Godot.Transform3D initialLocalPose = skeleton.GetBonePose(bone);
-                    global::AAReborn.Characters.Rendering.Shared.CharacterChestPhysics.Chain createdChain = new Chain(bone, interpolatedGroup, initialLocalPose)
+                    Transform3D initialLocalPose = skeleton.GetBonePose(bone);
+                    Chain createdChain = new Chain(bone, interpolatedGroup, initialLocalPose)
                     {
                         AnchorRest = fit.ResolveHelper(frames, chainIndex, response.Anchor),
                         OutputRest = fit.ResolveHelper(frames, chainIndex, response.OutputHelperSlot),
@@ -265,8 +264,8 @@ internal partial class CharacterChestPhysics : Node
                         Advance(chain, delta);
                     }
 
-                    global::AAReborn.Characters.Rendering.Shared.CharacterChestPhysics.Chain outputChain = chain;
-                    global::Godot.Transform3D evaluatedLocalPose = Evaluate(chain, chain);
+                    Chain outputChain = chain;
+                    Transform3D evaluatedLocalPose = Evaluate(chain, chain);
                     WritePose(outputChain, evaluatedLocalPose);
                 }
                 continue;

@@ -1,5 +1,4 @@
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original.Models;
 using Godot;
 using static AAReborn.Formats.Original.Models.TtyPreset;
 
@@ -49,7 +48,7 @@ internal partial class CharacterGlutePhysics : Node
 
         try
         {
-            if (TtyPreset.Decode(bytes, ChainCount) is not { } preset ||
+            if (Decode(bytes, ChainCount) is not { } preset ||
                 !preset.Presets.TryGetValue(SpringPresetId, out var spring) ||
                 !preset.Presets.TryGetValue(AnimatedPresetId, out var animated))
             {

@@ -1,4 +1,3 @@
-using System.Text;
 using Godot;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;

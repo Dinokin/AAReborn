@@ -173,7 +173,7 @@ public partial class ClassMenuScreen : Control
         string file,
         Material material)
     {
-        global::Godot.Node overlayTexture = new TextureRect
+        Node overlayTexture = new TextureRect
         {
             Name = name,
             Texture = Assets.Instance.Texture(file),

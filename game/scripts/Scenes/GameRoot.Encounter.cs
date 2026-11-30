@@ -1,12 +1,8 @@
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus;
@@ -100,7 +96,7 @@ public partial class GameRoot
                 return;
             }
 
-            global::Godot.Control encounterBackdrop;
+            Control encounterBackdrop;
             EncounterScreen screen;
             try
             {

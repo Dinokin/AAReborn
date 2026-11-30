@@ -1,7 +1,4 @@
 using AAReborn.Content.Original;
-using System.Buffers.Binary;
-using System.Security.Cryptography;
-using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
@@ -126,7 +123,7 @@ internal static partial class CharacterModel
         {
             string archiveDetailSuffix = lowDetail ? "l" : "";
             string pack = archive.Replace("%s", archiveDetailSuffix, StringComparison.Ordinal);
-            global::System.FormattableString flipSuffixFormat = $"{flip:D2}";
+            FormattableString flipSuffixFormat = $"{flip:D2}";
             string flipSuffix = FormattableString.Invariant(flipSuffixFormat);
             string modelPrefix = lowDetail ? "L" : "AS";
             string name = template.Replace("%s", modelPrefix, StringComparison.Ordinal)
@@ -143,7 +140,7 @@ internal static partial class CharacterModel
 
             if (lowDetail)
             {
-                global::AAReborn.Formats.Original.Models.XxModel lowDetailHairModel = ParseModelAsset(name, hair, overrides);
+                XxModel lowDetailHairModel = ParseModelAsset(name, hair, overrides);
 
                 return new HairPart(lowDetailHairModel, null, null)
                 {
@@ -156,9 +153,9 @@ internal static partial class CharacterModel
                 ? (overrides is null ? Assets.Instance.ReadMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes)
                 : null;
 
-            global::AAReborn.Formats.Original.Models.XxModel hairModel = ParseModelAsset(name, hair, overrides);
+            XxModel hairModel = ParseModelAsset(name, hair, overrides);
             string hairPhysicsName = Path.ChangeExtension(name, ".bps");
-            global::AAReborn.Formats.Original.Models.BpsModel? hairPhysics = ReadPhysics(
+            BpsModel? hairPhysics = ReadPhysics(
                 pack,
                 hairPhysicsName,
                 null,

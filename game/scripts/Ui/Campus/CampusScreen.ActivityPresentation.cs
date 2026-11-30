@@ -79,8 +79,8 @@ public partial class CampusScreen
             ("SpeakerPlate", "sp_06_01_01.tga", ActivitySpeakerBounds),
         })
         {
-            global::Godot.Control dialogueChrome = _activityChrome;
-            global::Godot.Node chromeImage = new TextureRect
+            Control dialogueChrome = _activityChrome;
+            Node chromeImage = new TextureRect
             {
                 Name = name,
                 Texture = Assets.Instance.Texture(file),

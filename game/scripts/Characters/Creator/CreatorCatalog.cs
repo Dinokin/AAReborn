@@ -36,7 +36,7 @@ internal static partial class CreatorCatalog
 
     internal static string ThumbnailField(string catalogField)
     {
-        return catalogField == CreatorCatalog.RightIrisField ? "eyeTexture" : catalogField;
+        return catalogField == RightIrisField ? "eyeTexture" : catalogField;
     }
 
     internal static bool IsPattern(string catalogField)

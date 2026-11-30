@@ -4,7 +4,6 @@ using Godot;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Ui.Menus;
 
 namespace AAReborn.Ui.Campus;
 
@@ -218,10 +217,10 @@ public partial class CampusHud : ClassMenuScreen
         // NoOrder filters NPC actions in 583EF0. The manual notebook's 565DD0 has its own period gate.
         SetEnabled(_commands, interactive);
         SetEnabled(_mapButton, interactive);
-        global::Godot.TextureButton rosterButton = _roster;
+        TextureButton rosterButton = _roster;
         bool rosterEnabled = interactive && RosterRequested is not null;
         SetEnabled(rosterButton, rosterEnabled);
-        global::Godot.TextureButton advanceButton = _advance;
+        TextureButton advanceButton = _advance;
         bool advanceEnabled = canAdvance ?? interactive;
         SetEnabled(advanceButton, advanceEnabled);
     }

@@ -189,7 +189,7 @@ internal sealed partial class CharacterFaceAnimation
                 }
             }
 
-            global::System.Collections.Generic.List<float> opennessSamples = sampleOpennessValues;
+            List<float> opennessSamples = sampleOpennessValues;
             int midpointInsertionIndex = largest + 1;
             float midpointOpenness = (sampleOpennessValues[largest] + sampleOpennessValues[largest + 1]) * 0.5f;
             opennessSamples.Insert(midpointInsertionIndex, midpointOpenness);
@@ -299,8 +299,8 @@ internal sealed partial class CharacterFaceAnimation
         };
         for (int blendShapeIndex = 0; blendShapeIndex < ChannelBlendShapeCount; blendShapeIndex++)
         {
-            global::Godot.ArrayMesh morphMesh = mesh;
-            global::Godot.StringName blendShapeName = blendShapeIndex < ChannelSampleCount ? $"NativeEye{blendShapeIndex}" : $"NativeMouth{blendShapeIndex - ChannelSampleCount}";
+            ArrayMesh morphMesh = mesh;
+            StringName blendShapeName = blendShapeIndex < ChannelSampleCount ? $"NativeEye{blendShapeIndex}" : $"NativeMouth{blendShapeIndex - ChannelSampleCount}";
             morphMesh.AddBlendShape(blendShapeName);
         }
 
@@ -324,8 +324,8 @@ internal sealed partial class CharacterFaceAnimation
             shapes.Add(shape);
         }
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
-        global::Godot.ArrayMesh morphMeshWithSurface = mesh;
-        global::Godot.Material sourceMaterial = original.SurfaceGetMaterial(0);
+        ArrayMesh morphMeshWithSurface = mesh;
+        Material sourceMaterial = original.SurfaceGetMaterial(0);
         morphMeshWithSurface.SurfaceSetMaterial(0, sourceMaterial);
         instance.Mesh = mesh;
         _meshes.Add(new(instance, []));

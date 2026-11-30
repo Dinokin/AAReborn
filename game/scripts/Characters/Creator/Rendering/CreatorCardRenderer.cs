@@ -50,7 +50,7 @@ internal static class CreatorCardRenderer
         int orientation = Math.Clamp(orientationValue, 0, MaximumOrientation);
         // DEVIATION: original rolled a 1% Rainbow chance on save; now the Traits checkbox selects the Rainbow flag and cover. Reason: save the selected Rainbow state.
         int background = document.Get("rainbowCard") != 0 ? RainbowBackground : orientation;
-        global::AAReborn.Characters.RosterMember renderMember = document.ToBaseMember();
+        RosterMember renderMember = document.ToBaseMember();
         var selected = new CharacterRenderCard(renderMember);
         var preview = new CharacterPreview
         {
@@ -185,7 +185,7 @@ internal static class CreatorCardRenderer
 
         void AddArt(string name, Vector2 dimensions)
         {
-            global::Godot.Texture2D artTexture = RequiredArt(name);
+            Texture2D artTexture = RequiredArt(name);
             AddTexture(artTexture, dimensions);
         }
 

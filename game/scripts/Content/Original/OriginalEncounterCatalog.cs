@@ -1,6 +1,5 @@
 using System.Globalization;
 using AAReborn.Formats.Original;
-using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Content.Original;
 

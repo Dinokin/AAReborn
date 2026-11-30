@@ -252,7 +252,7 @@ public partial class CampusScreen : Control
                 _avatar.UsesRosterClock = true;
                 _actor.AddChild(_avatar);
                 _avatar.SetRoomFootwear(_currentRoom);
-                global::AAReborn.Characters.Rendering.LowDetail.CampusAvatar playerAvatar = _avatar;
+                CampusAvatar playerAvatar = _avatar;
                 bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
                 playerAvatar.SetCarryingBag(carryingBag);
             }
@@ -684,7 +684,7 @@ public partial class CampusScreen : Control
     private void ShowTarget(int seat)
     {
         var member = _details.Roster[seat];
-        global::AAReborn.Ui.Campus.CampusHud campusHud = _hud;
+        CampusHud campusHud = _hud;
         string targetName = $"{member.Family} {member.Given}";
         campusHud.SetTarget(targetName);
     }
@@ -1314,7 +1314,7 @@ public partial class CampusScreen : Control
 
     internal Control EncounterBackdrop(CampusEncounterRequest request)
     {
-        global::AAReborn.Ui.Campus.CampusRoomView roomView = _room;
+        CampusRoomView roomView = _room;
         int encounterRoom = request.EncounterRoom;
         bool isEvening = Period == CampusPeriod.Evening;
 
@@ -1539,7 +1539,7 @@ public partial class CampusScreen : Control
         }
         else if (arrived)
         {
-            global::System.Collections.Generic.IReadOnlyList<global::Godot.Vector3> arrivalWaypoints = _room.PathIntoView(PlayerPosition);
+            IReadOnlyList<Vector3> arrivalWaypoints = _room.PathIntoView(PlayerPosition);
             SetWaypoints(arrivalWaypoints);
         }
         else

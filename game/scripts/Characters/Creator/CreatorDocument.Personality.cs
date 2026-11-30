@@ -1,4 +1,3 @@
-using System.Text;
 using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
 

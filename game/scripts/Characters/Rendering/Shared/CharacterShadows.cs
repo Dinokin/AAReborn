@@ -82,9 +82,9 @@ internal sealed partial class CharacterShadows : Node
                 "alpha_cutoff"
             })
             {
-                global::Godot.ShaderMaterial shadowReceiverMaterial = receiver;
-                global::Godot.StringName appearanceUniformName = parameter;
-                global::Godot.Variant appearanceUniformValue = sourceMaterial.GetShaderParameter(parameter);
+                ShaderMaterial shadowReceiverMaterial = receiver;
+                StringName appearanceUniformName = parameter;
+                Variant appearanceUniformValue = sourceMaterial.GetShaderParameter(parameter);
                 shadowReceiverMaterial.SetShaderParameter(appearanceUniformName, appearanceUniformValue);
             }
         }
@@ -136,15 +136,15 @@ internal sealed partial class CharacterShadows : Node
 
     private void Initialize()
     {
-        if (_lightCamera is not null || !GodotObject.IsInstanceValid(this) || !IsInsideTree() ||
+        if (_lightCamera is not null || !IsInstanceValid(this) || !IsInsideTree() ||
             GetParent() is not Node3D model || GetViewport().GetCamera3D() is not { } camera)
         {
             return;
         }
 
         var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
-        global::Godot.Camera3D sceneViewCamera = camera;
-        global::Godot.Vector3 modelShadowDirection = direction;
+        Camera3D sceneViewCamera = camera;
+        Vector3 modelShadowDirection = direction;
         bool showCharacterShadows = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
         Attach(
             model,
@@ -178,7 +178,7 @@ internal sealed partial class CharacterShadows : Node
 
             for (int shape = 0; shape < sourceMesh.GetBlendShapeCount(); shape++)
             {
-                global::Godot.MeshInstance3D shadowCasterMesh = caster;
+                MeshInstance3D shadowCasterMesh = caster;
                 int blendShapeIndex = shape;
                 float blendShapeWeight = sourceMesh.GetBlendShapeValue(shape);
                 shadowCasterMesh.SetBlendShapeValue(blendShapeIndex, blendShapeWeight);
@@ -275,9 +275,9 @@ internal sealed partial class CharacterShadows : Node
         {
             _receivers.Add(material);
             material.SetShaderParameter("use_character_contact_shadow", true);
-            global::Godot.ShaderMaterial shadowReceiverMaterial = material;
-            global::Godot.StringName shadowMapUniformName = "character_shadow_map";
-            global::Godot.Variant shadowMapTexture = shadowMapViewport.GetTexture();
+            ShaderMaterial shadowReceiverMaterial = material;
+            StringName shadowMapUniformName = "character_shadow_map";
+            Variant shadowMapTexture = shadowMapViewport.GetTexture();
             shadowReceiverMaterial.SetShaderParameter(shadowMapUniformName, shadowMapTexture);
             material.SetShaderParameter("character_shadow_jitter", _jitter);
             if (joints is not null)
@@ -324,7 +324,7 @@ internal sealed partial class CharacterShadows : Node
         }
         foreach (var sourceMesh in _casters.Keys.ToArray())
         {
-            if (!GodotObject.IsInstanceValid(sourceMesh))
+            if (!IsInstanceValid(sourceMesh))
             {
                 _casters.Remove(sourceMesh);
             }
@@ -396,26 +396,26 @@ internal sealed partial class CharacterShadows : Node
                     {
                         Shader = depthShader
                     };
-                    global::Godot.ShaderMaterial twoSidedDepthMaterial = depth;
-                    global::Godot.StringName twoSidedUniformName = "two_sided";
-                    global::Godot.Variant twoSidedUniformValue = material.GetShaderParameter("two_sided");
+                    ShaderMaterial twoSidedDepthMaterial = depth;
+                    StringName twoSidedUniformName = "two_sided";
+                    Variant twoSidedUniformValue = material.GetShaderParameter("two_sided");
                     twoSidedDepthMaterial.SetShaderParameter(twoSidedUniformName, twoSidedUniformValue);
-                    global::Godot.ShaderMaterial regionDepthMaterial = depth;
-                    global::Godot.StringName casterRegionUniformName = "caster_region";
-                    global::Godot.Variant casterRegionUniformValue = (int)region;
+                    ShaderMaterial regionDepthMaterial = depth;
+                    StringName casterRegionUniformName = "caster_region";
+                    Variant casterRegionUniformValue = (int)region;
                     regionDepthMaterial.SetShaderParameter(casterRegionUniformName, casterRegionUniformValue);
                     var cutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();
                     depth.SetShaderParameter("alpha_cutoff", cutoff);
                     if (cutoff > 0)
                     {
                         string decal = material.GetShaderParameter("use_sharp_decal").AsBool() ? "sharp_decal" : "decal";
-                        global::Godot.ShaderMaterial decalSelectionDepthMaterial = depth;
-                        global::Godot.StringName sharpDecalUniformName = "use_sharp_decal";
-                        global::Godot.Variant useSharpDecal = decal == "sharp_decal";
+                        ShaderMaterial decalSelectionDepthMaterial = depth;
+                        StringName sharpDecalUniformName = "use_sharp_decal";
+                        Variant useSharpDecal = decal == "sharp_decal";
                         decalSelectionDepthMaterial.SetShaderParameter(sharpDecalUniformName, useSharpDecal);
-                        global::Godot.ShaderMaterial decalTextureDepthMaterial = depth;
-                        global::Godot.StringName decalTextureUniformName = decal;
-                        global::Godot.Variant decalTextureUniformValue = material.GetShaderParameter(decal);
+                        ShaderMaterial decalTextureDepthMaterial = depth;
+                        StringName decalTextureUniformName = decal;
+                        Variant decalTextureUniformValue = material.GetShaderParameter(decal);
                         decalTextureDepthMaterial.SetShaderParameter(decalTextureUniformName, decalTextureUniformValue);
                     }
                     _depthMaterials.Add(depthMaterialKey, depth);
@@ -435,8 +435,8 @@ internal sealed partial class CharacterShadows : Node
         }
 
         var projectionTarget = new Vector3(0, ShadowTargetHeight, 0);
-        global::Godot.Camera3D shadowProjectionCamera = _lightCamera;
-        global::Godot.Vector3 shadowCameraPosition = projectionTarget + direction * (ProjectionWidth / 2 + _lightCamera.Near);
+        Camera3D shadowProjectionCamera = _lightCamera;
+        Vector3 shadowCameraPosition = projectionTarget + direction * (ProjectionWidth / 2 + _lightCamera.Near);
         if (_lightCamera.IsInsideTree())
         {
             shadowProjectionCamera.LookAtFromPosition(shadowCameraPosition, projectionTarget, Vector3.Up);
@@ -528,8 +528,8 @@ internal sealed partial class CharacterShadows : Node
         var images = new Godot.Collections.Array<Image>();
         foreach (var slice in volume)
         {
-            global::Godot.Collections.Array<global::Godot.Image> jitterSliceImages = images;
-            global::Godot.Image jitterSliceImage = Image.CreateFromData(
+            Godot.Collections.Array<Image> jitterSliceImages = images;
+            Image jitterSliceImage = Image.CreateFromData(
                 volumeSize,
                 volumeSize,
                 false,

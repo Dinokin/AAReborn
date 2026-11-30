@@ -1,7 +1,5 @@
-using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay.Class;
-using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Campus;
 

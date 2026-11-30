@@ -295,8 +295,8 @@ internal sealed partial class CampusSocialState
                 _conversationInterruptMoods![moodRow],
                 _conversationInterruptTraits!,
                 moodOwner.HasTrait);
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor moodOwnerActor = moodOwner;
-            global::System.Collections.Generic.IEnumerable<global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor> moodSourceActors = roles.Where(
+            Actor moodOwnerActor = moodOwner;
+            IEnumerable<Actor> moodSourceActors = roles.Where(
                 recipient => recipient != moodOwner);
             ApplyMoodValues(
                 moodOwnerActor,

@@ -1,6 +1,3 @@
-using System.Globalization;
-using AAReborn.AssetLoading;
-using AAReborn.Audio.Encounter;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.AI;
 

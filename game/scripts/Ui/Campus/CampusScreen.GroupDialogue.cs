@@ -116,8 +116,8 @@ public partial class CampusScreen
 
         void AddArt(string name, string file, Rect2 bounds)
         {
-            global::Godot.Control dialoguePanel = panel;
-            global::Godot.Node artNode = new TextureRect
+            Control dialoguePanel = panel;
+            Node artNode = new TextureRect
             {
                 Name = name,
                 Position = bounds.Position,

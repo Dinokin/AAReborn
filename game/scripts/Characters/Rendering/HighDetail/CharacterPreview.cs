@@ -5,7 +5,6 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original;
-using AAReborn.Formats.Original.Cards;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 
@@ -714,7 +713,7 @@ public partial class CharacterPreview : TextureRect
 
     private Vector3? ConversationTarget(int frame)
     {
-        if (_model is not { } model || !GodotObject.IsInstanceValid(model))
+        if (_model is not { } model || !IsInstanceValid(model))
         {
             return null;
         }
@@ -724,8 +723,8 @@ public partial class CharacterPreview : TextureRect
         {
             if (rig.FindBone(name) is var bone && bone >= 0)
             {
-                global::Godot.Node3D modelRoot = model;
-                global::Godot.Vector3 targetInSkeletonSpace = rig.GetBoneGlobalPose(bone).Origin;
+                Node3D modelRoot = model;
+                Vector3 targetInSkeletonSpace = rig.GetBoneGlobalPose(bone).Origin;
 
                 return modelRoot.ToGlobal(targetInSkeletonSpace);
             }
@@ -750,7 +749,7 @@ public partial class CharacterPreview : TextureRect
         if (_conversation)
         {
             float mouth = 0;
-            if (_voice is { } voice && GodotObject.IsInstanceValid(voice))
+            if (_voice is { } voice && IsInstanceValid(voice))
             {
                 var voiceMouth = _voiceMouth;
                 if (voiceMouth is not null)

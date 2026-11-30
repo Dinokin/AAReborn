@@ -1,8 +1,6 @@
 using Godot;
 using GodotDictionary = Godot.Collections.Dictionary;
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Storage.Settings;
 
 namespace AAReborn.Settings;

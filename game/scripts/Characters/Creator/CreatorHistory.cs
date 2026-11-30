@@ -109,11 +109,11 @@ internal sealed class CreatorHistory
             return;
         }
 
-        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorDocument> redoSnapshots = _redo;
-        global::AAReborn.Characters.Creator.CreatorDocument redoSnapshot = Document.Clone();
+        List<CreatorDocument> redoSnapshots = _redo;
+        CreatorDocument redoSnapshot = Document.Clone();
         redoSnapshots.Add(redoSnapshot);
         Document = _undo[^1];
-        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorDocument> undoSnapshots = _undo;
+        List<CreatorDocument> undoSnapshots = _undo;
         int lastUndoIndex = _undo.Count - 1;
         undoSnapshots.RemoveAt(lastUndoIndex);
     }
@@ -126,11 +126,11 @@ internal sealed class CreatorHistory
             return;
         }
 
-        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorDocument> undoSnapshots = _undo;
-        global::AAReborn.Characters.Creator.CreatorDocument undoSnapshot = Document.Clone();
+        List<CreatorDocument> undoSnapshots = _undo;
+        CreatorDocument undoSnapshot = Document.Clone();
         undoSnapshots.Add(undoSnapshot);
         Document = _redo[^1];
-        global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorDocument> redoSnapshots = _redo;
+        List<CreatorDocument> redoSnapshots = _redo;
         int lastRedoIndex = _redo.Count - 1;
         redoSnapshots.RemoveAt(lastRedoIndex);
     }

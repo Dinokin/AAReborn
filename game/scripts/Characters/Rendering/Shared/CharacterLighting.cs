@@ -1,5 +1,4 @@
 using Godot;
-using AAReborn.Formats.Original.Models;
 using AAReborn.Settings;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -56,7 +55,7 @@ internal sealed partial class CharacterLighting : Node
         // Shadow receivers duplicate materials after this node becomes ready.
         // Resolve active materials again rather than updating a stale source.
         _materials.Clear();
-        global::Godot.Node modelRoot = GetParent();
+        Node modelRoot = GetParent();
         foreach (var mesh in Meshes(modelRoot))
         {
             for (int surfaceIndex = 0; surfaceIndex < mesh.Mesh.GetSurfaceCount(); surfaceIndex++)
@@ -133,8 +132,8 @@ internal sealed partial class CharacterLighting : Node
         material.SetShaderParameter("native_light_ambient", ambient);
         material.SetShaderParameter("native_global_ambient", actor.GlobalAmbient);
         material.SetShaderParameter("native_shadow_direction", binding.ShadowSource.ShadowDirection);
-        global::Godot.StringName shadowEnabledParameter = "native_shadow_enabled";
-        global::Godot.Variant shadowsEnabled = binding.ShadowSource.ShadowDirection.LengthSquared() > MinimumShadowDirectionSquared &&
+        StringName shadowEnabledParameter = "native_shadow_enabled";
+        Variant shadowsEnabled = binding.ShadowSource.ShadowDirection.LengthSquared() > MinimumShadowDirectionSquared &&
             (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
         material.SetShaderParameter(shadowEnabledParameter, shadowsEnabled);
         RefreshToonLighting(material);

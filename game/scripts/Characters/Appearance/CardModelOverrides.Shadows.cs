@@ -1,4 +1,3 @@
-using Godot;
 using AAReborn.Characters.Rendering;
 using AAReborn.Formats.Original.Models;
 

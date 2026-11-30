@@ -1,4 +1,3 @@
-using AAReborn.Formats.AA2U;
 using Godot;
 
 namespace AAReborn.Gameplay.Modules;

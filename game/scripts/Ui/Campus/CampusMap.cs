@@ -2,7 +2,6 @@ using System.Globalization;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
-using AAReborn.Ui.Menus;
 
 namespace AAReborn.Ui.Campus;
 

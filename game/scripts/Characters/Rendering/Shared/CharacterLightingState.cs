@@ -45,7 +45,7 @@ internal sealed class CharacterLightingState
         }
 
         string archive = selector == 0 ? "jg2e01_00_00" : "jg2p01_00_00";
-        global::System.FormattableString lightingProfileNameFormat = $"L{selector:00}_00_00_00.xl";
+        FormattableString lightingProfileNameFormat = $"L{selector:00}_00_00_00.xl";
         string member = FormattableString.Invariant(lightingProfileNameFormat);
         var lightingProfileBytes = Assets.Instance.ReadMember(archive, member);
         if (lightingProfileBytes is null)
@@ -54,7 +54,7 @@ internal sealed class CharacterLightingState
             throw new FileNotFoundException(message, member);
         }
 
-        global::AAReborn.Formats.Original.Models.XlModel lightingProfile = XlModel.Read(lightingProfileBytes);
+        XlModel lightingProfile = XlModel.Read(lightingProfileBytes);
 
         return new CharacterLightingState(lightingProfile);
     }

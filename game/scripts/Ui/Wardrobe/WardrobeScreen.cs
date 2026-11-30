@@ -8,7 +8,6 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Modules;
-using AAReborn.Ui.Menus;
 
 namespace AAReborn.Ui.Wardrobe;
 
@@ -119,8 +118,8 @@ public partial class WardrobeScreen : ClassMenuScreen
         _card = new(previewMember);
 
         var background = Member.Gender == 0 ? "sp_00_08_00_00.bmp" : "sp_00_08_00_01.bmp";
-        global::Godot.Rect2 frameBounds = WardrobeFrameBounds;
-        global::Godot.Texture2D? frameTexture = Assets.Instance.Texture(background);
+        Rect2 frameBounds = WardrobeFrameBounds;
+        Texture2D? frameTexture = Assets.Instance.Texture(background);
         AddArt(frameBounds, frameTexture);
         var marker = new TextureRect
         {
@@ -140,11 +139,11 @@ public partial class WardrobeScreen : ClassMenuScreen
             CameraCenterMarker = marker,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         };
-        global::Godot.Rect2 headerBounds = WardrobeTopBounds;
-        global::Godot.Texture2D? headerTexture = Assets.Instance.Texture("sp_00_08_00_02.bmp");
+        Rect2 headerBounds = WardrobeTopBounds;
+        Texture2D? headerTexture = Assets.Instance.Texture("sp_00_08_00_02.bmp");
         AddArt(headerBounds, headerTexture);
-        global::Godot.Rect2 footerBounds = WardrobeBottomBounds;
-        global::Godot.Texture2D? footerTexture = Assets.Instance.Texture("sp_00_08_00_03.bmp");
+        Rect2 footerBounds = WardrobeBottomBounds;
+        Texture2D? footerTexture = Assets.Instance.Texture("sp_00_08_00_03.bmp");
         AddArt(footerBounds, footerTexture);
         AddChild(marker);
         AddChild(_preview);
@@ -204,7 +203,7 @@ public partial class WardrobeScreen : ClassMenuScreen
         int iconGroup = Member.Gender == 0 ? MaleStyleIconGroup : FemaleStyleIconGroup;
         foreach (var style in OriginalWardrobeCatalog.Styles(Member, Assets.Instance.ReadMember, Assets.Instance.MemberPacks))
         {
-            global::System.FormattableString styleIconFormat = $"sp_00_00_{iconGroup:D2}_{style.Id:D2}.tga";
+            FormattableString styleIconFormat = $"sp_00_00_{iconGroup:D2}_{style.Id:D2}.tga";
             string name = FormattableString.Invariant(styleIconFormat);
             var choice = (style, Assets.Instance.Texture(style.Pack, name));
             _styles.Add(choice);
@@ -214,7 +213,7 @@ public partial class WardrobeScreen : ClassMenuScreen
         string panelArt = _expandedClothes ? "sp_00_00_00_01.tga" : "sp_00_00_00_00.tga";
         var panel = Assets.Instance.Texture(panelArt);
         float panelHeight = _expandedClothes ? ExpandedClothesPanelHeight : CompactClothesPanelHeight;
-        global::Godot.Rect2 panelBounds = new Rect2(
+        Rect2 panelBounds = new Rect2(
             ClothesPanelX,
             ClothesPanelY,
             ClothesPanelWidth,
@@ -244,7 +243,7 @@ public partial class WardrobeScreen : ClassMenuScreen
             string styleNodeName = $"Style{buttonIndex}";
             float styleX = StyleGridX + buttonIndex % StyleGridColumns * StyleGridColumnStep;
             float styleY = StyleGridY + buttonIndex / StyleGridColumns * StyleGridRowStep;
-            global::Godot.Rect2 styleBounds = new Rect2(
+            Rect2 styleBounds = new Rect2(
                 styleX,
                 styleY,
                 StyleGridButtonSize,

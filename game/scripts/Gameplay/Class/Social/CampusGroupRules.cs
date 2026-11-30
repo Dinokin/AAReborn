@@ -1,4 +1,3 @@
-using AAReborn.Characters;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;

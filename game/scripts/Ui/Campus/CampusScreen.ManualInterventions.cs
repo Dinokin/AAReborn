@@ -2,8 +2,6 @@ using Godot;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Ui.Campus.Dialogue;
 
 namespace AAReborn.Ui.Campus;
@@ -63,7 +61,7 @@ public partial class CampusScreen
             _fightRemaining = 0;
             _fightFade?.QueueFree();
             _fightFade = null;
-            if (GodotObject.IsInstanceValid(_manualFightEffect))
+            if (IsInstanceValid(_manualFightEffect))
             {
                 _manualFightEffect!.Stop();
                 _manualFightEffect.QueueFree();

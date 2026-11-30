@@ -1,7 +1,4 @@
 using AAReborn.Content.Original;
-using System.Globalization;
-using System.Text;
-using AAReborn.AssetLoading;
 
 namespace AAReborn.Characters.Personalities;
 

@@ -132,7 +132,7 @@ internal sealed class CreatorThumbnailCache
         _memory[key] = (texture, dependencies);
         while (_recent.Count > MaximumMemoryEntries)
         {
-            global::System.Collections.Generic.Dictionary<string, (global::Godot.Texture2D Texture, global::AAReborn.AssetLoading.CreatorAssetDependency[] Dependencies)> residentTextures = _memory;
+            Dictionary<string, (Texture2D Texture, CreatorAssetDependency[] Dependencies)> residentTextures = _memory;
             string oldestKey = _recent.First!.Value;
             residentTextures.Remove(oldestKey);
             _recent.RemoveFirst();

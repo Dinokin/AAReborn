@@ -120,7 +120,7 @@ internal sealed partial class CampusSocialState
         IReadOnlyList<EncounterStyle> styles,
         Func<int>? draw = null)
     {
-        global::AAReborn.Gameplay.Encounters.CampusEncounterSession? restartedSession = BeginRestartedEncounter(request, cycleDay);
+        CampusEncounterSession? restartedSession = BeginRestartedEncounter(request, cycleDay);
 
         SimulatePreparedEncounter(
             restartedSession,

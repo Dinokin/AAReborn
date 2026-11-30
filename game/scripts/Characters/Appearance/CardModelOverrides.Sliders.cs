@@ -1,5 +1,3 @@
-using AAReborn.Formats.Original.Cards;
-
 namespace AAReborn.Characters.Appearance;
 
 internal enum AauModelGroup

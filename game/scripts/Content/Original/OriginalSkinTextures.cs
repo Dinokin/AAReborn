@@ -1,9 +1,7 @@
 using System.Globalization;
 using System.Text;
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
-using AAReborn.Formats.Original.Textures;
 
 namespace AAReborn.Content.Original;
 

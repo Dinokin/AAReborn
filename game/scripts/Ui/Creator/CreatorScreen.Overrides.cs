@@ -1,7 +1,6 @@
 using AAReborn.Formats.AA2U;
 using Godot;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Creator;
 
 namespace AAReborn.Ui.Creator;
 

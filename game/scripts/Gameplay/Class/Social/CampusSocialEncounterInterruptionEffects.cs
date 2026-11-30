@@ -97,7 +97,7 @@ internal sealed partial class CampusSocialState
             // Native order is three moods first, then six directed relationships.
             for (int moodOwnerRole = 0; moodOwnerRole < roles.Length; moodOwnerRole++)
             {
-                global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor moodOwnerActor = roles[moodOwnerRole];
+                Actor moodOwnerActor = roles[moodOwnerRole];
                 int effectOwnerRole = moodOwnerRole;
                 bool ownerWasForcedRecipient = Reluctant(roles[moodOwnerRole]);
                 int contestMoodRow = CampusEncounterInterruptionEffects.EndMoodRow(
@@ -207,13 +207,13 @@ internal sealed partial class CampusSocialState
                 otherActor,
                 observer);
             //53E2D0 reads the resulting current relationships after those updates.
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor noticeObserverActor = observer;
+            Actor noticeObserverActor = observer;
             int observerNoticeMoodRow = IsNeutral(observer.Seat, targetActor.Seat) && IsNeutral(observer.Seat, otherActor.Seat) ? 6 : 5;
             ApplyMood(noticeObserverActor, observerNoticeMoodRow);
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor noticeTargetActor = targetActor;
+            Actor noticeTargetActor = targetActor;
             int targetNoticeMoodRow = IsNeutral(targetActor.Seat, observer.Seat) ? 7 : 8;
             ApplyMood(noticeTargetActor, targetNoticeMoodRow);
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor noticeOtherActor = otherActor;
+            Actor noticeOtherActor = otherActor;
             int otherNoticeMoodRow = IsNeutral(otherActor.Seat, observer.Seat) ? 7 : 8;
             ApplyMood(noticeOtherActor, otherNoticeMoodRow);
         }

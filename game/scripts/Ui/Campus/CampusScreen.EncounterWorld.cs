@@ -3,7 +3,6 @@ using AAReborn.Content.Original;
 using Godot;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
@@ -122,7 +121,7 @@ public partial class CampusScreen
         {
             foreach (var (actor, visible) in _encounterBackgroundActors)
             {
-                if (GodotObject.IsInstanceValid(actor))
+                if (IsInstanceValid(actor))
                 {
                     actor.Visible = visible;
                 }
@@ -176,7 +175,7 @@ public partial class CampusScreen
 
         foreach (var (actor, visible) in _encounterBackgroundActors)
         {
-            if (GodotObject.IsInstanceValid(actor))
+            if (IsInstanceValid(actor))
             {
                 actor.Visible = visible;
             }

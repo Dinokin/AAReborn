@@ -1,4 +1,3 @@
-using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Ui.Campus;

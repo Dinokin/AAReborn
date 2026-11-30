@@ -1,9 +1,7 @@
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Gameplay.Events;
 using AAReborn.Settings;
@@ -211,7 +209,7 @@ public partial class CampusScreen
                 // 45FCC0). Navigation and the campus HUD remain separately gated.
                 fade.MouseFilter = MouseFilterEnum.Ignore;
             }
-            global::Godot.Node transitionNode = fade;
+            Node transitionNode = fade;
             int lastChildIndex = GetChildCount() - 1;
             MoveChild(transitionNode, lastChildIndex);
         }
@@ -273,10 +271,10 @@ public partial class CampusScreen
         {
             int choice = choiceIndex;
             var (label, bounds) = EffortChoices[choiceIndex];
-            global::AAReborn.AssetLoading.Assets normalTextureAssets = Assets.Instance;
+            Assets normalTextureAssets = Assets.Instance;
             string normalTextureFile = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_04.tga";
             var normal = normalTextureAssets.Texture(normalTextureFile);
-            global::AAReborn.AssetLoading.Assets highlightTextureAssets = Assets.Instance;
+            Assets highlightTextureAssets = Assets.Instance;
             string highlightTextureFile = $"sp_05_{FirstEffortArtIndex + choiceIndex:00}_05.tga";
             var glow = highlightTextureAssets.Texture(highlightTextureFile);
             var button = new TextureButton

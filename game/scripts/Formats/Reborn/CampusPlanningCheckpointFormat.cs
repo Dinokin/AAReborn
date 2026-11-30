@@ -125,7 +125,7 @@ internal static class CampusPlanningCheckpointFormat
             throw new InvalidDataException("The pending NPC planner has an empty frozen roster.");
 
         var identities = new Dictionary<Guid, Guid>(frozen.Roster.Count);
-        var roster = new Dictionary<int, AAReborn.Characters.RosterMember>(frozen.Roster.Count);
+        var roster = new Dictionary<int, Characters.RosterMember>(frozen.Roster.Count);
         foreach (var (seat, member) in frozen.Roster)
         {
             var identity = new Guid(reader.ReadBytes(GuidBytes));
