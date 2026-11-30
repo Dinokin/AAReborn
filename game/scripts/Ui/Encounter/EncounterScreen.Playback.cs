@@ -512,8 +512,7 @@ public partial class EncounterScreen
         _speed = InitialEndingPlaybackSpeed;
         RefreshPlayerEndButton();
         Func<bool>? outsideFinishChoice = offerOutsideFinish ? TryOutsideFinish : null;
-        SetEncounterTerminalChoice(
-            outsideFinishChoice);
+        _setEncounterTerminalChoice?.Invoke(outsideFinishChoice);
     }
 
     private void UpdateEndingSequence(double delta)
@@ -534,8 +533,7 @@ public partial class EncounterScreen
             _speed = StandardPlaybackSpeed;
             ResetLoopVariation();
             _endingSpeed.Remaining = 0;
-            SetEncounterTerminalChoice(
-                null);
+            _setEncounterTerminalChoice?.Invoke(null);
             if (Session.UsesAutomaticOutsideFinish(style))
             {
                 if (!TryOutsideFinish())
@@ -699,8 +697,7 @@ public partial class EncounterScreen
 
     private void ReleaseEndingControls()
     {
-        SetEncounterTerminalChoice(
-            null);
+        _setEncounterTerminalChoice?.Invoke(null);
         Session.ReleaseEndingControls();
         RefreshPlayerEndButton();
         SetEncounterControlPhase(looping: true);

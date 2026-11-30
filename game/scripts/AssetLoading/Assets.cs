@@ -245,11 +245,10 @@ public partial class Assets : Node
             if (music is not null)
                 return music;
 
-            var waveReadName = Path.ChangeExtension(name, ".wav");
-            var waveBytes = installation.Read(AudioPack, waveReadName);
-            var waveDecodeName = Path.ChangeExtension(name, ".wav");
+            var waveName = Path.ChangeExtension(name, ".wav");
+            var waveBytes = installation.Read(AudioPack, waveName);
 
-            return installation.Decode(waveBytes, waveDecodeName);
+            return installation.Decode(waveBytes, waveName);
         });
     }
 

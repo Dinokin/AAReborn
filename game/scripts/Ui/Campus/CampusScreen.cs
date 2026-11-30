@@ -228,7 +228,7 @@ public partial class CampusScreen : Control
             _autonomy.PlayerActivityFinished += FinishPlayerActivity;
             _autonomy.PlayerActivityResultRequested += PresentPlayerActivityResult;
             _autonomy.AutomaticDateReturnRequested += PresentAutomaticDateReturn;
-            _autonomy.PlayerEncounterGroupFall = StartPlayerEncounterGroupFall;
+            _autonomy.PlayerEncounterGroupFall = ShowFallenPlayer;
             _autonomy.PlayerEncounterGroupCost = SpendPlayerEncounterGroupCost;
             _autonomy.StartPlayerGroupEncounterApproach = StartPlayerGroupEncounterApproach;
             _autonomy.PlayerGroupEncounterApproachCancelled = CancelPlayerGroupEncounterApproach;
@@ -698,7 +698,7 @@ public partial class CampusScreen : Control
             {
                 Travel.ClearWaypoints();
                 Travel.BeginApproach(targetPosition);
-                SetPlayerRunning(false);
+                StopPlayerRunning();
 
                 return;
             }
@@ -754,7 +754,7 @@ public partial class CampusScreen : Control
             FacePlayer(Mathf.Atan2(facing.X, facing.Z));
 
         int? targetSeat = Travel.FinishPursuit();
-        SetPlayerRunning(false);
+        StopPlayerRunning();
         if (targetSeat is { } partner)
         {
             if (CompletePlayerGroupEncounterApproach(partner))
@@ -1199,7 +1199,7 @@ public partial class CampusScreen : Control
     private void CompleteStationDeparture(StationDeparture departure)
     {
         _autonomy?.ReleaseStationDeparture(departure);
-        SetPlayerRunning(false);
+        StopPlayerRunning();
         RefreshHud();
         if (departure.ActionId == (int)CampusAction.GoHome)
         {
@@ -1398,7 +1398,7 @@ public partial class CampusScreen : Control
         Travel.Stop();
         _statueArrival = null;
         _hud.SetTarget("");
-        SetPlayerRunning(false);
+        StopPlayerRunning();
         if (wasForced)
             RefreshHud();
     }
@@ -1464,7 +1464,7 @@ public partial class CampusScreen : Control
             _statueArrival = null;
             float yaw = Mathf.Atan2(statue.Basis.Z.X, statue.Basis.Z.Z);
             FacePlayer(yaw);
-            SetPlayerRunning(false);
+            StopPlayerRunning();
             StopNpcVoice();
             StatueRequested?.Invoke();
 
@@ -1490,7 +1490,7 @@ public partial class CampusScreen : Control
                 else
                 {
                     Travel.CompleteActivityArrival(_currentRoom);
-                    SetPlayerRunning(false);
+                    StopPlayerRunning();
                     RefreshHud();
                 }
 
@@ -1544,7 +1544,7 @@ public partial class CampusScreen : Control
         }
         else
         {
-            SetPlayerRunning(false);
+            StopPlayerRunning();
         }
 
         if (Travel.CompleteActivityArrival(_currentRoom))

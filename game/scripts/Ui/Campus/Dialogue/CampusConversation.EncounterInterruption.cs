@@ -141,10 +141,7 @@ internal sealed partial class CampusConversation
                 AdvanceManualContest((EncounterContestStep)step);
                 break;
             case ThreeCharacterJoinAction:
-                AdvanceThreeCharacterEncounter(
-                    step,
-                    Say,
-                    Complete);
+                AdvanceThreeCharacterEncounter((ThreeCharacterEncounterStep)step, Complete);
                 break;
             case (int)CampusAction.EncounterObserved:
                 AdvanceEncounterStop();
@@ -159,7 +156,7 @@ internal sealed partial class CampusConversation
             switch ((EncounterContestStep)step)
             {
                 case EncounterContestStep.Opening:
-                    Say(task.ObserverSeat, EncounterStopOpeningRow);
+                    SayEncounterInterruptionPhase(task.ObserverSeat, EncounterStopOpeningRow);
                     break;
                 case EncounterContestStep.TargetReply:
                 case EncounterContestStep.Challenge:
@@ -181,7 +178,7 @@ internal sealed partial class CampusConversation
             int replyRow = IsReluctant(speakerSeat) ? EncounterStopReluctantRow :
                 _social.RelationshipLevel(speakerSeat, task.ObserverSeat, EncounterLoveAxis) == StrongestEncounterRelationshipLevel ||
                 _social.RelationshipLevel(speakerSeat, task.ObserverSeat, EncounterLikeAxis) == StrongestEncounterRelationshipLevel ? EncounterStopLoveRow : EncounterStopNeutralRow;
-            Say(speakerSeat, replyRow);
+            SayEncounterInterruptionPhase(speakerSeat, replyRow);
         }
 
         void AdvanceEncounterContest()
@@ -191,24 +188,24 @@ internal sealed partial class CampusConversation
             switch ((EncounterContestStep)step)
             {
                 case EncounterContestStep.Opening:
-                    Say(task.ObserverSeat, EncounterContestOpeningRow);
+                    SayEncounterInterruptionPhase(task.ObserverSeat, EncounterContestOpeningRow);
                     break;
                 case EncounterContestStep.TargetReply:
                     ReadEncounterTargetReply();
                     break;
                 case EncounterContestStep.Challenge:
-                    Say(task.ObserverSeat, EncounterContestChallengeRow);
+                    SayEncounterInterruptionPhase(task.ObserverSeat, EncounterContestChallengeRow);
                     break;
                 case EncounterContestStep.PartnerChoice:
                     ReadEncounterPartnerChoice();
                     break;
                 case EncounterContestStep.ObserverResult:
                     int observerRow = ReactionRow(task.ObserverSeat);
-                    Say(task.ObserverSeat, observerRow);
+                    SayEncounterInterruptionPhase(task.ObserverSeat, observerRow);
                     break;
                 case EncounterContestStep.TargetResult:
                     int targetRow = ReactionRow(task.TargetSeat);
-                    Say(task.TargetSeat, targetRow);
+                    SayEncounterInterruptionPhase(task.TargetSeat, targetRow);
                     break;
                 case EncounterContestStep.Complete:
                 default:
@@ -245,7 +242,7 @@ internal sealed partial class CampusConversation
             {
                 int targetSeat = task.TargetSeat;
                 int targetReplyRow = ReluctantWithoutLove(task.TargetSeat) ? EncounterContestReluctantTargetRow : EncounterContestTargetRow;
-                Say(targetSeat, targetReplyRow);
+                SayEncounterInterruptionPhase(targetSeat, targetReplyRow);
             }
 
         }
@@ -279,11 +276,6 @@ internal sealed partial class CampusConversation
                 };
                 SayEncounterInterruptionPhase(task.OtherSeat, replyRow, _encounterInterruptionWinner);
             }
-        }
-
-        void Say(int speakerSeat, int scriptRow)
-        {
-            SayEncounterInterruptionPhase(speakerSeat, scriptRow);
         }
 
         int ReactionRow(int speakerSeat)

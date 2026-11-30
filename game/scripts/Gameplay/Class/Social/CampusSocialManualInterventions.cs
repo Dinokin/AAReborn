@@ -138,9 +138,7 @@ internal sealed partial class CampusSocialState
             (selected, otherSeat)
         })
         {
-            RecordPublicPairContact(firstSeat, secondSeat);
-            _actors[firstSeat].RefreshContactHistory(secondSeat);
-            _actors[secondSeat].RefreshContactHistory(firstSeat);
+            RecordConversationContact(firstSeat, secondSeat);
         }
 
         return task;

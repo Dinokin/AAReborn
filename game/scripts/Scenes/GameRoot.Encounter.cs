@@ -139,7 +139,7 @@ public partial class GameRoot
                 var observer = saves.Social.ActorAt(interruption.ObserverSeat);
                 if (closing || _fade.Visible || observer is null || !saves.CanPresentRenderedInterruption(session, observer) || !screen.PrepareForInterruption())
                 {
-                    campus.CompleteEncounterInterruption();
+                    campus.Autonomy?.CompleteEncounterInterruption();
 
                     return;
                 }
@@ -174,7 +174,7 @@ public partial class GameRoot
                             FinishEncounterInterruption(campus, screen, new(interruptionResult, observer, presentation));
                         }))
                     {
-                        campus.CompleteEncounterInterruption();
+                        campus.Autonomy?.CompleteEncounterInterruption();
                     }
                 },
                     null,

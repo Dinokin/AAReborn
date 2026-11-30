@@ -334,19 +334,7 @@ internal sealed partial class CampusAutonomy
         var used = new bool[requests.Count];
         for (var attempt = 0; attempt < requests.Count; attempt++)
         {
-            //4320E0 rebuilds and shuffles unused indices on every candidate draw.
-            var untriedRequestIndices = Enumerable.Range(0, requests.Count)
-                .Where(candidateIndex => !used[candidateIndex])
-                .ToArray();
-
-            for (var shuffleIndex = 1; shuffleIndex < untriedRequestIndices.Length; shuffleIndex++)
-            {
-                var swap = _draw() % (shuffleIndex + 1);
-                (untriedRequestIndices[shuffleIndex], untriedRequestIndices[swap]) = (untriedRequestIndices[swap], untriedRequestIndices[shuffleIndex]);
-            }
-
-            var selected = untriedRequestIndices[0];
-            used[selected] = true;
+            int selected = CampusRandom.DrawUntriedIndex(used, _draw);
             var request = requests[selected];
             var firstRemembered = _publicReactions.RemembersPair(observer, request.InitiatorSeat, request.RecipientSeat, NpcReactionCategory.Encounter);
             var secondRemembered = _publicReactions.RemembersPair(observer, request.RecipientSeat, request.InitiatorSeat, NpcReactionCategory.Encounter);
@@ -494,11 +482,10 @@ internal sealed partial class CampusAutonomy
 
         bool EscapeEncounterObservation()
         {
-            var escaped = BeginPublicReactionEscape(observer, actor.Room, reactionChoice, busy);
-            if (escaped)
-                _encounterObservationTime[observer] = 0;
+            BeginPublicReactionEscape(observer, actor.Room, reactionChoice, busy);
+            _encounterObservationTime[observer] = 0;
 
-            return escaped;
+            return true;
         }
 
         bool DispatchEncounterObservationTask()

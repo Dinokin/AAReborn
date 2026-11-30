@@ -129,10 +129,9 @@ internal partial class CharacterChestPhysics : Node
                     string anchorHelperName = CharacterChestFit.HelperName(frames, response.Anchor);
                     int anchor = FindBone(anchorHelperName);
                     global::System.Collections.Generic.List<global::AAReborn.Characters.Rendering.Shared.CharacterChestPhysics.Chain> sideChains = chains;
-                    int drivenBoneIndex = bone;
                     Group interpolatedGroup = response;
                     global::Godot.Transform3D initialLocalPose = skeleton.GetBonePose(bone);
-                    global::AAReborn.Characters.Rendering.Shared.CharacterChestPhysics.Chain createdChain = new Chain(drivenBoneIndex, interpolatedGroup, initialLocalPose)
+                    global::AAReborn.Characters.Rendering.Shared.CharacterChestPhysics.Chain createdChain = new Chain(bone, interpolatedGroup, initialLocalPose)
                     {
                         AnchorRest = fit.ResolveHelper(frames, chainIndex, response.Anchor),
                         OutputRest = fit.ResolveHelper(frames, chainIndex, response.OutputHelperSlot),

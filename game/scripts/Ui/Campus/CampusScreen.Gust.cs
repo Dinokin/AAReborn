@@ -16,7 +16,7 @@ public partial class CampusScreen
             Partner = _details.PlayerSeat,
             Gesture = reactionGesture
         });
-        SetPlayerRunning(false);
+        StopPlayerRunning();
         _avatar?.ClearGesture();
     }
 }

@@ -99,13 +99,11 @@ internal sealed partial class CampusSocialState
             {
                 global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor moodOwnerActor = roles[moodOwnerRole];
                 int effectOwnerRole = moodOwnerRole;
-                int moodEffectOutcome = contestEffectOutcome;
-                bool forcedMoodContext = originalEncounterForced;
                 bool ownerWasForcedRecipient = Reluctant(roles[moodOwnerRole]);
                 int contestMoodRow = CampusEncounterInterruptionEffects.EndMoodRow(
                     effectOwnerRole,
-                    moodEffectOutcome,
-                    forcedMoodContext,
+                    contestEffectOutcome,
+                    originalEncounterForced,
                     ownerWasForcedRecipient);
                 ApplyMood(moodOwnerActor, contestMoodRow);
             }
@@ -114,14 +112,12 @@ internal sealed partial class CampusSocialState
             {
                 //5452D0 is called once per owner; earlier directed updates can
                 // change the pair's levels before the next owner's row is chosen.
-                int relationshipEffectOutcome = contestEffectOutcome;
-                bool forcedRelationshipContext = originalEncounterForced;
                 bool targetStronglyLovesOther = RelationshipLevel(targetActor.Seat, otherActor.Seat, 0) == 0;
                 bool otherStronglyLovesTarget = RelationshipLevel(otherActor.Seat, targetActor.Seat, 0) == 0;
                 bool otherWasForcedInitiator = OtherAggressor();
                 int contestRelationshipRow = CampusEncounterInterruptionEffects.EndRelationshipRow(
-                    relationshipEffectOutcome,
-                    forcedRelationshipContext,
+                    contestEffectOutcome,
+                    originalEncounterForced,
                     targetStronglyLovesOther,
                     otherStronglyLovesTarget,
                     otherWasForcedInitiator);

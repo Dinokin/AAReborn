@@ -160,22 +160,18 @@ internal sealed partial class CampusLowTalk
                     condition =>
                     {
                         string conditionToken = condition;
-                        int speakerSeat = speaker;
-                        int listenerSeat = listener;
                         int? subjectSeat = outcome.AboutSeat;
-                        global::AAReborn.Gameplay.Class.ClassData classData = details;
-                        global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = social;
                         bool? studyIntentOverride = outcome.Action == (int)CampusAction.StudyAtHome ? true : null;
                         int? conversationActionId = outcome.Action;
                         bool isAnswerPhase = role == "Ans";
 
                         return Matches(
                             conditionToken,
-                            speakerSeat,
-                            listenerSeat,
+                            speaker,
+                            listener,
                             subjectSeat,
-                            classData,
-                            socialState,
+                            details,
+                            social,
                             studyIntent: studyIntentOverride,
                             actionId: conversationActionId,
                             answerPhase: isAnswerPhase);

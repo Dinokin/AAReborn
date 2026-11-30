@@ -24,40 +24,37 @@ internal sealed partial class CampusConversation
     }
     private string _encounterPhaseCaption = "";
 
-    private void AdvanceThreeCharacterEncounter(int step, Action<int, int> say, Action complete)
+    private void AdvanceThreeCharacterEncounter(ThreeCharacterEncounterStep step, Action complete)
     {
         const int npcJoinOpeningRow = 371;
         const int npcJoinReplyRow = 372;
         const int playerJoinReplyRow = 373;
         const int playerJoinOtherRow = 374;
-        const int additionalOutroRow = 451;
         const int partnerOutroRow = 498;
         var task = _encounterInterruption!;
         bool playerJoins = task.ObserverSeat == _details.PlayerSeat;
-        switch ((ThreeCharacterEncounterStep)step)
+        switch (step)
         {
             case ThreeCharacterEncounterStep.Opening:
                 // 460CF0 chooses rows 371..374 from the real controller state. The player's opener is skipped.
                 _interruptionTalkState = playerJoins ? AauPlayerTalkState.Choosing : AauPlayerTalkState.Opening;
                 int firstSpeaker = playerJoins ? task.TargetSeat : task.ObserverSeat;
                 int firstRow = playerJoins ? playerJoinReplyRow : npcJoinOpeningRow;
-                say(firstSpeaker, firstRow);
+                SayEncounterInterruptionPhase(firstSpeaker, firstRow);
                 break;
             case ThreeCharacterEncounterStep.Reply:
                 _interruptionTalkState = playerJoins ? AauPlayerTalkState.Reply : AauPlayerTalkState.Choosing;
                 int secondSpeaker = playerJoins ? task.OtherSeat : task.TargetSeat;
                 int secondRow = playerJoins ? playerJoinOtherRow : npcJoinReplyRow;
-                say(secondSpeaker, secondRow);
+                SayEncounterInterruptionPhase(secondSpeaker, secondRow);
                 break;
             case ThreeCharacterEncounterStep.Begin:
                 _interruptionTalkState = AauPlayerTalkState.Opening;
-                BeginThreeCharacterEncounter(
-                    say,
-                    additionalOutroRow);
+                BeginThreeCharacterEncounter();
                 break;
             case ThreeCharacterEncounterStep.Outro:
                 _interruptionTalkState = AauPlayerTalkState.Choosing;
-                say(task.TargetSeat, partnerOutroRow);
+                SayEncounterInterruptionPhase(task.TargetSeat, partnerOutroRow);
                 break;
             default:
                 complete();
@@ -65,10 +62,9 @@ internal sealed partial class CampusConversation
         }
     }
 
-    private void BeginThreeCharacterEncounter(
-        Action<int, int> say,
-        int additionalOutroRow)
+    private void BeginThreeCharacterEncounter()
     {
+        const int additionalOutroRow = 451;
         int additional = _session.BeginThreeCharacterEncounter(_encounterInterruption!, ThreeCharacterEncounterStarted);
         var backdrop = new ColorRect
         {
@@ -81,7 +77,7 @@ internal sealed partial class CampusConversation
         MoveChild(backdrop, ThreeCharacterBackdropLayer);
         _preview.Hide();
         _interruptionPreview?.Hide();
-        say(additional, additionalOutroRow);
+        SayEncounterInterruptionPhase(additional, additionalOutroRow);
     }
 
     private void SayEncounterInterruptionPhase(int speakerSeat, int scriptRow, int? contestWinner = null, bool contestChallenge = false)

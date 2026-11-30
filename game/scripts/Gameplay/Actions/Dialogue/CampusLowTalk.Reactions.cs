@@ -78,22 +78,17 @@ internal sealed partial class CampusLowTalk
             var conditions = reactionRow.Conditions.Select(
                 condition =>
                 {
-                    string conditionToken = condition;
-                    int conditionSpeakerSeat = speaker;
-                    int conditionListenerSeat = listener;
                     int? conditionAboutSeat = about;
-                    global::AAReborn.Gameplay.Class.ClassData conditionDetails = details;
-                    global::AAReborn.Gameplay.Class.Social.CampusSocialState conditionSocial = social;
                     int? conditionActionId = actionId;
                     bool isAnswerPhase = phase == "Ans";
 
                     return Matches(
-                        conditionToken,
-                        conditionSpeakerSeat,
-                        conditionListenerSeat,
+                        condition,
+                        speaker,
+                        listener,
                         conditionAboutSeat,
-                        conditionDetails,
-                        conditionSocial,
+                        details,
+                        social,
                         actionId: conditionActionId,
                         answerPhase: isAnswerPhase);
                 }).ToArray();

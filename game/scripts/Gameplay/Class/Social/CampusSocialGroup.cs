@@ -120,8 +120,8 @@ internal sealed partial class CampusSocialState
                 response = (int)CampusResponse.Pardon;
         }
 
-        var moduleReply = Modules is { WatchesNpcReply: true }
-            ? ApplyModuleNpcReply(null, new(initiatorSeat, action, response, score), participantSeat, draw)
+        var moduleReply = Modules is { WatchesNpcReply: true } modules
+            ? modules.BeforeNpcReply(participantSeat, new(initiatorSeat, action, response, score), draw)
             : null;
         if (moduleReply is not null)
         {
@@ -361,11 +361,10 @@ internal sealed partial class CampusSocialState
                 draw);
         }
 
-        int activityActionId = action;
         int activityMode = action <= (int)CampusAction.GroupDoClubActivity ? action - (int)CampusAction.GroupStudyTogether : GroupTrainingModeCount;
 
         return ApplyActivityOutcome(
-            activityActionId,
+            action,
             activityMode,
             initiator,
             attendees,
@@ -720,9 +719,8 @@ internal sealed partial class CampusSocialState
 
     private void RecordOutingAbsence(Actor actor, CampusPeriod period, int[] seats)
     {
-        global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor absentActor = actor;
         int skippedPeriodCode = (int)period;
-        absentActor.Status.RecordEvent(44, skippedPeriodCode, seats);
+        actor.Status.RecordEvent(44, skippedPeriodCode, seats);
         actor.Status.RecordEvent(45, 0, seats);
         RecordClassSkipped(actor.Seat);
     }

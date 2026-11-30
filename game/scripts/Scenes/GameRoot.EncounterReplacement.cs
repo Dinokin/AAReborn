@@ -44,7 +44,7 @@ public partial class GameRoot
                 return;
             }
 
-            campus.CompleteEncounterInterruptionResult(interruption.Result);
+            campus.Autonomy?.CompletePlayerEncounterInterruption(interruption.Result);
             ContinueEncounterInterruption(
                 campus,
                 interruption.Result,

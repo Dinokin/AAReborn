@@ -162,9 +162,7 @@ public partial class GameSettings : Node
     public override void _Ready()
     {
         foreach (string channel in SoundChannels)
-        {
-            AddSoundPair(channel, DefaultChannelVolumePercent);
-        }
+            AddSoundPair(channel);
 
         foreach (string rate in RelationshipRates)
         {
@@ -182,7 +180,7 @@ public partial class GameSettings : Node
     internal void LoadInstallationSettings()
     {
         foreach (var personality in Assets.Instance.Personalities.Entries)
-            AddSoundPair(PersonalitySoundChannel(personality.Id), DefaultChannelVolumePercent);
+            AddSoundPair(PersonalitySoundChannel(personality.Id));
 
         LoadSettings();
         if (SubtitlesEnabled)
@@ -347,10 +345,10 @@ public partial class GameSettings : Node
         return result;
     }
 
-    private void AddSoundPair(string channel, int defaultVolume)
+    private void AddSoundPair(string channel)
     {
         _schema["sound"][channel + "_enabled"] = new(true);
-        _schema["sound"][channel + "_volume"] = new(defaultVolume, 0, MaximumVolumePercent);
+        _schema["sound"][channel + "_volume"] = new(DefaultChannelVolumePercent, 0, MaximumVolumePercent);
     }
 
     private void LoadSettings()

@@ -406,7 +406,7 @@ internal sealed class EncounterMotion
         Sample(0);
     }
 
-    internal EncounterWardrobeState WardrobeState(EncounterWardrobeControl wardrobeControl)
+    internal bool IsWardrobeControlVisible(EncounterWardrobeControl wardrobeControl)
     {
         // 47F9A0 keeps visibility separate from enabled state. The selected female
         // role may change in a same-gender pair, so query it after each role swap.
@@ -428,12 +428,13 @@ internal sealed class EncounterMotion
             visible = visible && _feminineRole.Outfit.BodyVariant != (int)BodyVariant.Naked && _feminineRole.WardrobeStyle != UnderwearControlExcludedStyle && ((_style?.HalfDressRoleMask ?? 0) & roleBit) == 0;
         }
 
-        return new EncounterWardrobeState(visible, true);
+        return visible;
     }
 
     internal void ChangeWardrobe(EncounterWardrobeControl wardrobeControl)
     {
-        if (WardrobeState(wardrobeControl) is not (true, true)) return;
+        if (!IsWardrobeControlVisible(wardrobeControl))
+            return;
 
         if (wardrobeControl == EncounterWardrobeControl.MaleDisplay)
         {

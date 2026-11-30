@@ -62,13 +62,7 @@ internal sealed partial class CampusAutonomy
                 _draw);
         }
 
-        var gathering = new Gathering(
-            group.ActionId,
-            group.Initiator,
-            group.DestinationRoom,
-            group.Participants,
-            group);
-        StartGathering(gathering);
+        StartGathering(new Gathering(group));
 
         return playerJoined;
     }

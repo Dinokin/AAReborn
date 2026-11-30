@@ -38,6 +38,7 @@ internal sealed class CharacterConversationGaze
     }
 
     internal readonly record struct EyePoses(Transform3D Right, Transform3D Left);
+    private readonly record struct GazeTarget(Transform3D Parent, Vector3 Position);
     private readonly record struct RegionResult(bool Inside, int Sign);
     private readonly record struct AxisResult(Basis Rotation, Vector3 Axis, float Angle);
 
@@ -188,32 +189,19 @@ internal sealed class CharacterConversationGaze
     {
         uint dt = _neckMilliseconds.Advance(delta);
         var neckParameters = ParametersAt(_neck, _slot);
+        var target = new GazeTarget(parentGlobal, targetModel);
         _neckState.Initialize(authoredLocal);
         if (_neckChanged)
         {
             _neckChanged = false;
-            global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Controller neckController = _neckState;
-            Parameters previousNeckParameters = ParametersAt(_neck, _previousSlot);
-            neckController.Select(
-                previousNeckParameters,
-                neckParameters,
-                authoredLocal,
-                parentGlobal,
-                targetModel,
-                0);
+            _neckState.Select(ParametersAt(_neck, _previousSlot), neckParameters, authoredLocal, target);
         }
-        var neckPose = _neckState.Update(
-            neckParameters,
-            authoredLocal,
-            parentGlobal,
-            targetModel,
-            0,
-            dt);
+        var neckPose = _neckState.Update(neckParameters, authoredLocal, target, dt);
         // 0x5C9A30 restores the original local row lengths after orientation mutation.
         if (neckParameters.Algorithm != GazeAlgorithm.Unchanged || _neckState.Transition)
         {
             var unitBasis = UnitBasis(neckPose.Basis);
-            var scale = Lengths(authoredLocal.Basis);
+            var scale = authoredLocal.Basis.AxisLengths();
             neckPose.Basis = unitBasis * Basis.FromScale(scale);
         }
 
@@ -258,23 +246,11 @@ internal sealed class CharacterConversationGaze
             _left.Damped = _left.CurrentPose;
             _eyesAway = false;
             // Setup evaluates against the outgoing record before committing the new slot.
-            bool eyesRegion = RegionAtOrigin(
-                previousEyeParameters,
-                rightLocal.Origin,
-                rightParent,
-                rightTarget,
-                rc,
-                true).Inside;
+            bool eyesRegion = InsideRegionAtOrigin(previousEyeParameters, rightLocal.Origin, new(rightParent, rightTarget), rc);
             if (!eyesRegion)
             {
                 var mirroredPrevious = MirrorYaw(previousEyeParameters);
-                eyesRegion = RegionAtOrigin(
-                    mirroredPrevious,
-                    leftLocal.Origin,
-                    leftParent,
-                    leftTarget,
-                    lc,
-                    true).Inside;
+                eyesRegion = InsideRegionAtOrigin(mirroredPrevious, leftLocal.Origin, new(leftParent, leftTarget), lc);
             }
             _eyesRegion = eyesRegion;
             if (selectedEyeParameters.Algorithm == GazeAlgorithm.Averted)
@@ -351,20 +327,8 @@ internal sealed class CharacterConversationGaze
             leftPose = _left.PreviousPose.InterpolateWith(leftPose, transitionWeight);
             if (selectedEyeParameters.Algorithm is GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion)
             {
-                bool copiedRegion = RegionAtOrigin(
-                    selectedEyeParameters,
-                    rightPose.Origin,
-                    rightParent,
-                    rightTarget,
-                    rc,
-                    true).Inside ||
-                    RegionAtOrigin(
-                        lp,
-                        leftPose.Origin,
-                        leftParent,
-                        leftTarget,
-                        lc,
-                        true).Inside;
+                bool copiedRegion = InsideRegionAtOrigin(selectedEyeParameters, rightPose.Origin, new(rightParent, rightTarget), rc) ||
+                    InsideRegionAtOrigin(lp, leftPose.Origin, new(leftParent, leftTarget), lc);
                 if (copiedRegion != _eyesRegion)
                 {
                     // 0x5CCFxx compares the copied region flag after blending, then dispatches live state.
@@ -467,20 +431,8 @@ internal sealed class CharacterConversationGaze
 
             return eyePoses;
         }
-        bool region = RegionAtOrigin(
-            rightEyeParameters,
-            rightLocalPose.Origin,
-            rp,
-            rt,
-            rc,
-            true).Inside ||
-            RegionAtOrigin(
-                lp,
-                leftLocalPose.Origin,
-                lparent,
-                lt,
-                lc,
-                true).Inside;
+        bool region = InsideRegionAtOrigin(rightEyeParameters, rightLocalPose.Origin, new(rp, rt), rc) ||
+            InsideRegionAtOrigin(lp, leftLocalPose.Origin, new(lparent, lt), lc);
         if (rightEyeParameters.Algorithm == GazeAlgorithm.Averted)
         {
             if (!_eyesAway)
@@ -644,9 +596,7 @@ internal sealed class CharacterConversationGaze
             Parameters old,
             Parameters nextParameters,
             Transform3D authoredLocalPose,
-            Transform3D parentPose,
-            Vector3 modelTarget,
-            float convergence)
+            GazeTarget target)
         {
             PreviousPose = CurrentPose;
             Damped = CurrentPose;
@@ -663,30 +613,22 @@ internal sealed class CharacterConversationGaze
                 if (Region(
                     old,
                     candidate,
-                    parentPose,
-                    modelTarget,
-                    convergence,
+                    target.Parent,
+                    target.Position,
+                    0,
                     false,
                     divideByDistance: true).Inside)
                 {
                     Side = !Side;
                 }
             }
-            _region = RegionAtOrigin(
-                old,
-                authoredLocalPose.Origin,
-                parentPose,
-                modelTarget,
-                convergence,
-                true).Inside;
+            _region = InsideRegionAtOrigin(old, authoredLocalPose.Origin, target);
         }
 
         internal Transform3D Update(
             Parameters parameters,
             Transform3D authoredLocalPose,
-            Transform3D parentPose,
-            Vector3 modelTarget,
-            float convergence,
+            GazeTarget target,
             uint dt)
         {
             bool transition = _clock.Active;
@@ -694,20 +636,7 @@ internal sealed class CharacterConversationGaze
             {
                 Gain = 0
             } : parameters;
-            global::Godot.Transform3D evaluationPose = authoredLocalPose;
-            global::Godot.Transform3D evaluationParentPose = parentPose;
-            global::Godot.Vector3 evaluationTarget = modelTarget;
-            float evaluationConvergence = convergence;
-            uint elapsedMilliseconds = dt;
-            bool mutateLiveState = !transition;
-            var updatedPose = Evaluate(
-                evaluationParameters,
-                evaluationPose,
-                evaluationParentPose,
-                evaluationTarget,
-                evaluationConvergence,
-                elapsedMilliseconds,
-                mutateLiveState);
+            var updatedPose = Evaluate(evaluationParameters, authoredLocalPose, mutate: !transition);
             if (transition)
             {
                 Cached = updatedPose;
@@ -721,140 +650,115 @@ internal sealed class CharacterConversationGaze
                 }
                 // 0x5CC389..5CC39B: the copy may cross a region during a fade.
                 // Re-dispatch live state immediately, using the just blended working local.
-                if (parameters.Algorithm is GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion && RegionAtOrigin(
-                    parameters,
-                    updatedPose.Origin,
-                    parentPose,
-                    modelTarget,
-                    convergence,
-                    true).Inside != _region)
+                if (parameters.Algorithm is GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion && InsideRegionAtOrigin(parameters, updatedPose.Origin, target) != _region)
                 {
                     CurrentPose = updatedPose;
-                    updatedPose = Evaluate(
-                        parameters,
-                        updatedPose,
-                        parentPose,
-                        modelTarget,
-                        convergence,
-                        dt,
-                        mutate: true);
+                    updatedPose = Evaluate(parameters, updatedPose, mutate: true);
                 }
             }
             CurrentPose = updatedPose;
 
             return updatedPose;
-        }
 
-        private Transform3D Evaluate(
-            Parameters parameters,
-            Transform3D authoredLocalPose,
-            Transform3D parentPose,
-            Vector3 modelTarget,
-            float convergence,
-            uint dt,
-            bool mutate)
-        {
-            if (parameters.Algorithm is not (GazeAlgorithm.Averted or GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion))
+            Transform3D Evaluate(Parameters selectedParameters, Transform3D sourcePose, bool mutate)
             {
-                var instantPose = Instant(
-                    parameters,
-                    authoredLocalPose,
-                    parentPose,
-                    modelTarget,
-                    convergence,
-                    dt,
-                    Damped);
-                if (parameters.Algorithm == GazeAlgorithm.Damped && mutate)
+                if (selectedParameters.Algorithm is not (GazeAlgorithm.Averted or GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion))
                 {
-                    Damped = instantPose;
-                    Cached = Bounded(
-                        parameters,
-                        authoredLocalPose,
-                        parentPose,
-                        modelTarget,
-                        convergence);
-                }
-
-                return instantPose;
-            }
-            Parameters regionParameters = parameters;
-            global::Godot.Transform3D regionSourcePose = parameters.Algorithm == GazeAlgorithm.Averted ? Cached : new Transform3D(Basis.Identity, authoredLocalPose.Origin);
-            global::Godot.Transform3D regionParentPose = parentPose;
-            global::Godot.Vector3 regionTarget = modelTarget;
-            float regionConvergence = convergence;
-            bool useUnboundedYaw = parameters.Algorithm != GazeAlgorithm.Averted;
-            bool scaleToleranceByDistance = parameters.Algorithm == GazeAlgorithm.Averted;
-            var region = Region(
-                regionParameters,
-                regionSourcePose,
-                regionParentPose,
-                regionTarget,
-                regionConvergence,
-                useUnboundedYaw,
-                divideByDistance: scaleToleranceByDistance);
-            if (parameters.Algorithm == GazeAlgorithm.Averted)
-            {
-                if (!_away)
-                {
-                    if (region.Inside && mutate)
+                    var instantPose = Instant(
+                        selectedParameters,
+                        sourcePose,
+                        target.Parent,
+                        target.Position,
+                        0,
+                        dt,
+                        Damped);
+                    if (selectedParameters.Algorithm == GazeAlgorithm.Damped && mutate)
                     {
-                        _away = true;
-                        PreviousPose = Damped = CurrentPose;
-                        _clock.Reset(parameters.EnterDuration, parameters.EnterDelay);
+                        Damped = instantPose;
+                        Cached = Bounded(
+                            selectedParameters,
+                            sourcePose,
+                            target.Parent,
+                            target.Position);
                     }
 
-                    return Cached;
+                    return instantPose;
+                }
+                global::Godot.Transform3D regionSourcePose = selectedParameters.Algorithm == GazeAlgorithm.Averted ? Cached : new Transform3D(Basis.Identity, sourcePose.Origin);
+                bool useUnboundedYaw = selectedParameters.Algorithm != GazeAlgorithm.Averted;
+                bool scaleToleranceByDistance = selectedParameters.Algorithm == GazeAlgorithm.Averted;
+                var region = Region(
+                    selectedParameters,
+                    regionSourcePose,
+                    target.Parent,
+                    target.Position,
+                    0,
+                    useUnboundedYaw,
+                    divideByDistance: scaleToleranceByDistance);
+                if (selectedParameters.Algorithm == GazeAlgorithm.Averted)
+                {
+                    if (!_away)
+                    {
+                        if (region.Inside && mutate)
+                        {
+                            _away = true;
+                            PreviousPose = Damped = CurrentPose;
+                            _clock.Reset(selectedParameters.EnterDuration, selectedParameters.EnterDelay);
+                        }
+
+                        return Cached;
+                    }
+
+                    // 0x5CC5D0 delegates to projected rotation, with no explicit vector.
+                    return Projected(
+                        selectedParameters,
+                        sourcePose,
+                        target.Parent,
+                        target.Position);
+                }
+                bool active = _region;
+                if (region.Inside != active && mutate)
+                {
+                    _region = region.Inside;
+                    PreviousPose = Damped = CurrentPose;
+                    global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Clock regionTransitionClock = _clock;
+                    uint regionTransitionMilliseconds = region.Inside ? selectedParameters.Algorithm == GazeAlgorithm.ImmediateRegion ? 0 : selectedParameters.EnterDuration : selectedParameters.ReturnDuration;
+                    uint regionTransitionDelayMilliseconds = region.Inside ? selectedParameters.EnterDelay : selectedParameters.ReturnDelay;
+                    regionTransitionClock.Reset(regionTransitionMilliseconds,
+                        regionTransitionDelayMilliseconds);
+                }
+                if (!active)
+                {
+                    return sourcePose;
                 }
 
-                // 0x5CC5D0 delegates to projected rotation, with no explicit vector.
-                return Projected(
-                    parameters,
-                    authoredLocalPose,
-                    parentPose,
-                    modelTarget);
-            }
-            bool active = _region;
-            if (region.Inside != active && mutate)
-            {
-                _region = region.Inside;
-                PreviousPose = Damped = CurrentPose;
-                global::AAReborn.Characters.Rendering.Shared.CharacterConversationGaze.Clock regionTransitionClock = _clock;
-                uint regionTransitionMilliseconds = region.Inside ? parameters.Algorithm == GazeAlgorithm.ImmediateRegion ? 0 : parameters.EnterDuration : parameters.ReturnDuration;
-                uint regionTransitionDelayMilliseconds = region.Inside ? parameters.EnterDelay : parameters.ReturnDelay;
-                regionTransitionClock.Reset(regionTransitionMilliseconds,
-                    regionTransitionDelayMilliseconds);
-            }
-            if (!active)
-            {
-                return authoredLocalPose;
-            }
-
-            var trackedParameters = parameters with
-            {
-                Algorithm = parameters.Algorithm == GazeAlgorithm.ImmediateRegion ? GazeAlgorithm.Damped : GazeAlgorithm.Bounded
-            };
-            var tracked = Instant(
-                trackedParameters,
-                authoredLocalPose,
-                parentPose,
-                modelTarget,
-                convergence,
-                dt,
-                Damped,
-                wrap: false);
-            if (parameters.Algorithm == GazeAlgorithm.ImmediateRegion && mutate)
-            {
-                Damped = tracked;
-                Cached = Bounded(
-                    parameters,
-                    authoredLocalPose,
-                    parentPose,
-                    modelTarget,
-                    convergence,
+                var trackedParameters = selectedParameters with
+                {
+                    Algorithm = selectedParameters.Algorithm == GazeAlgorithm.ImmediateRegion ? GazeAlgorithm.Damped : GazeAlgorithm.Bounded
+                };
+                var tracked = Instant(
+                    trackedParameters,
+                    sourcePose,
+                    target.Parent,
+                    target.Position,
+                    0,
+                    dt,
+                    Damped,
                     wrap: false);
-            }
+                if (selectedParameters.Algorithm == GazeAlgorithm.ImmediateRegion && mutate)
+                {
+                    Damped = tracked;
+                    Cached = Bounded(
+                        selectedParameters,
+                        sourcePose,
+                        target.Parent,
+                        target.Position,
+                        0,
+                        wrap: false);
+                }
 
-            return tracked;
+                return tracked;
+            }
         }
     }
 
@@ -970,7 +874,7 @@ internal sealed class CharacterConversationGaze
         }
         else
         {
-            var sourceScale = Lengths(authoredLocalPose.Basis);
+            var sourceScale = authoredLocalPose.Basis.AxisLengths();
             yawBasis = Basis.FromScale(sourceScale);
         }
 
@@ -1014,7 +918,7 @@ internal sealed class CharacterConversationGaze
         }
         else
         {
-            var sourceScale = Lengths(authoredLocalPose.Basis);
+            var sourceScale = authoredLocalPose.Basis.AxisLengths();
             yawBasis = Basis.FromScale(sourceScale);
         }
 
@@ -1079,23 +983,9 @@ internal sealed class CharacterConversationGaze
         return new RegionResult(inside, sign);
     }
 
-    private static RegionResult RegionAtOrigin(
-        Parameters parameters,
-        Vector3 origin,
-        Transform3D parentPose,
-        Vector3 modelTarget,
-        float convergence,
-        bool unboundedYaw)
+    private static bool InsideRegionAtOrigin(Parameters parameters, Vector3 origin, GazeTarget target, float convergence = 0)
     {
-        var originPose = new Transform3D(Basis.Identity, origin);
-
-        return Region(
-            parameters,
-            originPose,
-            parentPose,
-            modelTarget,
-            convergence,
-            unboundedYaw);
+        return Region(parameters, new Transform3D(Basis.Identity, origin), target.Parent, target.Position, convergence, unboundedYaw: true).Inside;
     }
 
     internal static Transform3D CorrectOpenness(Transform3D matrix, Parameters parameters, float openness)
@@ -1121,11 +1011,10 @@ internal sealed class CharacterConversationGaze
             opennessAdjustedPitchLimit);
         float lower = Math.Max(negativePitchLimit, upperClampedOpennessPitchLimit);
         float upper = Math.Max(parameters.PitchNegative, parameters.PitchPositive);
-        float lowerPitchLimit = lower;
         float upperClampedPitch = Math.Min(upper, pitch);
-        pitch = Math.Max(lowerPitchLimit, upperClampedPitch);
+        pitch = Math.Max(lower, upperClampedPitch);
         var rotation = new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, pitch);
-        var scale = Lengths(matrix.Basis);
+        var scale = matrix.Basis.AxisLengths();
         matrix.Basis = rotation * Basis.FromScale(scale);
 
         return matrix;
@@ -1157,15 +1046,6 @@ internal sealed class CharacterConversationGaze
         float boundedDot = Mathf.Clamp(normalizedDot, -1, 1);
 
         return MathF.Acos(boundedDot);
-    }
-
-    private static Vector3 Lengths(Basis basis)
-    {
-        float xAxisLength = basis.X.Length();
-        float yAxisLength = basis.Y.Length();
-        float zAxisLength = basis.Z.Length();
-
-        return new(xAxisLength, yAxisLength, zAxisLength);
     }
 
     private static Basis UnitBasis(Basis basis)

@@ -1001,9 +1001,8 @@ internal sealed partial class CampusSocialStatus
         if (index < 0)
         {
             global::System.Collections.Generic.List<global::AAReborn.Gameplay.Class.Social.CampusSocialStatus.StoredAction> recordedActions = seatActions.Actions;
-            int storedActionId = actionId;
             global::AAReborn.Gameplay.Class.Social.CampusActionRecord initialCounts = default(CampusActionRecord).Add(response);
-            global::AAReborn.Gameplay.Class.Social.CampusSocialStatus.StoredAction storedAction = new(storedActionId, initialCounts);
+            global::AAReborn.Gameplay.Class.Social.CampusSocialStatus.StoredAction storedAction = new(actionId, initialCounts);
             recordedActions.Add(storedAction);
         }
         else
@@ -1040,9 +1039,8 @@ internal sealed partial class CampusSocialStatus
         if (!_events.TryGetValue(eventType, out var events))
         {
             global::System.Collections.Generic.Dictionary<int, global::System.Collections.Generic.List<global::AAReborn.Gameplay.Class.Social.CampusSocialEvent>> eventHistory = _events;
-            int eventTypeKey = eventType;
             global::System.Collections.Generic.List<global::AAReborn.Gameplay.Class.Social.CampusSocialEvent> newEvents = events = new();
-            eventHistory.Add(eventTypeKey, newEvents);
+            eventHistory.Add(eventType, newEvents);
         }
 
         HistoryPolicy historyPolicy = HistoryPolicies[eventType];
@@ -1099,13 +1097,11 @@ internal sealed partial class CampusSocialStatus
                     entry => entry.Class > 0);
                 global::System.Collections.Generic.List<global::AAReborn.Gameplay.Class.Social.CampusSocialEvent> insertionEvents = events;
                 int insertionIndex = firstAgedEventIndex < 0 ? events.Count : firstAgedEventIndex;
-                int storedValue = eventPayload;
-                byte[] storedSeats = tuple;
                 byte eventKind = (byte)eventType;
                 global::AAReborn.Gameplay.Class.Social.CampusSocialEvent socialEvent = new(
-                    storedValue,
+                    eventPayload,
                     0,
-                    storedSeats,
+                    tuple,
                     eventKind,
                     runtimeValue);
                 insertionEvents.Insert(insertionIndex, socialEvent);

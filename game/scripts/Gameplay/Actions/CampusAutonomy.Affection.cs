@@ -111,14 +111,13 @@ internal sealed partial class CampusAutonomy
         global::AAReborn.Gameplay.Class.Social.CampusSocialState affectionSocialState = _social;
         int affectionActionId = routine.Plan.Action;
         int initiatorSeat = routine.Seat;
-        int recipientSeat = targetSeat;
         int conversationRoom = actor.Room;
         int cycleDay = _class.CycleDay;
         int roomOccupantCount = RoomOccupants(actor.Room);
         var outcome = affectionSocialState.ResolvePublicAffection(
             affectionActionId,
             initiatorSeat,
-            recipientSeat,
+            targetSeat,
             _draw,
             conversationRoom,
             cycleDay,
@@ -144,10 +143,9 @@ internal sealed partial class CampusAutonomy
         int initiatorRoom = actor.Room;
         global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
         _world.Move(initiatorSeatToFace, initiatorRoom, initiatorFacingPose);
-        int recipientSeatToFace = targetSeat;
         int recipientRoom = partner.Room;
         global::Godot.Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-        _world.Move(recipientSeatToFace, recipientRoom, recipientFacingPose);
+        _world.Move(targetSeat, recipientRoom, recipientFacingPose);
         _world.SetMotion(routine.Seat, new(false)
         {
             Action = routine.Plan.Action,

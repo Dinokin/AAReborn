@@ -225,7 +225,7 @@ internal static partial class CharacterModel
         int faceSlot = appearance[CardFaceSlotOffset];
         FormattableString skeletonNameFormat = $"{prefix}_00_{height:D2}_00h.xx";
         var skeletonName = FormattableString.Invariant(skeletonNameFormat);
-        var skeleton = ReadModel(Maker, skeletonName, overrides);
+        var skeleton = ReadModel(skeletonName, overrides);
         byte[]? dialoguePoses = null;
         if (conversationClip.HasValue)
         {
@@ -318,7 +318,7 @@ internal static partial class CharacterModel
             var bodyModel = ParseModelAsset(bodyName, body, overrides);
             FormattableString legsNameFormat = $"{sex}01_00_{height:D2}_00.xx";
             var legsModelName = FormattableString.Invariant(legsNameFormat);
-            var legs = ReadModel(Maker, legsModelName, overrides);
+            var legs = ReadModel(legsModelName, overrides);
             CharacterChestPhysics? chestPhysics = null;
             CharacterGlutePhysics? glutePhysics = null;
             if (male || figure < FigureCount)
@@ -462,7 +462,7 @@ internal static partial class CharacterModel
             {
                 FormattableString bloodModelName = $"A00_00_{height:D2}_00.xx";
                 var bloodMember = FormattableString.Invariant(bloodModelName);
-                var bloodModel = ReadModel(Maker, bloodMember, overrides);
+                var bloodModel = ReadModel(bloodMember, overrides);
                 var bloodFrames = CharacterBodyVisibility.BloodFrames(bloodModel.Root);
                 var bloodMeshes = new List<MeshInstance3D>();
                 AddMeshes(model, bloodModel, bloodModel.Root, Transform3D.Identity, colors, ModelVisibility(bloodModel, bloodFrames.Contains, bloodFrames.Contains), rig, skinRig: bodyRig, created: bloodMeshes);

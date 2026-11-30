@@ -137,9 +137,11 @@ public partial class CampusScreen
         switch (_events.Phase)
         {
             case CampusEventPhase.FadingOut:
-                return ProcessScheduledFadeOut(fade, delta);
+                ProcessScheduledFadeOut(fade, delta);
+                break;
             case CampusEventPhase.Revealing:
-                return ProcessScheduledReveal(fade, delta);
+                ProcessScheduledReveal(fade, delta);
+                break;
             case CampusEventPhase.Effort:
                 TickScheduledEffort(delta);
                 break;
@@ -153,7 +155,7 @@ public partial class CampusScreen
         return true;
     }
 
-    private bool ProcessScheduledFadeOut(ColorRect fade, double delta)
+    private void ProcessScheduledFadeOut(ColorRect fade, double delta)
     {
         _events.Fade(delta);
         // 447F40 -> 449680: the period controller fades out over 1000 ms.
@@ -182,7 +184,7 @@ public partial class CampusScreen
                     RefreshHud();
                     UpdateClassmateRing();
 
-                    return true;
+                    return;
                 }
 
                 PreparePeriodState(nextPeriod);
@@ -197,9 +199,7 @@ public partial class CampusScreen
             ClearScheduledControls();
             AdvancePeriodCore();
             if (_goingHome)
-            {
-                return true;
-            }
+                return;
 
             bool hasScheduledPresentation = !CampusSchedule.IsFreeTime(Period);
             SetScheduledPresentation(hasScheduledPresentation);
@@ -215,11 +215,9 @@ public partial class CampusScreen
             int lastChildIndex = GetChildCount() - 1;
             MoveChild(transitionNode, lastChildIndex);
         }
-
-        return true;
     }
 
-    private bool ProcessScheduledReveal(ColorRect fade, double delta)
+    private void ProcessScheduledReveal(ColorRect fade, double delta)
     {
         double revealDelta = _periodBellCoversTransition ? delta / Engine.TimeScale : delta;
         _events.Reveal(revealDelta, _periodBellCoversTransition ? _periodBellRemaining : null);
@@ -251,8 +249,6 @@ public partial class CampusScreen
                 ShowScheduledResult();
             }
         }
-
-        return true;
     }
 
     private void ProcessScheduledResult(double delta)

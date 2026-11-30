@@ -94,10 +94,8 @@ internal sealed partial class NpcPlanner
         for (int adviceIndex = 0; adviceIndex < PlannerPredicateAdviceCount; adviceIndex++)
         {
             int coefficientRow = 66 + adviceIndex;
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = social;
-            int adviceRecipientSeat = actorSeat;
             int adviceAction = (int)CampusAction.EncourageStudy + adviceIndex;
-            bool coefficientApplies = socialState.HasDailyReceived(adviceRecipientSeat, adviceAction, acceptedOnly: true);
+            bool coefficientApplies = social.HasDailyReceived(actorSeat, adviceAction, acceptedOnly: true);
 
             AddCoefficientRowIf(coefficientRows, coefficientRow, coefficientApplies);
         }
@@ -127,7 +125,7 @@ internal sealed partial class NpcPlanner
         AddCoefficientRowIf(coefficientRows, 24, notWearingDressedSkirt);
         bool noEligibleTriad = !social.OrdinaryHasEligibleTriad(actorSeat, details.CycleDay);
         AddCoefficientRowIf(coefficientRows, 39, noEligibleTriad);
-        int coefficientColumn = _columns[action].ActionFactorColumn;
+        _ = _columns[action].ActionFactorColumn;
         coefficientRows.Add(0);
         var member = details.Roster[actorSeat];
         var roster = details.Roster.Keys.Where(
@@ -409,10 +407,8 @@ internal sealed partial class NpcPlanner
         for (int abilityAdviceIndex = 0; abilityAdviceIndex < PlannerPredicateAbilityCount; abilityAdviceIndex++)
         {
             int receivedAbilityAdviceRow = 135 + abilityAdviceIndex;
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = social;
-            int adviceRecipientSeat = actorSeat;
             int adviceAction = (int)CampusAction.EncourageStudy + abilityAdviceIndex;
-            bool receivedAcceptedAbilityAdvice = socialState.HasDailyReceived(adviceRecipientSeat, adviceAction, acceptedOnly: true);
+            bool receivedAcceptedAbilityAdvice = social.HasDailyReceived(actorSeat, adviceAction, acceptedOnly: true);
 
             AddCoefficientRowIf(coefficientRows, receivedAbilityAdviceRow, receivedAcceptedAbilityAdvice);
         }
@@ -639,11 +635,8 @@ internal sealed partial class NpcPlanner
         AddCoefficientRowIf(coefficientRows, 13, actorHasGrievanceAgainstRecipient);
         for (int moodSourceFactorRow = 15; moodSourceFactorRow <= 18; moodSourceFactorRow++)
         {
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = social;
-            int opinionOwnerSeat = actorSeat;
-            int opinionTargetSeat = recipient;
             int opinionByteOffset = 0x3a + moodSourceFactorRow - 15;
-            bool recipientIsRecordedMoodSource = socialState.HasOpinionFlag(opinionOwnerSeat, opinionTargetSeat, opinionByteOffset);
+            bool recipientIsRecordedMoodSource = social.HasOpinionFlag(actorSeat, recipient, opinionByteOffset);
 
             AddCoefficientRowIf(coefficientRows, moodSourceFactorRow, recipientIsRecordedMoodSource);
         }
@@ -947,10 +940,8 @@ internal sealed partial class NpcPlanner
         for (int abilityKind = 0; abilityKind < PlannerPredicateAbilityCount; abilityKind++)
         {
             int adviceFromRecipientRow = 172 + abilityKind;
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = social;
-            int adviceRecipientSeat = actorSeat;
             int adviceAction = (int)CampusAction.EncourageStudy + abilityKind;
-            bool receivedAbilityAdviceFromRecipient = socialState.HasDailyReceived(adviceRecipientSeat, adviceAction, recipient);
+            bool receivedAbilityAdviceFromRecipient = social.HasDailyReceived(actorSeat, adviceAction, recipient);
 
             AddCoefficientRowIf(coefficientRows, adviceFromRecipientRow, receivedAbilityAdviceFromRecipient);
             int sharedTrainingHistoryRow = 175 + abilityKind;

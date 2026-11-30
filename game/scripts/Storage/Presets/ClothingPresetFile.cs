@@ -76,12 +76,8 @@ internal static class ClothingPresetFile
             {
                 if (Read(file, gender) is { } record)
                 {
-                    global::System.Collections.Generic.List<global::AAReborn.Storage.Presets.ClothingPresetFile.Preset> presetCatalog = presets;
-                    string presetFileName = file;
-                    global::System.DateTime modifiedAt = Assets.Files.ModifiedUtc(path).ToLocalTime();
-                    int styleId = record.Style;
-                    global::AAReborn.Storage.Presets.ClothingPresetFile.Preset preset = new Preset(presetFileName, modifiedAt, styleId);
-                    presetCatalog.Add(preset);
+                    var modifiedAt = Assets.Files.ModifiedUtc(path).ToLocalTime();
+                    presets.Add(new Preset(file, modifiedAt, record.Style));
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -138,14 +134,11 @@ internal static class ClothingPresetFile
             throw new IOException("The costume folder is a link.");
         }
 
-        string presetDirectory = Folder;
-        string temporaryFileName = $"{Guid.NewGuid():N}.tmp";
-        string temporary = Path.Combine(presetDirectory, temporaryFileName);
+        string temporary = Path.Combine(Folder, $"{Guid.NewGuid():N}.tmp");
         try
         {
-            string temporaryPath = temporary;
             byte[] packedPresetBytes = ClothingPresetFormat.Encode(outfit, gender);
-            Assets.Files.WriteNewFile(temporaryPath, packedPresetBytes);
+            Assets.Files.WriteNewFile(temporary, packedPresetBytes);
             Assets.Files.MoveFile(temporary, path, overwrite);
         }
         finally

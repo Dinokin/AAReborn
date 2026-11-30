@@ -232,12 +232,10 @@ public partial class RosterScreen
     {
         int ownerSeat = _recordSubjectSeat;
         ClearRecordSelection();
-        int pairOwnerSeat = ownerSeat;
-        int pairTargetSeat = seat;
         global::AAReborn.Characters.RosterMember ownerMember = _draft!.Roster[ownerSeat];
         ShowPair(
-            pairOwnerSeat,
-            pairTargetSeat,
+            ownerSeat,
+            seat,
             ownerMember,
             member);
     }
@@ -423,12 +421,10 @@ public partial class RosterScreen
         global::Godot.Texture2D? targetCoverTexture = CharacterCardImages.CoverTexture(targetMember);
         AddRecordImage(targetCoverParent, targetCoverTexture, SecondPairCoverBounds);
         global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = GameSession.Instance.Social;
-        int pairOwnerSeat = ownerSeat;
-        global::AAReborn.Characters.RosterMember pairOwnerMember = ownerMember;
         global::AAReborn.Gameplay.Class.MemberProgress? savedOwner = SavedMember(ownerSeat);
         var pairRecord = socialState.ReadPairRecord(
-            pairOwnerSeat,
-            pairOwnerMember,
+            ownerSeat,
+            ownerMember,
             savedOwner,
             targetSeat);
         if (pairRecord.Compatibility is { } band)
@@ -655,7 +651,6 @@ public partial class RosterScreen
         int counterValue,
         bool volume = false)
     {
-        global::Godot.Control counterParent = parent;
         string counterText = counterValue.ToString(CultureInfo.InvariantCulture);
         float counterX = rightX - CounterWidth;
         global::Godot.Rect2 counterBounds = new Rect2(
@@ -664,14 +659,13 @@ public partial class RosterScreen
             CounterWidth,
             RecordLineHeight);
         AddRecordLabel(
-            counterParent,
+            parent,
             counterText,
             counterBounds,
             CounterFontSize,
             HorizontalAlignment.Right);
         if (volume)
         {
-            global::Godot.Control unitParent = parent;
             float unitX = rightX + CounterUnitLeftInset;
             float unitY = y + CounterUnitTopInset;
             global::Godot.Rect2 unitBounds = new Rect2(
@@ -680,7 +674,7 @@ public partial class RosterScreen
                 CounterUnitWidth,
                 RecordLineHeight);
             AddRecordLabel(
-                unitParent,
+                parent,
                 "cc",
                 unitBounds,
                 CounterUnitFontSize);

@@ -42,7 +42,7 @@ public partial class CampusScreen
 
         float yaw = Mathf.Atan2(pose.Basis.Z.X, pose.Basis.Z.Z);
         FacePlayer(yaw);
-        SetPlayerRunning(false);
+        StopPlayerRunning();
         StopNpcVoice();
         _playerActivity = true;
         PauseRoomActors(true);

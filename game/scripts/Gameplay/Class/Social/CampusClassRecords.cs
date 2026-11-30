@@ -30,10 +30,9 @@ internal sealed partial class CampusSocialState
         bool HasFlag(int displayOpinionIndex)
         {
             global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor opinionOwner = owner;
-            int opinionSubjectSeat = subjectSeat;
             int opinionField = displayOpinionIndex + OpinionFlagOffset;
 
-            return opinionOwner.Opinion(opinionSubjectSeat, opinionField);
+            return opinionOwner.Opinion(subjectSeat, opinionField);
         }
 
         foreach (int priorityOpinionIndex in OpinionPriority)

@@ -413,17 +413,19 @@ internal sealed partial class CampusAutonomy
         }
         if (selected.Token == (int)NpcReactionToken.Escape)
         {
-            return BeginPublicReactionEscape(
+            BeginPublicReactionEscape(
                 observerSeat,
                 location.Room,
                 selected,
                 busy);
+
+            return true;
         }
 
         return true; // Unimplemented native operation.
     }
 
-    private bool BeginPublicReactionEscape(
+    private void BeginPublicReactionEscape(
         int escapingSeat,
         int currentRoom,
         NpcReactionChoice choice,
@@ -434,15 +436,13 @@ internal sealed partial class CampusAutonomy
         if (destination is < 0 or >= PublicActivityRoomLimit)
         {
             _encounterReactionActors.Remove(escapingSeat);
-            return true; // Original escape destination unavailable.
+            return; // Original escape destination unavailable.
         }
 
         QueueEscapeTravel(escapingSeat, destination);
         busy.Add(escapingSeat);
         if (choice.Category != (int)NpcReactionCategory.EncounterContinuation && currentRoom == _callbacks.PlayerLocation().Room)
             PlayPublicVoiceCue(escapingSeat, currentRoom, CampusLowTalk.PublicVoiceCue.Escape);
-
-        return true;
     }
 
     private void QueueEscapeTravel(int escapingSeat, int destination)
@@ -486,31 +486,7 @@ internal sealed partial class CampusAutonomy
             !GameSession.EffectiveAutoPlayer &&
             !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action");
 
-        var gatherTask = canAskPlayer
-            ? _groupRules.BeginIncoming(
-                (int)CampusAction.GatherAround,
-                observerSeat,
-                gatheringRoom,
-                _class,
-                _period,
-                candidates,
-                _social,
-                _draw,
-                _clock,
-                null,
-                _world.Routes.HasExit)
-            : _groupRules.Begin(
-                (int)CampusAction.GatherAround,
-                observerSeat,
-                gatheringRoom,
-                _class,
-                _period,
-                candidates,
-                _social,
-                _draw,
-                _clock,
-                null,
-                _world.Routes.HasExit);
+        var gatherTask = CampusGroupRules.Begin(new((int)CampusAction.GatherAround, new(observerSeat, gatheringRoom), _period), candidates, GroupContext, canAskPlayer);
         if (gatherTask is null)
         {
             _encounterReactionActors.Remove(observerSeat);
@@ -525,12 +501,7 @@ internal sealed partial class CampusAutonomy
         else
         {
             // The native task still announces when there are no accepted invitees.
-            var gathering = new Gathering(
-                gatherTask.ActionId,
-                gatherTask.Initiator,
-                gatherTask.DestinationRoom,
-                gatherTask.Participants,
-                gatherTask);
+            var gathering = new Gathering(gatherTask);
             StartGathering(gathering);
             busy.UnionWith(gathering.Seats);
         }
@@ -654,14 +625,13 @@ internal sealed partial class CampusAutonomy
         global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = _social;
         int conflictAction = routine.Plan.Action;
         int initiatorSeat = routine.Seat;
-        int recipientSeat = targetSeat;
         int conversationRoom = actor.Room;
         int cycleDay = _class.CycleDay;
         int roomOccupantCount = RoomOccupants(actor.Room);
         var outcome = socialState.ResolvePublicConflict(
             conflictAction,
             initiatorSeat,
-            recipientSeat,
+            targetSeat,
             _draw,
             conversationRoom,
             cycleDay,
@@ -686,10 +656,9 @@ internal sealed partial class CampusAutonomy
         int initiatorRoom = actor.Room;
         global::Godot.Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
         _world.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
-        int recipientFacingSeat = targetSeat;
         int recipientRoom = partner.Room;
         global::Godot.Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-        _world.Move(recipientFacingSeat, recipientRoom, recipientFacingPose);
+        _world.Move(targetSeat, recipientRoom, recipientFacingPose);
         _world.SetMotion(routine.Seat, new(false)
         {
             Action = routine.Plan.Action,

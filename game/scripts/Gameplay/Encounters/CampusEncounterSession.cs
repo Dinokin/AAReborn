@@ -265,9 +265,9 @@ internal sealed class CampusEncounterSession
         return ModuleEncounterExitLocked ? EncounterInputMode.AiExitLocked : EncounterInputMode.AiExitAllowed;
     }
 
-    internal bool CanApplyWardrobe(bool visible, bool enabled)
+    internal bool CanApplyWardrobe(bool visible)
     {
-        return !Ending && !Finishing && visible && enabled;
+        return !Ending && !Finishing && visible;
     }
 
     internal bool TryRequestEnd()
@@ -875,7 +875,7 @@ internal sealed class CampusEncounterSession
         int firstPart,
         int secondPart)
     {
-        if (PairMode == (int)EncounterPairMode.Mixed && HasParts((int)EncounterPart.Vaginal, (int)EncounterPart.Penile))
+        if (PairMode == (int)EncounterPairMode.Mixed && HasParts((int)EncounterPart.Vaginal))
         {
             if (Condom)
             {
@@ -888,21 +888,21 @@ internal sealed class CampusEncounterSession
                 secondaryParticipant.Internal++;
             }
         }
-        else if (HasParts((int)EncounterPart.Anal, (int)EncounterPart.Penile))
+        else if (HasParts((int)EncounterPart.Anal))
         {
             primaryParticipant.Anal++;
             secondaryParticipant.Anal++;
         }
-        else if (HasParts((int)EncounterPart.Oral, (int)EncounterPart.Penile))
+        else if (HasParts((int)EncounterPart.Oral))
         {
             primaryParticipant.Oral++;
             secondaryParticipant.Oral++;
         }
 
-        bool HasParts(int receivingPartMask, int penetratingPartMask)
+        bool HasParts(int receivingPartMask)
         {
-            return primaryParticipant.Gender == 0 && (firstPart & penetratingPartMask) != 0 && (secondPart & receivingPartMask) != 0 ||
-            secondaryParticipant.Gender == 0 && (secondPart & penetratingPartMask) != 0 && (firstPart & receivingPartMask) != 0;
+            return primaryParticipant.Gender == 0 && (firstPart & (int)EncounterPart.Penile) != 0 && (secondPart & receivingPartMask) != 0 ||
+            secondaryParticipant.Gender == 0 && (secondPart & (int)EncounterPart.Penile) != 0 && (firstPart & receivingPartMask) != 0;
         }
     }
 

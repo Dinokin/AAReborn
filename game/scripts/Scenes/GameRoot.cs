@@ -267,10 +267,9 @@ public partial class GameRoot : Control
         _roster.CardSelected += () => PlayClick(_listSound);
         _roster.WardrobeClosing += (close, applied) =>
         {
-            global::System.Action closeWardrobe = close;
             global::Godot.AudioStream? wardrobeCue = applied ? _confirmSound : _cancelSound;
             FadeTo(
-                closeWardrobe,
+                close,
                 wardrobeCue);
         };
         _roster.WardrobePresetCue += cue =>
@@ -379,9 +378,8 @@ public partial class GameRoot : Control
             return;
         }
 
-        global::AAReborn.Ui.Menus.NewGameScreen newGameScreen = screen;
         global::System.Collections.Generic.IReadOnlyList<global::AAReborn.Gameplay.Class.Club> clubDetails = _clubSetup.ClubDetails();
-        var draft = newGameScreen.CreateClass(clubDetails);
+        var draft = screen.CreateClass(clubDetails);
         if (GameSession.ValidateNewClass(draft) is { } error)
         {
             ShowSaveError(error.Field switch
@@ -626,7 +624,7 @@ public partial class GameRoot : Control
         _campusAwaitingReveal = null;
         _departingCampus?.QueueFree();
         _departingCampus = null;
-        _campus?.FinalizePendingEncounters();
+        _campus?.Autonomy?.FinalizePendingEncounters();
         _campus?.Hide();
         _campus?.QueueFree();
         _campus = null;
@@ -1049,9 +1047,8 @@ public partial class GameRoot : Control
             "color:a",
             0.0,
             duration);
-        global::Godot.Tween hideTween = tween;
         global::Godot.Callable hideCallback = Callable.From(CompleteSceneReveal);
-        hideTween.TweenCallback(
+        tween.TweenCallback(
             hideCallback);
     }
 

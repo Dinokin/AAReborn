@@ -136,7 +136,7 @@ internal sealed partial class CampusSocialState
         var sender = _actors[initiator];
         var receiver = _actors[recipient];
         var rules = _rules!;
-        RecordPublicPairContact(initiator, recipient);
+        RecordPublicPairContact(sender, receiver);
 
         //43C610 forces accepted metadata, but passes response0 to the effects.
         uint previousAttempts = receiver.Status.ActionHistory(initiator, actionId, sent: false).Total;
@@ -175,7 +175,7 @@ internal sealed partial class CampusSocialState
 
         //43E600 starts Act and the immediate gesture before43DC30's history.
         startController(outcome);
-        RecordPublicPairContact(initiator, recipient);
+        RecordPublicPairContact(_actors[initiator], _actors[recipient]);
 
         if (actionId is GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction)
         {

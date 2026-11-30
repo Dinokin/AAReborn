@@ -180,7 +180,7 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
 
     internal bool ResolvePromisedDate(StationDeparture outing, CampusAutonomy autonomy)
     {
-        if (social.CompletePromisedDate(outing.Initiator, outing.Participants[0], null) is not { } outcome)
+        if (social.CompletePromisedDate(outing.Initiator, outing.Participants[0]) is not { } outcome)
         {
             EndOuting();
 

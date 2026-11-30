@@ -294,10 +294,9 @@ internal sealed class CampusAvatarMaterials : IDisposable
             }
         }
 
-        global::Godot.Image modulatedImage = image;
         int imageWidth = image.GetWidth();
         int imageHeight = image.GetHeight();
-        modulatedImage.SetData(
+        image.SetData(
             imageWidth,
             imageHeight,
             false,

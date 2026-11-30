@@ -548,7 +548,6 @@ internal static partial class CharacterModel
             if (part is "tikubi_00" or "Kmoza_00")
             {
                 bool hair = part == "Kmoza_00";
-                XxMaterial detailNativeMaterial = native;
                 Dictionary<string, byte[]> detailEmbeddedTextures = textures;
                 XxSurface detailSurface = surface;
                 string detailTextureName = hair ? _bodyHairTexture : _bodyDetailTexture;
@@ -558,7 +557,7 @@ internal static partial class CharacterModel
                     1,
                     _bodyDetailOpacity);
                 var detail = BodyDetailMaterial(
-                    detailNativeMaterial,
+                    native,
                     detailEmbeddedTextures,
                     detailSurface,
                     detailTextureName,
@@ -820,9 +819,8 @@ internal static partial class CharacterModel
                     if (!_paletteUpdates.TryGetValue(colorOffset, out var updates))
                     {
                         global::System.Collections.Generic.Dictionary<int, global::System.Collections.Generic.List<global::System.Action>> paletteUpdateLists = _paletteUpdates;
-                        int paletteCardOffset = colorOffset;
                         global::System.Collections.Generic.List<global::System.Action> paletteMaterialUpdates = updates = [];
-                        paletteUpdateLists.Add(paletteCardOffset, paletteMaterialUpdates);
+                        paletteUpdateLists.Add(colorOffset, paletteMaterialUpdates);
                     }
 
                     var properties = surface with
@@ -932,13 +930,8 @@ internal static partial class CharacterModel
             });
             if (currentMaterial is ShaderMaterial shader && updated is ShaderMaterial replacement)
             {
-                foreach (var parameter in GarmentShaderParameters)
-                {
-                    global::Godot.ShaderMaterial currentShader = shader;
-                    global::Godot.StringName shaderParameterName = parameter;
-                    global::Godot.Variant replacementParameterValue = replacement.GetShaderParameter(parameter);
-                    currentShader.SetShaderParameter(shaderParameterName, replacementParameterValue);
-                }
+                foreach (StringName parameter in GarmentShaderParameters)
+                    shader.SetShaderParameter(parameter, replacement.GetShaderParameter(parameter));
             }
             OrderedCharacterMesh.SetOutline(currentMaterial, OrderedCharacterMesh.Outline(updated));
         }
@@ -976,10 +969,7 @@ internal static partial class CharacterModel
                     material.SetShaderParameter("hair_mask", texture);
                     material.SetShaderParameter("sharp_hair_mask", texture);
                 }
-                global::Godot.ShaderMaterial bodyHairMaterial = material;
-                global::Godot.StringName sharpHairMaskParameter = "use_sharp_hair_mask";
-                global::Godot.Variant useSharpHairMask = (surface.Flags & 0x02) != 0;
-                bodyHairMaterial.SetShaderParameter(sharpHairMaskParameter, useSharpHairMask);
+                material.SetShaderParameter("use_sharp_hair_mask", (surface.Flags & 0x02) != 0);
                 var cardTint = new Vector4(
                     tint.R,
                     tint.G,
@@ -1509,10 +1499,9 @@ internal static partial class CharacterModel
                 }
                 BinaryPrimitives.WriteUInt32LittleEndian(pixel, shade);
             }
-            global::Godot.Image patternImage = image;
             int imageWidth = image.GetWidth();
             int imageHeight = image.GetHeight();
-            patternImage.SetData(
+            image.SetData(
                 imageWidth,
                 imageHeight,
                 false,
@@ -1809,11 +1798,10 @@ internal static partial class CharacterModel
                 {
                     float verticalBlendWeight = (pixelY - skinAbove) / (float)(skinBelow - skinAbove);
                     var skin = above.Lerp(below, verticalBlendWeight);
-                    global::Godot.Image faceAtlasImage = image;
                     int targetPixelX = pixelX;
                     int targetPixelY = pixelY;
                     global::Godot.Color softenedPixelColor = image.GetPixel(pixelX, pixelY).Lerp(skin, LipShadeBlend);
-                    faceAtlasImage.SetPixel(targetPixelX, targetPixelY, softenedPixelColor);
+                    image.SetPixel(targetPixelX, targetPixelY, softenedPixelColor);
                 }
             }
         }
@@ -1874,10 +1862,9 @@ internal static partial class CharacterModel
                     pixels[pixelByteOffset + 2] = (byte)Math.Min(byte.MaxValue, blue);
                     pixels[pixelByteOffset + 3] = 255;
                 }
-                global::Godot.Image garmentImage = image;
                 int garmentImageWidth = image.GetWidth();
                 int garmentImageHeight = image.GetHeight();
-                garmentImage.SetData(
+                image.SetData(
                     garmentImageWidth,
                     garmentImageHeight,
                     false,
@@ -1897,10 +1884,9 @@ internal static partial class CharacterModel
                 pixels[pixelByteOffset + 2] = lookup[alpha + pixels[pixelByteOffset + 2] * 3 + 2];
                 pixels[pixelByteOffset + 3] = 255;
             }
-            global::Godot.Image paletteImage = image;
             int paletteImageWidth = image.GetWidth();
             int paletteImageHeight = image.GetHeight();
-            paletteImage.SetData(
+            image.SetData(
                 paletteImageWidth,
                 paletteImageHeight,
                 false,

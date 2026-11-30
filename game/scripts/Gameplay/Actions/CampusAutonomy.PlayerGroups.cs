@@ -1,8 +1,6 @@
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -33,43 +31,16 @@ internal sealed partial class CampusAutonomy
             }
         }
 
-        var group = _groupRules.Begin(
-            groupActionId,
-            player,
-            proposalRoom,
-            _class,
-            period,
-            available,
-            _social,
-            _draw,
-            _clock,
-            aboutSeat,
-            _world.Routes.HasExit);
+        var group = CampusGroupRules.Begin(new(groupActionId, new(player, proposalRoom), period, aboutSeat), available, GroupContext, includeManualPlayer: false);
         if (group is { ActionId: EncounterGroupAction, Participants.Count: > 0 })
         {
             group = group with
             {
-                Encounters = SelectPlayerGroupPairs(group, proposalRoom)
+                Encounters = SelectEncounterGroupPairs(group, proposalRoom)
             };
         }
 
         return group;
-    }
-
-    private IReadOnlyList<CampusEncounterRequest> SelectPlayerGroupPairs(CampusGroupTask group, int proposalRoom)
-    {
-        var social = _social;
-        var details = _class;
-        var planner = _planner;
-        int occupants = RoomOccupants(proposalRoom);
-
-        return social.SelectGroupEncounterPairs(
-            group,
-            details,
-            _draw,
-            planner,
-            occupants,
-            CanSeeEncounterForGroup);
     }
 
     private bool CanJoinPlayerGroup(int candidateSeat)
@@ -101,24 +72,17 @@ internal sealed partial class CampusAutonomy
             }
         }
 
-        var gathering = new Gathering(
-            group.ActionId,
-            group.Initiator,
-            group.DestinationRoom,
-            group.Participants,
-            group);
-        StartGathering(gathering);
+        StartGathering(new Gathering(group));
     }
 
     private void BeginPlayerGroupProposal(Gathering gathering, CampusGroupTask group)
     {
         // 59DEA0 maps actions 53–60 to the caller's lines 39–46.
         gathering.WaitingForPlayerGroupProposal = true;
-        global::AAReborn.Gameplay.Actions.CampusAutonomy.Gathering proposalGathering = gathering;
         int proposalSpeakerSeat = group.Initiator;
         int proposalDialogueRow = group.ActionId - PlayerGroupProposalRowOffset;
         PlayGroupSpeech(
-            proposalGathering,
+            gathering,
             proposalSpeakerSeat,
             proposalDialogueRow,
             null);

@@ -489,11 +489,10 @@ internal sealed partial class CampusAutonomy
             speed = _world.MovementSpeed(actorMember, routine.Running, OrdinaryLinkCatchupMovementRate);
             int catchupActorSeat = routine.Seat;
             bool catchupRunning = routine.Running;
-            int catchupPartnerSeat = targetSeat;
             float catchupAnimationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
             _world.SetMotion(catchupActorSeat, new(true, catchupRunning)
             {
-                Partner = catchupPartnerSeat,
+                Partner = targetSeat,
                 Rate = catchupAnimationRate
             });
         }

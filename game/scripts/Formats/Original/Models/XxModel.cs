@@ -114,12 +114,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 var image = Take(imageByteCount);
                 // Some modded models repeat a texture name. Keep the first embedded image.
                 if (!textures.ContainsKey(name))
-                {
-                    global::System.Collections.Generic.Dictionary<string, byte[]> textureDictionary = textures;
-                    string textureName = name;
-                    byte[] imageBytes = image.ToArray();
-                    textureDictionary.Add(textureName, imageBytes);
-                }
+                    textures.Add(name, image.ToArray());
             }
 
             if (_format != 1)
@@ -249,25 +244,9 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             // Grow as frames are consumed so nested counts cannot repeatedly reserve the same input bytes.
             var children = new List<XxFrame>();
             for (int i = 0; i < childCount; i++)
-            {
-                global::System.Collections.Generic.List<global::AAReborn.Formats.Original.Models.XxFrame> childFrames = children;
-                int childDepth = depth + 1;
-                global::AAReborn.Formats.Original.Models.XxFrame childFrame = ReadFrame(childDepth);
-                childFrames.Add(childFrame);
-            }
+                children.Add(ReadFrame(depth + 1));
 
-            string frameName = name;
-            global::Godot.Transform3D frameTransform = transform;
-            global::AAReborn.Formats.Original.Models.XxSurface[] frameSurfaces = surfaces;
-            global::AAReborn.Formats.Original.Models.XxBone[] frameBones = bones;
-            global::AAReborn.Formats.Original.Models.XxFrame[] childArray = children.ToArray();
-
-            return new XxFrame(
-                frameName,
-                frameTransform,
-                frameSurfaces,
-                frameBones,
-                childArray)
+            return new XxFrame(name, transform, surfaces, bones, children.ToArray())
             {
                 Hidden = hidden,
                 Toon = toon,
@@ -361,14 +340,13 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 var gloss = Take(16);
                 if (spherical)
                 {
-                    string glossReferenceFrame = reference;
                     float glossOffsetX = Scalar(gloss, 0);
                     float glossOffsetY = Scalar(gloss, 4);
                     float glossOffsetZ = Scalar(gloss, 8);
                     global::Godot.Vector3 glossLocalOffset = new Vector3(glossOffsetX, glossOffsetY,
                         glossOffsetZ);
                     float glossDotLimit = Scalar(gloss, 12);
-                    sphericalGloss = new XxHairGloss(glossReferenceFrame, glossLocalOffset, glossDotLimit);
+                    sphericalGloss = new XxHairGloss(reference, glossLocalOffset, glossDotLimit);
                 }
             }
 
@@ -383,10 +361,8 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 float max = Mathf.Clamp(storedOutlineMaximum, 0, 1);
                 float storedOutlineMinimum = Scalar(surfaceData, 52);
                 float min = Mathf.Clamp(storedOutlineMinimum, 0, max);
-                global::Godot.Color outlineColor = color;
                 float outlineRate = Scalar(edge, 16) * OutlineRateScale;
-                var limits = new Vector2(min, max);
-                outline = new XxOutline(outlineColor, outlineRate, limits);
+                outline = new XxOutline(color, outlineRate, new Vector2(min, max));
             }
 
             return new XxSurface(
@@ -436,7 +412,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         {
             string name = ReadName();
             // AA2 writes the diffuse color as negative RGBA components.
-            var color = ReadColor();
+            var diffuse = ReadColor();
             var ambient = ReadColor();
             var specular = ReadColor();
             var emissive = ReadColor();
@@ -454,24 +430,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             var slots = Take(MaterialSlotBytes);
             int secondaryTextureIndex = slots[SecondaryTextureSlot];
 
-            string materialName = name;
-            global::Godot.Color diffuseColor = color;
-            string diffuseTextureName = Slot(slots[0]) ?? "";
-            global::Godot.Color ambientColor = ambient;
-            global::Godot.Color emissiveColor = emissive;
-            global::Godot.Color specularColor = specular;
-            float specularPower = power;
-            string? glossTextureName = Slot(slots[3]);
-
-            return new XxMaterial(
-                materialName,
-                diffuseColor,
-                diffuseTextureName,
-                ambientColor,
-                emissiveColor,
-                specularColor,
-                specularPower,
-                glossTextureName)
+            return new XxMaterial(name, diffuse, Slot(slots[0]) ?? "", ambient, emissive, specular, power, Slot(slots[3]))
             {
                 SecondaryLayer = ReadSecondaryLayer(),
                 ToonRamp = Slot(slots[ToonRampTextureSlot])
@@ -479,14 +438,13 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
             XxTextureLayer? ReadSecondaryLayer()
             {
-                int index = secondaryTextureIndex;
-                string? texture = Slot(index);
+                string? texture = Slot(secondaryTextureIndex);
                 if (string.IsNullOrEmpty(texture))
                 {
                     return null;
                 }
 
-                var blend = textureBlends[index] switch
+                var blend = textureBlends[secondaryTextureIndex] switch
                 {
                     0 or 1 or 6 or 8 or 9 => XxTextureBlend.Multiply,
                     2 => XxTextureBlend.AddSigned,
@@ -499,7 +457,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                     _ => XxTextureBlend.Disabled,
                 };
 
-                return new XxTextureLayer(texture, blend, textureCoordinates[index]);
+                return new XxTextureLayer(texture, blend, textureCoordinates[secondaryTextureIndex]);
             }
 
             string? Slot(int index)

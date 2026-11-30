@@ -89,7 +89,6 @@ public partial class CreatorScreen : Control
     private AudioStreamPlayer _voicePreview = null!;
     private OptionButton _clothingStatePicker = null!;
     private int _renderedUseCase;
-    private bool _renderedOutdoorShoes;
     private CreatorDocument? _renderedDocument;
     private RosterMember? _previewMember;
     private int _hairPartIndex;
@@ -227,18 +226,14 @@ public partial class CreatorScreen : Control
         global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
         global::AAReborn.Characters.Rendering.CharacterRenderCard previewCard = new(_previewMember);
         int previewUseCase = _useCase;
-        bool shouldResetCamera = reset;
-        bool showOutdoorShoes = _outdoorShoes;
         global::AAReborn.Characters.Rendering.CharacterModel.EncounterOutfit? previewOutfit = PreviewOutfit();
         characterPreview.Display(
             previewCard,
             previewUseCase,
-            shouldResetCamera,
-            outdoorShoes: showOutdoorShoes,
+            reset,
             previewOutfit: previewOutfit);
         _renderedDocument = Document.Clone();
         _renderedUseCase = _useCase;
-        _renderedOutdoorShoes = _outdoorShoes;
         _renderedClothingState = _clothingState;
         if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
         {
@@ -286,12 +281,7 @@ public partial class CreatorScreen : Control
 
         if (useCaseChanged)
         {
-            if (_renderedOutdoorShoes != _outdoorShoes)
-            {
-                _preview.ChangeLegwear(_outdoorShoes);
-            }
             _renderedUseCase = _useCase;
-            _renderedOutdoorShoes = _outdoorShoes;
             _renderedDocument = Document.Clone();
             if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
             {
@@ -312,15 +302,9 @@ public partial class CreatorScreen : Control
         if (previousOutfit.UnderwearPattern != currentOutfit.UnderwearPattern)
             _preview.OutfitPartChanged(PreviewUnderwearPart);
 
-        bool legwearChanged = _renderedOutdoorShoes != _outdoorShoes || previousOutfit.Socks != currentOutfit.Socks ||
-            previousOutfit.IndoorShoes != currentOutfit.IndoorShoes || previousOutfit.OutdoorShoes != currentOutfit.OutdoorShoes;
+        if (previousOutfit.Socks != currentOutfit.Socks || previousOutfit.IndoorShoes != currentOutfit.IndoorShoes || previousOutfit.OutdoorShoes != currentOutfit.OutdoorShoes)
+            _preview.ChangeLegwear(outdoorShoes: false);
 
-        if (legwearChanged)
-        {
-            _preview.ChangeLegwear(_outdoorShoes);
-        }
-
-        _renderedOutdoorShoes = _outdoorShoes;
         if (previousOutfit.SkirtLength != currentOutfit.SkirtLength)
         {
             _preview.ChangeSkirtLength();

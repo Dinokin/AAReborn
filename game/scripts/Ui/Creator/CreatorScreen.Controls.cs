@@ -67,9 +67,8 @@ public partial class CreatorScreen
             faceId => Change(
                 d =>
             {
-                global::AAReborn.Characters.Creator.CreatorDocument faceDocument = d;
                 uint faceValue = (uint)faceId;
-                faceDocument.Set("face", faceValue);
+                d.Set("face", faceValue);
             }));
         FieldSlider("headSize");
         FieldSlider("headLength");
@@ -98,9 +97,8 @@ public partial class CreatorScreen
             () => Change(
                 d =>
                 {
-                    global::AAReborn.Characters.Creator.CreatorDocument eyeColorDocument = d;
                     uint leftEyeColor = d.Get("leftEyeColor");
-                    eyeColorDocument.Set("rightEyeColor", leftEyeColor);
+                    d.Set("rightEyeColor", leftEyeColor);
                 },
                 true));
         foreach (string key in new[]
@@ -124,9 +122,8 @@ public partial class CreatorScreen
             () => Change(
                 d =>
                 {
-                    global::AAReborn.Characters.Creator.CreatorDocument hairColorDocument = d;
                     uint eyebrowColor = d.Get("eyebrowColor");
-                    hairColorDocument.Set("hairColor", eyebrowColor);
+                    d.Set("hairColor", eyebrowColor);
                 }));
     }
 
@@ -161,17 +158,14 @@ public partial class CreatorScreen
                 check.Toggled += enabled => Change(
                     d =>
                     {
-                        global::AAReborn.Characters.Creator.CreatorDocument moleDocument = d;
-                        string moleFieldKey = moleKey;
                         uint moleFlag = enabled ? 1u : 0u;
-                        moleDocument.Set(moleFieldKey, moleFlag);
+                        d.Set(moleKey, moleFlag);
                     });
             }
             NumberedChoice("lipColor", LipColorChoiceCount);
             FieldSlider("lipOpacity");
         }
     }
-    private bool _outdoorShoes;
 
     private void BuildProperties()
     {
@@ -729,10 +723,9 @@ public partial class CreatorScreen
                 .Select(
                     shoeId =>
                     {
-                        int shoeChoiceId = shoeId;
                         string shoeLabel = shoeId == 0 ? "None" : $"Shoes {shoeId}";
 
-                        return new CreatorCatalog.Choice(shoeChoiceId, shoeLabel);
+                        return new CreatorCatalog.Choice(shoeId, shoeLabel);
                     })
                 .ToList();
             global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> indoorShoeChoices = shoes;
@@ -831,10 +824,9 @@ public partial class CreatorScreen
                 .Select(
                     choiceId =>
                     {
-                        int catalogChoiceId = choiceId;
                         string choiceLabel = key == "glasses" && choiceId == 0 ? "None" : $"{field.Label} {choiceId + 1}";
 
-                        return new CreatorCatalog.Choice(catalogChoiceId, choiceLabel);
+                        return new CreatorCatalog.Choice(choiceId, choiceLabel);
                     })
                 .ToList();
         int selectedChoiceId = (int)Document.Get(key);
@@ -845,10 +837,8 @@ public partial class CreatorScreen
             choiceId => Change(
                 d =>
                 {
-                    global::AAReborn.Characters.Creator.CreatorDocument choiceDocument = d;
-                    string fieldKey = key;
                     uint choiceValue = (uint)choiceId;
-                    choiceDocument.Set(fieldKey, choiceValue);
+                    d.Set(key, choiceValue);
                 }));
     }
 
@@ -903,10 +893,8 @@ public partial class CreatorScreen
             Change(
                 d =>
                 {
-                    global::AAReborn.Characters.Creator.CreatorDocument sliderDocument = d;
-                    string sliderFieldKey = key;
                     uint sliderFieldValue = (uint)sliderValue;
-                    sliderDocument.Set(sliderFieldKey, sliderFieldValue);
+                    d.Set(key, sliderFieldValue);
                 });
         };
         valueInput.ValueChanged += inputValue =>
@@ -915,10 +903,8 @@ public partial class CreatorScreen
             Change(
                 d =>
                 {
-                    global::AAReborn.Characters.Creator.CreatorDocument inputDocument = d;
-                    string inputFieldKey = key;
                     uint inputFieldValue = (uint)inputValue;
-                    inputDocument.Set(inputFieldKey, inputFieldValue);
+                    d.Set(key, inputFieldValue);
                 });
         };
     }
@@ -1070,11 +1056,10 @@ public partial class CreatorScreen
         select.Select(at);
         select.ItemSelected += itemIndex =>
         {
-            global::System.Action<int> selectionChanged = changed;
             global::Godot.OptionButton choicePicker = select;
             int selectedItemIndex = (int)itemIndex;
             int selectedChoiceId = choicePicker.GetItemId(selectedItemIndex);
-            selectionChanged(selectedChoiceId);
+            changed(selectedChoiceId);
         };
 
     }
@@ -1134,9 +1119,8 @@ public partial class CreatorScreen
             softnessId => Change(
                 d =>
         {
-            global::AAReborn.Characters.Creator.CreatorDocument softnessDocument = d;
             uint softnessValue = (uint)softnessId;
-            softnessDocument.Set("chestSoftness", softnessValue);
+            d.Set("chestSoftness", softnessValue);
         }));
     }
 
@@ -1153,10 +1137,8 @@ public partial class CreatorScreen
             heightId => Change(
                 d =>
         {
-            global::AAReborn.Characters.Creator.CreatorDocument heightDocument = d;
-            string heightFieldKey = height;
             uint heightValue = (uint)heightId;
-            heightDocument.Set(heightFieldKey, heightValue);
+            d.Set(height, heightValue);
         }));
         if (Document.Gender == 1)
         {
@@ -1169,9 +1151,8 @@ public partial class CreatorScreen
                 figureId => Change(
                     d =>
             {
-                global::AAReborn.Characters.Creator.CreatorDocument figureDocument = d;
                 uint figureValue = (uint)figureId;
-                figureDocument.Set("figure", figureValue);
+                d.Set("figure", figureValue);
             }));
         }
 
@@ -1194,9 +1175,8 @@ public partial class CreatorScreen
             Change(
                 d =>
             {
-                global::AAReborn.Characters.Creator.CreatorDocument personalityDocument = d;
                 uint personalityValue = (uint)personalityId;
-                personalityDocument.Set("personality", personalityValue);
+                d.Set("personality", personalityValue);
             });
             PlayVoicePreview();
         },
@@ -1212,9 +1192,8 @@ public partial class CreatorScreen
             Change(
                 d =>
             {
-                global::AAReborn.Characters.Creator.CreatorDocument pitchDocument = d;
                 uint pitchValue = (uint)pitchId;
-                pitchDocument.Set("voicePitch", pitchValue);
+                d.Set("voicePitch", pitchValue);
             });
             PlayVoicePreview();
         },
@@ -1255,9 +1234,8 @@ public partial class CreatorScreen
             sociabilityId => Change(
                 d =>
         {
-            global::AAReborn.Characters.Creator.CreatorDocument sociabilityDocument = d;
             uint sociabilityValue = (uint)sociabilityId;
-            sociabilityDocument.Set("sociability", sociabilityValue);
+            d.Set("sociability", sociabilityValue);
         }));
         global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> fightingStyleChoices = [new(0, "All-out"), new(1, "One blow"), new(2, "Exotic")];
         int selectedFightingStyle = (int)Document.Get("fightingStyle");
@@ -1268,9 +1246,8 @@ public partial class CreatorScreen
             fightingStyleId => Change(
                 d =>
         {
-            global::AAReborn.Characters.Creator.CreatorDocument fightingStyleDocument = d;
             uint fightingStyleValue = (uint)fightingStyleId;
-            fightingStyleDocument.Set("fightingStyle", fightingStyleValue);
+            d.Set("fightingStyle", fightingStyleValue);
         }));
         global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> virtueChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
         int selectedVirtue = (int)Document.Get("virtue");
@@ -1281,9 +1258,8 @@ public partial class CreatorScreen
             virtueId => Change(
                 d =>
         {
-            global::AAReborn.Characters.Creator.CreatorDocument virtueDocument = d;
             uint virtueValue = (uint)virtueId;
-            virtueDocument.Set("virtue", virtueValue);
+            d.Set("virtue", virtueValue);
         }));
         global::System.Collections.Generic.List<global::AAReborn.Characters.Creator.CreatorCatalog.Choice> orientationChoices = [new(0, "Straight"), new(1, "Leans straight"), new(2, "Bisexual"), new(3, "Leans gay"), new(4, "Gay")];
         int selectedOrientation = (int)Document.Get("orientation");
@@ -1294,9 +1270,8 @@ public partial class CreatorScreen
             orientationId => Change(
                 d =>
         {
-            global::AAReborn.Characters.Creator.CreatorDocument orientationDocument = d;
             uint orientationValue = (uint)orientationId;
-            orientationDocument.Set("orientation", orientationValue);
+            d.Set("orientation", orientationValue);
         }));
     }
 

@@ -31,7 +31,7 @@ internal sealed partial class CampusSocialState
 
         draw ??= CampusRandom.Draw;
         var outcomes = new Dictionary<int, int>();
-        var rankings = new Dictionary<int, int>();
+        bool playerRankedFirst = false;
         var pupils = _actors.Values.Where(
             actor => actor.Seat != GameSession.TeacherSeat).ToArray();
         Actor? teacher = _actors.GetValueOrDefault(GameSession.TeacherSeat);
@@ -48,6 +48,7 @@ internal sealed partial class CampusSocialState
             }
             // 569970 processes buckets from5 down to0. The shuffled pairs are then
             // sorted by (stat, seat), both descending; equal stats therefore use seat.
+            int nextRank = 0;
             foreach (var bucket in pupils.GroupBy(
                 actor => outcomes[actor.Seat]).OrderByDescending(
                     group => group.Key))
@@ -60,12 +61,13 @@ internal sealed partial class CampusSocialState
                     actor => actor.AbilityValues[assessmentKind]).ThenByDescending(
                         actor => actor.Seat))
                 {
-                    rankings[actor.Seat] = rankings.Count;
-                    var rank = EncounterCounterKind.IntelligenceRank + assessmentKind;
-                    actor.Status.SetEncounterCounter(rank, rankings[actor.Seat]);
-                    global::AAReborn.Gameplay.Class.Social.CampusSocialRules assessmentRules = rules;
+                    if (nextRank == 0)
+                        playerRankedFirst = actor.Seat == player.Seat;
+
+                    actor.Status.SetEncounterCounter(EncounterCounterKind.IntelligenceRank + assessmentKind, nextRank);
+                    nextRank++;
                     int moodRow = bucket.Key < 2 ? 7 : bucket.Key < 4 ? 6 : 5;
-                    assessmentRules.ApplySpecialMood(
+                    rules.ApplySpecialMood(
                         moodRow,
                         actor,
                         draw);
@@ -110,9 +112,8 @@ internal sealed partial class CampusSocialState
                 int clubGrade = (int)Math.Round(
                     average,
                     MidpointRounding.AwayFromZero);
-                int ticketGrade = clubGrade;
                 int clubPupilCount = club.Count();
-                global::System.Collections.Generic.List<int> clubOutcomeTickets = ClubAssessmentTickets(ticketGrade, clubPupilCount);
+                global::System.Collections.Generic.List<int> clubOutcomeTickets = ClubAssessmentTickets(clubGrade, clubPupilCount);
                 int clubOutcome = PickAssessmentTickets(
                     clubOutcomeTickets,
                     draw);
@@ -138,10 +139,8 @@ internal sealed partial class CampusSocialState
                         _ => 0
                     };
                     global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor clubTeacher = teacher;
-                    int clubIntelligenceGain = gain;
-                    int clubStrengthGain = gain;
                     int clubTrainingCategory = AssessmentClubCategory(teacher);
-                    clubTeacher.Train(clubIntelligenceGain, clubStrengthGain, clubTrainingCategory);
+                    clubTeacher.Train(gain, gain, clubTrainingCategory);
                 }
             }
         }
@@ -197,7 +196,7 @@ internal sealed partial class CampusSocialState
         }
         else
         {
-            int presentationTier = rankings[player.Seat] == 0 ? 3 : playerOutcome == 5 ? 2 : playerOutcome is >= 2 and <= 4 ? 1 : 0;
+            int presentationTier = playerRankedFirst ? 3 : playerOutcome == 5 ? 2 : playerOutcome is >= 2 and <= 4 ? 1 : 0;
             resultRow = (assessmentKind == 0 ? 194 : 198) + presentationTier;
             sound = 8 + presentationTier;
         }

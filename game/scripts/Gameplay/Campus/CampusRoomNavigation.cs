@@ -235,11 +235,7 @@ internal sealed class CampusRoomNavigation
         var movement = Plane(finish) - origin;
         foreach (var wall in _walls)
         {
-            if (Crosses(
-                origin,
-                movement,
-                wall,
-                false))
+            if (Crosses(origin, movement, wall))
             {
                 return true;
             }
@@ -288,8 +284,7 @@ internal sealed class CampusRoomNavigation
     private static bool Crosses(
         Vector2 segmentStartXZ,
         Vector2 movement,
-        Edge edge,
-        bool includeStart)
+        Edge edge)
     {
         var span = edge.B - edge.A;
         float determinant = movement.Cross(span);
@@ -302,7 +297,7 @@ internal sealed class CampusRoomNavigation
         float time = relative.Cross(span) / determinant;
         float along = relative.Cross(movement) / determinant;
 
-        return (includeStart ? time >= 0 : time > 0) && time <= 1 && along is >= 0 and <= 1;
+        return time > 0 && time <= 1 && along is >= 0 and <= 1;
     }
 
     private static Vector2 Plane(Vector3 point)

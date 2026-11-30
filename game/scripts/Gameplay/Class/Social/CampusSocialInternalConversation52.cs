@@ -135,7 +135,7 @@ internal sealed partial class CampusSocialState
         var towardRecipient = _relationships[(initiator, recipient)];
         var towardSender = _relationships[(recipient, initiator)];
         var rules = _rules!;
-        RecordPublicPairContact(initiator, recipient);
+        RecordPublicPairContact(sender, receiver);
 
         // 587C00's action 52 branch returns before score, response and Ignore lotteries.
         // 587C9F/587CB9 update recipient then initiator.
@@ -177,7 +177,7 @@ internal sealed partial class CampusSocialState
         // 43E600 starts the original voice before 43DC30's second contact and
         // 5193F0/519390's counters for action 52 with response 0.
         startController(outcome);
-        RecordPublicPairContact(initiator, recipient);
+        RecordPublicPairContact(_actors[initiator], _actors[recipient]);
         sender.Status.RecordAction(
             recipient,
             NeverMindAction,

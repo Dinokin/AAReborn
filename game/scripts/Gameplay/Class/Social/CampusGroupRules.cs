@@ -34,7 +34,14 @@ internal sealed record CampusGroupTask(
     }
 }
 
-internal sealed class CampusGroupRules
+internal readonly record struct CampusGroupProposal(int Action, NpcCandidate Initiator, CampusPeriod Period, int? SubjectSeat = null);
+
+internal readonly record struct CampusGroupContext(ClassData Class, CampusSocialState Social, Func<int> Draw, double Clock)
+{
+    internal Func<int, int, bool>? Reachable { get; init; }
+}
+
+internal static class CampusGroupRules
 {
     private const int FirstGroupAction = 53;
     private const int GroupEncounterAction = 117;
@@ -109,133 +116,53 @@ internal sealed class CampusGroupRules
         (action != 55 || initiator.Club == participant.Club);
     }
 
-    internal CampusGroupTask? Begin(
-        int action,
-        int initiatorSeat,
-        int initiatorRoom,
-        ClassData details,
-        CampusPeriod period,
-        IReadOnlyList<NpcCandidate> available,
-        CampusSocialState social,
-        Func<int> draw,
-        double clock,
-        int? subjectSeat = null,
-        Func<int, int, bool>? reachable = null)
+    internal static CampusGroupTask? Begin(CampusGroupProposal proposal, IReadOnlyList<NpcCandidate> available, CampusGroupContext context, bool includeManualPlayer)
     {
-        return BeginCore(
-            action,
-            initiatorSeat,
-            initiatorRoom,
-            details,
-            period,
-            available,
-            social,
-            draw,
-            clock,
-            subjectSeat,
-            reachable,
-            includeManualPlayer: false);
-    }
-
-    internal CampusGroupTask? BeginIncoming(
-        int action,
-        int initiatorSeat,
-        int initiatorRoom,
-        ClassData details,
-        CampusPeriod period,
-        IReadOnlyList<NpcCandidate> available,
-        CampusSocialState social,
-        Func<int> draw,
-        double clock,
-        int? subjectSeat,
-        Func<int, int, bool>? reachable = null)
-    {
-        return BeginCore(
-            action,
-            initiatorSeat,
-            initiatorRoom,
-            details,
-            period,
-            available,
-            social,
-            draw,
-            clock,
-            subjectSeat,
-            reachable,
-            includeManualPlayer: true);
-    }
-
-    private static CampusGroupTask? BeginCore(
-        int action,
-        int initiatorSeat,
-        int initiatorRoom,
-        ClassData details,
-        CampusPeriod period,
-        IReadOnlyList<NpcCandidate> available,
-        CampusSocialState social,
-        Func<int> draw,
-        double clock,
-        int? subjectSeat,
-        Func<int, int, bool>? reachable,
-        bool includeManualPlayer)
-    {
+        var (action, initiator, period, subjectSeat) = proposal;
         int destinationRoom = Destination(
             action,
-            initiatorSeat,
-            details,
-            initiatorRoom);
+            initiator.Seat,
+            context.Class,
+            initiator.Room);
         if (!CampusSchedule.IsFreeTime(period) || destinationRoom is not (>= 0 and < PublicRoomCount) ||
             action == 56 && period != CampusPeriod.Lunch || action == 57 && period != CampusPeriod.BeforeClubs ||
-            action == GroupIntroductionAction && (details.Roster.Count < IntroductionMinimumRoster || subjectSeat is not { } subject ||
-                subject == initiatorSeat || !details.Roster.ContainsKey(subject)))
+            action == GroupIntroductionAction && (context.Class.Roster.Count < IntroductionMinimumRoster || subjectSeat is not { } subject ||
+                subject == initiator.Seat || !context.Class.Roster.ContainsKey(subject)))
         {
             return null;
         }
 
         // 5A8F50 excludes the person being introduced. 5A91B0 checks direct room exits for Gather Around.
-        var eligible = available.Where(
-            candidate => candidate.Seat != subjectSeat &&
-                CanInvite(
-                    action,
-                    initiatorSeat,
-                    initiatorRoom,
-                    candidate,
-                    details,
-                    reachable,
-                    includeManualPlayer))
-            .Where(
-                candidate => !social.AiActivity(candidate.Seat).IsLunchWithdrawn)
-            .Select(
-                candidate => candidate.Seat)
-            .ToHashSet();
+        var eligible = available.Where(IsEligible).Select(candidate => candidate.Seat).ToHashSet();
         // 55BA10 gives the task the roster vector, not the single seat selected by the planner.
-        var participants = details.Roster.Keys.Where(
-            eligible.Contains)
-            .Where(
-                seat => IsManualPlayer(seat, details) || social.AcceptGroup(
-                    action,
-                    initiatorSeat,
-                    seat,
-                    period,
-                    details,
-                    draw))
-            .ToArray();
+        var participants = context.Class.Roster.Keys.Where(eligible.Contains).Where(Accepts).ToArray();
 
         // EveryOnePcActor plays its invitation even if the final participant list is empty.
-        if (participants.Length == 0 && !IsManualPlayer(initiatorSeat, details) && action is not (GroupIntroductionAction or (int)CampusAction.GatherAround or GroupEncounterAction))
+        if (participants.Length == 0 && !IsManualPlayer(initiator.Seat, context.Class) && action is not (GroupIntroductionAction or (int)CampusAction.GatherAround or GroupEncounterAction))
         {
             return null;
         }
-        double deadline = clock + GroupTravelTimeoutSeconds;
+        double deadline = context.Clock + GroupTravelTimeoutSeconds;
 
         return new CampusGroupTask(
             action,
-            initiatorSeat,
+            initiator.Seat,
             destinationRoom,
             participants,
             deadline)
         {
             SubjectSeat = subjectSeat
         };
+
+        bool IsEligible(NpcCandidate candidate)
+        {
+            return candidate.Seat != subjectSeat && CanInvite(action, initiator.Seat, initiator.Room, candidate, context.Class, context.Reachable, includeManualPlayer) &&
+                !context.Social.AiActivity(candidate.Seat).IsLunchWithdrawn;
+        }
+
+        bool Accepts(int seat)
+        {
+            return IsManualPlayer(seat, context.Class) || context.Social.AcceptGroup(action, initiator.Seat, seat, period, context.Class, context.Draw);
+        }
     }
 }

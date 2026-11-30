@@ -414,38 +414,34 @@ internal sealed partial class NpcPlanner
         MultiplyFactor(29, needsPreparation);
         float weightBeforeReservationPresence = branchWeight;
         var reservationPresenceFactors = _branch;
-        int reservationPresenceColumn = branchColumn;
         bool waitingWithReservedPerson = waiting && reservedPersonPresent;
         branchWeight = Apply(
             weightBeforeReservationPresence,
             reservationPresenceFactors,
             30,
-            reservationPresenceColumn,
+            branchColumn,
             waitingWithReservedPerson);
         float weightBeforeEveningReadiness = branchWeight;
         var eveningReadinessFactors = _branch;
-        int eveningReadinessColumn = branchColumn;
         bool hasRepeatedUnreadyEveningAttempts = period == CampusPeriod.Evening && !ready && social.PeriodSentAttempts(actorSeat) >= PlannerSentAttemptThreshold;
         branchWeight = Apply(
             weightBeforeEveningReadiness,
             eveningReadinessFactors,
             31,
-            eveningReadinessColumn,
+            branchColumn,
             hasRepeatedUnreadyEveningAttempts);
         float weightBeforeGoHomeRefusal = branchWeight;
         var goHomeRefusalFactors = _branch;
-        int goHomeRefusalColumn = branchColumn;
         bool hasIncomingGoHomeRefusal = Enumerable.Range(0, GameSession.SeatCount).Any(
             otherSeat => social.RecentRefusals(otherSeat, actorSeat, (int)CampusAction.GoHome) != 0);
         branchWeight = Apply(
             weightBeforeGoHomeRefusal,
             goHomeRefusalFactors,
             32,
-            goHomeRefusalColumn,
+            branchColumn,
             hasIncomingGoHomeRefusal);
         float weightBeforeEveningOuting = branchWeight;
         var eveningOutingFactors = _branch;
-        int eveningOutingColumn = branchColumn;
         bool hasAcceptedEveningOuting = details.Weekday != DayOfWeek.Sunday && period == CampusPeriod.Evening && ready &&
             Enumerable.Range((int)CampusAction.HaveFun, PlannerActivityInvitationCount).Any(
                 outingActionId => social.PeriodConversationAcceptances(actorSeat, outingActionId, sent: false) != 0 ||
@@ -454,7 +450,7 @@ internal sealed partial class NpcPlanner
             weightBeforeEveningOuting,
             eveningOutingFactors,
             33,
-            eveningOutingColumn,
+            branchColumn,
             hasAcceptedEveningOuting);
         int refusals = social.PeriodSentRefusals(actorSeat);
         const int firstRefusalThreshold = 6;
@@ -569,18 +565,14 @@ internal sealed partial class NpcPlanner
             result.Plan = destination is >= 0 and < PlannerPublicRoomCount && recipientTargets.Any(
                 groupCandidate =>
                 {
-                    int groupActionId = actionId;
-                    int groupInitiatorSeat = actorSeat;
-                    int groupInitiatorRoom = actorRoom;
-                    global::AAReborn.Gameplay.AI.NpcCandidate groupInviteCandidate = groupCandidate;
                     global::AAReborn.Gameplay.Class.ClassData classDetails = details;
                     bool includeManualPlayer = !AutoPlayer;
 
                     return CampusGroupRules.CanInvite(
-                        groupActionId,
-                        groupInitiatorSeat,
-                        groupInitiatorRoom,
-                        groupInviteCandidate,
+                        actionId,
+                        actorSeat,
+                        actorRoom,
+                        groupCandidate,
                         classDetails,
                         includeManualPlayer: includeManualPlayer);
                 })
@@ -632,13 +624,12 @@ internal sealed partial class NpcPlanner
             yield break;
         }
 
-        int selectedActionId = actionId;
         int? selectedTargetSeat = recipient;
         int selectedTargetRoom = recipientTargets.First(
             candidate => candidate.Seat == recipient).Room;
 
         result.Plan = new NpcPlan(
-            selectedActionId,
+            actionId,
             selectedTargetSeat,
             selectedTargetRoom,
             about)
@@ -863,33 +854,30 @@ internal sealed partial class NpcPlanner
         float operationWeight = baseWeight * moodWeight;
         float weightBeforeSeriousTrait = operationWeight;
         float[][] seriousTraitFactors = _passive;
-        int seriousTraitColumn = operationColumn;
         bool hasSeriousTrait = social.HasTrait(actorSeat, 14);
         operationWeight = Apply(
             weightBeforeSeriousTrait,
             seriousTraitFactors,
             10,
-            seriousTraitColumn,
+            operationColumn,
             hasSeriousTrait);
         float weightBeforeDiligentTrait = operationWeight;
         float[][] diligentTraitFactors = _passive;
-        int diligentTraitColumn = operationColumn;
         bool hasDiligentTrait = social.HasTrait(actorSeat, 29);
         operationWeight = Apply(
             weightBeforeDiligentTrait,
             diligentTraitFactors,
             11,
-            diligentTraitColumn,
+            operationColumn,
             hasDiligentTrait);
         float weightBeforePeriodFactor = operationWeight;
         float[][] periodFactors = _passive;
-        int periodColumn = operationColumn;
         bool isNotEvening = period != CampusPeriod.Evening;
         operationWeight = Apply(
             weightBeforePeriodFactor,
             periodFactors,
             12,
-            periodColumn,
+            operationColumn,
             isNotEvening);
         var readinessFactors = _passive;
         int readinessRow = ready ? 14 : 13;
@@ -1048,25 +1036,23 @@ internal sealed partial class NpcPlanner
             float weightBeforeRecommendation = trainingWeight;
             float[][] recommendationFactors = _rooms;
             int recommendationRow = 10 + recommendationKind;
-            int recommendationColumn = trainingColumn;
             bool hasTrainingRecommendation = social.HasTrainingRecommendation(actorSeat, recommendationKind);
             trainingWeight = Apply(
                 weightBeforeRecommendation,
                 recommendationFactors,
                 recommendationRow,
-                recommendationColumn,
+                trainingColumn,
                 hasTrainingRecommendation);
         }
 
         float weightBeforeDiligentTrait = trainingWeight;
         float[][] diligentTraitFactors = _rooms;
-        int diligentTraitColumn = trainingColumn;
         bool hasDiligentTrait = social.HasTrait(actorSeat, 29);
         float adjustedTrainingWeight = Apply(
             weightBeforeDiligentTrait,
             diligentTraitFactors,
             13,
-            diligentTraitColumn,
+            trainingColumn,
             hasDiligentTrait);
 
         return CampusAiMath.RoundWeight(adjustedTrainingWeight);
@@ -1103,7 +1089,6 @@ internal sealed partial class NpcPlanner
         destinationWeight *= Factor(reservationFactors, reservationRow, candidateRoom);
         float weightBeforeDatePromise = destinationWeight;
         float[][] datePromiseFactors = _rooms;
-        int datePromiseColumn = candidateRoom;
         bool hasSundayMorningDatePromise = weekdayIndex == (int)DayOfWeek.Sunday && period == CampusPeriod.BeforeClass &&
             Enumerable.Range(0, GameSession.SeatCount).Any(
                 datePartnerSeat => social.HasDatePromise(actorSeat, datePartnerSeat));
@@ -1111,57 +1096,52 @@ internal sealed partial class NpcPlanner
             weightBeforeDatePromise,
             datePromiseFactors,
             17,
-            datePromiseColumn,
+            candidateRoom,
             hasSundayMorningDatePromise);
         float weightBeforeHungryTrait = destinationWeight;
         float[][] hungryTraitFactors = _rooms;
-        int hungryTraitColumn = candidateRoom;
         bool hasAlwaysHungryTrait = social.HasTrait(actorSeat, 23);
         destinationWeight = Apply(
             weightBeforeHungryTrait,
             hungryTraitFactors,
             18,
-            hungryTraitColumn,
+            candidateRoom,
             hasAlwaysHungryTrait);
         float weightBeforeDiligentTrait = destinationWeight;
         float[][] diligentTraitFactors = _rooms;
-        int diligentTraitColumn = candidateRoom;
         bool hasDiligentTrait = social.HasTrait(actorSeat, 29);
         destinationWeight = Apply(
             weightBeforeDiligentTrait,
             diligentTraitFactors,
             19,
-            diligentTraitColumn,
+            candidateRoom,
             hasDiligentTrait);
         float weightBeforeLockerLocation = destinationWeight;
         float[][] lockerLocationFactors = _rooms;
-        int lockerLocationColumn = candidateRoom;
         bool isInOwnLockerRoom = actorRoom == (int)CampusRoom.MaleLockerRoom + gender;
         destinationWeight = Apply(
             weightBeforeLockerLocation,
             lockerLocationFactors,
             20,
-            lockerLocationColumn,
+            candidateRoom,
             isInOwnLockerRoom);
         float weightBeforeShowerLocation = destinationWeight;
         float[][] showerLocationFactors = _rooms;
-        int showerLocationColumn = candidateRoom;
         bool isInOwnShower = actorRoom == (int)CampusRoom.MaleShower + gender;
         destinationWeight = Apply(
             weightBeforeShowerLocation,
             showerLocationFactors,
             21,
-            showerLocationColumn,
+            candidateRoom,
             isInOwnShower);
         float weightBeforeRestroomLocation = destinationWeight;
         float[][] restroomLocationFactors = _rooms;
-        int restroomLocationColumn = candidateRoom;
         bool isInOwnRestroom = actorRoom == (int)CampusRoom.MaleRestroom + gender;
         destinationWeight = Apply(
             weightBeforeRestroomLocation,
             restroomLocationFactors,
             22,
-            restroomLocationColumn,
+            candidateRoom,
             isInOwnRestroom);
         if (candidateRoom == clubActivityRoom && period is CampusPeriod.BeforeClass or CampusPeriod.Evening)
         {
@@ -1190,13 +1170,12 @@ internal sealed partial class NpcPlanner
         float weightBeforeSweatyTrait = destinationWeight;
         float[][] sweatyTraitFactors = _rooms;
         int sweatyTraitRow = 34 + gender;
-        int sweatyTraitColumn = candidateRoom;
         bool hasSweatyTrait = social.HasTrait(actorSeat, 32);
         destinationWeight = Apply(
             weightBeforeSweatyTrait,
             sweatyTraitFactors,
             sweatyTraitRow,
-            sweatyTraitColumn,
+            candidateRoom,
             hasSweatyTrait);
         if (weekdayIndex != (int)DayOfWeek.Sunday && period is CampusPeriod.BeforeClass or CampusPeriod.Evening)
         {

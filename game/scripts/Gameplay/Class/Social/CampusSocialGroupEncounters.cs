@@ -80,7 +80,7 @@ internal sealed partial class CampusSocialState
 
     internal void BeginNpcGroupEncounterEntry(CampusEncounterRequest request)
     {
-        RecordPublicPairContact(request.InitiatorSeat, request.RecipientSeat);
+        RecordPublicPairContact(_actors[request.InitiatorSeat], _actors[request.RecipientSeat]);
     }
 
     internal void CompleteNpcGroupEncounterEntry(CampusEncounterRequest request)
@@ -92,7 +92,7 @@ internal sealed partial class CampusSocialState
         int recipient = request.RecipientSeat;
         var sender = _actors[initiator];
         var receiver = _actors[recipient];
-        RecordPublicPairContact(initiator, recipient);
+        RecordPublicPairContact(sender, receiver);
         sender.RefreshContactHistory(recipient);
         receiver.RefreshContactHistory(initiator);
         receiver.RefreshGrievance(initiator);
@@ -110,17 +110,15 @@ internal sealed partial class CampusSocialState
         _recent[invitationHistoryKey] = _recent.GetValueOrDefault(invitationHistoryKey).Add(acceptedResponse);
         _daily[invitationHistoryKey] = _daily.GetValueOrDefault(invitationHistoryKey).Add(acceptedResponse);
         global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor initiatorActor = sender;
-        int recipientSeat = recipient;
         bool initiatorHasAgreement = sender.Status.EncounterAgreement(0, recipient) is not null || sender.Status.EncounterAgreement(1, recipient) is not null;
         initiatorActor.SetOpinion(
-            recipientSeat,
+            recipient,
             agreementOpinion,
             initiatorHasAgreement);
         global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor recipientActor = receiver;
-        int initiatorSeat = initiator;
         bool recipientHasAgreement = receiver.Status.EncounterAgreement(0, initiator) is not null || receiver.Status.EncounterAgreement(1, initiator) is not null;
         recipientActor.SetOpinion(
-            initiatorSeat,
+            initiator,
             agreementOpinion,
             recipientHasAgreement);
         RefreshEncounterOpinions(sender, receiver);
@@ -246,20 +244,16 @@ internal sealed partial class CampusSocialState
                 return false;
             }
 
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor initiatorActor = initiator;
-            global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor recipientActor = recipient;
-            global::AAReborn.Gameplay.Class.Social.CampusSocialRelation recipientTowardInitiator = relation;
             int cycleDay = details.CycleDay;
             int destinationRoom = task.DestinationRoom;
-            int roomOccupantCount = roomOccupants;
             bool recipientSeesEncounter = seesEncounter?.Invoke(recipient.Seat) == true;
             int score = GroupEncounterScore(
-                initiatorActor,
-                recipientActor,
-                recipientTowardInitiator,
+                initiator,
+                recipient,
+                relation,
                 cycleDay,
                 destinationRoom,
-                roomOccupantCount,
+                roomOccupants,
                 recipientSeesEncounter);
             if (score != 0 && initiator.IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
             {

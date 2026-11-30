@@ -155,9 +155,11 @@ internal sealed partial class CampusSocialState
 
     internal void RecordConversationContact(int initiator, int recipient)
     {
-        RecordPublicPairContact(initiator, recipient);
-        _actors[initiator].RefreshContactHistory(recipient);
-        _actors[recipient].RefreshContactHistory(initiator);
+        var sender = _actors[initiator];
+        var receiver = _actors[recipient];
+        RecordPublicPairContact(sender, receiver);
+        sender.RefreshContactHistory(recipient);
+        receiver.RefreshContactHistory(initiator);
     }
 
     private static bool CanApproachPlayer(int action)
@@ -266,7 +268,7 @@ internal sealed partial class CampusSocialState
         var recipient = _actors[recipientSeat];
         if (!initiator.IsPlayer && !recipient.IsPlayer)
         {
-            RecordPublicPairContact(initiatorSeat, recipientSeat);
+            RecordPublicPairContact(initiator, recipient);
         }
         var towardInitiator = _relationships[(recipientSeat, initiatorSeat)];
         var towardRecipient = _relationships[(initiatorSeat, recipientSeat)];
@@ -350,8 +352,8 @@ internal sealed partial class CampusSocialState
             _ = draw();
         }
 
-        var moduleReply = playerResponse is null && Modules is { WatchesNpcReply: true }
-            ? ApplyModuleNpcReply(null, new(initiatorSeat, action, response, score), recipientSeat, draw)
+        var moduleReply = playerResponse is null && Modules is { WatchesNpcReply: true } modules
+            ? modules.BeforeNpcReply(recipientSeat, new(initiatorSeat, action, response, score), draw)
             : null;
         if (moduleReply is not null)
         {
@@ -572,7 +574,7 @@ internal sealed partial class CampusSocialState
 
         void RecordOutcome()
         {
-            RecordPublicPairContact(initiatorSeat, recipientSeat);
+            RecordPublicPairContact(_actors[initiatorSeat], _actors[recipientSeat]);
             // 455760 records ordinary outcomes before 5193F0/519390 advance the action tallies.
             if (action == (int)CampusAction.Apologize)
             {
@@ -1012,12 +1014,11 @@ internal sealed partial class CampusSocialState
             }
             var original = Original(seat);
             global::System.Collections.Generic.Dictionary<int, global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor> actorsBySeat = _actors;
-            int newActorSeat = seat;
             global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor newActor = new Actor(seat, member, original, seatsByCharacter)
             {
                 IsPlayer = seat == _playerSeat
             };
-            actorsBySeat.Add(newActorSeat, newActor);
+            actorsBySeat.Add(seat, newActor);
             if (newcomers && !_initialDay && !_newcomerSeats.Contains(seat))
             {
                 _newcomerSeats.Add(seat);
@@ -1358,7 +1359,6 @@ internal sealed partial class CampusSocialState
                 return;
             }
 
-            int contactOpinionTargetSeat = targetSeat;
             bool noContactHistory = !Events(0).Any(
                 contactEvent =>
                 {
@@ -1367,7 +1367,7 @@ internal sealed partial class CampusSocialState
                     return contactEvent.Seats.Contains(historySeat);
                 });
             SetOpinion(
-                contactOpinionTargetSeat,
+                targetSeat,
                 OpinionProgress.NoContactHistoryFlag,
                 noContactHistory);
         }
@@ -1379,11 +1379,10 @@ internal sealed partial class CampusSocialState
                 return;
             }
 
-            int grievanceTargetSeat = targetSeat;
             bool hasGrievance = !HasTrait(35) && Enumerable.Range(ActorApologyFlagsOffset, ActorApologyFlagCount).Count(
                 apologyFlagOffset => Opinion(targetSeat, apologyFlagOffset)) >= ActorGrievanceFlagThreshold;
             SetOpinion(
-                grievanceTargetSeat,
+                targetSeat,
                 6,
                 hasGrievance);
         }

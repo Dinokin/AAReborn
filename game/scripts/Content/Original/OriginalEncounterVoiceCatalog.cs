@@ -1,13 +1,12 @@
 using System.Globalization;
-using System.Text;
 using AAReborn.Audio.Encounter;
+using AAReborn.Formats.Original;
 using Entry = AAReborn.Audio.Encounter.EncounterVoiceTable.Entry;
 
 namespace AAReborn.Content.Original;
 
 internal static class OriginalEncounterVoiceCatalog
 {
-    private const int TableCodePage = 932;
     private const int MinimumColumnCount = 15;
     private const int MaximumVariants = 1000;
     // UTF-16 native type array 7274B0; parsed by 499110, selected by 49AE40.
@@ -41,14 +40,9 @@ internal static class OriginalEncounterVoiceCatalog
     internal static IReadOnlyList<Entry> Read(byte[] voiceTableBytes)
     {
         var expandedEntries = new List<Entry>();
-        var encoding = CodePagesEncodingProvider.Instance.GetEncoding(TableCodePage)!;
-        string text = encoding.GetString(voiceTableBytes);
-        using var reader = new StringReader(text);
-        _ = reader.ReadLine();
         int sourceRecord = 0;
-        while (reader.ReadLine() is { } line)
+        foreach (var rowFields in OriginalTableFormat.ReadEncounterRows(voiceTableBytes).Skip(1))
         {
-            var rowFields = line.Split('\t', StringSplitOptions.TrimEntries);
             if (rowFields.Length < MinimumColumnCount || !int.TryParse(rowFields[1], out int voiceRowId) || rowFields[2] is "" or "-")
                 continue;
 
@@ -73,9 +67,27 @@ internal static class OriginalEncounterVoiceCatalog
                 }
             }
 
+            bool loopVoice = rowFields[4] == "1";
+            int allowedPartMask = rowFields[5] == "-" ? -1 : EncounterStyle.PartsMask(rowFields[5]);
+            int priorityRank = rowFields[6].Length == 0 ? 0 : Math.Max(0, "FEDCBA".IndexOf(rowFields[6][0]));
+            bool allowEqualPriorityInterrupt = rowFields[6].Contains('+');
+            int kissRequirement = ParseOptionalRequirement(rowFields[7]);
+            int publicSpaceRequirement = ParseOptionalRequirement(rowFields[8]);
+            int preferenceRequirement = ParseOptionalRequirement(rowFields[9]);
+            int expressionRequirement = ParseOptionalRequirement(rowFields[10]);
+            int unwillingRequirement = ParseOptionalRequirement(rowFields[11]);
+            int requiredSpeedClass = rowFields[12] switch
+            {
+                "遅" => (int)EncounterVoiceSpeed.Slow,
+                "中" => (int)EncounterVoiceSpeed.Medium,
+                "速" => (int)EncounterVoiceSpeed.Fast,
+                _ => (int)EncounterVoiceSpeed.Any
+            };
+            bool playOnce = rowFields[13] == "1";
+            int expandedCount = Math.Max(1, variants);
             foreach (int voiceKindCode in kinds)
             {
-                for (int variantIndex = 0; variantIndex < Math.Max(1, variants); variantIndex++)
+                for (int variantIndex = 0; variantIndex < expandedCount; variantIndex++)
                 {
                     string variantVoiceStem;
                     if (variants == 0)
@@ -87,28 +99,6 @@ internal static class OriginalEncounterVoiceCatalog
                         FormattableString stem = $"{rowFields[2]}_{variantIndex:00}";
                         variantVoiceStem = FormattableString.Invariant(stem);
                     }
-                    bool loopVoice = rowFields[4] == "1";
-                    int allowedPartMask = rowFields[5] == "-" ? -1 : EncounterStyle.PartsMask(rowFields[5]);
-                    int priorityRank = 0;
-                    if (rowFields[6].Length != 0)
-                    {
-                        int priorityIndex = "FEDCBA".IndexOf(rowFields[6][0]);
-                        priorityRank = Math.Max(0, priorityIndex);
-                    }
-                    bool allowEqualPriorityInterrupt = rowFields[6].Contains('+');
-                    int kissRequirement = ParseOptionalRequirement(rowFields[7]);
-                    int publicSpaceRequirement = ParseOptionalRequirement(rowFields[8]);
-                    int preferenceRequirement = ParseOptionalRequirement(rowFields[9]);
-                    int expressionRequirement = ParseOptionalRequirement(rowFields[10]);
-                    int unwillingRequirement = ParseOptionalRequirement(rowFields[11]);
-                    int requiredSpeedClass = rowFields[12] switch
-                    {
-                        "遅" => (int)EncounterVoiceSpeed.Slow,
-                        "中" => (int)EncounterVoiceSpeed.Medium,
-                        "速" => (int)EncounterVoiceSpeed.Fast,
-                        _ => (int)EncounterVoiceSpeed.Any
-                    };
-                    bool playOnce = rowFields[13] == "1";
                     Entry expandedVoiceEntry = new(voiceRowId, variantVoiceStem, voiceKindCode, loopVoice, allowedPartMask, priorityRank, allowEqualPriorityInterrupt,
                         kissRequirement, publicSpaceRequirement, preferenceRequirement, expressionRequirement, unwillingRequirement, requiredSpeedClass, playOnce)
                     {
@@ -119,8 +109,9 @@ internal static class OriginalEncounterVoiceCatalog
                     expandedEntries.Add(expandedVoiceEntry);
                 }
             }
-            sourceRecord += Math.Max(1, variants);
+            sourceRecord += expandedCount;
         }
+
         return expandedEntries;
     }
 
@@ -128,5 +119,4 @@ internal static class OriginalEncounterVoiceCatalog
     {
         return int.TryParse(text, out int parsedRequirement) ? parsedRequirement : -1;
     }
-
 }

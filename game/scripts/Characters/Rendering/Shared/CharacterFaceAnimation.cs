@@ -310,11 +310,7 @@ internal sealed partial class CharacterFaceAnimation
         {
             float eyes = blendShapeIndex < ChannelSampleCount ? _eyeSamples[blendShapeIndex] : MaximumOpenness;
             float mouth = blendShapeIndex >= ChannelSampleCount ? _mouthSamples[blendShapeIndex - ChannelSampleCount] : 0;
-            var vertices = Sample(
-                frame.Name,
-                0,
-                eyes,
-                mouth);
+            var vertices = Sample(frame.Name, eyes, mouth);
             var transforms = blendShapeIndex < ChannelSampleCount && transformsForEye is not null
                 ? transformsForEye(eyes) : new EyeTransforms(bones, openFrame);
             var baked = Bake(vertices, transforms.Bones, transforms.Frame);
@@ -642,13 +638,9 @@ internal sealed partial class CharacterFaceAnimation
         return shapes;
     }
 
-    internal XxVertex[] Sample(
-        string mesh,
-        int surfaceIndex,
-        float eyeOpenness,
-        float mouthOpenness)
+    internal XxVertex[] Sample(string mesh, float eyeOpenness, float mouthOpenness)
     {
-        var surface = _sourceSurfacesByMesh[mesh][surfaceIndex];
+        var surface = _sourceSurfacesByMesh[mesh][0];
         var vertices = (XxVertex[])surface.Vertices.Clone();
         foreach (var track in _tracks)
         {

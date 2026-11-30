@@ -68,7 +68,7 @@ internal sealed partial class CampusSocialState
 
         bool autoPlayer = GameSession.EffectiveAutoPlayer;
         if (beforeNpcTally is not null)
-            RecordPublicPairContact(initiator, follower);
+            RecordPublicPairContact(asker, recipient);
 
         var prior = recipient.Status.ActionHistory(initiator, SpecialDoorEncounterAction, sent: false);
         bool busyPeriod = details.Weekday != DayOfWeek.Sunday &&
@@ -144,8 +144,8 @@ internal sealed partial class CampusSocialState
             recipient.HasTrait(PardonTraitIndex) && rules.Ignores(SpecialDoorEncounterAction, draw()))
             response = CampusResponse.Pardon;
 
-        var moduleReply = Modules is { WatchesNpcReply: true }
-            ? ApplyModuleNpcReply(null, new(initiator, SpecialDoorEncounterAction, (int)response, score), follower, draw)
+        var moduleReply = Modules is { WatchesNpcReply: true } modules
+            ? modules.BeforeNpcReply(follower, new(initiator, SpecialDoorEncounterAction, (int)response, score), draw)
             : null;
         if (moduleReply is not null)
         {

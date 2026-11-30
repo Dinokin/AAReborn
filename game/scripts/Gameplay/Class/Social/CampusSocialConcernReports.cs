@@ -57,9 +57,9 @@ internal sealed partial class CampusSocialState
             ConcernReportNoEffectRow,
             subject);
         startController(outcome);
-        RecordPublicPairContact(reporter, listener);
         var sender = _actors[reporter];
         var receiver = _actors[listener];
+        RecordPublicPairContact(sender, receiver);
         sender.Status.RecordAction(
             listener,
             actionId,

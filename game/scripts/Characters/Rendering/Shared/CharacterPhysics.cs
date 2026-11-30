@@ -435,7 +435,7 @@ internal partial class CharacterPhysics : Node3D
             return null;
         }
 
-        var scale = bodyDefinition.ScaleShape ? AxisLengths(pose.Basis) : Vector3.One;
+        var scale = bodyDefinition.ScaleShape ? pose.Basis.AxisLengths() : Vector3.One;
         float transverseScale = Mathf.Max(scale.X, scale.Z);
         float radiusScale = bodyDefinition.Shape == BpsShape.Sphere ? Mathf.Max(scale.Y, transverseScale) : transverseScale;
         float scaledRadius = bodyDefinition.Radius * radiusScale;
@@ -496,21 +496,17 @@ internal partial class CharacterPhysics : Node3D
         int parentBoneIndex = rig.Skeleton.GetBoneParent(bone);
         var parentOrigin = parentBoneIndex >= 0 && bodyDefinition.Revision && bodyDefinition.CopyTranslation
             ? rig.Skeleton.GetBoneGlobalPose(parentBoneIndex).AffineInverse() * initial.Origin : Vector3.Zero;
-        global::AAReborn.Characters.Rendering.Shared.CharacterRig bodyRig = rig;
-        int bodyBoneIndex = bone;
-        global::AAReborn.Formats.Original.Models.BpsBody storedBodyDefinition = bodyDefinition;
         global::Godot.RigidBody3D boundRigidBody = rigidBody;
         global::Godot.Transform3D boneRestTransform = pose;
-        int storedParentBoneIndex = parentBoneIndex;
         global::Godot.Vector3 parentLocalRestOrigin = parentOrigin;
         var boundBody = new Body(
-            bodyRig,
-            bodyBoneIndex,
-            storedBodyDefinition,
+            rig,
+            bone,
+            bodyDefinition,
             boundRigidBody,
             boneRestTransform,
             initial,
-            storedParentBoneIndex,
+            parentBoneIndex,
             parentLocalRestOrigin)
         {
             IsSkirt = isSkirt
@@ -599,12 +595,11 @@ internal partial class CharacterPhysics : Node3D
         }
 
         var rid = PhysicsServer3D.JointCreate();
-        global::Godot.Rid jointRid = rid;
         global::Godot.Rid bodyARid = bodyA.RigidBody.GetRid();
         global::Godot.Transform3D bodyALocalJointFrame = frameA;
         global::Godot.Rid bodyBRid = bodyB.RigidBody.GetRid();
         PhysicsServer3D.JointMakeGeneric6Dof(
-            jointRid,
+            rid,
             bodyARid,
             bodyALocalJointFrame,
             bodyBRid,
@@ -636,12 +631,10 @@ internal partial class CharacterPhysics : Node3D
                 axis,
                 Param.LinearUpperLimit,
                 jointDefinition.LinearUpper[axisIndex]);
-            global::Godot.Rid linearLimitJointRid = rid;
-            global::Godot.Vector3.Axis linearLimitAxis = axis;
             bool enableLinearLimit = jointDefinition.LinearLower[axisIndex] <= jointDefinition.LinearUpper[axisIndex];
             PhysicsServer3D.Generic6DofJointSetFlag(
-                linearLimitJointRid,
-                linearLimitAxis,
+                rid,
+                axis,
                 SixDofJointAxisFlag.EnableLinearLimit,
                 enableLinearLimit);
             PhysicsServer3D.Generic6DofJointSetParam(
@@ -654,12 +647,10 @@ internal partial class CharacterPhysics : Node3D
                 axis,
                 Param.AngularUpperLimit,
                 jointDefinition.AngularUpper[axisIndex]);
-            global::Godot.Rid angularLimitJointRid = rid;
-            global::Godot.Vector3.Axis angularLimitAxis = axis;
             bool enableAngularLimit = jointDefinition.AngularLower[axisIndex] <= jointDefinition.AngularUpper[axisIndex];
             PhysicsServer3D.Generic6DofJointSetFlag(
-                angularLimitJointRid,
-                angularLimitAxis,
+                rid,
+                axis,
                 SixDofJointAxisFlag.EnableAngularLimit,
                 enableAngularLimit);
             if (jointDefinition.LinearLower[axisIndex] != jointDefinition.LinearUpper[axisIndex] && jointDefinition.LinearStiffness[axisIndex] > 0)
@@ -927,7 +918,7 @@ internal partial class CharacterPhysics : Node3D
         if (IsCreatorPreview)
             scaleBasis = parentPose.Basis * skeleton.GetBoneRest(body.Bone).Basis;
 
-        var boneScale = AxisLengths(scaleBasis);
+        var boneScale = scaleBasis.AxisLengths();
         pose.Basis *= Basis.FromScale(boneScale);
         if (!body.Definition.CopyTranslation)
         {
@@ -961,12 +952,4 @@ internal partial class CharacterPhysics : Node3D
         return components;
     }
 
-    private static Vector3 AxisLengths(Basis basis)
-    {
-        float xAxisLength = basis.X.Length();
-        float yAxisLength = basis.Y.Length();
-        float zAxisLength = basis.Z.Length();
-
-        return new(xAxisLength, yAxisLength, zAxisLength);
-    }
 }

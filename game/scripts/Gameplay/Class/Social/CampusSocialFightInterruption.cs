@@ -38,8 +38,8 @@ internal sealed partial class CampusSocialState
         var rules = _rules!;
         //4397E0/43C0E0 provisionally enters65 with response0.587C00 returns
         //before a response lottery, then43DC30 records a second contact.
-        Contact(0, 1);
-        Contact(0, 1);
+        RecordPublicPairContact(roles[0], roles[1]);
+        RecordPublicPairContact(roles[0], roles[1]);
         roles[0].Status.RecordAction(
             selected,
             (int)CampusAction.FightIntervention,
@@ -80,9 +80,9 @@ internal sealed partial class CampusSocialState
         ApplyMood(2, 34, 0);
         //43CE70's common triple prelude contacts every pair;4419C0 supplies
         //Act/Psv/Psv without another response/result draw or final voice delay.
-        Contact(0, 1);
-        Contact(0, 2);
-        Contact(1, 2);
+        RecordPublicPairContact(roles[0], roles[1]);
+        RecordPublicPairContact(roles[0], roles[2]);
+        RecordPublicPairContact(roles[1], roles[2]);
         foreach (var contactOwner in roles)
         {
             foreach (var recipient in roles.Where(
@@ -102,19 +102,6 @@ internal sealed partial class CampusSocialState
             0,
             -1,
             null);
-
-        void Contact(int firstRole, int secondRole)
-        {
-            foreach (int contactHistoryType in new[]
-            {
-                0,
-                1
-            })
-            {
-                roles[firstRole].Status.RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
-                roles[secondRole].Status.RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
-            }
-        }
 
         void ApplyMood(int moodOwnerRole, int moodRow, int moodSourceRole)
         {

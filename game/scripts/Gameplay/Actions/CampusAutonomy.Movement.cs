@@ -83,10 +83,9 @@ internal sealed partial class CampusAutonomy
 
         if (leaving)
         {
-            global::AAReborn.Gameplay.Actions.CampusAutonomy.Routine departingRoutine = routine;
             global::System.Collections.Generic.IReadOnlyList<global::Godot.Vector3> stationExitPath = _world.Routes.PathToStationExit(startPosition, plan.Room, StationTransferVariant);
 
-            return QueueLeg(departingRoutine, RoutineStage.Departing, stationExitPath);
+            return QueueLeg(routine, RoutineStage.Departing, stationExitPath);
         }
 
         if (routine.Gathering is { } gathering)

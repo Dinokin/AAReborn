@@ -204,7 +204,7 @@ internal static class CharacterAppearanceMotion
                     {
                         var rotation = first.Rotation.Slerp(last.Rotation, blend).Normalized();
                         var rotationBasis = new Basis(rotation);
-                        var scale = AxisLengths(local.Basis);
+                        var scale = local.Basis.AxisLengths();
                         local.Basis = rotationBasis * Basis.FromScale(scale);
                     }
 
@@ -651,7 +651,7 @@ internal static class CharacterAppearanceMotion
 
     private static Basis WithScale(Basis basis, Vector3 targetScale)
     {
-        var currentScale = AxisLengths(basis);
+        var currentScale = basis.AxisLengths();
 
         float xScaleRatio = currentScale.X == 0 ? 0 : targetScale.X / currentScale.X;
         float yScaleRatio = currentScale.Y == 0 ? 0 : targetScale.Y / currentScale.Y;
@@ -660,14 +660,4 @@ internal static class CharacterAppearanceMotion
 
         return basis * Basis.FromScale(scale);
     }
-
-    private static Vector3 AxisLengths(Basis basis)
-    {
-        float xLength = basis.X.Length();
-        float yLength = basis.Y.Length();
-        float zLength = basis.Z.Length();
-
-        return new(xLength, yLength, zLength);
-    }
-
 }

@@ -415,7 +415,6 @@ internal sealed partial class CampusAutonomy
                 location.Room is >= 0 and < PublicActivityRoomLimit && !_encounterParticipants.Contains(actorSeat) &&
                 !_manualInteractionSeats.Contains(actorSeat);
 
-            int routineAiState = projectedAiState;
             int routineAction = routine.Plan.Action;
             int? routinePartnerSeat = routine.Plan.TargetSeat;
             int? routineControllerTargetSeat = routine.Plan.TargetSeat;
@@ -423,7 +422,7 @@ internal sealed partial class CampusAutonomy
             bool? routineContactEligibility = routine.PublicReactionEscape ? false : contactableWander ? true : null;
 
             return new(
-                AiState: routineAiState,
+                AiState: projectedAiState,
                 ActionId: routineAction,
                 PartnerSeat: routinePartnerSeat,
                 ControllerTargetSeat: routineControllerTargetSeat,
@@ -551,11 +550,10 @@ internal sealed partial class CampusAutonomy
         {
             if (HasManualPlayer(gathering) && !group.PlayerResponded)
             {
-                global::AAReborn.Gameplay.Actions.CampusAutonomy.Gathering announcementGathering = gathering;
                 int announcementSpeakerSeat = group.Initiator;
                 int announcementRow = group.ActionId == NativeFriendIntroductionAction ? FriendIntroductionAnnouncementRow : NpcGatherAnnouncementRow;
                 PlayGroupSpeech(
-                    announcementGathering,
+                    gathering,
                     announcementSpeakerSeat,
                     announcementRow,
                     group.SubjectSeat);
@@ -901,7 +899,7 @@ internal sealed partial class CampusAutonomy
             int? ResolveDateResult()
             {
                 return _gatherings.Contains(gathering)
-                    ? _social.CompletePromisedDate(gathering.Initiator, gathering.Invitees[0], null, _draw)
+                    ? _social.CompletePromisedDate(gathering.Initiator, gathering.Invitees[0], _draw)
                     : null;
             }
 
