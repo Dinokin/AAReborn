@@ -58,9 +58,8 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
         {
             var shape = (BpsShape)reader.ReadInt32();
             string name = ReadName(reader);
-            BinaryReader bodyReader = reader;
             int bodyByteCount = version == 0 ? LegacyBodyBytes : BodyBytes;
-            var bodyFields = Read(bodyReader, bodyByteCount);
+            var bodyFields = Read(reader, bodyByteCount);
             var angles = Vector(bodyFields, 12);
             var basis = Euler(angles);
             var position = Vector(bodyFields, 0);

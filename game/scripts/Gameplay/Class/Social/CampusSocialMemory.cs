@@ -96,11 +96,9 @@ internal sealed class CampusSocialRelation
             int total = _pending[axis] + points[axis];
             if (total >= Threshold)
             {
-                List<int> tokenBatch = batch;
-                int tokenAxis = axis;
                 int earnedTokenCount = total / Threshold;
-                IEnumerable<int> earnedTokens = Enumerable.Repeat(tokenAxis, earnedTokenCount);
-                tokenBatch.AddRange(earnedTokens);
+                IEnumerable<int> earnedTokens = Enumerable.Repeat(axis, earnedTokenCount);
+                batch.AddRange(earnedTokens);
                 total %= Threshold;
             }
             _pending[axis] = total;
@@ -333,9 +331,8 @@ internal sealed class CampusSocialMood
         {
             if (points[axis] > 0)
             {
-                List<int> generatedTokens = generated;
                 IEnumerable<int> positivePointTokens = Enumerable.Repeat(axis, points[axis]);
-                generatedTokens.AddRange(positivePointTokens);
+                generated.AddRange(positivePointTokens);
             }
         }
 
@@ -375,9 +372,8 @@ internal sealed class CampusSocialMood
             _baseline.Add(replacementBaselineAxis);
             _removed.Clear();
         }
-        var currentTokens = _currentTokens;
-        var baseline = _baseline;
-        var moods = currentTokens.Concat(baseline);
+
+        var moods = _currentTokens.Concat(_baseline);
         Mode = SelectMode(
             moods,
             draw);
@@ -1053,9 +1049,8 @@ internal sealed partial class CampusSocialStatus
         int historyLimit = (historyPolicy & HistoryPolicy.LimitRoster) != HistoryPolicy.None ? MemoryRosterHistoryLimit : (historyPolicy & HistoryPolicy.LimitTwo) != HistoryPolicy.None ? 2 : int.MaxValue;
         if (events.Count > historyLimit)
         {
-            List<CampusSocialEvent> trimmedEvents = events;
             int excessEventCount = events.Count - historyLimit;
-            trimmedEvents.RemoveRange(0, excessEventCount);
+            events.RemoveRange(0, excessEventCount);
         }
 
         if ((historyPolicy & HistoryPolicy.UnionSeats) != HistoryPolicy.None && events.Count != 0)
@@ -1094,7 +1089,6 @@ internal sealed partial class CampusSocialStatus
 
                 int firstAgedEventIndex = events.FindIndex(
                     entry => entry.Class > 0);
-                List<CampusSocialEvent> insertionEvents = events;
                 int insertionIndex = firstAgedEventIndex < 0 ? events.Count : firstAgedEventIndex;
                 byte eventKind = (byte)eventType;
                 CampusSocialEvent socialEvent = new(
@@ -1103,7 +1097,7 @@ internal sealed partial class CampusSocialStatus
                     tuple,
                     eventKind,
                     runtimeValue);
-                insertionEvents.Insert(insertionIndex, socialEvent);
+                events.Insert(insertionIndex, socialEvent);
             }
         }
         _planningCopy = null;

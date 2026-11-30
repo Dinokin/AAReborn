@@ -49,13 +49,11 @@ internal sealed partial class CampusSocialState
         var loverRelation = lovesFirst ? firstRelation : secondRelation;
         var otherRelation = lovesFirst ? secondRelation : firstRelation;
         actor.SetOpinion(lover, ObservedLoverOpinion, true);
-        Actor loverOpinionOwner = actor;
         bool loverNotStronglyLoved = loverRelation.Levels[0] != 0;
-        loverOpinionOwner.SetOpinion(lover, ObservedLoverLoveOpinion, loverNotStronglyLoved);
+        actor.SetOpinion(lover, ObservedLoverLoveOpinion, loverNotStronglyLoved);
         actor.SetOpinion(nonLoverSeat, ObservedOtherOpinion, true);
-        Actor nonLoverOpinionOwner = actor;
         bool neutralTowardNonLover = otherRelation.Levels[0] == 2 && otherRelation.Levels[1] == 2;
-        nonLoverOpinionOwner.SetOpinion(nonLoverSeat, ObservedOtherNeutralOpinion, neutralTowardNonLover);
+        actor.SetOpinion(nonLoverSeat, ObservedOtherNeutralOpinion, neutralTowardNonLover);
         actor.RecordEncounterConcern(lover);
         foreach (int observedSeat in new[]
         {

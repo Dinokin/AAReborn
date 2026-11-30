@@ -322,9 +322,8 @@ internal sealed partial class CampusAutonomy
         {
             if (contact.PendingMover is { } pending)
             {
-                Routine pendingMoverRoutine = pending;
                 float pendingMotionDeltaSeconds = (float)(_publicContactFrameMilliseconds / CampusMillisecondsPerSecond) * MovementScaleFor(pending.Seat);
-                AdvanceMotion(pendingMoverRoutine, pendingMotionDeltaSeconds);
+                AdvanceMotion(pending, pendingMotionDeltaSeconds);
             }
 
             return;

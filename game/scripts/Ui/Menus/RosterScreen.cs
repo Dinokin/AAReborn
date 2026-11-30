@@ -262,18 +262,14 @@ public partial class RosterScreen : ClassMenuScreen
             MouseFilter = MouseFilterEnum.Ignore,
         };
         button.AddChild(home);
-        TextureButton seatButton = button;
-        TextureRect selectionArt = selection;
-        TextureRect portraitArt = portrait;
-        TextureRect badgeArt = badge;
         Label familyLabel = AddSeatLabel(button, "Family", SeatFamilyY);
         Label givenLabel = AddSeatLabel(button, "Given", SeatGivenY);
         Label clubLabel = AddSeatLabel(button, "Club", SeatClubY);
         Seat seatControlsRecord = new Seat(
-            seatButton,
-            selectionArt,
-            portraitArt,
-            badgeArt,
+            button,
+            selection,
+            portrait,
+            badge,
             home,
             familyLabel,
             givenLabel,

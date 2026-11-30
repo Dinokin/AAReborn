@@ -137,8 +137,8 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
             return new([], exitFrame);
         }
 
-        IEnumerable<CampusRoomDoor> doors = selected is { } clicked && clicked.Destination == destination && clicked.RequiresFollower == special
-            ? [clicked] : room.Doors.Where(
+        IEnumerable<CampusRoomDoor> doors = selected != null && selected.Destination == destination && selected.RequiresFollower == special
+            ? [selected] : room.Doors.Where(
                 door => door.Destination == destination && door.RequiresFollower == special);
         var names = doors.SelectMany(
             door => door.Anchors).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

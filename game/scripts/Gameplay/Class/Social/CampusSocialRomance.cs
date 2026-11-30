@@ -512,15 +512,14 @@ internal sealed partial class CampusSocialState
                     towardResponder,
                     draw);
             }
-            CampusSocialRules recipientMoodRules = rules;
+
             int recipientMoodRow = PromisedDateMoodRow + activityOutcomeTier;
-            recipientMoodRules.ApplyTrainingMood(
+            rules.ApplyTrainingMood(
                 recipientMoodRow,
                 responder,
                 draw);
-            CampusSocialRules initiatorMoodRules = rules;
             int initiatorMoodRow = PromisedDateMoodRow + activityOutcomeTier;
-            initiatorMoodRules.ApplyTrainingMood(
+            rules.ApplyTrainingMood(
                 initiatorMoodRow,
                 asker,
                 draw);
@@ -541,7 +540,6 @@ internal sealed partial class CampusSocialState
             seat => seat != asker.Seat).ToArray();
         bool topLove = IsHighestLove(responder.Seat, asker.Seat);
 
-        bool initiatorHasHighestRecipientLove = topLove;
         bool recipientHasNoClubmates = peers.Length == 0;
         bool recipientHasMutuallyNeutralClubmate = peers.Any(
             peer => Neutral(responder.Seat, peer.Seat) && Neutral(peer.Seat, responder.Seat));
@@ -559,7 +557,7 @@ internal sealed partial class CampusSocialState
         bool inRecipientClubRoom = roomId == CampusSchedule.ClubRoomId(responder.Seat, details);
 
         return new(
-            TopLove: initiatorHasHighestRecipientLove,
+            TopLove: topLove,
             NoClubmates: recipientHasNoClubmates,
             NeutralClubmate: recipientHasMutuallyNeutralClubmate,
             HostileClubmate: recipientHasMutuallyHostileClubmate,

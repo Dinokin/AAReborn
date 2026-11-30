@@ -134,10 +134,9 @@ public partial class Startup : ColorRect
             "modulate:a",
             0.0,
             FadeSeconds);
-        Tween outroTween = fade;
         Callable openTitleCallback = Callable.From(
             OpenTitle);
-        outroTween.TweenCallback(
+        fade.TweenCallback(
             openTitleCallback);
     }
 

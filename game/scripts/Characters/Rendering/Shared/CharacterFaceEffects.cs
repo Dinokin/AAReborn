@@ -73,18 +73,16 @@ internal sealed class CharacterFaceEffects
 
         var diffuse = new Vector3(native.Color.R, native.Color.G, native.Color.B);
         material.SetShaderParameter("diffuse", diffuse);
-        ShaderMaterial opacityMaterial = material;
         StringName opacityParameter = "opacity";
         Variant initialOpacity = tears ? native.Color.A : 0f;
-        opacityMaterial.SetShaderParameter(opacityParameter, initialOpacity);
+        material.SetShaderParameter(opacityParameter, initialOpacity);
         material.SetShaderParameter("two_sided", surface.TwoSided);
         if (native.Name.EndsWith("_M_hoho", StringComparison.Ordinal))
             material.SetShaderParameter("coplanar_blush", true);
 
-        ShaderMaterial cutoutMaterial = material;
         StringName alphaCutoffParameter = "alpha_cutoff";
         Variant alphaCutoff = surface.AlphaCutoff / AlphaByteScale;
-        cutoutMaterial.SetShaderParameter(alphaCutoffParameter, alphaCutoff);
+        material.SetShaderParameter(alphaCutoffParameter, alphaCutoff);
 
         return material;
     }

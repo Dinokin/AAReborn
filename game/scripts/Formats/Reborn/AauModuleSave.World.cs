@@ -61,13 +61,13 @@ internal sealed partial record AauModuleSave
 
     internal bool ValidateWorld(ClassData details)
     {
-        if (World is not { } world)
+        if (World is not { })
             return true;
 
-        if (world.Members.Length != details.Roster.Count || Members.Keys.Any(MissingMember) || world.Members.Any(MissingRuntimeMember))
+        if (World.Members.Length != details.Roster.Count || Members.Keys.Any(MissingMember) || World.Members.Any(MissingRuntimeMember))
             return false;
 
-        foreach (var delayed in world.DelayedEvents)
+        foreach (var delayed in World.DelayedEvents)
             if (details.Roster.GetValueOrDefault(delayed.Seat)?.CharacterId != delayed.CharacterId)
                 return false;
 

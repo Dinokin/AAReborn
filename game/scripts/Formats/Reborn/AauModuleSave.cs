@@ -150,8 +150,8 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
 
         if (version >= ExtendedVersion)
             WriteEncounter(writer);
-        if (World is { } world)
-            WriteWorld(writer, world);
+        if (World != null)
+            WriteWorld(writer, World);
     }
 
     private static bool HasExtendedStorage(AauModuleMemberSave member)

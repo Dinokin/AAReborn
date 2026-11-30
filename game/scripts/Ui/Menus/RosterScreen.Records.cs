@@ -312,16 +312,14 @@ public partial class RosterScreen
             "sp_13_01_00.bmp",
             "sp_13_01_01.bmp",
             IndividualRecordBounds);
-        Control coverParent = view;
         Texture2D? coverTexture = CharacterCardImages.CoverTexture(member);
-        AddRecordImage(coverParent, coverTexture, IndividualCoverBounds);
+        AddRecordImage(view, coverTexture, IndividualCoverBounds);
         var individualRecord = GameSession.Instance.Social.ReadIndividualRecord(seat, member, SavedMember(seat));
         for (int counterIndex = 0; counterIndex < IndividualMainCounterCount; counterIndex++)
         {
-            Control counterParent = view;
             int counterY = IndividualCounterTop + counterIndex * RecordRowStep;
             AddCounter(
-                counterParent,
+                view,
                 IndividualCounterX,
                 counterY,
                 individualRecord.Counters[counterIndex]);
@@ -336,7 +334,6 @@ public partial class RosterScreen
         {
             int assessmentOutcome = individualRecord.Grades[detailSlot];
             string art = assessmentOutcome is >= 0 and < ValidIndividualGradeCount ? $"sp_13_0{(detailSlot == 2 ? 5 : 4)}_{assessmentOutcome:00}.bmp" : "sp_13_03_00.bmp";
-            Control gradeParent = view;
             Texture2D? gradeTexture = Assets.Instance.Texture(art);
             float gradeY = GradeTop + detailSlot * RecordRowStep;
             Rect2 gradeBounds = new Rect2(
@@ -344,10 +341,9 @@ public partial class RosterScreen
                 gradeY,
                 GradeWidth,
                 RecordLineHeight);
-            AddRecordImage(gradeParent, gradeTexture, gradeBounds);
+            AddRecordImage(view, gradeTexture, gradeBounds);
             if (string.IsNullOrEmpty(individualRecord.Partners[detailSlot]))
             {
-                Control partnerPlaceholderParent = view;
                 Texture2D? partnerPlaceholderTexture = Assets.Instance.Texture("sp_13_03_00.bmp");
                 float partnerPlaceholderY = PartnersTop + detailSlot * RecordRowStep;
                 Rect2 partnerPlaceholderBounds = new Rect2(
@@ -355,11 +351,10 @@ public partial class RosterScreen
                     partnerPlaceholderY,
                     GradeWidth,
                     RecordLineHeight);
-                AddRecordImage(partnerPlaceholderParent, partnerPlaceholderTexture, partnerPlaceholderBounds);
+                AddRecordImage(view, partnerPlaceholderTexture, partnerPlaceholderBounds);
             }
             else
             {
-                Control partnerParent = view;
                 string partnerName = individualRecord.Partners[detailSlot];
                 float partnerY = PartnersTop + detailSlot * RecordRowStep;
                 Rect2 partnerBounds = new Rect2(
@@ -368,7 +363,7 @@ public partial class RosterScreen
                     RecordTextWidth,
                     RecordLineHeight);
                 AddRecordLabel(
-                    partnerParent,
+                    view,
                     partnerName,
                     partnerBounds,
                     PartnerFontSize,
@@ -377,7 +372,6 @@ public partial class RosterScreen
 
             if (!string.IsNullOrEmpty(individualRecord.Items[detailSlot]))
             {
-                Control itemParent = view;
                 string itemText = individualRecord.Items[detailSlot];
                 float itemY = ItemsTop + detailSlot * RecordRowStep;
                 Rect2 itemBounds = new Rect2(
@@ -386,7 +380,7 @@ public partial class RosterScreen
                     RecordTextWidth,
                     RecordLineHeight);
                 AddRecordLabel(
-                    itemParent,
+                    view,
                     itemText,
                     itemBounds,
                     RecordNotesFontSize,
@@ -414,12 +408,10 @@ public partial class RosterScreen
             "sp_13_06_00.bmp",
             "sp_13_06_01.bmp",
             PairRecordBounds);
-        Control ownerCoverParent = view;
         Texture2D? ownerCoverTexture = CharacterCardImages.CoverTexture(ownerMember);
-        AddRecordImage(ownerCoverParent, ownerCoverTexture, FirstPairCoverBounds);
-        Control targetCoverParent = view;
+        AddRecordImage(view, ownerCoverTexture, FirstPairCoverBounds);
         Texture2D? targetCoverTexture = CharacterCardImages.CoverTexture(targetMember);
-        AddRecordImage(targetCoverParent, targetCoverTexture, SecondPairCoverBounds);
+        AddRecordImage(view, targetCoverTexture, SecondPairCoverBounds);
         CampusSocialState socialState = GameSession.Instance.Social;
         MemberProgress? savedOwner = SavedMember(ownerSeat);
         var pairRecord = socialState.ReadPairRecord(
@@ -429,20 +421,18 @@ public partial class RosterScreen
             targetSeat);
         if (pairRecord.Compatibility is { } band)
         {
-            Control compatibilityParent = view;
             string compatibilityArt = $"sp_13_07_{band:00}.bmp";
             Texture2D? compatibilityTexture = Assets.Instance.Texture(compatibilityArt);
-            AddRecordImage(compatibilityParent, compatibilityTexture, PairCompatibilityBounds);
+            AddRecordImage(view, compatibilityTexture, PairCompatibilityBounds);
         }
 
         for (int counterIndex = 0; counterIndex < pairRecord.Counters.Length; counterIndex++)
         {
-            Control counterParent = view;
             int counterY = GradeTop + counterIndex * RecordRowStep;
             int counterValue = pairRecord.Counters[counterIndex];
             bool isVolume = counterIndex >= FirstVolumeCounter;
             AddCounter(
-                counterParent,
+                view,
                 PairCounterX,
                 counterY,
                 counterValue,
@@ -509,9 +499,8 @@ public partial class RosterScreen
         int boardChildIndex = GetNode<Control>("Seats").GetIndex() + 1;
         MoveChild(rankingBoard, boardChildIndex);
         _rankingBoard = board;
-        Control boardParent = board;
         Texture2D? boardBackground = Assets.Instance.Texture("sp_13_00_00.bmp");
-        AddRecordImage(boardParent, boardBackground, RankingBackgroundBounds);
+        AddRecordImage(board, boardBackground, RankingBackgroundBounds);
         for (int categoryIndex = 0; categoryIndex < RankingNames.Length; categoryIndex++)
         {
             var category = (RankingCategory)categoryIndex;
@@ -554,10 +543,9 @@ public partial class RosterScreen
         };
         _rankingBoard!.AddChild(rows);
         _rankingRows = rows;
-        Control titleParent = rows;
         string rankingTitleArt = $"sp_13_00_{(int)_rankingCategory + 1:00}.tga";
         Texture2D? rankingTitleTexture = Assets.Instance.Texture(rankingTitleArt);
-        AddRecordImage(titleParent, rankingTitleTexture, RankingTitleBounds);
+        AddRecordImage(rows, rankingTitleTexture, RankingTitleBounds);
         if (_draft is null)
         {
             return;
@@ -584,7 +572,6 @@ public partial class RosterScreen
             float columnX = position < RankingRowsPerColumn ? 0 : RankingColumnStep;
             float rowY = RankingTop + (position < RankingRowsPerColumn ? position : position - RankingRowsPerColumn) * RankingRowStep;
             position++;
-            Control nameParent = rows;
             string memberName = DisplayName(_draft.Roster[entry.Seat]);
             float nameX = columnX + RankingNameInset;
             Rect2 nameBounds = new Rect2(
@@ -593,7 +580,7 @@ public partial class RosterScreen
                 RankingNameWidth,
                 RankingRowStep);
             AddRecordLabel(
-                nameParent,
+                rows,
                 memberName,
                 nameBounds,
                 RankingNameFontSize,
@@ -612,7 +599,6 @@ public partial class RosterScreen
                     regionWidth,
                     regionHeight);
                 region.FilterClip = true;
-                Control barParent = rows;
                 Texture2D barTexture = region;
                 float barX = columnX + RankingBarInset;
                 float barY = rowY + RankingBarTopInset;
@@ -622,7 +608,7 @@ public partial class RosterScreen
                     barY,
                     barWidth,
                     RankingBarHeight);
-                AddRecordImage(barParent, barTexture, barBounds);
+                AddRecordImage(rows, barTexture, barBounds);
             }
         }
     }
@@ -700,10 +686,9 @@ public partial class RosterScreen
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
         };
         label.AddThemeFontSizeOverride("font_size", fontSize);
-        Label recordLabel = label;
         StringName fontColorName = "font_color";
         Color textColor = color ?? new Color("#2a1c15");
-        recordLabel.AddThemeColorOverride(fontColorName, textColor);
+        label.AddThemeColorOverride(fontColorName, textColor);
         parent.AddChild(label);
 
         return label;

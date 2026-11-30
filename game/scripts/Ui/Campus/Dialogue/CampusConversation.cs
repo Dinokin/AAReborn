@@ -489,24 +489,24 @@ internal sealed partial class CampusConversation : Control
             return;
         }
 
-        if (HomeContinuation is { } home)
+        if (HomeContinuation != null)
         {
-            _session.Outcome = home;
-            _session.Action = home.Action;
-            _session.Incoming = home.InitiatorSeat != _details.PlayerSeat;
-            _social.RecordConversationContact(home.InitiatorSeat, home.RecipientSeat);
-            var lines = _dialogue.HomeContinuation(home);
+            _session.Outcome = HomeContinuation;
+            _session.Action = HomeContinuation.Action;
+            _session.Incoming = HomeContinuation.InitiatorSeat != _details.PlayerSeat;
+            _social.RecordConversationContact(HomeContinuation.InitiatorSeat, HomeContinuation.RecipientSeat);
+            var lines = _dialogue.HomeContinuation(HomeContinuation);
             DisplayParticipant(_preview, _session.Partner, lines.FirstOrDefault().Clip);
             BeginLines(Phase.Reply, lines);
 
             return;
         }
 
-        if (InitialReply is { } reply)
+        if (InitialReply != null)
         {
-            _session.Outcome = reply.Outcome;
-            _session.Action = reply.Outcome.Action;
-            var lines = _dialogue.SpecialDoorReply(_session.Partner, (CampusResponse)reply.Outcome.Response);
+            _session.Outcome = InitialReply.Outcome;
+            _session.Action = InitialReply.Outcome.Action;
+            var lines = _dialogue.SpecialDoorReply(_session.Partner, (CampusResponse)InitialReply.Outcome.Response);
             DisplayParticipant(_preview, _session.Partner, NoInterruptionClip);
             BeginLines(Phase.Reply, lines);
 
@@ -521,11 +521,11 @@ internal sealed partial class CampusConversation : Control
 
             return;
         }
-        if (FightResult is { } fight)
+        if (FightResult != null)
         {
-            _session.Action = fight.Outcome.Action;
+            _session.Action = FightResult.Outcome.Action;
 
-            var lines = _dialogue.FightResult(_session.Partner, fight.PartnerWon);
+            var lines = _dialogue.FightResult(_session.Partner, FightResult.PartnerWon);
             DisplayParticipant(_preview, _session.Partner, lines.FirstOrDefault().Clip);
             BeginLines(Phase.Reply, lines);
 
@@ -566,7 +566,7 @@ internal sealed partial class CampusConversation : Control
         var schoolDay = _social.SchoolDay;
         var appearance = schoolDay?.Appearance(seat) ?? CharacterAppearanceState.Uniform;
         var footwear = OriginalCampusAvatarTables.FootwearInRoom(schoolDay?.Room(seat) ?? RoomId);
-        var previous = PreviousEncounterAppearance is { } saved && saved.Seat == seat ? saved : null;
+        var previous = PreviousEncounterAppearance != null && PreviousEncounterAppearance.Seat == seat ? PreviousEncounterAppearance : null;
         var liquid = previous?.Liquid ?? (preserveSkinLiquid ? new CharacterModel.ConversationLiquid(member.Liquid.Skin, MouthVisible: false) : null);
         var game = GameSession.Instance;
         if (_modulePreviews.Remove(preview, out var prior))
@@ -902,7 +902,7 @@ internal sealed partial class CampusConversation : Control
 
             return;
         }
-        if (actionId == (int)CampusAction.MeetLater && CanMeetInRoom is { } canMeet)
+        if (actionId == (int)CampusAction.MeetLater && CanMeetInRoom != null)
         {
             var meetingMap = new CampusMap
             {
@@ -913,7 +913,7 @@ internal sealed partial class CampusConversation : Control
             meetingMap.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             meetingMap.Open(
                 RoomId,
-                canMeet,
+                CanMeetInRoom,
                 room => _social.HasRoomReservation(_details.PlayerSeat, room),
                 allowCurrent: true);
             meetingMap.RoomSelected += room =>

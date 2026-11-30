@@ -381,9 +381,8 @@ internal sealed class PpxAssetIndex : IDisposable
         long chunkArchiveOffset = chunk.ArchiveOffset;
         int compressedByteCount = (int)chunk.CompressedBytes;
         var compressed = ReadBytes(archivePath, chunkArchiveOffset, compressedByteCount, handles);
-        byte[] compressedChunkBytes = compressed;
         long decodedByteCount = (long)chunk.DecodedBytes;
-        var decoded = GD.Decompress(compressedChunkBytes, decodedByteCount, FileAccess.CompressionMode.Zstd);
+        var decoded = GD.Decompress(compressed, decodedByteCount, FileAccess.CompressionMode.Zstd);
         if ((ulong)decoded.Length != chunk.DecodedBytes)
         {
             throw new InvalidDataException("PPX Zstandard decode length mismatch.");

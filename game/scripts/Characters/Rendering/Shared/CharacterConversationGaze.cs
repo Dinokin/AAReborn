@@ -719,10 +719,9 @@ internal sealed class CharacterConversationGaze
                 {
                     _region = region.Inside;
                     PreviousPose = Damped = CurrentPose;
-                    Clock regionTransitionClock = _clock;
                     uint regionTransitionMilliseconds = region.Inside ? selectedParameters.Algorithm == GazeAlgorithm.ImmediateRegion ? 0 : selectedParameters.EnterDuration : selectedParameters.ReturnDuration;
                     uint regionTransitionDelayMilliseconds = region.Inside ? selectedParameters.EnterDelay : selectedParameters.ReturnDelay;
-                    regionTransitionClock.Reset(regionTransitionMilliseconds,
+                    _clock.Reset(regionTransitionMilliseconds,
                         regionTransitionDelayMilliseconds);
                 }
                 if (!active)

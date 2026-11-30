@@ -156,9 +156,8 @@ internal sealed partial class CampusSocialState
 
                 if (member.Gender != 0)
                 {
-                    var relationships = _relationships;
                     var relationshipKey = (member.Seat, otherParticipant.Seat);
-                    if (!relationships.TryGetValue(relationshipKey, out var relation) || relation.Levels[0] != 0)
+                    if (!_relationships.TryGetValue(relationshipKey, out var relation) || relation.Levels[0] != 0)
                     {
                         return false;
                     }

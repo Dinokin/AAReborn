@@ -622,10 +622,9 @@ public partial class CreatorScreen
         AddChild(_saveOverlay);
         _saveOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var panel = new PanelContainer();
-        PanelContainer savePanel = panel;
         StringName panelStyleName = "panel";
         StyleBox panelStyle = Box(Surface);
-        savePanel.AddThemeStyleboxOverride(panelStyleName, panelStyle);
+        panel.AddThemeStyleboxOverride(panelStyleName, panelStyle);
         _saveOverlay.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
         panel.OffsetLeft = -SavePanelHalfWidth;

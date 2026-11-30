@@ -262,13 +262,12 @@ public partial class CreatorScreen
             return;
         }
 
-        var states = _propertyScrollStates;
         string page = _builtPropertyPage;
         int outer = _propertyScroll.ScrollVertical;
         var catalogs = _catalogScrolls.ToDictionary(
             scroll => scroll.Name.ToString(),
             scroll => scroll.ScrollVertical);
-        states[page] = new(outer, catalogs);
+        _propertyScrollStates[page] = new(outer, catalogs);
         // Searching can create many distinct pages; keep the browsing history bounded.
         while (_propertyScrollStates.Count > MaximumPropertyScrollPages)
         {

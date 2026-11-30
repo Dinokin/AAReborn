@@ -72,10 +72,9 @@ internal sealed partial class CampusSocialState
 
     internal CampusActionRecord GroupEncounterTargetHistory(int initiatorSeat, int recipient)
     {
-        var recent = _recent;
         var groupEncounterHistoryKey = (initiatorSeat, recipient, GroupEncounterAction);
 
-        return recent.GetValueOrDefault(groupEncounterHistoryKey);
+        return _recent.GetValueOrDefault(groupEncounterHistoryKey);
     }
 
     internal void BeginNpcGroupEncounterEntry(CampusEncounterRequest request)
@@ -97,15 +96,13 @@ internal sealed partial class CampusSocialState
         receiver.RefreshContactHistory(initiator);
         receiver.RefreshGrievance(initiator);
         RecordPairAction(sender, receiver, encounterInvitationAction, acceptedResponse);
-        Actor initiatorActor = sender;
         bool initiatorHasAgreement = sender.Status.EncounterAgreement(0, recipient) is not null || sender.Status.EncounterAgreement(1, recipient) is not null;
-        initiatorActor.SetOpinion(
+        sender.SetOpinion(
             recipient,
             agreementOpinion,
             initiatorHasAgreement);
-        Actor recipientActor = receiver;
         bool recipientHasAgreement = receiver.Status.EncounterAgreement(0, initiator) is not null || receiver.Status.EncounterAgreement(1, initiator) is not null;
-        recipientActor.SetOpinion(
+        receiver.SetOpinion(
             initiator,
             agreementOpinion,
             recipientHasAgreement);
@@ -272,9 +269,8 @@ internal sealed partial class CampusSocialState
         float score = (int)ResponseFactor(baseRow) * ResponseFactor(ambienceRow);
         int recipientMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? GroupPairArousedMood : recipient.Mood.Mode;
         score *= ResponseFactor(GroupMoodRows[recipientMood]);
-        var recent = _recent;
         var historyKey = (initiatorSeat, recipient.Seat, GroupEncounterAction);
-        var history = recent.GetValueOrDefault(historyKey);
+        var history = _recent.GetValueOrDefault(historyKey);
         if (history.Refusals > 0)
         {
             int groupRefusalCount = (int)Math.Min(GroupPairRefusalLimit, history.Refusals);

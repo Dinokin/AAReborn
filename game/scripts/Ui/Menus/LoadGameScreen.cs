@@ -221,13 +221,12 @@ public partial class LoadGameScreen : ClassMenuScreen
             }
             else
             {
-                var compareNames = _compareNames;
                 var names = new GodotArray();
                 string leftName = ClassNameText(a.SavedClass);
                 names.Add(leftName);
                 string rightName = ClassNameText(b.SavedClass);
                 names.Add(rightName);
-                order = compareNames.Execute(names).AsInt32();
+                order = _compareNames.Execute(names).AsInt32();
             }
             if (order == 0)
             {

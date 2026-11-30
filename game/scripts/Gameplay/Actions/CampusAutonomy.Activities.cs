@@ -824,11 +824,10 @@ internal sealed partial class CampusAutonomy
                 else if (gathering.ActionId != (int)CampusAction.FollowMe && (npcOnlyHomeStudy || gathering.ActionId is not (>= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)) &&
                     !(HasManualPlayer(gathering) && gathering.ActionId is >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter))
                 {
-                    var social = _social;
                     int completedAction = gathering.ActionId;
                     int initiator = gathering.Initiator;
                     int invitee = gathering.Invitees[0];
-                    activityOutcomeTier = social.ApplyPairedActivity(
+                    activityOutcomeTier = _social.ApplyPairedActivity(
                         completedAction,
                         initiator,
                         invitee,

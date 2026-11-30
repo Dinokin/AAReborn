@@ -137,8 +137,8 @@ internal sealed partial class NpcPlanner
                 return CanPlanPregnancyReveal(actorSeat, availableTargets, social);
             case (int)CampusAction.InviteOnDate or (int)CampusAction.Confess or (int)CampusAction.ResumeMeeting or PlannerStopFollowingAction or PlannerStalkAction or PlannerStalkFromAfarAction:
                 return true;
-            case var forced when CampusSocialState.IsForcedConversation(forced):
-            case var requested when CampusSocialState.IsRequestConversation(requested):
+            case var _ when CampusSocialState.IsForcedConversation(candidateActionId):
+            case var _ when CampusSocialState.IsRequestConversation(candidateActionId):
                 return true;
             default:
                 bool supported = CampusSocialRules.Supports(candidateActionId);

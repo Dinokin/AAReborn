@@ -50,11 +50,8 @@ public partial class GameRoot
         {
             for (int x = 0; x < image.GetWidth(); x++)
             {
-                Image cursorImage = image;
-                int pixelX = x;
-                int pixelY = y;
                 Color tintedPixel = image.GetPixel(x, y) * tint;
-                cursorImage.SetPixel(pixelX, pixelY, tintedPixel);
+                image.SetPixel(x, y, tintedPixel);
             }
         }
 

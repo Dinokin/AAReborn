@@ -188,10 +188,9 @@ internal sealed partial class CharacterFaceAnimation
                 }
             }
 
-            List<float> opennessSamples = sampleOpennessValues;
             int midpointInsertionIndex = largest + 1;
             float midpointOpenness = (sampleOpennessValues[largest] + sampleOpennessValues[largest + 1]) * 0.5f;
-            opennessSamples.Insert(midpointInsertionIndex, midpointOpenness);
+            sampleOpennessValues.Insert(midpointInsertionIndex, midpointOpenness);
         }
 
         return sampleOpennessValues.ToArray();
@@ -284,9 +283,8 @@ internal sealed partial class CharacterFaceAnimation
         };
         for (int blendShapeIndex = 0; blendShapeIndex < ChannelBlendShapeCount; blendShapeIndex++)
         {
-            ArrayMesh morphMesh = mesh;
             StringName blendShapeName = blendShapeIndex < ChannelSampleCount ? $"NativeEye{blendShapeIndex}" : $"NativeMouth{blendShapeIndex - ChannelSampleCount}";
-            morphMesh.AddBlendShape(blendShapeName);
+            mesh.AddBlendShape(blendShapeName);
         }
 
         using var arrays = original.SurfaceGetArrays(0);
@@ -307,9 +305,8 @@ internal sealed partial class CharacterFaceAnimation
             shapes.Add(shape);
         }
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
-        ArrayMesh morphMeshWithSurface = mesh;
         Material sourceMaterial = original.SurfaceGetMaterial(0);
-        morphMeshWithSurface.SurfaceSetMaterial(0, sourceMaterial);
+        mesh.SurfaceSetMaterial(0, sourceMaterial);
         instance.Mesh = mesh;
         _meshes.Add(new(instance, []));
         _meshChannels[instance.Name] = [];

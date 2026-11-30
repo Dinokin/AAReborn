@@ -82,10 +82,9 @@ internal sealed partial class CharacterShadows : Node
                 "alpha_cutoff"
             })
             {
-                ShaderMaterial shadowReceiverMaterial = receiver;
                 StringName appearanceUniformName = parameter;
                 Variant appearanceUniformValue = sourceMaterial.GetShaderParameter(parameter);
-                shadowReceiverMaterial.SetShaderParameter(appearanceUniformName, appearanceUniformValue);
+                receiver.SetShaderParameter(appearanceUniformName, appearanceUniformValue);
             }
         }
     }
@@ -143,11 +142,10 @@ internal sealed partial class CharacterShadows : Node
         }
 
         var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
-        Camera3D sceneViewCamera = camera;
         bool showCharacterShadows = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
         Attach(
             model,
-            sceneViewCamera,
+            camera,
             direction,
             showCharacterShadows);
         bool hasShadowCasters = _casters.Count > 0;
@@ -177,10 +175,8 @@ internal sealed partial class CharacterShadows : Node
 
             for (int shape = 0; shape < sourceMesh.GetBlendShapeCount(); shape++)
             {
-                MeshInstance3D shadowCasterMesh = caster;
-                int blendShapeIndex = shape;
                 float blendShapeWeight = sourceMesh.GetBlendShapeValue(shape);
-                shadowCasterMesh.SetBlendShapeValue(blendShapeIndex, blendShapeWeight);
+                caster.SetBlendShapeValue(shape, blendShapeWeight);
             }
         }
     }
@@ -274,10 +270,9 @@ internal sealed partial class CharacterShadows : Node
         {
             _receivers.Add(material);
             material.SetShaderParameter("use_character_contact_shadow", true);
-            ShaderMaterial shadowReceiverMaterial = material;
             StringName shadowMapUniformName = "character_shadow_map";
             Variant shadowMapTexture = shadowMapViewport.GetTexture();
-            shadowReceiverMaterial.SetShaderParameter(shadowMapUniformName, shadowMapTexture);
+            material.SetShaderParameter(shadowMapUniformName, shadowMapTexture);
             material.SetShaderParameter("character_shadow_jitter", _jitter);
             if (joints is not null)
                 material.SetShaderParameter("character_shadow_joints", joints);
@@ -408,14 +403,12 @@ internal sealed partial class CharacterShadows : Node
                     if (cutoff > 0)
                     {
                         string decal = material.GetShaderParameter("use_sharp_decal").AsBool() ? "sharp_decal" : "decal";
-                        ShaderMaterial decalSelectionDepthMaterial = depth;
                         StringName sharpDecalUniformName = "use_sharp_decal";
                         Variant useSharpDecal = decal == "sharp_decal";
-                        decalSelectionDepthMaterial.SetShaderParameter(sharpDecalUniformName, useSharpDecal);
-                        ShaderMaterial decalTextureDepthMaterial = depth;
+                        depth.SetShaderParameter(sharpDecalUniformName, useSharpDecal);
                         StringName decalTextureUniformName = decal;
                         Variant decalTextureUniformValue = material.GetShaderParameter(decal);
-                        decalTextureDepthMaterial.SetShaderParameter(decalTextureUniformName, decalTextureUniformValue);
+                        depth.SetShaderParameter(decalTextureUniformName, decalTextureUniformValue);
                     }
                     _depthMaterials.Add(depthMaterialKey, depth);
                 }
@@ -494,27 +487,26 @@ internal sealed partial class CharacterShadows : Node
 
     private static ImageTexture3D? CreateJitter()
     {
-        const int volumeSize = JitterSize;
-        var volume = new byte[volumeSize][];
-        for (int z = 0; z < volumeSize; z++)
+        var volume = new byte[JitterSize][];
+        for (int z = 0; z < JitterSize; z++)
         {
-            volume[z] = new byte[volumeSize * volumeSize * JitterChannels];
+            volume[z] = new byte[JitterSize * JitterSize * JitterChannels];
         }
         // Reproduce AA2's CRT random sequence and paired radial/angle strata with a fixed seed.
         uint crtRandomState = 1;
-        for (int x = 0; x < volumeSize; x++)
+        for (int x = 0; x < JitterSize; x++)
         {
-            for (int y = 0; y < volumeSize; y++)
+            for (int y = 0; y < JitterSize; y++)
             {
                 float rotation = (NextRandomUnitValue() - 1) * Mathf.Tau;
-                for (int z = 0; z < volumeSize; z++)
+                for (int z = 0; z < JitterSize; z++)
                 {
                     int angle = z % JitterChannels * JitterAnglesPerSlice;
                     int radius = JitterStrata - 1 - z / JitterChannels;
                     var firstFilterSample = Sample(angle, radius, rotation);
                     int secondSampleAngleStratum = angle + 1;
                     var secondFilterSample = Sample(secondSampleAngleStratum, radius, rotation);
-                    int texelByteOffset = (x + y * volumeSize) * JitterChannels;
+                    int texelByteOffset = (x + y * JitterSize) * JitterChannels;
                     // Preserve the channel order read from AA2's A8R8G8B8 texture.
                     volume[z][texelByteOffset] = Pack(secondFilterSample.X);
                     volume[z][texelByteOffset + 1] = Pack(firstFilterSample.Y);
@@ -527,22 +519,21 @@ internal sealed partial class CharacterShadows : Node
         var images = new Godot.Collections.Array<Image>();
         foreach (var slice in volume)
         {
-            Godot.Collections.Array<Image> jitterSliceImages = images;
             Image jitterSliceImage = Image.CreateFromData(
-                volumeSize,
-                volumeSize,
+                JitterSize,
+                JitterSize,
                 false,
                 Image.Format.Rgba8,
                 slice);
-            jitterSliceImages.Add(jitterSliceImage);
+            images.Add(jitterSliceImage);
         }
 
         var jitterTexture = new ImageTexture3D();
         var error = jitterTexture.Create(
             Image.Format.Rgba8,
-            volumeSize,
-            volumeSize,
-            volumeSize,
+            JitterSize,
+            JitterSize,
+            JitterSize,
             false,
             images);
         foreach (var image in images)

@@ -167,10 +167,9 @@ internal sealed class PpAssetIndex
             stream.Position = Sb3HeaderPrefixSize + (long)i * Sb3NameSize;
             stream.ReadExactly(name);
             DecodeSb3(name);
-            Dictionary<string, Member> memberIndex = members;
             string memberName = ReadName(name);
             var entry = new Member(payloadOffset, memberByteCount);
-            memberIndex.TryAdd(memberName, entry);
+            members.TryAdd(memberName, entry);
             payloadOffset += memberByteCount;
         }
 
@@ -225,11 +224,10 @@ internal sealed class PpAssetIndex
                 return null;
             }
 
-            Dictionary<string, Member> memberIndex = members;
             var name = directoryEntryBytes[..RetailNameSize];
             string memberName = ReadName(name);
             var entry = new Member(memberArchiveOffset, memberByteCount);
-            memberIndex.TryAdd(memberName, entry);
+            members.TryAdd(memberName, entry);
         }
 
         return members;

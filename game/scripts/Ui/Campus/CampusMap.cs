@@ -166,9 +166,8 @@ public partial class CampusMap : Control
                 Visible = false,
             };
             button.AddChild(shade);
-            var rooms = _rooms;
             var tile = new RoomTile(button, shade, sprite);
-            rooms.Add(room, tile);
+            _rooms.Add(room, tile);
             button.Draw += RefreshRoomPreview;
             button.Pressed += () =>
             {

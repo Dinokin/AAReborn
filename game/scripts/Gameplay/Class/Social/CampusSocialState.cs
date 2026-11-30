@@ -925,10 +925,9 @@ internal sealed partial class CampusSocialState
 
         int clubCategory = (uint)actor.Club < _clubs.Count ? _clubs[actor.Club].Category : 0;
 
-        CampusSocialRules trainingRules = rules;
         int trainingKind = action - FirstSoloTrainingAction;
 
-        return trainingRules.CompleteTraining(
+        return rules.CompleteTraining(
             trainingKind,
             clubCategory,
             actor,
