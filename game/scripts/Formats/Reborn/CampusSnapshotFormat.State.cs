@@ -1,4 +1,3 @@
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
@@ -53,8 +52,9 @@ internal static partial class CampusSnapshotFormat
     private static void WriteSession(BinaryWriter writer, CampusSessionCheckpoint session)
     {
         writer.Write(session.PlaytimeMs);
-        writer.Write(session.Random.Seed);
-        writer.Write(session.Random.State);
+        // The two former RNG words remain reserved in version 1.
+        writer.Write(0UL);
+        writer.Write(0UL);
         WriteMap(writer, session.CharacterIds, WriteCharacterId);
         WriteMap(writer, session.RemovedCharacterIds, WriteCharacterId);
     }
@@ -65,7 +65,10 @@ internal static partial class CampusSnapshotFormat
         if (!double.IsFinite(playtime) || playtime < 0)
             throw new InvalidDataException("Invalid saved class playtime.");
 
-        return new(playtime, new CampusRandomState(reader.ReadUInt64(), reader.ReadUInt64()), ReadMap(reader, ReadCharacterId), ReadMap(reader, ReadCharacterId));
+        _ = reader.ReadUInt64();
+        _ = reader.ReadUInt64();
+
+        return new(playtime, ReadMap(reader, ReadCharacterId), ReadMap(reader, ReadCharacterId));
     }
 
     private static void WriteCharacterId(BinaryWriter writer, Guid characterId)

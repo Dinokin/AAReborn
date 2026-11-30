@@ -109,7 +109,7 @@ public partial class GameRoot
                     actors,
                     appearances,
                     encounterBackdrop,
-                    new(session, styles, campus.EncounterPeriod));
+                    new(session, styles, campus.Period));
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
@@ -157,7 +157,7 @@ public partial class GameRoot
                         return;
                     }
 
-                    var encounterPeriod = campus.EncounterPeriod;
+                    var encounterPeriod = campus.Period;
                     if (!screen.PresentInterruption(
                         interruption,
                         activeDetails,

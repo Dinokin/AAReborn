@@ -1,3 +1,5 @@
+using AAReborn.Characters.Rendering;
+using AAReborn.AssetLoading;
 using Godot;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
@@ -206,7 +208,7 @@ public partial class WardrobeScreen
                 () => SetSelection(choice, skirtLength: false),
                 _socksPanel);
             string socksArt = $"sp_00_01_{(Member.Gender == 0 ? MaleStyleIconGroup : FemaleStyleIconGroup):D2}_{socksIndex:D2}.tga";
-            button.TextureNormal = Texture(socksArt);
+            button.TextureNormal = Assets.Instance.Texture(socksArt);
             button.AccessibilityName = Member.Gender == 0 ? (socksIndex == 0 ? "No socks" : "Socks") : FemaleSocks[socksIndex];
             AddSelection(button);
             _socksButtons.Add(button);
@@ -256,7 +258,7 @@ public partial class WardrobeScreen
                 () => SelectPart(part),
                 _partsPanel);
             string partArt = $"sp_00_04_01_{partIndex:D2}.tga";
-            button.TextureNormal = Texture(partArt);
+            button.TextureNormal = Assets.Instance.Texture(partArt);
             button.AccessibilityName = PartNames[partIndex];
             AddSelection(button);
             _partButtons.Add(button);
@@ -280,9 +282,9 @@ public partial class WardrobeScreen
             _colorPanel,
             BrightnessBounds,
             PickBrightness);
-        var paletteCursorTexture = Texture("sp_00_05_01_01.tga");
+        var paletteCursorTexture = Assets.Instance.Texture("sp_00_05_01_01.tga");
         _paletteCursor = AddArt(PaletteCursorBounds, paletteCursorTexture, _colorPanel);
-        var brightnessCursorTexture = Texture("sp_00_05_01_00.tga");
+        var brightnessCursorTexture = Assets.Instance.Texture("sp_00_05_01_00.tga");
         _brightnessCursor = AddArt(BrightnessCursorBounds, brightnessCursorTexture, _colorPanel);
         _currentColor = AddSwatch(_colorPanel, CurrentSwatchPosition);
         _copiedColor = AddSwatch(_colorPanel, CopiedSwatchPosition);
@@ -315,7 +317,7 @@ public partial class WardrobeScreen
             LightnessDragBounds,
             point => SetAdjustment(point.X, hue: false),
             editPose: true);
-        var knob = Texture("sp_00_05_01_01.tga");
+        var knob = Assets.Instance.Texture("sp_00_05_01_01.tga");
         _hueCursor = AddArt(HueCursorBounds, knob, _adjustPanel);
         _lightnessCursor = AddArt(LightnessCursorBounds, knob, _adjustPanel);
         _textureTab = AddButton(
@@ -522,15 +524,6 @@ public partial class WardrobeScreen
         RefreshColor();
     }
 
-    private static Color RgbColor(uint color)
-    {
-        byte red = (byte)(color >> 16);
-        byte green = (byte)(color >> 8);
-        byte blue = (byte)color;
-
-        return Color.Color8(red, green, blue);
-    }
-
     private void PickPaletteColor(Vector2 point)
     {
         float hue = point.X;
@@ -551,7 +544,7 @@ public partial class WardrobeScreen
     private void LoadColor()
     {
         uint packedColor = ReadPartColor();
-        var partColor = RgbColor(packedColor);
+        var partColor = CharacterModel.ReadAppearanceColor(packedColor);
         _paletteHsv = new Vector3(partColor.H, partColor.S, partColor.V);
         RefreshColor();
     }
@@ -559,7 +552,7 @@ public partial class WardrobeScreen
     private void RefreshColor()
     {
         uint packedColor = ReadPartColor();
-        var color = RgbColor(packedColor);
+        var color = CharacterModel.ReadAppearanceColor(packedColor);
         _currentColor.Color = color;
         var paletteCursor = _paletteCursor;
         var palettePosition = PaletteBounds.Position;
@@ -577,7 +570,7 @@ public partial class WardrobeScreen
     {
         uint color = ReadPartColor();
         _clipboard = color;
-        _copiedColor.Color = RgbColor(color);
+        _copiedColor.Color = CharacterModel.ReadAppearanceColor(color);
         _copiedColor.Show();
         _paste.Disabled = false;
         SelectionChanged?.Invoke();
@@ -766,7 +759,7 @@ public partial class WardrobeScreen
         };
         AddChild(panel);
         global::Godot.Rect2 artBounds = new Rect2(Vector2.Zero, bounds.Size);
-        global::Godot.Texture2D? panelTexture = Texture(art);
+        global::Godot.Texture2D? panelTexture = Assets.Instance.Texture(art);
         AddArt(artBounds, panelTexture, panel);
 
         return panel;

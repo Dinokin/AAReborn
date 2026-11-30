@@ -24,7 +24,7 @@ internal sealed partial class CampusAutonomy
             return PrepareLeg(routine);
         }
 
-        if (!_social.CanResolveNpcRomance(routine.Plan.Action, routine.Seat, targetSeat, _class, actor.Room))
+        if (!_social.CanResolveNpcRomance(routine.Plan.Action, routine.Seat, targetSeat, actor.Room))
             return false;
 
         if (IsManualPlayer(targetSeat))
@@ -52,14 +52,14 @@ internal sealed partial class CampusAutonomy
             routine.Seat,
             targetSeat,
             actor.Room,
-            Draw);
+            _draw);
         var outcome = _social.ResolveNpcRomance(
             routine.Plan.Action,
             routine.Seat,
             targetSeat,
             _class,
             actor.Room,
-            Draw,
+            _draw,
             provisionalOutcome =>
             {
                 foreach (var line in _lowTalk.Select(provisionalOutcome, _class, _social))

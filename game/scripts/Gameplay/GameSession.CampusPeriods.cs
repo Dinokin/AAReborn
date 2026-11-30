@@ -1,4 +1,5 @@
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
@@ -89,7 +90,7 @@ public partial class GameSession
 
     internal int SelectTeacherDismissalTableSeat(ClassData details)
     {
-        int selected = Social.SelectNewcomer(CampusSocialState.Draw);
+        int selected = Social.SelectNewcomer(CampusRandom.Draw);
 
         return details.Roster.ContainsKey(selected) ? selected : TeacherSeat;
     }
@@ -98,7 +99,7 @@ public partial class GameSession
     {
         int[] loadedSeats = details.Roster.Keys.ToArray();
         Social.SettlePeriod(period, details.Weekday, loadedSeats);
-        int newcomer = period is CampusPeriod.BeforeClass or CampusPeriod.Home ? -1 : Social.SelectNewcomer(CampusSocialState.Draw);
+        int newcomer = period is CampusPeriod.BeforeClass or CampusPeriod.Home ? -1 : Social.SelectNewcomer(CampusRandom.Draw);
         autonomy?.Reset(retainAutomaticDate);
 
         return newcomer;
@@ -106,7 +107,7 @@ public partial class GameSession
 
     internal void InitializeCampusWorld(CampusWorld world, CampusActorLocation entrance, bool beginMorning, CampusWorldCheckpoint? snapshot)
     {
-        world.AttachSchoolDay(Social);
+        Social.SchoolDay = world.SchoolDay;
         if (snapshot is not null)
         {
             world.RestoreCheckpoint(snapshot, Social);
@@ -115,7 +116,7 @@ public partial class GameSession
         {
             world.Initialize(entrance);
             if (beginMorning)
-                world.PlaceMorningArrival(Social, CampusSocialState.Draw);
+                world.PlaceMorningArrival(Social, CampusRandom.Draw);
         }
 
         Modules?.AttachWorld(world);
@@ -124,7 +125,7 @@ public partial class GameSession
     internal void PlaceCampusPeriod(CampusWorld world, CampusAutonomy? autonomy, CampusPeriod period, bool sundayStation)
     {
         if (sundayStation)
-            world.PlaceSundayEveningPlayer(Social, CampusSocialState.Draw);
+            world.PlaceSundayEveningPlayer(Social, CampusRandom.Draw);
         else
             world.PlacePlayerForPeriod(period);
 

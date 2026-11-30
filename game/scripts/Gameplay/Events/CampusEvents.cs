@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
@@ -46,10 +47,6 @@ internal sealed class CampusEvents
     {
         get; private set;
     }
-    internal bool ManualAdvance
-    {
-        get; private set;
-    }
     internal CampusPeriod? PreparedPeriod
     {
         get; private set;
@@ -85,9 +82,8 @@ internal sealed class CampusEvents
         return social.TeacherAbsenceEnding(period) ? new(CampusEndingKind.TeacherAbsence) : null;
     }
 
-    internal void BeginPeriod(bool manual)
+    internal void BeginPeriod()
     {
-        ManualAdvance = manual;
         PreparedPeriod = null;
         TransitionElapsed = 0;
         Phase = CampusEventPhase.FadingOut;
@@ -168,7 +164,7 @@ internal sealed class CampusEvents
         switch (period)
         {
             case CampusPeriod.Homeroom:
-                var selection = session.Social.SelectHomeroomAnnouncement(details.Weekday, details.CycleDay, CampusSocialState.Draw, newcomerSeat);
+                var selection = session.Social.SelectHomeroomAnnouncement(details.Weekday, details.CycleDay, CampusRandom.Draw, newcomerSeat);
                 if ((selection.Row == TeacherRemovedAnnouncementRow || selection.AdditionalRows.Contains(TeacherRemovedAnnouncementRow)) &&
                     session.RemovedMemberName(GameSession.TeacherSeat) is { } removedTeacher)
                     selection = selection with

@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using Godot;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Class.Social;
@@ -15,8 +16,8 @@ internal sealed partial class CampusWorld
     internal void MarkSundayDatePartyReturn(int companion)
     {
         // 55E800 chooses a home-exit anchor separately for each returnee.
-        _sundayReturnees[details.PlayerSeat] = CampusSocialState.Draw() % SundayDateStationAnchorCount;
-        _sundayReturnees[companion] = CampusSocialState.Draw() % SundayDateStationAnchorCount;
+        _sundayReturnees[details.PlayerSeat] = CampusRandom.Draw() % SundayDateStationAnchorCount;
+        _sundayReturnees[companion] = CampusRandom.Draw() % SundayDateStationAnchorCount;
     }
 
     internal Transform3D? SundayDateStationPose(int seat)

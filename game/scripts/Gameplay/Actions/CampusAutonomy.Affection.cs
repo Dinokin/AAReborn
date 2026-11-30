@@ -107,12 +107,11 @@ internal sealed partial class CampusAutonomy
             routine.Seat,
             targetSeat,
             actor.Room,
-            Draw);
+            _draw);
         global::AAReborn.Gameplay.Class.Social.CampusSocialState affectionSocialState = _social;
         int affectionActionId = routine.Plan.Action;
         int initiatorSeat = routine.Seat;
         int recipientSeat = targetSeat;
-        global::System.Func<int> affectionDraw = Draw;
         int conversationRoom = actor.Room;
         int cycleDay = _class.CycleDay;
         int roomOccupantCount = RoomOccupants(actor.Room);
@@ -120,7 +119,7 @@ internal sealed partial class CampusAutonomy
             affectionActionId,
             initiatorSeat,
             recipientSeat,
-            affectionDraw,
+            _draw,
             conversationRoom,
             cycleDay,
             roomOccupantCount,

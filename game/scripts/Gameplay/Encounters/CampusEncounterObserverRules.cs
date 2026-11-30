@@ -151,15 +151,10 @@ internal static class CampusEncounterObserverRules
                 }
             }
 
-            weights[reactionColumn] = Round(reactionWeight);
+            weights[reactionColumn] = CampusAiMath.RoundWeight(reactionWeight);
         }
 
         return weights;
     }
 
-    // Native floor for small positive weights, then half-away-from-zero conversion.
-    internal static int Round(float weight)
-    {
-        return CampusAiMath.RoundWeight(weight);
-    }
 }

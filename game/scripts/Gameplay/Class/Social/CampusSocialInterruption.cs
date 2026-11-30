@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Content.Original;
 
@@ -140,7 +141,7 @@ internal sealed partial class CampusSocialState
         score *= actor.HasTrait(ContestIndecisiveTrait) ? ChallengeResponseFactor(19) : 1;
         score *= actor.HasTrait(ContestAbsentmindedTrait) ? ChallengeResponseFactor(20) : 1;
         score *= actor.HasTrait(ContestCompetitiveTrait) ? ChallengeResponseFactor(21) : 1;
-        int roll = Draw() % ResponseLotterySize;
+        int roll = CampusRandom.Draw() % ResponseLotterySize;
         if (score <= 0)
         {
             return (int)CampusResponse.Refused;
@@ -159,7 +160,7 @@ internal sealed partial class CampusSocialState
             var rules = GetRules();
             if (rules is not null)
             {
-                int ignoreDraw = Draw();
+                int ignoreDraw = CampusRandom.Draw();
                 if (rules.Ignores((int)CampusAction.NeverMind, ignoreDraw))
                 {
                     return (int)CampusResponse.Pardon;
@@ -231,7 +232,7 @@ internal sealed partial class CampusSocialState
 
         return leaders[0] switch
         {
-            0 => loveDifference == 0 ? Draw() % ContestWinnerCount : loveDifference > 0 ? 0 : 1,
+            0 => loveDifference == 0 ? CampusRandom.Draw() % ContestWinnerCount : loveDifference > 0 ? 0 : 1,
             1 => playerLover ? 0 : 1,
             2 => playerLover ? 1 : 0,
             _ => actor.HasTrait(PardonTraitIndex) ? 3 : 2,

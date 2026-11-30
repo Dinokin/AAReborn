@@ -31,8 +31,8 @@ internal sealed partial class CampusSocialState
                 EncounterSecondContactHistoryType
             })
             {
-                _actors[firstSeat].RecordEvent(contactHistoryType, 1, secondSeat);
-                _actors[secondSeat].RecordEvent(contactHistoryType, 1, firstSeat);
+                _actors[firstSeat].Status.RecordEvent(contactHistoryType, 1, secondSeat);
+                _actors[secondSeat].Status.RecordEvent(contactHistoryType, 1, firstSeat);
             }
         }
     }
@@ -125,17 +125,17 @@ internal sealed partial class CampusSocialState
             }
 
             ApplyEffects();
-            roles[(int)EncounterInterruptionRole.Other].RecordEvent(
+            roles[(int)EncounterInterruptionRole.Other].Status.RecordEvent(
                 contestedHistory,
                 winner ?? -1,
                 selected,
                 observer);
-            roles[(int)EncounterInterruptionRole.Target].RecordEvent(
+            roles[(int)EncounterInterruptionRole.Target].Status.RecordEvent(
                 contestHistory,
                 winner == observer ? 0 : winner == selected ? 1 : -1,
                 otherSeat,
                 selected);
-            roles[(int)EncounterInterruptionRole.Observer].RecordEvent(
+            roles[(int)EncounterInterruptionRole.Observer].Status.RecordEvent(
                 contestHistory,
                 winner == selected ? 0 : winner == observer ? 1 : -1,
                 otherSeat,
@@ -176,8 +176,8 @@ internal sealed partial class CampusSocialState
                 EncounterSecondContactHistoryType
             })
             {
-                roles[firstRole].RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
-                roles[secondRole].RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
+                roles[firstRole].Status.RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
+                roles[secondRole].Status.RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
             }
         }
 

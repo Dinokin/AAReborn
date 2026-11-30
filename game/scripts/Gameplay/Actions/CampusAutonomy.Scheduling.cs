@@ -44,7 +44,7 @@ internal sealed partial class CampusAutonomy
         // 55BA10 shuffles the full roster on every active update, including the manual
         // player's slot, before eligibility checks. Individual timers gate new plans.
         var order = _class.Roster.Keys.ToArray();
-        CampusRandom.Shuffle(order, Draw);
+        CampusRandom.Shuffle(order, _draw);
         _ineligiblePlanners.Clear();
         bool submittedPlan = false;
         if (_discardedScore is { IsCompleted: true })
@@ -238,7 +238,7 @@ internal sealed partial class CampusAutonomy
         if (_social.Modules is { } modules)
         {
             int generation = _planningGeneration;
-            if (modules.ReviseNpcPlan(actorSeat, plan, actorRoom, Draw) is not { } revised || generation != _planningGeneration)
+            if (modules.ReviseNpcPlan(actorSeat, plan, actorRoom, _draw) is not { } revised || generation != _planningGeneration)
                 return false;
 
             plan = revised;
@@ -315,10 +315,4 @@ internal sealed partial class CampusAutonomy
         _ineligiblePlanners.Clear();
     }
 
-    private int Draw()
-    {
-        if (_callbacks.Draw is { } draw) return draw();
-
-        return CampusRandom.Draw();
-    }
 }

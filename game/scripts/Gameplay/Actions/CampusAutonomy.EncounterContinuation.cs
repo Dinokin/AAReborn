@@ -24,7 +24,7 @@ internal sealed partial class CampusAutonomy
         int? selected = _social.SelectEncounterContinuationOperation(
             observer,
             nearby,
-            Draw);
+            _draw);
         if (selected is not { } reactionToken)
         {
             return false;
@@ -46,7 +46,7 @@ internal sealed partial class CampusAutonomy
             observer,
             continuation.OtherSeat,
             NoActivitySeat,
-            Draw,
+            _draw,
             reactionCategory: (int)NpcReactionCategory.EncounterContinuation);
         _social.RecordEncounterReactionHistory(
             observer,

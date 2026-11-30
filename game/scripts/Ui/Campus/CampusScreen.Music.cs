@@ -1,12 +1,11 @@
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private readonly CampusMusicTiming _musicTiming = new(CampusSocialState.Draw);
+    private readonly CampusMusicTiming _musicTiming = new();
 
     internal event Action<CampusMusicRequest>? MusicRequested;
     internal Func<CampusMusicPlayback>? ReadMusicPlayback { get; set; }

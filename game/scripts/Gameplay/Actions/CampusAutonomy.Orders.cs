@@ -51,9 +51,9 @@ internal sealed partial class CampusAutonomy
                 FollowingPlayer = true,
                 Stage = RoutineStage.Following,
                 LastFollowerRoom = location.Room,
-                Until = (ApproachFollowMinimumMilliseconds + Draw() % ApproachFollowDelayChoices) / CampusMillisecondsPerSecond,
+                Until = (ApproachFollowMinimumMilliseconds + _draw() % ApproachFollowDelayChoices) / CampusMillisecondsPerSecond,
             };
-            _ = Draw();
+            _ = _draw();
             _routines[recipientSeat] = follower;
 
             return true;
@@ -121,8 +121,8 @@ internal sealed partial class CampusAutonomy
 
         void StartTracking(int actor, int target, int room)
         {
-            _ = Draw();
-            _ = Draw();
+            _ = _draw();
+            _ = _draw();
             _routines[actor] = new Routine(actor, new NpcPlan((int)CampusAction.FollowMe, target, room), running: false)
             {
                 TravelOnly = true,
@@ -166,7 +166,7 @@ internal sealed partial class CampusAutonomy
             return;
 
         // 4BA310 and 565750 evaluate the follower after accepting the player's route.
-        var outcome = _social.ResolveConflict((int)CampusAction.FollowMe, _class.PlayerSeat, seat, draw: Draw,
+        var outcome = _social.ResolveConflict((int)CampusAction.FollowMe, _class.PlayerSeat, seat, draw: _draw,
             initiatorDestination: destination, destinationUnoccupied: RoomOccupants(destination) == 0);
         if (outcome?.Response == (int)CampusResponse.Accepted)
             return;

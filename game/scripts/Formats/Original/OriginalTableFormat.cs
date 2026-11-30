@@ -29,8 +29,7 @@ internal static class OriginalTableFormat
 
     internal static IEnumerable<string[]> ReadEncounterRows(byte[] bytes)
     {
-        using var reader = new StringReader(ShiftJis.GetString(bytes));
-        while (reader.ReadLine() is { } line)
+        foreach (string line in ReadLines(bytes))
             yield return line.Split('\t', StringSplitOptions.TrimEntries);
     }
 

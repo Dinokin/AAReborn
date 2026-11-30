@@ -52,11 +52,11 @@ public partial class BedroomScreen : ClassMenuScreen
         }
 
         var roster = GetNode<TextureButton>("HUD/Roster");
-        roster.TextureNormal = Texture("sp_07_00_00.tga");
+        roster.TextureNormal = Assets.Instance.Texture("sp_07_00_00.tga");
         roster.Pressed += () => ActionRequested?.Invoke(MenuAction.Roster, roster);
         StyleButton(roster, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
         var sleep = GetNode<TextureButton>("HUD/Sleep");
-        sleep.TextureNormal = Texture("sp_07_00_02.tga");
+        sleep.TextureNormal = Assets.Instance.Texture("sp_07_00_02.tga");
         sleep.Pressed += () => ActionRequested?.Invoke(MenuAction.Sleep, sleep);
         StyleButton(sleep, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
         var depart = GetNode<TextureButton>("HUD/Depart");
@@ -73,7 +73,7 @@ public partial class BedroomScreen : ClassMenuScreen
         bool sunday = saves.Weekday == DayOfWeek.Sunday;
         var weekday = GetNode<TextureRect>("HUD/Weekday");
         string weekdayArt = $"sp_06_02_{(int)saves.Weekday:00}.tga";
-        weekday.Texture = Texture(weekdayArt);
+        weekday.Texture = Assets.Instance.Texture(weekdayArt);
         weekday.AccessibilityName = saves.Weekday.ToString();
 
         GetNode<TextureButton>("Save").Visible = !morning;
@@ -91,7 +91,7 @@ public partial class BedroomScreen : ClassMenuScreen
         if (morning)
         {
             string departArt = sunday ? "sp_07_00_03.tga" : "sp_07_00_01.tga";
-            depart.TextureNormal = Texture(departArt);
+            depart.TextureNormal = Assets.Instance.Texture(departArt);
             depart.AccessibilityName = sunday ? "Go out" : "Go to campus";
         }
     }
@@ -113,7 +113,7 @@ public partial class BedroomScreen : ClassMenuScreen
             Size = new Vector2(FooterButtonSize, FooterButtonSize),
             IgnoreTextureSize = true,
             StretchMode = TextureButton.StretchModeEnum.Scale,
-            TextureNormal = Texture(asset),
+            TextureNormal = Assets.Instance.Texture(asset),
         };
         button.Pressed += () => ActionRequested?.Invoke(action, button);
         AddChild(button);

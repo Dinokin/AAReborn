@@ -1,4 +1,3 @@
-using System.Text;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
@@ -17,7 +16,6 @@ internal static partial class CharacterModel
     private const string Maker = "jg2e01_00_00";
     private const string MakerTextures = "jg2e03_00_00";
     private const string Clothing = "jg2p01_00_00";
-    private const int ShiftJisCodePage = 932;
     private const int FramePartNameOffset = 6;
     private const float ThumbnailHeadHeight = 18;
     private const int FigureCount = 3;
@@ -57,17 +55,13 @@ internal static partial class CharacterModel
     private const int DefaultConversationClip = 59;
     private const int CardSkinColorOffset = OriginalCardFields.SkinColor;
     private const int CardMosaicOffset = OriginalCardFields.Mosaic;
-    private const int CardEyeProportionCount = 5;
     private const int CardIrisShapeOffset = OriginalCardFields.IrisShape;
-    private const int CardIrisProportionCount = 3;
     private const int CardEyelidOffset = OriginalCardFields.Eyelid;
     private const int CardUpperLashOffset = OriginalCardFields.UpperLash;
     private const int CardLowerLashOffset = OriginalCardFields.LowerLash;
-    private const int CardLashSelectionCount = 3;
     private const char LastIrisFrameSuffix = '3';
     private const char LastFaceLayerFrameSuffix = '7';
     private const int CardMoleOffset = OriginalCardFields.Mole0;
-    private const int CardMoleCount = 4;
     private const int EditingClipOffset = 4;
     private const int MaleCreatorStandingClip = 1;
     private const int FemaleCreatorDignifiedStandingClip = 7;
@@ -76,7 +70,6 @@ internal static partial class CharacterModel
     private const string GlassesAnchorName = "AS00_N_megane";
     private const string WornCondomFrame = "S00_O_gomu00";
     private const string WornCondomMetadata = "native_worn_condom";
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
     internal readonly record struct BuildResult(Node3D Model, WardrobeActions? WardrobeActions, Action<int, CharacterFaceExpression?>? ChangeConversationPose)
     {
@@ -94,7 +87,7 @@ internal static partial class CharacterModel
         internal byte[]? Kys { get; init; }
     }
 
-    private sealed record FaceBuild(Dictionary<string, Transform3D> Rig, CharacterFaceAnimation? Animation, Transform3D? ClosedBrow);
+    private sealed record FaceBuild(Dictionary<string, Transform3D> Rig, CharacterFaceAnimation? Animation);
 
     internal sealed record WardrobeActions(Action<int> UpdateMaterial, Action<bool> UpdateLegs, Action UpdateSkirt, Action<bool>? UpdatePose = null);
 
@@ -451,7 +444,7 @@ internal static partial class CharacterModel
                 name => IsBodyFrameEnabled(name) && name != accessoryFrame && (encounter is not null || name != WornCondomFrame));
             var bodyMeshes = preparedMaleConversation ? new List<MeshInstance3D>() : null;
             IReadOnlyDictionary<string, Transform3D> sharedBodyFrames = rig;
-            IReadOnlySet<string>? hiddenBodyMaterials = encounter is null ? CharacterBodyVisibility.TransparentPreviewMaterials(male) : null;
+            IReadOnlySet<string>? hiddenBodyMaterials = encounter is null ? OriginalBodyVisibility.TransparentMaterials(male) : null;
             AddMeshes(model, bodyMeshSource, bodyFrameRoot, bodyOriginTransform, colors, name => IsConversationAccessory(name) || isBodyFrameVisible(name), sharedBodyFrames,
                 skinRig: bodyRig, created: bodyMeshes, hiddenMaterials: hiddenBodyMaterials, editableMeshes: meshParts, skinRigidFrames: liveSliders);
             var conversationAccessoryMeshes = bodyMeshes?.Where(mesh => IsConversationAccessory(mesh.GetMeta(CreatorSourceFrameMetadata).AsString())).ToArray();
@@ -586,7 +579,7 @@ internal static partial class CharacterModel
             bindAppearance?.Invoke(appearanceSettings =>
             {
                 var previousVisibility = overrides!.Appearance?.MeshVisibility ?? [];
-                overrides.WithAppearance(appearanceSettings);
+                overrides.SetAppearance(appearanceSettings);
                 var currentVisibility = appearanceSettings?.MeshVisibility ?? [];
                 if (!previousVisibility.SequenceEqual(currentVisibility))
                 {
@@ -650,8 +643,8 @@ internal static partial class CharacterModel
                 CharacterConversationGaze? gaze = null;
                 if (eyeData is not null && neckData is not null)
                 {
-                    var eyeDescriptor = CharacterConversationGaze.ReadEyes(eyeData);
-                    var neckDescriptor = CharacterConversationGaze.ReadNeck(neckData);
+                    var eyeDescriptor = CharacterGazeFormat.ReadEyes(eyeData);
+                    var neckDescriptor = CharacterGazeFormat.ReadNeck(neckData);
                     gaze = new CharacterConversationGaze(eyeDescriptor, neckDescriptor);
                 }
 
@@ -1360,7 +1353,7 @@ internal static partial class CharacterModel
                         if (CreatorFaceLayer(name, prefix)) mesh.Visible = faceVisibility(name);
                     }
 
-                return new FaceBuild(rig, animation, facePose.ClosedBrow);
+                return new FaceBuild(rig, animation);
             }
         }
         catch

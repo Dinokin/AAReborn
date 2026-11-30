@@ -88,12 +88,12 @@ internal sealed partial class CampusAutonomy
             return;
         }
 
-        observationController.MovementLimitMs = MovementMinimumLimitMilliseconds + Draw() % MovementLimitChoices;
-        _ = Draw(); //literalfloat00736354 is0:10 + rand*unit*0, still draws.
+        observationController.MovementLimitMs = MovementMinimumLimitMilliseconds + _draw() % MovementLimitChoices;
+        _ = _draw(); //literalfloat00736354 is0:10 + rand*unit*0, still draws.
         observationController.ReactInitially = observationController.ReactsToEncounter && routine.Plan.TargetSeat is { } observedSeat &&
             ReadAiActivity(observedSeat).IsEncounterActive && CanStartEncounterObservationMotion(routine, observedSeat);
-        routine.ApproachFollowMilliseconds = ApproachFollowMinimumMilliseconds + Draw() % ApproachFollowDelayChoices;
-        routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + Draw() % ApproachWaitDelayChoices;
+        routine.ApproachFollowMilliseconds = ApproachFollowMinimumMilliseconds + _draw() % ApproachFollowDelayChoices;
+        routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + _draw() % ApproachWaitDelayChoices;
         observationController.Initialized = true;
     }
 
@@ -203,7 +203,7 @@ internal sealed partial class CampusAutonomy
             const float minimumRate = .7f;
             const int rateRangeBits = 0x3f000001;
             float range = BitConverter.Int32BitsToSingle(rateRangeBits);
-            rate = CampusRandom.ToUnit(Draw()) * range + minimumRate;
+            rate = CampusRandom.ToUnit(_draw()) * range + minimumRate;
         }
         SetPublicFightObservationMotion(routine.Seat, observedSeat, react, rate);
 

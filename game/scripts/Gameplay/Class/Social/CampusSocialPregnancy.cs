@@ -23,8 +23,8 @@ internal sealed partial class CampusSocialState
         void RecordContact(int ownerSeat, int counterpartSeat)
         {
             var actor = _actors[ownerSeat];
-            actor.RecordEvent(PregnancyContactHistory, PregnancyContactValue, counterpartSeat);
-            actor.RecordEvent(PregnancyConversationHistory, PregnancyContactValue, counterpartSeat);
+            actor.Status.RecordEvent(PregnancyContactHistory, PregnancyContactValue, counterpartSeat);
+            actor.Status.RecordEvent(PregnancyConversationHistory, PregnancyContactValue, counterpartSeat);
             actor.RefreshContactHistory(counterpartSeat);
         }
     }
@@ -81,7 +81,7 @@ internal sealed partial class CampusSocialState
 
         CampusRandom.Shuffle(
             candidates,
-            draw ?? Draw);
+            draw ?? CampusRandom.Draw);
 
         return candidates[0];
     }

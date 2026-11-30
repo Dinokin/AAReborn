@@ -74,7 +74,7 @@ internal sealed partial class CampusSocialState
             ignoreRequestEvent => ignoreRequestEvent.Class <= GreetingIgnoreMaximumAge && ignoreRequestEvent.Payload == GreetingIgnoreValue && ignoreRequestEvent.Matches(-1, speakerSeat, listenerSeat));
         if (hasAcceptedIgnoreRequest)
         {
-            listener.RecordEvent((int)GreetingHistory.IgnoredContact, GreetingMarkerValue, speakerSeat);
+            listener.Status.RecordEvent((int)GreetingHistory.IgnoredContact, GreetingMarkerValue, speakerSeat);
 
             return new(CampusGreetingRow.Ignore);
         }
@@ -174,7 +174,7 @@ internal sealed partial class CampusSocialState
             }
         }
 
-        draw ??= Draw;
+        draw ??= CampusRandom.Draw;
         if (candidates.Count != 0)
         {
             CampusRandom.Shuffle(
@@ -327,7 +327,7 @@ internal sealed partial class CampusSocialState
         }
         if (marker is { } history)
         {
-            speaker.RecordEvent((int)history, GreetingMarkerValue, listenerSeat);
+            speaker.Status.RecordEvent((int)history, GreetingMarkerValue, listenerSeat);
         }
     }
 }

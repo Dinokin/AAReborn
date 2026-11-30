@@ -15,24 +15,9 @@ internal sealed record XlModel
     private const uint HemisphereLightingVersion = 3;
     private const uint LightFlagsVersion = 4;
     private const uint LightOrientationVersion = 5;
+    private const int LightRangeAndConeScalarCount = 7;
 
-    public uint Version
-    {
-        get;
-    }
-    public byte HeaderByte
-    {
-        get;
-    }
     public uint GlobalAmbient
-    {
-        get;
-    }
-    public uint? AmbientAnimationTrackId
-    {
-        get;
-    }
-    public XlHemisphereLighting? HemisphereLighting
     {
         get;
     }
@@ -41,19 +26,9 @@ internal sealed record XlModel
         get;
     }
 
-    private XlModel(
-        uint version,
-        byte headerByte,
-        uint ambient,
-        uint? ambientAnimationTrackId,
-        XlHemisphereLighting? hemisphereLighting,
-        XlLight[] lights)
+    private XlModel(uint ambient, XlLight[] lights)
     {
-        Version = version;
-        HeaderByte = headerByte;
         GlobalAmbient = ambient;
-        AmbientAnimationTrackId = ambientAnimationTrackId;
-        HemisphereLighting = hemisphereLighting;
         Lights = new ReadOnlyCollection<XlLight>(lights);
     }
 
@@ -96,23 +71,19 @@ internal sealed record XlModel
                 throw new InvalidDataException("Unsupported AA2 lighting version.");
             }
 
-            byte headerByte = Byte();
+            _ = Byte();
             uint ambient = UInt32();
-            uint? ambientAnimationTrackId = version >= ExtendedHeaderVersion ? UInt32() : null;
-            // Keep pitch/yaw as raw words to preserve the file's exact float bit patterns.
-            XlHemisphereLighting? hemisphereLighting = null;
+            if (version >= ExtendedHeaderVersion)
+                _ = UInt32();
+
             if (version >= HemisphereLightingVersion)
             {
-                uint skyColor = UInt32();
-                uint groundColor = UInt32();
-                uint pitchBits = UInt32();
-                uint yawBits = UInt32();
-                hemisphereLighting = new XlHemisphereLighting(
-                    skyColor,
-                    groundColor,
-                    pitchBits,
-                    yawBits);
+                _ = UInt32();
+                _ = UInt32();
+                _ = UInt32();
+                _ = UInt32();
             }
+
             var lights = new XlLight[Byte()];
             for (int i = 0; i < lights.Length; i++)
             {
@@ -124,13 +95,7 @@ internal sealed record XlModel
                 throw new InvalidDataException("Unexpected data after the AA2 lighting records.");
             }
 
-            return new XlModel(
-                version,
-                headerByte,
-                ambient,
-                ambientAnimationTrackId,
-                hemisphereLighting,
-                lights);
+            return new XlModel(ambient, lights);
         }
 
         private XlLight ReadLight(uint version)
@@ -143,11 +108,12 @@ internal sealed record XlModel
             var diffuse = Vector4();
             var specular = Vector4();
             var ambient = Vector4();
-            var position = Vector3();
-            var direction = Vector3();
-            float range = Float(), falloff = Float();
-            float attenuation0 = Float(), attenuation1 = Float(), attenuation2 = Float();
-            float theta = Float(), phi = Float();
+            // Rendering uses the matrix and attachment. Validate the disk vectors, range, falloff, attenuation and cone angles before reading the matrix.
+            _ = Vector3();
+            _ = Vector3();
+            for (int scalar = 0; scalar < LightRangeAndConeScalarCount; scalar++)
+                _ = Float();
+
             float matrixM11 = Float();
             float matrixM12 = Float();
             float matrixM13 = Float();
@@ -181,7 +147,9 @@ internal sealed record XlModel
                 matrixM42,
                 matrixM43,
                 matrixM44);
-            uint? animationTrackId = version >= ExtendedHeaderVersion ? UInt32() : null;
+            if (version >= ExtendedHeaderVersion)
+                _ = UInt32();
+
             byte flags = version >= LightFlagsVersion ? Byte() : (byte)0;
             float? pitch = null, yaw = null, roll = null;
             Vector3? translation = null;
@@ -194,8 +162,6 @@ internal sealed record XlModel
                 translation = Vector3();
             }
 
-            // Preserve disk fields. Native 0x606650 subsequently derives position and direction
-            // from the row-major matrix and attachment; that belongs to the lighting consumer.
             return new XlLight(
                 name,
                 attachment,
@@ -204,17 +170,7 @@ internal sealed record XlModel
                 diffuse,
                 specular,
                 ambient,
-                position,
-                direction,
-                range,
-                falloff,
-                attenuation0,
-                attenuation1,
-                attenuation2,
-                theta,
-                phi,
                 matrix,
-                animationTrackId,
                 flags,
                 pitch,
                 yaw,
@@ -314,25 +270,9 @@ internal sealed record XlLight(
     Vector4 Diffuse,
     Vector4 Specular,
     Vector4 Ambient,
-    Vector3 Position,
-    Vector3 Direction,
-    float Range,
-    float Falloff,
-    float Attenuation0,
-    float Attenuation1,
-    float Attenuation2,
-    float Theta,
-    float Phi,
     Matrix4x4 OriginalMatrix,
-    uint? AnimationTrackId,
     byte Flags,
     float? Pitch,
     float? Yaw,
     float? Roll,
     Vector3? Translation);
-
-internal readonly record struct XlHemisphereLighting(
-    uint SkyColor,
-    uint GroundColor,
-    uint PitchBits,
-    uint YawBits);

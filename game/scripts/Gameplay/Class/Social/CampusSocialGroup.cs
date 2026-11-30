@@ -55,11 +55,6 @@ internal sealed partial class CampusSocialState
         return _periodEventCompletions.Contains(periodCompletionKey);
     }
 
-    internal int IntroductionPopularityTier(int seat)
-    {
-        return PopularityTier(seat);
-    }
-
     // 57E960 passes [seat, low byte of popularity] records to the stable signed-byte sort at 584F30.
     internal bool IsIntroductionBottomThree(int seat)
     {
@@ -88,7 +83,7 @@ internal sealed partial class CampusSocialState
     {
         var relationshipKey = (participantSeat, initiatorSeat);
         bool autoPlayer = GameSession.EffectiveAutoPlayer;
-        if (!CampusGroupRules.SupportsPlayer(action) || initiatorSeat == participantSeat ||
+        if (!CampusGroupRules.Supports(action) || initiatorSeat == participantSeat ||
             participantSeat == _playerSeat && !autoPlayer ||
             !_actors.TryGetValue(initiatorSeat, out var initiator) || !_actors.TryGetValue(participantSeat, out var recipient) ||
             !_relationships.TryGetValue(relationshipKey, out var relation) ||
@@ -496,7 +491,7 @@ internal sealed partial class CampusSocialState
         {
             if (seat != group.Initiator && seat != subject && _actors.TryGetValue(seat, out var observer))
             {
-                observer.RecordEvent(
+                observer.Status.RecordEvent(
                     62,
                     1,
                     group.Initiator,
@@ -564,8 +559,8 @@ internal sealed partial class CampusSocialState
                     continue;
                 }
 
-                owner.RecordEvent(0, 1, other.Seat);
-                owner.RecordEvent(1, 1, other.Seat);
+                owner.Status.RecordEvent(0, 1, other.Seat);
+                owner.Status.RecordEvent(1, 1, other.Seat);
             }
         }
 
@@ -593,7 +588,7 @@ internal sealed partial class CampusSocialState
 
             return null;
 
-        Func<int> effectiveDraw = draw ?? Draw;
+        Func<int> effectiveDraw = draw ?? CampusRandom.Draw;
         CampusPeriod? absencePeriod = IsCampusTime(details, period) ? period : null;
 
         return ApplyGroup(
@@ -697,7 +692,7 @@ internal sealed partial class CampusSocialState
             3,
             initiator,
             attendees,
-            Draw,
+            CampusRandom.Draw,
             null);
         if (outcomeTier is not null && IsCampusTime(details, period))
         {
@@ -727,8 +722,8 @@ internal sealed partial class CampusSocialState
     {
         global::AAReborn.Gameplay.Class.Social.CampusSocialState.Actor absentActor = actor;
         int skippedPeriodCode = (int)period;
-        absentActor.RecordEvent(44, skippedPeriodCode, seats);
-        actor.RecordEvent(45, 0, seats);
+        absentActor.Status.RecordEvent(44, skippedPeriodCode, seats);
+        actor.Status.RecordEvent(45, 0, seats);
         RecordClassSkipped(actor.Seat);
     }
 
@@ -846,12 +841,12 @@ internal sealed partial class CampusSocialState
         {
             if (outcomeTier == GroupBestOutcome)
             {
-                actor.RecordEvent(18, outcomeTier, seats);
+                actor.Status.RecordEvent(18, outcomeTier, seats);
             }
 
             if (eventType is { } historyEventType)
             {
-                actor.RecordEvent(historyEventType, outcomeTier, seats);
+                actor.Status.RecordEvent(historyEventType, outcomeTier, seats);
                 // 568910 writes A5/A7/A6 for native events37/38/39; 519D30 clears them per period.
                 if (historyEventType is 37 or 38 or 39)
                 {

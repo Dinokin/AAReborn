@@ -91,7 +91,7 @@ internal sealed partial class CampusSocialState
 
     internal void RecordEncounterWitness(int observer, int visible, int partner)
     {
-        _actors[observer].RecordEvent(
+        _actors[observer].Status.RecordEvent(
             EncounterWitnessEvent,
             0,
             visible,
@@ -115,7 +115,7 @@ internal sealed partial class CampusSocialState
 
             if (visibleActivity.ControllerTargetSeat is { } target && target != visible)
             {
-                _actors[observer].RecordEvent(
+                _actors[observer].Status.RecordEvent(
                     SoloEncounterWitnessEvent,
                     0,
                     visible,
@@ -123,7 +123,7 @@ internal sealed partial class CampusSocialState
             }
             else
             {
-                _actors[observer].RecordEvent(SoloEncounterWitnessEvent, 0, visible);
+                _actors[observer].Status.RecordEvent(SoloEncounterWitnessEvent, 0, visible);
             }
         }
     }
@@ -131,10 +131,10 @@ internal sealed partial class CampusSocialState
     internal void RecordEncounterObserverSummons(int observerSeat)
     {
         const int summonsEvent = 55;
-        _actors[observerSeat].RecordEvent(summonsEvent, 0);
+        _actors[observerSeat].Status.RecordEvent(summonsEvent, 0);
     }
 
-    internal bool ApplyEncounterObservation(
+    internal void ApplyEncounterObservation(
         int reactionToken,
         int observer,
         int firstTargetSeat,
@@ -144,7 +144,7 @@ internal sealed partial class CampusSocialState
     {
         if (!_actors.TryGetValue(observer, out var actor) || GetRules() is not { } rules)
         {
-            return false;
+            return;
         }
 
         _actors.TryGetValue(firstTargetSeat, out var firstTargetActor);
@@ -165,7 +165,7 @@ internal sealed partial class CampusSocialState
         }
         if (_reactionRelationships is null || _reactionMoods is null || _reactionMoodTraits is null)
         {
-            return false;
+            return;
         }
 
         const int encounterContinuationCategory = (int)NpcReactionCategory.EncounterContinuation;
@@ -250,7 +250,5 @@ internal sealed partial class CampusSocialState
                 actor.RecordMoodSources(secondTargetActor, moods);
             }
         }
-
-        return true;
     }
 }

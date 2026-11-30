@@ -112,7 +112,6 @@ public partial class GameSession : Node
         _phase = ClassPhase.Night;
         _savedId = "";
         _elapsedMs = 0;
-        GameplayRandom.Randomize();
         OpenModules(null);
     }
 
@@ -160,13 +159,11 @@ public partial class GameSession : Node
         if (record.Resume?.Snapshot is { } snapshot)
         {
             _elapsedMs = snapshot.Session.PlaytimeMs;
-            GameplayRandom.RestoreState(snapshot.Session.Random);
             Social.RestoreCheckpoint(snapshot.Social);
         }
         else
         {
             _elapsedMs = record.PlaytimeMs;
-            GameplayRandom.Randomize();
         }
         OpenModules(record.ModuleState);
     }

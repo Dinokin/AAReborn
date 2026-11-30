@@ -120,7 +120,7 @@ public partial class WardrobeScreen : ClassMenuScreen
 
         var background = Member.Gender == 0 ? "sp_00_08_00_00.bmp" : "sp_00_08_00_01.bmp";
         global::Godot.Rect2 frameBounds = WardrobeFrameBounds;
-        global::Godot.Texture2D? frameTexture = Texture(background);
+        global::Godot.Texture2D? frameTexture = Assets.Instance.Texture(background);
         AddArt(frameBounds, frameTexture);
         var marker = new TextureRect
         {
@@ -141,10 +141,10 @@ public partial class WardrobeScreen : ClassMenuScreen
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         };
         global::Godot.Rect2 headerBounds = WardrobeTopBounds;
-        global::Godot.Texture2D? headerTexture = Texture("sp_00_08_00_02.bmp");
+        global::Godot.Texture2D? headerTexture = Assets.Instance.Texture("sp_00_08_00_02.bmp");
         AddArt(headerBounds, headerTexture);
         global::Godot.Rect2 footerBounds = WardrobeBottomBounds;
-        global::Godot.Texture2D? footerTexture = Texture("sp_00_08_00_03.bmp");
+        global::Godot.Texture2D? footerTexture = Assets.Instance.Texture("sp_00_08_00_03.bmp");
         AddArt(footerBounds, footerTexture);
         AddChild(marker);
         AddChild(_preview);
@@ -212,7 +212,7 @@ public partial class WardrobeScreen : ClassMenuScreen
 
         _expandedClothes = _styles.Count > (Member.Gender == 0 ? CompactMaleStyleCount : CompactFemaleStyleCount);
         string panelArt = _expandedClothes ? "sp_00_00_00_01.tga" : "sp_00_00_00_00.tga";
-        var panel = Texture(panelArt);
+        var panel = Assets.Instance.Texture(panelArt);
         float panelHeight = _expandedClothes ? ExpandedClothesPanelHeight : CompactClothesPanelHeight;
         global::Godot.Rect2 panelBounds = new Rect2(
             ClothesPanelX,
@@ -447,7 +447,7 @@ public partial class WardrobeScreen : ClassMenuScreen
             name,
             bounds,
             pressed);
-        button.TextureNormal = Texture(asset);
+        button.TextureNormal = Assets.Instance.Texture(asset);
         StyleButton(button);
 
         return button;

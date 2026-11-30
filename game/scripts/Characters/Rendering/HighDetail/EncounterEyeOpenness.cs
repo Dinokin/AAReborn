@@ -43,7 +43,7 @@ internal sealed class EncounterEyeOpenness
         if (total == 0)
             return Maximum;
 
-        int draw = CampusRandom.DrawPresentation() % total;
+        int draw = CampusRandom.Draw() % total;
         for (int closure = 0; closure < weights.Length; closure++)
         {
             draw -= Math.Max(weights[closure], 0);

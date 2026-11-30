@@ -27,6 +27,16 @@ internal static partial class CharacterModel
         internal bool Track { get; init; } = true;
     }
 
+    internal static Color ReadAppearanceColor(ReadOnlySpan<byte> card, int offset)
+    {
+        return ReadAppearanceColor(OriginalCardFields.ReadColor(card, offset));
+    }
+
+    internal static Color ReadAppearanceColor(uint packedColor)
+    {
+        return new Color((packedColor << 8) | byte.MaxValue);
+    }
+
     internal static void ComposeLowSkin(Image image, Color skin, float tanStrength)
     {
         Appearance.ComposeLowSkin(image, skin, tanStrength);
@@ -284,10 +294,10 @@ internal static partial class CharacterModel
             _underwear = outfit.UnderwearPattern;
             _iris = card[OriginalCardFields.EyeTexture];
             _highlight = card[OriginalCardFields.EyeHighlight];
-            _skin = ReadColor(card, OriginalCardFields.SkinColor);
+            _skin = ReadAppearanceColor(card, OriginalCardFields.SkinColor);
             FormattableString bodyHairName = $"{_prefix}_02_00_00_{card[OriginalCardFields.PubicShape]:D2}.tga";
             _bodyHairTexture = FormattableString.Invariant(bodyHairName);
-            _bodyHairTint = ReadColor(card, OriginalCardFields.PubicColor) with
+            _bodyHairTint = ReadAppearanceColor(card, OriginalCardFields.PubicColor) with
             {
                 A = card[OriginalCardFields.PubicOpacity] * PercentReciprocal
             };
@@ -299,11 +309,11 @@ internal static partial class CharacterModel
             float bodyDetailOpacity = card[OriginalCardFields.NippleOpacity] * PercentReciprocal;
             _bodyDetailOpacity = Mathf.Min(1, bodyDetailOpacity);
             _bodyTextureSlot = card[CardMosaicOffset];
-            _hair = ReadColor(card, OriginalCardFields.HairColor);
-            _glasses = ReadColor(card, OriginalCardFields.GlassesColor);
-            _brows = ReadColor(card, OriginalCardFields.EyebrowColor);
-            _leftEye = ReadColor(card, OriginalCardFields.LeftEyeColor);
-            _rightEye = ReadColor(card, OriginalCardFields.RightEyeColor);
+            _hair = ReadAppearanceColor(card, OriginalCardFields.HairColor);
+            _glasses = ReadAppearanceColor(card, OriginalCardFields.GlassesColor);
+            _brows = ReadAppearanceColor(card, OriginalCardFields.EyebrowColor);
+            _leftEye = ReadAppearanceColor(card, OriginalCardFields.LeftEyeColor);
+            _rightEye = ReadAppearanceColor(card, OriginalCardFields.RightEyeColor);
             Lipstick = !male && card[OriginalCardFields.LipOpacity] != 0;
             _lipColor = card[OriginalCardFields.LipColor];
             float lipOpacity = card[OriginalCardFields.LipOpacity] * PercentReciprocal;
@@ -312,7 +322,7 @@ internal static partial class CharacterModel
             RefreshFaceLayers(card);
             for (int garmentPartIndex = 0; garmentPartIndex < _outfit.Length; garmentPartIndex++)
             {
-                _outfit[garmentPartIndex] = ReadColor(outfit.Palette[garmentPartIndex]);
+                _outfit[garmentPartIndex] = ReadAppearanceColor(outfit.Palette[garmentPartIndex]);
             }
         }
 
@@ -433,7 +443,7 @@ internal static partial class CharacterModel
                 }
             }
             string hairTexture = $"{_prefix}_02_00_00_{cardFields[OriginalCardFields.PubicShape]:D2}.tga";
-            Color hairTint = ReadColor(cardFields, OriginalCardFields.PubicColor) with
+            Color hairTint = ReadAppearanceColor(cardFields, OriginalCardFields.PubicColor) with
             {
                 A = cardFields[OriginalCardFields.PubicOpacity] * PercentReciprocal
             };
@@ -470,15 +480,15 @@ internal static partial class CharacterModel
                     update();
                 }
             }
-            _skin = ReadColor(cardFields, OriginalCardFields.SkinColor);
-            _hair = ReadColor(cardFields, OriginalCardFields.HairColor);
-            _glasses = ReadColor(cardFields, OriginalCardFields.GlassesColor);
-            _brows = ReadColor(cardFields, OriginalCardFields.EyebrowColor);
-            _leftEye = ReadColor(cardFields, OriginalCardFields.LeftEyeColor);
-            _rightEye = ReadColor(cardFields, OriginalCardFields.RightEyeColor);
+            _skin = ReadAppearanceColor(cardFields, OriginalCardFields.SkinColor);
+            _hair = ReadAppearanceColor(cardFields, OriginalCardFields.HairColor);
+            _glasses = ReadAppearanceColor(cardFields, OriginalCardFields.GlassesColor);
+            _brows = ReadAppearanceColor(cardFields, OriginalCardFields.EyebrowColor);
+            _leftEye = ReadAppearanceColor(cardFields, OriginalCardFields.LeftEyeColor);
+            _rightEye = ReadAppearanceColor(cardFields, OriginalCardFields.RightEyeColor);
             for (int paletteIndex = 0; paletteIndex < PaletteOffsets.Length; paletteIndex++)
             {
-                if (previousPaletteColors[paletteIndex] != ReadColor(cardFields, PaletteOffsets[paletteIndex]) && _paletteUpdates.TryGetValue(PaletteOffsets[paletteIndex], out var updates))
+                if (previousPaletteColors[paletteIndex] != ReadAppearanceColor(cardFields, PaletteOffsets[paletteIndex]) && _paletteUpdates.TryGetValue(PaletteOffsets[paletteIndex], out var updates))
                 {
                     foreach (var update in updates)
                     {
@@ -495,7 +505,7 @@ internal static partial class CharacterModel
                 return;
             }
 
-            var tint = ReadColor(outfit.Palette[part]);
+            var tint = ReadAppearanceColor(outfit.Palette[part]);
             var skirt = (GarmentPart)part == GarmentPart.Skirt ? outfit.SkirtPattern : _skirt;
             var underwear = (GarmentPart)part == GarmentPart.Underwear ? outfit.UnderwearPattern : _underwear;
             if (tint == _outfit[part] && skirt == _skirt && underwear == _underwear)
@@ -1116,7 +1126,7 @@ internal static partial class CharacterModel
             }
 
             var rampPrefix = _prefix == "s00" ? "ss00" : "aa00";
-            ImageTexture? ramp = null;
+            ImageTexture? ramp;
             switch (palette)
             {
                 case Palette.Skin:
@@ -1147,32 +1157,27 @@ internal static partial class CharacterModel
                 material.SetShaderParameter("toon_ramp", ramp);
             }
 
-            global::Godot.ShaderMaterial baseColorMaterial = material;
             global::Godot.StringName baseColorParameter = "base_color";
             global::Godot.Color baseColor = tint == Colors.White && texture is null ? native.Color : tint;
             global::Godot.Variant baseColorRgb = Rgb(baseColor);
-            baseColorMaterial.SetShaderParameter(baseColorParameter, baseColorRgb);
+            material.SetShaderParameter(baseColorParameter, baseColorRgb);
             bool sharpDecal = pattern is not null || (GarmentPart)garment == GarmentPart.Socks;
             if (texture is not null)
             {
-                global::Godot.ShaderMaterial decalMaterial = material;
                 global::Godot.StringName decalParameter = sharpDecal ? "sharp_decal" : "decal";
-                decalMaterial.SetShaderParameter(decalParameter, texture);
+                material.SetShaderParameter(decalParameter, texture);
             }
 
             material.SetShaderParameter("use_sharp_decal", sharpDecal);
-            global::Godot.ShaderMaterial diffuseMaterial = material;
             global::Godot.StringName diffuseParameter = "diffuse";
             global::Godot.Variant diffuseRgb = Rgb(native.Color);
-            diffuseMaterial.SetShaderParameter(diffuseParameter, diffuseRgb);
-            global::Godot.ShaderMaterial ambientMaterial = material;
+            material.SetShaderParameter(diffuseParameter, diffuseRgb);
             global::Godot.StringName ambientParameter = "ambient";
             global::Godot.Variant ambientRgb = Rgb(native.Ambient);
-            ambientMaterial.SetShaderParameter(ambientParameter, ambientRgb);
-            global::Godot.ShaderMaterial emissiveMaterial = material;
+            material.SetShaderParameter(ambientParameter, ambientRgb);
             global::Godot.StringName emissiveParameter = "emissive";
             global::Godot.Variant emissiveRgb = Rgb(native.Emissive);
-            emissiveMaterial.SetShaderParameter(emissiveParameter, emissiveRgb);
+            material.SetShaderParameter(emissiveParameter, emissiveRgb);
             material.SetShaderParameter("two_sided", surface.TwoSided);
             material.SetShaderParameter("alpha_cutoff", cutoff);
             var shadowTint = new Vector4(
@@ -1634,10 +1639,7 @@ internal static partial class CharacterModel
             else
             {
                 uint tanColor = _overrides?.CustomTanColor ?? DefaultTanColor;
-                var tan = new Color(
-                    (byte)(tanColor >> 16) / (float)byte.MaxValue,
-                    (byte)(tanColor >> 8) / (float)byte.MaxValue,
-                    (byte)tanColor / (float)byte.MaxValue);
+                var tan = ReadAppearanceColor(tanColor);
                 ComposeTan(image, mask, tan);
             }
             if (name.Equals("s00_10_00_00_00.tga", StringComparison.OrdinalIgnoreCase) && Convert.ToHexString(MD5.HashData(file!.Bytes)) == "35DFF3399BA3995947206931D1D76053")
@@ -1966,20 +1968,6 @@ internal static partial class CharacterModel
             float skinBrightness = Mathf.Max(color.V, SkinMinimumValueByte / byte.MaxValue);
 
             return Color.FromHsv(skinHueDegrees / (float)DegreesPerRevolution, skinSaturation, skinBrightness);
-        }
-
-        private static Color ReadColor(ReadOnlySpan<byte> card, int colorByteOffset)
-        {
-            return ReadColor(OriginalCardFields.ReadColor(card, colorByteOffset));
-        }
-
-        private static Color ReadColor(uint color)
-        {
-            float red = (byte)(color >> 16) / 255f;
-            float green = (byte)(color >> 8) / 255f;
-            float blue = (byte)color / 255f;
-
-            return new Color(red, green, blue);
         }
 
         private static int OutfitColor(string name)

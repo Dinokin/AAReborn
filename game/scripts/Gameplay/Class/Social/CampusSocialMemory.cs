@@ -3,7 +3,6 @@ using AAReborn.Gameplay.Actions;
 
 namespace AAReborn.Gameplay.Class.Social;
 
-internal readonly record struct CampusPendingMeeting(int Requester, int Room);
 internal readonly record struct CampusDirectedPair(int Owner, int Target);
 
 internal sealed class CampusSocialRelation
@@ -226,7 +225,7 @@ internal sealed class CampusSocialMood
             {
                 CampusRandom.Shuffle(
                     _baseline,
-                    CampusSocialState.Draw);
+                    CampusRandom.Draw);
                 global::System.Collections.Generic.List<int> baselineTokens = _baseline;
                 int excessBaselineTokenCount = _baseline.Count - BaselineTokenCount;
                 baselineTokens.RemoveRange(BaselineTokenCount, excessBaselineTokenCount);
@@ -242,7 +241,7 @@ internal sealed class CampusSocialMood
         var moods = currentTokens.Concat(baseline);
         Mode = SelectMode(
             moods,
-            CampusSocialState.Draw);
+            CampusRandom.Draw);
     }
 
     internal CampusSocialMood(CampusSocialMood source)
@@ -254,10 +253,6 @@ internal sealed class CampusSocialMood
     }
 
     internal int Mode
-    {
-        get; private set;
-    }
-    internal bool Changed
     {
         get; private set;
     }
@@ -274,8 +269,6 @@ internal sealed class CampusSocialMood
         _currentTokens.RemoveRange(0, replaced);
         for (int index = 0; index < replaced; index++)
             _currentTokens.Add(axis);
-
-        Changed = true;
     }
 
     internal void ReplaceCurrentMood(int source, int replacement, int count)
@@ -290,7 +283,6 @@ internal sealed class CampusSocialMood
 
             _currentTokens[index] = replacement;
             count--;
-            Changed = true;
         }
     }
 
@@ -353,7 +345,6 @@ internal sealed class CampusSocialMood
             return;
         }
 
-        Changed = true;
         CampusRandom.Shuffle(
             generated,
             draw);
@@ -609,15 +600,6 @@ internal sealed partial class CampusSocialStatus
     private readonly List<Agreement>[] _agreements = [new(), new()];
     private readonly int[] _fixedCounters = new int[MemoryFixedCounterCount];
 
-    internal bool Changed
-    {
-        get;
-        private set
-        {
-            field = value;
-            _planningCopy = null;
-        }
-    }
     internal IReadOnlyList<int> OutgoingDates
     {
         get
@@ -682,7 +664,7 @@ internal sealed partial class CampusSocialStatus
             }
 
             entries.RemoveAt(index);
-            Changed = true;
+            _planningCopy = null;
         }
     }
 
@@ -722,7 +704,7 @@ internal sealed partial class CampusSocialStatus
         }
 
         dates.Add(partnerSeat);
-        Changed = true;
+        _planningCopy = null;
     }
 
     internal void RemoveDate(int partnerSeat)
@@ -732,7 +714,7 @@ internal sealed partial class CampusSocialStatus
                 seat => seat == partnerSeat);
         if (removed != 0)
         {
-            Changed = true;
+            _planningCopy = null;
         }
     }
 
@@ -745,7 +727,7 @@ internal sealed partial class CampusSocialStatus
 
         _outgoingDates.Clear();
         _incomingDates.Clear();
-        Changed = true;
+        _planningCopy = null;
     }
 
     internal void IncrementRomanceCounter(int index)
@@ -759,7 +741,7 @@ internal sealed partial class CampusSocialStatus
         // Native victory, skipping and romance writers cap their respective counters at 9999.
         uint incremented = unchecked((uint)(_fixedCounters[index] + 1));
         _fixedCounters[index] = (int)Math.Min(incremented, MemoryCounterMaximum);
-        Changed = true;
+        _planningCopy = null;
     }
 
     internal IEnumerable<int> OtherInvitations(int excludingSeat)
@@ -793,17 +775,6 @@ internal sealed partial class CampusSocialStatus
     {
         return _roomRequests[(int)RoomRequestVector.ActiveSent].Any(
             request => request.FulfillmentState == 0 && request.MeetingRoom == room);
-    }
-
-    internal IEnumerable<CampusPendingMeeting> IncomingMeetings
-    {
-        get
-        {
-            return _roomRequests[(int)RoomRequestVector.FutureReceived].Where(
-                request => request.FulfillmentState == 0 && request.MeetingRoom >= 0)
-            .Select(
-                request => new CampusPendingMeeting(request.CounterpartSeat, request.MeetingRoom));
-        }
     }
 
     internal CampusActionRecord ActionHistory(int targetSeat, int actionId, bool sent)
@@ -858,7 +829,7 @@ internal sealed partial class CampusSocialStatus
         {
             requests[index] = updated;
         }
-        Changed = true;
+        _planningCopy = null;
 
     }
 
@@ -872,7 +843,7 @@ internal sealed partial class CampusSocialStatus
             active.AddRange(_roomRequests[future]);
             _roomRequests[future].Clear();
         }
-        Changed = true;
+        _planningCopy = null;
 
     }
 
@@ -894,7 +865,7 @@ internal sealed partial class CampusSocialStatus
             if (normalizeRequest)
             {
                 requests[index] = request;
-                Changed = true;
+                _planningCopy = null;
             }
         }
 
@@ -936,7 +907,7 @@ internal sealed partial class CampusSocialStatus
         {
             FulfillmentState = 1
         };
-        Changed = true;
+        _planningCopy = null;
 
 
         return true;
@@ -959,19 +930,7 @@ internal sealed partial class CampusSocialStatus
             request => request.CounterpartSeat == seat);
         if (removed != 0)
         {
-            Changed = true;
-        }
-    }
-
-    internal void ClearMeetings(int? seat = null)
-    {
-        int removed = _roomRequests[(int)RoomRequestVector.FutureSent].RemoveAll(
-            request => seat is null || request.CounterpartSeat == seat);
-        removed += _roomRequests[(int)RoomRequestVector.FutureReceived].RemoveAll(
-            request => seat is null || request.CounterpartSeat == seat);
-        if (removed > 0)
-        {
-            Changed = true;
+            _planningCopy = null;
         }
     }
 
@@ -1019,7 +978,7 @@ internal sealed partial class CampusSocialStatus
                 }
             }
         }
-        Changed = true;
+        _planningCopy = null;
     }
 
     internal void RecordAction(
@@ -1053,7 +1012,7 @@ internal sealed partial class CampusSocialStatus
             seatActions.Actions[index] = new(actionId, updated);
         }
 
-        Changed = true;
+        _planningCopy = null;
     }
 
     internal void RecordEvent(int eventType, int eventPayload, params int[] seats)
@@ -1152,7 +1111,7 @@ internal sealed partial class CampusSocialStatus
                 insertionEvents.Insert(insertionIndex, socialEvent);
             }
         }
-        Changed = true;
+        _planningCopy = null;
     }
 
     internal void ConsumeMissedDateGreeting(CampusSocialEvent entry)
@@ -1187,7 +1146,7 @@ internal sealed partial class CampusSocialStatus
         {
             Payload = 1
         };
-        Changed = true;
+        _planningCopy = null;
     }
 
     internal void Age(sbyte age, HashSet<CampusSocialEvent>? eligible = null, HashSet<CampusSocialEvent>? aged = null)
@@ -1217,7 +1176,7 @@ internal sealed partial class CampusSocialStatus
                     };
                 }
 
-                Changed = true;
+                _planningCopy = null;
             }
         }
         if (age != MemoryRolloverAge)

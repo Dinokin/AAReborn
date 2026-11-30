@@ -54,7 +54,7 @@ internal sealed partial class CampusSocialState
         _recent[interventionHistoryKey] = _recent.GetValueOrDefault(interventionHistoryKey).Add(0);
         _daily[interventionHistoryKey] = _daily.GetValueOrDefault(interventionHistoryKey).Add(0);
         //43C280 emits31 on the intervening actor, with original fighter order.
-        roles[0].RecordEvent(
+        roles[0].Status.RecordEvent(
             31,
             0,
             selected,
@@ -111,8 +111,8 @@ internal sealed partial class CampusSocialState
                 1
             })
             {
-                roles[firstRole].RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
-                roles[secondRole].RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
+                roles[firstRole].Status.RecordEvent(contactHistoryType, 1, roles[secondRole].Seat);
+                roles[secondRole].Status.RecordEvent(contactHistoryType, 1, roles[firstRole].Seat);
             }
         }
 

@@ -44,11 +44,6 @@ internal sealed record CampusMusicSnapshot(
     {
         get; init;
     }
-    internal bool PlayerAvailable
-    {
-        get;
-        init;
-    } = true;
     internal int CurrentTrack
     {
         get;
@@ -87,8 +82,6 @@ internal enum CampusMusicReason
 }
 
 internal sealed record CampusMusicSelection(
-    int[] Scores,
-    int MoodAxis,
     int Score,
     int Category,
     int TrackId,
@@ -96,7 +89,7 @@ internal sealed record CampusMusicSelection(
     bool SuppressEvaluation,
     CampusMusicReason Reason);
 
-internal readonly record struct CampusMusicRequest(int TrackId, uint FadeMilliseconds, CampusMusicReason Reason);
+internal readonly record struct CampusMusicRequest(int TrackId, uint FadeMilliseconds);
 internal readonly record struct CampusMusicPlayback(int CurrentTrack, int PendingTrack, bool IsPlaying, bool TransitionPending);
 
 internal static class CampusMusicRules
@@ -183,7 +176,7 @@ internal static class CampusMusicRules
 
         int category = CategoryForMood(winner);
         int? immediate = null;
-        bool suppressed = !snapshot.PlayerAvailable || snapshot.PlayerRoom == KaraokeRoom ||
+        bool suppressed = snapshot.PlayerRoom == KaraokeRoom ||
             snapshot.PlayerAction is TogetherForeverAction or MurderAction;
         CampusMusicReason reason = suppressed ? CampusMusicReason.EvaluationSuppressed : CampusMusicReason.RoomMood;
         if (!suppressed)
@@ -250,21 +243,7 @@ internal static class CampusMusicRules
             }
         }
 
-        int[] selectedScores = scores;
-        int winningMoodAxis = winner;
-        int winningMoodScore = scores[winner];
-        int selectedCategory = category;
-        int selectedTrackId = immediate ?? CategoryTracks[category];
-
-        return new(
-            selectedScores,
-            winningMoodAxis,
-            winningMoodScore,
-            selectedCategory,
-            selectedTrackId,
-            immediate,
-            suppressed,
-            reason);
+        return new(scores[winner], category, immediate ?? CategoryTracks[category], immediate, suppressed, reason);
     }
 
     internal static bool IsOppositeGenderPrivateRoom(int room, bool female)

@@ -234,7 +234,7 @@ public static partial class RosterCard
         var aauChunk = AauChunk(preview);
         if (member.ImportedCardData is { Length: > 0 } source)
         {
-            var importedChunk = AauChunk(source.AsSpan(0, PreviewLength(source)));
+            var importedChunk = AauChunkFromCard(source);
             if (!importedChunk.IsEmpty)
                 aauChunk = importedChunk;
         }

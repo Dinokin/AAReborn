@@ -49,17 +49,22 @@ internal sealed partial class CharacterFaceAnimation
     private readonly record struct AnimatedMesh(MeshInstance3D Mesh, CharacterMorphChannel[] Channels, KeyframeMesh? Keyframes = null);
 
     internal sealed record MorphKey(Vector3[] Positions, Vector3[] Normals);
-    internal sealed record MorphTrack(
-        string Mesh,
-        ushort[] MeshIndices,
-        ushort[] MorphIndices,
-        CharacterMorphMode MorphMode,
-        SortedDictionary<int, MorphKey> Keys)
+    internal sealed record MorphTrack
     {
-        internal KeyValuePair<int, MorphKey>[] Samples { get; } = Keys.ToArray();
-        internal Dictionary<int, KeyValuePair<int, MorphKey>[]> ExpressionBlocks { get; } = Keys.GroupBy(pair => pair.Key / ChannelSampleCount).ToDictionary(
-            group => group.Key,
-            group => group.ToArray());
+        internal required string Mesh { get; init; }
+        internal required ushort[] MeshIndices { get; init; }
+        internal required ushort[] MorphIndices { get; init; }
+        internal required CharacterMorphMode MorphMode { get; init; }
+        internal KeyValuePair<int, MorphKey>[] Samples { get; }
+        internal Dictionary<int, KeyValuePair<int, MorphKey>[]> ExpressionBlocks { get; }
+
+        internal MorphTrack(SortedDictionary<int, MorphKey> keys)
+        {
+            Samples = keys.ToArray();
+            ExpressionBlocks = keys.GroupBy(pair => pair.Key / ChannelSampleCount).ToDictionary(
+                group => group.Key,
+                group => group.ToArray());
+        }
     }
     internal sealed record Motion(List<MorphTrack> Tracks, KeyValuePair<int, Vector3>[] Brows);
 
@@ -637,72 +642,6 @@ internal sealed partial class CharacterFaceAnimation
         return shapes;
     }
 
-    // CPU oracle follows native record order and overwrites shared indices.
-    internal XxVertex[] SampleTransition(
-        string mesh,
-        int surfaceIndex,
-        float eyes,
-        float mouth,
-        float eyeBlend,
-        float mouthBlend,
-        float browBlend)
-    {
-        var sourceSurface = _sourceSurfacesByMesh[mesh][surfaceIndex];
-        var vertices = (XxVertex[])sourceSurface.Vertices.Clone();
-        foreach (var track in _tracks)
-        {
-            if (track.Mesh != mesh || !UsesTrack(track))
-                continue;
-
-            var channel = Channel(track.MorphMode);
-            float coordinate = channel == CharacterMorphChannel.Mouth ? MouthCoordinate(mouth)
-                : Coordinate(eyes, _expression.EyeOpenness);
-            if (TransitionKeys(track, coordinate, false) is not { } interval ||
-                TransitionKeys(track, coordinate, true) is not { } previousInterval)
-            {
-                continue;
-            }
-
-            var (firstCurrentKey, last, fraction) = interval;
-            var (previousFirst, previousLast, previousFraction) = previousInterval;
-            float channelProgress = channel switch
-            {
-                CharacterMorphChannel.Eyes => eyeBlend,
-                CharacterMorphChannel.Mouth => mouthBlend,
-                CharacterMorphChannel.None or CharacterMorphChannel.Brows => browBlend,
-                _ => browBlend
-            };
-            float progress = Mathf.Clamp(channelProgress, 0, 1);
-            for (int indexMapEntry = 0; indexMapEntry < track.MeshIndices.Length; indexMapEntry++)
-            {
-                int vertex = track.MeshIndices[indexMapEntry], morph = track.MorphIndices[indexMapEntry];
-                if (vertex >= vertices.Length || morph >= firstCurrentKey.Positions.Length || morph >= last.Positions.Length ||
-                    morph >= previousFirst.Positions.Length || morph >= previousLast.Positions.Length)
-                {
-                    continue;
-                }
-
-                var previousPosition = previousFirst.Positions[morph].Lerp(previousLast.Positions[morph], previousFraction);
-                var currentPosition = firstCurrentKey.Positions[morph].Lerp(last.Positions[morph], fraction);
-                var position = previousPosition.Lerp(currentPosition, progress);
-                var normal = vertices[vertex].Normal;
-                if (sourceSurface.MorphNormals)
-                {
-                    var previousNormal = previousFirst.Normals[morph].Lerp(previousLast.Normals[morph], previousFraction);
-                    var currentNormal = firstCurrentKey.Normals[morph].Lerp(last.Normals[morph], fraction);
-                    normal = previousNormal.Lerp(currentNormal, progress);
-                }
-                vertices[vertex] = vertices[vertex] with
-                {
-                    Position = position,
-                    Normal = normal,
-                };
-            }
-        }
-
-        return vertices;
-    }
-
     internal XxVertex[] Sample(
         string mesh,
         int surfaceIndex,
@@ -952,7 +891,7 @@ internal sealed class NativeBlink
 
     public NativeBlink(Func<int>? random = null)
     {
-        _random = random ?? CampusRandom.DrawPresentation;
+        _random = random ?? CampusRandom.Draw;
         _duration = NextDuration();
         _due = _duration;
         _repeat = _random() / RepeatDivisor + 1;

@@ -81,7 +81,7 @@ internal sealed class CampusRomanceRules(float[][] response)
         bool inLateCycleWindow = context.CycleDay is >= FirstCycleWindowStart and <= FirstCycleWindowEnd or >= SecondCycleWindowStart and <= SecondCycleWindowEnd;
 
         Apply(35, inLateCycleWindow);
-        bool hasClubAssessmentAgreement = recipient.HasRecruitmentRecord(initiator.Seat);
+        bool hasClubAssessmentAgreement = recipient.Status.HasRecruitmentRecord(initiator.Seat);
 
         Apply(36, hasClubAssessmentAgreement);
         Apply(37, context.NoClubmates);
@@ -187,8 +187,8 @@ internal sealed class CampusRomanceRules(float[][] response)
         return action switch
         {
             (int)CampusAction.RecruitToClub => response == (int)CampusResponse.Accepted ? 60 : initiator.Club == recipient.Club ? 62 : 61,
-            (int)CampusAction.InviteOnDate when response == (int)CampusResponse.Accepted => recipient.DatePartners.Contains(initiator.Seat) ? 65 : neutral ? 63 : 64,
-            (int)CampusAction.InviteOnDate => neutral ? 66 : recipient.DatePartners.Any() ? 68 : 67,
+            (int)CampusAction.InviteOnDate when response == (int)CampusResponse.Accepted => recipient.Status.DatePartners.Contains(initiator.Seat) ? 65 : neutral ? 63 : 64,
+            (int)CampusAction.InviteOnDate => neutral ? 66 : recipient.Status.DatePartners.Any() ? 68 : 67,
             (int)CampusAction.Confess => response == (int)CampusResponse.Refused ? 71 : loves ? 70 : 69,
             (int)CampusAction.AskToBeLovers when response == (int)CampusResponse.Accepted => evil ? 74 : loves ? 73 : 72,
             (int)CampusAction.AskToBeLovers when !neutral => initiator.Seat == GameSession.TeacherSeat || recipient.Seat == GameSession.TeacherSeat ? 75 : initiatorHasLover ? 76 : 77,

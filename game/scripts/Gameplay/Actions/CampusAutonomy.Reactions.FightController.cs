@@ -101,14 +101,13 @@ internal sealed partial class CampusAutonomy
         //before response selection; refusal/Pardon also own the resulting pair.
         if (!TryDetachContactTarget(recipientSeat)) return false;
 
-        _social.CompletePublicMeetingContact(routine.Seat, recipientSeat, actor.Room, Draw);
+        _social.CompletePublicMeetingContact(routine.Seat, recipientSeat, actor.Room, _draw);
         var initiator = routine.Seat;
-        var draw = Draw;
         var conversationRoom = actor.Room;
         var cycleDay = _class.CycleDay;
         var roomOccupants = RoomOccupants(actor.Room);
         var witnessedFight = _fightReactionViews.TryGetValue(recipientSeat, out var observed) && observed.Length != 0;
-        if (_social.ResolvePublicFight(initiator, recipientSeat, draw, conversationRoom, cycleDay, roomOccupants, witnessedFight) is not { } outcome)
+        if (_social.ResolvePublicFight(initiator, recipientSeat, _draw, conversationRoom, cycleDay, roomOccupants, witnessedFight) is not { } outcome)
             return false;
 
         routine.Stage = RoutineStage.Acting;
@@ -222,7 +221,7 @@ internal sealed partial class CampusAutonomy
         var recipientSeat = fightController.Outcome.Conversation.RecipientSeat;
         if (_world.Location(routine.Seat) is null || !TryTargetLocation(recipientSeat, out _))
         {
-            TryCancelPublicFight(routine);
+            TryCancelPendingFight(routine);
 
             return true;
         }
@@ -241,15 +240,15 @@ internal sealed partial class CampusAutonomy
                 var participantSeat = participantIndex == 0 ? routine.Seat : recipientSeat;
                 var style = _social.FightStyle(participantSeat);
                 var selector = style == OneBlowFightStyle ? PublicFightMotionSelector.Stance : PublicFightMotionSelector.Receive;
-                if (style == AllOutFightStyle && Draw() % PublicFightDefensiveSelectorChoices == 0)
+                if (style == AllOutFightStyle && _draw() % PublicFightDefensiveSelectorChoices == 0)
                     selector = PublicFightMotionSelector.Stance;
 
                 //6010F0 multiplies clip frame advance by model+1C390. The
                 //43F200 style2 writer uses0.9f + rand*38000100h*2.1f.
-                var rate = style == ExoticFightStyle ? CampusRandom.ToUnit(Draw()) * PublicFightAnimationRateRange + PublicFightMinimumAnimationRate : 1;
+                var rate = style == ExoticFightStyle ? CampusRandom.ToUnit(_draw()) * PublicFightAnimationRateRange + PublicFightMinimumAnimationRate : 1;
                 var opponentSeat = participantIndex == 0 ? recipientSeat : routine.Seat;
                 FightMotion(participantSeat, opponentSeat, selector, rate);
-                var interval = Draw() % PublicFightMotionDelayChoices + PublicFightMotionMinimumMilliseconds;
+                var interval = _draw() % PublicFightMotionDelayChoices + PublicFightMotionMinimumMilliseconds;
                 fightController.NextMotionMs[participantIndex] += style == AllOutFightStyle ? interval >> 1 : interval;
             }
 
@@ -309,18 +308,18 @@ internal sealed partial class CampusAutonomy
 
         if (fightController.Phase < PublicFightPhase.Complete) return true;
 
-        _social.CompleteFight(fightController.Outcome.Conversation, Draw, fightController.Outcome.Winner);
+        _social.CompleteFight(fightController.Outcome.Conversation, _draw, fightController.Outcome.Winner);
         EndPublicFight(routine, fightController.Outcome.Winner);
 
         return true;
     }
 
-    private bool TryCancelPublicFight(Routine routine)
+    private bool TryCancelPendingFight(Routine routine)
     {
         if (!_publicFights.TryGetValue(routine, out var fightController))
             return false;
 
-        _social.CancelPublicFight(fightController.Outcome.Conversation);
+        _social.CancelPendingFight(fightController.Outcome.Conversation);
         EndPublicFight(routine, null);
 
         return true;

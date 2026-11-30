@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using Godot;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
@@ -136,7 +137,7 @@ internal sealed partial class CampusConversation
         }
         if (_social.CompleteManualIntervention(
             task,
-            CampusSocialState.Draw))
+            CampusRandom.Draw))
         {
             Closed?.Invoke();
         }

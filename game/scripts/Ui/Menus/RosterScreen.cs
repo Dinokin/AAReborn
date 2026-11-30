@@ -159,19 +159,19 @@ public partial class RosterScreen : ClassMenuScreen
         _selectPlayer = !_campusRoster && GameSession.Instance.IsMorning;
         _clothes.Visible = _transferIn.Visible = _transferOut.Visible = _random.Visible = !_selectPlayer && !_campusRoster;
 
-        _emptyStudent = Texture("sp_09_01_06.bmp");
-        _emptyTeacher = Texture("sp_09_01_07.bmp");
+        _emptyStudent = Assets.Instance.Texture("sp_09_01_06.bmp");
+        _emptyTeacher = Assets.Instance.Texture("sp_09_01_07.bmp");
         for (var artIndex = 0; artIndex < _seatArt.Length; artIndex++)
         {
             string memberArt = $"sp_09_01_{artIndex:00}.tga";
-            _seatArt[artIndex] = Texture(memberArt);
+            _seatArt[artIndex] = Assets.Instance.Texture(memberArt);
         }
 
         var cancel = GetNode<TextureButton>("Cancel");
-        cancel.TextureNormal = Texture("sp_07_01_08.tga");
+        cancel.TextureNormal = Assets.Instance.Texture("sp_07_01_08.tga");
         cancel.Visible = _conversationSubject is null;
-        _transferIn.TextureNormal = Texture("sp_07_01_14.tga");
-        _transferOut.TextureNormal = Texture("sp_07_01_13.tga");
+        _transferIn.TextureNormal = Assets.Instance.Texture("sp_07_01_14.tga");
+        _transferOut.TextureNormal = Assets.Instance.Texture("sp_07_01_13.tga");
         _transferIn.Pressed += PickCard;
         _transferOut.Pressed += () => TransferOutRequested?.Invoke();
 
@@ -198,7 +198,7 @@ public partial class RosterScreen : ClassMenuScreen
             Size = new Vector2(RosterFooterSize, RosterFooterSize),
             IgnoreTextureSize = true,
             StretchMode = TextureButton.StretchModeEnum.Scale,
-            TextureNormal = Texture(asset),
+            TextureNormal = Assets.Instance.Texture(asset),
         };
         if (action is not null)
         {
@@ -226,7 +226,7 @@ public partial class RosterScreen : ClassMenuScreen
         var selection = new TextureRect
         {
             Name = "Selection",
-            Texture = Texture("sp_09_01_05.tga"),
+            Texture = Assets.Instance.Texture("sp_09_01_05.tga"),
             Visible = false,
             MouseFilter = MouseFilterEnum.Ignore,
         };
@@ -255,7 +255,7 @@ public partial class RosterScreen : ClassMenuScreen
         var home = new TextureRect
         {
             Name = "HomeMarker",
-            Texture = Texture("sp_09_02_04.tga"),
+            Texture = Assets.Instance.Texture("sp_09_02_04.tga"),
             Position = RosterHomePosition,
             Size = RosterHomeSize,
             Visible = false,
@@ -320,7 +320,7 @@ public partial class RosterScreen : ClassMenuScreen
             bool player = seatIndex == _draft.PlayerSeat;
             seat.Button.TextureNormal = _seatArt[teacher ? (int)RosterSeatArt.Teacher : member.Gender];
             seat.Portrait.Texture = CharacterCardImages.PortraitTexture(member.Portrait);
-            seat.Badge.Texture = player ? Texture("sp_09_02_05.tga") :
+            seat.Badge.Texture = player ? Assets.Instance.Texture("sp_09_02_05.tga") :
                 Assets.Instance.PersonalityBadge(member.Personality);
             seat.Family.Text = member.Family;
             seat.Given.Text = member.Given;

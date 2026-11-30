@@ -13,8 +13,8 @@ internal sealed partial class CampusSocialState
 
     internal void RecordManualKiss(int initiator, int recipient)
     {
-        _actors[initiator].RecordEvent(KissHistory, 0, recipient);
-        _actors[recipient].RecordEvent(KissHistory, 0, initiator);
+        _actors[initiator].Status.RecordEvent(KissHistory, 0, recipient);
+        _actors[recipient].Status.RecordEvent(KissHistory, 0, initiator);
     }
 
     internal bool CanResolvePublicAffection(int action, int initiator, int recipient)
@@ -79,7 +79,7 @@ internal sealed partial class CampusSocialState
                 (int)CampusAction.Touch => PublicTouchWitnessHistory,
                 _ => throw new InvalidOperationException()
             };
-            actor.RecordEvent(
+            actor.Status.RecordEvent(
                 witnessHistoryType,
                 0,
                 visible,
@@ -89,6 +89,6 @@ internal sealed partial class CampusSocialState
 
     internal void RecordMassageWitness(int observer, int visible, int partner)
     {
-        _actors[observer].RecordEvent(MassageWitnessHistoryType, 0, visible, partner);
+        _actors[observer].Status.RecordEvent(MassageWitnessHistoryType, 0, visible, partner);
     }
 }

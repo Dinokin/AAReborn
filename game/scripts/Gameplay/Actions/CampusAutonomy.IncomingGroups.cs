@@ -59,7 +59,7 @@ internal sealed partial class CampusAutonomy
         {
             _social.BeginSocialGathering(
                 group,
-                Draw);
+                _draw);
         }
 
         var gathering = new Gathering(

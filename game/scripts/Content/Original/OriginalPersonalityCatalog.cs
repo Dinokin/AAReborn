@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using AAReborn.Formats.Original;
 
 namespace AAReborn.Content.Original;
 
@@ -68,7 +69,6 @@ internal readonly record struct OriginalCampusClips(int Standing, int Walking, i
 internal sealed class OriginalPersonalityCatalog
 {
     internal const int BasePersonalityCount = 25;
-    private const int ShiftJisCodePage = 932;
     private const int BaseColumnCount = 17;
     private const int RegisteredColumnCount = 21;
     private const int MaximumGaitGroup = 4;
@@ -91,7 +91,6 @@ internal sealed class OriginalPersonalityCatalog
     private const string BaseCardArtPack = "jg2e06_00_00";
     private const string BaseRosterArtPack = "jg2p06_00_00";
     private const string Registry = "jg2p_00_00_00_00.lst";
-    private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
     internal static readonly OriginalPersonalityCatalog Empty = new();
     internal static readonly OriginalCampusClips DefaultCampusClips = new(DefaultStanding, WalkBase, RunBase);
 
@@ -253,12 +252,12 @@ internal sealed class OriginalPersonalityCatalog
             var face = new PersonalityFace(
                 ReadIntegerPrefix(columns[faceColumn]) ?? 0,
                 ReadIntegerPrefix(columns[faceColumn + 1]) ?? 0,
-                ReadDecimal(columns[faceColumn + 2]) ?? DefaultOpenness,
+                OriginalTableFormat.ReadFiniteFloat(columns[faceColumn + 2]) ?? DefaultOpenness,
                 ReadIntegerPrefix(columns[faceColumn + 3]) ?? 0)
             {
-                MouthOpenness = ReadDecimal(columns[mouthOpennessColumn]) ?? DefaultOpenness,
-                MouthWidthMaximum = ReadDecimal(columns[mouthOpennessColumn + 1]),
-                MouthWidthMinimum = ReadDecimal(columns[mouthOpennessColumn + 2]),
+                MouthOpenness = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn]) ?? DefaultOpenness,
+                MouthWidthMaximum = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn + 1]),
+                MouthWidthMinimum = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn + 2]),
             };
             _definitions.TryAdd(id, new(id, gender, columns[voiceColumn], columns[nameColumn])
             {
@@ -304,11 +303,7 @@ internal sealed class OriginalPersonalityCatalog
 
     private static IEnumerable<string[]> Rows(byte[]? bytes)
     {
-        if (bytes is null)
-            yield break;
-
-        using var reader = new StringReader(ShiftJis.GetString(bytes));
-        while (reader.ReadLine() is { } line)
+        foreach (string line in OriginalTableFormat.ReadLines(bytes))
             yield return line.TrimEnd('\0').Split('\t', StringSplitOptions.RemoveEmptyEntries);
     }
 
@@ -326,11 +321,6 @@ internal sealed class OriginalPersonalityCatalog
             end++;
 
         return end > start && int.TryParse(number[..end], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int parsed) ? parsed : null;
-    }
-
-    private static float? ReadDecimal(string text)
-    {
-        return float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) && float.IsFinite(number) ? number : null;
     }
 
     private static bool IsFileName(string name)

@@ -458,24 +458,6 @@ internal static partial class AauOperationCatalog
         new("Delayed Execution", []),
     ];
 
-    internal static IEnumerable<AauOperationKey> Keys
-    {
-        get
-        {
-            for (int id = 1; id <= events.Length; id++)
-                yield return new(AauOperationKind.Event, Kind.Invalid, id);
-
-            for (int id = 1; id <= actions.Length; id++)
-                yield return new(AauOperationKind.Action, Kind.Invalid, id);
-
-            foreach (AauValueKind type in new[] { Kind.Integer, Kind.Boolean, Kind.Float, Kind.String })
-            {
-                for (int id = 1; id <= Table(AauOperationKind.Expression, type).Length; id++)
-                    yield return new(AauOperationKind.Expression, type, id);
-            }
-        }
-    }
-
     internal static string? OriginalEngineReason(AauOperationKey operation)
     {
         return operation switch

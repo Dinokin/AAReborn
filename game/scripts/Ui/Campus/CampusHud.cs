@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
 using Godot;
 using AAReborn.Gameplay.Actions;
@@ -79,7 +80,7 @@ public partial class CampusHud : ClassMenuScreen
         _targetBackground = new TextureRect
         {
             Name = "TargetBackground",
-            Texture = Texture("sp_06_01_01.tga"),
+            Texture = Assets.Instance.Texture("sp_06_01_01.tga"),
             Size = TargetBackgroundSize,
             MouseFilter = MouseFilterEnum.Ignore,
         };
@@ -101,7 +102,7 @@ public partial class CampusHud : ClassMenuScreen
         {
             Name = "Weekday",
             AccessibilityName = _day.ToString(),
-            Texture = Texture(weekdayArt),
+            Texture = Assets.Instance.Texture(weekdayArt),
             Position = WeekdayPosition,
             Size = WeekdaySize,
             MouseFilter = MouseFilterEnum.Ignore,
@@ -145,7 +146,7 @@ public partial class CampusHud : ClassMenuScreen
         {
             int actionId = commandIndex < RegularCommandCount ? commandIndex + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
             string commandArt = $"sp_03_01_{commandIndex:00}.tga";
-            var art = Texture(commandArt);
+            var art = Assets.Instance.Texture(commandArt);
             var commandButton = new TextureButton
             {
                 Name = $"Command{commandIndex:00}",
@@ -155,7 +156,7 @@ public partial class CampusHud : ClassMenuScreen
                 IgnoreTextureSize = true,
                 StretchMode = TextureButton.StretchModeEnum.Scale,
                 AccessibilityName = CommandLabels[commandIndex],
-                Disabled = !CampusGroupRules.SupportsPlayer(actionId) || actionId == (int)CampusAction.GroupBefriend && _classSize < MinimumBefriendClassSize,
+                Disabled = !CampusGroupRules.Supports(actionId) || actionId == (int)CampusAction.GroupBefriend && _classSize < MinimumBefriendClassSize,
             };
             _commandList.AddChild(commandButton);
             _commandChoices.Add(commandButton);
@@ -211,7 +212,7 @@ public partial class CampusHud : ClassMenuScreen
             _ => (AdvanceButtonArt.Home, "Go home"),
         };
         string advanceArt = $"sp_03_00_{(int)asset:00}.tga";
-        _advance.TextureNormal = Texture(advanceArt);
+        _advance.TextureNormal = Assets.Instance.Texture(advanceArt);
         _advance.AccessibilityName = advanceLabel;
 
         // NoOrder filters NPC actions in 583EF0. The manual notebook's 565DD0 has its own period gate.
@@ -357,7 +358,7 @@ public partial class CampusHud : ClassMenuScreen
             AccessibilityName = label,
             Position = new Vector2(ToolbarX, y),
             Size = ToolbarButtonSize,
-            TextureNormal = Texture(file),
+            TextureNormal = Assets.Instance.Texture(file),
             IgnoreTextureSize = true,
             StretchMode = TextureButton.StretchModeEnum.Scale,
         };

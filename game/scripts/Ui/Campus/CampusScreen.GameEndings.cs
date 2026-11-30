@@ -80,7 +80,7 @@ public partial class CampusScreen
         conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
-    private void QueueNpcSpecialAttack(CampusSpecialAttackRequest request, CampusSpecialRemoval[] removals)
+    private void QueueNpcSpecialAttack(CampusSpecialRemoval[] removals)
     {
         _terminalRequestPending = true;
         Callable.From(_events.AwaitCue(

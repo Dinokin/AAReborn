@@ -20,8 +20,7 @@ internal enum CampusAbility
 internal readonly record struct CampusHomeStudyTargetState(
     int DaysLovers,
     int PairCount,
-    int Compatibility,
-    bool HasAgreement);
+    int Compatibility);
 
 internal sealed record CampusSocialOutcome(
     int Action,
@@ -80,11 +79,6 @@ internal sealed partial class CampusSocialState
         _read = read ?? ((pack, member) => Assets.Instance.ReadMember(pack, member));
     }
 
-    internal bool SupportsAction(int action)
-    {
-        return CampusSocialRules.Supports(action);
-    }
-
     internal bool CanAttempt(int action, int initiatorSeat, int recipientSeat)
     {
         return (initiatorSeat != _playerSeat || GameSession.EffectiveAutoPlayer) &&
@@ -94,7 +88,7 @@ internal sealed partial class CampusSocialState
 
     private bool CanConverse(int action, int initiatorSeat, int recipientSeat)
     {
-        return SupportsAction(action) && initiatorSeat != recipientSeat &&
+        return CampusSocialRules.Supports(action) && initiatorSeat != recipientSeat &&
         _actors.ContainsKey(initiatorSeat) && _actors.ContainsKey(recipientSeat) &&
         (action != (int)CampusAction.SpreadBadRumor || !CampusSocialRules.AdditionalFlag("disable_insults_and_rumors")) &&
         GetRules()?.SupportsActiveCoefficients(action) == true;
@@ -230,23 +224,6 @@ internal sealed partial class CampusSocialState
                 beforeEffects) : null;
     }
 
-    internal CampusSocialOutcome? Resolve(
-        int action,
-        int initiatorSeat,
-        int recipientSeat,
-        Func<int>? draw = null,
-        Action<CampusSocialOutcome>? beforeEffects = null)
-    {
-        return action is not (>= (int)CampusAction.SpreadGoodRumor and <= (int)CampusAction.AskAboutLove) && CanAttempt(action, initiatorSeat, recipientSeat)
-            ? ResolvePair(
-                action,
-                initiatorSeat,
-                recipientSeat,
-                null,
-                draw,
-                beforeEffects) : null;
-    }
-
     internal CampusSocialOutcome? ResolveNpcConversation(
         int action,
         int initiatorSeat,
@@ -284,7 +261,7 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        draw ??= Draw;
+        draw ??= CampusRandom.Draw;
         var initiator = _actors[initiatorSeat];
         var recipient = _actors[recipientSeat];
         if (!initiator.IsPlayer && !recipient.IsPlayer)
@@ -535,7 +512,7 @@ internal sealed partial class CampusSocialState
             bool repeated = RepeatedRefusal();
             if (repeated)
             {
-                recipient.RecordEvent(RepeatedRefusalHistoryType, 0, initiatorSeat);
+                recipient.Status.RecordEvent(RepeatedRefusalHistoryType, 0, initiatorSeat);
             }
 
             int effectRow;
@@ -609,7 +586,7 @@ internal sealed partial class CampusSocialState
 
             if (response == (int)CampusResponse.Pardon)
             {
-                recipient.RecordEvent(PardonHistoryType, 1, initiatorSeat);
+                recipient.Status.RecordEvent(PardonHistoryType, 1, initiatorSeat);
             }
 
             if (subject is not null)
@@ -622,13 +599,13 @@ internal sealed partial class CampusSocialState
                     (int)CampusAction.SpreadBadRumor => 60,
                     _ => 63
                 };
-                initiator.RecordEvent(
+                initiator.Status.RecordEvent(
                     aboutHistoryType,
                     response,
                     initiatorSeat,
                     recipientSeat,
                     subject.Seat);
-                recipient.RecordEvent(
+                recipient.Status.RecordEvent(
                     aboutHistoryType,
                     response,
                     initiatorSeat,
@@ -644,12 +621,12 @@ internal sealed partial class CampusSocialState
             if (action is (int)CampusAction.GoToClass or (int)CampusAction.GoHome && response == (int)CampusResponse.Accepted)
             {
                 int travelHistoryType = action == (int)CampusAction.GoToClass ? 32 : 33;
-                initiator.RecordEvent(
+                initiator.Status.RecordEvent(
                     travelHistoryType,
                     0,
                     initiatorSeat,
                     recipientSeat);
-                recipient.RecordEvent(
+                recipient.Status.RecordEvent(
                     travelHistoryType,
                     0,
                     initiatorSeat,
@@ -806,15 +783,6 @@ internal sealed partial class CampusSocialState
         return (int)_recent.GetValueOrDefault(actionHistoryKey).Total;
     }
 
-    internal CampusActionRecord StoredConversation(
-        int ownerSeat,
-        int counterpartSeat,
-        int action,
-        bool sent)
-    {
-        return _actors.TryGetValue(ownerSeat, out var actor) ? actor.Status.ActionHistory(counterpartSeat, action, sent) : default;
-    }
-
     internal CampusHomeStudyTargetState HomeStudyTargetState(int ownerSeat, int counterpartSeat)
     {
         if (!_actors.TryGetValue(ownerSeat, out var actor))
@@ -825,14 +793,11 @@ internal sealed partial class CampusSocialState
         int daysLovers = actor.DaysLovers(counterpartSeat);
         int pairCount = actor.Status.PairEncounterCount(counterpartSeat);
         int compatibility = actor.CompatibilityWith(counterpartSeat);
-        bool hasAgreement = actor.Status.EncounterAgreement(0, counterpartSeat) is not null ||
-            actor.Status.EncounterAgreement(1, counterpartSeat) is not null;
 
         return new(
             daysLovers,
             pairCount,
-            compatibility,
-            hasAgreement);
+            compatibility);
     }
 
     internal bool HasDailyAcceptedSent(int ownerSeat, int action)
@@ -850,11 +815,6 @@ internal sealed partial class CampusSocialState
         return _daily.Any(
             dailyAction => dailyAction.Key.Recipient == ownerSeat && dailyAction.Key.Action == action &&
             (sender is null || dailyAction.Key.Initiator == sender) && (!acceptedOnly || dailyAction.Value.Acceptances != 0));
-    }
-
-    internal bool HasDailyAcceptedReceived(int ownerSeat, int action)
-    {
-        return HasDailyReceived(ownerSeat, action, acceptedOnly: true);
     }
 
     internal bool HasStatusSeatFlag(int ownerSeat, int flaggedSeat)
@@ -917,54 +877,6 @@ internal sealed partial class CampusSocialState
         return _actors.TryGetValue(ownerSeat, out var opinionOwner) && opinionOwner.Opinion(otherSeat, nativeByteOffset);
     }
 
-    internal bool HasApologyCause(int actorSeat, int targetSeat)
-    {
-        if (!_actors.TryGetValue(actorSeat, out var actor) || !_actors.TryGetValue(targetSeat, out var targetActor))
-        {
-            return false;
-        }
-
-        if (targetActor.Opinion(actorSeat, 6) || actor.HasEvent(
-            22,
-            0,
-            null,
-            actorSeat,
-            targetSeat) ||
-            actor.HasEvent(
-                29,
-                null,
-                2,
-                actorSeat,
-                targetSeat) ||
-            actor.HasLover(targetSeat) && targetActor.Events(7).Any(
-                loverHistoryEvent =>
-                {
-                    if (loverHistoryEvent.Class >= DayHistoryClass)
-
-                        return false;
-
-                    byte historySeat = (byte)actorSeat;
-
-                    return loverHistoryEvent.Seats.Contains(historySeat);
-                }))
-        {
-            return true;
-        }
-
-        // Target predicates 12 and 360 each gate Apologize in the original action matrix.
-        var conversationContestedPartyEvents = actor.Events(24);
-        var encounterContestedPartyEvents = actor.Events(26);
-        var events = conversationContestedPartyEvents.Concat(encounterContestedPartyEvents);
-        bool earlyDisagreement = events.Any(
-            disagreementEvent => disagreementEvent.Class < 2 &&
-            (disagreementEvent.Payload == 0 && disagreementEvent.Matches(-1, targetSeat) || disagreementEvent.Payload == 1 && disagreementEvent.Matches(targetSeat)));
-        bool lateDisagreement = events.Any(
-            disagreementEvent => disagreementEvent.Class < 3 && disagreementEvent.Payload != targetSeat && disagreementEvent.Payload != -1 &&
-            (disagreementEvent.Matches(targetSeat) || disagreementEvent.Matches(-1, targetSeat)));
-
-        return earlyDisagreement && lateDisagreement;
-    }
-
     internal void BeginPeriod()
     {
         _recent.Clear();
@@ -975,18 +887,9 @@ internal sealed partial class CampusSocialState
 
     partial void ClearGroupState();
 
-    internal void AdvancePeriod()
-    {
-        BeginPeriod();
-        foreach (var actor in _actors.Values)
-        {
-            actor.Status.Age(2);
-        }
-    }
-
     internal void AdvanceDay(DayOfWeek weekday = DayOfWeek.Sunday, Func<int>? draw = null)
     {
-        draw ??= Draw;
+        draw ??= CampusRandom.Draw;
         BeginPeriod();
         _daily.Clear();
         foreach (var actor in _actors.Values)
@@ -1206,11 +1109,6 @@ internal sealed partial class CampusSocialState
         return _rules;
     }
 
-    internal static int Draw()
-    {
-        return CampusRandom.Draw();
-    }
-
     internal sealed partial class Actor
     {
         private const int ActorValueMinimum = 100;
@@ -1230,16 +1128,6 @@ internal sealed partial class CampusSocialState
         private const int ActorGrievanceFlagThreshold = 3;
         private const int ActorConcernFlagsOffset = 0x50;
         private const int ActorConcernFlagCount = 6;
-        private const int ActorUnfamiliarOpinionOffset = 0x0d;
-        private const int ActorStrongDislikeOpinionOffset = 0x0e;
-        private const int ActorModerateDislikeOpinionOffset = 0x0f;
-        private const int ActorNoNegativeFeelingsOpinionOffset = 0x10;
-        private const int ActorLoverLoveOpinionOffset = 0x14;
-        private const int ActorLoverNeutralOpinionOffset = 0x15;
-        private const int ActorLoverNegativeOpinionOffset = 0x16;
-        private const int ActorModerateLoveOpinionOffset = 0x1c;
-        private const int ActorModerateLikeOpinionOffset = 0x22;
-        private const int ActorModerateHateOpinionOffset = 0x2f;
         private const byte NpcContactLocked = 1;
         private const int LoadStaminaLimit = 1000;
         private readonly int[] _abilityTiers;
@@ -1353,11 +1241,6 @@ internal sealed partial class CampusSocialState
         }
         internal bool IsNpcInteractionLocked => NpcInteractionLock == NpcContactLocked;
 
-        internal void RecordEvent(int historyType, int historyValue, params int[] seats)
-        {
-            Status.RecordEvent(historyType, historyValue, seats);
-        }
-
         internal bool Trained
         {
             get; private set;
@@ -1466,45 +1349,6 @@ internal sealed partial class CampusSocialState
                 changed.SetFlag(flag, 0);
 
             changed.SetFlag(6, 0);
-        }
-
-        internal void RefreshRelationOpinion(int targetSeat, CampusSocialRelation relation)
-        {
-            bool unfamiliar = relation.TokenCount < FamiliarOpinionTokenMinimum;
-            SetOpinion(targetSeat, ActorUnfamiliarOpinionOffset, unfamiliar);
-            bool lover = HasLover(targetSeat);
-            bool strongDislike = relation.Levels[2] == 0;
-            bool moderateDislike = relation.Levels[2] == 1 && relation.Dominates(2);
-            bool noNegativeFeelings = !lover && relation.Counts[2] == 0 && relation.Counts[3] == 0;
-            bool loverLove = lover && relation.Levels[0] != 2 && relation.Dominates(0);
-            bool loverNeutral = lover && relation.Levels[0] == 2 && relation.Levels[2] == 2 && relation.Levels[3] == 2;
-            bool loverNegative = lover && (relation.Levels[2] != 2 || relation.Levels[3] != 2) && (relation.Dominates(2) || relation.Dominates(3));
-            bool moderateLove = !lover && relation.Levels[0] == 1 && relation.Dominates(0);
-            bool moderateLike = !lover && relation.Levels[1] == 1 && relation.Dominates(1);
-            bool moderateHate = relation.Levels[3] == 1 && relation.Dominates(3);
-            SetOpinion(targetSeat, ActorStrongDislikeOpinionOffset, strongDislike);
-            SetOpinion(targetSeat, ActorModerateDislikeOpinionOffset, moderateDislike);
-            SetOpinion(targetSeat, ActorNoNegativeFeelingsOpinionOffset, noNegativeFeelings);
-            SetOpinion(targetSeat, ActorLoverLoveOpinionOffset, loverLove);
-            SetOpinion(targetSeat, ActorLoverNeutralOpinionOffset, loverNeutral);
-            SetOpinion(targetSeat, ActorLoverNegativeOpinionOffset, loverNegative);
-            SetOpinion(targetSeat, ActorModerateLoveOpinionOffset, moderateLove);
-            SetOpinion(targetSeat, ActorModerateLikeOpinionOffset, moderateLike);
-            SetOpinion(targetSeat, ActorModerateHateOpinionOffset, moderateHate);
-            int loveOpinionTargetSeat = targetSeat;
-            bool loveNotStrong = relation.Levels[0] != 0;
-            SetOpinion(loveOpinionTargetSeat, 0x42, loveNotStrong);
-            if (Opinion(targetSeat, 0x43))
-            {
-                int neutralOpinionTargetSeat = targetSeat;
-                bool neutralLoveAndLike = relation.Levels[0] == 2 && relation.Levels[1] == 2;
-                SetOpinion(neutralOpinionTargetSeat, 0x44, neutralLoveAndLike);
-            }
-
-            int hateOpinionTargetSeat = targetSeat;
-            bool strongHate = relation.Levels[3] == 0;
-            SetOpinion(hateOpinionTargetSeat, 0x2e, strongHate);
-            RefreshSpecialAttackOpinions(targetSeat);
         }
 
         internal void RefreshContactHistory(int targetSeat)

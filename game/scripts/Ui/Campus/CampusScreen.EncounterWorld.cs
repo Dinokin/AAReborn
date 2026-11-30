@@ -26,14 +26,6 @@ public partial class CampusScreen
         }
     }
 
-    internal CampusPeriod EncounterPeriod
-    {
-        get
-        {
-            return Period;
-        }
-    }
-
     internal event Action<CampusEncounterInterruption>? EncounterInterruptionRequested;
 
     internal CampusAutonomy? Autonomy => _autonomy;

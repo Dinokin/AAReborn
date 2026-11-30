@@ -135,6 +135,11 @@ public static partial class RosterCard
         return rules;
     }
 
+    internal static ReadOnlySpan<byte> AauChunkFromCard(ReadOnlySpan<byte> card)
+    {
+        return AauChunk(card[..PreviewLength(card)]);
+    }
+
     internal static ReadOnlySpan<byte> AauChunk(ReadOnlySpan<byte> preview)
     {
         int end = preview.Length - PngChunkOverheadBytes;

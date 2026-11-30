@@ -144,16 +144,7 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private readonly Dictionary<(int ReactionCategory, int OperationToken, string Reason), int> _blockedPublicReactions = [];
     private bool _publicReactionPromptOpened;
-    internal IReadOnlyDictionary<(int ReactionCategory, int OperationToken, string Reason), int> BlockedPublicReactions
-    {
-        get
-        {
-            return _blockedPublicReactions;
-        }
-    }
-
     private void ResetPublicReactions()
     {
         ResetManualInterventions();
@@ -166,14 +157,13 @@ internal sealed partial class CampusAutonomy
         _affectionReactionViews.Clear();
         _publicAffections.Clear();
         _fightReactionViews.Clear();
-        _blockedPublicReactions.Clear();
         _publicReactionPromptOpened = false;
         _publicSlaps.Clear();
         _publicSlapRecovery.Clear();
         _publicConversationReactions.Clear();
         foreach (var fightController in _publicFights.Values)
         {
-            _social.CancelPublicFight(fightController.Outcome.Conversation);
+            _social.CancelPendingFight(fightController.Outcome.Conversation);
         }
 
         _publicFights.Clear();
@@ -311,7 +301,7 @@ internal sealed partial class CampusAutonomy
                     intruderClothingState);
             },
             (operationToken, targetSeat) => PublicReactionOperationEnabled(observerSeat, operationToken, targetSeat),
-            Draw);
+            _draw);
         reactionChoice ??= _publicReactions.Plan(
             observerSeat,
             wrongRoomCategory,
@@ -330,7 +320,7 @@ internal sealed partial class CampusAutonomy
                     occupantClothingState);
             },
             (operationToken, targetSeat) => PublicReactionOperationEnabled(observerSeat, operationToken, targetSeat),
-            Draw);
+            _draw);
         reactionChoice ??= PlanFightReaction(observerSeat, delta);
         reactionChoice ??= PlanAffectionReaction(observerSeat, delta);
         reactionChoice ??= PlanConversationReaction(observerSeat, delta);
@@ -354,9 +344,9 @@ internal sealed partial class CampusAutonomy
             selected.Token,
             observerSeat,
             selected.TargetSeat,
-            Draw))
+            _draw))
         {
-            return BlockPublicReaction(selected, "original reaction effect tables unavailable");
+            return true; // Original reaction effect tables unavailable.
         }
 
         _social.RecordIntrusionReaction(
@@ -372,7 +362,7 @@ internal sealed partial class CampusAutonomy
 
         if (selected.Token == (int)NpcReactionToken.PublicSlap && IsManualPlayer(selected.TargetSeat) && PublicSlapPrompt is null)
         {
-            return BlockPublicReaction(selected, "native PC action83 mode3 continuation");
+            return true; // Native PC action83 mode3 continuation.
         }
 
         if (selected.Token == (int)NpcReactionToken.Gather)
@@ -380,7 +370,6 @@ internal sealed partial class CampusAutonomy
             return BeginPublicReactionGather(
                 observerSeat,
                 location.Room,
-                selected,
                 busy);
         }
 
@@ -403,7 +392,7 @@ internal sealed partial class CampusAutonomy
                     : _social.CanResolvePublicSlap(observerSeat, selected.TargetSeat))
                 : !_social.CanResolveConflict(reactionAction, observerSeat, selected.TargetSeat)))
             {
-                return BlockPublicReaction(selected, "recipient or original conflict coefficients unavailable");
+                return true; // Recipient or original conflict coefficients unavailable.
             }
 
             var plan = new NpcPlan(reactionAction, selected.TargetSeat, location.Room);
@@ -413,7 +402,7 @@ internal sealed partial class CampusAutonomy
             };
             if (!PrepareLeg(routine))
             {
-                return BlockPublicReaction(selected, "recipient approach route unavailable");
+                return true; // Recipient approach route unavailable.
             }
 
             _routines[observerSeat] = routine;
@@ -431,7 +420,7 @@ internal sealed partial class CampusAutonomy
                 busy);
         }
 
-        return BlockPublicReaction(selected, "unimplemented native operation");
+        return true; // Unimplemented native operation.
     }
 
     private bool BeginPublicReactionEscape(
@@ -445,7 +434,7 @@ internal sealed partial class CampusAutonomy
         if (destination is < 0 or >= PublicActivityRoomLimit)
         {
             _encounterReactionActors.Remove(escapingSeat);
-            return BlockPublicReaction(choice, "original escape destination unavailable");
+            return true; // Original escape destination unavailable.
         }
 
         QueueEscapeTravel(escapingSeat, destination);
@@ -479,20 +468,9 @@ internal sealed partial class CampusAutonomy
         _routines[escapingSeat] = routine;
     }
 
-    private bool BlockPublicReaction(NpcReactionChoice choice, string reason)
-    {
-        var blockedReactionKey = (choice.Category, choice.Token, reason);
-        _blockedPublicReactions[blockedReactionKey] = _blockedPublicReactions.GetValueOrDefault(blockedReactionKey) + 1;
-
-        // A selected unsupported operation has already consumed its roll. It
-        // must not be replaced by another operation or by ordinary planning.
-        return true;
-    }
-
     private bool BeginPublicReactionGather(
         int observerSeat,
         int gatheringRoom,
-        NpcReactionChoice choice,
         HashSet<int> busy)
     {
         var candidates = _class.Roster.Keys.Where(
@@ -508,11 +486,6 @@ internal sealed partial class CampusAutonomy
             !GameSession.EffectiveAutoPlayer &&
             !CampusSocialRules.AdditionalFlag("disable_npc_to_pc_action");
 
-        bool Adjacent(int from, int to)
-        {
-            return _world.Routes.GetExits(from).Contains(to);
-        }
-
         var gatherTask = canAskPlayer
             ? _groupRules.BeginIncoming(
                 (int)CampusAction.GatherAround,
@@ -522,10 +495,10 @@ internal sealed partial class CampusAutonomy
                 _period,
                 candidates,
                 _social,
-                Draw,
+                _draw,
                 _clock,
                 null,
-                Adjacent)
+                _world.Routes.HasExit)
             : _groupRules.Begin(
                 (int)CampusAction.GatherAround,
                 observerSeat,
@@ -534,14 +507,14 @@ internal sealed partial class CampusAutonomy
                 _period,
                 candidates,
                 _social,
-                Draw,
+                _draw,
                 _clock,
                 null,
-                Adjacent);
+                _world.Routes.HasExit);
         if (gatherTask is null)
         {
             _encounterReactionActors.Remove(observerSeat);
-            return BlockPublicReaction(choice, "native GatherAround task unavailable");
+            return true; // Native GatherAround task unavailable.
         }
 
         if (IsManualPlayer(player) && gatherTask.Participants.Contains(player) && OpenIncomingGroup is { } open)
@@ -567,11 +540,6 @@ internal sealed partial class CampusAutonomy
 
     private bool PublicReactionOperationEnabled(int actor, int operationToken, int targetSeat)
     {
-        bool AdditionalSettingEnabled(string settingKey)
-        {
-            return CampusSocialRules.AdditionalFlag(settingKey);
-        }
-
         if (operationToken is (int)NpcReactionToken.GoAway or (int)NpcReactionToken.Insult or (int)NpcReactionToken.PublicSlap)
         {
             // 593CE0 calls595BC0 with CL=0: contact settings, not interruption settings.
@@ -581,7 +549,7 @@ internal sealed partial class CampusAutonomy
                 NativePublicContactMode,
                 playerTarget,
                 automaticPlayer,
-                AdditionalSettingEnabled))
+                CampusSocialRules.AdditionalFlag))
             {
                 return false;
             }
@@ -590,15 +558,15 @@ internal sealed partial class CampusAutonomy
         switch ((NpcReactionToken)operationToken)
         {
             case NpcReactionToken.GoAway:
-                return !AdditionalSettingEnabled("disable_commands");
+                return !CampusSocialRules.AdditionalFlag("disable_commands");
             case NpcReactionToken.Insult:
-                return !AdditionalSettingEnabled("disable_insults_and_rumors");
+                return !CampusSocialRules.AdditionalFlag("disable_insults_and_rumors");
             case NpcReactionToken.PublicSlap:
-                return !AdditionalSettingEnabled("disable_violence");
+                return !CampusSocialRules.AdditionalFlag("disable_violence");
             case NpcReactionToken.Gather:
-                return !AdditionalSettingEnabled("disable_everyone_actions");
+                return !CampusSocialRules.AdditionalFlag("disable_everyone_actions");
             case NpcReactionToken.Escape:
-                return !AdditionalSettingEnabled("prevent_npc_escape");
+                return !CampusSocialRules.AdditionalFlag("prevent_npc_escape");
             case NpcReactionToken.None:
             case NpcReactionToken.FightIntervention:
             case NpcReactionToken.ContestConversation:
@@ -682,12 +650,11 @@ internal sealed partial class CampusAutonomy
             routine.Seat,
             targetSeat,
             actor.Room,
-            Draw);
+            _draw);
         global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = _social;
         int conflictAction = routine.Plan.Action;
         int initiatorSeat = routine.Seat;
         int recipientSeat = targetSeat;
-        global::System.Func<int> drawRandom = Draw;
         int conversationRoom = actor.Room;
         int cycleDay = _class.CycleDay;
         int roomOccupantCount = RoomOccupants(actor.Room);
@@ -695,7 +662,7 @@ internal sealed partial class CampusAutonomy
             conflictAction,
             initiatorSeat,
             recipientSeat,
-            drawRandom,
+            _draw,
             conversationRoom,
             cycleDay,
             roomOccupantCount,

@@ -110,6 +110,6 @@ internal sealed partial class CampusAutonomy
                 pair.SecondSeat),
             (operationToken, pair) => ConversationReactionOperationEnabled(observerSeat, operationToken, pair),
             (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis),
-            Draw);
+            _draw);
     }
 }

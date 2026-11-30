@@ -91,7 +91,7 @@ internal sealed partial class CampusAutonomy
             player,
             selected,
             request.EncounterRoom,
-            Draw);
+            _draw);
         _social.RecordEncounterInterruptionContacts(player, selected, otherSeat);
         foreach (int originalParticipantSeat in new[]
         {

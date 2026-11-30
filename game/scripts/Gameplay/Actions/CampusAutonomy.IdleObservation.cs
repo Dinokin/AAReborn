@@ -24,7 +24,7 @@ internal sealed partial class CampusAutonomy
         // 50B380 records near actors first. 511240 appends the distinct
         // sight vector from 50B310. 4320E0 shuffles that merged order.
         int[] candidates = (int[])perceived.Clone();
-        CampusRandom.Shuffle(candidates, Draw);
+        CampusRandom.Shuffle(candidates, _draw);
 
         var occupants = ReadPublicPerception(observer).OtherRoomSeats;
         int[] weights = _social.IdleObservationWeights(observer, candidates[0], occupants, _world.SchoolDay.ClothingState(observer));
@@ -40,7 +40,7 @@ internal sealed partial class CampusAutonomy
             total += weights[index];
         }
 
-        float threshold = CampusRandom.ToUnit(Draw()) * total;
+        float threshold = CampusRandom.ToUnit(_draw()) * total;
 
         return CampusAiMath.FindWeightedIndex(weights, threshold) is { } selectedIndex ? IdleObservationTokens[selectedIndex] : NpcReactionToken.None;
     }

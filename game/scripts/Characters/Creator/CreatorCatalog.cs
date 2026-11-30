@@ -24,7 +24,6 @@ internal static partial class CreatorCatalog
     internal sealed record Hair(
         int Id,
         string Name,
-        string Archive,
         string Model);
     private const int ShiftJisCodePage = 932;
     private static readonly Encoding Text = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
@@ -156,16 +155,15 @@ internal static partial class CreatorCatalog
 
         var hairStyles = new Dictionary<int, Hair>();
         foreach (var row in OriginalHairCatalog.Stock(OriginalHairCatalog.ReadStock(hairKind)))
-            hairStyles[row.Id] = new(row.Id, $"Style {row.Id:00}", row.Archive, row.Model);
+            hairStyles[row.Id] = new(row.Id, $"Style {row.Id:00}", row.Model);
 
         foreach (var row in OriginalHairCatalog.Extensions(hairKind))
-            hairStyles.TryAdd(row.Id, new(row.Id, $"Style {row.Id:00}", row.Archive, row.Model));
+            hairStyles.TryAdd(row.Id, new(row.Id, $"Style {row.Id:00}", row.Model));
 
         // Slot zero is the native 'none' fallback when it has no registered mesh.
         var none = new Hair(
             0,
             "None",
-            "",
             "");
         hairStyles.TryAdd(0, none);
 

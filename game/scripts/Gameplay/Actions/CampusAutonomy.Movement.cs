@@ -177,7 +177,7 @@ internal sealed partial class CampusAutonomy
 
     private IReadOnlyList<Vector3> FindLocalRoomPath(int seat, int room, Vector3 startPosition, Vector3? inward = null)
     {
-        if (_world.ReserveRoomPoint(seat, room, Draw) is not { } anchor)
+        if (_world.ReserveRoomPoint(seat, room, _draw) is not { } anchor)
             return [];
 
         var path = _world.Routes.PathToRoomPoint(room, inward ?? startPosition, anchor);
@@ -196,7 +196,7 @@ internal sealed partial class CampusAutonomy
         if (nextStage == RoutineStage.Local || nextStage == RoutineStage.Departing && routine.Plan.Room == (int)CampusRoom.Station &&
             routine.Gathering is { } gathering && (UsesNpcPairStationExit(gathering) || CampusGroupRules.IsOuting(gathering.ActionId)))
         {
-            routine.LocalDeadline = _clock + LocalRouteMinimumSeconds + Draw() % LocalRouteDelayChoices / CampusMillisecondsPerSecond;
+            routine.LocalDeadline = _clock + LocalRouteMinimumSeconds + _draw() % LocalRouteDelayChoices / CampusMillisecondsPerSecond;
         }
         else
         {
@@ -217,8 +217,8 @@ internal sealed partial class CampusAutonomy
         {
             // 56FF40 initializes both state4 timers AFTER5754F0 locomotion setup.
             // A path refresh inside that state must retain the existing clocks.
-            routine.ApproachFollowMilliseconds = ApproachFollowMinimumMilliseconds + Draw() % ApproachFollowDelayChoices;
-            routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + Draw() % ApproachWaitDelayChoices;
+            routine.ApproachFollowMilliseconds = ApproachFollowMinimumMilliseconds + _draw() % ApproachFollowDelayChoices;
+            routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + _draw() % ApproachWaitDelayChoices;
         }
 
         return Queue(routine, nextStage, points);

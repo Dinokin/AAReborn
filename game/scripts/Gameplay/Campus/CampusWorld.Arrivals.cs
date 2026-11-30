@@ -152,6 +152,6 @@ internal sealed partial class CampusWorld
         if (first is null || second is null)
             return first ?? second;
 
-        return (_arrivalDraw ?? CampusSocialState.Draw)() % StationHomeAnchorCount == 0 ? second : first;
+        return (_arrivalDraw ?? CampusRandom.Draw)() % StationHomeAnchorCount == 0 ? second : first;
     }
 }

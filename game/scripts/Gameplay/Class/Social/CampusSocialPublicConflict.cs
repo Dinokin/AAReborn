@@ -65,9 +65,9 @@ internal sealed partial class CampusSocialState
 
     private void RecordPublicPairContact(int initiator, int recipient)
     {
-        _actors[initiator].RecordEvent(0, 1, recipient);
-        _actors[recipient].RecordEvent(0, 1, initiator);
-        _actors[initiator].RecordEvent(1, 1, recipient);
-        _actors[recipient].RecordEvent(1, 1, initiator);
+        _actors[initiator].Status.RecordEvent(0, 1, recipient);
+        _actors[recipient].Status.RecordEvent(0, 1, initiator);
+        _actors[initiator].Status.RecordEvent(1, 1, recipient);
+        _actors[recipient].Status.RecordEvent(1, 1, initiator);
     }
 }

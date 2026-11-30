@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Content.Original;
 using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
@@ -98,19 +99,6 @@ internal sealed partial class CampusSocialState
         return new(initiator, recipient);
     }
 
-    internal bool SimulateEncounter(
-        CampusEncounterRequest request,
-        int cycleDay,
-        IReadOnlyList<EncounterStyle> styles,
-        Func<int>? draw = null)
-    {
-        return SimulateEncounterSession(
-            request,
-            cycleDay,
-            styles,
-            draw) is not null;
-    }
-
     internal CampusEncounterSession? SimulateEncounterSession(
         CampusEncounterRequest request,
         int cycleDay,
@@ -126,7 +114,7 @@ internal sealed partial class CampusSocialState
         return completed ? session : null;
     }
 
-    internal bool SimulateRestartedEncounter(
+    internal void SimulateRestartedEncounter(
         CampusEncounterRequest request,
         int cycleDay,
         IReadOnlyList<EncounterStyle> styles,
@@ -134,7 +122,7 @@ internal sealed partial class CampusSocialState
     {
         global::AAReborn.Gameplay.Encounters.CampusEncounterSession? restartedSession = BeginRestartedEncounter(request, cycleDay);
 
-        return SimulatePreparedEncounter(
+        SimulatePreparedEncounter(
             restartedSession,
             styles,
             draw);
@@ -148,7 +136,7 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
-        draw ??= Draw;
+        draw ??= CampusRandom.Draw;
         session.Simulate(
             styles,
             draw);
@@ -201,7 +189,7 @@ internal sealed partial class CampusSocialState
             ApplyEncounterEndSnapshot(actors, session);
 
         if (session is not null && session.TryResolveAftermath() && applyAftermath)
-            ApplyEncounterAftermath(actors.Initiator, actors.Recipient, session, draw ?? Draw);
+            ApplyEncounterAftermath(actors.Initiator, actors.Recipient, session, draw ?? CampusRandom.Draw);
     }
 
     private void ApplyEncounterEndSnapshot(EncounterActorPair actors, CampusEncounterSession? session)
@@ -251,7 +239,7 @@ internal sealed partial class CampusSocialState
         const int playerOwnershipFlags = 6;
         const int otherOwnershipFlags = 0x18;
         const int dangerousCyclePhase = 2;
-        owner.RecordEvent(encounterHistoryType, 0, counterpart.Seat);
+        owner.Status.RecordEvent(encounterHistoryType, 0, counterpart.Seat);
         if (ownerState is null || partner is null || session is null)
         {
             return;
@@ -261,7 +249,7 @@ internal sealed partial class CampusSocialState
         if (ownerState.StoppedInPublic)
         {
             const int publicStopEvent = 50;
-            owner.RecordEvent(
+            owner.Status.RecordEvent(
                 publicStopEvent,
                 0,
                 owner.Seat,
@@ -269,7 +257,7 @@ internal sealed partial class CampusSocialState
         }
         if (ownerState.Kissed)
         {
-            owner.RecordEvent(kissHistoryType, 0, counterpart.Seat);
+            owner.Status.RecordEvent(kissHistoryType, 0, counterpart.Seat);
         }
 
         if (session.ContactPartMask != 0)

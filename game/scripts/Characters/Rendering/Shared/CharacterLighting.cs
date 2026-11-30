@@ -31,32 +31,27 @@ internal sealed partial class CharacterLighting : Node
         _binding = binding;
     }
 
-    internal void Refresh()
-    {
-        Apply();
-    }
-
     public override void _Ready()
     {
-        _binding.Actor.Changed += Apply;
+        _binding.Actor.Changed += Refresh;
         if (_binding.ShadowSource != _binding.Actor)
         {
-            _binding.ShadowSource.Changed += Apply;
+            _binding.ShadowSource.Changed += Refresh;
         }
 
-        Apply();
+        Refresh();
     }
 
     public override void _ExitTree()
     {
-        _binding.Actor.Changed -= Apply;
+        _binding.Actor.Changed -= Refresh;
         if (_binding.ShadowSource != _binding.Actor)
         {
-            _binding.ShadowSource.Changed -= Apply;
+            _binding.ShadowSource.Changed -= Refresh;
         }
     }
 
-    private void Apply()
+    internal void Refresh()
     {
         // Shadow receivers duplicate materials after this node becomes ready.
         // Resolve active materials again rather than updating a stale source.

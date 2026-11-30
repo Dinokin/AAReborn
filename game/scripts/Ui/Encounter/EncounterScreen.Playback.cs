@@ -45,7 +45,7 @@ public partial class EncounterScreen
 
     public override void _Input(InputEvent inputEvent)
     {
-        if (HandleInterruptionInput(inputEvent))
+        if (IsInterruptionActive)
         {
             return;
         }
@@ -91,7 +91,7 @@ public partial class EncounterScreen
 
     public override void _UnhandledInput(InputEvent inputEvent)
     {
-        if (HandleInterruptionInput(inputEvent))
+        if (IsInterruptionActive)
         {
             return;
         }
@@ -127,7 +127,7 @@ public partial class EncounterScreen
 
     public override void _GuiInput(InputEvent inputEvent)
     {
-        if (HandleInterruptionInput(inputEvent))
+        if (IsInterruptionActive)
         {
             _cameraTouch.Reset();
             return;

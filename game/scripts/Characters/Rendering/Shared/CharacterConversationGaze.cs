@@ -133,14 +133,6 @@ internal sealed class CharacterConversationGaze
         }
     }
 
-    internal int Slot
-    {
-        get
-        {
-            return _slot;
-        }
-    }
-
     internal CharacterConversationGaze(Descriptor eyes, Descriptor neck)
     {
         if (eyes.Targets.Length != 2 || neck.Targets.Length != 1)
@@ -150,16 +142,6 @@ internal sealed class CharacterConversationGaze
 
         _eyes = eyes;
         _neck = neck;
-    }
-
-    internal static Descriptor ReadEyes(byte[] eyeDescriptorBytes)
-    {
-        return CharacterGazeFormat.ReadEyes(eyeDescriptorBytes);
-    }
-
-    internal static Descriptor ReadNeck(byte[] neckDescriptorBytes)
-    {
-        return CharacterGazeFormat.ReadNeck(neckDescriptorBytes);
     }
 
     private static Parameters ParametersAt(Descriptor descriptor, int slot)
@@ -333,8 +315,8 @@ internal sealed class CharacterConversationGaze
             }
         }
 
-        var rightPose = _right.CurrentPose;
-        var leftPose = _left.CurrentPose;
+        Transform3D rightPose;
+        Transform3D leftPose;
         if (_eyeTransition)
         {
             // The native wrapper evaluates a copied controller with record gain temporarily zero.
@@ -1204,17 +1186,6 @@ internal sealed class CharacterConversationGaze
         var extra = new Transform3D(basis, Vector3.Zero);
 
         return rest * extra;
-    }
-
-    internal static uint Milliseconds(double delta)
-    {
-        if (!double.IsFinite(delta) || delta <= 0)
-        {
-            return 0;
-        }
-        double elapsed = delta * MillisecondsPerSecond;
-
-        return (uint)Math.Min(elapsed, uint.MaxValue);
     }
 
     // Godot exposes seconds while the native owner supplies wall-clock integer milliseconds.

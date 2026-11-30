@@ -41,7 +41,7 @@ internal sealed partial class CampusAutonomy
     private sealed record ManualGreetingContact(Routine? Routine, bool RetainDeparture);
     private readonly Dictionary<int, ManualGreetingContact> _manualGreetingRoutines = [];
 
-    internal CampusGreetingContext CaptureGreetingContext(int speaker, int listener)
+    internal CampusGreetingContext CaptureGreetingContext(int speaker)
     {
         var view = ReadPublicPerception(speaker);
         var activity = ReadAiActivity(speaker);
@@ -61,7 +61,7 @@ internal sealed partial class CampusAutonomy
     internal CampusGreetingContext BeginManualGreetingContact(int partner)
     {
         ProduceGreetingStartled(partner);
-        var greetingContext = CaptureGreetingContext(partner, _class.PlayerSeat);
+        var greetingContext = CaptureGreetingContext(partner);
         var routine = _routines.GetValueOrDefault(partner);
         var activity = ReadAiActivity(partner);
         bool retainDeparture = activity.PreserveActivity || routine is { FollowingPlayer: true } && _doorFollower == partner;
@@ -579,7 +579,7 @@ internal sealed partial class CampusAutonomy
             {
                 _social.BeginSocialGathering(
                     group,
-                    Draw);
+                    _draw);
             }
 
             gathering.WaitingToGather = group.ActionId == (int)CampusAction.GatherAround;
@@ -770,7 +770,7 @@ internal sealed partial class CampusAutonomy
                     {
                         _social.CompleteFriendIntroduction(
                             group,
-                            Draw);
+                            _draw);
                     }
                     else if (group.ActionId <= LastPassiveGatheringAction)
                     {
@@ -831,11 +831,11 @@ internal sealed partial class CampusAutonomy
                         (int)CampusRoom.Station,
                         CampusEncounterRoute.Invitation);
                     var styles = OriginalEncounterCatalog.LoadStyles(_callbacks.ReadMember);
-                    _social.SimulateEncounter(
+                    _social.SimulateEncounterSession(
                         homeStudyEncounterRequest,
                         _class.CycleDay,
                         styles,
-                        Draw);
+                        _draw);
                 }
                 else if (gathering.ActionId != (int)CampusAction.FollowMe && (npcOnlyHomeStudy || gathering.ActionId is not (>= (int)CampusAction.HaveFun and <= (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)) &&
                     !(HasManualPlayer(gathering) && gathering.ActionId is >= (int)CampusAction.SkipClass and <= (int)CampusAction.SkipClassSurpriseEncounter))
@@ -848,7 +848,7 @@ internal sealed partial class CampusAutonomy
                         completedAction,
                         initiator,
                         invitee,
-                        Draw,
+                        _draw,
                         gathering.PlayerChoice);
                 }
             }
@@ -890,18 +890,18 @@ internal sealed partial class CampusAutonomy
 
                 return gathering.Group is { } group
                     ? ResolveGroupResult(group)
-                    : _social.ApplyPairedActivity(gathering.ActionId, gathering.Initiator, gathering.Invitees[0], Draw);
+                    : _social.ApplyPairedActivity(gathering.ActionId, gathering.Initiator, gathering.Invitees[0], _draw);
             }
 
             int? ResolveGroupResult(CampusGroupTask group)
             {
-                return _social.ApplyGroup(group.ActionId, group.Initiator, group.Participants, Draw, gathering.PlayerChoice, contactsApplied: group.PlayerResponded);
+                return _social.ApplyGroup(group.ActionId, group.Initiator, group.Participants, _draw, gathering.PlayerChoice, contactsApplied: group.PlayerResponded);
             }
 
             int? ResolveDateResult()
             {
                 return _gatherings.Contains(gathering)
-                    ? _social.CompletePromisedDate(gathering.Initiator, gathering.Invitees[0], null, Draw)
+                    ? _social.CompletePromisedDate(gathering.Initiator, gathering.Invitees[0], null, _draw)
                     : null;
             }
 
@@ -964,7 +964,7 @@ internal sealed partial class CampusAutonomy
                 routine.Plan = routine.Plan with { TargetSeat = null };
                 WaitAtDestination(routine);
             }
-            TurnActorInPlace(gathering.Initiator, Draw() % CampusIdleRules.TurnStepChoices);
+            TurnActorInPlace(gathering.Initiator, _draw() % CampusIdleRules.TurnStepChoices);
 
             return;
         }
@@ -1089,7 +1089,7 @@ internal sealed partial class CampusAutonomy
     private void StartTemporaryVisit(Gathering gathering, int destination)
     {
         gathering.VisitReturnPoses = gathering.Seats.Select(TransferParticipant).ToArray();
-        gathering.VisitUntil = _clock + (TemporaryVisitMinimumMilliseconds + Draw() % TemporaryVisitDelayChoices) / CampusMillisecondsPerSecond;
+        gathering.VisitUntil = _clock + (TemporaryVisitMinimumMilliseconds + _draw() % TemporaryVisitDelayChoices) / CampusMillisecondsPerSecond;
 
         TemporaryVisitPose TransferParticipant(int seat)
         {
@@ -1127,7 +1127,7 @@ internal sealed partial class CampusAutonomy
         RestoreTemporaryVisitParticipants(gathering, _world.Routes.DoorExitAnchor(gathering.DestinationRoom, privateRoom, 0));
         int recipient = gathering.Invitees[0];
         var request = new CampusEncounterRequest(gathering.ActionId, gathering.Initiator, recipient, gathering.DestinationRoom, CampusEncounterRoute.Invitation);
-        _social.SimulateEncounter(request, _class.CycleDay, OriginalEncounterCatalog.LoadStyles(_callbacks.ReadMember), Draw);
+        _social.SimulateEncounterSession(request, _class.CycleDay, OriginalEncounterCatalog.LoadStyles(_callbacks.ReadMember), _draw);
         ClearSpecialDoorPartner(gathering.Initiator);
         ClearSpecialDoorPartner(recipient);
         _specialDoorPartners[gathering.Initiator] = recipient;

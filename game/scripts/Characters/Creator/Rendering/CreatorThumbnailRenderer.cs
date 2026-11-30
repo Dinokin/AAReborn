@@ -57,7 +57,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             bool shadowsEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
             var shadows = model.GetNodeOrNull<CharacterShadows>("CharacterShadows");
             var direction = lighting.ShadowDirection;
-            shadows?.PrepareThumbnail(
+            shadows?.Attach(
                 model,
                 camera,
                 direction,

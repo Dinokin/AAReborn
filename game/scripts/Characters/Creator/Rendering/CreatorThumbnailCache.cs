@@ -29,7 +29,6 @@ internal sealed class CreatorThumbnailCache
         string catalogField,
         int choiceId,
         int gender,
-        int useCase = 0,
         string? fileName = null,
         int patternSlot = 0)
     {
@@ -44,13 +43,6 @@ internal sealed class CreatorThumbnailCache
         string recipeIdentity = $"{Recipe}/{catalogField}/{identity}/{gender}" + variant;
 
         return Hash(recipeIdentity);
-    }
-
-    internal static string Key(int hairKind, CreatorCatalog.Hair hair)
-    {
-        string hairField = $"hair{hairKind}";
-
-        return Key(hairField, hair.Id, 1);
     }
 
     internal CreatorThumbnailImage? ReadImage(string key, Dictionary<(string Kind, string Pack, string Member), string> validated)
@@ -146,7 +138,7 @@ internal sealed class CreatorThumbnailCache
         }
     }
 
-    internal Texture2D Remember(string key, Texture2D texture, CreatorAssetDependency[] dependencies)
+    internal void Remember(string key, Texture2D texture, CreatorAssetDependency[] dependencies)
     {
         Touch(key);
         _memory[key] = (texture, dependencies);
@@ -157,8 +149,6 @@ internal sealed class CreatorThumbnailCache
             residentTextures.Remove(oldestKey);
             _recent.RemoveFirst();
         }
-
-        return texture;
     }
 
     internal void ClearMemory()

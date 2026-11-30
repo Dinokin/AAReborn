@@ -57,7 +57,7 @@ internal sealed partial class CampusAutonomy
             return;
         }
         //571F90 calls5754F0, initializes physical2, then draws this ONE clock.
-        routine.PublicPursuitLimitMilliseconds = PublicPursuitMinimumMilliseconds + Draw() % PublicPursuitDelayChoices;
+        routine.PublicPursuitLimitMilliseconds = PublicPursuitMinimumMilliseconds + _draw() % PublicPursuitDelayChoices;
         routine.PublicPursuitElapsedMilliseconds = 0;
         routine.PublicPursuitInitialized = true;
     }

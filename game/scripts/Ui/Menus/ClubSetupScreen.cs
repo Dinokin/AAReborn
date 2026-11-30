@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using Godot;
 using AAReborn.Gameplay.Class;
 
@@ -51,12 +52,12 @@ public partial class ClubSetupScreen : ClassMenuScreen
         _rowSelection = GetNode<TextureRect>("RowSelection");
         _typeSelection = GetNode<TextureRect>("TypeSelection");
         var inputTheme = GD.Load<Theme>(InputThemePath);
-        var hoverArt = Texture("sp_11_00_02.bmp");
+        var hoverArt = Assets.Instance.Texture("sp_11_00_02.bmp");
         for (var categoryIndex = 0; categoryIndex < CategoryNames.Length; categoryIndex++)
         {
             global::System.Collections.Generic.List<global::Godot.Texture2D?> categoryIcons = _iconArt;
             string categoryArt = $"sp_11_01_{categoryIndex:00}.tga";
-            global::Godot.Texture2D? categoryTexture = Texture(categoryArt);
+            global::Godot.Texture2D? categoryTexture = Assets.Instance.Texture(categoryArt);
             categoryIcons.Add(categoryTexture);
             BuildRow(categoryIndex, inputTheme);
             BuildTypeButton(categoryIndex, hoverArt);

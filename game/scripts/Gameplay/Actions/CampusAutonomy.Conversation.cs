@@ -106,7 +106,7 @@ internal sealed partial class CampusAutonomy
                 _social.CompleteTraining(
                     routine.Seat,
                     plan.Action,
-                    Draw);
+                    _draw);
 
             Finish(routine);
 
@@ -152,7 +152,7 @@ internal sealed partial class CampusAutonomy
             BeginNpcContact(routine.Seat);
             BeginNpcContact(targetSeat);
             if (plan.Action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or (int)CampusAction.FollowMe or (int)CampusAction.MeetLater || CampusSocialState.IsEncounterConversation(plan.Action))
-                _social.CompletePublicMeetingContact(routine.Seat, targetSeat, actor.Room, Draw);
+                _social.CompletePublicMeetingContact(routine.Seat, targetSeat, actor.Room, _draw);
 
             var conversation = new CampusConversationRequest((CampusAction)plan.Action, routine.Seat, targetSeat, plan.AboutSeat);
             var context = new CampusConversationContext(_class, _period, actor.Room, RoomOccupants(actor.Room))
@@ -161,7 +161,7 @@ internal sealed partial class CampusAutonomy
                 FollowRoom = plan.Action == (int)CampusAction.FollowMe ? SelectFollowResponseRoom(routine.Seat, actor.Room) : null,
                 DisplacedCommand = plan.DisplacedCommand
             };
-            var outcome = _conversations.ResolveNpc(conversation, context, Draw, QueueSpeech);
+            var outcome = _conversations.ResolveNpc(conversation, context, _draw, QueueSpeech);
             if (CampusSocialState.IsEncounterConversation(plan.Action))
                 routine.EncounterOutcome = outcome;
 

@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
@@ -206,7 +207,7 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
 
     internal int? ResolveHomeStudy(StationDeparture outing, int choice)
     {
-        return social.ApplyPairedActivity((int)CampusAction.StudyAtHome, outing.Initiator, outing.Participants[0], CampusSocialState.Draw, choice);
+        return social.ApplyPairedActivity((int)CampusAction.StudyAtHome, outing.Initiator, outing.Participants[0], CampusRandom.Draw, choice);
     }
 
     internal void RememberHomeEncounter(CampusEncounterRequest request)

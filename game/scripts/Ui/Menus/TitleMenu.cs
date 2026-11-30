@@ -1,6 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Gameplay;
+using AAReborn.Storage.Saves;
 
 namespace AAReborn.Ui.Menus;
 
@@ -93,7 +93,7 @@ public partial class TitleMenu : Control
 
     internal void RefreshLoadAvailability()
     {
-        GetNode<TextureButton>("LoadGame").Disabled = !GameSession.Instance.HasSaves();
+        GetNode<TextureButton>("LoadGame").Disabled = !ClassSaveStore.HasSaves();
     }
 
     public override void _Notification(int what)

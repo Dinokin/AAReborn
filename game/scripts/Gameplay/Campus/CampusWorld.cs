@@ -118,7 +118,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
             _morningArrivals.Add(seat, arrival);
 
         _arrivalSocial = social;
-        _arrivalDraw = CampusSocialState.Draw;
+        _arrivalDraw = CampusRandom.Draw;
         _arrivalPlayerRoom = checkpoint.ArrivalPlayerRoom;
         _sundayReturnees.Clear();
         foreach (var (seat, anchor) in checkpoint.SundayReturnees)
@@ -270,11 +270,6 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         details.SelectedPlayer = selected;
         if (_locations.TryGetValue(selected.Seat, out var location))
             PlayerLocation = location;
-    }
-
-    internal void AttachSchoolDay(CampusSocialState social)
-    {
-        social.SchoolDay = SchoolDay;
     }
 
     internal void DetachSchoolDay(CampusSocialState social)

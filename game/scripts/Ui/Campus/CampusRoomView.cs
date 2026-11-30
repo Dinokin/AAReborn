@@ -255,11 +255,6 @@ public partial class CampusRoomView : Control
         return new(origin, ray);
     }
 
-    internal float? FloorHeight(Vector3 position)
-    {
-        return Routes.FloorHeight(_roomId, position);
-    }
-
     internal OriginalCampusRooms CampusRooms => _campusRooms;
 
     internal IReadOnlyList<Vector3> PathToClassmate(Vector3 start, Vector3 destination)
@@ -513,7 +508,7 @@ public partial class CampusRoomView : Control
             var specialDoors = new List<(TextureButton Button, TextureRect Hint)>();
             foreach (var door in room.Doors)
             {
-                if (door.RequiresFollower || CanShowRoom(door.Destination))
+                if (door.Route.RequiresFollower || CanShowRoom(door.Route.Destination))
                 {
                     AddDoor(layers, door, hint, specialDoors);
                 }
@@ -638,11 +633,7 @@ public partial class CampusRoomView : Control
         return assets.Texture(Artwork, file, _backdropTextures);
     }
 
-    internal Control CreateEncounterBackdrop(
-        int roomId,
-        bool evening,
-        int initiator,
-        int recipient)
+    internal Control CreateEncounterBackdrop(int roomId, bool evening)
     {
         var layers = new Control
         {
@@ -760,7 +751,7 @@ public partial class CampusRoomView : Control
     {
         var button = new TextureButton
         {
-            Name = $"Door{door.Destination}",
+            Name = $"Door{door.Route.Destination}",
             Position = door.Bounds.Position,
             Size = door.Bounds.Size,
             IgnoreTextureSize = true,
@@ -768,7 +759,7 @@ public partial class CampusRoomView : Control
         };
         button.Pressed += () =>
         {
-            if (door.RequiresFollower && HasFollower?.Invoke() != true)
+            if (door.Route.RequiresFollower && HasFollower?.Invoke() != true)
             {
                 return;
             }
@@ -788,13 +779,13 @@ public partial class CampusRoomView : Control
             _clickedDoor = door;
             try
             {
-                if (door.RequiresFollower)
+                if (door.Route.RequiresFollower)
                 {
-                    SpecialDoorSelected?.Invoke(door.Destination);
+                    SpecialDoorSelected?.Invoke(door.Route.Destination);
                 }
                 else
                 {
-                    DoorSelected?.Invoke(door.Destination);
+                    DoorSelected?.Invoke(door.Route.Destination);
                 }
             }
             finally
@@ -804,12 +795,12 @@ public partial class CampusRoomView : Control
         };
         button.MouseEntered += () =>
         {
-            if (door.HintPosition is not { } position || door.RequiresFollower && HasFollower?.Invoke() != true)
+            if (door.HintPosition is not { } position || door.Route.RequiresFollower && HasFollower?.Invoke() != true)
             {
                 return;
             }
 
-            FormattableString hintName = $"mpsp_00_00_{door.Destination:D2}.tga";
+            FormattableString hintName = $"mpsp_00_00_{door.Route.Destination:D2}.tga";
             string file = FormattableString.Invariant(hintName);
             hint.Texture = Assets.Instance.Texture(file);
             hint.Position = position;
@@ -821,7 +812,7 @@ public partial class CampusRoomView : Control
             hint.Visible = hint.Texture is not null;
         };
         button.MouseExited += hint.Hide;
-        if (door.RequiresFollower)
+        if (door.Route.RequiresFollower)
             specialDoors.Add((button, hint));
 
         parent.AddChild(button);

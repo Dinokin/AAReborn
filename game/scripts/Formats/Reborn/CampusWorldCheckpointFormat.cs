@@ -232,11 +232,6 @@ internal static class CampusWorldCheckpointFormat
         return IsSeat(seat) ? seat : throw new InvalidDataException("Invalid checkpoint seat.");
     }
 
-    private static int ReadRoom(BinaryReader reader)
-    {
-        return (int)ReadEnum<CampusRoom>(reader);
-    }
-
     private static double ReadTime(BinaryReader reader)
     {
         double time = reader.ReadDouble();

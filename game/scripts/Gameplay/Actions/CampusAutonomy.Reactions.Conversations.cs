@@ -102,16 +102,11 @@ internal sealed partial class CampusAutonomy
                 observerClothingState),
             (operationToken, pair) => ConversationReactionOperationEnabled(observerSeat, operationToken, pair),
             (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis),
-            Draw);
+            _draw);
     }
 
     private bool ConversationReactionOperationEnabled(int actor, int operationToken, (int FirstSeat, int SecondSeat) pair)
     {
-        bool AdditionalSettingEnabled(string settingKey)
-        {
-            return CampusSocialRules.AdditionalFlag(settingKey);
-        }
-
         if (operationToken is (int)NpcReactionToken.ContestConversation or (int)NpcReactionToken.ConversationIntervention)
         {
             // 5942C0 calls595BC0 with CL=2 (both contact and interruption). Pair membership determines
@@ -122,7 +117,7 @@ internal sealed partial class CampusAutonomy
                 NativeContactAndInterruptionMode,
                 playerPair,
                 automaticPlayer,
-                AdditionalSettingEnabled))
+                CampusSocialRules.AdditionalFlag))
             {
                 return false;
             }
@@ -131,9 +126,9 @@ internal sealed partial class CampusAutonomy
         switch ((NpcReactionToken)operationToken)
         {
             case NpcReactionToken.ContestConversation:
-                return !AdditionalSettingEnabled("disable_fighting_over_someone");
+                return !CampusSocialRules.AdditionalFlag("disable_fighting_over_someone");
             case NpcReactionToken.Escape:
-                return !AdditionalSettingEnabled("prevent_npc_escape");
+                return !CampusSocialRules.AdditionalFlag("prevent_npc_escape");
             case NpcReactionToken.None:
             case NpcReactionToken.FightIntervention:
             case NpcReactionToken.ConversationIntervention:

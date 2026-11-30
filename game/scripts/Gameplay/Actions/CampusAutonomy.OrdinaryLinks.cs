@@ -90,10 +90,10 @@ internal sealed partial class CampusAutonomy
             if (routine.Plan.Action == StalkAction)
             {
                 routine.AnimationRate = AnimationRate(routine); //5754F0 before5549F0.
-                _ = MovementMinimumLimitMilliseconds + Draw() % MovementLimitChoices;
-                _ = Draw(); //5549F0 retains10 + rand*unit*0.
-                routine.ApproachFollowMilliseconds = ApproachFollowMinimumMilliseconds + Draw() % ApproachFollowDelayChoices;
-                routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + Draw() % ApproachWaitDelayChoices;
+                _ = MovementMinimumLimitMilliseconds + _draw() % MovementLimitChoices;
+                _ = _draw(); //5549F0 retains10 + rand*unit*0.
+                routine.ApproachFollowMilliseconds = ApproachFollowMinimumMilliseconds + _draw() % ApproachFollowDelayChoices;
+                routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + _draw() % ApproachWaitDelayChoices;
                 //570170106 does not poll these completion clocks.
             }
             linkState.Initialized = true;
@@ -221,7 +221,7 @@ internal sealed partial class CampusAutonomy
             }
             if (routine.Stage == RoutineStage.Door && !routine.MotionPending && routine.Points.Count == 0)
             {
-                CrossOrdinaryLinkDoor(routine, actor.Room, actor.Pose);
+                CrossOrdinaryLinkDoor(routine, actor.Room);
             }
             else if (routine.Stage is RoutineStage.PendingRoute or RoutineStage.Following ||
                      routine.Stage is RoutineStage.RoomEntry or RoutineStage.Approach && !routine.MotionPending)
@@ -306,7 +306,7 @@ internal sealed partial class CampusAutonomy
             {
                 if (routine.Stage == RoutineStage.Door)
                 {
-                    CrossOrdinaryLinkDoor(routine, actor.Room, actor.Pose);
+                    CrossOrdinaryLinkDoor(routine, actor.Room);
                 }
                 else
                 {
@@ -338,7 +338,7 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private void CrossOrdinaryLinkDoor(Routine routine, int sourceRoom, Transform3D pose)
+    private void CrossOrdinaryLinkDoor(Routine routine, int sourceRoom)
     {
         if (routine.ExitFrame is null || _world.Routes.Crossing(sourceRoom, routine.NextRoom, routine.ExitFrame) is not { } crossing)
         {
@@ -401,7 +401,7 @@ internal sealed partial class CampusAutonomy
         _world.Move(seat, actor.Room, new Transform3D(basis, actor.Pose.Origin));
     }
 
-    private bool AdvanceOrdinaryLinkMotion(Routine routine, float delta)
+    private bool AdvanceOrdinaryLinkMotion(Routine routine)
     {
         if (!IsOrdinaryLink(routine) || routine.OrdinaryLink is not { } linkState)
         {

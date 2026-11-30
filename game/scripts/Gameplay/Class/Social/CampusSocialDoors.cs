@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 
@@ -26,7 +27,7 @@ internal sealed partial class CampusSocialState
         var request = new CampusConversationRequest(CampusAction.SpecialDoorEncounter, initiator, follower, null);
         var context = new CampusConversationContext(details, period, currentRoom, occupants);
 
-        return ResolveSpecialDoor(request, context, draw ?? Draw, beforeNpcTally: null);
+        return ResolveSpecialDoor(request, context, draw ?? CampusRandom.Draw, beforeNpcTally: null);
     }
 
     internal CampusSocialOutcome? ResolveSpecialDoor(
@@ -190,7 +191,7 @@ internal sealed partial class CampusSocialState
                 relation,
                 draw);
             if (moodRow == RepeatedMoodRow)
-                recipient.RecordEvent(RepeatedRefusalHistoryType, 0, initiator);
+                recipient.Status.RecordEvent(RepeatedRefusalHistoryType, 0, initiator);
 
             rules.ApplyMood(
                 moodRow,
@@ -225,7 +226,7 @@ internal sealed partial class CampusSocialState
         {
             beforeNpcTally(outcome);
             if (response == CampusResponse.Pardon)
-                recipient.RecordEvent(PardonHistoryType, 1, initiator);
+                recipient.Status.RecordEvent(PardonHistoryType, 1, initiator);
 
             asker.Status.RecordAction(follower, SpecialDoorEncounterAction, (int)response, sent: true);
             recipient.Status.RecordAction(initiator, SpecialDoorEncounterAction, (int)response, sent: false);

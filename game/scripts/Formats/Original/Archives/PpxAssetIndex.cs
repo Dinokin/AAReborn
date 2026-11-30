@@ -99,10 +99,6 @@ internal sealed class PpxAssetIndex : IDisposable
     private int cacheBytes;
     private int memberCacheBytes;
 
-    public PpxAssetIndex(string installationRoot) : this(new DesktopInstallationFiles(Path.Combine(installationRoot, "data")))
-    {
-    }
-
     internal PpxAssetIndex(IInstallationFiles files)
     {
         _files = files;
@@ -146,11 +142,6 @@ internal sealed class PpxAssetIndex : IDisposable
             return [];
 
         return directory.FindPacks(packPrefix, name);
-    }
-
-    public byte[]? Read(string pack, string member)
-    {
-        return Read(pack, member, null);
     }
 
     internal byte[]? Read(string pack, string member, ArchiveFileCache? handles)

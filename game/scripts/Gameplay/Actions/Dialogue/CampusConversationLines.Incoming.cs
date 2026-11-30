@@ -26,7 +26,7 @@ internal sealed partial class CampusConversationLines
 
         if (responseCode == (int)CampusResponse.Pardon)
         {
-            return Read(speaker, PardonReplyRow, subject);
+            return ReadDialogueRow(speaker, PardonReplyRow, subject);
         }
 
         // 460C90 disables the repeated-refusal override when selecting the NPC's follow-up.
@@ -37,7 +37,7 @@ internal sealed partial class CampusConversationLines
     {
         if (responseCode == (int)CampusResponse.Pardon)
         {
-            return Read(speaker, 529, null);
+            return ReadDialogueRow(speaker, 529, null);
         }
 
         return SelectIncomingReaction((int)CampusAction.GustOfWind, speaker, null, responseCode);
@@ -58,7 +58,7 @@ internal sealed partial class CampusConversationLines
             {
                 return actionId == (int)CampusAction.ExchangeItems
                     ? ReadDialogueRow(speaker, conditionRecord.Row, subject, new(speaker, listener))
-                    : Read(speaker, conditionRecord.Row, subject);
+                    : ReadDialogueRow(speaker, conditionRecord.Row, subject);
             }
         }
 

@@ -42,8 +42,8 @@ internal sealed partial class CampusAutonomy
         if (!_social.CanResolvePublicSlap(routine.Seat, victimSeat) || !TryDetachContactTarget(victimSeat))
             return false;
 
-        _social.CompletePublicMeetingContact(routine.Seat, victimSeat, actor.Room, Draw);
-        if (_social.ResolvePublicSlap(routine.Seat, victimSeat, Draw) is not { } outcome)
+        _social.CompletePublicMeetingContact(routine.Seat, victimSeat, actor.Room, _draw);
+        if (_social.ResolvePublicSlap(routine.Seat, victimSeat, _draw) is not { } outcome)
             return false;
 
         var initiatorFacingSeat = routine.Seat;

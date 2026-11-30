@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering;
 using System.Globalization;
 using Godot;
@@ -289,13 +290,13 @@ public partial class RosterScreen
         if (image is null)
         {
             global::Godot.Control statusParent = button;
-            global::Godot.Texture2D? statusTexture = Texture(file);
+            global::Godot.Texture2D? statusTexture = Assets.Instance.Texture(file);
             image = AddRecordImage(statusParent, statusTexture, bounds);
             image.Name = name;
         }
         else
         {
-            image.Texture = Texture(file);
+            image.Texture = Assets.Instance.Texture(file);
         }
 
         image.Show();
@@ -338,7 +339,7 @@ public partial class RosterScreen
             int assessmentOutcome = individualRecord.Grades[detailSlot];
             string art = assessmentOutcome is >= 0 and < ValidIndividualGradeCount ? $"sp_13_0{(detailSlot == 2 ? 5 : 4)}_{assessmentOutcome:00}.bmp" : "sp_13_03_00.bmp";
             global::Godot.Control gradeParent = view;
-            global::Godot.Texture2D? gradeTexture = Texture(art);
+            global::Godot.Texture2D? gradeTexture = Assets.Instance.Texture(art);
             float gradeY = GradeTop + detailSlot * RecordRowStep;
             global::Godot.Rect2 gradeBounds = new Rect2(
                 GradeX,
@@ -349,7 +350,7 @@ public partial class RosterScreen
             if (string.IsNullOrEmpty(individualRecord.Partners[detailSlot]))
             {
                 global::Godot.Control partnerPlaceholderParent = view;
-                global::Godot.Texture2D? partnerPlaceholderTexture = Texture("sp_13_03_00.bmp");
+                global::Godot.Texture2D? partnerPlaceholderTexture = Assets.Instance.Texture("sp_13_03_00.bmp");
                 float partnerPlaceholderY = PartnersTop + detailSlot * RecordRowStep;
                 global::Godot.Rect2 partnerPlaceholderBounds = new Rect2(
                     GradeX,
@@ -434,7 +435,7 @@ public partial class RosterScreen
         {
             global::Godot.Control compatibilityParent = view;
             string compatibilityArt = $"sp_13_07_{band:00}.bmp";
-            global::Godot.Texture2D? compatibilityTexture = Texture(compatibilityArt);
+            global::Godot.Texture2D? compatibilityTexture = Assets.Instance.Texture(compatibilityArt);
             AddRecordImage(compatibilityParent, compatibilityTexture, PairCompatibilityBounds);
         }
 
@@ -481,10 +482,10 @@ public partial class RosterScreen
         AddChild(view);
         _recordModal = view;
         global::Godot.Control headerParent = view;
-        global::Godot.Texture2D? headerTexture = Texture(header);
+        global::Godot.Texture2D? headerTexture = Assets.Instance.Texture(header);
         AddRecordImage(headerParent, headerTexture, RecordHeaderBounds);
         global::Godot.Control panelParent = view;
-        global::Godot.Texture2D? panelTexture = Texture(panel);
+        global::Godot.Texture2D? panelTexture = Assets.Instance.Texture(panel);
         AddRecordImage(panelParent, panelTexture, bounds);
 
         return view;
@@ -513,7 +514,7 @@ public partial class RosterScreen
         MoveChild(rankingBoard, boardChildIndex);
         _rankingBoard = board;
         global::Godot.Control boardParent = board;
-        global::Godot.Texture2D? boardBackground = Texture("sp_13_00_00.bmp");
+        global::Godot.Texture2D? boardBackground = Assets.Instance.Texture("sp_13_00_00.bmp");
         AddRecordImage(boardParent, boardBackground, RankingBackgroundBounds);
         for (int categoryIndex = 0; categoryIndex < RankingNames.Length; categoryIndex++)
         {
@@ -529,7 +530,7 @@ public partial class RosterScreen
             button.IgnoreTextureSize = true;
             button.StretchMode = TextureButton.StretchModeEnum.Scale;
             string buttonArt = $"sp_13_00_{categoryIndex + FirstRankingButtonArt:00}.tga";
-            button.TextureNormal = Texture(buttonArt);
+            button.TextureNormal = Assets.Instance.Texture(buttonArt);
             board.AddChild(button);
             StyleButton(button, "sp_03_00_10.bmp");
             button.Pressed += () =>
@@ -559,7 +560,7 @@ public partial class RosterScreen
         _rankingRows = rows;
         global::Godot.Control titleParent = rows;
         string rankingTitleArt = $"sp_13_00_{(int)_rankingCategory + 1:00}.tga";
-        global::Godot.Texture2D? rankingTitleTexture = Texture(rankingTitleArt);
+        global::Godot.Texture2D? rankingTitleTexture = Assets.Instance.Texture(rankingTitleArt);
         AddRecordImage(titleParent, rankingTitleTexture, RankingTitleBounds);
         if (_draft is null)
         {
@@ -580,7 +581,7 @@ public partial class RosterScreen
             .ToArray();
         _rankingOrder = ranking.Select(
             entry => entry.Seat).ToArray();
-        var bar = Texture("sp_13_00_07.tga");
+        var bar = Assets.Instance.Texture("sp_13_00_07.tga");
         int position = 0;
         foreach (var entry in ranking)
         {

@@ -72,7 +72,7 @@ internal sealed partial class CampusSocialState
     {
         if (observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
         {
-            actor.RecordEvent(
+            actor.Status.RecordEvent(
                 15,
                 0,
                 visible,
@@ -84,7 +84,7 @@ internal sealed partial class CampusSocialState
     {
         if (_actors.TryGetValue(GameSession.TeacherSeat, out var teacher))
         {
-            teacher.RecordEvent(55, 0);
+            teacher.Status.RecordEvent(55, 0);
         }
     }
 

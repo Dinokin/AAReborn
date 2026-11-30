@@ -40,16 +40,16 @@ internal sealed partial class CampusSocialState
         var victim = _actors[recipient];
         //459B60:455610 once, then4561F0 writes28 to both owners. The manual
         //stream skips43C610, including its Ignore888 branch and action tally.
-        actor.RecordEvent(firstContactHistorySlot, 1, recipient);
-        victim.RecordEvent(firstContactHistorySlot, 1, initiator);
-        actor.RecordEvent(secondContactHistorySlot, 1, recipient);
-        victim.RecordEvent(secondContactHistorySlot, 1, initiator);
-        actor.RecordEvent(
+        actor.Status.RecordEvent(firstContactHistorySlot, 1, recipient);
+        victim.Status.RecordEvent(firstContactHistorySlot, 1, initiator);
+        actor.Status.RecordEvent(secondContactHistorySlot, 1, recipient);
+        victim.Status.RecordEvent(secondContactHistorySlot, 1, initiator);
+        actor.Status.RecordEvent(
             publicSlapEvent,
             0,
             initiator,
             recipient);
-        victim.RecordEvent(
+        victim.Status.RecordEvent(
             publicSlapEvent,
             0,
             initiator,

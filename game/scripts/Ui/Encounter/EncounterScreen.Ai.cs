@@ -10,19 +10,14 @@ public partial class EncounterScreen
     private EncounterAiSequence? _encounterAi;
     private EncounterInputMode _appliedInputMode;
 
-    private bool UsesEncounterAi => CurrentEncounterInputMode() != EncounterInputMode.Manual;
-
-    private EncounterInputMode CurrentEncounterInputMode()
-    {
-        return Session.InputMode();
-    }
+    private bool UsesEncounterAi => Session.InputMode() != EncounterInputMode.Manual;
 
     private void SynchronizeEncounterAi()
     {
         if (Session.Ending)
             return;
 
-        var mode = CurrentEncounterInputMode();
+        var mode = Session.InputMode();
         if (_appliedInputMode == mode)
             return;
 

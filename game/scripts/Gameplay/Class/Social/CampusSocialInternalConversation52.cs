@@ -22,7 +22,7 @@ internal sealed partial class CampusSocialState
         Func<int> draw,
         int? conversationRoom = null)
     {
-        if (GetRules() is not { } rules)
+        if (GetRules() is null)
         {
             return null;
         }
@@ -72,7 +72,7 @@ internal sealed partial class CampusSocialState
             draw);
         if (repeatedRefusal)
         {
-            _actors[outcome.RecipientSeat].RecordEvent(AutomaticRepeatedAttemptHistoryType, 0, outcome.InitiatorSeat);
+            _actors[outcome.RecipientSeat].Status.RecordEvent(AutomaticRepeatedAttemptHistoryType, 0, outcome.InitiatorSeat);
         }
         rules.ApplyMood(
             moodRow,
@@ -82,7 +82,7 @@ internal sealed partial class CampusSocialState
             partnerActor);
         if (repeatedRefusal)
         {
-            _actors[outcome.RecipientSeat].RecordEvent(AutomaticRepeatedAttemptHistoryType, 0, outcome.InitiatorSeat);
+            _actors[outcome.RecipientSeat].Status.RecordEvent(AutomaticRepeatedAttemptHistoryType, 0, outcome.InitiatorSeat);
         }
         rules.ApplyMood(
             moodRow,

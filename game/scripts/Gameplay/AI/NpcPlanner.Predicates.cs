@@ -32,7 +32,6 @@ internal sealed partial class NpcPlanner
         int actorMoodAxis,
         int sociability,
         ClassData details,
-        NpcCandidate[] targets,
         CampusSocialState social)
     {
         // 57AF40 emits the shared sociability, mood, virtue, and trait flags in consecutive rows.
@@ -98,7 +97,7 @@ internal sealed partial class NpcPlanner
             global::AAReborn.Gameplay.Class.Social.CampusSocialState socialState = social;
             int adviceRecipientSeat = actorSeat;
             int adviceAction = (int)CampusAction.EncourageStudy + adviceIndex;
-            bool coefficientApplies = socialState.HasDailyAcceptedReceived(adviceRecipientSeat, adviceAction);
+            bool coefficientApplies = socialState.HasDailyReceived(adviceRecipientSeat, adviceAction, acceptedOnly: true);
 
             AddCoefficientRowIf(coefficientRows, coefficientRow, coefficientApplies);
         }
@@ -119,7 +118,6 @@ internal sealed partial class NpcPlanner
         CampusPeriod period,
         int actorMoodAxis,
         ClassData details,
-        NpcCandidate[] targets,
         IReadOnlyList<NpcCandidate> subjects,
         CampusSocialState social)
     {
@@ -134,7 +132,6 @@ internal sealed partial class NpcPlanner
         var member = details.Roster[actorSeat];
         var roster = details.Roster.Keys.Where(
             otherSeat => otherSeat != actorSeat).ToArray();
-        bool groupAction = CampusGroupRules.Supports(action);
         bool ready = UniformReady(actorSeat, period, details);
         bool visited = HasVisitedClassroom(actorSeat, actorRoom);
         bool completedGroupLunch = social.HasGroupCompletion(actorSeat, (int)CampusAction.GroupHaveLunch);
@@ -508,7 +505,6 @@ internal sealed partial class NpcPlanner
         {
             EmitEncounterActionFlags(
                 coefficientRows,
-                coefficientColumn,
                 action,
                 actorSeat,
                 actorRoom,
@@ -520,7 +516,6 @@ internal sealed partial class NpcPlanner
 
         EmitOrdinarySharedActionFlags(
             coefficientRows,
-            coefficientColumn,
             action,
             actorSeat,
             actorRoom,
@@ -550,7 +545,6 @@ internal sealed partial class NpcPlanner
                 case (int)CampusAction.Confess:
                     EmitConfessionActionFlags(
                         coefficientRows,
-                        coefficientColumn,
                         actorSeat,
                         roster,
                         social);
@@ -633,7 +627,6 @@ internal sealed partial class NpcPlanner
         coefficientRows.Add(basis);
         EmitOrdinarySharedRecipientFlags(
             coefficientRows,
-            coefficientColumn,
             action,
             actorSeat,
             recipientCandidate,
@@ -885,7 +878,7 @@ internal sealed partial class NpcPlanner
 
         AddCoefficientRowIf(coefficientRows, 121, teacherRecipientHasStatusFlagForOther);
         bool teacherRecipientHadAcceptedFightToday = actorSeat == GameSession.TeacherSeat &&
-            (social.HasDailyAcceptedSent(recipient, (int)CampusAction.Fight) || social.HasDailyAcceptedReceived(recipient, (int)CampusAction.Fight));
+            (social.HasDailyAcceptedSent(recipient, (int)CampusAction.Fight) || social.HasDailyReceived(recipient, (int)CampusAction.Fight, acceptedOnly: true));
 
         AddCoefficientRowIf(coefficientRows, 122, teacherRecipientHadAcceptedFightToday);
         bool sameClub = actor.Club == member.Club;
@@ -1041,7 +1034,6 @@ internal sealed partial class NpcPlanner
         {
             EmitEncounterRecipientFlags(
                 coefficientRows,
-                coefficientColumn,
                 action,
                 actorSeat,
                 recipientCandidate,
@@ -1128,7 +1120,6 @@ internal sealed partial class NpcPlanner
                 case (int)CampusAction.Massage:
                     EmitMassageRecipientFlags(
                         coefficientRows,
-                        coefficientColumn,
                         actorSeat,
                         recipientCandidate,
                         details,
@@ -1139,7 +1130,6 @@ internal sealed partial class NpcPlanner
                 case (int)CampusAction.StudyAtHome:
                     EmitHomeStudyRecipientFlags(
                         coefficientRows,
-                        coefficientColumn,
                         actorSeat,
                         recipientCandidate,
                         details,
@@ -1151,7 +1141,6 @@ internal sealed partial class NpcPlanner
                 case (int)CampusAction.Confess:
                     EmitConfessionRecipientFlags(
                         coefficientRows,
-                        coefficientColumn,
                         actorSeat,
                         recipientCandidate,
                         details,
@@ -1200,7 +1189,6 @@ internal sealed partial class NpcPlanner
 
     private void EmitMassageRecipientFlags(
         SortedSet<int> coefficientRows,
-        int coefficientColumn,
         int actorSeat,
         NpcCandidate recipientCandidate,
         ClassData details,
@@ -1214,7 +1202,6 @@ internal sealed partial class NpcPlanner
             var (highest, matchesPreviousLoveRecord) = LoveRanks(
                 actorSeat,
                 recipient,
-                details,
                 social);
             AddCoefficientRowIf(coefficientRows, 92, highest);
             AddCoefficientRowIf(coefficientRows, 93, matchesPreviousLoveRecord);
@@ -1255,7 +1242,6 @@ internal sealed partial class NpcPlanner
     private static CampusLoveRanks LoveRanks(
         int ownerSeat,
         int recipient,
-        ClassData details,
         CampusSocialState social)
     {
         int maximumLoveCount = -1;
@@ -1281,7 +1267,6 @@ internal sealed partial class NpcPlanner
 
     private void EmitHomeStudyRecipientFlags(
         SortedSet<int> coefficientRows,
-        int coefficientColumn,
         int actorSeat,
         NpcCandidate recipientCandidate,
         ClassData details,
@@ -1302,7 +1287,6 @@ internal sealed partial class NpcPlanner
         var (highestLove, previousLove) = LoveRanks(
             actorSeat,
             recipient,
-            details,
             social);
         bool negativeDominates = false;
         if (virtue <= 1)

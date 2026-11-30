@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 
@@ -25,11 +26,7 @@ internal sealed partial class CampusSocialState
     private const int ScheduledPrimaryAbsencePenalty = -6;
     private const int ScheduledSecondaryAbsencePenalty = -2;
     private const int ScheduledFallbackAbsencePenalty = -3;
-    internal sealed record ScheduledActivityResult(
-        int PlayerOutcome,
-        bool PlayerIsTeacher,
-        int ResultRow,
-        IReadOnlyDictionary<int, int> Outcomes);
+    internal sealed record ScheduledActivityResult(int PlayerOutcome, int ResultRow);
 
     // 45DB40 / 569460 / 5696C0. Attendance is supplied by the campus transition that owns
     // native actor flag +22; distance or a room number alone does not establish that flag.
@@ -54,7 +51,7 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        draw ??= Draw;
+        draw ??= CampusRandom.Draw;
 
         bool Absent(int seat)
         {
@@ -181,11 +178,7 @@ internal sealed partial class CampusSocialState
         int resultRow = playerOutcome == ScheduledAbsent ? ScheduledAbsent : playerTeacher && _actors.Count == 1 ? ScheduledTeacherAloneRow
             : resultBaseRow + (playerTeacher ? 4 : 0) + playerOutcome;
 
-        return new(
-            playerOutcome,
-            playerTeacher,
-            resultRow,
-            outcomes);
+        return new(playerOutcome, resultRow);
 
         void Complete(Actor actor, int participantOutcome)
         {

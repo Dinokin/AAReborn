@@ -17,8 +17,7 @@ public partial class CreatorScreen
         string CatalogField,
         CreatorCatalog.Choice Choice,
         int Gender,
-        ScrollContainer Scroll,
-        int UseCase)
+        ScrollContainer Scroll)
     {
         private string? _cacheKey;
 
@@ -41,7 +40,6 @@ public partial class CreatorScreen
                     CatalogField,
                     Choice.Id,
                     Gender,
-                    UseCase,
                     fileIdentity,
                     PatternSlot);
             }
@@ -208,7 +206,6 @@ public partial class CreatorScreen
                 thumbnail.CatalogField,
                 thumbnail.Choice.Id,
                 thumbnail.Gender,
-                thumbnail.UseCase,
                 thumbnail.Choice.FileName,
                 _thumbnailGeneration,
                 renderSize)

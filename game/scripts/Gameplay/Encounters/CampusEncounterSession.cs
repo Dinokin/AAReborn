@@ -811,7 +811,7 @@ internal sealed class CampusEncounterSession
         if (shared)
             _matchedPreferences++;
 
-        CurrentPreferenceMatches = new(BitOperations.PopCount((uint)initiatorMatch), BitOperations.PopCount((uint)recipientMatch), shared);
+        CurrentPreferenceMatches = new(BitOperations.PopCount((uint)initiatorMatch), BitOperations.PopCount((uint)recipientMatch));
     }
 
     private void RecordClimax(
@@ -1017,7 +1017,7 @@ internal sealed class CampusEncounterSession
         return choice < 0 ? candidates[0] : candidates[choice];
     }
 
-    internal readonly record struct PreferenceMatches(int Initiator, int Recipient, bool Shared);
+    internal readonly record struct PreferenceMatches(int Initiator, int Recipient);
 
     internal PreferenceMatches CurrentPreferenceMatches
     {
@@ -1112,15 +1112,15 @@ internal sealed class CampusEncounterSession
         } = actor.Gender;
         internal int Preferences
         {
-            get; set;
+            get;
         } = actor.EncounterPreferences;
         internal bool Experienced
         {
-            get; set;
+            get;
         } = actor.HasEncounterExperience;
         internal bool AnalExperience
         {
-            get; set;
+            get;
         } = actor.HasAnalExperience;
         internal int MatchedPreferences
         {

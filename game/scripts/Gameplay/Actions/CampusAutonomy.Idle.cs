@@ -85,7 +85,7 @@ internal sealed partial class CampusAutonomy
         {
             actor.RequestedIdlePose = null;
             if (requested == IdleGreetingPhase.Observation)
-                duration = CampusIdleRules.SoloPoseDuration(Draw);
+                duration = CampusIdleRules.SoloPoseDuration(_draw);
 
             StartIdleGreetingPose(seat, location.Room, requested, duration);
 
@@ -97,7 +97,7 @@ internal sealed partial class CampusAutonomy
 
         var view = ReadPublicPerception(seat);
         var effectiveMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") || _social.MoodAxis(seat) == IdlePoseArousedMood;
-        if (CampusIdleRules.SelectGreetingPose(effectiveMood && view.OtherRoomSeats.Length == 0, ReadVirtue, AngryAwayFromPlayer, Draw) is { } choice)
+        if (CampusIdleRules.SelectGreetingPose(effectiveMood && view.OtherRoomSeats.Length == 0, ReadVirtue, AngryAwayFromPlayer, _draw) is { } choice)
         {
             duration = choice.DurationMs ?? duration;
             StartIdleGreetingPose(seat, location.Room, choice.Phase, duration);
@@ -145,9 +145,8 @@ internal sealed partial class CampusAutonomy
 
     private double IdleDelay(int seat, bool fallen = false, bool suppressTurn = false)
     {
-        var idleDraw = Draw;
         var allowIdleTurn = !IsManualPlayer(seat) && !suppressTurn;
-        var choice = CampusIdleRules.Select(idleDraw, allowIdleTurn, fallen);
+        var choice = CampusIdleRules.Select(_draw, allowIdleTurn, fallen);
         _idleSecondaryMilliseconds[seat] = choice.SecondaryMs;
         if (choice.TurnStep is { } step)
             TurnActorInPlace(seat, step);

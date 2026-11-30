@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -16,7 +17,7 @@ internal sealed partial class CampusSocialState
         IReadOnlyList<int> loadedSeats,
         Func<int>? draw = null)
     {
-        draw ??= Draw;
+        draw ??= CampusRandom.Draw;
         //55F450/55CD30 append activities in loaded character order, including
         //offscreen/home characters. Physical population is a different list.
         int[] orderedSeats = loadedSeats.Distinct().ToArray();

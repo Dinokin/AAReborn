@@ -238,7 +238,6 @@ internal sealed partial class CampusConversation : Control
     internal event Action<CampusSocialOutcome>? ActionResolved;
     internal event Action<CampusSocialOutcome>? ReplyStarted;
     internal event Action<CampusCue>? CueRequested;
-    internal event Action? DateReturned;
     internal event Action? GreetingStartledConsumed;
     internal CampusGreetingSelection? GreetingSelection
     {
@@ -623,7 +622,7 @@ internal sealed partial class CampusConversation : Control
             initiator,
             recipient,
             RoomId,
-            CampusSocialState.Draw);
+            CampusRandom.Draw);
         _social.RecordConversationContact(initiator, recipient);
     }
 
@@ -1114,7 +1113,6 @@ internal sealed partial class CampusConversation : Control
 
     private void ShowDateResultReply()
     {
-        DateReturned?.Invoke();
         var lines = _dialogue.DateResult(_session.Partner, _dateOutcomeTier);
         BeginLines(Phase.Reply, lines);
     }

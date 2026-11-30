@@ -11,11 +11,6 @@ public static partial class RosterCard
         return card[PreviewLength(card) + OriginalCardFields.FightingStyle];
     }
 
-    internal static void WriteFightingStyle(byte[] card, byte style)
-    {
-        card[PreviewLength(card) + OriginalCardFields.FightingStyle] = style;
-    }
-
     private const int NativeIntelligenceTier = 0x68a;
     private const int NativeIntelligenceGrade = 0x68b;
     private const int NativeIntelligenceValue = 0x68c;

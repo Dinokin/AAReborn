@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Characters;
 using AAReborn.Characters.Personalities;
 using AAReborn.Gameplay.Encounters;
@@ -48,7 +49,7 @@ internal sealed partial class CampusSocialState
                 HasFlag)
             .ToArray();
 
-        return candidates.Length == 0 ? DefaultRosterOpinion : candidates[Draw() % candidates.Length];
+        return candidates.Length == 0 ? DefaultRosterOpinion : candidates[CampusRandom.Draw() % candidates.Length];
     }
 
     // 0x4c3780 scales the three displayed bars.

@@ -128,7 +128,7 @@ public partial class WardrobeScreen
         var panel = opened.Layer;
         var close = opened.Close;
         global::Godot.Rect2 savePanelBounds = SavePresetPanelBounds;
-        global::Godot.Texture2D? savePanelTexture = Texture("sp_01_00_00.tga");
+        global::Godot.Texture2D? savePanelTexture = Assets.Instance.Texture("sp_01_00_00.tga");
         AddArt(savePanelBounds, savePanelTexture, panel);
         var name = new LineEdit
         {
@@ -227,7 +227,7 @@ public partial class WardrobeScreen
         var panel = opened.Layer;
         var close = opened.Close;
         global::Godot.Rect2 loadPanelBounds = LoadPresetPanelBounds;
-        global::Godot.Texture2D? loadPanelTexture = Texture("sp_01_02_00.tga");
+        global::Godot.Texture2D? loadPanelTexture = Assets.Instance.Texture("sp_01_02_00.tga");
         AddArt(loadPanelBounds, loadPanelTexture, panel);
         var rows = new (TextureButton Button, TextureRect Star, TextureRect Icon, Label Name, Label Date)[PresetRows];
         var presets = new List<ClothingPresetFile.Preset>();
@@ -297,10 +297,10 @@ public partial class WardrobeScreen
                 },
                 panel);
             global::Godot.Rect2 rowArtBounds = PresetRowArtworkBounds;
-            global::Godot.Texture2D? rowTexture = Texture("sp_01_02_06.bmp");
+            global::Godot.Texture2D? rowTexture = Assets.Instance.Texture("sp_01_02_06.bmp");
             AddArt(rowArtBounds, rowTexture, rowButton);
             global::Godot.Rect2 selectionBounds = PresetRowArtworkBounds;
-            global::Godot.Texture2D? selectionTexture = Texture("sp_01_02_07.tga");
+            global::Godot.Texture2D? selectionTexture = Assets.Instance.Texture("sp_01_02_07.tga");
             var star = AddArt(selectionBounds, selectionTexture, rowButton);
             var icon = AddArt(PresetRowIconBounds, null, rowButton);
             var name = PresetLabel(
@@ -404,7 +404,7 @@ public partial class WardrobeScreen
                 X = sortByDate ? PresetDateArrowX : PresetNameArrowX
             };
             string arrowArt = ascending ? "sp_01_02_08.tga" : "sp_01_02_09.tga";
-            dateArrow.Texture = Texture(arrowArt);
+            dateArrow.Texture = Assets.Instance.Texture(arrowArt);
             bool disabled = selected is null;
             delete.Disabled = disabled;
             done.Disabled = disabled;
@@ -499,7 +499,7 @@ public partial class WardrobeScreen
         scroll.AddThemeStyleboxOverride("scroll", scrollStyle);
         var grabber = new StyleBoxTexture
         {
-            Texture = Texture("sp_01_02_03.tga")
+            Texture = Assets.Instance.Texture("sp_01_02_03.tga")
         };
         foreach (string style in new[]
         {
@@ -517,13 +517,13 @@ public partial class WardrobeScreen
             PresetScrollUpBounds,
             () => scroll.Value--,
             panel)
-            .TextureHover = Texture("sp_01_02_04.bmp");
+            .TextureHover = Assets.Instance.Texture("sp_01_02_04.bmp");
         AddButton(
             "ScrollDown",
             PresetScrollDownBounds,
             () => scroll.Value++,
             panel)
-            .TextureHover = Texture("sp_01_02_05.bmp");
+            .TextureHover = Assets.Instance.Texture("sp_01_02_05.bmp");
 
         return scroll;
     }
@@ -578,7 +578,7 @@ public partial class WardrobeScreen
         var prompt = AddPresetBackdrop(this, "ConfirmCostume");
         panel.ProcessMode = ProcessModeEnum.Disabled;
         global::Godot.Rect2 confirmationBounds = ConfirmPresetBounds;
-        global::Godot.Texture2D? confirmationTexture = Texture(art);
+        global::Godot.Texture2D? confirmationTexture = Assets.Instance.Texture(art);
         AddArt(confirmationBounds, confirmationTexture, prompt);
         var yes = AddButton(
             "Yes",
@@ -595,10 +595,10 @@ public partial class WardrobeScreen
             () => CancelPreset(
                 Dismiss),
             prompt);
-        var yesHighlight = Texture("sp_02_01_00.tga");
+        var yesHighlight = Assets.Instance.Texture("sp_02_01_00.tga");
         yes.TextureFocused = yesHighlight;
         yes.TextureHover = yesHighlight;
-        var noHighlight = Texture("sp_02_01_01.tga");
+        var noHighlight = Assets.Instance.Texture("sp_02_01_01.tga");
         no.TextureFocused = noHighlight;
         no.TextureHover = noHighlight;
         _presetBack = Dismiss;

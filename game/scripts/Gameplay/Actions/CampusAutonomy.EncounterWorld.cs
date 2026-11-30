@@ -341,7 +341,7 @@ internal sealed partial class CampusAutonomy
 
             for (var shuffleIndex = 1; shuffleIndex < untriedRequestIndices.Length; shuffleIndex++)
             {
-                var swap = Draw() % (shuffleIndex + 1);
+                var swap = _draw() % (shuffleIndex + 1);
                 (untriedRequestIndices[shuffleIndex], untriedRequestIndices[swap]) = (untriedRequestIndices[swap], untriedRequestIndices[shuffleIndex]);
             }
 
@@ -386,25 +386,15 @@ internal sealed partial class CampusAutonomy
         if (IsManualPlayer(_class.PlayerSeat) && observer != _class.PlayerSeat && _callbacks.PlayerLocation().Room == actor.Room && !others.Contains(_class.PlayerSeat))
             others.Add(_class.PlayerSeat);
 
-        var engaged = _routines.Values.Where(static routine => routine.Stage is RoutineStage.Acting or RoutineStage.Gathering or RoutineStage.PlayerPrompt)
-            .Select(static routine => routine.Seat)
-            .ToHashSet();
         var encounterSeats = _class.Roster.Keys.Where(
             IsEncounterParticipant).ToHashSet();
-        engaged.UnionWith(encounterSeats);
         //590E10 row119 reads A.64!=−1.106/107 never assign that role on
         //either actor merely by storing their one-sided selected model.
         var paired = _class.Roster.Keys.Where(seat => ReadAiActivity(seat).ObservationMode != CampusObservationMode.None).ToHashSet();
-        var observedInitiatorSeat = request.InitiatorSeat;
-        var observedRecipientSeat = request.RecipientSeat;
-        IReadOnlyList<int> sameRoomOtherSeats = others;
-        IReadOnlySet<int> activeEncounterSeats = encounterSeats;
-        IReadOnlySet<int> busyActorSeats = engaged;
-        IReadOnlySet<int> observationLinkedSeats = paired;
         var isGroupEncounterPair = request.GroupActionId == EncounterGroupAction;
         var isForcedEncounter = request.ActionId == (int)CampusAction.ForceEncounter;
-        var weights = _social.EncounterObserverWeights(observer, observedInitiatorSeat, observedRecipientSeat, sameRoomOtherSeats, activeEncounterSeats, busyActorSeats, observationLinkedSeats, isGroupEncounterPair, isForcedEncounter);
-        if (CampusEncounterObserverRules.SelectPairOperation(weights, OperationEnabled, Draw) is not { } reactionToken)
+        var weights = _social.EncounterObserverWeights(observer, request.InitiatorSeat, request.RecipientSeat, others, encounterSeats, paired, isGroupEncounterPair, isForcedEncounter);
+        if (CampusEncounterObserverRules.SelectPairOperation(weights, OperationEnabled, _draw) is not { } reactionToken)
             return false;
 
         int reactionTargetSeat;
@@ -417,7 +407,7 @@ internal sealed partial class CampusAutonomy
         {
             var firstLove = _social.RelationshipLevel(observer, request.InitiatorSeat, PublicReactionLoveAxis);
             var secondLove = _social.RelationshipLevel(observer, request.RecipientSeat, PublicReactionLoveAxis);
-            reactionTargetSeat = firstLove == secondLove ? (Draw() % 2 == 0 ? request.RecipientSeat : request.InitiatorSeat)
+            reactionTargetSeat = firstLove == secondLove ? (_draw() % 2 == 0 ? request.RecipientSeat : request.InitiatorSeat)
                 : firstLove > secondLove ? request.InitiatorSeat : request.RecipientSeat;
         }
 
@@ -442,7 +432,7 @@ internal sealed partial class CampusAutonomy
             SummonEncounterObservers(actor.Room, reactionChoice, busy);
 
         PrepareEncounterReaction(observer, reactionToken);
-        _social.ApplyEncounterObservation(reactionToken, observer, reactionTargetSeat, originalOtherSeat, Draw);
+        _social.ApplyEncounterObservation(reactionToken, observer, reactionTargetSeat, originalOtherSeat, _draw);
         _social.RecordEncounterReactionHistory(observer, reactionToken, reactionTargetSeat, originalOtherSeat, false);
         _encounterContinuations.Remove(observer);
         bool accepted;
@@ -576,16 +566,12 @@ internal sealed partial class CampusAutonomy
 
     private static bool EncounterGlobalOperationEnabled(int reactionToken)
     {
-        return !((reactionToken is (int)NpcReactionToken.EncounterGroup or (int)NpcReactionToken.AlternatePartner or (int)NpcReactionToken.ContestEncounter && Setting("disable_intimate_actions")) ||
-                 (reactionToken == (int)NpcReactionToken.ContestEncounter && Setting("disable_fighting_over_someone")) ||
-                 (reactionToken is (int)NpcReactionToken.ContestEncounter or (int)NpcReactionToken.JoinThreeCharacter && Setting("disable_sexual_acts_outside_scenes")) ||
-                 (reactionToken is (int)NpcReactionToken.EncounterGroup or (int)NpcReactionToken.Gather && Setting("disable_everyone_actions")) ||
-                 (reactionToken is (int)NpcReactionToken.OutgoingSummons or (int)NpcReactionToken.IncomingSummons or (int)NpcReactionToken.Escape && Setting("prevent_npc_escape")));
+        return !((reactionToken is (int)NpcReactionToken.EncounterGroup or (int)NpcReactionToken.AlternatePartner or (int)NpcReactionToken.ContestEncounter && CampusSocialRules.AdditionalFlag("disable_intimate_actions")) ||
+                 (reactionToken == (int)NpcReactionToken.ContestEncounter && CampusSocialRules.AdditionalFlag("disable_fighting_over_someone")) ||
+                 (reactionToken is (int)NpcReactionToken.ContestEncounter or (int)NpcReactionToken.JoinThreeCharacter && CampusSocialRules.AdditionalFlag("disable_sexual_acts_outside_scenes")) ||
+                 (reactionToken is (int)NpcReactionToken.EncounterGroup or (int)NpcReactionToken.Gather && CampusSocialRules.AdditionalFlag("disable_everyone_actions")) ||
+                 (reactionToken is (int)NpcReactionToken.OutgoingSummons or (int)NpcReactionToken.IncomingSummons or (int)NpcReactionToken.Escape && CampusSocialRules.AdditionalFlag("prevent_npc_escape")));
 
-        static bool Setting(string settingKey)
-        {
-            return CampusSocialRules.AdditionalFlag(settingKey);
-        }
     }
 
     private bool BeginEncounterInterruption(Routine routine)

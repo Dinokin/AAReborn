@@ -124,7 +124,7 @@ internal sealed partial class CampusSocialState
         if (reactionCategory == (int)NpcReactionCategory.Intrusion && reactionToken == (int)NpcReactionToken.Remember && _actors.TryGetValue(observer, out var actor))
         {
             int observerClothingMarker = observerNativeClothingState == 1 ? 0 : 1;
-            actor.RecordEvent(58, observerClothingMarker, observedTargetSeat);
+            actor.Status.RecordEvent(58, observerClothingMarker, observedTargetSeat);
         }
     }
 
@@ -264,12 +264,12 @@ internal sealed partial class CampusSocialState
             actor);
         // 43DC30 performs a second455610, then4561F0 emits28 to both owners.
         Contact();
-        actor.RecordEvent(
+        actor.Status.RecordEvent(
             28,
             0,
             initiator,
             recipient);
-        recipientActor.RecordEvent(
+        recipientActor.Status.RecordEvent(
             28,
             0,
             initiator,
@@ -305,10 +305,10 @@ internal sealed partial class CampusSocialState
 
         void Contact()
         {
-            actor.RecordEvent(0, 1, recipient);
-            recipientActor.RecordEvent(0, 1, initiator);
-            actor.RecordEvent(1, 1, recipient);
-            recipientActor.RecordEvent(1, 1, initiator);
+            actor.Status.RecordEvent(0, 1, recipient);
+            recipientActor.Status.RecordEvent(0, 1, initiator);
+            actor.Status.RecordEvent(1, 1, recipient);
+            recipientActor.Status.RecordEvent(1, 1, initiator);
         }
     }
 }

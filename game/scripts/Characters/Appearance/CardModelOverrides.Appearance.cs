@@ -15,14 +15,11 @@ internal sealed partial class CardModelOverrides
     {
         get; private set;
     }
-    internal string CustomTan => _metadata.Tan;
     internal uint? CustomTanColor => _metadata.HasTanColor ? _metadata.TanColor : null;
 
-    internal CardModelOverrides WithAppearance(CharacterAppearanceSettings? appearance)
+    internal void SetAppearance(CharacterAppearanceSettings? appearance)
     {
         Appearance = appearance;
-
-        return this;
     }
 
     internal ArchiveMember ResolveArchive(string pack, string member)
@@ -63,7 +60,7 @@ internal sealed partial class CardModelOverrides
         if (resolved.Pack.Length == 0 || resolved.Member.Length == 0)
             return null;
 
-        if (resolved.Pack.Equals(SkinTextureArchive, StringComparison.OrdinalIgnoreCase) && CustomTan.Length > 0 && TryTanComponent(resolved.Member) is { } component)
+        if (resolved.Pack.Equals(SkinTextureArchive, StringComparison.OrdinalIgnoreCase) && _metadata.Tan.Length > 0 && TryTanComponent(resolved.Member) is { } component)
         {
             return ReadTan(component);
         }
@@ -85,37 +82,15 @@ internal sealed partial class CardModelOverrides
 
     internal AssetFile? ReadTan(int component)
     {
-        if (CustomTan.Length == 0)
+        if (_metadata.Tan.Length == 0)
         {
             return null;
         }
         string filename = component.ToString("D2", CultureInfo.InvariantCulture) + ".bmp";
-        string path = $"tan/{CustomTan}/{filename}";
+        string path = $"tan/{_metadata.Tan}/{filename}";
         byte[] bytes = ReadOverride(path) ?? EmptyTan;
 
         return new AssetFile(path, bytes);
-    }
-
-    private AauCardMetadata.Rule? SelectArchiveRule(string pack, string member)
-    {
-        AauCardMetadata.Rule? wildcard = null;
-        foreach (var rule in _metadata.Rules)
-        {
-            if (rule.Member != member)
-            {
-                continue;
-            }
-            if (rule.Archive.Length == 0)
-            {
-                wildcard ??= rule;
-            }
-            else if (ArchiveName(rule.Archive) == ArchiveName(pack))
-            {
-                return rule;
-            }
-        }
-
-        return wildcard;
     }
 
     private AssetFile? ReadArchiveRule(string pack, string member, bool exact)

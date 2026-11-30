@@ -84,7 +84,7 @@ internal sealed partial class CreatorDocument
         {
             var styles = AauCardMetadata.ReadStyles(look.Card);
             var native = RosterCard.ReadNative(look.Card, "").Member.NativeCard!;
-            if (styles.Count == 0 && !RosterCard.AauChunk(native.AsSpan(0, RosterCard.PreviewLength(native))).IsEmpty)
+            if (styles.Count == 0 && !RosterCard.AauChunkFromCard(native).IsEmpty)
                 throw new InvalidDataException("This card's AA2U styles cannot be edited.");
 
             var projectionBase = RosterCard.CreateStyleProjectionBase(native, BlankPreview());

@@ -433,7 +433,7 @@ internal sealed partial class CampusSocialState
         bool orientationExcludesPairGender = recipient.Orientation == GroupPairStraightOrientation && sameGender || recipient.Orientation == GroupPairGayOrientation && !sameGender;
 
         Apply(62, orientationExcludesPairGender);
-        bool recipientAcceptedReprimandToday = HasDailyAcceptedReceived(recipient.Seat, (int)CampusAction.Reprimand);
+        bool recipientAcceptedReprimandToday = HasDailyReceived(recipient.Seat, (int)CampusAction.Reprimand, acceptedOnly: true);
 
         Apply(63, recipientAcceptedReprimandToday);
         Apply(64, seesEncounter);

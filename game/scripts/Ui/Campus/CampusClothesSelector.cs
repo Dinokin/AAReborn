@@ -107,7 +107,7 @@ public partial class CampusClothesSelector : ClassMenuScreen
             Name = name,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
-            Texture = Texture(sprite.File),
+            Texture = Assets.Instance.Texture(sprite.File),
             Position = sprite.Bounds.Position,
             Size = sprite.Bounds.Size,
             MouseFilter = MouseFilterEnum.Ignore,

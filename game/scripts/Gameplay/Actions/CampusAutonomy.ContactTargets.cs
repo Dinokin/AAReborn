@@ -74,7 +74,7 @@ internal sealed partial class CampusAutonomy
         if (_social.ActorAt(seat)?.IsNpcInteractionLocked == true)
             return false;
 
-        if (!_routines.TryGetValue(seat, out var routine))
+        if (!_routines.ContainsKey(seat))
         {
             return true;
         }

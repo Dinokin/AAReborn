@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using Godot;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
@@ -100,7 +101,7 @@ public partial class GameRoot
             return false;
         }
 
-        return request.Campus is { } campus ? campus.CanSaveSnapshot : request.Bedroom.IsVisibleInTree() && request.Bedroom.CanProcess();
+        return request.Campus is { } campus ? campus.CanSaveSnapshot() : request.Bedroom.IsVisibleInTree() && request.Bedroom.CanProcess();
     }
 
     private void ClearPendingSaves()
@@ -141,7 +142,7 @@ public partial class GameRoot
         {
             _overwriteSave = request;
             PlayClick(_confirmSound);
-            OpenPrompt(PromptAction.OverwriteSave, Texture("sp_02_00_02.tga"));
+            OpenPrompt(PromptAction.OverwriteSave, Assets.Instance.Texture("sp_02_00_02.tga"));
 
             return saveError;
         }

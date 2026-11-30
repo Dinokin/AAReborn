@@ -150,7 +150,7 @@ internal sealed partial class CampusAutonomy
         // Native phase4 commits 5A0BC0/5A0C10 before assigning participant routes.
         _social.BeginSocialGathering(
             gathering.Group!,
-            Draw);
+            _draw);
         gathering.WaitingToGather = false;
         foreach (int participant in gathering.Invitees)
         {

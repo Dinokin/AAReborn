@@ -59,12 +59,12 @@ public partial class ClassMenuScreen : Control
         if (PanelArt.Length > 0)
         {
             panel = GetNode<TextureRect>("PanelArt");
-            panel.Texture = Texture(PanelArt);
+            panel.Texture = Assets.Instance.Texture(PanelArt);
         }
 
         foreach (var (path, file) in AccessoryArt)
         {
-            GetNode<TextureRect>(path).Texture = Texture(file);
+            GetNode<TextureRect>(path).Texture = Assets.Instance.Texture(file);
         }
 
         PrepareButtonArt();
@@ -123,7 +123,7 @@ public partial class ClassMenuScreen : Control
 
     protected virtual Texture2D? LoadBackground()
     {
-        return Texture(BackgroundArt);
+        return Assets.Instance.Texture(BackgroundArt);
     }
 
     protected void PrepareButtonArt()
@@ -177,15 +177,10 @@ public partial class ClassMenuScreen : Control
         global::Godot.Node overlayTexture = new TextureRect
         {
             Name = name,
-            Texture = Texture(file),
+            Texture = Assets.Instance.Texture(file),
             Material = material,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         overlayButton.AddChild(overlayTexture);
-    }
-
-    protected Texture2D? Texture(string file)
-    {
-        return Assets.Instance.Texture(file);
     }
 }

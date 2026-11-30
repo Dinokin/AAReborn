@@ -39,7 +39,7 @@ internal sealed partial class CampusAutonomy
             var manualPlan = new NpcPlan(choice.Action.Value, choice.TargetSeat, observerRoom, manualOther);
             var manual = new Routine(observerSeat, manualPlan, true);
             if (!PrepareLeg(manual))
-                return BlockPublicReaction(choice, "manual intervention approach unavailable");
+                return true; // Manual intervention approach unavailable.
 
             _routines[observerSeat] = manual;
             int[] manualParticipants = [observerSeat, choice.TargetSeat, manualOther];
@@ -51,7 +51,7 @@ internal sealed partial class CampusAutonomy
 
         if (choice.OtherSeat is not { } otherParticipantSeat || choice.Action is not { } interventionAction ||
             IsManualPlayer(observerSeat) || IsManualPlayer(choice.TargetSeat) || IsManualPlayer(otherParticipantSeat))
-            return BlockPublicReaction(choice, "native manual-PC three-person intervention stream");
+            return true; // Native manual-PC three-person intervention stream.
 
         if (ActiveConversation(choice.TargetSeat) is not { } original ||
             !((original.Seat == choice.TargetSeat && original.Plan.TargetSeat == otherParticipantSeat) ||
@@ -59,12 +59,12 @@ internal sealed partial class CampusAutonomy
             !(interventionAction == (int)CampusAction.FightIntervention
                 ? original.Plan.Action == (int)CampusAction.Fight && _publicFights.ContainsKey(original) && _social.CanResolveFightInterruption(observerSeat, choice.TargetSeat, otherParticipantSeat)
                 : _social.CanResolveConversationInterruption(interventionAction, observerSeat, choice.TargetSeat, otherParticipantSeat)))
-            return BlockPublicReaction(choice, "native conversation triple or original coefficients unavailable");
+            return true; // Native conversation triple or original coefficients unavailable.
 
         var plan = new NpcPlan(interventionAction, choice.TargetSeat, observerRoom, otherParticipantSeat);
         var routine = new Routine(observerSeat, plan, true);
         if (!PrepareLeg(routine))
-            return BlockPublicReaction(choice, "conversation intervention approach unavailable");
+            return true; // Conversation intervention approach unavailable.
 
         _routines[observerSeat] = routine;
         int[] participants = [observerSeat, choice.TargetSeat, otherParticipantSeat];
@@ -119,22 +119,22 @@ internal sealed partial class CampusAutonomy
             }
 
             CancelNpcEncounter(original);
-            _social.CompletePublicMeetingContact(routine.Seat, selectedSeat, actor.Room, Draw);
+            _social.CompletePublicMeetingContact(routine.Seat, selectedSeat, actor.Room, _draw);
         }
 
         CampusConversationInterruptionOutcome? resolved;
         if (routine.Plan.Action == (int)CampusAction.FightIntervention)
         {
-            resolved = _social.ResolveFightInterruption(routine.Seat, selectedSeat, otherParticipantSeat, Draw);
+            resolved = _social.ResolveFightInterruption(routine.Seat, selectedSeat, otherParticipantSeat, _draw);
         }
         else if (interrupted is not null)
         {
             var interruption = new CampusEncounterInterruption(routine.Seat, routine.Plan.Action, selectedSeat, otherParticipantSeat);
-            resolved = _social.ResolveNpcEncounterInterruption(interruption, interrupted, Draw);
+            resolved = _social.ResolveNpcEncounterInterruption(interruption, interrupted, _draw);
         }
         else
         {
-            resolved = _social.ResolveConversationInterruption(routine.Plan.Action, routine.Seat, selectedSeat, otherParticipantSeat, Draw);
+            resolved = _social.ResolveConversationInterruption(routine.Plan.Action, routine.Seat, selectedSeat, otherParticipantSeat, _draw);
         }
 
         if (resolved is not { } outcome)
@@ -144,7 +144,7 @@ internal sealed partial class CampusAutonomy
         RestoreNpcTouch(original);
         ForgetPublicAffection(original);
         if (_publicFights.Remove(original, out var stopped))
-            _social.CancelPublicFight(stopped.Outcome.Conversation);
+            _social.CancelPendingFight(stopped.Outcome.Conversation);
 
         _routines.Remove(original.Seat);
         _publicConversationReactions[routine] = new PublicConversationReaction(outcome);

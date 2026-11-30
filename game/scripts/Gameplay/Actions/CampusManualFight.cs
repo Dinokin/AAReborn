@@ -30,6 +30,6 @@ internal sealed class CampusManualFight(CampusSocialState social, CampusSocialOu
 
     internal void Cancel()
     {
-        social.CancelManualPendingFight(outcome);
+        social.CancelPendingFight(outcome);
     }
 }

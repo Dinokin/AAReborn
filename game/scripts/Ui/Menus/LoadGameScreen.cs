@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using Godot;
 using GodotArray = Godot.Collections.Array;
 using AAReborn.Gameplay;
@@ -103,7 +104,7 @@ public partial class LoadGameScreen : ClassMenuScreen
         _delete = GetNode<TextureButton>("Delete");
         _dateSort = GetNode<TextureRect>("DateSort");
         _scrollThumb = GetNode<TextureRect>("ScrollThumb");
-        _sortUp = Texture("sp_01_02_08.tga");
+        _sortUp = Assets.Instance.Texture("sp_01_02_08.tga");
         _sortDown = _dateSort.Texture;
         string[] parameters = ["a", "b"];
         _compareNames.Parse("a.naturalnocasecmp_to(b)", parameters);
@@ -116,8 +117,8 @@ public partial class LoadGameScreen : ClassMenuScreen
         track.FocusMode = FocusModeEnum.None;
         track.GuiInput += TrackInput;
 
-        var rowArt = Texture("sp_01_02_06.bmp");
-        var selectionArt = Texture("sp_01_02_07.tga");
+        var rowArt = Assets.Instance.Texture("sp_01_02_06.bmp");
+        var selectionArt = Assets.Instance.Texture("sp_01_02_07.tga");
         for (var rowPosition = 0; rowPosition < RowCount; rowPosition++)
         {
             var rowIndex = rowPosition;
@@ -196,7 +197,7 @@ public partial class LoadGameScreen : ClassMenuScreen
 
     private void ReloadCatalog()
     {
-        _saveRecords = GameSession.Instance.Catalog().ToList();
+        _saveRecords = ClassSaveStore.Catalog().ToList();
         OrderRecords();
         if (SelectedIndex() < 0)
         {
@@ -420,7 +421,7 @@ public partial class LoadGameScreen : ClassMenuScreen
             return;
         }
 
-        if (GameSession.Instance.ReadSave(_selected) is { } saveRecord)
+        if (ClassSaveStore.Read(_selected) is { } saveRecord)
         {
             LoadRequested?.Invoke(saveRecord);
         }

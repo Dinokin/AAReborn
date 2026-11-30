@@ -1,3 +1,5 @@
+using AAReborn.Gameplay.AI;
+
 namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
@@ -9,14 +11,7 @@ internal sealed partial class CampusSocialState
     private const int AssessmentMediumGroup = 4;
     private const int AssessmentLargeGroup = 10;
     private const int AssessmentRandomMask = 0x7fff;
-    internal sealed record AssessmentResult(
-        int AssessmentKind,
-        int PlayerOutcome,
-        bool PlayerIsTeacher,
-        int ResultRow,
-        int SoundSlot,
-        IReadOnlyDictionary<int, int> Outcomes,
-        IReadOnlyDictionary<int, int> Rankings);
+    internal sealed record AssessmentResult(int ResultRow, int SoundSlot);
 
     // 45D750 case11 dispatches the three fortnightly assessments. These grades are
     // status records, distinct from the skill grades stored on the character card.
@@ -34,7 +29,7 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        draw ??= Draw;
+        draw ??= CampusRandom.Draw;
         var outcomes = new Dictionary<int, int>();
         var rankings = new Dictionary<int, int>();
         var pupils = _actors.Values.Where(
@@ -207,14 +202,7 @@ internal sealed partial class CampusSocialState
             sound = 8 + presentationTier;
         }
 
-        return new(
-            assessmentKind,
-            playerOutcome,
-            playerTeacher,
-            resultRow,
-            sound,
-            outcomes,
-            rankings);
+        return new(resultRow, sound);
     }
 
     private int AssessmentClubCategory(Actor actor)
@@ -375,7 +363,7 @@ internal sealed partial class CampusSocialStatus
             if (reciprocal < 0)
             {
                 _agreements[0][index] = new(-1, 0, 0);
-                Changed = true;
+                _planningCopy = null;
             }
             else if (assessmentOutcome == 5)
             {
@@ -387,7 +375,8 @@ internal sealed partial class CampusSocialStatus
                 {
                     EarnedFlag = (counterpartStatus._agreements[1][reciprocal].EarnedFlag & ~255) | 1
                 };
-                Changed = counterpartStatus.Changed = true;
+                counterpartStatus._planningCopy = null;
+                _planningCopy = null;
             }
         }
     }
@@ -400,7 +389,7 @@ internal sealed partial class CampusSocialStatus
             if (entries.RemoveAll(
                 entry => (byte)entry.EarnedFlag == 0 || entry.AssessmentKind != assessmentKind) != 0)
             {
-                Changed = true;
+                _planningCopy = null;
             }
         }
     }

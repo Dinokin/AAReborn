@@ -44,7 +44,7 @@ internal sealed partial class CampusAutonomy
             : _social.CanResolveAutomaticAlias(routine.Plan.Action, routine.Seat, targetSeat);
         if (!canResolve || !TryDetachContactTarget(targetSeat)) return false;
 
-        _social.CompletePublicMeetingContact(routine.Seat, targetSeat, actor.Room, Draw);
+        _social.CompletePublicMeetingContact(routine.Seat, targetSeat, actor.Room, _draw);
 
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = true;
@@ -61,7 +61,7 @@ internal sealed partial class CampusAutonomy
 
         var resolvedOutcome = isConcernReport
             ? _social.ResolveConcernReport(routine.Plan.Action, routine.Seat, targetSeat, routine.Plan.AboutSeat!.Value, StartController)
-            : _social.ResolveAutomaticAlias(routine.Plan.Action, routine.Seat, targetSeat, Draw, StartController);
+            : _social.ResolveAutomaticAlias(routine.Plan.Action, routine.Seat, targetSeat, _draw, StartController);
 
         return resolvedOutcome is not null;
 
