@@ -6,9 +6,8 @@ namespace AAReborn.Gameplay.Actions;
 internal sealed partial class CampusAutonomy
 {
     private const int PromisedDateAction = (int)CampusAction.PromisedDate;
-    private sealed class PromisedDateActivity(int companion)
+    internal sealed record PromisedDateActivity(int Companion)
     {
-        internal readonly int Companion = companion;
         internal int ActivityOutcomeTier = NoActivitySeat;
         internal bool Returning;
     }

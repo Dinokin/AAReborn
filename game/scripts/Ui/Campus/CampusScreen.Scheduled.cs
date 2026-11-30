@@ -492,5 +492,8 @@ public partial class CampusScreen
             CampusEncounterRequest[] requests = [request];
             RequestEncounters(requests);
         }
+
+        // DEVIATION: AAReborn refreshed a frame later; now the contact ring updates when the controls unlock. Reason: present the committed period immediately.
+        UpdateClassmateRing();
     }
 }

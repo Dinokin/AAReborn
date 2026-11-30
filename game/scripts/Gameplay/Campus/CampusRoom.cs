@@ -56,6 +56,8 @@ internal enum CampusRoom
     StationPrivateRoom = 51,
     AthleticFieldPrivateRoom = 52,
     Karaoke = 40,
+    HaveFunVenue = 41,
+    EatingVenue = 42,
 }
 
 internal static class CampusRoomNames

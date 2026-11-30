@@ -49,7 +49,7 @@ public partial class CampusScreen
 
     internal void PrepareDeparture()
     {
-        GameSession.Instance.AttachCampusClock(_periodClock);
+        GameSession.Instance.AttachCampusClock(_periodClock, ReadSaveAvailability, CaptureSnapshot);
         _preparingDeparture = true;
         _arrivalRooms = CampusWorld.ArrivalRooms(_details);
         Hide();

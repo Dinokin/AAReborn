@@ -26,7 +26,33 @@ internal sealed partial class NpcPlanner
         "prevent_npc_going_home", "disable_sexual_acts_outside_scenes", "disable_training_study_and_clubs", "everyone_in_mood"
     ];
 
-    private sealed record PlanningPreferences(bool AutoPlayer, HashSet<string> Enabled);
+    internal sealed record PlanningPreferences(bool AutoPlayer, HashSet<string> Enabled);
+
+    internal sealed record PlanningInputsCheckpoint(NpcCandidate Actor, CampusPeriod Period, NpcCandidate[] Candidates, NpcCandidate[]? Subjects);
+
+    internal sealed record PlanningProgress(int ScoreSteps, int[] Draws, byte? InitialRetry, Eligibility Eligibility);
+
+    internal sealed record PlanningCheckpoint(PlanningInputsCheckpoint Input, CampusPlanningSocialCheckpoint World, PlanningPreferences Preferences, PlanningProgress Progress);
+
+    internal static ushort PackPlanningFlags(PlanningPreferences preferences)
+    {
+        ushort flags = 0;
+        for (int index = 0; index < PlanningFlags.Length; index++)
+            if (preferences.Enabled.Contains(PlanningFlags[index]))
+                flags |= (ushort)(1 << index);
+
+        return flags;
+    }
+
+    internal static PlanningPreferences UnpackPlanningFlags(bool autoPlayer, ushort flags)
+    {
+        HashSet<string> enabled = [];
+        for (int index = 0; index < PlanningFlags.Length; index++)
+            if ((flags & (1 << index)) != 0)
+                enabled.Add(PlanningFlags[index]);
+
+        return new(autoPlayer, enabled);
+    }
 
     private bool AutoPlayer => _preferences?.AutoPlayer ?? GameSession.EffectiveAutoPlayer;
 
@@ -48,18 +74,18 @@ internal sealed partial class NpcPlanner
             Subjects = live.Subjects?.ToArray()
         };
         var preferences = new PlanningPreferences(AutoPlayer, PlanningFlags.Where(Setting).ToHashSet());
-        var copy = new NpcPlanner(this, day, preferences);
-        if (_pendingRetries.TryGetValue(live.Actor.Seat, out byte retry))
-            copy._pendingRetries.Add(live.Actor.Seat, retry);
+        var draws = new PlanningDraws(draw);
+        var copy = new NpcPlanner(this, day, preferences, draws.Next);
+        copy.RestorePlanningRetry(live.Actor.Seat, _pendingRetries.TryGetValue(live.Actor.Seat, out byte retry) ? retry : null);
 
-        var work = new PlanningWork(copy, inputs, PrepareEligibility);
+        var work = new PlanningWork(copy, inputs, PrepareEligibility, draws);
         work.Advance();
 
         return work;
 
-        void PrepareEligibility()
+        Eligibility PrepareEligibility()
         {
-            copy._eligibility = CaptureEligibility(live);
+            return CaptureEligibility(live);
         }
 
         static RosterMember CaptureMember(KeyValuePair<int, RosterMember> entry)
@@ -70,7 +96,54 @@ internal sealed partial class NpcPlanner
         }
     }
 
-    private sealed record Eligibility(bool ActorHasSkirt)
+    internal static void ValidatePlanningReplay(PlanningCheckpoint checkpoint, Func<string, string, byte[]?> readMember)
+    {
+        var planner = new NpcPlanner(UnexpectedDraw, readMember);
+        try
+        {
+            planner.RestorePlanning(checkpoint, liveSocial: null, startWorker: false);
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException)
+        {
+            throw new InvalidDataException("The saved NPC scoring phase cannot be restored with the installed planning tables.", error);
+        }
+
+        static int UnexpectedDraw()
+        {
+            throw new InvalidDataException("Validation cannot draw new gameplay randomness.");
+        }
+    }
+
+    internal PlanningWork RestorePlanning(PlanningCheckpoint checkpoint, CampusSocialState? liveSocial, bool startWorker)
+    {
+        var saved = checkpoint.Input;
+        var social = CampusSocialState.RestorePlanning(checkpoint.World, saved.Actor.Seat, liveSocial);
+        var inputs = new PlanningInputs(saved.Actor, saved.Period, checkpoint.World.Details, social)
+        {
+            Candidates = saved.Candidates,
+            Subjects = saved.Subjects
+        };
+        var draws = new PlanningDraws(draw);
+        var copy = new NpcPlanner(this, social.SchoolDay, checkpoint.Preferences, draws.Next);
+        copy.RestorePlanningRetry(saved.Actor.Seat, checkpoint.Progress.InitialRetry);
+        var work = new PlanningWork(copy, inputs, PrepareEligibility, draws);
+        work.Replay(checkpoint.Progress, startWorker);
+
+        return work;
+
+        Eligibility PrepareEligibility()
+        {
+            return checkpoint.Progress.Eligibility;
+        }
+    }
+
+    private void RestorePlanningRetry(int seat, byte? retry)
+    {
+        if (retry is { } initial)
+            _pendingRetries.Add(seat, initial);
+    }
+
+    internal sealed record Eligibility(bool ActorHasSkirt)
     {
         internal HashSet<int> Actions { get; } = [];
         internal Dictionary<int, uint> Targets { get; } = [];
@@ -150,13 +223,54 @@ internal sealed partial class NpcPlanner
         internal NpcPlan? Plan { get; set; }
     }
 
+    internal sealed class PlanningDraws(Func<int> next)
+    {
+        private readonly List<int> _drawn = [];
+        private int[]? _replay;
+
+        internal int[] Capture()
+        {
+            return _drawn.ToArray();
+        }
+
+        internal void BeginReplay(int[] draws)
+        {
+            _replay = draws;
+        }
+
+        internal void EndReplay()
+        {
+            if (_drawn.Count != _replay!.Length)
+                throw new InvalidDataException("The saved NPC planning draws do not match its scoring phase.");
+
+            _replay = null;
+        }
+
+        internal int Next()
+        {
+            int drawn = _replay switch
+            {
+                null => next(),
+                var replay when _drawn.Count < replay.Length => replay[_drawn.Count],
+                _ => throw new InvalidDataException("The saved NPC planning draws end before its scoring phase.")
+            };
+            _drawn.Add(drawn);
+
+            return drawn;
+        }
+    }
+
     internal sealed class PlanningWork
     {
         private readonly NpcPlanner _copy;
         private readonly Selection _selection = new();
         private readonly IEnumerator<Action> _steps;
-        private Action? _prepareEligibility;
+        private Func<Eligibility>? _prepareEligibility;
+        private readonly PlanningDraws _draws;
+        private readonly CampusSocialStatus _initialStatus;
+        private readonly byte? _initialRetry;
         private Task? _score;
+        private int _scoreSteps;
         private bool _aged;
         private HashSet<int>? _readMeetings;
         internal PlanningInputs Inputs { get; }
@@ -170,25 +284,54 @@ internal sealed partial class NpcPlanner
         internal int? RestoredMeeting { get; set; }
         internal bool Completed { get; private set; }
 
-        internal PlanningWork(NpcPlanner copy, PlanningInputs inputs, Action prepareEligibility)
+        internal PlanningWork(NpcPlanner copy, PlanningInputs inputs, Func<Eligibility> prepareEligibility, PlanningDraws draws)
         {
             _copy = copy;
             Inputs = inputs;
             _prepareEligibility = prepareEligibility;
+            _draws = draws;
+            _initialStatus = inputs.Social.PlanningStatus(inputs.Actor.Seat);
+            _initialRetry = copy._pendingRetries.TryGetValue(inputs.Actor.Seat, out byte retry) ? retry : null;
             _steps = copy.Select(inputs, this, _selection).GetEnumerator();
         }
 
         internal void PrepareEligibility()
         {
-            _prepareEligibility?.Invoke();
+            if (_prepareEligibility is { } prepare)
+                _copy._eligibility = prepare();
+
             _prepareEligibility = null;
+        }
+
+        internal PlanningCheckpoint Capture(CampusSocialState liveSocial)
+        {
+            var input = new PlanningInputsCheckpoint(Inputs.Actor, Inputs.Period, Inputs.Candidates.ToArray(), Inputs.Subjects?.ToArray());
+            var world = Inputs.Social.CapturePlanning(Inputs.Details, Inputs.Actor.Seat, _initialStatus, liveSocial);
+            var progress = new PlanningProgress(_scoreSteps, _draws.Capture(), _initialRetry, _copy._eligibility!);
+
+            return new(input, world, _copy._preferences!, progress);
+        }
+
+        internal void Replay(PlanningProgress progress, bool startWorker)
+        {
+            _draws.BeginReplay(progress.Draws);
+            for (; _scoreSteps < progress.ScoreSteps; _scoreSteps++)
+            {
+                if (!_steps.MoveNext())
+                    throw new InvalidDataException("The saved NPC planning phase is past its completed result.");
+
+                if (startWorker && _scoreSteps + 1 == progress.ScoreSteps)
+                    _score = Task.Run(_steps.Current);
+                else
+                    _steps.Current();
+            }
+
+            _draws.EndReplay();
         }
 
         internal bool Advance()
         {
-            if (_score is { IsCompleted: false })
-                return false;
-
+            // The next eligible physics tick owns the next transition, independent of worker completion time.
             _score?.GetAwaiter().GetResult();
             if (!_steps.MoveNext())
             {
@@ -198,6 +341,7 @@ internal sealed partial class NpcPlanner
 
             // Only the coefficient pass runs on a worker. The next draw comes from the physics tick.
             _score = Task.Run(_steps.Current);
+            _scoreSteps++;
 
             return false;
         }

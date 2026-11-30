@@ -180,6 +180,12 @@ internal sealed class CampusSocialRelation
             MaxCount = _maxCount
         };
     }
+
+    internal void RestoreChanged(bool changed)
+    {
+        Changed = changed;
+        _planningCopy = null;
+    }
 }
 
 internal sealed class CampusSocialMood

@@ -17,6 +17,7 @@ public partial class GameRoot
         }
 
         TickMusic(delta);
+        SchedulePendingSaves();
         if (_cursor is null)
         {
             return;

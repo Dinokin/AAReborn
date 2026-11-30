@@ -18,6 +18,12 @@ internal enum CampusRing
     Unavailable = 4
 }
 
+internal sealed record CampusAvatarCheckpoint(CampusMotionCheckpoint Body, CampusAvatar.Gait Gait, CampusGesture? Gesture, float Rate)
+{
+    internal CampusEyeExpression Eyes { get; init; }
+    internal CampusHairCheckpoint[] Hair { get; init; } = [];
+}
+
 public partial class CampusAvatar : Node3D
 {
     private const string PlayPack = "jg2p01_00_00";
@@ -91,7 +97,7 @@ public partial class CampusAvatar : Node3D
     private int _roomId = -1;
     private int _gender;
 
-    private enum Gait
+    internal enum Gait
     {
         Idle = 0,
         Walk = 1,
@@ -463,6 +469,30 @@ public partial class CampusAvatar : Node3D
     internal void KeepStandingPhase(CampusAvatar previous)
     {
         _motion.KeepStandingPhase(previous._motion);
+    }
+
+    internal CampusAvatarCheckpoint CaptureCheckpoint()
+    {
+        return new(_motion.CaptureCheckpoint(), _gait, _gesture, _animationRate)
+        {
+            Eyes = _eyeExpression,
+            Hair = _hairPhysics.Select(physics => physics.CaptureCheckpoint()).ToArray()
+        };
+    }
+
+    internal void RestoreCheckpoint(CampusAvatarCheckpoint checkpoint)
+    {
+        _gait = checkpoint.Gait;
+        _gesture = checkpoint.Gesture;
+        _animationRate = checkpoint.Rate;
+        SetEyeExpression(checkpoint.Eyes);
+        _motion.RestoreCheckpoint(checkpoint.Body);
+        _head.OnSkeletonUpdate();
+        if (_hairPhysics.Count != checkpoint.Hair.Length)
+            return;
+
+        for (int index = 0; index < _hairPhysics.Count; index++)
+            _hairPhysics[index].RestoreCheckpoint(checkpoint.Hair[index]);
     }
 
     internal Vector3 SubtitleHeadPosition => _head.GlobalPosition + Vector3.Up * SubtitleClearanceAboveFace;

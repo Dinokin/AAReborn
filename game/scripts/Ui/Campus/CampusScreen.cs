@@ -35,6 +35,7 @@ public partial class CampusScreen : Control
     private const float OverheardVoiceGain = 0.95f;
     private sealed record NpcVoice(AudioStreamPlayer Player)
     {
+        internal CampusSpeechCue Cue { get; set; }
         internal bool Background
         {
             get; set;
@@ -60,8 +61,10 @@ public partial class CampusScreen : Control
     };
     private CampusAvatar? _avatar;
     private CampusPeriodClock _periodClock = null!;
-    private CampusPeriod Period => _periodClock.Period;
+    internal CampusPeriod Period => _periodClock.Period;
     private bool _resumeScheduledResult;
+    private CampusSnapshot? _resumeSnapshot;
+    internal bool RestoredSnapshot { get; private set; }
     private int _currentRoom = (int)CampusRoom.Station;
     private Transform3D? _statueArrival;
     private bool _goingHome;
@@ -83,13 +86,27 @@ public partial class CampusScreen : Control
 
     internal void Configure(ClassData details, RosterMember player, int? pregnancyExpulsion = null, ClassSaveResume? resume = null)
     {
+        _resumeSnapshot = resume?.Snapshot;
+        if (_resumeSnapshot is { } saved && !details.Roster.Keys.SequenceEqual(saved.World.RosterOrder))
+        {
+            // Class saves keep file order, while the NPC scheduler shuffles the live campus roster.
+            var orderedRoster = new Dictionary<int, RosterMember>(details.Roster.Count);
+            foreach (int seat in saved.World.RosterOrder)
+                orderedRoster.Add(seat, details.Roster[seat]);
+
+            details = details with { Roster = orderedRoster };
+        }
+
         _details = details;
         _player = player;
         _initialPregnancyExpulsion = pregnancyExpulsion;
         _resumeScheduledResult = resume?.ScheduledResultShown == true;
         _activities = new(GameSession.Instance.Social);
         _periodClock = new(GameSession.Instance.Social, details, Assets.Instance.ReadMember);
-        _periodClock.Reset(resume?.Period ?? CampusPeriod.BeforeClass);
+        if (_resumeSnapshot is { } snapshot)
+            _periodClock.RestoreCheckpoint(snapshot.Clock, resume!.Period!.Value, resume.ScheduledResultShown);
+        else
+            _periodClock.Reset(resume?.Period ?? CampusPeriod.BeforeClass);
     }
 
     public override void _Ready()
@@ -118,7 +135,7 @@ public partial class CampusScreen : Control
     private void InitializeCampus()
     {
         var session = GameSession.Instance;
-        session.AttachCampusClock(_periodClock);
+        session.AttachCampusClock(_periodClock, ReadSaveAvailability, CaptureSnapshot);
         session.ModuleCharacterChanged += ApplyModuleCharacter;
         TreeExiting += DisconnectModuleCharacters;
         GameSettings.Instance.ValueChanged += ApplyAutoPlayerSettings;
@@ -173,7 +190,7 @@ public partial class CampusScreen : Control
             RefreshHud();
         };
 
-        RoomAvailable = ShowRoom((int)CampusRoom.Station);
+        RoomAvailable = ShowRoom(_resumeSnapshot?.World.PlayerLocation.Room ?? (int)CampusRoom.Station);
         if (RoomAvailable)
         {
             _world = new CampusWorld(_details, _room.Routes, _room.CampusRooms.ClassmateSpawns, new(() => Assets.Instance.Personalities, GameSettings.CampusPlayerSpeedMultiplier));
@@ -182,7 +199,8 @@ public partial class CampusScreen : Control
             _world.SchoolDay.ModuleAppearanceChanged += RefreshModulePlayerAppearance;
             TreeExiting += DisconnectModulePlayerAppearance;
             bool beginMorning = _initialPregnancyExpulsion is null && Period == CampusPeriod.BeforeClass;
-            session.InitializeCampusWorld(_world, new(_currentRoom, _actor.Transform), beginMorning);
+            session.InitializeCampusWorld(_world, new(_currentRoom, _actor.Transform), beginMorning, _resumeSnapshot?.World);
+            _actor.Transform = _world.PlayerLocation.Pose;
 
             ShowClassmates();
             _autonomy = new CampusAutonomy(
@@ -197,7 +215,8 @@ public partial class CampusScreen : Control
                     PrepareSpeech = PrepareOverheardVoice,
                     PlayPublicVoice = PlayPublicVoiceCue,
                     PrepareGroupLine = PreparePlayerGroupLine,
-                    ReadManualPlayerBodySlot = () => _avatar?.BodyAnimationSlot
+                    ReadManualPlayerBodySlot = () => _avatar?.BodyAnimationSlot,
+                    Checkpoint = _resumeSnapshot?.Autonomy
                 });
             _autonomy.SpeechStopped += StopNpcLine;
             _autonomy.SpecialNoticeRemovalRequested += QueueSpecialRemoval;
@@ -226,12 +245,13 @@ public partial class CampusScreen : Control
             _autonomy.ContinuePlayerGroupStationExit = ContinuePlayerGroupStationExit;
             try
             {
-                _avatar = TakePreparedPlayer(CharacterAppearanceState.Uniform) is { } prepared
+                var appearance = _resumeSnapshot is null ? CharacterAppearanceState.Uniform : _world.SchoolDay.Appearance(_details.PlayerSeat);
+                _avatar = TakePreparedPlayer(appearance) is { } prepared
                     ? CampusAvatar.Build(prepared, outdoorShoes: true)
-                    : CampusAvatar.Build(_player, CharacterAppearanceState.Uniform, outdoorShoes: true);
+                    : CampusAvatar.Build(_player, appearance, outdoorShoes: true);
                 _avatar.UsesRosterClock = true;
                 _actor.AddChild(_avatar);
-                _avatar.SetRoomFootwear((int)CampusRoom.Station);
+                _avatar.SetRoomFootwear(_currentRoom);
                 global::AAReborn.Characters.Rendering.LowDetail.CampusAvatar playerAvatar = _avatar;
                 bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
                 playerAvatar.SetCarryingBag(carryingBag);
@@ -243,7 +263,7 @@ public partial class CampusScreen : Control
                 ShowNotice("The selected player's campus model could not be loaded.");
             }
 
-            if (Period != CampusPeriod.BeforeClass)
+            if (Period != CampusPeriod.BeforeClass && _resumeSnapshot is null)
             {
                 using var entry = PreparePeriodRoom(Period);
                 if (entry is not null)
@@ -252,7 +272,9 @@ public partial class CampusScreen : Control
                     SetPeriodAppearance(Period);
             }
 
-            if (Period != CampusPeriod.BeforeClass && !CampusSchedule.IsFreeTime(Period))
+            if (_resumeSnapshot is { Player: { } savedPlayer })
+                RestorePlayerCheckpoint(savedPlayer);
+            else if (Period != CampusPeriod.BeforeClass && !CampusSchedule.IsFreeTime(Period))
                 ResumeScheduledPeriod(_resumeScheduledResult);
         }
         else
@@ -260,8 +282,20 @@ public partial class CampusScreen : Control
             _actor.Free();
         }
 
-        SyncAutoPlayerControl();
-        RefreshHud();
+        if (RoomAvailable && _resumeSnapshot is { } restored)
+        {
+            _population.SetAutoPlayerAvatar(_avatar);
+            SetMeta("auto_player", _autoPlayerControl);
+            RefreshHud();
+            RestoreVisibleState(restored.VisibleState);
+            RestoredSnapshot = true;
+            _resumeSnapshot = null;
+        }
+        else
+        {
+            SyncAutoPlayerControl();
+            RefreshHud();
+        }
     }
 
     private void ApplyAutoPlayerSettings(string group, string key)
@@ -1668,7 +1702,7 @@ public partial class CampusScreen : Control
         return seat == _details.PlayerSeat ? _world.PlayerLocation.Room : _world.Location(seat)?.Room;
     }
 
-    private double PlayNpcLine(CampusSpeechCue cue, AudioStream stream, bool background)
+    private double PlayNpcLine(CampusSpeechCue cue, AudioStream stream, bool background, float offset = 0)
     {
         if (cue.Room != _currentRoom || !_details.Roster.TryGetValue(cue.SpeakerSeat, out var speaker))
             return 0;
@@ -1691,11 +1725,12 @@ public partial class CampusScreen : Control
             }
         }
 
+        voice.Cue = cue;
         voice.Background = background;
         voice.Player.VolumeDb = NpcVoiceVolume(speaker.Personality, background);
         voice.Player.PitchScale = CharacterVoice.PitchScale(speaker);
         voice.Player.Stream = stream;
-        voice.Player.Play();
+        voice.Player.Play(offset);
         ShowCampusSubtitle(cue.SpeakerSeat, voice.Player, cue.AboutSeat, new()
         {
             InitiatorItem = cue.ExchangeItemNames?.InitiatorItem,
@@ -1703,7 +1738,7 @@ public partial class CampusScreen : Control
             MeetingRoomName = cue.MeetingRoom is { } meetingRoom ? CampusRoomNames.Format(meetingRoom) : null
         });
 
-        return stream.GetLength() / voice.Player.PitchScale;
+        return (stream.GetLength() - offset) / voice.Player.PitchScale;
     }
 
     private static float NpcVoiceVolume(int personality, bool background)

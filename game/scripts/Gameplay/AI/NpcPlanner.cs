@@ -142,9 +142,9 @@ internal sealed partial class NpcPlanner
         }
     }
 
-    private NpcPlanner(NpcPlanner source, CampusSchoolDay? day, PlanningPreferences preferences)
+    private NpcPlanner(NpcPlanner source, CampusSchoolDay? day, PlanningPreferences preferences, Func<int> nextDraw)
     {
-        draw = source.draw;
+        draw = nextDraw;
         schoolDay = day;
         _preferences = preferences;
         _branch = source._branch;
@@ -165,6 +165,18 @@ internal sealed partial class NpcPlanner
     internal void ResetRetries()
     {
         _pendingRetries.Clear();
+    }
+
+    internal Dictionary<int, byte> CaptureRetries()
+    {
+        return new(_pendingRetries);
+    }
+
+    internal void RestoreRetries(IReadOnlyDictionary<int, byte> retries)
+    {
+        _pendingRetries.Clear();
+        foreach (var (seat, retry) in retries)
+            _pendingRetries.Add(seat, retry);
     }
 
     internal NpcPlan? Plan(

@@ -17,7 +17,7 @@ internal sealed partial class CampusAutonomy
     private const int FirstStandingBodySlot = 59;
     private const int LastStandingBodySlot = 80;
 
-    private enum OrdinaryLinkTask
+    internal enum OrdinaryLinkTask
     {
         None = 0,
         Local = 1,
@@ -26,7 +26,7 @@ internal sealed partial class CampusAutonomy
         Facing = 8,
     }
 
-    private sealed class OrdinaryLinkState
+    internal sealed record OrdinaryLinkState
     {
         internal int Task;
         internal int ActualTask;
@@ -39,7 +39,7 @@ internal sealed partial class CampusAutonomy
         internal Vector3? EntryWaypoint;
     }
 
-    private sealed record LookOnlyTurn(Quaternion From, Quaternion To, float Rate)
+    internal sealed record LookOnlyTurn(Quaternion From, Quaternion To, float Rate)
     {
         internal float Progress;
     }

@@ -39,6 +39,43 @@ internal sealed class CampusSchoolDay(ClassData details)
         private set;
     } = CampusPeriod.BeforeClass;
 
+    internal CampusSchoolDayCheckpoint CaptureCheckpoint()
+    {
+        var students = new Dictionary<int, CampusStudentCheckpoint>(_students.Count);
+        foreach (var (seat, student) in _students)
+        {
+            students.Add(seat, new((WardrobeSlot)student.Outfit, student.Clothing, student.Room)
+            {
+                Skirt = student.Skirt,
+                Ready = student.Ready,
+                Bag = student.Bag,
+                VisitedClassroom = student.VisitedClassroom,
+                OutingAbsent = student.OutingAbsent
+            });
+        }
+
+        return new(Period, students);
+    }
+
+    internal void RestoreCheckpoint(CampusSchoolDayCheckpoint checkpoint)
+    {
+        Period = checkpoint.Period;
+        foreach (var (seat, saved) in checkpoint.Students)
+        {
+            if (!_students.TryGetValue(seat, out var student))
+                continue;
+
+            student.Outfit = (int)saved.Outfit;
+            student.Clothing = saved.Clothing;
+            student.Room = saved.Room;
+            student.Skirt = saved.Skirt;
+            student.Ready = saved.Ready;
+            student.Bag = saved.Bag;
+            student.VisitedClassroom = saved.VisitedClassroom;
+            student.OutingAbsent = saved.OutingAbsent;
+        }
+    }
+
     internal int Outfit(int actorSeat)
     {
         return _students.GetValueOrDefault(actorSeat)?.Outfit ?? (int)WardrobeSlot.Uniform;
@@ -185,7 +222,12 @@ internal sealed class CampusSchoolDay(ClassData details)
 
     internal void InitializeActorState(int actorSeat, int outfit, int roomId)
     {
-        var student = _students[actorSeat];
+        if (!_students.TryGetValue(actorSeat, out var student))
+        {
+            student = new Student();
+            _students.Add(actorSeat, student);
+        }
+
         student.Outfit = outfit;
         student.Room = -1;
         student.Clothing = ClothingPreviewState.Dressed;

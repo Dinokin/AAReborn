@@ -19,6 +19,18 @@ public sealed record ClassSave(
     internal AauModuleSave? ModuleState => Trailer?.ModuleState;
 }
 
-internal sealed record ClassSaveResume(CampusPeriod? Period, bool ScheduledResultShown = false);
+internal enum CampusSnapshotStatus
+{
+    Legacy,
+    Complete,
+    UnsupportedVersion,
+    Invalid
+}
+
+internal sealed record ClassSaveResume(CampusPeriod? Period, bool ScheduledResultShown = false)
+{
+    internal CampusSnapshot? Snapshot { get; init; }
+    internal CampusSnapshotStatus SnapshotStatus { get; init; }
+}
 
 internal sealed record ClassSaveTrailer(ClassSaveResume? Resume, AauModuleSave? ModuleState);

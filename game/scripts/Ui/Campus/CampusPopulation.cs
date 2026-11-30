@@ -54,6 +54,41 @@ public partial class CampusPopulation : Node3D
             avatar?.QueueFree();
     }
 
+    internal CampusPopulationCheckpoint CaptureCheckpoint()
+    {
+        var animations = new Dictionary<int, CampusAvatarCheckpoint>(_avatars.Count);
+        foreach (var (seat, avatar) in _avatars)
+            if (avatar is not null)
+                animations.Add(seat, avatar.CaptureCheckpoint());
+
+        return new(_animationTimeRemainder, animations, new Dictionary<int, float>(_standingPhases), _manualIdleActors.ToArray());
+    }
+
+    internal void RestoreCheckpoint(CampusPopulationCheckpoint checkpoint)
+    {
+        _animationTimeRemainder = checkpoint.AnimationRemainder;
+        _standingPhases.Clear();
+        foreach (var (seat, phase) in checkpoint.StandingPhases)
+            _standingPhases.Add(seat, phase);
+
+        _manualIdleActors.Clear();
+        _manualIdleActors.UnionWith(checkpoint.ManualIdleSeats);
+        foreach (var (seat, animation) in checkpoint.Animations)
+        {
+            if (!_world.Locations.ContainsKey(seat))
+                continue;
+
+            if (!_avatars.TryGetValue(seat, out var avatar))
+            {
+                avatar = BuildAvatar(seat);
+                _avatars.Add(seat, avatar);
+                SyncAvatar(seat);
+            }
+
+            avatar?.RestoreCheckpoint(animation);
+        }
+    }
+
     internal void Configure(ClassData details, CampusWorld world, Func<CampusAnimationPresentation>? readAnimationPresentation = null)
     {
         _details = details;

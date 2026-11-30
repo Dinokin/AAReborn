@@ -65,11 +65,12 @@ internal sealed record AauModuleMemberSave(IReadOnlyDictionary<string, AauStored
     internal IReadOnlyDictionary<string, AauValue> Modifiers { get; init; } = ReadOnlyDictionary<string, AauValue>.Empty;
 }
 
-internal sealed record AauModuleSave(IReadOnlyDictionary<string, AauStoredValue> ClassStorage, IReadOnlyDictionary<int, AauModuleMemberSave> Members)
+internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStoredValue> ClassStorage, IReadOnlyDictionary<int, AauModuleMemberSave> Members)
 {
     private const byte BaseVersion = 1;
     private const byte ExtendedVersion = 2;
     private const byte CompoundStorageVersion = 4;
+    private const byte WorldVersion = 5;
     internal const int MinimumPayloadBytes = sizeof(byte) + 2 * sizeof(int);
     private const int MinimumMemberBytes = 5 * sizeof(int);
     private const int MinimumMapEntryBytes = sizeof(int) + sizeof(byte);
@@ -87,10 +88,11 @@ internal sealed record AauModuleSave(IReadOnlyDictionary<string, AauStoredValue>
     private delegate T ReadMapValue<T>(ref PayloadReader reader);
 
     internal AauEncounterResume? Encounter { get; init; }
+    internal AauModuleWorldSave? World { get; init; }
 
     internal static bool SupportsVersion(byte version)
     {
-        return version is BaseVersion or ExtendedVersion or CompoundStorageVersion;
+        return version is BaseVersion or ExtendedVersion or CompoundStorageVersion or WorldVersion;
     }
 
     internal static AauModuleSave? Read(ReadOnlySpan<byte> payload)
@@ -115,7 +117,11 @@ internal sealed record AauModuleSave(IReadOnlyDictionary<string, AauStoredValue>
             }
 
             var encounter = version >= ExtendedVersion ? ReadEncounter(ref reader) : null;
-            return reader.Remaining == 0 ? new AauModuleSave(classStorage, members) { Encounter = encounter } : null;
+            var world = version == WorldVersion ? ReadWorld(ref reader) : null;
+            if (reader.Remaining != 0 || world is not null && encounter is not null)
+                return null;
+
+            return new AauModuleSave(classStorage, members) { Encounter = encounter, World = world };
         }
         catch (InvalidDataException)
         {
@@ -126,7 +132,9 @@ internal sealed record AauModuleSave(IReadOnlyDictionary<string, AauStoredValue>
     internal void Write(BinaryWriter writer)
     {
         var version = BaseVersion;
-        if (ClassStorage.Values.Any(IsCompound) || Members.Values.Any(HasExtendedStorage))
+        if (World is not null)
+            version = WorldVersion;
+        else if (ClassStorage.Values.Any(IsCompound) || Members.Values.Any(HasExtendedStorage))
             version = CompoundStorageVersion;
         else if (Encounter is not null)
             version = ExtendedVersion;
@@ -142,6 +150,8 @@ internal sealed record AauModuleSave(IReadOnlyDictionary<string, AauStoredValue>
 
         if (version >= ExtendedVersion)
             WriteEncounter(writer);
+        if (World is { } world)
+            WriteWorld(writer, world);
     }
 
     private static bool HasExtendedStorage(AauModuleMemberSave member)
@@ -194,7 +204,7 @@ internal sealed record AauModuleSave(IReadOnlyDictionary<string, AauStoredValue>
 
     private static Dictionary<string, AauStoredValue> ReadStorage(ref PayloadReader reader, byte version)
     {
-        return ReadMap<AauStoredValue>(ref reader, MinimumMapEntryBytes, version == CompoundStorageVersion ? ReadStoredValue : ReadStoredScalar);
+        return ReadMap<AauStoredValue>(ref reader, MinimumMapEntryBytes, version >= CompoundStorageVersion ? ReadStoredValue : ReadStoredScalar);
     }
 
     private static AauStoredValue ReadStoredScalar(ref PayloadReader reader)
@@ -429,9 +439,33 @@ internal sealed record AauModuleSave(IReadOnlyDictionary<string, AauStoredValue>
             return BinaryPrimitives.ReadInt32LittleEndian(Take(sizeof(int)));
         }
 
+        internal uint UInt32()
+        {
+            return BinaryPrimitives.ReadUInt32LittleEndian(Take(sizeof(uint)));
+        }
+
         internal float Single()
         {
             return BinaryPrimitives.ReadSingleLittleEndian(Take(sizeof(float)));
+        }
+
+        internal double Double()
+        {
+            return BinaryPrimitives.ReadDoubleLittleEndian(Take(sizeof(double)));
+        }
+
+        internal Guid Identity()
+        {
+            var identity = new Guid(Take(GuidBytes));
+            if (identity == Guid.Empty)
+                throw new InvalidDataException("Invalid module character identity.");
+
+            return identity;
+        }
+
+        internal ReadOnlySpan<byte> Bytes(int maximum)
+        {
+            return Take(Count(sizeof(byte), maximum));
         }
 
         private ReadOnlySpan<byte> Take(int byteCount)

@@ -10,7 +10,7 @@ internal sealed partial class CampusAutonomy
 {
     private const int NpcGatherAnnouncementRow = 48;
 
-    private enum NpcGatherPhase
+    internal enum NpcGatherPhase
     {
         Announce = 0,
         Hold = 1,
@@ -20,7 +20,7 @@ internal sealed partial class CampusAutonomy
         Complete = 5,
     }
 
-    private readonly Dictionary<Gathering, NpcGatherPhase> _npcGathers = [];
+    private readonly Dictionary<Gathering, NpcGatherPhase> _npcGathers = new(ReferenceEqualityComparer.Instance);
 
     private bool IsNpcGather(Gathering gathering)
     {
@@ -80,7 +80,8 @@ internal sealed partial class CampusAutonomy
 
             void StartAnnouncement(double duration)
             {
-                gathering.GroupSpeechUntil = _clock + Math.Max(readingDuration, duration);
+                gathering.GroupDialogueUntil = _clock + Math.Max(readingDuration, duration);
+                gathering.GroupSpeechUntil = gathering.GroupDialogueUntil;
                 CallGroup();
             }
         }

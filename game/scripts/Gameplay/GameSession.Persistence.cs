@@ -4,6 +4,7 @@ using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.ClassSaves;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Storage.Saves;
 
@@ -28,11 +29,9 @@ public partial class GameSession
 
     public Error SaveActive(bool replace = false)
     {
-        return SaveActive(replace, CampusResume);
-    }
+        if (_phase == ClassPhase.Campus && (_captureCampusSnapshot is null || _canSaveCampus?.Invoke() != true))
+            return Error.Busy;
 
-    internal Error SaveActive(bool replace, ClassSaveResume? campusResume)
-    {
         if (_active is null || ClassData.Normalize(_active) is not { } classToSave)
             return Error.InvalidData;
 
@@ -45,10 +44,10 @@ public partial class GameSession
         EncodedClassSave snapshot;
         try
         {
+            var resume = CaptureResume();
             classToSave = CaptureClass(classToSave);
-            // DEVIATION: AAU skips its morning bedroom period on restore; AAReborn restores it. Reason: resume the saved morning without another sleep and date change.
-            var resume = campusResume ?? (_phase == ClassPhase.Morning ? new ClassSaveResume(null) : null);
-            snapshot = ClassSaveStore.Encode(classToSave, (long)_elapsedMs, new ClassSaveTrailer(resume, Modules?.Capture(classToSave)));
+            var moduleState = Modules?.Capture(classToSave, includeWorld: resume?.Snapshot is not null);
+            snapshot = ClassSaveStore.Encode(classToSave, (long)_elapsedMs, new ClassSaveTrailer(resume, moduleState));
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or EncoderFallbackException)
         {
@@ -70,6 +69,26 @@ public partial class GameSession
         }
 
         return result;
+    }
+
+    internal CampusSessionCheckpoint CaptureCampusSession()
+    {
+        var characterIds = _active!.Roster.ToDictionary(entry => entry.Key, entry => entry.Value.CharacterId);
+        var removedIds = _active.RemovedMembers.ToDictionary(entry => entry.Key, entry => entry.Value.Identity.CharacterId);
+
+        return new(_elapsedMs, GameplayRandom.CaptureState(), characterIds, removedIds);
+    }
+
+    private ClassSaveResume? CaptureResume()
+    {
+        // DEVIATION: AAU skips its morning bedroom period on restore; AAReborn restores it. Reason: resume the saved morning without another sleep and date change.
+        return _phase switch
+        {
+            ClassPhase.Night => null,
+            ClassPhase.Morning => _loadedCampusResume ?? new ClassSaveResume(null),
+            ClassPhase.Campus => new ClassSaveResume(_campusClock!.Period, _campusClock.ScheduledResultShown) { Snapshot = _captureCampusSnapshot!() },
+            _ => throw new ArgumentOutOfRangeException(nameof(_phase))
+        };
     }
 
     public Error EraseSave(string id)

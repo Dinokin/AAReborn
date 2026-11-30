@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.Campus;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -9,7 +10,11 @@ internal partial class CampusSpeechBubbles : Control
     private const float HeadGap = 8;
     private const float BubbleSeparation = 5;
 
-    private sealed record Bubble(AudioStreamPlayer? Player, string Text, SubtitlePlate Plate);
+    private sealed record Bubble(AudioStreamPlayer? Player, string Text, SubtitlePlate Plate)
+    {
+        internal double? Remaining { get; set; }
+        internal bool Invitation => Player is null && Remaining is null;
+    }
 
     private readonly Dictionary<int, Bubble> _bubbles = [];
     private readonly List<Rect2> _occupied = [];
@@ -30,7 +35,7 @@ internal partial class CampusSpeechBubbles : Control
 
     internal void Begin(int speakerSeat, AudioStreamPlayer player, string? text)
     {
-        if (_bubbles.TryGetValue(speakerSeat, out var bubble) && bubble.Player is null)
+        if (_bubbles.TryGetValue(speakerSeat, out var bubble) && bubble.Invitation)
             return;
 
         SetBubble(speakerSeat, player, text);
@@ -41,7 +46,7 @@ internal partial class CampusSpeechBubbles : Control
         SetBubble(speakerSeat, null, text);
     }
 
-    private void SetBubble(int speakerSeat, AudioStreamPlayer? player, string? text)
+    private void SetBubble(int speakerSeat, AudioStreamPlayer? player, string? text, double? remaining = null)
     {
         RemoveBubble(speakerSeat);
         if (text is null)
@@ -50,8 +55,37 @@ internal partial class CampusSpeechBubbles : Control
         var plate = new SubtitlePlate { Visible = false };
         AddChild(plate);
         plate.SetCaption(text, BubbleWidth());
-        _bubbles.Add(speakerSeat, new(player, text, plate));
+        _bubbles.Add(speakerSeat, new(player, text, plate) { Remaining = remaining });
         SetProcess(true);
+    }
+
+    internal CampusStandaloneBubbleCheckpoint[] CaptureStandalone(IReadOnlySet<int> restoredVoiceSeats)
+    {
+        var captions = new List<CampusStandaloneBubbleCheckpoint>();
+        foreach (var (seat, bubble) in _bubbles)
+        {
+            if (bubble.Invitation)
+            {
+                captions.Add(new(seat, bubble.Text, null));
+            }
+            else if (!restoredVoiceSeats.Contains(seat))
+            {
+                double? remaining = bubble.Remaining;
+                if (bubble.Player is { Playing: true, Stream: { } stream } player)
+                    remaining = (stream.GetLength() - player.GetPlaybackPosition()) / player.PitchScale;
+
+                if (remaining > 0)
+                    captions.Add(new(seat, bubble.Text, remaining));
+            }
+        }
+
+        return captions.ToArray();
+    }
+
+    internal void RestoreStandalone(IReadOnlyList<CampusStandaloneBubbleCheckpoint> captions)
+    {
+        foreach (var caption in captions)
+            SetBubble(caption.Seat, null, caption.Text, caption.Remaining);
     }
 
     internal void Clear(AudioStreamPlayer player)
@@ -76,7 +110,7 @@ internal partial class CampusSpeechBubbles : Control
     internal void ClearInvitation()
     {
         foreach (var (seat, bubble) in _bubbles)
-            if (bubble.Player is null)
+            if (bubble.Invitation)
                 RemoveBubble(seat);
     }
 
@@ -85,6 +119,18 @@ internal partial class CampusSpeechBubbles : Control
         _occupied.Clear();
         foreach (var (seat, bubble) in _bubbles)
         {
+            if (bubble.Remaining is { } remaining)
+            {
+                remaining -= delta;
+                if (remaining <= 0)
+                {
+                    RemoveBubble(seat);
+                    continue;
+                }
+
+                bubble.Remaining = remaining;
+            }
+
             if (bubble.Player is { } player && !player.HasStreamPlayback())
             {
                 RemoveBubble(seat);
@@ -92,7 +138,7 @@ internal partial class CampusSpeechBubbles : Control
             }
 
             var speakerAnchor = _projectSpeaker(seat);
-            if (speakerAnchor is null && bubble.Player is not null)
+            if (speakerAnchor is null && !bubble.Invitation)
             {
                 bubble.Plate.Hide();
                 continue;

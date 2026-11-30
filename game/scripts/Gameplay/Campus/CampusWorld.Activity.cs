@@ -22,6 +22,33 @@ internal sealed partial class CampusWorld
     private sealed record PairedGesturePlacement(SelectedPlayerIdentity PlayerIdentity, CampusActorLocation Player, SelectedPlayerIdentity PartnerIdentity, CampusActorLocation Partner);
     private PairedGesturePlacement? _pairedGesture;
 
+    private CampusPairedGestureCheckpoint? CapturePairedGesture()
+    {
+        if (_pairedGesture is not { } placement)
+            return null;
+
+        return new(CaptureActor(placement.PlayerIdentity, placement.Player), CaptureActor(placement.PartnerIdentity, placement.Partner));
+
+        CampusPairedActorCheckpoint CaptureActor(SelectedPlayerIdentity actor, CampusActorLocation origin)
+        {
+            return new(actor.Seat, origin, MatchesPairedActor(actor));
+        }
+    }
+
+    private void RestorePairedGestureCheckpoint(CampusPairedGestureCheckpoint? checkpoint)
+    {
+        _pairedGesture = checkpoint is null
+            ? null : new(ReadIdentity(checkpoint.Player), checkpoint.Player.Origin, ReadIdentity(checkpoint.Partner), checkpoint.Partner.Origin);
+
+        SelectedPlayerIdentity ReadIdentity(CampusPairedActorCheckpoint actor)
+        {
+            // Loading a native class creates fresh identities for the saved roster.
+            var character = actor.MatchesRoster ? details.Roster.GetValueOrDefault(actor.Seat)?.CharacterId : null;
+
+            return new(actor.Seat, character ?? Guid.Empty);
+        }
+    }
+
     internal int? PairedGesturePartner => _pairedGesture is { } placement && MatchesPairedActor(placement.PartnerIdentity)
         ? placement.PartnerIdentity.Seat : null;
 

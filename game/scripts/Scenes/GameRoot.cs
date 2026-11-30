@@ -65,6 +65,7 @@ public partial class GameRoot : Control
     private BedroomScreen? _bedroom;
     private CampusScreen? _departingCampus;
     private CampusScreen? _campus;
+    private CampusScreen? _campusAwaitingReveal;
     private RosterScreen? _roster;
     private Control? _rosterOrigin;
     private PromptAction _promptAction = PromptAction.Quit;
@@ -421,6 +422,7 @@ public partial class GameRoot : Control
 
     private void LoadBedroom(ClassSave saveRecord)
     {
+        ClearPendingSaves();
         try
         {
             GameSession.Instance.ResumeClass(saveRecord);
@@ -517,6 +519,9 @@ public partial class GameRoot : Control
         }
 
         _campus = CreateCampus(details, player, resume);
+        if (resume.Snapshot is not null && _fade.Visible)
+            _campus.ProcessMode = ProcessModeEnum.Disabled;
+
         AddChild(_campus);
         FinishOpeningCampus(resuming: true);
     }
@@ -575,6 +580,16 @@ public partial class GameRoot : Control
         _bedroom!.Hide();
         _bedroom.ProcessMode = ProcessModeEnum.Disabled;
 
+        if (campus.RestoredSnapshot)
+        {
+            if (_fade.Visible)
+                _campusAwaitingReveal = campus;
+            else
+                campus.ResumeRestoredPresentation();
+
+            return;
+        }
+
         // DEVIATION: original starts this track during bedroom departure; now campus resumes start it during loading. Reason: direct loads skip departure.
         if (resuming)
             RequestMusic(CampusMusicRules.DefaultTrack, fadeMilliseconds: 0);
@@ -612,6 +627,8 @@ public partial class GameRoot : Control
 
     private void DiscardCampus()
     {
+        ClearPendingSaves();
+        _campusAwaitingReveal = null;
         _departingCampus?.QueueFree();
         _departingCampus = null;
         _campus?.FinalizePendingEncounters();
@@ -713,7 +730,7 @@ public partial class GameRoot : Control
                 LoadFromSubmenu(fromBedroom);
                 break;
             case MenuAction.Save:
-                SaveClass(SaveTrigger.BedroomButton);
+                SaveBedroom();
                 break;
             case MenuAction.Sleep:
                 Sleep();
@@ -832,6 +849,7 @@ public partial class GameRoot : Control
         }
 
         PlayClick(_cancelSound);
+        _overwriteSave = null;
         DismissPrompt();
     }
 
@@ -942,8 +960,7 @@ public partial class GameRoot : Control
         switch (_promptAction)
         {
             case PromptAction.OverwriteSave:
-                DismissPrompt();
-                SaveClass(_overwriteSaveTrigger, confirmed: true);
+                ConfirmSaveOverwrite();
 
                 return true;
             case PromptAction.DeleteSave:
@@ -1038,14 +1055,31 @@ public partial class GameRoot : Control
             0.0,
             duration);
         global::Godot.Tween hideTween = tween;
-        global::Godot.Callable hideCallback = Callable.From(
-            _fade.Hide);
+        global::Godot.Callable hideCallback = Callable.From(CompleteSceneReveal);
         hideTween.TweenCallback(
             hideCallback);
     }
 
+    private void CompleteSceneReveal()
+    {
+        _fade.Hide();
+        if (_campusAwaitingReveal is not { } campus)
+            return;
+
+        _campusAwaitingReveal = null;
+        campus.ProcessMode = ProcessModeEnum.Inherit;
+        campus.ResumeRestoredPresentation();
+    }
+
     public override void _Input(InputEvent input)
     {
+        if (_campusAwaitingReveal is not null)
+        {
+            GetViewport().SetInputAsHandled();
+
+            return;
+        }
+
         if (input is InputEventKey { Pressed: true } pressed && GameSession.Instance.Modules is { } modules && modules.HasListeners(AauEventId.KeyPressed))
             modules.ReceiveKey(pressed.Keycode == Key.None ? pressed.PhysicalKeycode : pressed.Keycode, _campus?.ModuleKeyTarget);
 

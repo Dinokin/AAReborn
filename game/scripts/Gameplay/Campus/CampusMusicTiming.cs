@@ -13,6 +13,14 @@ internal sealed record CampusAmbienceObservation(int PlayerSeat, int PlayerRoom,
     internal Func<CampusMusicPlayback>? ReadPlayback { get; init; }
 }
 
+internal sealed record CampusAmbienceCheckpoint(uint Delay, uint Elapsed, uint SampleElapsed, int LastWinningScore)
+{
+    internal int Category { get; init; }
+    internal double MillisecondFraction { get; init; }
+    internal bool ResampleAfterOverride { get; init; }
+    internal bool Initialized { get; init; }
+}
+
 // This controller contains no audio or Godot dependencies. Tick consumes the original
 // engine's elapsed milliseconds, not an accelerated in-game calendar interval.
 internal sealed class CampusMusicTiming
@@ -32,6 +40,8 @@ internal sealed class CampusMusicTiming
 
     private readonly Func<int> _draw;
     private double _millisecondFraction;
+    private bool _resampleAfterOverride;
+    private bool _initialized;
     internal uint DelayMilliseconds
     {
         get; private set;
@@ -57,14 +67,36 @@ internal sealed class CampusMusicTiming
     internal CampusMusicTiming(Func<int>? draw = null)
     {
         _draw = draw ?? (() => Random.Shared.Next(RandomSampleUpperBound));
-        Reset();
     }
 
-    internal void Reset()
+    internal CampusAmbienceCheckpoint CaptureCheckpoint()
     {
-        LastWinningScore = 0;
-        Category = CampusMusicRules.EmptyRoomCategory;
-        ResetDelay();
+        return new(DelayMilliseconds, ElapsedMilliseconds, SampleElapsedMilliseconds, LastWinningScore)
+        {
+            Category = Category,
+            MillisecondFraction = _millisecondFraction,
+            ResampleAfterOverride = _resampleAfterOverride,
+            Initialized = _initialized
+        };
+    }
+
+    internal void RestoreCheckpoint(CampusAmbienceCheckpoint checkpoint)
+    {
+        DelayMilliseconds = checkpoint.Delay;
+        ElapsedMilliseconds = checkpoint.Elapsed;
+        SampleElapsedMilliseconds = checkpoint.SampleElapsed;
+        LastWinningScore = checkpoint.LastWinningScore;
+        Category = checkpoint.Category;
+        _millisecondFraction = checkpoint.MillisecondFraction;
+        _resampleAfterOverride = checkpoint.ResampleAfterOverride;
+        _initialized = checkpoint.Initialized;
+    }
+
+    internal static CampusMusicRequest? ResolveRestoredTrack(CampusMusicSnapshot snapshot)
+    {
+        var selected = CampusMusicRules.Resolve(snapshot);
+
+        return selected.SuppressEvaluation ? null : new(selected.TrackId, 0, selected.Reason);
     }
 
     private void ResetDelay()
@@ -78,6 +110,7 @@ internal sealed class CampusMusicTiming
         DelayMilliseconds = (uint)(MinimumMusicDelayMilliseconds + random % MusicDelayChoices);
         SampleElapsedMilliseconds = 0;
         ElapsedMilliseconds = 0;
+        _initialized = true;
     }
 
     internal CampusMusicRequest? Tick(CampusWorld world, CampusSocialState social, CampusAmbienceObservation observed, double seconds)
@@ -89,10 +122,10 @@ internal sealed class CampusMusicTiming
         uint elapsedMilliseconds = (uint)Math.Min(milliseconds, uint.MaxValue);
         _millisecondFraction = milliseconds - elapsedMilliseconds;
 
-        return Tick(Capture(world, social, observed), elapsedMilliseconds);
+        return Tick(Observe(world, social, observed), elapsedMilliseconds);
     }
 
-    private static CampusMusicSnapshot Capture(CampusWorld world, CampusSocialState social, CampusAmbienceObservation observed)
+    internal static CampusMusicSnapshot Observe(CampusWorld world, CampusSocialState social, CampusAmbienceObservation observed)
     {
         var occupants = new List<CampusMusicOccupant>();
         foreach (var (seat, location) in world.Locations)
@@ -138,9 +171,17 @@ internal sealed class CampusMusicTiming
             return null;
         }
 
+        if (!_initialized)
+            ResetDelay();
+
         if (selected.ImmediateTrack is int immediate)
         {
+            bool priorityTrack = IsPriorityOverride(immediate);
+            if (Category != selected.Category || _resampleAfterOverride != priorityTrack)
+                ResetDelay();
+
             Category = selected.Category;
+            _resampleAfterOverride = priorityTrack;
             bool direct = selected.Reason switch
             {
                 CampusMusicReason.PlayerEncounter or CampusMusicReason.PlayerFight or CampusMusicReason.PlayerOtherAction or CampusMusicReason.RoomFight or CampusMusicReason.RoomOtherAction => true,
@@ -153,21 +194,9 @@ internal sealed class CampusMusicTiming
                 return null;
             }
 
-            ResetDelay();
-
             return new(immediate, ImmediateMusicFadeMilliseconds, selected.Reason);
         }
-        if (!snapshot.IsPlaying)
-        {
-            if (snapshot.TransitionPending)
-            {
-                return null;
-            }
 
-            ResetDelay();
-
-            return new(snapshot.CurrentTrack, 0, CampusMusicReason.RestartCurrent);
-        }
         SampleElapsedMilliseconds = unchecked(SampleElapsedMilliseconds + elapsedMilliseconds);
         if (SampleElapsedMilliseconds >= MusicSampleIntervalMilliseconds)
         {
@@ -187,23 +216,30 @@ internal sealed class CampusMusicTiming
             SampleElapsedMilliseconds = 0;
         }
         ElapsedMilliseconds = unchecked(ElapsedMilliseconds + elapsedMilliseconds);
-        bool exitingOverride = snapshot.CurrentTrack is CampusMusicRules.PlayerForceTrack or CampusMusicRules.PlayerEncounterTrack or CampusMusicRules.ContestTrack or CampusMusicRules.FightTrack;
-        if (!exitingOverride && ElapsedMilliseconds < DelayMilliseconds)
+        if (!_resampleAfterOverride && ElapsedMilliseconds < DelayMilliseconds)
         {
-            return null;
+            return snapshot.IsPlaying || snapshot.TransitionPending
+                ? null : new(snapshot.CurrentTrack, 0, CampusMusicReason.RestartCurrent);
         }
 
         LastWinningScore = selected.Score;
-        Category = selected.Category;
-        bool request = snapshot.CurrentTrack != selected.TrackId && snapshot.PendingTrack != selected.TrackId;
-        // 00567370 resets on a changed track; 00567D60 then resets again unconditionally.
-        if (request)
-        {
+        // DEVIATION: the original keys the sampling delay to audio transitions; AAReborn keys it to the gameplay ambience. Reason: rebuilt playback must not change greeting or door timing.
+        if (_resampleAfterOverride || Category != selected.Category)
             ResetDelay();
-        }
 
+        Category = selected.Category;
+        _resampleAfterOverride = false;
+        bool request = snapshot.CurrentTrack != selected.TrackId && snapshot.PendingTrack != selected.TrackId;
         ResetDelay();
 
+        if (!request && !snapshot.IsPlaying && !snapshot.TransitionPending)
+            return new(selected.TrackId, 0, CampusMusicReason.RestartCurrent);
+
         return request ? new CampusMusicRequest(selected.TrackId, RegularMusicFadeMilliseconds, selected.Reason) : null;
+    }
+
+    private static bool IsPriorityOverride(int track)
+    {
+        return track is CampusMusicRules.PlayerForceTrack or CampusMusicRules.PlayerEncounterTrack or CampusMusicRules.ContestTrack or CampusMusicRules.FightTrack;
     }
 }

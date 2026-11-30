@@ -8,10 +8,10 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
-    private sealed class PublicFightObservation(double clock, bool reactsToEncounter)
+    internal sealed record PublicFightObservation
     {
-        internal double LastClock = clock;
-        internal readonly bool ReactsToEncounter = reactsToEncounter;
+        internal double LastClock;
+        internal readonly bool ReactsToEncounter;
         internal int MovementLimitMs;
         internal double MovementElapsedMs;
         internal double WaitingElapsedMs;
@@ -19,6 +19,12 @@ internal sealed partial class CampusAutonomy
         internal bool MovementExpired;
         internal bool ReactInitially;
         internal bool PoseActive;
+
+        internal PublicFightObservation(double clock, bool reactsToEncounter)
+        {
+            LastClock = clock;
+            ReactsToEncounter = reactsToEncounter;
+        }
     }
     private readonly Dictionary<Routine, PublicFightObservation> _publicFightObservations = [];
 

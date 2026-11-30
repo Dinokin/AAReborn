@@ -5,8 +5,8 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
-    private readonly record struct EncounterRoleFlags(bool Aggressor, bool Reluctant);
-    private sealed record EncounterContinuation(int WinnerSeat, int OtherSeat);
+    internal readonly record struct EncounterRoleFlags(bool Aggressor, bool Reluctant);
+    internal sealed record EncounterContinuation(int WinnerSeat, int OtherSeat);
     private readonly Dictionary<int, EncounterRoleFlags> _encounterRoleFlags = [];
     private readonly Dictionary<int, EncounterContinuation> _encounterContinuations = [];
     private readonly HashSet<int> _encounterReactionActors = [];

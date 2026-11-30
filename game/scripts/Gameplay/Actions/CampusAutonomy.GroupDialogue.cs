@@ -68,7 +68,8 @@ internal sealed partial class CampusAutonomy
         void Start(double duration)
         {
             double captionDuration = captioned ? Math.Clamp(line.Caption.Length * CaptionSecondsPerCharacter, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds) : 0;
-            gathering.GroupSpeechUntil = Math.Max(gathering.PlayerGroupCallUntil ?? 0, _clock + Math.Max(duration, captionDuration));
+            gathering.GroupDialogueUntil = _clock + Math.Max(duration, captionDuration);
+            gathering.GroupSpeechUntil = Math.Max(gathering.PlayerGroupCallUntil ?? 0, gathering.GroupDialogueUntil);
         }
     }
 
