@@ -120,7 +120,8 @@ public partial class EncounterScreen
             {
                 var matches = Session.CurrentPreferenceMatches;
                 bool preferred = (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0;
-                bool playedPreferencePair = preferred && _speed > EncounterVoiceTable.MinimumMediumSpeed && _speed <= EncounterVoiceTable.MaximumMediumSpeed && speaker.Current?.Kind != (int)EncounterVoiceKind.Preference &&
+                // 0x49574E includes the default speed in the preference voice range.
+                bool playedPreferencePair = preferred && _speed <= EncounterVoiceTable.MaximumMediumSpeed && speaker.Current?.Kind != (int)EncounterVoiceKind.Preference &&
                     PlayEncounterPreference(speaker);
                 if (!playedPreferencePair)
                     PlayEncounterVoice(speaker, (int)EncounterVoiceKind.Action);
