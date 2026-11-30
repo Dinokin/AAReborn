@@ -1,5 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Settings;
+using AAReborn.Ui.Campus.Dialogue;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -14,6 +15,37 @@ public partial class CampusScreen
         _speechBubbles.Configure(ProjectSubtitleSpeaker);
         AddChild(_speechBubbles);
         _speechBubbles.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+    }
+
+    internal void AttachEncounterSpeechBubbles(Control backdrop)
+    {
+        if (_worldEncounter?.EncounterRoom == _room.PresentedRoom)
+            MoveSpeechBubbles(backdrop);
+    }
+
+    private void MoveSpeechBubbles(Control parent)
+    {
+        if (_speechBubbles is not { } bubbles || bubbles.GetParent() == parent)
+            return;
+
+        bubbles.Reparent(parent, keepGlobalTransform: false);
+        bubbles.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (parent == this)
+            MoveChild(bubbles, _hud.GetIndex());
+    }
+
+    private void StopConversationVoices(CampusConversation conversation)
+    {
+        if (conversation.EntryBackdrop is not null)
+        {
+            StopNpcVoice();
+            return;
+        }
+
+        _pendingGroupVoice = null;
+        StopNpcLine(_details.PlayerSeat);
+        foreach (int participant in conversation.Reservation.Participants)
+            StopNpcLine(participant);
     }
 
     private void ShowCampusSubtitle(int seat, AudioStreamPlayer player, int? aboutSeat, SubtitleSubstitutions substitutions = default)
@@ -33,13 +65,19 @@ public partial class CampusScreen
 
     private Vector2? ProjectSubtitleSpeaker(int seat)
     {
-        if (!IsVisibleInTree() || _room.PresentedRoom != _currentRoom || _conversation is not null || _map.Visible)
+        if (_speechBubbles is not { } bubbles || !bubbles.IsVisibleInTree() || _room.PresentedRoom != _currentRoom || _map.Visible)
+            return null;
+
+        if (_conversation is { } conversation && (conversation.EntryBackdrop is not null || seat == _details.PlayerSeat || conversation.Reservation.Participants.Contains(seat)))
+            return null;
+
+        if (_worldEncounter is { } encounter && (encounter.EncounterRoom != _currentRoom || encounter.Includes(seat) || _autonomy?.EncounterInterruptionObserverSeat == seat))
             return null;
 
         Vector3? head = seat == _details.PlayerSeat && _autonomy?.AutoPlayerControlled == true && _avatar is { } player && player.IsVisibleInTree()
             ? player.SubtitleHeadPosition
             : _population.SubtitleHeadPosition(seat);
 
-        return head is { } position ? _room.ProjectSubtitleAnchor(position) : null;
+        return head is { } position ? _room.ProjectSubtitleAnchor(position, bubbles.Size) : null;
     }
 }

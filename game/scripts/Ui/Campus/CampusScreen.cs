@@ -818,7 +818,6 @@ public partial class CampusScreen : Control
 
         _population.MarkClassmate(null);
         StopWalking();
-        StopNpcVoice();
         var towardPartner = partner.Pose.Origin - PlayerPosition;
         if (partner.Room == _currentRoom && (towardPartner.X != 0 || towardPartner.Z != 0))
         {
@@ -887,6 +886,7 @@ public partial class CampusScreen : Control
             _conversation.ConfigureInterruption(interruptedPartnerSeat, interruptedEncounter);
         }
 
+        StopConversationVoices(_conversation);
         _conversation.ThreeCharacterEncounterStarted += BeginThreeCharacterEncounter;
         _conversation.Closed += CloseConversation;
         _conversation.ActionResolved += ApplyConversationAction;

@@ -109,6 +109,7 @@ internal sealed partial class CampusAutonomy
     private readonly Dictionary<int, double> _encounterObservationTime = [];
     private CampusEncounterRequest? _observedEncounter;
     private CampusEncounterInterruption? _activeEncounterInterruption;
+    internal int? EncounterInterruptionObserverSeat => _activeEncounterInterruption?.ObserverSeat;
     internal Func<bool>? EncounterObservationAllowed { get; set; }
     internal Func<bool>? EncounterTerminalAllowed { get; set; }
 
