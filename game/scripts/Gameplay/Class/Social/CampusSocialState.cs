@@ -1243,7 +1243,7 @@ internal sealed partial class CampusSocialState
         private const byte NpcContactLocked = 1;
         private const int LoadStaminaLimit = 1000;
         private readonly int[] _abilityTiers;
-        private readonly Dictionary<int, OpinionProgress>? _opinions;
+        private Dictionary<int, OpinionProgress>? _opinions;
         private readonly Dictionary<int, OpinionProgress> _changedOpinions = [];
         private readonly Dictionary<int, LoverProgress> _lovers = [];
         private readonly byte[] _traits;

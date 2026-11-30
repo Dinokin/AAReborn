@@ -20,6 +20,7 @@ internal sealed record CampusAutonomyCallbacks(Func<CampusActorLocation> PlayerL
     internal Func<int, int, CharacterVoiceClip, CampusVoicePlayback?>? PlayPublicVoice { get; init; }
     internal Func<int, string?, CharacterVoiceClip?, int?, CampusVoicePlayback>? PrepareGroupLine { get; init; }
     internal Func<int?>? ReadManualPlayerBodySlot { get; init; }
+    internal CampusAutonomyCheckpoint? Checkpoint { get; init; }
 }
 
 internal sealed partial class CampusAutonomy
@@ -90,7 +91,7 @@ internal sealed partial class CampusAutonomy
     private const float SeriousWanderAnimationRate = 1.1f;
     private const float NormalWanderAnimationRate = .9f;
 
-    private enum RoutineStage
+    internal enum RoutineStage
     {
         Door = 0,
         RoomEntry = 1,
@@ -107,7 +108,7 @@ internal sealed partial class CampusAutonomy
         PendingIdle = 12,
     }
 
-    private sealed record TemporaryVisitPose(int Seat, Transform3D Pose);
+    internal sealed record TemporaryVisitPose(int Seat, Transform3D Pose);
 
     private sealed record Gathering(int ActionId, int Initiator, int DestinationRoom, IReadOnlyList<int> Invitees, CampusGroupTask? Group)
     {
@@ -122,6 +123,7 @@ internal sealed partial class CampusAutonomy
         internal bool PresentingResult;
         internal int? PlayerChoice;
         internal double GroupSpeechUntil;
+        internal double GroupDialogueUntil;
         internal CampusVoicePlayback? PendingVoice;
         internal Action<double>? StartVoice;
         internal bool GroupReplyStarted;
@@ -222,8 +224,16 @@ internal sealed partial class CampusAutonomy
         _social.ActiveAutonomy = this;
         _social.AiActivitySource = ReadAiActivity;
         _planner = new NpcPlanner(Draw, callbacks.ReadMember, world.SchoolDay, () => PublicSlapPrompt is not null);
-        Reset();
-        InitializeLunchWithdrawal(world.SchoolDay.Period);
+        if (callbacks.Checkpoint is { } checkpoint)
+        {
+            RestoreCheckpoint(checkpoint);
+        }
+        else
+        {
+            Reset();
+            InitializeLunchWithdrawal(world.SchoolDay.Period);
+        }
+
         if (callbacks.Ambience is { } ambience)
             _social.AttachAmbience(ambience);
     }

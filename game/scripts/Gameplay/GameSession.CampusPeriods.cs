@@ -10,10 +10,10 @@ public partial class GameSession
 {
     private const int MorningBedroomPeriod = 0;
     private CampusPeriodClock? _campusClock;
+    private Func<bool>? _canSaveCampus;
+    private Func<CampusSnapshot>? _captureCampusSnapshot;
     private ClassSaveResume? _loadedCampusResume;
 
-    internal ClassSaveResume? CampusResume => _phase == ClassPhase.Campus && _campusClock is { } clock
-        ? new(clock.Period, clock.ScheduledResultShown) : _loadedCampusResume;
     internal CampusPeriodClock? ModuleCampusClock => _phase == ClassPhase.Campus ? _campusClock : null;
     internal int ModuleCurrentPeriod => _phase switch
     {
@@ -27,12 +27,16 @@ public partial class GameSession
     {
         Modules?.DetachWorld();
         _campusClock = null;
+        _canSaveCampus = null;
+        _captureCampusSnapshot = null;
         _loadedCampusResume = null;
     }
 
-    internal void AttachCampusClock(CampusPeriodClock clock)
+    internal void AttachCampusClock(CampusPeriodClock clock, Func<bool> canSave, Func<CampusSnapshot> capture)
     {
         _campusClock = clock;
+        _canSaveCampus = canSave;
+        _captureCampusSnapshot = capture;
     }
 
     internal void DetachCampusClock(CampusPeriodClock clock)
@@ -42,6 +46,8 @@ public partial class GameSession
 
         Modules?.DetachWorld();
         _campusClock = null;
+        _canSaveCampus = null;
+        _captureCampusSnapshot = null;
     }
 
     internal static bool RequiresSundayStation(DayOfWeek weekday, CampusPeriod period)
@@ -98,12 +104,19 @@ public partial class GameSession
         return newcomer;
     }
 
-    internal void InitializeCampusWorld(CampusWorld world, CampusActorLocation station, bool beginMorning)
+    internal void InitializeCampusWorld(CampusWorld world, CampusActorLocation entrance, bool beginMorning, CampusWorldCheckpoint? snapshot)
     {
         world.AttachSchoolDay(Social);
-        world.Initialize(station);
-        if (beginMorning)
-            world.PlaceMorningArrival(Social, CampusSocialState.Draw);
+        if (snapshot is not null)
+        {
+            world.RestoreCheckpoint(snapshot, Social);
+        }
+        else
+        {
+            world.Initialize(entrance);
+            if (beginMorning)
+                world.PlaceMorningArrival(Social, CampusSocialState.Draw);
+        }
 
         Modules?.AttachWorld(world);
     }

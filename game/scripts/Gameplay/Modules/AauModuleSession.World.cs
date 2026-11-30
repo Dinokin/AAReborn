@@ -1,5 +1,7 @@
 using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Modules;
@@ -74,6 +76,56 @@ internal sealed partial class AauModuleSession
     private uint WorldTick()
     {
         return unchecked((uint)(ulong)_worldMilliseconds);
+    }
+
+    private AauDelayedEventSave[] CaptureWorldDelays(ClassData details)
+    {
+        var delayedEvents = new List<AauDelayedEventSave>();
+        foreach (var scheduled in _delayedWorldEvents)
+        {
+            if (details.Roster.GetValueOrDefault(scheduled.Seat)?.CharacterId != scheduled.CharacterId)
+                continue;
+
+            delayedEvents.Add(new(scheduled.Seat, scheduled.CharacterId, scheduled.Deadline, scheduled.Context.Label)
+            {
+                Period = scheduled.Context.Period,
+                Required = scheduled.Context.Required
+            });
+        }
+
+        return delayedEvents.ToArray();
+    }
+
+    private void RestoreWorld(AauModuleWorldSave world)
+    {
+        _worldMilliseconds = world.ElapsedMilliseconds;
+        AutoPlayer = world.AutoPlayer;
+        GustEnabled = world.Gust;
+        _nextEncounterRouteFlags = world.NextEncounterRouteFlags;
+        _encounterAiRequested = world.EncounterAiRequested;
+        _encounterExitLocked = world.EncounterExitLocked;
+        _condomOverride = world.ProtectionOverride;
+        _condomValue = world.ProtectionValue;
+        _playerEncounterTarget = world.PlayerEncounterTarget;
+        foreach (var delayed in world.DelayedEvents)
+            _delayedWorldEvents.AddLast(new DelayedWorldEvent(delayed.Seat, delayed.CharacterId, delayed.Deadline, new(delayed.Label, delayed.Period, delayed.Required)));
+
+        _game.RestoreModuleRosterChanges(world.RosterChanges);
+    }
+
+    private AauModuleWorldSave CaptureWorld(ClassData details)
+    {
+        return new(_worldMilliseconds, AutoPlayer, CaptureWorldDelays(details), _game.CaptureModuleRosterChanges())
+        {
+            Members = CaptureWorldMembers(details),
+            Gust = GustEnabled,
+            NextEncounterRouteFlags = _nextEncounterRouteFlags,
+            EncounterAiRequested = _encounterAiRequested,
+            EncounterExitLocked = _encounterExitLocked,
+            ProtectionOverride = _condomOverride,
+            ProtectionValue = _condomValue,
+            PlayerEncounterTarget = _playerEncounterTarget
+        };
     }
 
     private void QueueDelay(Invocation invocation, AauValue[] operands, bool required)

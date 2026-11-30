@@ -35,7 +35,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     private readonly Dictionary<int, CampusActorLocation> _locations = [];
     private readonly Dictionary<int, IReadOnlyList<Transform3D>> _anchors = [];
     private readonly Dictionary<int, CampusActorMotion> _motions = [];
-    private readonly Dictionary<int, RoomPointReservation> _roomPoints = [];
+    private readonly Dictionary<int, CampusRoomPointReservation> _roomPoints = [];
     private Vector3? _preservedPlayerPosition;
 
     internal IReadOnlyDictionary<int, CampusActorLocation> Locations => _locations;
@@ -76,6 +76,56 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         {
             return new(classmate.Key, classmate.Key == GameSession.TeacherSeat ? (int)CampusRoom.StaffRoom : InitialPlacementRooms[ordinal % InitialPlacementRooms.Length]);
         }
+    }
+
+    internal CampusWorldCheckpoint CaptureCheckpoint()
+    {
+        return new(SchoolDay.CaptureCheckpoint(), PlayerTravel.CaptureCheckpoint(), new Dictionary<int, CampusActorMotion>(_motions), new Dictionary<int, CampusRoomPointReservation>(_roomPoints))
+        {
+            PlayerLocation = PlayerLocation,
+            RosterOrder = details.Roster.Keys.ToArray(),
+            Locations = new Dictionary<int, CampusActorLocation>(_locations),
+            PreservedPlayerPosition = _preservedPlayerPosition,
+            // Simultaneous arrivals consume random draws in timer order, independent of placement order.
+            PendingArrivals = new Dictionary<int, double>(_morningArrivals),
+            ArrivalPlayerRoom = _arrivalPlayerRoom,
+            SundayReturnees = new Dictionary<int, int>(_sundayReturnees),
+            PairedGesture = CapturePairedGesture()
+        };
+    }
+
+    internal void RestoreCheckpoint(CampusWorldCheckpoint checkpoint, CampusSocialState social)
+    {
+        PlayerLocation = checkpoint.PlayerLocation;
+        _locations.Clear();
+        foreach (var (seat, location) in checkpoint.Locations)
+            _locations.Add(seat, location);
+
+        SchoolDay.RestoreCheckpoint(checkpoint.SchoolDay);
+        PlayerTravel.RestoreCheckpoint(checkpoint.PlayerTravel);
+
+        _motions.Clear();
+        foreach (var (seat, motion) in checkpoint.Motions)
+            _motions.Add(seat, motion);
+
+        _roomPoints.Clear();
+        foreach (var (seat, reservation) in checkpoint.RoomPoints)
+            _roomPoints.Add(seat, reservation);
+
+        _preservedPlayerPosition = checkpoint.PreservedPlayerPosition;
+        _morningArrivals.Clear();
+        foreach (var (seat, arrival) in checkpoint.PendingArrivals)
+            _morningArrivals.Add(seat, arrival);
+
+        _arrivalSocial = social;
+        _arrivalDraw = CampusSocialState.Draw;
+        _arrivalPlayerRoom = checkpoint.ArrivalPlayerRoom;
+        _sundayReturnees.Clear();
+        foreach (var (seat, anchor) in checkpoint.SundayReturnees)
+            if (details.Roster.ContainsKey(seat))
+                _sundayReturnees.Add(seat, anchor);
+
+        RestorePairedGestureCheckpoint(checkpoint.PairedGesture);
     }
 
     internal void SetPlayerPose(Transform3D pose)
@@ -198,6 +248,8 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         details.Roster.Remove(seat);
         autonomy?.ForgetRemovedClassmate(seat);
         SchoolDay.Remove(seat);
+        _morningArrivals.Remove(seat);
+        _sundayReturnees.Remove(seat);
         _roomPoints.Remove(seat);
         Remove(seat);
     }
@@ -253,7 +305,6 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
     private sealed record Placement(int Seat, int Room);
     private sealed record LocatedPlacement(int Seat, CampusActorLocation Location);
-    private readonly record struct RoomPointReservation(int Room, string Anchor);
 
     internal CampusRoomAnchor? ReserveRoomPoint(int seat, int room, Func<int> draw)
     {
@@ -280,7 +331,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
             if (!Mathf.IsEqualApprox(anchor.Pose.Origin.X, position.X) || !Mathf.IsEqualApprox(anchor.Pose.Origin.Z, position.Z))
                 continue;
 
-            var reservation = new RoomPointReservation(placement.Location.Room, anchor.Name);
+            var reservation = new CampusRoomPointReservation(placement.Location.Room, anchor.Name);
             if (!_roomPoints.ContainsValue(reservation))
                 _roomPoints.Add(placement.Seat, reservation);
 

@@ -1,7 +1,6 @@
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Gameplay.Events;
 using AAReborn.Settings;
 
 namespace AAReborn.Ui.Campus;
@@ -28,9 +27,16 @@ public partial class CampusScreen
         }
     }
 
-    // DEVIATION: AAU can save during period changes; AAReborn accepts quicksave after the new period is committed. Reason: keep the saved period and settled progress together.
-    internal bool CanQuicksave => RoomAvailable && !_goingHome && !_encounterTerminalActive && !_terminalRequestPending &&
-        (_periodTransition is null || _events.Phase != CampusEventPhase.FadingOut);
+    internal bool CanSaveSnapshot => ReadSaveAvailability();
+
+    private bool ReadSaveAvailability()
+    {
+        // DEVIATION: AAU can save during period changes; AAReborn waits for the campus controls. Reason: resume a playable state.
+        return IsVisibleInTree() && CanProcess() && ReadControlAvailability() is { RoomReady: true, Locks: CampusControlLock.None } &&
+            _world.PlayerLocation.Room == _room.PresentedRoom && !RoomProjectionPending && !ForcedTravel && !_terminalRequestPending && _clubPicker is null && _clothesSelector is null &&
+            _activities.IncomingGroup is null && _activities.Outing is null && _activityPresentation is null && _manualFight is null &&
+            _autonomy is { IsPlayerSlapRecovering: false, CanCaptureCheckpoint: true } && GameSession.Instance.Modules?.HasActiveInteraction != true;
+    }
 
     private void StartPeriod(CampusPeriod period)
     {

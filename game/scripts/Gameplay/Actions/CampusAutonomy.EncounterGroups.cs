@@ -14,14 +14,14 @@ internal sealed partial class CampusAutonomy
     private const int EncounterGroupAction = 117;
     private const double EncounterGroupFacingSeconds = 1;
 
-    private enum EncounterGroupRoute
+    internal enum EncounterGroupRoute
     {
         PlayerInitiator = 0,
         PlayerParticipant = 1,
         NonChat = 2,
     }
 
-    private enum EncounterGroupPhase
+    internal enum EncounterGroupPhase
     {
         Announce = 0,
         Hold = 1,
@@ -261,7 +261,8 @@ internal sealed partial class CampusAutonomy
         void StartAnnouncement(double duration)
         {
             // Convert the audio slot's real seconds to the scaled campus clock.
-            gathering.GroupSpeechUntil = _clock + Engine.TimeScale * duration;
+            gathering.GroupDialogueUntil = _clock + Engine.TimeScale * duration;
+            gathering.GroupSpeechUntil = gathering.GroupDialogueUntil;
             if (groupState.Route == EncounterGroupRoute.PlayerInitiator)
             {
                 PlayerGroupCall?.Invoke();

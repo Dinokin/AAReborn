@@ -8,6 +8,7 @@ using AAReborn.Gameplay.Encounters;
 namespace AAReborn.Gameplay.Campus;
 
 internal readonly record struct CampusPeriodTiming(bool Timed, double DeadlineSeconds);
+internal sealed record CampusPeriodCheckpoint(double Elapsed, double IdleElapsed, CampusPeriod? SkipDestination);
 
 internal sealed class CampusPeriodClock(CampusSocialState social, ClassData details, Func<string, string, byte[]?> readMember)
 {
@@ -28,6 +29,20 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
         get; set;
     }
     internal int ElapsedSeconds => (int)_elapsed;
+
+    internal CampusPeriodCheckpoint CaptureCheckpoint()
+    {
+        return new(_elapsed, _idleElapsed, _skipDestination);
+    }
+
+    internal void RestoreCheckpoint(CampusPeriodCheckpoint checkpoint, CampusPeriod period, bool scheduledResultShown)
+    {
+        Period = period;
+        ScheduledResultShown = scheduledResultShown;
+        _elapsed = checkpoint.Elapsed;
+        _idleElapsed = checkpoint.IdleElapsed;
+        _skipDestination = checkpoint.SkipDestination;
+    }
 
     internal void SetElapsedSeconds(int seconds)
     {

@@ -9,6 +9,13 @@ internal sealed record SpecialDoorTrip(int Destination, int Follower, CampusSoci
 internal sealed record StationDeparture(int ActionId, int Initiator, IReadOnlyList<int> Participants);
 internal readonly record struct CampusOutingResult(int Tier, bool Group);
 
+internal sealed record CampusPlayerActivitiesCheckpoint(StationDeparture? Departure, int? PromisedDateOutcome)
+{
+    internal CampusSocialOutcome? HomeActivity { get; init; }
+    internal CampusSocialOutcome? SkipClass { get; init; }
+    internal CampusEncounterRequest? HomeEncounter { get; init; }
+}
+
 internal sealed class CampusPlayerActivities(CampusSocialState social)
 {
     private const int FirstSpecialDoorRoom = 45;
@@ -65,6 +72,25 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
     internal CampusGroupInvitation? IncomingGroup
     {
         get; private set;
+    }
+
+    internal CampusPlayerActivitiesCheckpoint CaptureCheckpoint()
+    {
+        return new(Departure, PromisedDateOutcome)
+        {
+            HomeActivity = _homeActivity,
+            SkipClass = _skipClass,
+            HomeEncounter = _homeEncounter
+        };
+    }
+
+    internal void RestoreCheckpoint(CampusPlayerActivitiesCheckpoint checkpoint)
+    {
+        Departure = checkpoint.Departure;
+        PromisedDateOutcome = checkpoint.PromisedDateOutcome;
+        _homeActivity = checkpoint.HomeActivity;
+        _skipClass = checkpoint.SkipClass;
+        _homeEncounter = checkpoint.HomeEncounter;
     }
 
     internal void OpenGroupInvitation(CampusGroupTask group)

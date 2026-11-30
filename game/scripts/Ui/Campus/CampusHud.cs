@@ -232,6 +232,45 @@ public partial class CampusHud : ClassMenuScreen
             _targetName.Text = name;
     }
 
+    internal CampusHudCheckpoint CaptureCheckpoint()
+    {
+        var focusOwner = GetViewport().GuiGetFocusOwner();
+        int commandIndex = focusOwner is TextureButton button ? _commandChoices.IndexOf(button) : -1;
+        var focus = focusOwner switch
+        {
+            null => CampusHudFocus.None,
+            _ when focusOwner == _mapButton => CampusHudFocus.Map,
+            _ when focusOwner == _roster => CampusHudFocus.Roster,
+            _ when focusOwner == _commands => CampusHudFocus.Commands,
+            _ when focusOwner == _advance => CampusHudFocus.Advance,
+            _ when commandIndex >= 0 => CampusHudFocus.CommandChoice,
+            _ => CampusHudFocus.None
+        };
+
+        return new(_selectedTargetName.Length != 0, _commandList.Visible, focus, commandIndex)
+        {
+            FocusHidden = focusOwner?.HasFocus(ignoreHiddenFocus: true) != true
+        };
+    }
+
+    internal void RestoreCheckpoint(CampusHudCheckpoint checkpoint)
+    {
+        _commandList.Visible = checkpoint.CommandMenuOpen && _commands.Visible && !_commands.Disabled;
+        var button = checkpoint.Focus switch
+        {
+            CampusHudFocus.None => null,
+            CampusHudFocus.Map => _mapButton,
+            CampusHudFocus.Roster => _roster,
+            CampusHudFocus.Commands => _commands,
+            CampusHudFocus.Advance => _advance,
+            CampusHudFocus.CommandChoice when (uint)checkpoint.CommandIndex < (uint)_commandChoices.Count => _commandChoices[checkpoint.CommandIndex],
+            CampusHudFocus.CommandChoice => null,
+            _ => throw new InvalidOperationException($"Unknown campus HUD focus '{checkpoint.Focus}'.")
+        };
+        if (button is { Disabled: false } && button.IsVisibleInTree())
+            button.GrabFocus(checkpoint.FocusHidden);
+    }
+
     internal void RestoreMapFocus(bool hideFocus)
     {
         if (_mapButton.Visible && !_mapButton.Disabled)

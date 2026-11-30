@@ -3,6 +3,7 @@ using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
@@ -111,11 +112,29 @@ public partial class GameSession : Node
         _phase = ClassPhase.Night;
         _savedId = "";
         _elapsedMs = 0;
+        GameplayRandom.Randomize();
         OpenModules(null);
     }
 
     public void ResumeClass(ClassSave record)
     {
+        switch (record.Resume?.SnapshotStatus)
+        {
+            case CampusSnapshotStatus.Invalid:
+                throw new InvalidDataException("The campus snapshot is incomplete or damaged.");
+            case CampusSnapshotStatus.UnsupportedVersion:
+                throw new InvalidDataException("The campus snapshot was saved with an unsupported version.");
+            case CampusSnapshotStatus.Complete:
+            case CampusSnapshotStatus.Legacy:
+            case null:
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(record));
+        }
+
+        if (record.Resume?.Snapshot?.Autonomy.Planning is { } planning)
+            NpcPlanner.ValidatePlanningReplay(planning, Assets.Instance.ReadMember);
+
         Assets.ResetClassCaches(classActive: true);
         ClassData loaded;
         try
@@ -138,7 +157,17 @@ public partial class GameSession : Node
 
         _phase = record.Resume is { Period: not CampusPeriod.Home } ? ClassPhase.Morning : ClassPhase.Night;
         _savedId = record.Id;
-        _elapsedMs = record.PlaytimeMs;
+        if (record.Resume?.Snapshot is { } snapshot)
+        {
+            _elapsedMs = snapshot.Session.PlaytimeMs;
+            GameplayRandom.RestoreState(snapshot.Session.Random);
+            Social.RestoreCheckpoint(snapshot.Social);
+        }
+        else
+        {
+            _elapsedMs = record.PlaytimeMs;
+            GameplayRandom.Randomize();
+        }
         OpenModules(record.ModuleState);
     }
 

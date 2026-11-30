@@ -120,8 +120,7 @@ internal sealed partial class CampusAutonomy
             if (!_planningOrder.Contains(actorSeat))
                 _planningOrder.Add(actorSeat);
             var actor = new NpcCandidate(actorSeat, location.Room);
-            bool waitingForWorker = _planning is null && (submittedPlan || _discardedScore is { IsCompleted: false });
-            if (_planningOrder[0] != actorSeat || waitingForWorker || !PlanningTurnReady(actor, period))
+            if (_planningOrder[0] != actorSeat || _planning is null && submittedPlan || !PlanningTurnReady(actor, period))
             {
                 InitializePendingOrdinaryLink(actorSeat);
                 continue;
@@ -213,7 +212,16 @@ internal sealed partial class CampusAutonomy
         }
 
         var current = new NpcPlanner.PlanningInputs(actor, period, _class, _social) { Candidates = candidates, Subjects = subjects };
-        var work = _planning ??= _planner.BeginPlanning(current);
+        if (_planning is null)
+        {
+            if (_discardedScore is { IsCompleted: false } discarded)
+                Task.WhenAny(discarded).GetAwaiter().GetResult();
+
+            _discardedScore = null;
+            _planning = _planner.BeginPlanning(current);
+        }
+
+        var work = _planning;
         var inputs = work.Inputs;
         if (!work.Completed)
             return false;

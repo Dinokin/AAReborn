@@ -19,7 +19,7 @@ internal sealed partial class CampusAutonomy
     private const int EatingVenueRoom = 42;
     private const int StationTransferVariant = 0;
 
-    private enum NpcOutingPhase
+    internal enum NpcOutingPhase
     {
         Initial = 0,
         Transition = 1,
@@ -37,7 +37,7 @@ internal sealed partial class CampusAutonomy
         internal double Until;
     }
 
-    private readonly Dictionary<Gathering, NpcOutingState> _npcOutings = [];
+    private readonly Dictionary<Gathering, NpcOutingState> _npcOutings = new(ReferenceEqualityComparer.Instance);
 
     private bool UsesNpcPairStationExit(Gathering gathering)
     {

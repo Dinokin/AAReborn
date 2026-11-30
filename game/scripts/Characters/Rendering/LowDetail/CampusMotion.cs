@@ -65,6 +65,8 @@ internal enum CampusGesture
     EncounterPrimarySelector25 = 42,
 }
 
+internal sealed record CampusMotionCheckpoint(CampusMotion.Playback Current, CampusMotion.Playback? Pending, uint FadeElapsedMilliseconds, float StandingPhaseDegrees);
+
 internal sealed class CampusMotion
 {
     private const int FirstStandingSlot = 59;
@@ -83,7 +85,7 @@ internal sealed class CampusMotion
         Cosine = 3
     }
 
-    private readonly record struct Playback(int Slot, float Frame, int Loops = 0);
+    internal readonly record struct Playback(int Slot, float Frame, int Loops = 0);
     private sealed record BoneTrack(string Name, CharacterPose.QuaternionKey[] Keys);
 
     private readonly CharacterPose.ClipFields[] _clips;
@@ -177,6 +179,20 @@ internal sealed class CampusMotion
     internal void KeepStandingPhase(CampusMotion previous)
     {
         StandingPhaseDegrees = previous.StandingPhaseDegrees;
+    }
+
+    internal CampusMotionCheckpoint CaptureCheckpoint()
+    {
+        return new(_current, _pending, _fadeElapsedMilliseconds, StandingPhaseDegrees);
+    }
+
+    internal void RestoreCheckpoint(CampusMotionCheckpoint checkpoint)
+    {
+        _current = checkpoint.Current;
+        _pending = checkpoint.Pending;
+        _fadeElapsedMilliseconds = checkpoint.FadeElapsedMilliseconds;
+        StandingPhaseDegrees = checkpoint.StandingPhaseDegrees;
+        ApplyPose(0);
     }
 
     internal void Advance(uint milliseconds, float rate)

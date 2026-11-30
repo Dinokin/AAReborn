@@ -104,6 +104,46 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
 
     internal bool FinalDoorwaySegment => _exitFrame is not null && _waypoints.Count == 1;
 
+    internal CampusPlayerTravelCheckpoint CaptureCheckpoint()
+    {
+        return new(_rooms.ToArray(), _waypoints.ToArray(), ManualMotion)
+        {
+            ExitFrame = _exitFrame,
+            ApproachGoal = _approachGoal,
+            PursuitRefresh = _pursuitRefresh,
+            Arriving = _arriving,
+            AdvanceRequested = _advanceRequested,
+            PursuitSeat = PursuitSeat,
+            QueuedPursuitSeat = QueuedPursuitSeat,
+            ActivityDestination = ActivityDestination,
+            DismissalDestination = DismissalDestination,
+            WalkInsideOnArrival = WalkInsideOnArrival
+        };
+    }
+
+    internal void RestoreCheckpoint(CampusPlayerTravelCheckpoint checkpoint)
+    {
+        _rooms.Clear();
+        foreach (int room in checkpoint.Rooms)
+            _rooms.Enqueue(room);
+
+        _waypoints.Clear();
+        foreach (var waypoint in checkpoint.Waypoints)
+            _waypoints.Enqueue(waypoint);
+
+        _exitFrame = checkpoint.ExitFrame;
+        _approachGoal = checkpoint.ApproachGoal;
+        _pursuitRefresh = checkpoint.PursuitRefresh;
+        _arriving = checkpoint.Arriving;
+        _advanceRequested = checkpoint.AdvanceRequested;
+        PursuitSeat = checkpoint.PursuitSeat;
+        QueuedPursuitSeat = checkpoint.QueuedPursuitSeat;
+        ActivityDestination = checkpoint.ActivityDestination;
+        DismissalDestination = checkpoint.DismissalDestination;
+        WalkInsideOnArrival = checkpoint.WalkInsideOnArrival;
+        ManualMotion = checkpoint.ManualMotion;
+    }
+
     internal void ResetManualMotion()
     {
         ManualMotion = StationaryMotion;

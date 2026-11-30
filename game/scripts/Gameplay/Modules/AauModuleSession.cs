@@ -54,9 +54,11 @@ internal sealed partial class AauModuleSession
     private readonly string _dataDirectory;
     private readonly AauModuleCompatibility _compatibility;
     private readonly Dictionary<int, ModuleMember> _members = [];
+    private readonly List<int> _memberOrder = [];
     private readonly Dictionary<AauEventId, List<Subscription>> _subscriptions = [];
     private readonly Dictionary<string, AauModule?> _looseModules = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, AauModuleMemberSave> _restoring;
+    private AauModuleWorldSave? _restoringWorld;
     private AauEncounterResume? _restoringEncounter;
     private readonly Dictionary<int, Guid> _openingRoster = [];
     private readonly Dictionary<string, AauStoredValue> _classStorage;
@@ -70,14 +72,18 @@ internal sealed partial class AauModuleSession
         _game = game;
         _dataDirectory = dataDirectory;
         _restoring = loaded is null ? [] : new(loaded.Members);
+        _restoringWorld = loaded?.World;
         _restoringEncounter = loaded?.Encounter;
         _classStorage = loaded is null ? new(StringComparer.Ordinal) : new(loaded.ClassStorage, StringComparer.Ordinal);
         _compatibility = new(game, _members, _classStorage, CurrentRoom);
+        if (_restoringWorld is { } world)
+            RestoreWorld(world);
     }
 
     internal readonly record struct ModuleActorIdentity(int Seat, Guid CharacterId);
 
     internal bool IsClosed => _closed;
+    internal bool HasActiveInteraction => _playerTalk is not null || _moduleEncounterView is not null || _renderedEncounter is not null || _highDetailAppearance.Count != 0;
 
     private ModuleActorIdentity? CurrentActor(int? seat)
     {
@@ -96,6 +102,17 @@ internal sealed partial class AauModuleSession
 
     internal void OpenRoster(ClassData details)
     {
+        if (_restoringWorld is { } world)
+        {
+            foreach (var saved in world.Members)
+                Attach(saved.Seat, details.Roster[saved.Seat], transfer: false, saved);
+
+            _restoringWorld = null;
+            _restoring.Clear();
+
+            return;
+        }
+
         var incoming = details.Roster.ToArray();
         foreach (var (seat, member) in incoming)
             _openingRoster.Add(seat, member.CharacterId);
@@ -120,6 +137,11 @@ internal sealed partial class AauModuleSession
 
     internal void Attach(int seat, RosterMember member, bool transfer)
     {
+        Attach(seat, member, transfer, runtime: null);
+    }
+
+    private void Attach(int seat, RosterMember member, bool transfer, AauModuleRuntimeMemberSave? runtime)
+    {
         if (_closed || member.NativeCard is null || _members.ContainsKey(seat))
             return;
 
@@ -136,6 +158,7 @@ internal sealed partial class AauModuleSession
 
         var state = new ModuleMember(member.CharacterId, saved ?? new(StoreScalars(card?.CardStorage), new Dictionary<string, AauValue>(), 0), saved is not null);
         _members.Add(seat, state);
+        _memberOrder.Add(seat);
         var modules = new List<AauModule>();
         foreach (var global in card?.Globals ?? [])
             AddGlobal(state, global);
@@ -164,12 +187,20 @@ internal sealed partial class AauModuleSession
             if (attachment.Failure is not AauBindingFailure.None)
                 continue;
 
+            attachment.Faulted = runtime?.FaultedAttachments.Contains(attachment.Index) == true;
             state.HasPrograms = true;
             foreach (var trigger in attachment.Triggers)
                 Register(seat, state, attachment, trigger);
         }
 
         RestoreAppearance(seat, state.Style);
+        if (runtime is not null)
+        {
+            RestoreRuntimeMember(member, state, runtime);
+
+            return;
+        }
+
         if (transfer && _members.Values.Any(attached => attached.HasPrograms))
             _classStorage["LastCardFileName"] = new AauValue(member.CardFilename);
         if (transfer && member.CardFilename.Length != 0 && _subscriptions.TryGetValue(AauEventId.CardExpelled, out var expelled) && expelled.Any(listener => listener.Member == state))
@@ -178,10 +209,11 @@ internal sealed partial class AauModuleSession
         if (transfer && _members.GetValueOrDefault(seat) == state)
             Dispatch(new(AauEventId.CardAdded, seat));
 
-        Attachment BindAttachment(AauModule module)
+        Attachment BindAttachment(AauModule module, int index)
         {
             var binding = AauTriggerInterpreter.Bind(module, state.Globals, SupportsOperation);
-            return new(module, binding.Triggers) { Failure = binding.Failure };
+
+            return new(module, binding.Triggers, index) { Failure = binding.Failure };
         }
     }
 
@@ -290,6 +322,7 @@ internal sealed partial class AauModuleSession
             return;
 
         _members.Remove(seat);
+        _memberOrder.Remove(seat);
         foreach (var listeners in _subscriptions.Values)
             listeners.RemoveAll(subscription => subscription.Member == state);
         _highDetailAppearance.RemoveAll(WasRenderedMember);
@@ -348,7 +381,7 @@ internal sealed partial class AauModuleSession
         }
     }
 
-    internal AauModuleSave? Capture(ClassData details)
+    internal AauModuleSave? Capture(ClassData details, bool includeWorld = false)
     {
         var members = new Dictionary<int, AauModuleMemberSave>();
         foreach (var (seat, member) in _members)
@@ -360,11 +393,12 @@ internal sealed partial class AauModuleSession
         }
 
         var encounter = CaptureScriptedEncounter();
+        var world = includeWorld ? CaptureWorld(details) : null;
 
-        if (members.Count == 0 && _classStorage.Count == 0 && encounter is null)
+        if (members.Count == 0 && _classStorage.Count == 0 && encounter is null && world is null)
             return null;
 
-        return new(new Dictionary<string, AauStoredValue>(_classStorage, StringComparer.Ordinal), members) { Encounter = encounter };
+        return new(new Dictionary<string, AauStoredValue>(_classStorage, StringComparer.Ordinal), members) { Encounter = encounter, World = world };
     }
 
     internal static AauModuleMemberSave CaptureMemberState(ModuleMember member)
@@ -380,6 +414,7 @@ internal sealed partial class AauModuleSession
         _closed = true;
         CloseWorld();
         _members.Clear();
+        _memberOrder.Clear();
         _subscriptions.Clear();
         _restoring.Clear();
         _openingRoster.Clear();
@@ -408,7 +443,7 @@ internal sealed partial class AauModuleSession
         }
     }
 
-    private sealed record Attachment(AauModule Program, IReadOnlyList<AauBoundTrigger> Triggers)
+    private sealed record Attachment(AauModule Program, IReadOnlyList<AauBoundTrigger> Triggers, int Index)
     {
         internal AauBindingFailure Failure { get; set; }
         internal bool Faulted { get; set; }

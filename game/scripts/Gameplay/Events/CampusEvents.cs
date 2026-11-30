@@ -8,10 +8,10 @@ namespace AAReborn.Gameplay.Events;
 
 internal enum CampusEventPhase
 {
-    FadingOut,
-    Revealing,
-    Effort,
-    Result
+    FadingOut = 0,
+    Revealing = 1,
+    Effort = 2,
+    Result = 3
 }
 
 internal sealed record CampusEventResult(CampusHomeroomSelection? Announcement, int? TextRow, int? SoundSlot);
@@ -38,8 +38,6 @@ internal sealed class CampusEvents
     private double _phaseElapsed;
     private int? _effort;
     private bool _resultCommitted;
-    private bool _pregnancyExpulsionPending = true;
-
     internal CampusEventPhase Phase
     {
         get; private set;
@@ -63,6 +61,7 @@ internal sealed class CampusEvents
     }
     internal bool HasEffortChoice => _effort.HasValue;
     internal bool NeedsPeriodPreparation => TransitionElapsed >= PreparationSeconds && !Prepared;
+    internal bool PregnancyExpulsionPending { get; set; } = true;
 
     internal bool CanReveal(double bellRemaining)
     {
@@ -76,9 +75,9 @@ internal sealed class CampusEvents
 
     internal CampusCalendarEnding? TakeCalendarEnding(CampusSocialState social, CampusPeriod period, int? initialPregnancyExpulsion)
     {
-        if (_pregnancyExpulsionPending)
+        if (PregnancyExpulsionPending)
         {
-            _pregnancyExpulsionPending = false;
+            PregnancyExpulsionPending = false;
             if ((initialPregnancyExpulsion ?? social.PregnancyExpulsionSubject()) is { } subject)
                 return new(CampusEndingKind.PregnancyExpulsion, subject);
         }

@@ -22,15 +22,15 @@ internal sealed partial class CampusConversation
 
     private void InitializeWind()
     {
-        // DEVIATION: original used CRT rand; now the draws use CampusRandom. Reason: the remake shares its gameplay random stream.
+        // DEVIATION: original used gameplay draws for visual wind; now it uses presentation draws. Reason: keep frame-driven effects independent of saved NPC decisions.
         var direction = new Vector3(
-            CampusRandom.DrawUnit() * 2 - 1,
-            CampusRandom.DrawUnit() * (2 * WindVerticalRange) - WindVerticalRange,
-            CampusRandom.DrawUnit() * 2 - 1);
+            CampusRandom.DrawPresentationUnit() * 2 - 1,
+            CampusRandom.DrawPresentationUnit() * (2 * WindVerticalRange) - WindVerticalRange,
+            CampusRandom.DrawPresentationUnit() * 2 - 1);
         _windDirection = direction == Vector3.Zero ? Vector3.Back : direction.Normalized();
         // AA2 consumes a fourth draw with zero amplitude before seeding both strength endpoints.
-        CampusRandom.Draw();
-        _targetWindStrength = CampusRandom.DrawUnit();
+        CampusRandom.DrawPresentation();
+        _targetWindStrength = CampusRandom.DrawPresentationUnit();
         _previousWindStrength = _targetWindStrength;
     }
 
@@ -54,7 +54,7 @@ internal sealed partial class CampusConversation
         double remaining = 1d - strength;
         double next = strength >= midpoint ? strength - 2 * remaining * remaining : (2d * strength + 1) * strength;
         if (Math.Abs(next - strength) < WindStrengthStep)
-            next = (float)next + (double)((CampusRandom.Draw() & 1) == 0 ? -WindStrengthStep : WindStrengthStep);
+            next = (float)next + (double)((CampusRandom.DrawPresentation() & 1) == 0 ? -WindStrengthStep : WindStrengthStep);
         if (next >= 1f - WindStrengthStep)
             next -= WindStrengthStep;
         if (next < WindStrengthStep)

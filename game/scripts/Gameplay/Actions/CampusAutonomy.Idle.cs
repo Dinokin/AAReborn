@@ -15,7 +15,7 @@ internal sealed partial class CampusAutonomy
     private const int IdlePoseAngryMoodAxis = 3;
     private const int IdlePoseCurrentMoodCount = 9;
 
-    private sealed class IdleGreetingPose
+    internal sealed record IdleGreetingPose
     {
         internal int LastSuccessfulPoseRoom = NoRoutineRoom;
         internal IdleGreetingPhase Phase = IdleGreetingPhase.None;

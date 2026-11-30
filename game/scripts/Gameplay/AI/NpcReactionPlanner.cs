@@ -29,6 +29,10 @@ internal readonly record struct NpcReactionChoice(
     }
 }
 
+internal sealed record NpcReactionCooldown(int Actor, NpcReactionCategory Category, double ElapsedMilliseconds);
+internal sealed record NpcReactionMemory(int Actor, int TargetSeat, NpcReactionCategory Category, int? Partner);
+internal sealed record NpcReactionCheckpoint(NpcReactionCooldown[] Cooldowns, NpcReactionMemory[] Memories);
+
 // Public-room helpers in5908F0. These are operation tokens, not action IDs.
 // Singles3/7 and pairs5/6 retain independent cooldown and memory contracts.
 internal sealed class NpcReactionPlanner
@@ -47,6 +51,38 @@ internal sealed class NpcReactionPlanner
         _elapsed.Clear();
         _remembered.Clear();
         _rememberedPartners.Clear();
+    }
+
+    internal NpcReactionCheckpoint CaptureCheckpoint()
+    {
+        return new(_elapsed.Select(CaptureCooldown).ToArray(), _remembered.Select(CaptureMemory).ToArray());
+
+        static NpcReactionCooldown CaptureCooldown(KeyValuePair<(int Actor, int Category), double> entry)
+        {
+            return new(entry.Key.Actor, (NpcReactionCategory)entry.Key.Category, entry.Value);
+        }
+
+        NpcReactionMemory CaptureMemory(KeyValuePair<(int Actor, int TargetSeat), int> entry)
+        {
+            int? partner = _rememberedPartners.TryGetValue(entry.Key, out int rememberedPartner) ? rememberedPartner : null;
+
+            return new(entry.Key.Actor, entry.Key.TargetSeat, (NpcReactionCategory)entry.Value, partner);
+        }
+    }
+
+    internal void RestoreCheckpoint(NpcReactionCheckpoint checkpoint)
+    {
+        Reset();
+        foreach (var cooldown in checkpoint.Cooldowns)
+            _elapsed.Add((cooldown.Actor, (int)cooldown.Category), cooldown.ElapsedMilliseconds);
+
+        foreach (var memory in checkpoint.Memories)
+        {
+            var key = (memory.Actor, memory.TargetSeat);
+            _remembered.Add(key, (int)memory.Category);
+            if (memory.Partner is { } partner)
+                _rememberedPartners.Add(key, partner);
+        }
     }
 
     // 552FF0 only calls 51B0A0 when the perception union is nonempty.

@@ -2,9 +2,16 @@ using AAReborn.Formats.Original.Models;
 using BoneMotion = AAReborn.Formats.Original.Models.KysHairDescriptor.BoneMotion;
 using CoupledRange = AAReborn.Formats.Original.Models.KysHairDescriptor.CoupledRange;
 using Godot;
-using AAReborn.Gameplay.AI;
 
 namespace AAReborn.Characters.Rendering.LowDetail;
+
+internal sealed record CampusHairCheckpoint(CampusHairBoneCheckpoint[][] Chains);
+
+internal sealed record CampusHairBoneCheckpoint(Vector3 Position, Vector3 PreviousPosition, Vector3 Displacement, Transform3D? LocalPose)
+{
+    internal required Vector3[] SamplePositions { get; init; }
+    internal required uint[] SampleDurations { get; init; }
+}
 
 internal sealed class CampusHairPhysics
 {
@@ -14,11 +21,10 @@ internal sealed class CampusHairPhysics
     private const float SlowRootTransfer = 0.2f;
     private const float FastRootTransfer = 0.5f;
     private const float MaximumDisplacement = 0.5f;
-    private const int HistoryLength = 10;
+    internal const int HistoryLength = 10;
     private const uint SampleAgeMs = 30;
     private const float ShortFrameMs = 16f;
     private const float FrameDampingSlope = 0.011904762f;
-    private const int NativeForceDraws = 4;
 
     private sealed class Bone(Node3D frame, BoneMotion motion)
     {
@@ -41,6 +47,36 @@ internal sealed class CampusHairPhysics
             Position = Frame.GlobalPosition;
             PreviousPosition = Position;
             Array.Fill(_samples, Position);
+        }
+
+        internal CampusHairBoneCheckpoint CaptureCheckpoint(bool storesLocalPose)
+        {
+            var samplePositions = new Vector3[HistoryLength];
+            var sampleDurations = new uint[HistoryLength];
+            for (int index = 0; index < HistoryLength; index++)
+            {
+                int source = (_latest + index) % HistoryLength;
+                samplePositions[index] = _samples[source];
+                sampleDurations[index] = _durations[source];
+            }
+
+            return new(Position, PreviousPosition, Displacement, storesLocalPose ? Frame.Transform : null)
+            {
+                SamplePositions = samplePositions,
+                SampleDurations = sampleDurations
+            };
+        }
+
+        internal void RestoreCheckpoint(CampusHairBoneCheckpoint checkpoint)
+        {
+            Position = checkpoint.Position;
+            PreviousPosition = checkpoint.PreviousPosition;
+            Displacement = checkpoint.Displacement;
+            _latest = 0;
+            checkpoint.SamplePositions.CopyTo(_samples, 0);
+            checkpoint.SampleDurations.CopyTo(_durations, 0);
+            if (checkpoint.LocalPose is { } pose)
+                Frame.Transform = pose;
         }
 
         internal Vector3 SampleHistory(uint milliseconds)
@@ -135,6 +171,39 @@ internal sealed class CampusHairPhysics
         }
     }
 
+    internal CampusHairCheckpoint CaptureCheckpoint()
+    {
+        var chains = new CampusHairBoneCheckpoint[_chains.Length][];
+        for (int chainIndex = 0; chainIndex < chains.Length; chainIndex++)
+        {
+            var bones = _chains[chainIndex].Bones;
+            var chain = new CampusHairBoneCheckpoint[bones.Length];
+            for (int boneIndex = 0; boneIndex < bones.Length; boneIndex++)
+                chain[boneIndex] = bones[boneIndex].CaptureCheckpoint(boneIndex + 1 < bones.Length);
+
+            chains[chainIndex] = chain;
+        }
+
+        return new(chains);
+    }
+
+    internal void RestoreCheckpoint(CampusHairCheckpoint checkpoint)
+    {
+        if (checkpoint.Chains.Length != _chains.Length)
+            return;
+
+        for (int chainIndex = 0; chainIndex < _chains.Length; chainIndex++)
+        {
+            var bones = _chains[chainIndex].Bones;
+            var saved = checkpoint.Chains[chainIndex];
+            if (saved.Length != bones.Length)
+                continue;
+
+            for (int boneIndex = 0; boneIndex < bones.Length; boneIndex++)
+                bones[boneIndex].RestoreCheckpoint(saved[boneIndex]);
+        }
+    }
+
     internal void Step(uint milliseconds)
     {
         for (int chainIndex = 0; chainIndex < _chains.Length; chainIndex++)
@@ -145,10 +214,7 @@ internal sealed class CampusHairPhysics
             foreach (var bone in bones)
                 bone.Position += direction * (bone.Motion.GravityScale * milliseconds * Gravity);
 
-            // 5B89B0 takes four CRT draws even with the navigation loader's zero force magnitude.
-            for (int drawIndex = 0; drawIndex < NativeForceDraws; drawIndex++)
-                CampusRandom.Draw();
-
+            // DEVIATION: 5B89B0 advances CRT random state for zero force; campus hair omits those unused draws. Reason: rendering cadence must not advance the gameplay random stream.
             foreach (var bone in bones)
                 bone.Position += bone.Displacement;
 
