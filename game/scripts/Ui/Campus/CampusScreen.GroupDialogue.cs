@@ -41,6 +41,11 @@ public partial class CampusScreen
 
     private CampusVoicePlayback PreparePlayerGroupLine(int speakerSeat, string? caption, CharacterVoiceClip? clip, int? aboutSeat = null)
     {
+        return PrepareGroupVoice(speakerSeat, clip, voice => ShowPlayerGroupLine(speakerSeat, caption, voice, aboutSeat));
+    }
+
+    private CampusVoicePlayback PrepareGroupVoice(int speakerSeat, CharacterVoiceClip? clip, Func<AudioStream?, double> present)
+    {
         ClearPlayerGroupLine();
         _groupVoiceSpeakerSeat = speakerSeat;
         var assets = Assets.Instance;
@@ -61,7 +66,7 @@ public partial class CampusScreen
             if (generation != assets.ClassCacheGeneration || speaker?.CharacterId != _details.Roster.GetValueOrDefault(speakerSeat)?.CharacterId)
                 return 0;
 
-            return ShowPlayerGroupLine(speakerSeat, caption, prepared.Result.Stream, aboutSeat);
+            return present(prepared.Result.Stream);
         }
     }
 
@@ -70,28 +75,14 @@ public partial class CampusScreen
         if (!_details.Roster.TryGetValue(speakerSeat, out var member))
             return 0;
 
-        double duration = 0;
-        if (voice is not null)
-        {
-            float pitch = CharacterVoice.PitchScale(member);
-            _groupVoiceSpeakerSeat = speakerSeat;
-            _groupVoice = new AudioStreamPlayer
-            {
-                Name = "GroupVoice",
-                PitchScale = pitch,
-                Stream = voice,
-            };
-            AddChild(_groupVoice);
-            RefreshGroupVoiceVolume();
-            _groupVoice.Play();
-            if (caption is null && _world.Location(speakerSeat) is { } speaker && speaker.Room == _currentRoom)
-                ShowCampusSubtitle(speakerSeat, _groupVoice, aboutSeat);
-
-            duration = voice.GetLength() / pitch;
-        }
-
+        double duration = PlayGroupVoice(speakerSeat, member, voice);
         if (caption is null)
+        {
+            if (voice is not null && _groupVoice is { } player && _world.Location(speakerSeat) is { } speaker && speaker.Room == _currentRoom)
+                ShowCampusSubtitle(speakerSeat, player, aboutSeat);
+
             return duration;
+        }
 
         var panel = new Control
         {
@@ -161,6 +152,26 @@ public partial class CampusScreen
         }
     }
 
+    private double PlayGroupVoice(int speakerSeat, RosterMember member, AudioStream? voice)
+    {
+        if (voice is null)
+            return 0;
+
+        float pitch = CharacterVoice.PitchScale(member);
+        _groupVoiceSpeakerSeat = speakerSeat;
+        _groupVoice = new AudioStreamPlayer
+        {
+            Name = "GroupVoice",
+            PitchScale = pitch,
+            Stream = voice
+        };
+        AddChild(_groupVoice);
+        RefreshGroupVoiceVolume();
+        _groupVoice.Play();
+
+        return voice.GetLength() / pitch;
+    }
+
     private void RefreshGroupVoiceVolume()
     {
         if (_groupVoice is not null && _details.Roster.TryGetValue(_groupVoiceSpeakerSeat, out var speaker))
@@ -170,6 +181,7 @@ public partial class CampusScreen
     private void ClearPlayerGroupLine()
     {
         _pendingGroupVoice = null;
+        _speechBubbles?.ClearInvitation();
         if (_groupVoice is { } voice)
         {
             _groupVoice = null;

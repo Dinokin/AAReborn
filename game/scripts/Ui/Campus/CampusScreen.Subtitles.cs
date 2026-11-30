@@ -50,17 +50,22 @@ public partial class CampusScreen
 
     private void ShowCampusSubtitle(int seat, AudioStreamPlayer player, int? aboutSeat, SubtitleSubstitutions substitutions = default)
     {
-        if (_speechBubbles is null || !GameSettings.Instance.SubtitlesEnabled)
-            return;
+        _speechBubbles?.Begin(seat, player, FindCampusSubtitle(player.Stream, aboutSeat, substitutions));
+    }
+
+    private string? FindCampusSubtitle(AudioStream voice, int? aboutSeat, SubtitleSubstitutions substitutions = default)
+    {
+        if (!GameSettings.Instance.SubtitlesEnabled)
+            return null;
 
         string? subjectName = aboutSeat is { } subject && _details.Roster.TryGetValue(subject, out var member)
             ? $"{member.Family} {member.Given}".Trim()
             : null;
-        string? caption = Assets.Instance.Subtitles.Find(player.Stream.ResourceName, substitutions with
+
+        return Assets.Instance.Subtitles.Find(voice.ResourceName, substitutions with
         {
             SubjectName = subjectName
         });
-        _speechBubbles.Begin(seat, player, caption);
     }
 
     private Vector2? ProjectSubtitleSpeaker(int seat)
