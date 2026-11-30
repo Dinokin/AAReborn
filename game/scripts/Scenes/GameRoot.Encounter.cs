@@ -100,10 +100,11 @@ public partial class GameRoot
                 return;
             }
 
+            global::Godot.Control encounterBackdrop;
             EncounterScreen screen;
             try
             {
-                global::Godot.Control encounterBackdrop = campus.EncounterBackdrop(request);
+                encounterBackdrop = campus.EncounterBackdrop(request);
                 screen = EncounterScreen.Build(
                     actors,
                     appearances,
@@ -202,6 +203,7 @@ public partial class GameRoot
             };
             AddChild(screen);
             screen.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            campus.AttachEncounterSpeechBubbles(encounterBackdrop);
             campus.EnableEncounterInterruptions(
                 () => !_fade.Visible);
 

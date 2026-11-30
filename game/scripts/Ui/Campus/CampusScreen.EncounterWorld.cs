@@ -122,7 +122,17 @@ public partial class CampusScreen
 
         _autonomy.EncounterInterruptionRequested += ForwardEncounterInterruption;
         _playerActivity = true;
-        StopNpcVoice();
+        if (request.EncounterRoom == _room.PresentedRoom)
+        {
+            _pendingGroupVoice = null;
+            StopNpcLine(request.InitiatorSeat);
+            StopNpcLine(request.RecipientSeat);
+        }
+        else
+        {
+            StopNpcVoice();
+        }
+
         RefreshEncounterBackground();
         RefreshHud();
 
@@ -207,6 +217,7 @@ public partial class CampusScreen
         }
 
         _playerActivity = false;
+        MoveSpeechBubbles(this);
         RefreshHud();
     }
 

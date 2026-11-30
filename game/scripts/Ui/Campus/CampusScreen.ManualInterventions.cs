@@ -73,7 +73,6 @@ public partial class CampusScreen
             _world.SetMotion(npc, new(false));
             _playerActivity = false;
         }
-        StopNpcVoice();
         var task = GameSession.Instance.Social.BeginManualIntervention(
             plan.Action,
             observer,
@@ -89,6 +88,7 @@ public partial class CampusScreen
         };
         _conversation.Configure(_details, GameSession.Instance.Social, observer);
         _conversation.ConfigureManualIntervention(task);
+        StopConversationVoices(_conversation);
         _conversation.Closed += CloseConversation;
         _conversation.CueRequested += cue => CueRequested?.Invoke(cue);
         _hud.Hide();
