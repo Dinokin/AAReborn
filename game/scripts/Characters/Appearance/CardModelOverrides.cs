@@ -124,37 +124,6 @@ internal sealed partial class CardModelOverrides
         return bytes is null ? null : new AssetFile(name, bytes);
     }
 
-    public XxOutline? Outline(
-        string model,
-        string frame,
-        string material,
-        XxOutline? original)
-    {
-        if (original is not { } effectiveOutline)
-        {
-            return null;
-        }
-
-        foreach (var rule in _metadata.Outlines)
-        {
-            if (Matches(rule.Model, model) && Matches(rule.Frame, frame) && Matches(rule.Material, material))
-            {
-                effectiveOutline = effectiveOutline with
-                {
-                    Color = rule.Color,
-                    Rate = rule.Rate
-                };
-            }
-        }
-
-        return effectiveOutline;
-
-        static bool Matches(string selector, string actualName)
-        {
-            return selector.Length == 0 || selector == actualName;
-        }
-    }
-
     private byte[]? ReadOverride(string name)
     {
         string path = $"override/{name}";

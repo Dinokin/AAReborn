@@ -60,19 +60,7 @@ internal sealed partial class CampusSocialState
         var sender = _actors[reporter];
         var receiver = _actors[listener];
         RecordPublicPairContact(sender, receiver);
-        sender.Status.RecordAction(
-            listener,
-            actionId,
-            AutomaticAcceptedResponse,
-            sent: true);
-        receiver.Status.RecordAction(
-            reporter,
-            actionId,
-            AutomaticAcceptedResponse,
-            sent: false);
-        var reportHistoryKey = (reporter, listener, actionId);
-        _recent[reportHistoryKey] = _recent.GetValueOrDefault(reportHistoryKey).Add(AutomaticAcceptedResponse);
-        _daily[reportHistoryKey] = _daily.GetValueOrDefault(reportHistoryKey).Add(AutomaticAcceptedResponse);
+        RecordPairAction(sender, receiver, actionId, AutomaticAcceptedResponse);
         ApplyConcernReportSource(outcome);
         receiver.RefreshGrievance(reporter);
         RefreshAcceptedAgreementOpinions(sender, receiver, outcome.Response);

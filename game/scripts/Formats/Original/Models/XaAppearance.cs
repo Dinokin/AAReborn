@@ -108,7 +108,7 @@ internal static class XaAppearance
         {
             for (int remainingNamedRecords = ReadCount(reader, 8); remainingNamedRecords > 0; remainingNamedRecords--)
             {
-                ReadName(reader);
+                Skip(reader, ReadNameLength(reader));
                 int recordPayloadBytes = 72 * ReadCount(reader, 72);
                 Skip(reader, recordPayloadBytes);
             }
@@ -119,7 +119,7 @@ internal static class XaAppearance
             for (int remainingBlockRecords = ReadCount(reader, 25); remainingBlockRecords > 0; remainingBlockRecords--)
             {
                 Skip(reader, 4);
-                ReadName(reader);
+                Skip(reader, ReadNameLength(reader));
                 Skip(reader, 8);
                 int blocks = ReadCount(reader, 5);
                 int blockPayloadBytes = 5 + 5 * blocks;
@@ -200,12 +200,7 @@ internal static class XaAppearance
 
     private static string ReadName(BinaryReader reader)
     {
-        int nameByteCount = ReadCount(reader, 1);
-        if (nameByteCount > MaximumNameBytes)
-        {
-            throw new InvalidDataException("The character animation name is too long.");
-        }
-
+        int nameByteCount = ReadNameLength(reader);
         byte[] nameBytes = reader.ReadBytes(nameByteCount);
         for (int i = 0; i < nameByteCount; i++)
         {
@@ -213,6 +208,12 @@ internal static class XaAppearance
         }
 
         return Encoding.ASCII.GetString(nameBytes).TrimEnd('\0');
+    }
+
+    private static int ReadNameLength(BinaryReader reader)
+    {
+        int nameByteCount = ReadCount(reader, 1);
+        return nameByteCount <= MaximumNameBytes ? nameByteCount : throw new InvalidDataException("The character animation name is too long.");
     }
 
     private static int ReadCount(BinaryReader reader, int minimumItemBytes)

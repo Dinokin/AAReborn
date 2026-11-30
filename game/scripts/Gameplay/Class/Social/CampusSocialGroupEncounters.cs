@@ -96,19 +96,7 @@ internal sealed partial class CampusSocialState
         sender.RefreshContactHistory(recipient);
         receiver.RefreshContactHistory(initiator);
         receiver.RefreshGrievance(initiator);
-        sender.Status.RecordAction(
-            recipient,
-            encounterInvitationAction,
-            acceptedResponse,
-            sent: true);
-        receiver.Status.RecordAction(
-            initiator,
-            encounterInvitationAction,
-            acceptedResponse,
-            sent: false);
-        var invitationHistoryKey = (initiator, recipient, encounterInvitationAction);
-        _recent[invitationHistoryKey] = _recent.GetValueOrDefault(invitationHistoryKey).Add(acceptedResponse);
-        _daily[invitationHistoryKey] = _daily.GetValueOrDefault(invitationHistoryKey).Add(acceptedResponse);
+        RecordPairAction(sender, receiver, encounterInvitationAction, acceptedResponse);
         Actor initiatorActor = sender;
         bool initiatorHasAgreement = sender.Status.EncounterAgreement(0, recipient) is not null || sender.Status.EncounterAgreement(1, recipient) is not null;
         initiatorActor.SetOpinion(

@@ -127,7 +127,7 @@ internal sealed partial class AauCardMetadata
     {
         internal int RequestedIndex { get; } = requestedIndex;
         internal int Index { get; private set; }
-        internal List<AauCardStyle> Records { get; } = [new(DefaultStyleName, [])];
+        internal List<AauCardStyle> Records { get; } = [new(DefaultStyleName)];
 
         internal void ReadName(string name, int start)
         {
@@ -142,7 +142,7 @@ internal sealed partial class AauCardMetadata
             if (RequestedIndex == EnumerateStyles)
             {
                 Finish(start);
-                Records.Add(new AauCardStyle(name, []) { Start = start });
+                Records.Add(new AauCardStyle(name) { Start = start });
             }
 
             Index++;
@@ -162,7 +162,7 @@ internal sealed partial class AauCardMetadata
 
 internal sealed record AauStyleWrite(string Name, byte[] NativeData, byte[] Chunk);
 
-internal sealed record AauCardStyle(string Name, byte[] NativeData)
+internal sealed record AauCardStyle(string Name)
 {
     internal const int PackedBytes = 982;
     private const int NativeGenderOffset = 0x14;
@@ -186,6 +186,7 @@ internal sealed record AauCardStyle(string Name, byte[] NativeData)
     private const int NativeOutfitPalette = 8;
     private const int NativeOutfitFlags = 72;
     private const int NativeOutfitShadows = 75;
+    internal byte[] NativeData { get; init; } = [];
     internal int Start { get; init; } = -1;
     internal int End { get; init; }
     internal int PackedStart { get; init; } = -1;

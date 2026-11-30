@@ -109,35 +109,38 @@ void fragment() {
 
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
-		float shadow = 0.0;
-		if (receive_native_shadow) {
-			// Unified normal PS3 0xdea204: same facing term as toon,
-			// but its texture shadow tint is multiplicative.
-			float facing_shadow = shadow_facing >= ENCOUNTER_PROP_SHADOW_FACING_CUTOFF ? 0.0 : prop_shadow_facing
-				- (shadow_facing > 0.0 ? ENCOUNTER_PROP_POSITIVE_SHADOW_SLOPE * shadow_facing : shadow_facing);
-			float attenuation_shadow = 1.0 - ATTENUATION;
-			float maximum_shadow = max(attenuation_shadow, facing_shadow);
-			shadow = clamp(maximum_shadow, 0.0, 1.0) * (1.0 - shadow_suppression);
-		}
 		vec3 maximum_rgb = vec3(1.0);
-		float shadow_amount = shadow * prop_shadow.a;
-		vec3 shaded = decal_rgb * mix(maximum_rgb, prop_shadow.rgb, shadow_amount);
-		if (secondary_blend == ENCOUNTER_PROP_MULTIPLY) {
-			shaded *= secondary_rgb;
-		} else if (secondary_blend == ENCOUNTER_PROP_ADD_SIGNED) {
-			shaded += secondary_rgb - ENCOUNTER_PROP_TEXTURE_MIDPOINT;
-		} else if (secondary_blend == ENCOUNTER_PROP_MULTIPLY_TWICE) {
-			shaded *= ENCOUNTER_PROP_TEXTURE_DOUBLE * secondary_rgb;
-		} else if (secondary_blend == ENCOUNTER_PROP_LIT_MULTIPLY_TWICE) {
+		vec3 shaded;
+		if (secondary_blend == ENCOUNTER_PROP_LIT_MULTIPLY_TWICE) {
 			shaded = ENCOUNTER_PROP_TEXTURE_DOUBLE * secondary_rgb * vertex_lighting;
-		} else if (secondary_blend == ENCOUNTER_PROP_SCREEN) {
-			shaded += (maximum_rgb - shaded) * secondary_rgb;
-		} else if (secondary_blend == ENCOUNTER_PROP_ADD) {
-			shaded += secondary_rgb;
-		} else if (secondary_blend == ENCOUNTER_PROP_SUBTRACT) {
-			shaded -= secondary_rgb;
-		} else if (secondary_blend == ENCOUNTER_PROP_REVERSE_SUBTRACT) {
-			shaded = secondary_rgb - shaded;
+		} else {
+			float shadow = 0.0;
+			if (receive_native_shadow) {
+				// Unified normal PS3 0xdea204: same facing term as toon,
+				// but its texture shadow tint is multiplicative.
+				float facing_shadow = shadow_facing >= ENCOUNTER_PROP_SHADOW_FACING_CUTOFF ? 0.0 : prop_shadow_facing
+					- (shadow_facing > 0.0 ? ENCOUNTER_PROP_POSITIVE_SHADOW_SLOPE * shadow_facing : shadow_facing);
+				float attenuation_shadow = 1.0 - ATTENUATION;
+				float maximum_shadow = max(attenuation_shadow, facing_shadow);
+				shadow = clamp(maximum_shadow, 0.0, 1.0) * (1.0 - shadow_suppression);
+			}
+			float shadow_amount = shadow * prop_shadow.a;
+			shaded = decal_rgb * mix(maximum_rgb, prop_shadow.rgb, shadow_amount);
+			if (secondary_blend == ENCOUNTER_PROP_MULTIPLY) {
+				shaded *= secondary_rgb;
+			} else if (secondary_blend == ENCOUNTER_PROP_ADD_SIGNED) {
+				shaded += secondary_rgb - ENCOUNTER_PROP_TEXTURE_MIDPOINT;
+			} else if (secondary_blend == ENCOUNTER_PROP_MULTIPLY_TWICE) {
+				shaded *= ENCOUNTER_PROP_TEXTURE_DOUBLE * secondary_rgb;
+			} else if (secondary_blend == ENCOUNTER_PROP_SCREEN) {
+				shaded += (maximum_rgb - shaded) * secondary_rgb;
+			} else if (secondary_blend == ENCOUNTER_PROP_ADD) {
+				shaded += secondary_rgb;
+			} else if (secondary_blend == ENCOUNTER_PROP_SUBTRACT) {
+				shaded -= secondary_rgb;
+			} else if (secondary_blend == ENCOUNTER_PROP_REVERSE_SUBTRACT) {
+				shaded = secondary_rgb - shaded;
+			}
 		}
 		vec3 lighting_rgb = shaded * vertex_lighting + vertex_specular;
 		vec3 minimum_rgb = vec3(0.0);

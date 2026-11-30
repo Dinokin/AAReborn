@@ -7,9 +7,7 @@ internal sealed partial class AauCardMetadata
 {
     private const int SliderRecordBytes = 2 * sizeof(int) + sizeof(float);
 
-    private readonly record struct SliderBlock(int Start, int End);
-
-    private readonly List<SliderBlock> _sliderBlocks = [];
+    private readonly List<TagRange> _sliderBlocks = [];
     private AauSliderValue[] _sliderRecords = [];
 
     private void ReadSliders(BinaryReader reader, int start)
@@ -29,7 +27,7 @@ internal sealed partial class AauCardMetadata
         }
 
         _sliderRecords = records;
-        _sliderBlocks.Add(new SliderBlock(start, (int)reader.BaseStream.Position));
+        _sliderBlocks.Add(new TagRange(start, (int)reader.BaseStream.Position));
     }
 
     internal static AauSliderValue[]? ReadSliderValues(byte[] card)

@@ -11,10 +11,10 @@ internal static partial class CharacterModel
     internal sealed record CardRenderPose(int Clip, CharacterFaceExpression Face, CharacterConversationCamera Camera);
     private const int NeutralExpressionIndex = 0;
 
-    internal static CardRenderPose ReadCardPose(CharacterRenderCard selected, bool portrait)
+    internal static CardRenderPose ReadCardPose(RosterMember member, bool portrait)
     {
-        var cardBytes = selected.Member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
-        int personality = selected.Member.Personality;
+        var cardBytes = member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
+        int personality = member.Personality;
         int height = RosterCard.ReadStoredCampusHeight(cardBytes);
         var assets = Assets.Instance;
         if (assets.ReadCreatorPersonality(personality) is not { CardPose: { } clip } definition)

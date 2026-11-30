@@ -43,31 +43,23 @@ internal sealed class NpcReactionPlanner
     private const int NoRememberedPartner = -1;
     private const int FallbackReactionWeight = 1;
     private readonly Dictionary<(int Actor, int Category), double> _elapsed = [];
-    private readonly Dictionary<(int Actor, int TargetSeat), int> _remembered = [];
-    private readonly Dictionary<(int Actor, int TargetSeat), int> _rememberedPartners = [];
+    private readonly Dictionary<(int Actor, int TargetSeat), NpcReactionMemory> _remembered = [];
 
     internal void Reset()
     {
         _elapsed.Clear();
         _remembered.Clear();
-        _rememberedPartners.Clear();
     }
 
     internal NpcReactionCheckpoint CaptureCheckpoint()
     {
-        return new(_elapsed.Select(CaptureCooldown).ToArray(), _remembered.Select(CaptureMemory).ToArray());
+        return new(_elapsed.Select(CaptureCooldown).ToArray(), _remembered.Values.ToArray());
 
         static NpcReactionCooldown CaptureCooldown(KeyValuePair<(int Actor, int Category), double> entry)
         {
             return new(entry.Key.Actor, (NpcReactionCategory)entry.Key.Category, entry.Value);
         }
 
-        NpcReactionMemory CaptureMemory(KeyValuePair<(int Actor, int TargetSeat), int> entry)
-        {
-            int? partner = _rememberedPartners.TryGetValue(entry.Key, out int rememberedPartner) ? rememberedPartner : null;
-
-            return new(entry.Key.Actor, entry.Key.TargetSeat, (NpcReactionCategory)entry.Value, partner);
-        }
     }
 
     internal void RestoreCheckpoint(NpcReactionCheckpoint checkpoint)
@@ -77,12 +69,7 @@ internal sealed class NpcReactionPlanner
             _elapsed.Add((cooldown.Actor, (int)cooldown.Category), cooldown.ElapsedMilliseconds);
 
         foreach (var memory in checkpoint.Memories)
-        {
-            var key = (memory.Actor, memory.TargetSeat);
-            _remembered.Add(key, (int)memory.Category);
-            if (memory.Partner is { } partner)
-                _rememberedPartners.Add(key, partner);
-        }
+            _remembered.Add((memory.Actor, memory.TargetSeat), memory);
     }
 
     // 552FF0 only calls 51B0A0 when the perception union is nonempty.
@@ -96,17 +83,12 @@ internal sealed class NpcReactionPlanner
 
         foreach (var memoryKey in _remembered.Keys.Where(
             memoryKey => memoryKey.Actor == actor && !perceived.Contains(memoryKey.TargetSeat)).ToArray())
-        {
             _remembered.Remove(memoryKey);
-            _rememberedPartners.Remove(memoryKey);
-        }
     }
 
     internal int? RememberedCategory(int actor, int targetSeat)
     {
-        var memoryKey = (actor, targetSeat);
-
-        return _remembered.TryGetValue(memoryKey, out int category) ? category : null;
+        return (int?)_remembered.GetValueOrDefault((actor, targetSeat))?.Category;
     }
 
     internal bool RemembersPair(
@@ -115,13 +97,7 @@ internal sealed class NpcReactionPlanner
         int partner,
         NpcReactionCategory category)
     {
-        if (RememberedCategory(actor, targetSeat) != (int)category)
-        {
-            return false;
-        }
-        var memoryKey = (actor, targetSeat);
-
-        return _rememberedPartners.GetValueOrDefault(memoryKey, NoRememberedPartner) == partner;
+        return _remembered.TryGetValue((actor, targetSeat), out var memory) && memory.Category == category && (memory.Partner ?? NoRememberedPartner) == partner;
     }
 
     internal NpcReactionChoice? Plan(
@@ -149,6 +125,8 @@ internal sealed class NpcReactionPlanner
             return null;
         }
 
+        ReadOnlySpan<int> operationTokens = reactionCategory == (int)NpcReactionCategory.Intrusion ? [(int)NpcReactionToken.GoAway, (int)NpcReactionToken.Insult, (int)NpcReactionToken.PublicSlap, (int)NpcReactionToken.Gather, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
+        Span<int> filteredWeights = stackalloc int[operationTokens.Length];
         var used = new bool[candidates.Count];
         for (int attempt = 0; attempt < candidates.Count; attempt++)
         {
@@ -160,7 +138,6 @@ internal sealed class NpcReactionPlanner
             }
 
             int[] weights = evaluate(targetSeat);
-            int[] operationTokens = reactionCategory == (int)NpcReactionCategory.Intrusion ? [(int)NpcReactionToken.GoAway, (int)NpcReactionToken.Insult, (int)NpcReactionToken.PublicSlap, (int)NpcReactionToken.Gather, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
             if (weights.Length != operationTokens.Length)
             {
                 throw new ArgumentException("Reaction weights do not match the native category columns.", nameof(evaluate));
@@ -173,38 +150,20 @@ internal sealed class NpcReactionPlanner
                 return null;
             }
 
-            var choices = operationTokens.Select(
-                (operationToken, weightColumnIndex) => (Token: operationToken, Weight: weights[weightColumnIndex]))
-                .Where(
-                    choice => choice.Weight != 0 && enabled(choice.Token, targetSeat))
-                .ToArray();
-            float total = 0;
-            foreach (var choice in choices)
+            for (int column = 0; column < operationTokens.Length; column++)
             {
-                total += choice.Weight;
+                int weight = weights[column];
+                filteredWeights[column] = weight != 0 && enabled(operationTokens[column], targetSeat) ? weight : 0;
             }
 
-            float selectionThreshold = CampusRandom.ToUnit(draw()) * total; // 6315D0 draws even for an empty filtered vector.
-            float intervalEnd = 0;
-            int selectedOperationToken = (int)NpcReactionToken.None;
-            foreach (var choice in choices)
-            {
-                float intervalStart = intervalEnd;
-                intervalEnd += choice.Weight;
-                if (intervalStart <= selectionThreshold && selectionThreshold <= intervalEnd)
-                {
-                    selectedOperationToken = choice.Token;
-                    break;
-                }
-            }
+            // 6315D0 draws even for an empty filtered vector.
+            int selectedOperationToken = ChooseReactionToken(operationTokens, filteredWeights, draw);
             // All category3/7 finalizers have a nonnull target here. Token0 is a
             // successful no-op, not the token18 fallback used by other categories.
             _elapsed[cooldownKey] = 0;
             if (selectedOperationToken == (int)NpcReactionToken.Remember)
             {
-                var targetKey = (actor, targetSeat);
-                _remembered[targetKey] = reactionCategory;
-                _rememberedPartners.Remove(targetKey);
+                _remembered[(actor, targetSeat)] = new(actor, targetSeat, (NpcReactionCategory)reactionCategory, null);
             }
 
             return new(reactionCategory, selectedOperationToken, targetSeat);
@@ -242,6 +201,8 @@ internal sealed class NpcReactionPlanner
             return null;
         }
 
+        ReadOnlySpan<int> operationTokens = reactionCategory == (int)NpcReactionCategory.Fight ? [(int)NpcReactionToken.Fight, (int)NpcReactionToken.FightIntervention, (int)NpcReactionToken.Observe, (int)NpcReactionToken.Gather, (int)NpcReactionToken.SummonTeacher, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.ContestConversation, (int)NpcReactionToken.ConversationIntervention, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
+        Span<int> filteredWeights = stackalloc int[operationTokens.Length];
         var used = new bool[candidates.Count];
         for (int attempt = 0; attempt < candidates.Count; attempt++)
         {
@@ -255,7 +216,6 @@ internal sealed class NpcReactionPlanner
             }
 
             int[] weights = evaluate(pair);
-            int[] operationTokens = reactionCategory == (int)NpcReactionCategory.Fight ? [(int)NpcReactionToken.Fight, (int)NpcReactionToken.FightIntervention, (int)NpcReactionToken.Observe, (int)NpcReactionToken.Gather, (int)NpcReactionToken.SummonTeacher, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.ContestConversation, (int)NpcReactionToken.ConversationIntervention, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
             if (weights.Length != operationTokens.Length)
             {
                 throw new ArgumentException("Pair reaction weights must match native category columns.", nameof(evaluate));
@@ -268,16 +228,16 @@ internal sealed class NpcReactionPlanner
                 return null;
             }
 
-            var choices = operationTokens.Select(
-                (operationToken, weightColumnIndex) => (Token: operationToken, Weight: weights[weightColumnIndex]))
-                .Where(
-                    choice => choice.Weight != 0 && enabled(choice.Token, pair))
-                .ToList();
-            if (reactionCategory == (int)NpcReactionCategory.Affection && choices.Count == 0)
+            bool hasChoice = false;
+            for (int column = 0; column < operationTokens.Length; column++)
             {
-                var rememberFallback = (Token: (int)NpcReactionToken.Remember, Weight: FallbackReactionWeight);
-                choices.Add(rememberFallback);
+                int weight = weights[column];
+                bool available = weight != 0 && enabled(operationTokens[column], pair);
+                filteredWeights[column] = available ? weight : 0;
+                hasChoice |= available;
             }
+            if (reactionCategory == (int)NpcReactionCategory.Affection && !hasChoice)
+                filteredWeights[operationTokens.IndexOf((int)NpcReactionToken.Remember)] = FallbackReactionWeight;
             // 594D20 is before6315D0 and chooses the less-loved member:
             // first.level < second.level returns SECOND, not first.
             int firstLove = loveLevel(actor, pair.FirstSeat);
@@ -285,25 +245,7 @@ internal sealed class NpcReactionPlanner
             int targetSeat = firstLove < secondLove ? pair.SecondSeat : firstLove > secondLove ? pair.FirstSeat :
                 draw() % 2 == 0 ? pair.SecondSeat : pair.FirstSeat;
             int otherSeat = targetSeat == pair.FirstSeat ? pair.SecondSeat : pair.FirstSeat;
-            float total = 0;
-            foreach (var choice in choices)
-            {
-                total += choice.Weight;
-            }
-
-            float selectionThreshold = CampusRandom.ToUnit(draw()) * total;
-            float intervalEnd = 0;
-            int selectedOperationToken = (int)NpcReactionToken.None;
-            foreach (var choice in choices)
-            {
-                float intervalStart = intervalEnd;
-                intervalEnd += choice.Weight;
-                if (intervalStart <= selectionThreshold && selectionThreshold <= intervalEnd)
-                {
-                    selectedOperationToken = choice.Token;
-                    break;
-                }
-            }
+            int selectedOperationToken = ChooseReactionToken(operationTokens, filteredWeights, draw);
             var reactionChoice = new NpcReactionChoice(
                 reactionCategory,
                 selectedOperationToken,
@@ -322,6 +264,17 @@ internal sealed class NpcReactionPlanner
         return null;
     }
 
+    private static int ChooseReactionToken(ReadOnlySpan<int> tokens, ReadOnlySpan<int> weights, Func<int> draw)
+    {
+        float total = 0;
+        foreach (int weight in weights)
+            total += weight;
+
+        float threshold = CampusRandom.ToUnit(draw()) * total;
+
+        return CampusAiMath.FindWeightedIndex(weights, threshold) is { } index ? tokens[index] : (int)NpcReactionToken.None;
+    }
+
     internal void CompletePairChoice(int actor, NpcReactionChoice choice)
     {
         _elapsed[(actor, choice.Category)] = 0;
@@ -330,7 +283,6 @@ internal sealed class NpcReactionPlanner
             return;
         }
 
-        _remembered[(actor, choice.TargetSeat)] = choice.Category;
-        _rememberedPartners[(actor, choice.TargetSeat)] = otherSeat;
+        _remembered[(actor, choice.TargetSeat)] = new(actor, choice.TargetSeat, (NpcReactionCategory)choice.Category, otherSeat);
     }
 }

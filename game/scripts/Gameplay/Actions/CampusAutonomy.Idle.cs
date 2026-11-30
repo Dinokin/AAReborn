@@ -95,9 +95,9 @@ internal sealed partial class CampusAutonomy
         if (pose.LastSuccessfulPoseRoom == location.Room)
             return duration;
 
-        var view = ReadPublicPerception(seat);
+        bool alone = !OtherRoomSeats(seat).Any();
         var effectiveMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") || _social.MoodAxis(seat) == IdlePoseArousedMood;
-        if (CampusIdleRules.SelectGreetingPose(effectiveMood && view.OtherRoomSeats.Length == 0, ReadVirtue, AngryAwayFromPlayer, _draw) is { } choice)
+        if (CampusIdleRules.SelectGreetingPose(effectiveMood && alone, ReadVirtue, AngryAwayFromPlayer, _draw) is { } choice)
         {
             duration = choice.DurationMs ?? duration;
             StartIdleGreetingPose(seat, location.Room, choice.Phase, duration);

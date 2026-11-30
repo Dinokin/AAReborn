@@ -1268,10 +1268,6 @@ internal sealed partial class NpcPlanner
         int virtue = social.Virtue(actorSeat);
         bool singleMinded = social.HasTrait(actorSeat, 25);
         var history = social.HomeStudyTargetState(actorSeat, recipient);
-        var others = details.Roster.Keys.Where(
-            otherSeat => otherSeat != actorSeat)
-            .Order()
-            .ToArray();
         var (highestLove, previousLove) = LoveRanks(
             actorSeat,
             recipient,
@@ -1303,7 +1299,7 @@ internal sealed partial class NpcPlanner
         bool outgoingAgreementEarned = agreement.AgreementTo is > 0;
 
         AddCoefficientRowIf(coefficientRows, 36, outgoingAgreementEarned);
-        bool hasIncomingAgreement = agreement.AgreementFrom is not null;
+        bool hasIncomingAgreement = agreement.HasIncomingAgreement;
 
         AddCoefficientRowIf(coefficientRows, 37, hasIncomingAgreement);
         bool hasRecentFirstContactRefusalWithRecipient = social.HasHistorySeat(
@@ -1333,8 +1329,12 @@ internal sealed partial class NpcPlanner
 
         AddCoefficientRowIf(coefficientRows, 45, highestVirtueWithoutLoverTopStrongLove);
         bool rivalLover = social.HasOtherLover(recipient, actorSeat);
-        bool singlemindedNonloverWithAnotherLover = singleMinded && !lover && others.Any(
-            possibleLoverSeat => social.HasLover(actorSeat, possibleLoverSeat));
+        bool IsOtherLover(int seat)
+        {
+            return seat != actorSeat && social.HasLover(actorSeat, seat);
+        }
+
+        bool singlemindedNonloverWithAnotherLover = singleMinded && !lover && details.Roster.Keys.Any(IsOtherLover);
 
         AddCoefficientRowIf(coefficientRows, 286, singlemindedNonloverWithAnotherLover);
         bool singlemindedWithoutTopPositiveLove = singleMinded && (love >= 2 || !highestLove);

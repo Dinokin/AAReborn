@@ -31,7 +31,7 @@ internal sealed partial class CampusAutonomy
 
     private readonly Dictionary<Routine, PublicConversationReaction> _publicConversationReactions = [];
 
-    private bool BeginPublicConversationReactionApproach(int observerSeat, int observerRoom, NpcReactionChoice choice, HashSet<int> busy)
+    private void BeginPublicConversationReactionApproach(int observerSeat, int observerRoom, NpcReactionChoice choice, HashSet<int> busy)
     {
         if (choice is { OtherSeat: { } manualOther, Action: >= FirstNativeInterruptionAction and <= (int)CampusAction.FightIntervention } &&
             IsManualInterventionPair(choice.Action.Value, observerSeat, choice.TargetSeat, manualOther))
@@ -39,19 +39,19 @@ internal sealed partial class CampusAutonomy
             var manualPlan = new NpcPlan(choice.Action.Value, choice.TargetSeat, observerRoom, manualOther);
             var manual = new Routine(observerSeat, manualPlan, true);
             if (!PrepareLeg(manual))
-                return true; // Manual intervention approach unavailable.
+                return; // Manual intervention approach unavailable.
 
             _routines[observerSeat] = manual;
             int[] manualParticipants = [observerSeat, choice.TargetSeat, manualOther];
             busy.UnionWith(manualParticipants);
             PlayApproachVoice(choice.Action.Value);
 
-            return true;
+            return;
         }
 
         if (choice.OtherSeat is not { } otherParticipantSeat || choice.Action is not { } interventionAction ||
             IsManualPlayer(observerSeat) || IsManualPlayer(choice.TargetSeat) || IsManualPlayer(otherParticipantSeat))
-            return true; // Native manual-PC three-person intervention stream.
+            return; // Native manual-PC three-person intervention stream.
 
         if (ActiveConversation(choice.TargetSeat) is not { } original ||
             !((original.Seat == choice.TargetSeat && original.Plan.TargetSeat == otherParticipantSeat) ||
@@ -59,19 +59,17 @@ internal sealed partial class CampusAutonomy
             !(interventionAction == (int)CampusAction.FightIntervention
                 ? original.Plan.Action == (int)CampusAction.Fight && _publicFights.ContainsKey(original) && _social.CanResolveFightInterruption(observerSeat, choice.TargetSeat, otherParticipantSeat)
                 : _social.CanResolveConversationInterruption(interventionAction, observerSeat, choice.TargetSeat, otherParticipantSeat)))
-            return true; // Native conversation triple or original coefficients unavailable.
+            return; // Native conversation triple or original coefficients unavailable.
 
         var plan = new NpcPlan(interventionAction, choice.TargetSeat, observerRoom, otherParticipantSeat);
         var routine = new Routine(observerSeat, plan, true);
         if (!PrepareLeg(routine))
-            return true; // Conversation intervention approach unavailable.
+            return; // Conversation intervention approach unavailable.
 
         _routines[observerSeat] = routine;
         int[] participants = [observerSeat, choice.TargetSeat, otherParticipantSeat];
         busy.UnionWith(participants);
         PlayApproachVoice(interventionAction);
-
-        return true;
 
         void PlayApproachVoice(int action)
         {

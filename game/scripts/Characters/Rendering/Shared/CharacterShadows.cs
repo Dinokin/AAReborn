@@ -144,12 +144,11 @@ internal sealed partial class CharacterShadows : Node
 
         var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
         Camera3D sceneViewCamera = camera;
-        Vector3 modelShadowDirection = direction;
         bool showCharacterShadows = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
         Attach(
             model,
             sceneViewCamera,
-            modelShadowDirection,
+            direction,
             showCharacterShadows);
         bool hasShadowCasters = _casters.Count > 0;
         SetProcess(hasShadowCasters);

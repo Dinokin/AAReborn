@@ -713,10 +713,8 @@ internal sealed partial class CampusAutonomy
 
     private bool ContinueDoorMovement(Routine routine, CampusActorLocation location)
     {
-        if (_world.Routes.Crossing(location.Room, routine.NextRoom, routine.ExitFrame!) is { } crossing)
+        if (_world.Routes.Crossing(location.Room, routine.NextRoom, routine.ExitFrame!) is { } spawn)
         {
-            var spawn = crossing.Spawn;
-            var inward = crossing.Inward;
             _world.Move(routine.Seat, routine.NextRoom, spawn);
             if (routine.NextRoom == routine.Plan.Room)
             {
@@ -739,11 +737,9 @@ internal sealed partial class CampusAutonomy
             }
 
             // 574B80 requests local1 immediately at the final room.
-            // Include the authored doorway entry in that same local
-            // route rather than delaying its timer behind another state.
             if (routine.NextRoom == routine.Plan.Room && routine.Plan.TargetSeat is null && !routine.TravelOnly && (UsesActivityRoomPlacement(routine.Gathering) || (routine.Gathering is null && routine.Plan.Action is (int)CampusAction.None or PrepareForPeriodAction or >= SoloIntelligenceTrainingAction and <= SoloClubTrainingAction)))
             {
-                if (PrepareLocalLeg(routine, routine.NextRoom, spawn.Origin, inward))
+                if (PrepareLocalLeg(routine, routine.NextRoom, spawn.Origin))
                     return true;
 
                 if (UsesActivityRoomPlacement(routine.Gathering))
@@ -752,13 +748,6 @@ internal sealed partial class CampusAutonomy
                     EndMovement(routine);
 
                 return true;
-            }
-
-            if (inward is { } point)
-            {
-                Vector3[] entryPath = [point];
-                if (QueueLeg(routine, RoutineStage.RoomEntry, entryPath))
-                    return true;
             }
 
             if (PrepareLeg(routine))
@@ -948,10 +937,6 @@ internal sealed partial class CampusAutonomy
             case (int)CampusAction.RequestKiss:
             case (int)CampusAction.RequestHug:
                 return BeginPublicAffection(routine);
-            case GoodMorningKissAction:
-            case GoodbyeKissAction:
-            case UnpromptedKissAction:
-            case StopFollowingAction:
             case (int)CampusAction.PromisedDate:
             case var forced when CampusSocialState.IsForcedConversation(forced):
                 return BeginPublicAutomaticAlias(routine);

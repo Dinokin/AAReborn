@@ -562,20 +562,20 @@ public partial class CreatorScreen
 
             document.Cover = images.Cover;
             document.Portrait = images.Portrait;
-            var saved = CreatorCardFile.SaveFromEditor(document, _savePath, asNew);
+            string savedPath = CreatorCardFile.SaveFromEditor(document, _savePath, asNew);
             UpdateSaveProgress(SaveProgressMaximum, "Card saved");
             // Change the document only after a successful atomic write.
             _history.Change(
                 d =>
                 {
-                    d.Id = saved.Id;
+                    d.Id = document.Id;
                     d.Cover = document.Cover;
                     d.Portrait = document.Portrait;
                 });
-            _savePath = saved.Path;
+            _savePath = savedPath;
             _history.MarkSaved();
             RefreshHistory();
-            _status.Text = $"Saved {Path.GetFileName(saved.Path)}";
+            _status.Text = $"Saved {Path.GetFileName(savedPath)}";
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {

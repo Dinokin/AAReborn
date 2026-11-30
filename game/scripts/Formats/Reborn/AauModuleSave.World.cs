@@ -213,7 +213,7 @@ internal sealed partial record AauModuleSave
         var identity = reader.Identity();
         string filename = reader.Text();
 
-        return RosterCard.ReadNative(reader.Bytes(MaximumCardBytes), filename).Member with { CharacterId = identity };
+        return RosterCard.ReadNative(reader.Bytes(MaximumCardBytes), filename) with { CharacterId = identity };
     }
 
     private static AauModuleRuntimeMemberSave ReadRuntimeMember(ref PayloadReader reader)

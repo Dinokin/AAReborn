@@ -255,12 +255,12 @@ internal sealed partial class NpcPlanner
         int axisIndex)
     {
         // 57E960 leaves the primary axis list empty if there is no positive second place.
-        int axisCount = social.RelationshipCount(ownerSeat, targetSeat, axisIndex);
         const int relationshipAxisCount = 4;
         var counts = Enumerable.Range(0, relationshipAxisCount)
             .Select(
                 comparedAxisIndex => social.RelationshipCount(ownerSeat, targetSeat, comparedAxisIndex))
             .ToArray();
+        int axisCount = counts[axisIndex];
 
         return axisCount > 0 && axisCount == counts.Max() && counts.Any(
             otherAxisCount => otherAxisCount > 0 && otherAxisCount < axisCount);

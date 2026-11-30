@@ -185,19 +185,7 @@ internal sealed partial class CampusSocialState
 
         RecordForcedConversationOutcome(actionId, sender, receiver);
 
-        sender.Status.RecordAction(
-            recipient,
-            actionId,
-            AutomaticAcceptedResponse,
-            sent: true);
-        receiver.Status.RecordAction(
-            initiator,
-            actionId,
-            AutomaticAcceptedResponse,
-            sent: false);
-        var aliasHistoryKey = (initiator, recipient, actionId);
-        _recent[aliasHistoryKey] = _recent.GetValueOrDefault(aliasHistoryKey).Add(AutomaticAcceptedResponse);
-        _daily[aliasHistoryKey] = _daily.GetValueOrDefault(aliasHistoryKey).Add(AutomaticAcceptedResponse);
+        RecordPairAction(sender, receiver, actionId, AutomaticAcceptedResponse);
         if (actionId == (int)CampusAction.ForcedBreakUp)
         {
             RefreshRomanceOpinionOutcome(outcome);

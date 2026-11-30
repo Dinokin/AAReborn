@@ -175,16 +175,9 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
         return new(shortest, exitFrame);
     }
 
-    internal CampusDoorCrossing? Crossing(int origin, int destination, string exitFrame)
+    internal Transform3D? Crossing(int origin, int destination, string exitFrame)
     {
-        if (Reciprocal(origin, destination, exitFrame) is not { } arrival)
-        {
-            return null;
-        }
-
-        var spawn = Upright(arrival);
-
-        return new(spawn, null);
+        return Reciprocal(origin, destination, exitFrame) is { } arrival ? Upright(arrival) : null;
     }
 
     internal Transform3D? Reciprocal(int origin, int destination, string exitFrame)

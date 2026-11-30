@@ -214,12 +214,16 @@ public partial class CreatorScreen
             selectionLabel.Text = name;
             trigger.AccessibilityName = $"{label}: {name}";
             trigger.TooltipText = name;
-            UpdateCatalogMiniature(
-                miniature,
-                catalogField,
-                choice,
-                _propertyScroll,
-                patternSlot);
+            if (_thumbnailButtons.Contains(miniature))
+                _catalogThumbnails.RemoveAll(thumbnail => thumbnail.Button == miniature);
+
+            miniature.Icon = null;
+            miniature.Text = "";
+            if (choice.Name is not null && CatalogHasThumbnail(catalogField, choice))
+            {
+                miniature.Text = "…";
+                RegisterCatalogThumbnail(new(miniature, catalogField, choice, Document.Gender, _propertyScroll) { PatternSlot = patternSlot });
+            }
         }
 
         void Select(int choiceId)
@@ -241,29 +245,6 @@ public partial class CreatorScreen
             selectedChoiceId,
             Select,
             patternSlot);
-    }
-
-    private void UpdateCatalogMiniature(
-        Button button,
-        string catalogField,
-        CreatorCatalog.Choice choice,
-        ScrollContainer scroll,
-        int patternSlot)
-    {
-        _catalogThumbnails.RemoveAll(
-            thumbnail => thumbnail.Button == button);
-        button.Icon = null;
-        button.Text = "";
-        if (choice.Name is null || !CatalogHasThumbnail(catalogField, choice))
-        {
-            return;
-        }
-
-        button.Text = "…";
-        RegisterCatalogThumbnail(new(button, catalogField, choice, Document.Gender, scroll)
-        {
-            PatternSlot = patternSlot
-        });
     }
 
     private static bool CatalogHasThumbnail(string catalogField, CreatorCatalog.Choice choice)
@@ -349,18 +330,11 @@ public partial class CreatorScreen
             Button? selectedButton = null;
             foreach (var choice in filtered)
             {
-                var button = CreateCatalogTile(catalogField, choice, selected);
+                bool hasThumbnail = CatalogHasThumbnail(catalogField, choice);
+                var button = CreateCatalogTile(choice, selected, hasThumbnail);
                 grid.AddChild(button);
-                UpdateCatalogMiniature(
-                    button,
-                    catalogField,
-                    choice,
-                    scroll,
-                    patternSlot);
-                if (!CatalogHasThumbnail(catalogField, choice))
-                {
-                    button.Text = choice.Name;
-                }
+                if (hasThumbnail && choice.Name is not null)
+                    RegisterCatalogThumbnail(new(button, catalogField, choice, Document.Gender, scroll) { PatternSlot = patternSlot });
                 if (choice.Id == selected)
                 {
                     selectedButton = button;
@@ -438,12 +412,12 @@ public partial class CreatorScreen
         }
     }
 
-    private Button CreateCatalogTile(string catalogField, CreatorCatalog.Choice choice, int selected)
+    private Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, bool hasThumbnail)
     {
         var button = new Button
         {
             Name = $"CatalogChoice{choice.Id}",
-            Text = "…",
+            Text = hasThumbnail && choice.Name is not null ? "…" : choice.Name,
             ExpandIcon = true,
             CustomMinimumSize = new(CatalogTileWidth, CatalogTileHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -454,11 +428,7 @@ public partial class CreatorScreen
         bool active = choice.Id == selected;
         var style = ThumbnailStyle(active);
         button.AddThemeStyleboxOverride("normal", style);
-        string caption = choice.Id.ToString("00");
-        if (!CatalogHasThumbnail(catalogField, choice))
-        {
-            caption = "";
-        }
+        string caption = hasThumbnail ? choice.Id.ToString("00") : "";
         var text = Text(button, caption, CatalogCaptionFontSize);
         text.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
         text.OffsetLeft = CatalogCaptionLeft;

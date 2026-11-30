@@ -7,7 +7,6 @@ namespace AAReborn.Formats.Original.Cards;
 
 public static partial class RosterCard
 {
-    internal readonly record struct NativeCardRead(RosterMember Member, int ConsumedBytes);
     internal readonly record struct RosterName(byte Gender, string Family, string Given);
 
     private const int MaxPortraitBytes = 4 * 1024 * 1024;
@@ -135,7 +134,7 @@ public static partial class RosterCard
         return new(native[NativeGenderOffset], ReadCreatorText(native.Slice(NativeFamilyNameOffset, NativeNameBytes)), ReadCreatorText(native.Slice(NativeGivenNameOffset, NativeNameBytes)));
     }
 
-    internal static NativeCardRead ReadNative(ReadOnlySpan<byte> bytes, string filename)
+    internal static RosterMember ReadNative(ReadOnlySpan<byte> bytes, string filename)
     {
         int header = PreviewLength(bytes);
         var nativeFields = bytes[header..];
@@ -209,7 +208,7 @@ public static partial class RosterCard
         {
             imported = bytes.ToArray();
         }
-        var member = new RosterMember(
+        return new RosterMember(
             family,
             given,
             gender,
@@ -222,8 +221,6 @@ public static partial class RosterCard
             Appearance = savedAppearance?.Settings,
             Personality = savedAppearance?.ExtendedPersonalityId ?? nativeFields[NativePersonalityOffset],
         };
-
-        return new NativeCardRead(member, consumedBytes);
     }
 
     internal static void WriteNative(BinaryWriter writer, RosterMember member)

@@ -34,14 +34,13 @@ internal sealed record PersonalityFace(int Brow, int Eyes, float EyeOpenness, in
 
 internal sealed record OriginalPersonality(int Id, int Gender, string VoiceCode, string DisplayName)
 {
+    private const int MaximumGaitGroup = 4;
+
     internal string? PresentationPack
     {
         get; init;
     }
-    internal int? SoundBitmapSlot
-    {
-        get; init;
-    }
+    internal int? SoundBitmapSlot => PresentationPack is null ? Id : null;
     internal int? EditingPose
     {
         get; init;
@@ -54,10 +53,7 @@ internal sealed record OriginalPersonality(int Id, int Gender, string VoiceCode,
     {
         get; init;
     }
-    internal int GaitGroup
-    {
-        get; init;
-    }
+    internal int GaitGroup => EditingPose is >= 0 and <= MaximumGaitGroup ? EditingPose.Value : 0;
     internal required PersonalityFace Face
     {
         get; init;
@@ -71,7 +67,6 @@ internal sealed class OriginalPersonalityCatalog
     internal const int BasePersonalityCount = 25;
     private const int BaseColumnCount = 17;
     private const int RegisteredColumnCount = 21;
-    private const int MaximumGaitGroup = 4;
     private const int DefaultStanding = 59;
     private const int DefaultGaitOffset = 0;
     private const int MaleRestrainedGaitOffset = 1;
@@ -262,11 +257,9 @@ internal sealed class OriginalPersonalityCatalog
             _definitions.TryAdd(id, new(id, gender, columns[voiceColumn], columns[nameColumn])
             {
                 PresentationPack = pack,
-                SoundBitmapSlot = registered ? null : id,
                 EditingPose = editingPose,
                 CardPose = ReadIntegerPrefix(columns[cardPoseColumn]),
                 StandingClip = ReadIntegerPrefix(columns[standingColumn]),
-                GaitGroup = editingPose is >= 0 and <= MaximumGaitGroup ? editingPose.Value : 0,
                 Face = face,
             });
         }

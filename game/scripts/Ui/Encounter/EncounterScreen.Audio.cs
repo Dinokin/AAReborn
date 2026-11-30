@@ -354,20 +354,7 @@ public partial class EncounterScreen
 
         string voiceMemberName = stream.ResourceName;
         if (voiceEntry.Loop)
-        {
-            stream = (AudioStream)stream.Duplicate();
-            switch (stream)
-            {
-                case AudioStreamWav wav:
-                    AudioDecoder.LoopWaveToEnd(wav, 0);
-                    break;
-                case AudioStreamOggVorbis vorbis:
-                    vorbis.Loop = true;
-                    break;
-                default:
-                    throw new NotSupportedException("Unsupported encounter voice stream.");
-            }
-        }
+            stream = LoopEncounterStream(stream, "Unsupported encounter voice stream.");
 
         speaker.Mouth = new VoiceMouth(stream);
         SelectEncounterVoiceFace(speaker, voiceEntry);
@@ -385,6 +372,24 @@ public partial class EncounterScreen
         speaker.Player.Play();
         if (GameSettings.Instance.SubtitlesEnabled)
             _subtitles.Begin(player, Assets.Instance.Subtitles.Find(voiceMemberName), $"{speaker.Member.Family} {speaker.Member.Given}".Trim(), voiceEntry.Loop);
+    }
+
+    private static AudioStream LoopEncounterStream(AudioStream source, string unsupportedMessage)
+    {
+        var stream = (AudioStream)source.Duplicate();
+        switch (stream)
+        {
+            case AudioStreamWav wav:
+                AudioDecoder.LoopWaveToEnd(wav, 0);
+                break;
+            case AudioStreamOggVorbis vorbis:
+                vorbis.Loop = true;
+                break;
+            default:
+                throw new NotSupportedException(unsupportedMessage);
+        }
+
+        return stream;
     }
 
     private bool PlayEncounterPreference(EncounterSpeaker speaker)

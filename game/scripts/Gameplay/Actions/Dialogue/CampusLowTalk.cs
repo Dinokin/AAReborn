@@ -147,53 +147,47 @@ internal sealed partial class CampusLowTalk
                 continue;
             }
 
-            foreach (var conditionRow in rows)
+            var row = FindSpeechRow(rows, role, outcome.Response, MatchCondition);
+            if (SpeechSuffix(row, member.Gender) is { } suffix)
+                yield return new CampusSpeechLine(speaker, member.Personality, suffix, outcome.AboutSeat) { ExchangeItemNames = exchangeItemNames };
+
+            bool? MatchCondition(string condition)
             {
-                if (conditionRow.Role != role || conditionRow.Response != OriginalConversationTables.AnyReactionResponse && conditionRow.Response != outcome.Response)
-                {
-                    continue;
-                }
-                // 4639B0 picks the first matching row. Leave a phase silent if an earlier row's
-                // conditions cannot be evaluated, since its fallback may be the wrong line.
-                var conditionMatches = conditionRow.Conditions.Select(
-                    condition =>
-                    {
-                        string conditionToken = condition;
-                        int? subjectSeat = outcome.AboutSeat;
-                        bool? studyIntentOverride = outcome.Action == (int)CampusAction.StudyAtHome ? true : null;
-                        int? conversationActionId = outcome.Action;
-                        bool isAnswerPhase = role == "Ans";
-
-                        return Matches(
-                            conditionToken,
-                            speaker,
-                            listener,
-                            subjectSeat,
-                            details,
-                            social,
-                            studyIntent: studyIntentOverride,
-                            actionId: conversationActionId,
-                            answerPhase: isAnswerPhase);
-                    }).ToArray();
-                if (conditionMatches.Contains(false))
-                {
-                    continue;
-                }
-
-                string suffix = member.Gender == FemaleSpeechGender ? conditionRow.Female : conditionRow.Male;
-                if (!conditionMatches.Contains(null) && suffix.EndsWith('_') &&
-                    suffix.All(
-                        character => char.IsAsciiLetterOrDigit(character) || character == '_'))
-                {
-                    string normalizedSuffix = suffix.ToLowerInvariant();
-                    yield return new(speaker, member.Personality, normalizedSuffix, outcome.AboutSeat)
-                    {
-                        ExchangeItemNames = exchangeItemNames
-                    };
-                }
-
-                break;
+                return Matches(condition, speaker, listener, outcome.AboutSeat, details, social, studyIntent: outcome.Action == (int)CampusAction.StudyAtHome ? true : null, actionId: outcome.Action, answerPhase: role == "Ans");
             }
+        }
+    }
+
+    private static OriginalLowTalkRow? FindSpeechRow(IEnumerable<OriginalLowTalkRow> rows, string role, int response, Func<string, bool?> matches)
+    {
+        foreach (var row in rows)
+        {
+            if (row.Role != role || row.Response != OriginalConversationTables.AnyReactionResponse && row.Response != response)
+                continue;
+
+            // Evaluate every authored condition. A false skips the row, while an unknown in an otherwise matching row silences the phase.
+            bool? matched = true;
+            foreach (string condition in row.Conditions)
+                matched &= matches(condition);
+
+            if (matched != false)
+                return matched == true ? row : null;
+        }
+
+        return null;
+    }
+
+    private static string? SpeechSuffix(OriginalLowTalkRow? row, int gender)
+    {
+        if (row is null)
+            return null;
+
+        string suffix = gender == FemaleSpeechGender ? row.Female : row.Male;
+        return suffix.EndsWith('_') && suffix.All(IsSuffixCharacter) ? suffix.ToLowerInvariant() : null;
+
+        static bool IsSuffixCharacter(char character)
+        {
+            return char.IsAsciiLetterOrDigit(character) || character == '_';
         }
     }
 
@@ -222,12 +216,11 @@ internal sealed partial class CampusLowTalk
             return social.RelationshipLevel(ownerSeat, targetSeat, LikeSpeechAxis);
         }
 
-        int effectiveMoodAxis = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? ArousedSpeechMood : social.MoodAxis(speaker);
         bool? conditionMatch = condition switch
         {
             "-" => true,
-            "落胆" => effectiveMoodAxis == SadSpeechMood,
-            "立腹" => effectiveMoodAxis == AngrySpeechMood,
+            "落胆" => EffectiveMoodAxis() == SadSpeechMood,
+            "立腹" => EffectiveMoodAxis() == AngrySpeechMood,
             "愛か友中以上" => Love(speaker, listener) < ModerateSpeechRelationshipBoundary || Like(speaker, listener) < ModerateSpeechRelationshipBoundary,
             "絶許" => social.HasOpinionFlag(speaker, listener, GrievanceSpeechOpinionFlag),
             "あの人嫌中以上" => about is { } seat && social.RelationshipLevel(speaker, seat, HateSpeechAxis) < ModerateSpeechRelationshipBoundary,
@@ -236,7 +229,7 @@ internal sealed partial class CampusLowTalk
             "あの人愛高" => about is { } seat && Love(speaker, seat) == StrongestSpeechRelationshipLevel,
             "愛高" => Love(speaker, listener) == StrongestSpeechRelationshipLevel,
             "初キス" => !social.History(speaker, FirstKissHistoryEvent).Any(),
-            "発情" => effectiveMoodAxis == ArousedSpeechMood,
+            "発情" => EffectiveMoodAxis() == ArousedSpeechMood,
             "H未経験" => social.IsEncounterInexperienced(speaker),
             "相手H未経験" => social.IsEncounterInexperienced(listener),
             "自慰を見られた" => social.HasHistorySeat(
@@ -287,7 +280,7 @@ internal sealed partial class CampusLowTalk
             "愛>友" => social.RelationshipCount(speaker, listener, LoveSpeechAxis) > social.RelationshipCount(speaker, listener, LikeSpeechAxis),
             "異性同士" => !SameGender(),
             "同性同士" => SameGender(),
-            "嫌最多" => social.IsDominantRelationship(speaker, listener, HateSpeechAxis),
+            "嫌最多" => social.HateDominates(speaker, listener),
             "性愛対象のみ" => social.Orientation(speaker) switch
             {
                 OppositeSexOrientationFirst or OppositeSexOrientationSecond => !SameGender(),
@@ -299,7 +292,7 @@ internal sealed partial class CampusLowTalk
             "愛高が他にいる" => details.Roster.Keys.Any(
                 seat => seat != listener && Love(speaker, seat) == StrongestSpeechRelationshipLevel),
             "相手以外に浮気者" => social.HasOtherCheater(speaker, listener),
-            "羞恥" => effectiveMoodAxis == EmbarrassedSpeechMood,
+            "羞恥" => EffectiveMoodAxis() == EmbarrassedSpeechMood,
             "二人きり" => SameMapOthers().Count() == AloneOtherActorCount,
             "同マップで他にH中" => SameMapOthers().Any(
                 seat => seat != listener && social.AiActivity(seat).IsEncounterActive),
@@ -327,6 +320,11 @@ internal sealed partial class CampusLowTalk
         };
 
         return negated ? !conditionMatch : conditionMatch;
+
+        int EffectiveMoodAxis()
+        {
+            return CampusSocialRules.AdditionalFlag("everyone_in_mood") ? ArousedSpeechMood : social.MoodAxis(speaker);
+        }
 
         bool BothStudents()
         {

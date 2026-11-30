@@ -45,11 +45,11 @@ internal readonly record struct CampusChangedRelationship(int Owner, int Other);
 
 internal sealed partial class CampusSocialState
 {
-    internal CampusSocialCheckpoint CaptureCheckpoint(bool includeBaselines = true)
+    internal CampusSocialCheckpoint CaptureCheckpoint(bool includeBaselines = true, int planningSeat = -1, CampusSocialStatus? initialStatus = null)
     {
         var actors = new Dictionary<int, CampusSocialActorCheckpoint>(_actors.Count);
         foreach (var (seat, actor) in _actors)
-            actors.Add(seat, actor.CaptureCheckpoint(includeBaselines));
+            actors.Add(seat, actor.CaptureCheckpoint(includeBaselines, seat == planningSeat ? initialStatus : null));
 
         var changedRelationships = new List<CampusChangedRelationship>();
         foreach (var (pair, relationship) in _relationships)
@@ -111,12 +111,12 @@ internal sealed partial class CampusSocialState
 
     internal sealed partial class Actor
     {
-        internal CampusSocialActorCheckpoint CaptureCheckpoint(bool includeBaseline)
+        internal CampusSocialActorCheckpoint CaptureCheckpoint(bool includeBaseline, CampusSocialStatus? initialStatus)
         {
             return new(Stamina, NpcStatusOverride, NpcInteractionLock, RequestedIdlePose)
             {
                 MoodSources = _moodSources.Select(source => new CampusMoodSourceCheckpoint(source.MoodAxis, source.SourceSeat)).ToArray(),
-                HistoryRuntime = Status.CaptureHistoryRuntime(),
+                HistoryRuntime = (initialStatus ?? Status).CaptureHistoryRuntime(),
                 Baseline = includeBaseline ? CapturePlanningBaseline() : null
             };
         }

@@ -98,8 +98,7 @@ public partial class Assets
                     return null;
 
                 var match = Files.List(resolvedPath).Select(entry => entry.Path)
-                    .Order(StringComparer.Ordinal)
-                    .FirstOrDefault(entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase));
+                    .FindPathByName(part);
 
                 if (match is null)
                     return null;

@@ -367,14 +367,7 @@ internal sealed partial class CampusSocialState
         bool manualPlayerPair = !GameSession.EffectiveAutoPlayer && (initiator.IsPlayer || recipient.IsPlayer);
         if (manualPlayerPair && action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter)
         {
-            var homeStudy = new CampusSocialOutcome(
-                action,
-                initiatorSeat,
-                recipientSeat,
-                response,
-                score,
-                NoHomeStudyEffectRow);
-            completedAction = NormalizeManualHomeStudy(homeStudy, playerResponse.HasValue).Action;
+            completedAction = NormalizeManualHomeStudy(action, response, score, playerResponse.HasValue);
             if (playerResponse.HasValue)
             {
                 action = completedAction;
@@ -634,20 +627,17 @@ internal sealed partial class CampusSocialState
                     recipientSeat);
             }
 
-            initiator.Status.RecordAction(
-                recipientSeat,
-                completedAction,
-                response,
-                sent: true);
-            recipient.Status.RecordAction(
-                initiatorSeat,
-                completedAction,
-                response,
-                sent: false);
-            var completedKey = (initiatorSeat, recipientSeat, completedAction);
-            _recent[completedKey] = _recent.GetValueOrDefault(completedKey).Add(response);
-            _daily[completedKey] = _daily.GetValueOrDefault(completedKey).Add(response);
+            RecordPairAction(initiator, recipient, completedAction, response);
         }
+    }
+
+    private void RecordPairAction(Actor initiator, Actor recipient, int action, int response)
+    {
+        initiator.Status.RecordAction(recipient.Seat, action, response, sent: true);
+        recipient.Status.RecordAction(initiator.Seat, action, response, sent: false);
+        var pair = (initiator.Seat, recipient.Seat, action);
+        _recent[pair] = _recent.GetValueOrDefault(pair).Add(response);
+        _daily[pair] = _daily.GetValueOrDefault(pair).Add(response);
     }
 
     internal int MoodAxis(int seat)
@@ -1012,12 +1002,11 @@ internal sealed partial class CampusSocialState
                 continue;
             }
             var original = Original(seat);
-            Dictionary<int, Actor> actorsBySeat = _actors;
             Actor newActor = new Actor(seat, member, original, seatsByCharacter)
             {
                 IsPlayer = seat == _playerSeat
             };
-            actorsBySeat.Add(seat, newActor);
+            _actors.Add(seat, newActor);
             if (newcomers && !_initialDay && !_newcomerSeats.Contains(seat))
             {
                 _newcomerSeats.Add(seat);

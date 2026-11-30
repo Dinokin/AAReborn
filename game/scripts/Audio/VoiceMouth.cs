@@ -104,7 +104,7 @@ internal sealed class VoiceMouth
         }
 
         var targetMouthLevel = (amplitude / MouthAmplitudeStep) * MouthAmplitudeScale;
-        var respondedLevel = targetMouthLevel > _previousLevel ? targetMouthLevel - (targetMouthLevel - _previousLevel) * MouthResponseWeight : targetMouthLevel + (_previousLevel - targetMouthLevel) * MouthResponseWeight;
+        var respondedLevel = targetMouthLevel + (_previousLevel - targetMouthLevel) * MouthResponseWeight;
 
         _previousLevel = Math.Min(MaximumMouthLevel, respondedLevel);
 

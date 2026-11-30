@@ -135,12 +135,7 @@ internal sealed partial class AauModuleSession
         _compatibility.RestoreRosterReturns(_game.ModuleCurrentPeriod, this);
     }
 
-    internal void Attach(int seat, RosterMember member, bool transfer)
-    {
-        Attach(seat, member, transfer, runtime: null);
-    }
-
-    private void Attach(int seat, RosterMember member, bool transfer, AauModuleRuntimeMemberSave? runtime)
+    internal void Attach(int seat, RosterMember member, bool transfer, AauModuleRuntimeMemberSave? runtime = null)
     {
         if (_closed || member.NativeCard is null || _members.ContainsKey(seat))
             return;

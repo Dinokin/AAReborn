@@ -40,19 +40,7 @@ internal sealed partial class CampusSocialState
         //before a response lottery, then43DC30 records a second contact.
         RecordPublicPairContact(roles[0], roles[1]);
         RecordPublicPairContact(roles[0], roles[1]);
-        roles[0].Status.RecordAction(
-            selected,
-            (int)CampusAction.FightIntervention,
-            0,
-            sent: true);
-        roles[1].Status.RecordAction(
-            observer,
-            (int)CampusAction.FightIntervention,
-            0,
-            sent: false);
-        var interventionHistoryKey = (observer, selected, (int)CampusAction.FightIntervention);
-        _recent[interventionHistoryKey] = _recent.GetValueOrDefault(interventionHistoryKey).Add(0);
-        _daily[interventionHistoryKey] = _daily.GetValueOrDefault(interventionHistoryKey).Add(0);
+        RecordPairAction(roles[0], roles[1], (int)CampusAction.FightIntervention, 0);
         //43C280 emits31 on the intervening actor, with original fighter order.
         roles[0].Status.RecordEvent(
             31,

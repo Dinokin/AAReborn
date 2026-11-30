@@ -44,7 +44,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         Reader.ValidateMaterialIndices(Root, Materials.Length);
     }
 
-    private sealed class Reader(byte[] bytes)
+    private sealed class Reader(byte[] bytes, bool isObjectReplacement = false)
     {
         private const int MaximumFrameDepth = 128;
 
@@ -59,6 +59,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private const int TriangleIndices = 3;
         private const int VertexExtraBytes = 20;
         private const int SurfaceExtraBytes = 100;
+        private const int SphericalGlossBytes = 4 * sizeof(float);
         private const int ShadowSurfaceBytes = 284;
         private const int MaterialTextureCount = 4;
         private const int MaterialSlotBytes = 88;
@@ -136,23 +137,12 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
         internal static XxFrame ReadReplacementFrame(byte[] bytes, string name)
         {
-            var reader = new Reader(bytes) { _format = ObjectOverrideFormat };
+            var reader = new Reader(bytes, isObjectReplacement: true) { _format = ObjectOverrideFormat };
             var frame = reader.ReadFrame(1);
             if (reader._offset != bytes.Length)
                 throw new InvalidDataException($"Unexpected data after AA2U object '{name}'.");
 
-            return MarkObjectReplacement(frame);
-        }
-
-        private static XxFrame MarkObjectReplacement(XxFrame frame)
-        {
-            return frame with
-            {
-                IsObjectReplacement = true,
-                Children = Array.ConvertAll(
-                    frame.Children,
-                    MarkObjectReplacement)
-            };
+            return frame;
         }
 
         private XxFrame ReadFrame(int depth)
@@ -233,6 +223,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                     bones,
                     [])
                 {
+                    IsObjectReplacement = isObjectReplacement,
                     Hidden = hidden,
                     Toon = toon,
                     CastsShadow = castsShadow,
@@ -248,6 +239,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
             return new XxFrame(name, transform, surfaces, bones, children.ToArray())
             {
+                IsObjectReplacement = isObjectReplacement,
                 Hidden = hidden,
                 Toon = toon,
                 CastsShadow = castsShadow,
@@ -336,10 +328,10 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             if (_format >= 8)
             {
                 bool spherical = Take(1)[0] != 0;
-                string reference = ReadName();
-                var gloss = Take(16);
                 if (spherical)
                 {
+                    string reference = ReadName();
+                    var gloss = Take(SphericalGlossBytes);
                     float glossOffsetX = Scalar(gloss, 0);
                     float glossOffsetY = Scalar(gloss, 4);
                     float glossOffsetZ = Scalar(gloss, 8);
@@ -347,6 +339,11 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                         glossOffsetZ);
                     float glossDotLimit = Scalar(gloss, 12);
                     sphericalGloss = new XxHairGloss(reference, glossLocalOffset, glossDotLimit);
+                }
+                else
+                {
+                    SkipName();
+                    Take(SphericalGlossBytes);
                 }
             }
 

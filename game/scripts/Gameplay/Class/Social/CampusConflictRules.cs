@@ -451,9 +451,8 @@ internal sealed class CampusConflictRules
             if (action == (int)CampusAction.FollowMe)
             {
                 // 0x58C650 checks the opposite room restriction separately for mixed-gender pairs.
-                int? destinationRoom = initiatorDestination;
                 int oppositeGender = recipient.Gender ^ 1;
-                bool oppositePrivate = PrivateRoomFor(destinationRoom, oppositeGender);
+                bool oppositePrivate = PrivateRoomFor(initiatorDestination, oppositeGender);
                 if (oppositePrivate && recipient.Gender != initiator.Gender && (uint)recipient.Virtue <= 4)
                 {
                     int oppositeDestinationVirtueRow = 38 + recipient.Virtue;

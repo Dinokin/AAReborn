@@ -219,16 +219,13 @@ internal sealed partial class CampusAutonomy
             routine.ApproachWaitMilliseconds = ApproachWaitMinimumMilliseconds + _draw() % ApproachWaitDelayChoices;
         }
 
-        return Queue(routine, nextStage, points);
+        Queue(routine, nextStage, points);
+
+        return true;
     }
 
-    private bool Queue(Routine routine, RoutineStage nextStage, IReadOnlyList<Vector3> points, bool publishMovement = true)
+    private void Queue(Routine routine, RoutineStage nextStage, IReadOnlyList<Vector3> points, bool publishMovement = true)
     {
-        if (points.Count == 0)
-        {
-            return false;
-        }
-
         routine.Stage = nextStage;
         routine.MotionAdvanced = false;
         foreach (var point in points)
@@ -243,8 +240,6 @@ internal sealed partial class CampusAutonomy
                 point => FlatDistance(location.Pose.Origin, point) > MovementFacingTolerance);
             SetMovementMotion(routine, moving);
         }
-
-        return true;
     }
 
     private void SetMovementMotion(Routine routine, bool moving)

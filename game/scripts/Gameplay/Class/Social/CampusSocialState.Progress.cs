@@ -2,7 +2,7 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
 {
-    internal ClassProgress CaptureProgress(ClassData classDetails)
+    internal ClassProgress CaptureProgress(ClassData classDetails, int planningSeat = -1, CampusSocialStatus? initialStatus = null)
     {
         var members = new Dictionary<Guid, MemberProgress>();
         var rosterSeats = classDetails.Roster.ToDictionary(entry => entry.Key, entry => entry.Value.CharacterId);
@@ -15,7 +15,7 @@ internal sealed partial class CampusSocialState
                     relationships.Add(targetIdentity, _relationships[(seat, target)].Snapshot());
             }
 
-            members.Add(identity, _actors[seat].Snapshot(relationships, rosterSeats));
+            members.Add(identity, _actors[seat].Snapshot(relationships, rosterSeats, seat == planningSeat ? initialStatus : null));
         }
 
         return new(InitialDay, NewcomerSeats.ToArray(), members, rosterSeats);
@@ -23,7 +23,7 @@ internal sealed partial class CampusSocialState
 
     internal sealed partial class Actor
     {
-        internal MemberProgress Snapshot(Dictionary<Guid, RelationProgress> relationships, Dictionary<int, Guid> rosterSeats)
+        internal MemberProgress Snapshot(Dictionary<Guid, RelationProgress> relationships, Dictionary<int, Guid> rosterSeats, CampusSocialStatus? initialStatus)
         {
             var opinions = new Dictionary<Guid, OpinionProgress>();
             var lovers = new Dictionary<Guid, LoverProgress>();
@@ -38,7 +38,7 @@ internal sealed partial class CampusSocialState
                     lovers.Add(identity, lover);
             }
 
-            return new(Mood.Snapshot(), Status.Snapshot())
+            return new(Mood.Snapshot(), (initialStatus ?? Status).Snapshot())
             {
                 Relationships = relationships,
                 Opinions = opinions,

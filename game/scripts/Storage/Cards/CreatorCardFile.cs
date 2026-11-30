@@ -5,8 +5,6 @@ using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Cards;
 
-internal sealed record SavedCreatorCard(string Path, string Id);
-
 internal static class CreatorCardFile
 {
     private sealed record PendingAsset(string Temporary, string Destination);
@@ -18,7 +16,7 @@ internal static class CreatorCardFile
     private const int MaximumCardNumber = 9999;
     private const int MinimumPngHeaderBytes = 24;
 
-    internal static SavedCreatorCard SaveFromEditor(CreatorDocument document, string? previousPath, bool asNew)
+    internal static string SaveFromEditor(CreatorDocument document, string? previousPath, bool asNew)
     {
         string directory = CharacterCards.SaveDirectoryForGender(document.BaseGender);
         bool changedFolder = previousPath is not null &&
@@ -26,9 +24,7 @@ internal static class CreatorCardFile
         if (asNew || changedFolder)
             document.Id = Guid.NewGuid().ToString("N");
 
-        string path = Save(document, directory, asNew || changedFolder ? null : previousPath);
-
-        return new(path, document.Id);
+        return Save(document, directory, asNew || changedFolder ? null : previousPath);
     }
 
     internal static CreatorDocument Read(string path)

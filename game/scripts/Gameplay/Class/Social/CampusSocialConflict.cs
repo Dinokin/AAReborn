@@ -412,18 +412,7 @@ internal sealed partial class CampusSocialState
                 responder.Status.RecordEvent(71, 1, initiator);
             }
 
-            asker.Status.RecordAction(
-                recipient,
-                action,
-                response,
-                sent: true);
-            responder.Status.RecordAction(
-                initiator,
-                action,
-                response,
-                sent: false);
-            _recent[conversationKey] = _recent.GetValueOrDefault(conversationKey).Add(response);
-            _daily[conversationKey] = _daily.GetValueOrDefault(conversationKey).Add(response);
+            RecordPairAction(asker, responder, action, response);
         }
 
         bool RepeatedRefusal()
@@ -597,7 +586,7 @@ internal sealed partial class CampusSocialState
             return;
         }
 
-        bool hasAgreement = actor.Status.EncounterAgreement(0, counterpartSeat) is not null || actor.Status.EncounterAgreement(1, counterpartSeat) is not null;
+        bool hasAgreement = actor.Status.HasIncomingEncounterAgreement(counterpartSeat) || actor.Status.EncounterAgreement(1, counterpartSeat) is not null;
         actor.SetOpinion(counterpartSeat, 0x3f, hasAgreement);
     }
 
@@ -646,7 +635,7 @@ internal sealed partial class CampusSocialState
         int pairCount = actor.Status.PairEncounterCount(counterpartSeat);
         int contactCount = actor.Status.PairContactCount(counterpartSeat);
         int compatibility = actor.CompatibilityWith(counterpartSeat);
-        byte? agreementFrom = actor.Status.EncounterAgreement(0, counterpartSeat);
+        bool hasIncomingAgreement = actor.Status.HasIncomingEncounterAgreement(counterpartSeat);
         byte? agreementTo = actor.Status.EncounterAgreement(1, counterpartSeat);
 
         return new(
@@ -654,7 +643,7 @@ internal sealed partial class CampusSocialState
             pairCount,
             contactCount,
             compatibility,
-            agreementFrom,
+            hasIncomingAgreement,
             agreementTo);
     }
 

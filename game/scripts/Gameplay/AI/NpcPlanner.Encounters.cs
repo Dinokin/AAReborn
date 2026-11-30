@@ -336,7 +336,7 @@ internal sealed partial class NpcPlanner
             bool outgoingAgreementIsEarned = history.AgreementTo is > 0;
 
             AddCoefficientRowIf(coefficientRows, 36, outgoingAgreementIsEarned);
-            bool hasIncomingAgreement = history.AgreementFrom is not null;
+            bool hasIncomingAgreement = history.HasIncomingAgreement;
 
             AddCoefficientRowIf(coefficientRows, 37, hasIncomingAgreement);
             bool normalVirtueNewLoverHasNoPairEncounterCount = virtue == 2 && history.DaysLovers == 0 && history.PairCount == 0;

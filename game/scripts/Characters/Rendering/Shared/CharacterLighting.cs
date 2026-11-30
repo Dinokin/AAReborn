@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Godot;
 using AAReborn.Settings;
 
@@ -69,10 +70,7 @@ internal sealed partial class CharacterLighting : Node
             }
         }
 
-        foreach (var material in _materials)
-        {
-            ApplyTo(material, _binding);
-        }
+        ApplyTo(CollectionsMarshal.AsSpan(_materials), _binding);
     }
 
     internal static CharacterLighting? ForModel(Node model)
@@ -95,8 +93,11 @@ internal sealed partial class CharacterLighting : Node
         return path is ToonShader or ToonTransparentShader or ToonTransparentNoDepthShader;
     }
 
-    internal static void ApplyTo(ShaderMaterial material, CharacterLightingBinding binding)
+    internal static void ApplyTo(ReadOnlySpan<ShaderMaterial> materials, CharacterLightingBinding binding)
     {
+        if (materials.IsEmpty)
+            return;
+
         var actor = binding.Actor;
         var directions = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
         var diffuse = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
@@ -123,20 +124,28 @@ internal sealed partial class CharacterLighting : Node
             shaderLightFlags[shaderLightCount] = new(toonRampFlag, shadowSuppressionFlag, cameraFlag);
             shaderLightCount++;
         }
-        material.SetShaderParameter("native_lighting", true);
-        material.SetShaderParameter("native_light_count", shaderLightCount);
-        material.SetShaderParameter("native_light_directions", directions);
-        material.SetShaderParameter("native_light_diffuse", diffuse);
-        material.SetShaderParameter("native_light_specular", specular);
-        material.SetShaderParameter("native_light_flags", shaderLightFlags);
-        material.SetShaderParameter("native_light_ambient", ambient);
-        material.SetShaderParameter("native_global_ambient", actor.GlobalAmbient);
-        material.SetShaderParameter("native_shadow_direction", binding.ShadowSource.ShadowDirection);
-        StringName shadowEnabledParameter = "native_shadow_enabled";
-        Variant shadowsEnabled = binding.ShadowSource.ShadowDirection.LengthSquared() > MinimumShadowDirectionSquared &&
+        var shadowDirection = binding.ShadowSource.ShadowDirection;
+        bool shadowsEnabled = shadowDirection.LengthSquared() > MinimumShadowDirectionSquared &&
             (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
-        material.SetShaderParameter(shadowEnabledParameter, shadowsEnabled);
-        RefreshToonLighting(material);
+        using Variant lightDirections = directions;
+        using Variant lightDiffuse = diffuse;
+        using Variant lightSpecular = specular;
+        using Variant lightFlags = shaderLightFlags;
+        var globalAmbient = actor.GlobalAmbient;
+        foreach (var material in materials)
+        {
+            material.SetShaderParameter("native_lighting", true);
+            material.SetShaderParameter("native_light_count", shaderLightCount);
+            material.SetShaderParameter("native_light_directions", lightDirections);
+            material.SetShaderParameter("native_light_diffuse", lightDiffuse);
+            material.SetShaderParameter("native_light_specular", lightSpecular);
+            material.SetShaderParameter("native_light_flags", lightFlags);
+            material.SetShaderParameter("native_light_ambient", ambient);
+            material.SetShaderParameter("native_global_ambient", globalAmbient);
+            material.SetShaderParameter("native_shadow_direction", shadowDirection);
+            material.SetShaderParameter("native_shadow_enabled", shadowsEnabled);
+            RefreshToonLighting(material);
+        }
     }
 
     internal static void RefreshToonLighting(ShaderMaterial material)

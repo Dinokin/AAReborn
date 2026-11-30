@@ -1,7 +1,6 @@
 using AAReborn.Characters.Rendering;
 using AAReborn.AssetLoading;
 using Godot;
-using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Content.Original;
@@ -591,14 +590,12 @@ public partial class CreatorScreen
 
     private void BuildClothingContent()
     {
-        var member = Document.ToMember();
-        var styles = OriginalWardrobeCatalog.Styles(member, Assets.Instance.ReadMember, Assets.Instance.MemberPacks)
-            .OrderBy(
-                style => style.Id)
-            .ToList();
-        int selected = Document.Wardrobe[_useCase].Style;
+        List<OriginalWardrobeCatalog.Style>? styles = null;
         if (Section == CreatorSection.Outfit)
         {
+            styles = OriginalWardrobeCatalog.Styles(Document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
+            styles.Sort(static (left, right) => left.Id.CompareTo(right.Id));
+            int selected = Document.Wardrobe[_useCase].Style;
             List<CreatorCatalog.Choice> outfitChoices = styles.Select(
                 style =>
                     {
@@ -632,10 +629,10 @@ public partial class CreatorScreen
         };
         _clothingOptions.AddThemeConstantOverride("separation", PropertiesSeparation);
         _properties.AddChild(_clothingOptions);
-        RefreshClothingOptions();
+        RefreshClothingOptions(styles);
     }
 
-    private void RefreshClothingOptions()
+    private void RefreshClothingOptions(List<OriginalWardrobeCatalog.Style>? styles = null)
     {
         if (_clothingOptions is null || !IsInstanceValid(_clothingOptions))
         {
@@ -657,7 +654,7 @@ public partial class CreatorScreen
         try
         {
             _properties = _clothingOptions;
-            BuildClothingOptions();
+            BuildClothingOptions(styles);
         }
         finally
         {
@@ -665,7 +662,7 @@ public partial class CreatorScreen
         }
     }
 
-    private void BuildClothingOptions()
+    private void BuildClothingOptions(List<OriginalWardrobeCatalog.Style>? styles)
     {
         if (Section == CreatorSection.Meshes)
         {
@@ -673,8 +670,7 @@ public partial class CreatorScreen
 
             return;
         }
-        RosterMember member = Document.ToMember();
-        var styles = OriginalWardrobeCatalog.Styles(member, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
+        styles ??= OriginalWardrobeCatalog.Styles(Document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
         int selected = Document.Wardrobe[_useCase].Style;
         var style = styles.FirstOrDefault(
             candidateStyle => candidateStyle.Id == selected);

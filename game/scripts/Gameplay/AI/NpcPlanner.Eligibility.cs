@@ -49,7 +49,6 @@ internal sealed partial class NpcPlanner
             >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss =>
                 social.CanResolvePublicAffection(actionId, actorSeat, candidate.Seat),
             (int)CampusAction.AskAboutSexWithSomeone or (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex => social.CanPlanConcernReport(actionId, actorSeat, candidate.Seat),
-            PlannerGoodMorningKissAction or PlannerGoodbyeKissAction or PlannerUnpromptedKissAction or PlannerStopFollowingAction => social.CanResolveAutomaticAlias(actionId, actorSeat, candidate.Seat),
             _ when CampusSocialState.IsForcedConversation(actionId) => social.CanResolveAutomaticAlias(actionId, actorSeat, candidate.Seat),
             _ when CampusSocialState.IsRequestConversation(actionId) => social.CanResolveConflict(actionId, actorSeat, candidate.Seat),
             (int)CampusAction.PublicSlap => candidate.Seat == details.PlayerSeat && !AutoPlayer
@@ -62,7 +61,6 @@ internal sealed partial class NpcPlanner
                 candidate.Seat,
                 details.Weekday,
                 period),
-            PlannerPregnancyRevealAction => social.PregnancyReveal(actorSeat, candidate.Seat) is not null,
             (int)CampusAction.Confess => social.CanResolveRomance(
                 actionId,
                 actorSeat,

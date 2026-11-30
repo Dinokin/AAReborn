@@ -21,6 +21,8 @@ internal sealed record CampusPlanningSocialCheckpoint(ClassData Details, CampusS
             !liveSocial.Actors.TryGetValue(seat, out var liveActor))
             return false;
 
+        var frozenRuntime = IndexHistoryRuntime(frozenActor);
+        var liveRuntime = IndexHistoryRuntime(liveActor);
         foreach (var link in StatusLinks.Events)
         {
             if (!frozenMemory.History.TryGetValue(link.Kind, out var frozenEntries) || !liveMember.Memory.History.TryGetValue(link.Kind, out var liveEntries) ||
@@ -30,20 +32,20 @@ internal sealed record CampusPlanningSocialCheckpoint(ClassData Details, CampusS
             var frozen = frozenEntries[link.FrozenIndex];
             var live = liveEntries[link.LiveIndex];
             if (frozen.Payload != live.Payload || frozen.AgeClass != live.AgeClass || frozen.NativeKind != live.NativeKind || !frozen.Seats.AsSpan().SequenceEqual(live.Seats) ||
-                HistoryRuntime(frozenActor, link.Kind, link.FrozenIndex) != HistoryRuntime(liveActor, link.Kind, link.LiveIndex))
+                frozenRuntime.GetValueOrDefault((link.Kind, link.FrozenIndex)) != liveRuntime.GetValueOrDefault((link.Kind, link.LiveIndex)))
                 return false;
         }
 
         return CampusSocialStatus.MatchesPlanningMeetings(StatusLinks.Meetings, frozenMemory, liveMember.Memory);
     }
 
-    private static int HistoryRuntime(CampusSocialActorCheckpoint actor, int kind, int index)
+    private static Dictionary<(int Kind, int Index), int> IndexHistoryRuntime(CampusSocialActorCheckpoint actor)
     {
+        var runtime = new Dictionary<(int Kind, int Index), int>(actor.HistoryRuntime.Length);
         foreach (var history in actor.HistoryRuntime)
-            if (history.Kind == kind && history.Index == index)
-                return history.RuntimeValue;
+            runtime.TryAdd((history.Kind, history.Index), history.RuntimeValue);
 
-        return 0;
+        return runtime;
     }
 }
 
@@ -114,15 +116,11 @@ internal sealed partial class CampusSocialState
             baselines.Add(seat, actor.CapturePlanningBaseline());
         }
 
-        var progress = CaptureProgress(details);
-        var actorId = details.Roster[actorSeat].CharacterId;
-        progress.Members[actorId] = progress.Members[actorId] with { Memory = initialStatus.Snapshot() };
+        var progress = CaptureProgress(details, actorSeat, initialStatus);
         var frozen = details with { Roster = roster, Progress = progress, NativeState = null };
-        var checkpoint = CaptureCheckpoint(includeBaselines: false);
-        var savedActors = new Dictionary<int, CampusSocialActorCheckpoint>(checkpoint.Actors);
-        savedActors[actorSeat] = savedActors[actorSeat] with { HistoryRuntime = initialStatus.CaptureHistoryRuntime() };
+        var checkpoint = CaptureCheckpoint(false, actorSeat, initialStatus);
 
-        return new(frozen, checkpoint with { Actors = savedActors }, SchoolDay?.CaptureCheckpoint(), _planningPreferences!)
+        return new(frozen, checkpoint, SchoolDay?.CaptureCheckpoint(), _planningPreferences!)
         {
             Activities = activities,
             ActorBaselines = baselines,
@@ -305,18 +303,13 @@ internal sealed partial class CampusSocialStatus
             if (!live._events.TryGetValue(kind, out var current))
                 continue;
 
-            for (int frozenIndex = 0; frozenIndex < entries.Count; frozenIndex++)
-            {
-                var entry = entries[frozenIndex];
-                int liveIndex = current.FindIndex(IsSameEvent);
-                if (liveIndex >= 0)
-                    events.Add(new(kind, frozenIndex, liveIndex));
+            var liveIndices = new Dictionary<CampusSocialEvent, int>(current.Count, ReferenceEqualityComparer.Instance);
+            for (int index = 0; index < current.Count; index++)
+                liveIndices.TryAdd(current[index], index);
 
-                bool IsSameEvent(CampusSocialEvent candidate)
-                {
-                    return ReferenceEquals(candidate, entry);
-                }
-            }
+            for (int frozenIndex = 0; frozenIndex < entries.Count; frozenIndex++)
+                if (liveIndices.TryGetValue(entries[frozenIndex], out int liveIndex))
+                    events.Add(new(kind, frozenIndex, liveIndex));
         }
 
         List<int> meetings = [];

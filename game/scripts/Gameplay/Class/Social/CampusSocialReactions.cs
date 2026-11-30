@@ -274,19 +274,7 @@ internal sealed partial class CampusSocialState
             0,
             initiator,
             recipient);
-        actor.Status.RecordAction(
-            recipient,
-            (int)CampusAction.PublicSlap,
-            1,
-            sent: true);
-        recipientActor.Status.RecordAction(
-            initiator,
-            (int)CampusAction.PublicSlap,
-            1,
-            sent: false);
-        var slapHistoryKey = (initiator, recipient, (int)CampusAction.PublicSlap);
-        _recent[slapHistoryKey] = _recent.GetValueOrDefault(slapHistoryKey).Add(1);
-        _daily[slapHistoryKey] = _daily.GetValueOrDefault(slapHistoryKey).Add(1);
+        RecordPairAction(actor, recipientActor, (int)CampusAction.PublicSlap, 1);
         // 521560 writes the victim's4E opinion toward the initiating actor.
         recipientActor.SetOpinion(initiator, 0x4e, true);
         actor.RefreshContactHistory(recipient);

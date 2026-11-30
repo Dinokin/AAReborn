@@ -15,7 +15,7 @@ internal sealed partial class NpcPlanner
         internal IReadOnlyList<NpcCandidate>? Subjects { get; init; }
     }
 
-    private sealed record TargetedAttempt(PlanningInputs Inputs, NpcCandidate[] Targets, IReadOnlyList<NpcCandidate> Subjects, int MoodAxis);
+    private sealed record TargetedAttempt(NpcCandidate[] Targets, IReadOnlyList<NpcCandidate> Subjects, int MoodAxis);
 
     private static readonly string[] PlanningFlags =
     [
@@ -217,11 +217,6 @@ internal sealed partial class NpcPlanner
         }
     }
 
-    private sealed class Selection
-    {
-        internal NpcPlan? Plan { get; set; }
-    }
-
     internal sealed class PlanningDraws(Func<int> next)
     {
         private readonly List<int> _drawn = [];
@@ -262,7 +257,6 @@ internal sealed partial class NpcPlanner
     internal sealed class PlanningWork
     {
         private readonly NpcPlanner _copy;
-        private readonly Selection _selection = new();
         private readonly IEnumerator<Action> _steps;
         private Func<Eligibility>? _prepareEligibility;
         private readonly PlanningDraws _draws;
@@ -291,7 +285,7 @@ internal sealed partial class NpcPlanner
             _draws = draws;
             _initialStatus = inputs.Social.PlanningStatus(inputs.Actor.Seat);
             _initialRetry = copy._pendingRetries.TryGetValue(inputs.Actor.Seat, out byte retry) ? retry : null;
-            _steps = copy.Select(inputs, this, _selection).GetEnumerator();
+            _steps = copy.Select(this).GetEnumerator();
         }
 
         internal void PrepareEligibility()
@@ -345,7 +339,7 @@ internal sealed partial class NpcPlanner
             return false;
         }
 
-        internal NpcPlan? Result => _selection.Plan;
+        internal NpcPlan? Result { get; set; }
 
         internal bool PreferencesMatch(NpcPlanner live)
         {

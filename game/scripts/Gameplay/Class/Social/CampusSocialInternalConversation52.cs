@@ -119,16 +119,14 @@ internal sealed partial class CampusSocialState
     // Only the owned normal public controller may enter here. Native alternate
     // controller 1A and activity flag 32 have distinct continuations; their scene
     // producers are not represented or inferred by this response 0 resolver.
-    internal CampusSocialOutcome? ResolvePublicNeverMindConversation(
+    internal bool ResolvePublicNeverMindConversation(
         int initiator,
         int recipient,
         Func<int> draw,
         Action<CampusSocialOutcome> startController)
     {
         if (!CanResolvePublicNeverMindConversation(initiator, recipient))
-        {
-            return null;
-        }
+            return false;
 
         var sender = _actors[initiator];
         var receiver = _actors[recipient];
@@ -178,23 +176,11 @@ internal sealed partial class CampusSocialState
         // 5193F0/519390's counters for action 52 with response 0.
         startController(outcome);
         RecordPublicPairContact(_actors[initiator], _actors[recipient]);
-        sender.Status.RecordAction(
-            recipient,
-            NeverMindAction,
-            NeverMindControllerResponse,
-            sent: true);
-        receiver.Status.RecordAction(
-            initiator,
-            NeverMindAction,
-            NeverMindControllerResponse,
-            sent: false);
-        var conversationHistoryKey = (initiator, recipient, NeverMindAction);
-        _recent[conversationHistoryKey] = _recent.GetValueOrDefault(conversationHistoryKey).Add(NeverMindControllerResponse);
-        _daily[conversationHistoryKey] = _daily.GetValueOrDefault(conversationHistoryKey).Add(NeverMindControllerResponse);
+        RecordPairAction(sender, receiver, NeverMindAction, NeverMindControllerResponse);
         sender.RefreshContactHistory(recipient);
         receiver.RefreshContactHistory(initiator);
         receiver.RefreshGrievance(initiator);
 
-        return outcome;
+        return true;
     }
 }

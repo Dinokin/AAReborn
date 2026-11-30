@@ -96,7 +96,7 @@ public partial class WardrobeScreen : ClassMenuScreen
     private readonly List<(OriginalWardrobeCatalog.Style Style, Texture2D? Icon)> _styles = [];
     private readonly List<TextureButton> _tabs = [];
     private readonly List<TextureButton> _styleButtons = [];
-    private CharacterRenderCard _card = null!;
+    private RosterMember _previewMember = null!;
     private WardrobeOutfit[] _wardrobe = [];
     private CharacterPreview _preview = null!;
     private TextureButton _reset = null!;
@@ -111,11 +111,10 @@ public partial class WardrobeScreen : ClassMenuScreen
     {
         PrepareButtonArt();
         _wardrobe = WardrobeFile.Read(Member);
-        var previewMember = Member with
+        _previewMember = Member with
         {
             Wardrobe = _wardrobe
         };
-        _card = new(previewMember);
 
         var background = Member.Gender == 0 ? "sp_00_08_00_00.bmp" : "sp_00_08_00_01.bmp";
         Rect2 frameBounds = WardrobeFrameBounds;
@@ -201,7 +200,7 @@ public partial class WardrobeScreen : ClassMenuScreen
     private void BuildClothesPanel()
     {
         int iconGroup = Member.Gender == 0 ? MaleStyleIconGroup : FemaleStyleIconGroup;
-        foreach (var style in OriginalWardrobeCatalog.Styles(Member, Assets.Instance.ReadMember, Assets.Instance.MemberPacks))
+        foreach (var style in OriginalWardrobeCatalog.Styles(Member.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks))
         {
             FormattableString styleIconFormat = $"sp_00_00_{iconGroup:D2}_{style.Id:D2}.tga";
             string name = FormattableString.Invariant(styleIconFormat);
@@ -330,7 +329,7 @@ public partial class WardrobeScreen : ClassMenuScreen
         RefreshSelection();
         RefreshEditingPanels();
         EndModulePreview();
-        var previewCard = _card;
+        var previewMember = _previewMember;
         bool showOutdoorShoes = _part == WardrobePart.OutdoorShoes;
         CharacterModel.ConversationClothing? clothing = null;
         var game = GameSession.Instance;
@@ -339,12 +338,12 @@ public partial class WardrobeScreen : ClassMenuScreen
             _modulePreview = modules;
             var appearance = game.BeginModuleHighDetail(Seat, Member.CharacterId, CharacterAppearanceState.Uniform with { Outfit = _useCase });
             if (game.ModuleMemberAt(Seat) is { } member && member.CharacterId == Member.CharacterId && !ReferenceEquals(member, Member))
-                previewCard = new(member with { Wardrobe = _wardrobe });
+                previewMember = member with { Wardrobe = _wardrobe };
             if (appearance.Clothing != ClothingPreviewState.Dressed || appearance.Skirt.HasValue)
                 clothing = new(appearance.Clothing, showOutdoorShoes ? CampusFootwearMode.Outdoor : CampusFootwearMode.Indoor, null, appearance.Skirt);
         }
 
-        _preview.Display(previewCard, (int)_useCase, resetCamera, showOutdoorShoes, conversationClothing: clothing);
+        _preview.Display(previewMember, (int)_useCase, resetCamera, showOutdoorShoes, conversationClothing: clothing);
         if (_modulePreview is not null && _preview.PreviewAvailable)
             game?.ModuleHighDetailLoaded(Seat, Member.CharacterId);
         bool male = Member.Gender == 0;

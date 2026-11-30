@@ -74,8 +74,6 @@ internal sealed class NativeMusicTransition
     internal void Cancel()
     {
         QueuedTrack = NoTrack;
-        _durationMs = 0;
-        _elapsedMs = 0;
         IsFadingIn = false;
         IsActive = false;
         Gain = 1;

@@ -85,13 +85,14 @@ internal static class OriginalConversationTables
         return file?.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) == true ? file : null;
     }
 
-    internal static string? ReadEncounterProposalFile(int row, Func<string, string, byte[]?> readMember)
+    internal static string? ReadEncounterProposalFile(Func<string, string, byte[]?> readMember)
     {
+        const int proposalRow = 8;
         if (readMember(Pack, VoiceCueFile) is not { } bytes)
             return null;
 
         var rows = Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.TrimEntries);
 
-        return (uint)row < rows.Length && rows[row].EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? rows[row] : null;
+        return proposalRow < rows.Length && rows[proposalRow].EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? rows[proposalRow] : null;
     }
 }

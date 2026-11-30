@@ -59,8 +59,6 @@ internal sealed partial class CampusConversation : Control
     private const int ChanceDigitFallbackFontSize = 27;
     private const int ChancePercentWidth = 24;
     private const int ChancePercentFontSize = 19;
-    private const int ConversationHeightOffset = 0x42a;
-    private const int FallbackConversationHeight = 1;
     private const int ConversationLabelOutlineSize = 3;
     private const int ReassuranceActionTop = 112;
     private const int SuggestionsActionTop = 112;
@@ -440,7 +438,6 @@ internal sealed partial class CampusConversation : Control
         for (int categoryIndex = 0; categoryIndex < Categories.Length; categoryIndex++)
         {
             int selectedCategoryIndex = categoryIndex;
-            Control categoryPanel = _categories;
             string categoryButtonName = $"Category{categoryIndex}";
             string categoryLabel = Categories[categoryIndex];
             string categoryTextureFile = $"sp_05_00_{categoryIndex:00}.tga";
@@ -451,7 +448,7 @@ internal sealed partial class CampusConversation : Control
                 CategoryButtonSize,
                 CategoryButtonSize);
             var button = AddButton(
-                categoryPanel,
+                _categories,
                 categoryButtonName,
                 categoryLabel,
                 categoryTextureFile,
@@ -582,7 +579,7 @@ internal sealed partial class CampusConversation : Control
             appearance = game.BeginModuleHighDetail(seat, member.CharacterId, appearance);
         }
         var clothing = new CharacterModel.ConversationClothing(appearance.Clothing, footwear, previous?.HideSkirt, appearance.Skirt);
-        preview.Display(new(member), (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid, conversationClothing: clothing);
+        preview.Display(member, (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid, conversationClothing: clothing);
         if (preview.PreviewAvailable)
             game?.ModuleHighDetailLoaded(seat, member.CharacterId);
     }
@@ -847,7 +844,6 @@ internal sealed partial class CampusConversation : Control
                 ConversationCategory.Romance => romanceRow++,
                 _ => actionIndex,
             };
-            Control actionPanel = _actions;
             string actionButtonName = $"Action{actionId}";
             string actionLabel = Actions[categoryIndex][actionIndex];
             string actionTextureFile = $"sp_05_{categoryIndex + 1:00}_{actionIndex:00}.tga";
@@ -859,7 +855,7 @@ internal sealed partial class CampusConversation : Control
                 ActionButtonHeight);
             bool isDisabled = !available;
             var button = AddButton(
-                actionPanel,
+                _actions,
                 actionButtonName,
                 actionLabel,
                 actionTextureFile,
@@ -875,10 +871,9 @@ internal sealed partial class CampusConversation : Control
 
     private TextureRect CategorySelection(int categoryIndex)
     {
-        Control categoryPanel = _categories;
         NodePath selectionPath = $"Category{categoryIndex}/Selected";
 
-        return categoryPanel.GetNode<TextureRect>(selectionPath);
+        return _categories.GetNode<TextureRect>(selectionPath);
     }
 
     private void QueueActionChoice(int actionId)
@@ -989,14 +984,13 @@ internal sealed partial class CampusConversation : Control
             var dialogue = _dialogue;
             int partner = _session.Partner;
             int player = _details.PlayerSeat;
-            var replySubject = subject;
             int response = _session.Outcome?.Response ?? (int)CampusResponse.Refused;
             int score = _session.Outcome?.Score ?? 0;
             replyLines = dialogue.Reply(
                 actionId,
                 partner,
                 player,
-                replySubject,
+                subject,
                 response,
                 score: score,
                 outcome: _session.Outcome);
@@ -1293,7 +1287,7 @@ internal sealed partial class CampusConversation : Control
                 speakerSeat == _session.InterruptedPartner ? _interruptionPreview! : _preview;
             preview.SetConversationPose(line.Clip, line.Face);
             int listener = speakerSeat == _details.PlayerSeat ? _session.Partner : _details.PlayerSeat;
-            _preview.SetConversationCamera(line.CameraMode, CameraHeight(member), CameraHeight(_details.Roster[listener]));
+            _preview.SetConversationCamera(line.CameraMode, RosterCard.ReadCampusHeightCategory(member.NativeCard), RosterCard.ReadCampusHeightCategory(_details.Roster[listener].NativeCard));
             _remaining = CaptionDuration(line.Caption);
             if (voice is not null)
             {
@@ -1328,12 +1322,6 @@ internal sealed partial class CampusConversation : Control
     private static double CaptionDuration(string caption)
     {
         return Math.Clamp(caption.Length * CaptionSecondsPerCharacter, MinimumCaptionDurationSeconds, MaximumCaptionDurationSeconds);
-    }
-
-    private static int CameraHeight(RosterMember member)
-    {
-        return member.NativeCard is { } card &&
-        card.Length > RosterCard.PreviewLength(card) + ConversationHeightOffset ? card[RosterCard.PreviewLength(card) + ConversationHeightOffset] : FallbackConversationHeight;
     }
 
     private void ClearActions()

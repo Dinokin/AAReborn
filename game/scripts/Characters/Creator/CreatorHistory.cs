@@ -109,13 +109,11 @@ internal sealed class CreatorHistory
             return;
         }
 
-        List<CreatorDocument> redoSnapshots = _redo;
         CreatorDocument redoSnapshot = Document.Clone();
-        redoSnapshots.Add(redoSnapshot);
+        _redo.Add(redoSnapshot);
         Document = _undo[^1];
-        List<CreatorDocument> undoSnapshots = _undo;
         int lastUndoIndex = _undo.Count - 1;
-        undoSnapshots.RemoveAt(lastUndoIndex);
+        _undo.RemoveAt(lastUndoIndex);
     }
 
     internal void Redo()
@@ -126,13 +124,11 @@ internal sealed class CreatorHistory
             return;
         }
 
-        List<CreatorDocument> undoSnapshots = _undo;
         CreatorDocument undoSnapshot = Document.Clone();
-        undoSnapshots.Add(undoSnapshot);
+        _undo.Add(undoSnapshot);
         Document = _redo[^1];
-        List<CreatorDocument> redoSnapshots = _redo;
         int lastRedoIndex = _redo.Count - 1;
-        redoSnapshots.RemoveAt(lastRedoIndex);
+        _redo.RemoveAt(lastRedoIndex);
     }
 
     private static bool Same(CreatorDocument a, CreatorDocument b)

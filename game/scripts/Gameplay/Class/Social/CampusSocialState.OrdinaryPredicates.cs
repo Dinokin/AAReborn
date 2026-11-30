@@ -1,3 +1,5 @@
+using AAReborn.Gameplay.Actions;
+
 namespace AAReborn.Gameplay.Class.Social;
 
 internal readonly record struct CampusApologyPredicates(bool LacksSharedOrEarlyApologyCause, bool LacksSharedOrLateApologyCause);
@@ -39,13 +41,9 @@ internal sealed partial class CampusSocialState
         return _daily.ContainsKey((owner, other, action));
     }
 
-    internal bool HasOrdinaryStoredAction(
-        int owner,
-        int other,
-        int action,
-        bool sent)
+    internal bool HasReceivedForceEncounter(int owner, int other)
     {
-        return _actors.TryGetValue(owner, out var actor) && actor.Status.HasOrdinaryStoredAction(other, action, sent);
+        return _actors.TryGetValue(owner, out var actor) && actor.Status.HasReceivedForceEncounter(other);
     }
 
     // 57A2E0 builds all 25x25 slots, including self and absent recipients.
@@ -300,11 +298,12 @@ internal sealed partial class CampusSocialStatus
         }
     }
 
-    internal bool HasOrdinaryStoredAction(int other, int action, bool sent)
+    internal bool HasReceivedForceEncounter(int initiator)
     {
-        return _actions[sent ? 1 : 0]
-        .Any(
-            entry => entry.CounterpartSeat == other && entry.Actions.Any(
-                record => record.ActionId == action));
+        foreach (var entry in _actions[0])
+            if (entry.CounterpartSeat == initiator && entry.Actions.Any(record => record.ActionId == (int)CampusAction.ForceEncounter))
+                return true;
+
+        return false;
     }
 }

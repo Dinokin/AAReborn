@@ -13,7 +13,6 @@ public partial class EncounterScreen
     private void RotateLighting()
     {
         _lighting.Rotate(_prop is not null);
-        ApplyShadowLight();
     }
 
     private void ApplyShadowLight()

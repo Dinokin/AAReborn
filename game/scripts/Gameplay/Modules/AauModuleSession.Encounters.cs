@@ -145,7 +145,7 @@ internal sealed partial class AauModuleSession
         }
     }
 
-    internal AauEncounterContext StartRenderedEncounter(CampusEncounterSession encounter)
+    internal bool StartRenderedEncounter(CampusEncounterSession encounter)
     {
         _renderedEncounter = encounter;
         encounter.ModuleEncounterAi = _encounterAiRequested;
@@ -153,7 +153,7 @@ internal sealed partial class AauModuleSession
         var context = EncounterRoles(encounter);
         Dispatch(new(AauEventId.EncounterStarted, ScriptPlayerSeat, context));
 
-        return context;
+        return context.SwapRequested;
     }
 
     internal AauEncounterContext ChooseRenderedPosition(CampusEncounterSession encounter, int position)
