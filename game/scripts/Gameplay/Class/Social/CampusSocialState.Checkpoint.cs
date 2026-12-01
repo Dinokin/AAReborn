@@ -81,6 +81,9 @@ internal sealed partial class CampusSocialState
             if (_actors.TryGetValue(seat, out var actor))
                 actor.RestoreCheckpoint(saved);
 
+        foreach (var actor in _actors.Values)
+            actor.InvalidateActivityOpinionTargets();
+
         _highestPopularityTier = checkpoint.HighestPopularityTier ?? UnknownPopularityTier;
         _mostPopularSeats.Clear();
         _mostPopularSeats.UnionWith(checkpoint.MostPopularSeats);

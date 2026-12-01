@@ -16,9 +16,13 @@ internal sealed class CampusSocialRelation
     private int[] _tiedAxes = [];
     private int _maxCount;
     private CampusSocialRelation? _planningCopy;
+    private readonly CampusSocialState.Actor? _activityOpinionOwner;
+    private readonly int _activityOpinionTarget;
 
-    internal CampusSocialRelation(RelationProgress? saved)
+    internal CampusSocialRelation(RelationProgress? saved, CampusSocialState.Actor? owner = null, int targetSeat = 0)
     {
+        _activityOpinionOwner = owner;
+        _activityOpinionTarget = targetSeat;
         if (saved is null)
             return;
 
@@ -58,6 +62,7 @@ internal sealed class CampusSocialRelation
 
     internal void ResetPoints()
     {
+        _activityOpinionOwner?.InvalidateActivityOpinion(_activityOpinionTarget);
         _planningCopy = null;
         _tokens.Clear();
         _tiedAxes = [];
@@ -88,6 +93,7 @@ internal sealed class CampusSocialRelation
             return;
         }
 
+        bool hadChanges = Changed;
         _planningCopy = null;
         Changed = true;
         var batch = new List<int>();
@@ -105,6 +111,9 @@ internal sealed class CampusSocialRelation
         }
         if (batch.Count == 0)
         {
+            if (!hadChanges)
+                _activityOpinionOwner?.InvalidateActivityOpinion(_activityOpinionTarget);
+
             return;
         }
 
@@ -150,6 +159,7 @@ internal sealed class CampusSocialRelation
             .Where(
                 axis => Counts[axis] == _maxCount)
             .ToArray();
+        _activityOpinionOwner?.InvalidateActivityOpinion(_activityOpinionTarget);
     }
 
     internal CampusSocialRelation CaptureForPlanning()
@@ -179,6 +189,9 @@ internal sealed class CampusSocialRelation
 
     internal void RestoreChanged(bool changed)
     {
+        if (Changed != changed)
+            _activityOpinionOwner?.InvalidateActivityOpinion(_activityOpinionTarget);
+
         Changed = changed;
         _planningCopy = null;
     }
@@ -975,6 +988,7 @@ internal sealed partial class CampusSocialStatus
                 }
             }
         }
+        InvalidateChangedIntrusionOpinions();
         _planningCopy = null;
     }
 
@@ -1101,6 +1115,9 @@ internal sealed partial class CampusSocialStatus
                 events.Insert(insertionIndex, socialEvent);
             }
         }
+        if (eventType == CampusSocialState.IntrusionHistoryType)
+            InvalidateChangedIntrusionOpinions();
+
         _planningCopy = null;
     }
 
@@ -1169,6 +1186,7 @@ internal sealed partial class CampusSocialStatus
                 _planningCopy = null;
             }
         }
+        InvalidateChangedIntrusionOpinions();
         if (age != MemoryRolloverAge)
         {
             return;

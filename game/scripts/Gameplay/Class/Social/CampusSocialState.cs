@@ -994,9 +994,13 @@ internal sealed partial class CampusSocialState
             var original = SavedProgress(seat);
             Actor newActor = new Actor(seat, member, original, seatsByCharacter)
             {
-                IsPlayer = seat == _playerSeat
+                IsPlayer = seat == _playerSeat,
+                ActivityOpinionState = this
             };
             _actors.Add(seat, newActor);
+            foreach (var observer in _actors.Values)
+                observer.InvalidateActivityOpinion(seat);
+
             if (newcomers && !_initialDay && !_newcomerSeats.Contains(seat))
             {
                 _newcomerSeats.Add(seat);
@@ -1017,7 +1021,7 @@ internal sealed partial class CampusSocialState
                 if (SavedProgress(ownerSeat) is { } ownerProgress && SavedProgress(otherSeat) is not null)
                     ownerProgress.Relationships.TryGetValue(classData.Roster[otherSeat].CharacterId, out saved);
 
-                var relation = new CampusSocialRelation(saved);
+                var relation = new CampusSocialRelation(saved, _actors[ownerSeat], otherSeat);
                 _relationships.Add(relationshipKey, relation);
             }
         }
@@ -1040,6 +1044,7 @@ internal sealed partial class CampusSocialState
         foreach (var (seat, actor) in _actors)
         {
             actor.Card = classData.Roster[seat].NativeCard!;
+            actor.InvalidateActivityOpinionTargets();
         }
 
         _playerSeat = classData.PlayerSeat;
@@ -1154,7 +1159,7 @@ internal sealed partial class CampusSocialState
                     if (seatsByCharacter.TryGetValue(identity, out int partner))
                         _lovers.Add(partner, lover);
             }
-            Status = new CampusSocialStatus(saved?.Memory);
+            Status = new CampusSocialStatus(saved?.Memory, this);
             InitializeOrdinaryRelationshipSlots(saved, seatsByCharacter);
         }
 
@@ -1420,6 +1425,7 @@ internal sealed partial class CampusSocialState
 
         internal void ClearContact(int targetSeat)
         {
+            InvalidateActivityOpinion(targetSeat);
             _clearedContacts.Add(targetSeat);
             _changedOpinions[targetSeat] = OpinionProgress.Initial();
             _ordinarySavedRelationshipSlots.Remove(targetSeat);

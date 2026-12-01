@@ -92,6 +92,8 @@ internal sealed class CampusMotion
     private readonly BoneTrack[] _tracks;
     private Skeleton3D _rig = null!;
     private int[] _bones = [];
+    private Transform3D[]? _heldPose;
+    private float _heldFrame = float.NaN;
     private int _spineIndex;
     private Playback _current;
     private Playback? _pending;
@@ -157,6 +159,7 @@ internal sealed class CampusMotion
     internal void Bind(Skeleton3D rig, string rigPrefix)
     {
         _rig = rig;
+        _heldFrame = float.NaN;
         _bones = new int[_tracks.Length];
         for (int index = 0; index < _tracks.Length; index++)
             _bones[index] = rig.FindBone(_tracks[index].Name);
@@ -332,7 +335,14 @@ internal sealed class CampusMotion
         }
 
         float spineOffset = breathes ? BreathingAmplitude * Mathf.Cos(Mathf.DegToRad(StandingPhaseDegrees)) : 0;
-        float weight = _pending is null ? 0 : FadeWeight(clip);
+        if (_pending is null && clip.StartFrame == clip.EndFrame)
+        {
+            ApplyHeldPose(breathes, spineOffset);
+            return;
+        }
+
+        var pending = _pending;
+        float weight = pending.HasValue ? FadeWeight(clip) : 0;
         for (int index = 0; index < _bones.Length; index++)
         {
             if (_bones[index] < 0)
@@ -340,13 +350,39 @@ internal sealed class CampusMotion
 
             var keys = _tracks[index].Keys;
             var pose = Sample(keys, _current.Frame);
-            if (_pending is { } pending)
-                pose = pose.InterpolateWith(Sample(keys, pending.Frame), weight);
+            if (pending is { } next)
+                pose = pose.InterpolateWith(Sample(keys, next.Frame), weight);
 
             if (breathes && _bones[index] == _spineIndex)
                 pose = pose.TranslatedLocal(Vector3.Up * spineOffset);
 
             _rig.SetBonePose(_bones[index], pose);
+        }
+    }
+
+    private void ApplyHeldPose(bool breathes, float spineOffset)
+    {
+        var poses = _heldPose ??= new Transform3D[_bones.Length];
+        if (_heldFrame != _current.Frame)
+        {
+            for (int index = 0; index < _bones.Length; index++)
+                if (_bones[index] >= 0)
+                    poses[index] = Sample(_tracks[index].Keys, _current.Frame);
+
+            _heldFrame = _current.Frame;
+        }
+
+        for (int index = 0; index < _bones.Length; index++)
+        {
+            int bone = _bones[index];
+            if (bone < 0)
+                continue;
+
+            var pose = poses[index];
+            if (breathes && bone == _spineIndex)
+                pose = pose.TranslatedLocal(Vector3.Up * spineOffset);
+
+            _rig.SetBonePose(bone, pose);
         }
     }
 

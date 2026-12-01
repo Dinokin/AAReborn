@@ -5,8 +5,9 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialStatus
 {
-    internal CampusSocialStatus(MemoryProgress? saved)
+    internal CampusSocialStatus(MemoryProgress? saved, CampusSocialState.Actor? activityOpinionOwner = null)
     {
+        _activityOpinionOwner = activityOpinionOwner;
         if (saved is null)
             return;
 
@@ -55,6 +56,8 @@ internal sealed partial class CampusSocialStatus
 
         foreach (var (historyType, entries) in saved.History)
             _events.Add(historyType, entries.Select(entry => RestoreEvent(historyType, entry)).ToList());
+
+        InvalidateChangedIntrusionOpinions();
     }
 
     internal MemoryProgress Snapshot()

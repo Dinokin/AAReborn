@@ -8,7 +8,7 @@ internal sealed partial class CampusSocialState
     private const int MissedMeetingMoodRow = 8;
     private const int MissedMeetingRelationshipRow = 1;
     private const int PeriodHistoryClass = 2;
-    private const int DayHistoryClass = 3;
+    internal const int DayHistoryClass = 3;
     private int[]? _missedMeetingRelationshipPoints;
 
     internal void SettlePeriod(
