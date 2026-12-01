@@ -1,4 +1,9 @@
-render_mode ambient_light_disabled, specular_disabled, fog_disabled, cull_disabled;
+render_mode ambient_light_disabled, specular_disabled, fog_disabled;
+#ifdef CHARACTER_CULL_FRONT
+render_mode cull_front;
+#else
+render_mode cull_disabled;
+#endif
 #ifdef CHARACTER_DIRECT_TOON_LIGHTING
 render_mode unshaded;
 #endif
@@ -233,9 +238,11 @@ void fragment() {
 #if (defined(CHARACTER_STENCIL_READ) || defined(CHARACTER_ORDERED_DRAW)) && !defined(CHARACTER_TOON_ALPHA)
 	ALPHA = 1.0;
 #endif
+#ifndef CHARACTER_CULL_FRONT
 	if (!two_sided && FRONT_FACING) {
 		discard;
 	}
+#endif
 	vec4 base = use_sharp_decal ? texture(sharp_decal, UV) : texture(decal, UV);
 #ifdef CHARACTER_TOON_ALPHA
 	ALPHA = base.a * opacity;

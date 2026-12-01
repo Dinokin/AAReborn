@@ -32,6 +32,8 @@ public partial class CharacterPreview : TextureRect
     private const int MinimumViewportDimension = 2;
     private const float InitialBlinkDelay = 0.85f;
     private const int EyeTargetFrame = 19;
+    private const string EyeTargetBone = "AS00_N_megane";
+    private const string PelvisTargetBone = "a01_J_Kokan_010";
     private const float BlinkClosingSeconds = 0.08f;
     private const float BlinkOpeningSeconds = 0.14f;
     private const float BlinkTotalSeconds = 0.22f;
@@ -57,6 +59,11 @@ public partial class CharacterPreview : TextureRect
         MouseFilter = MouseFilterEnum.Ignore,
     };
     private Node3D? _model;
+    private Node3D? _gazeTargetModel;
+    private List<GazeRigVersion>? _gazeTargetRigs;
+    private GazeBone? _eyeGazeTarget;
+    private GazeBone? _pelvisGazeTarget;
+    private bool _gazeTargetsDirty;
     private Action<byte[]>? _updatePalette;
     private Action<AauSliderValue[]>? _updateAauSliders;
     private Action<CharacterAppearanceSettings?>? _updateAppearance;
@@ -86,6 +93,9 @@ public partial class CharacterPreview : TextureRect
     private uint _dirtyOutfitParts;
 
     private IReadOnlyList<CharacterMeshPart> _meshParts = [];
+
+    private readonly record struct GazeBone(Skeleton3D Rig, int Index);
+    private readonly record struct GazeRigVersion(Skeleton3D Rig, ulong Version);
 
     public CharacterPreview()
     {
@@ -310,6 +320,7 @@ public partial class CharacterPreview : TextureRect
 
     public override void _ExitTree()
     {
+        SetGazeTargetModel(null);
         if (_conversationView != null)
         {
             ClearModel();
@@ -469,6 +480,7 @@ public partial class CharacterPreview : TextureRect
 
     private void AttachModel(CharacterModel.BuildResult built)
     {
+        SetGazeTargetModel(null);
         _model = built.Model;
         MeshParts = built.MeshParts;
         _wardrobeActions = built.WardrobeActions;
@@ -491,6 +503,7 @@ public partial class CharacterPreview : TextureRect
     {
         if (_model is not null)
         {
+            SetGazeTargetModel(null);
             _viewport.RemoveChild(_model);
             _model.QueueFree();
             _model = null;
@@ -728,22 +741,70 @@ public partial class CharacterPreview : TextureRect
     private Vector3? ConversationTarget(int frame)
     {
         if (_model is not { } model || !IsInstanceValid(model))
-        {
             return null;
-        }
 
-        string name = frame == EyeTargetFrame ? "AS00_N_megane" : "a01_J_Kokan_010";
-        foreach (var rig in model.GetChildren().OfType<Skeleton3D>())
+        if (!ReferenceEquals(_gazeTargetModel, model))
+            SetGazeTargetModel(model);
+        else if (!_gazeTargetsDirty)
+            foreach (var rig in _gazeTargetRigs!)
+                if (rig.Rig.GetVersion() != rig.Version)
+                {
+                    _gazeTargetsDirty = true;
+                    break;
+                }
+
+        if (_gazeTargetsDirty)
+            BindGazeTargets(model);
+
+        var target = frame == EyeTargetFrame ? _eyeGazeTarget : _pelvisGazeTarget;
+
+        return target is { } bone ? model.ToGlobal(bone.Rig.GetBoneGlobalPose(bone.Index).Origin) : null;
+    }
+
+    private void SetGazeTargetModel(Node3D? model)
+    {
+        if (ReferenceEquals(_gazeTargetModel, model))
+            return;
+
+        if (_gazeTargetModel is { } previous && IsInstanceValid(previous))
+            previous.ChildOrderChanged -= InvalidateGazeTargets;
+
+        _gazeTargetModel = model;
+        _gazeTargetRigs?.Clear();
+        _eyeGazeTarget = null;
+        _pelvisGazeTarget = null;
+        _gazeTargetsDirty = true;
+        if (model is not null)
+            model.ChildOrderChanged += InvalidateGazeTargets;
+    }
+
+    private void InvalidateGazeTargets()
+    {
+        _gazeTargetsDirty = true;
+    }
+
+    private void BindGazeTargets(Node3D model)
+    {
+        var rigs = _gazeTargetRigs ??= [];
+        rigs.Clear();
+        _eyeGazeTarget = null;
+        _pelvisGazeTarget = null;
+        int childCount = model.GetChildCount();
+        for (int child = 0; child < childCount; child++)
         {
-            if (rig.FindBone(name) is var bone && bone >= 0)
-            {
-                Vector3 targetInSkeletonSpace = rig.GetBoneGlobalPose(bone).Origin;
+            if (model.GetChild(child) is not Skeleton3D rig)
+                continue;
 
-                return model.ToGlobal(targetInSkeletonSpace);
-            }
+            rigs.Add(new(rig, rig.GetVersion()));
+            if (_eyeGazeTarget is null && rig.FindBone(EyeTargetBone) is var eye && eye >= 0)
+                _eyeGazeTarget = new(rig, eye);
+            if (_pelvisGazeTarget is null && rig.FindBone(PelvisTargetBone) is var pelvis && pelvis >= 0)
+                _pelvisGazeTarget = new(rig, pelvis);
+            if (_eyeGazeTarget is not null && _pelvisGazeTarget is not null)
+                break;
         }
 
-        return null;
+        _gazeTargetsDirty = false;
     }
 
     public override void _Process(double delta)

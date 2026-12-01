@@ -9,11 +9,17 @@ internal static class CharacterStencil
     private const int ReadPriority = -1;
     private const string SpatialDeclaration = "shader_type spatial;";
     private static readonly StringName SourcePathMetadata = "stencil_source_path";
+    private static readonly StringName TwoSided = "two_sided";
     private const string DirectToonSource = "direct_toon_source";
     private static readonly Dictionary<StencilShaderKey, Shader> Shaders = [];
+    private static readonly Dictionary<Shader, StencilShaderKey> HardwareCullKeys = [];
     private static readonly Dictionary<Shader, Shader> DirectToonShaders = [];
+    private static readonly bool UseHardwareToonCulling = OperatingSystem.IsWindows() && RenderingServer.GetCurrentRenderingDriverName() == "vulkan";
 
-    private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass);
+    private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass)
+    {
+        internal bool CullFront { get; init; }
+    }
 
     internal static void Apply(Material material, XxMeshStencil stencil)
     {
@@ -42,7 +48,9 @@ internal static class CharacterStencil
 
         if (material is ShaderMaterial custom)
         {
-            custom.Shader = ShaderVariant(new(custom.Shader, operation, reference, pass));
+            var source = custom.Shader;
+            bool cullFront = UseHardwareToonCulling && CharacterLighting.IsToonShader(source.ResourcePath) && !custom.GetShaderParameter(TwoSided).AsBool();
+            custom.Shader = ShaderVariant(new(source, operation, reference, pass) { CullFront = cullFront });
         }
         else if (material is BaseMaterial3D standard)
         {
@@ -68,6 +76,32 @@ internal static class CharacterStencil
     internal static string SourceShaderPath(Shader shader)
     {
         return shader.ResourcePath.Length == 0 && shader.HasMeta(SourcePathMetadata) ? shader.GetMeta(SourcePathMetadata).AsString() : shader.ResourcePath;
+    }
+
+    internal static bool HasHardwareToonCulling(Material? material)
+    {
+        return UseHardwareToonCulling && material is ShaderMaterial { Shader: { } shader } && HardwareCullKey(shader, shader.HasMeta(DirectToonSource)).HasValue;
+    }
+
+    internal static void UseFragmentToonCulling(Material? material)
+    {
+        if (material is not ShaderMaterial { Shader: { } shader } custom)
+            return;
+
+        bool direct = shader.HasMeta(DirectToonSource);
+        if (HardwareCullKey(shader, direct) is not { } key)
+            return;
+
+        // An in-place change also keeps any other draws sharing this material safe.
+        custom.Shader = ShaderVariant(key with { CullFront = false });
+        SetDirectToonLighting(custom, direct);
+    }
+
+    private static StencilShaderKey? HardwareCullKey(Shader shader, bool direct)
+    {
+        var source = direct ? shader.GetMeta(DirectToonSource).As<Shader>() : shader;
+        lock (Shaders)
+            return HardwareCullKeys.TryGetValue(source, out var key) ? key : null;
     }
 
     internal static void SetDirectToonLighting(ShaderMaterial material, bool direct)
@@ -111,10 +145,13 @@ internal static class CharacterStencil
             string stencilRead = key.Operation == XxStencilOperation.Read ? "\n#define CHARACTER_STENCIL_READ" : "";
             string orderedDraw = key.Pass == CharacterDrawPass.Early ? "" : "\n#define CHARACTER_ORDERED_DRAW";
             string depthTest = key.Pass == CharacterDrawPass.SortWithoutDepthTest ? "\nrender_mode depth_test_disabled;" : "";
-            string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {key.Reference};{stencilRead}{orderedDraw}{depthTest}");
+            string cull = key.CullFront ? "\n#define CHARACTER_CULL_FRONT" : "";
+            string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {key.Reference};{stencilRead}{orderedDraw}{depthTest}{cull}");
             var variant = new Shader { Code = key.Shader.Code.Replace(SpatialDeclaration, header, StringComparison.Ordinal) };
             variant.SetMeta(SourcePathMetadata, key.Shader.ResourcePath);
             Shaders.Add(key, variant);
+            if (key.CullFront)
+                HardwareCullKeys.Add(variant, key);
 
             return variant;
         }
