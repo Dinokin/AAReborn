@@ -27,8 +27,7 @@ internal sealed partial class CampusAutonomy
                 Finish(routine);
             }
 
-            _gatherings.Remove(gathering);
-            _npcOutings.Remove(gathering);
+            RemoveCancelledGathering(gathering);
         }
         foreach (var routine in _routines.Values.Where(
             affectedRoutine => affectedRoutine.Seat == removedSeat ||
@@ -48,11 +47,9 @@ internal sealed partial class CampusAutonomy
         _idleGreetingPoses.Remove(removedSeat);
         _commandDeferrals.Remove(removedSeat);
         _aggregatePerceivedSeats.Remove(removedSeat);
-        foreach (int observer in _aggregatePerceivedSeats.Keys.ToArray())
-        {
-            _aggregatePerceivedSeats[observer] = _aggregatePerceivedSeats[observer].Where(
-                perceivedSeat => perceivedSeat != removedSeat).ToArray();
-        }
+        foreach (var (observer, perceived) in _aggregatePerceivedSeats)
+            if (Array.IndexOf(perceived, removedSeat) >= 0)
+                _aggregatePerceivedSeats[observer] = Array.FindAll(perceived, perceivedSeat => perceivedSeat != removedSeat);
         _publicContactIdle.Remove(removedSeat);
         _encounterObservationTime.Remove(removedSeat);
         _encounterParticipantElapsed.Remove(removedSeat);

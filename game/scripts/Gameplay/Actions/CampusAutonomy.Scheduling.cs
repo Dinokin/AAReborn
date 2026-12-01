@@ -83,9 +83,10 @@ internal sealed partial class CampusAutonomy
 
             // An unoccupied wanderer can notice a pair without first finishing
             // its walk (553220 excludes paired state 7, not locomotion).
-            var unpairedWander = _routines.TryGetValue(actorSeat, out var wanderingRoutine) && wanderingRoutine is { AutomaticPartingDeparture: false, PublicReactionEscape: false } && wanderingRoutine.Plan.Action == (int)CampusAction.None &&
-                                 !wanderingRoutine.Plan.TargetSeat.HasValue && wanderingRoutine.Stage is RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Local or RoutineStage.Acting;
-            var unpairedLink = _routines.TryGetValue(actorSeat, out var observationLink) && OrdinaryLinkCanReact(observationLink);
+            _routines.TryGetValue(actorSeat, out var observationRoutine);
+            var unpairedWander = observationRoutine is { AutomaticPartingDeparture: false, PublicReactionEscape: false, Plan: { Action: (int)CampusAction.None, TargetSeat: null } } &&
+                                 observationRoutine.Stage is RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Local or RoutineStage.Acting;
+            var unpairedLink = observationRoutine is not null && OrdinaryLinkCanReact(observationRoutine);
             if ((!busy.Contains(actorSeat) || unpairedWander || unpairedLink || CanReactDuringContactPursuit(ReadAiActivity(actorSeat))) && (PlanEncounterContinuation(actorSeat, busy) || PlanEncounterObservation(actorSeat, busy)))
                 continue;
 
@@ -137,12 +138,9 @@ internal sealed partial class CampusAutonomy
             }
 
             var subjects = new List<NpcCandidate>();
-            foreach (var candidate in _world.Locations.Keys)
-                if (!IsManualPlayer(candidate) && _world.Location(candidate) is { } candidateLocation)
-                {
-                    var subject = new NpcCandidate(candidate, candidateLocation.Room);
-                    subjects.Add(subject);
-                }
+            foreach (var (candidate, candidateLocation) in _world.Locations)
+                if (!IsManualPlayer(candidate))
+                    subjects.Add(new(candidate, candidateLocation.Room));
 
             if (IsManualPlayer(player) && playerRoom is >= 0 and < PublicActivityRoomLimit && _class.Roster.ContainsKey(player))
             {
@@ -215,10 +213,17 @@ internal sealed partial class CampusAutonomy
             if (candidate.Seat == actorSeat || (IsManualPlayer(candidate.Seat) && PlayerPrompt is null))
                 continue;
 
-            if (IsAvailableOrdinaryTarget(candidate.Seat, busy))
-                candidates.Add(candidate);
-            else if (IsAvailableOrdinaryTarget(candidate.Seat, busy, true))
-                candidates.Add(candidate with { RequiresContactPursuit = true });
+            switch (ClassifyOrdinaryTarget(candidate.Seat, busy, allowPursuit: true))
+            {
+                case OrdinaryTargetAvailability.Ordinary:
+                    candidates.Add(candidate);
+                    break;
+                case OrdinaryTargetAvailability.PursuitOnly:
+                    candidates.Add(candidate with { RequiresContactPursuit = true });
+                    break;
+                case OrdinaryTargetAvailability.Unavailable:
+                    break;
+            }
         }
 
         var modules = _social.Modules;

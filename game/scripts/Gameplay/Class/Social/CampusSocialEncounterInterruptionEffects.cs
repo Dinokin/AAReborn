@@ -32,14 +32,6 @@ internal sealed partial class CampusSocialState
     internal void ApplyEncounterInterruption(CampusEncounterInterruptionResult interruptionResult,
         CampusEncounterRequest? original = null, Func<int>? draw = null)
     {
-        const int effectMoodRows = 34;
-        const int effectMoodColumns = 9;
-        const int endRelationshipRows = 34;
-        const int endRelationshipColumns = 24;
-        const int noticeRelationshipRows = 13;
-        const int noticeRelationshipColumns = 16;
-        const int effectTraitRows = 40;
-        const int effectTraitColumns = 2;
         const int relationshipWidth = 4;
         const int noticeObserverRelationshipRow = 9;
         if (_appliedEncounterInterruptions.TryGetValue(interruptionResult, out _) ||
@@ -55,10 +47,10 @@ internal sealed partial class CampusSocialState
         if (!_loadedEncounterInterruptionEffects)
         {
             _loadedEncounterInterruptionEffects = true;
-            _encounterInterruptionMoods = ReadActivityTable("jg2_01_01_04.lst", effectMoodRows, effectMoodColumns);
-            _encounterEndRelationships = ReadActivityTable("jg2_01_02_04.lst", endRelationshipRows, endRelationshipColumns);
-            _encounterNoticeRelationships = ReadActivityTable("jg2_01_02_05.lst", noticeRelationshipRows, noticeRelationshipColumns);
-            _encounterInterruptionTraits = ReadActivityTable("jg2_00_00_04.lst", effectTraitRows, effectTraitColumns);
+            _encounterInterruptionMoods = ReadInterruptionMoods();
+            _encounterEndRelationships = ReadInterruptionContestRelationships();
+            _encounterNoticeRelationships = ReadInterruptionNoticeRelationships();
+            _encounterInterruptionTraits = ReadInterruptionTraits();
         }
         if (_encounterInterruptionMoods is null || _encounterEndRelationships is null ||
             _encounterNoticeRelationships is null || _encounterInterruptionTraits is null || GetRules() is not { } rules)

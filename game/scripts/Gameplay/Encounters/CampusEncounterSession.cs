@@ -907,14 +907,20 @@ internal sealed class CampusEncounterSession
 
     internal void Simulate(IReadOnlyList<EncounterStyle> styles, Func<int> draw)
     {
-        while (AdvanceSimulation(
-            styles,
-            draw) is not null)
+        SimulationSelection? subsequentSelection = null;
+        while (AdvanceSimulation(styles, draw, ref subsequentSelection) is not null)
         {
         }
     }
 
     internal EncounterStyle? AdvanceSimulation(IReadOnlyList<EncounterStyle> styles, Func<int> draw)
+    {
+        SimulationSelection? subsequentSelection = null;
+
+        return AdvanceSimulation(styles, draw, ref subsequentSelection);
+    }
+
+    private EncounterStyle? AdvanceSimulation(IReadOnlyList<EncounterStyle> styles, Func<int> draw, ref SimulationSelection? subsequentSelection)
     {
         Simulated = true;
         if (_finalized || _simulationEnergy <= 0)
@@ -922,11 +928,7 @@ internal sealed class CampusEncounterSession
             return null;
         }
 
-        bool firstStyle = _styleCount == 0;
-        var selected = ChooseStyle(
-            styles,
-            draw,
-            isFirstStyle: firstStyle);
+        var selected = ChooseStyle(styles, draw, _styleCount == 0, ref subsequentSelection);
         if (selected is null)
         {
             return null;
@@ -967,23 +969,23 @@ internal sealed class CampusEncounterSession
 
     private readonly record struct SimulationCandidate(EncounterStyle Style, int StaminaCost);
 
-    private EncounterStyle? ChooseStyle(IReadOnlyList<EncounterStyle> styles, Func<int> draw, bool isFirstStyle)
+    private readonly record struct SimulationSelection(Dictionary<int, SimulationCandidate[]> Groups, int[] Tickets);
+
+    private EncounterStyle? ChooseStyle(IReadOnlyList<EncounterStyle> styles, Func<int> draw, bool isFirstStyle, ref SimulationSelection? subsequentSelection)
     {
         int preferences = Initiator.Preferences | Recipient.Preferences;
         float preferenceWeight = Math.Clamp(_compatibility, 0, MaximumCompatibility) * (MaximumPreferenceWeight / MaximumCompatibility);
-        var styleGroups = styles
-            .Where(
-                style => CanSelectPosition(style) &&
-                (uint)style.Category < SimulationGroups.Length && (!isFirstStyle || style.Category < (int)EncounterStyleCategory.CaressClimax))
-            .GroupBy(style => SimulationGroups[style.Category])
-            .ToDictionary(group => group.Key, ReadCandidates);
-        var tickets = SimulationGroupTickets.Where(styleGroups.ContainsKey).ToArray();
+        var selection = subsequentSelection ?? BuildSimulationSelection(styles, isFirstStyle);
+        if (!isFirstStyle)
+            subsequentSelection = selection;
+
+        var tickets = selection.Tickets;
         if (tickets.Length == 0)
         {
             return null;
         }
 
-        var candidates = styleGroups[tickets[draw() % tickets.Length]];
+        var candidates = selection.Groups[tickets[draw() % tickets.Length]];
         if (candidates.Length > 1)
             candidates = candidates.OrderByDescending(candidate => candidate.StaminaCost).ToArray();
 
@@ -1006,6 +1008,19 @@ internal sealed class CampusEncounterSession
             cumulativeWeight => selectionThreshold < cumulativeWeight);
 
         return candidates[choice < 0 ? 0 : choice].Style;
+    }
+
+    private SimulationSelection BuildSimulationSelection(IReadOnlyList<EncounterStyle> styles, bool isFirstStyle)
+    {
+        bool IsEligible(EncounterStyle style)
+        {
+            return CanSelectPosition(style) && (uint)style.Category < SimulationGroups.Length &&
+                (!isFirstStyle || style.Category < (int)EncounterStyleCategory.CaressClimax);
+        }
+
+        var groups = styles.Where(IsEligible).GroupBy(style => SimulationGroups[style.Category]).ToDictionary(group => group.Key, ReadCandidates);
+
+        return new(groups, SimulationGroupTickets.Where(groups.ContainsKey).ToArray());
 
         static SimulationCandidate[] ReadCandidates(IGrouping<int, EncounterStyle> group)
         {

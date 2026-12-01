@@ -225,11 +225,13 @@ internal sealed partial class CampusAutonomy
     private void UpdateEncounterParticipantReactions(Routine routine, NpcEncounterState encounter)
     {
         var request = encounter.Session.Request;
+        if (request.EncounterRoom is < 0 or >= PublicActivityRoomLimit)
+            return;
+
         var originalFirstSeat = encounter.Session.InitiatorIsFirst ? request.InitiatorSeat : request.RecipientSeat;
         var originalSecondSeat = encounter.Session.InitiatorIsFirst ? request.RecipientSeat : request.InitiatorSeat;
-        CampusEncounterReaction? reaction = null;
-        foreach (var participantSeat in new[] { originalFirstSeat, originalSecondSeat })
-            reaction = SelectEncounterParticipantReaction(participantSeat, request, _publicContactFrameMilliseconds) ?? reaction;
+        var firstReaction = SelectPublicEncounterParticipantReaction(originalFirstSeat, request, _publicContactFrameMilliseconds);
+        var reaction = SelectPublicEncounterParticipantReaction(originalSecondSeat, request, _publicContactFrameMilliseconds) ?? firstReaction;
 
         switch (reaction)
         {
@@ -253,9 +255,11 @@ internal sealed partial class CampusAutonomy
 
     private CampusEncounterReaction? SelectEncounterParticipantReaction(int participant, CampusEncounterRequest request, double milliseconds)
     {
-        if (request.EncounterRoom is < 0 or >= PublicActivityRoomLimit)
-            return null;
+        return request.EncounterRoom is < 0 or >= PublicActivityRoomLimit ? null : SelectPublicEncounterParticipantReaction(participant, request, milliseconds);
+    }
 
+    private CampusEncounterReaction? SelectPublicEncounterParticipantReaction(int participant, CampusEncounterRequest request, double milliseconds)
+    {
         var perception = ReadPublicPerception(participant);
         if (perception.PerceivedSeats.Length <= MinimumParticipantReactionWitnesses)
             return null;

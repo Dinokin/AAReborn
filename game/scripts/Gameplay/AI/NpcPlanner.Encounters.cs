@@ -37,9 +37,6 @@ internal sealed partial class NpcPlanner
         const int announceCheatingAction = 89;
         const int soloEncounterWitnessHistoryType = 8;
         const int encounterReactionHistoryType = 53;
-        const int compatibilityDeltaHistoryType = 47;
-        const int historyMaximumClassExclusive = 3;
-        const int historyValueThreshold = 299;
         const int dangerousCycleRisk = 2;
         // The remaining stock 05_02 factors for these four actions are emitted by 0x57B1E0.
         var roster = details.Roster.Keys.Where(
@@ -136,13 +133,6 @@ internal sealed partial class NpcPlanner
             1);
 
         AddCoefficientRowIf(coefficientRows, 192, actorRecentlyReactedToEncounter);
-        bool dayClassCompatibilityDeltaSumExceedsThreshold = social.History(actorSeat, compatibilityDeltaHistoryType)
-                .Where(
-                    entry => entry.Class < historyMaximumClassExclusive)
-                .Sum(
-                    entry => entry.Payload) > historyValueThreshold;
-
-        AddCoefficientRowIf(coefficientRows, 199, dayClassCompatibilityDeltaSumExceedsThreshold);
         bool teacherHasAboveLowVirtue = actorSeat == GameSession.TeacherSeat && virtue > 1;
 
         AddCoefficientRowIf(coefficientRows, 210, teacherHasAboveLowVirtue);

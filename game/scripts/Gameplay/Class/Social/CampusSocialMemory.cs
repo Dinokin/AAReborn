@@ -972,15 +972,29 @@ internal sealed partial class CampusSocialStatus
                 if (entry.HistoryType >= HistoryPolicies.Length)
                     continue;
 
-                byte[] remaining = entry.Seats.Where(
-                    participantSeat => participantSeat != seat).ToArray();
-                var policy = HistoryPolicies[entry.HistoryType];
-                if (!policy.HasFlag(HistoryPolicy.RetainSeatsOnRemoval) || remaining.Length == 0)
+                if ((HistoryPolicies[entry.HistoryType] & HistoryPolicy.RetainSeatsOnRemoval) == HistoryPolicy.None || entry.Seats.Length == 0)
+                {
+                    entries.RemoveAt(index);
+                    continue;
+                }
+
+                int remainingCount = 0;
+                foreach (byte participantSeat in entry.Seats)
+                    if (participantSeat != seat)
+                        remainingCount++;
+
+                if (remainingCount == 0)
                 {
                     entries.RemoveAt(index);
                 }
-                else if (remaining.Length != entry.Seats.Length)
+                else if (remainingCount != entry.Seats.Length)
                 {
+                    var remaining = new byte[remainingCount];
+                    int destination = 0;
+                    foreach (byte participantSeat in entry.Seats)
+                        if (participantSeat != seat)
+                            remaining[destination++] = participantSeat;
+
                     entries[index] = entry with
                     {
                         Seats = remaining
@@ -1025,7 +1039,7 @@ internal sealed partial class CampusSocialStatus
         _planningCopy = null;
     }
 
-    internal void RecordEvent(int eventType, int eventPayload, params int[] seats)
+    internal void RecordEvent(int eventType, int eventPayload, params ReadOnlySpan<int> seats)
     {
         RecordRuntimeEvent(
             eventType,
@@ -1040,7 +1054,7 @@ internal sealed partial class CampusSocialStatus
         int eventType,
         int eventPayload,
         int runtimeValue,
-        params int[] seats)
+        params ReadOnlySpan<int> seats)
     {
         if ((uint)eventType >= HistoryPolicies.Length)
         {
@@ -1054,8 +1068,9 @@ internal sealed partial class CampusSocialStatus
         }
 
         HistoryPolicy historyPolicy = HistoryPolicies[eventType];
-        byte[] tuple = seats.Select(
-            seat => unchecked((byte)seat)).ToArray();
+        byte[] tuple = seats.IsEmpty ? [] : new byte[seats.Length];
+        for (int index = 0; index < seats.Length; index++)
+            tuple[index] = unchecked((byte)seats[index]);
         if ((historyPolicy & HistoryPolicy.Clear) != HistoryPolicy.None)
         {
             events.Clear();

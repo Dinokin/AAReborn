@@ -12,6 +12,7 @@ internal sealed partial class NpcPlanner
     private const int OrdinaryRecipientHighGrade = 5;
     private const int OrdinaryRecipientGradeGap = 4;
     private const int OrdinaryRecipientStalkFromAfarAction = 107;
+    private static ReadOnlySpan<int> OrdinarySlapOrFightHistoryTypes => [28, 29, OrdinaryFightResultHistoryType];
 
     // These 57E960 flags are shared by every recipient/about column. Keep their
     // conditions separate from execution eligibility and the shipped coefficients.
@@ -37,6 +38,8 @@ internal sealed partial class NpcPlanner
         var actorActivity = social.AiActivity(actorSeat);
         var recipientActivity = social.AiActivity(recipient);
         var (highest, matchesPreviousLoveRecord) = EmitOrdinaryHistoryFlags(coefficientRows, evaluation, inputs, affection);
+        var popularity = GetOrdinaryPopularity(inputs);
+        int recipientTier = popularity.Tiers[recipient];
         if (!encounter)
         {
             bool evaluatedCandidateIsPlayer = recipient == details.PlayerSeat;
@@ -157,18 +160,7 @@ internal sealed partial class NpcPlanner
             recipient);
 
         AddCoefficientRowIf(coefficientRows, 50, isBeforeClassWithCandidateContactHistory);
-        bool chivalrousWithRecentSlapOrFightHistoryWithCandidateFirst = social.HasTrait(actorSeat, 6) && new[]
-            {
-                28,
-                29,
-                30
-            }.Any(
-                historyType => social.HasHistoryEvent(
-                    actorSeat,
-                    historyType,
-                    null,
-                    2,
-                    recipient));
+        bool chivalrousWithRecentSlapOrFightHistoryWithCandidateFirst = social.HasTrait(actorSeat, 6) && HasRecentSlapOrFightWithCandidateFirst();
 
         AddCoefficientRowIf(coefficientRows, 62, chivalrousWithRecentSlapOrFightHistoryWithCandidateFirst);
         bool chivalrousLoverOrdinalConditionApplies = social.ChivalrousActorHasMaleRecipientLoverOrdinalMatch(actorSeat, recipient);
@@ -179,7 +171,7 @@ internal sealed partial class NpcPlanner
             historyEvent.Seats.Length > 1 && historyEvent.Seats[1] != actorSeat && Affinity(actorSeat, historyEvent.Seats[1], social) < 2);
 
         AddCoefficientRowIf(coefficientRows, 64, chivalrousWithCandidateCommandHistoryAndPositiveAffinityRecipient);
-        bool meddlesomeWithLikedLowPopularityCandidate = social.HasTrait(actorSeat, 20) && social.RelationshipLevel(actorSeat, recipient, 1) < 2 && social.PopularityTier(recipient) < 2;
+        bool meddlesomeWithLikedLowPopularityCandidate = social.HasTrait(actorSeat, 20) && social.RelationshipLevel(actorSeat, recipient, 1) < 2 && recipientTier < 2;
 
         AddCoefficientRowIf(coefficientRows, 80, meddlesomeWithLikedLowPopularityCandidate);
         if (social.HasTrait(actorSeat, 26) && love < 2)
@@ -200,8 +192,7 @@ internal sealed partial class NpcPlanner
         bool teacherCandidateDuringCampusTime = recipient == GameSession.TeacherSeat && OrdinaryCampusTime(period, details);
 
         AddCoefficientRowIf(coefficientRows, 123, teacherCandidateDuringCampusTime);
-        bool teacherActorWithLowestPopularityCandidate = actorSeat == GameSession.TeacherSeat && roster.All(
-            comparisonSeat => social.PopularityTier(comparisonSeat) >= social.PopularityTier(recipient));
+        bool teacherActorWithLowestPopularityCandidate = actorSeat == GameSession.TeacherSeat && recipientTier == popularity.LowestTier;
 
         AddCoefficientRowIf(coefficientRows, 120, teacherActorWithLowestPopularityCandidate);
         bool candidateHasRecentFightLossWithoutActor = social.History(recipient, 30).Any(
@@ -564,6 +555,15 @@ internal sealed partial class NpcPlanner
 
         AddCoefficientRowIf(coefficientRows, 359, candidateTracksSomeoneElse);
         AddCoefficientRowIf(coefficientRows, 360, apology.LacksSharedOrLateApologyCause);
+
+        bool HasRecentSlapOrFightWithCandidateFirst()
+        {
+            foreach (int historyType in OrdinarySlapOrFightHistoryTypes)
+                if (social.HasHistoryEvent(actorSeat, historyType, null, 2, recipient))
+                    return true;
+
+            return false;
+        }
 
         IEnumerable<CampusSocialEvent> PairHistory(int ownerSeat, int firstHistoryType, int secondHistoryType)
         {

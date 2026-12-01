@@ -338,9 +338,15 @@ internal sealed partial class CampusAutonomy
             if (_routines.TryGetValue(participantSeat, out var routine))
                 Finish(routine);
 
+        RemoveCancelledGathering(gathering);
+        PlayerActivityFinished?.Invoke(gathering.ActionId, gathering.Initiator, gathering.Invitees, false, null);
+    }
+
+    private void RemoveCancelledGathering(Gathering gathering)
+    {
         _gatherings.Remove(gathering);
         _npcOutings.Remove(gathering);
-        PlayerActivityFinished?.Invoke(gathering.ActionId, gathering.Initiator, gathering.Invitees, false, null);
+        _npcGathers.Remove(gathering);
     }
 
     // Destinations for the original With and WithNonChat tasks (59CCE0).

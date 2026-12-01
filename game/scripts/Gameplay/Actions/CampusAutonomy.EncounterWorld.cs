@@ -185,8 +185,14 @@ internal sealed partial class CampusAutonomy
 
     internal bool IsEncounterParticipant(int participantSeat)
     {
-        return _encounterParticipants.Contains(participantSeat) || IsThreeCharacterParticipant(participantSeat) || _npcEncounters.Values
-            .Any(encounter => encounter.Session.Request.InitiatorSeat == participantSeat || encounter.Session.Request.RecipientSeat == participantSeat);
+        if (_encounterParticipants.Contains(participantSeat) || IsThreeCharacterParticipant(participantSeat))
+            return true;
+
+        foreach (var encounter in _npcEncounters.Values)
+            if (encounter.Session.Request.Includes(participantSeat))
+                return true;
+
+        return false;
     }
 
     private sealed record RenderedEncounterPose(CampusActorLocation Player, SelectedPlayerIdentity PlayerIdentity, CampusActorLocation Partner, SelectedPlayerIdentity PartnerIdentity)
@@ -287,7 +293,7 @@ internal sealed partial class CampusAutonomy
         {
             foreach (var routine in _routines.Values.Where(routine => routine.Gathering == gathering).ToArray()) Finish(routine);
 
-            _gatherings.Remove(gathering);
+            RemoveCancelledGathering(gathering);
         }
     }
 
@@ -357,33 +363,74 @@ internal sealed partial class CampusAutonomy
         _encounterObservationTime[observer] = Math.Min(EncounterObservationDelaySeconds, elapsed);
         if (elapsed < EncounterObservationDelaySeconds) return false;
 
-        var requests = _npcEncounters.Values.Select(static encounter => encounter.Session.Request).ToList();
-        if (_observedEncounter is { } manual && EncounterObservationAllowed?.Invoke() != false)
+        var requests = _npcEncounters.Count == 0 ? null : _npcEncounters.Values.Select(static encounter => encounter.Session.Request).ToList();
+        var manual = _observedEncounter;
+        var manualGate = EncounterObservationAllowed;
+        bool calledManualGate = manual is not null && manualGate is not null;
+        if (manual is not null && manualGate?.Invoke() == false)
+            manual = null;
+
+        if (requests is null)
+            return manual is not null && CanObserveEncounterRequest(observerLocation, manual) && !RemembersEncounterPair(manual) &&
+                PlanVisiblePair(manual, calledManualGate || manual.Includes(_class.PlayerSeat));
+
+        if (manual is not null)
             requests.Add(manual);
 
-        requests.RemoveAll(request => request.EncounterRoom is < 0 or >= PublicActivityRoomLimit ||
-                                      (request == _observedEncounter && _activeEncounterInterruption is not null) ||
-                                      !TryTargetLocation(request.InitiatorSeat, out var initiatorLocation) ||
-                                      !TryTargetLocation(request.RecipientSeat, out var recipientLocation) ||
-                                      observerLocation.Room != initiatorLocation.Room || observerLocation.Room != recipientLocation.Room ||
-                                      !(CanObserveEncounter(observerLocation.Pose, initiatorLocation.Pose) || CanObserveEncounter(observerLocation.Pose, recipientLocation.Pose)) ||
-                                      !HasVisibleEncounterMotion(request));
+        // Injected draws and player lookups can change the scene after a pair was filtered.
+        bool revalidateSelection = _callbacks.Draw is not null || calledManualGate;
+        int eligibleCount = 0;
+        for (int index = 0; index < requests.Count; index++)
+        {
+            var request = requests[index];
+            revalidateSelection |= request.Includes(_class.PlayerSeat);
+            if (CanObserveEncounterRequest(observerLocation, request))
+                requests[eligibleCount++] = request;
+        }
 
-        var used = new bool[requests.Count];
-        for (var attempt = 0; attempt < requests.Count; attempt++)
+        if (eligibleCount == 0)
+            return false;
+
+        var used = new bool[eligibleCount];
+        for (var attempt = 0; attempt < eligibleCount; attempt++)
         {
             int selected = CampusRandom.DrawUntriedIndex(used, _draw);
             var request = requests[selected];
-            var firstRemembered = _publicReactions.RemembersPair(observer, request.InitiatorSeat, request.RecipientSeat, NpcReactionCategory.Encounter);
-            var secondRemembered = _publicReactions.RemembersPair(observer, request.RecipientSeat, request.InitiatorSeat, NpcReactionCategory.Encounter);
-            if (firstRemembered && secondRemembered)
+            if (RemembersEncounterPair(request))
                 continue;
 
             //5938D0 stops at the first unremembered pair, including zero weights.
-            return PlanEncounterPairObservation(observer, busy, request);
+            return PlanVisiblePair(request, revalidateSelection);
         }
 
         return false;
+
+        bool RemembersEncounterPair(CampusEncounterRequest request)
+        {
+            bool firstRemembered = _publicReactions.RemembersPair(observer, request.InitiatorSeat, request.RecipientSeat, NpcReactionCategory.Encounter);
+            bool secondRemembered = _publicReactions.RemembersPair(observer, request.RecipientSeat, request.InitiatorSeat, NpcReactionCategory.Encounter);
+
+            return firstRemembered && secondRemembered;
+        }
+
+        bool PlanVisiblePair(CampusEncounterRequest request, bool revalidate)
+        {
+            if (!revalidate)
+                return PlanEncounterPairObservation(observer, busy, request, observerLocation.Room);
+
+            return _world.Location(observer) is { } currentLocation && CanObserveEncounterRequest(currentLocation, request) &&
+                PlanEncounterPairObservation(observer, busy, request, currentLocation.Room);
+        }
+    }
+
+    private bool CanObserveEncounterRequest(in CampusActorLocation observer, CampusEncounterRequest request)
+    {
+        return request.EncounterRoom is >= 0 and < PublicActivityRoomLimit &&
+            (request != _observedEncounter || _activeEncounterInterruption is null) &&
+            TryTargetLocation(request.InitiatorSeat, out var initiatorLocation) && TryTargetLocation(request.RecipientSeat, out var recipientLocation) &&
+            observer.Room == initiatorLocation.Room && observer.Room == recipientLocation.Room &&
+            (CanObserveEncounter(observer.Pose, initiatorLocation.Pose) || CanObserveEncounter(observer.Pose, recipientLocation.Pose)) &&
+            HasVisibleEncounterMotion(request);
     }
 
     private bool HasVisibleEncounterMotion(CampusEncounterRequest request)
@@ -392,34 +439,31 @@ internal sealed partial class CampusAutonomy
                ReadAiActivity(request.RecipientSeat).GestureId is >= (int)CampusGesture.HugReceive and <= (int)CampusGesture.EncounterPrimarySelector19 or >= (int)CampusGesture.EncounterSecondarySelector20 and <= (int)CampusGesture.EncounterPrimarySelector25;
     }
 
-    private bool PlanEncounterPairObservation(int observer, HashSet<int> busy, CampusEncounterRequest request)
+    private bool PlanEncounterPairObservation(int observer, HashSet<int> busy, CampusEncounterRequest request, int room)
     {
-        if (request.EncounterRoom is < 0 or >= PublicActivityRoomLimit ||
-            (request == _observedEncounter && _activeEncounterInterruption is not null) ||
-            _world.Location(observer) is not { } actor ||
-            !TryTargetLocation(request.InitiatorSeat, out var initiatorLocation) ||
-            !TryTargetLocation(request.RecipientSeat, out var recipientLocation))
-            return false;
+        var others = new List<int>();
+        foreach (var (seat, location) in _world.Locations)
+            if (seat != observer && location.Room == room)
+                others.Add(seat);
 
-        var seen = actor.Room == initiatorLocation.Room && actor.Room == recipientLocation.Room && (CanObserveEncounter(actor.Pose, initiatorLocation.Pose) || CanObserveEncounter(actor.Pose, recipientLocation.Pose));
-        if (!seen)
-            // 51B0A0 removes a remembered pair once its actors leave perception.
-            return false;
-        if (!HasVisibleEncounterMotion(request))
-            return false;
-
-        var others = _world.Locations.Keys.Where(seat => seat != observer && _world.Location(seat) is { } otherLocation && otherLocation.Room == actor.Room).ToList();
-        if (IsManualPlayer(_class.PlayerSeat) && observer != _class.PlayerSeat && _callbacks.PlayerLocation().Room == actor.Room && !others.Contains(_class.PlayerSeat))
+        if (IsManualPlayer(_class.PlayerSeat) && observer != _class.PlayerSeat && _callbacks.PlayerLocation().Room == room && !others.Contains(_class.PlayerSeat))
             others.Add(_class.PlayerSeat);
 
-        var encounterSeats = _class.Roster.Keys.Where(
-            IsEncounterParticipant).ToHashSet();
-        //590E10 row119 reads A.64!=−1.106/107 never assign that role on
-        //either actor merely by storing their one-sided selected model.
-        var paired = _class.Roster.Keys.Where(seat => ReadAiActivity(seat).ObservationMode != CampusObservationMode.None).ToHashSet();
-        var isGroupEncounterPair = request.GroupActionId == EncounterGroupAction;
-        var isForcedEncounter = request.ActionId == (int)CampusAction.ForceEncounter;
-        var weights = _social.EncounterObserverWeights(observer, request.InitiatorSeat, request.RecipientSeat, others, encounterSeats, paired, isGroupEncounterPair, isForcedEncounter);
+        int encounterParticipantCount = 0;
+        bool hasObservationMode = false;
+        foreach (var seat in others)
+        {
+            if (!_class.Roster.ContainsKey(seat))
+                continue;
+
+            if (IsEncounterParticipant(seat))
+                encounterParticipantCount++;
+
+            // 590E10 row119 reads A.64!=−1. A one-sided selection does not set that role.
+            hasObservationMode |= ReadAiActivity(seat).ObservationMode != CampusObservationMode.None;
+        }
+
+        var weights = _social.EncounterObserverWeights(observer, request, new(others, encounterParticipantCount, hasObservationMode));
         if (CampusEncounterObserverRules.SelectPairOperation(weights, OperationEnabled, _draw) is not { } reactionToken)
             return false;
 
@@ -445,7 +489,7 @@ internal sealed partial class CampusAutonomy
             _social.RecordEncounterReactionPrelude(observer, reactionTargetSeat, originalOtherSeat);
 
         if (reactionToken == (int)NpcReactionToken.AlternatePartner)
-            reactionTargetSeat = SelectEncounterAlternativePartner(observer, actor.Room);
+            reactionTargetSeat = SelectEncounterAlternativePartner(observer, room);
 
         if (reactionToken is (int)NpcReactionToken.ContestEncounter or (int)NpcReactionToken.StopEncounter or (int)NpcReactionToken.Observe or (int)NpcReactionToken.ObserveAlternate or (int)NpcReactionToken.JoinThreeCharacter or (int)NpcReactionToken.AlternatePartner && reactionTargetSeat < 0)
             return false;
@@ -455,7 +499,7 @@ internal sealed partial class CampusAutonomy
 
         var reactionChoice = new NpcReactionChoice((int)NpcReactionCategory.Encounter, reactionToken, reactionTargetSeat, originalOtherSeat);
         if (reactionToken is (int)NpcReactionToken.OutgoingSummons or (int)NpcReactionToken.IncomingSummons)
-            SummonEncounterObservers(actor.Room, reactionChoice, busy);
+            SummonEncounterObservers(room, reactionChoice, busy);
 
         PrepareEncounterReaction(observer, reactionToken);
         _social.ApplyEncounterObservation(reactionToken, observer, reactionTargetSeat, originalOtherSeat, _draw);
@@ -520,7 +564,7 @@ internal sealed partial class CampusAutonomy
 
         bool EscapeEncounterObservation()
         {
-            BeginPublicReactionEscape(observer, actor.Room, reactionChoice, busy);
+            BeginPublicReactionEscape(observer, room, reactionChoice, busy);
             _encounterObservationTime[observer] = 0;
 
             return true;
@@ -528,7 +572,7 @@ internal sealed partial class CampusAutonomy
 
         bool DispatchEncounterObservationTask()
         {
-            var accepted = DispatchEncounterObserverTask(observer, actor.Room, reactionChoice, busy);
+            var accepted = DispatchEncounterObserverTask(observer, room, reactionChoice, busy);
             if (accepted) _encounterObservationTime[observer] = 0;
 
             return accepted;
@@ -538,7 +582,7 @@ internal sealed partial class CampusAutonomy
         {
             _encounterObservationTime[observer] = 0;
 
-            return BeginEncounterGroup(observer, actor.Room, busy);
+            return BeginEncounterGroup(observer, room, busy);
         }
 
         bool AcceptEmptyEncounterObservation()
@@ -559,8 +603,8 @@ internal sealed partial class CampusAutonomy
                 NpcReactionToken.None or NpcReactionToken.NoneAlternate or NpcReactionToken.Escape or NpcReactionToken.FightIntervention or NpcReactionToken.ContestConversation or NpcReactionToken.ConversationIntervention or NpcReactionToken.Observe or NpcReactionToken.ObserveAlternate or NpcReactionToken.Gather or NpcReactionToken.OutgoingSummons or NpcReactionToken.IncomingSummons or NpcReactionToken.SummonTeacher or NpcReactionToken.GoAway or NpcReactionToken.Insult or NpcReactionToken.Fight or NpcReactionToken.PublicSlap or NpcReactionToken.Remember or NpcReactionToken.EncounterGroup => throw new InvalidOperationException("Unknown native encounter observer operation."),
                 _ => throw new InvalidOperationException("Unknown native encounter observer operation."),
             };
-            var plan = new NpcPlan((int)approach.Action, reactionTargetSeat, actor.Room, reactionToken == (int)NpcReactionToken.AlternatePartner ? null : originalOtherSeat);
-            var observerRunning = ShouldRun(observer, actor.Room, plan);
+            var plan = new NpcPlan((int)approach.Action, reactionTargetSeat, room, reactionToken == (int)NpcReactionToken.AlternatePartner ? null : originalOtherSeat);
+            var observerRunning = ShouldRun(observer, room, plan);
             var routine = new Routine(observer, plan, observerRunning);
             if (!PrepareLeg(routine))
             {
@@ -571,7 +615,7 @@ internal sealed partial class CampusAutonomy
             _routines[observer] = routine;
             busy.Add(observer);
             _encounterObservationTime[observer] = 0;
-            PlayPublicVoiceCue(observer, actor.Room, approach.Cue);
+            PlayPublicVoiceCue(observer, room, approach.Cue);
 
             return true;
         }

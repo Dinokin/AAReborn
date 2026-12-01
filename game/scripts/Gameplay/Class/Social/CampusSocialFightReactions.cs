@@ -102,13 +102,7 @@ internal sealed partial class CampusSocialState
         }
         // Same common592D80 tail as intrusion reactions, with BOTH copied
         // relationship blocks and both mood-source targets populated.
-        if (!_loadedReactionEffects)
-        {
-            _loadedReactionEffects = true;
-            _reactionRelationships = ReadActivityTable("jg2_01_02_08.lst", 25, 4);
-            _reactionMoods = ReadActivityTable("jg2_01_01_07.lst", 28, 9);
-            _reactionMoodTraits = ReadActivityTable("jg2_00_00_04.lst", 40, 2);
-        }
+        LoadReactionEffects();
         if (_reactionRelationships is null || _reactionMoods is null || _reactionMoodTraits is null)
         {
             return false;

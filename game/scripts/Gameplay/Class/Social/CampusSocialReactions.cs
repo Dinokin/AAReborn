@@ -25,6 +25,17 @@ internal sealed partial class CampusSocialState
     private float[][]? _reactionMoodTraits;
     private bool _loadedReactionEffects;
 
+    private void LoadReactionEffects()
+    {
+        if (_loadedReactionEffects)
+            return;
+
+        _loadedReactionEffects = true;
+        _reactionRelationships = ReadActivityTable("jg2_01_02_08.lst", ReactionRelationshipRows, ReactionRelationshipColumns);
+        _reactionMoods = ReadActivityTable("jg2_01_01_07.lst", ReactionMoodRows, ReactionMoodColumns);
+        _reactionMoodTraits = ReadActivityTable("jg2_00_00_04.lst", ReactionMoodTraitRows, ReactionMoodTraitColumns);
+    }
+
     internal int[] IntrusionReactionWeights(
         int reactionCategory,
         int observer,
@@ -144,13 +155,7 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
-        if (!_loadedReactionEffects)
-        {
-            _loadedReactionEffects = true;
-            _reactionRelationships = ReadActivityTable("jg2_01_02_08.lst", ReactionRelationshipRows, ReactionRelationshipColumns);
-            _reactionMoods = ReadActivityTable("jg2_01_01_07.lst", ReactionMoodRows, ReactionMoodColumns);
-            _reactionMoodTraits = ReadActivityTable("jg2_00_00_04.lst", ReactionMoodTraitRows, ReactionMoodTraitColumns);
-        }
+        LoadReactionEffects();
         if (_reactionRelationships is null || _reactionMoods is null || _reactionMoodTraits is null ||
             GetRules() is not { } rules)
         {

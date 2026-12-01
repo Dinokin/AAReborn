@@ -48,7 +48,7 @@ internal sealed partial class CampusSocialState
 
         if (_recent.Any(entry => entry.Key.Recipient == observer && entry.Key.Action == (int)CampusAction.EncourageFriendliness && entry.Value.Acceptances > 0))
             rows.Add(122);
-        int alternativeCount = EncounterAlternativePartners(observer, roomSeats).Count;
+        int alternativeCount = EncounterAlternativeCount(actor, roomSeats);
         if (alternativeCount < 2)
             rows.Add(alternativeCount == 1 ? 124 : 125);
         if (RecentlyAskedToIgnore(actor, perceived))
@@ -71,23 +71,27 @@ internal sealed partial class CampusSocialState
         var actor = _actors[observer];
         var eligible = new List<int>();
         foreach (int candidateSeat in candidates)
-        {
-            var activity = AiActivity(candidateSeat);
-            if (!CanSelectEncounterAlternative(activity))
-            {
-                continue;
-            }
-
-            if (actor.HasLover(candidateSeat) && RelationshipLevel(observer, candidateSeat, 0) == 0 &&
-                actor.Status.PairEncounterCount(candidateSeat) != 0 &&
-                actor.Status.EncounterAgreement(1, candidateSeat) is not 0 &&
-                actor.Status.EncounterAgreement(0, candidateSeat) is null && !RecentlyAskedToIgnore(actor, candidateSeat))
-            {
+            if (CanSelectEncounterAlternative(actor, candidateSeat))
                 eligible.Add(candidateSeat);
-            }
-        }
 
         return eligible;
+    }
+
+    private int EncounterAlternativeCount(Actor actor, IReadOnlyList<int> candidates)
+    {
+        int eligible = 0;
+        for (int index = 0; index < candidates.Count; index++)
+            if (CanSelectEncounterAlternative(actor, candidates[index]) && ++eligible == 2)
+                break;
+
+        return eligible;
+    }
+
+    private bool CanSelectEncounterAlternative(Actor actor, int candidateSeat)
+    {
+        return CanSelectEncounterAlternative(AiActivity(candidateSeat)) && actor.HasLover(candidateSeat) && RelationshipLevel(actor.Seat, candidateSeat, 0) == 0 &&
+            actor.Status.PairEncounterCount(candidateSeat) != 0 && actor.Status.EncounterAgreement(1, candidateSeat) is not 0 &&
+            actor.Status.EncounterAgreement(0, candidateSeat) is null && !RecentlyAskedToIgnore(actor, candidateSeat);
     }
 
     private static bool RecentlyAskedToIgnore(Actor actor, int seat)

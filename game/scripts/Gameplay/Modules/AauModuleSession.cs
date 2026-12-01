@@ -229,10 +229,12 @@ internal sealed partial class AauModuleSession
 
     private static void ExcludeDependentAttachments(Attachment[] attachments)
     {
-        var excluded = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? excluded = null;
         foreach (var attachment in attachments)
             if (attachment.Failure is not AauBindingFailure.None)
-                excluded.Add(attachment.Program.Name);
+                (excluded ??= new(StringComparer.Ordinal)).Add(attachment.Program.Name);
+        if (excluded is null)
+            return;
 
         bool changed;
         do
@@ -297,7 +299,7 @@ internal sealed partial class AauModuleSession
 
     internal void Synchronize(ClassData details)
     {
-        foreach (var (seat, state) in _members.ToArray())
+        foreach (var (seat, state) in _members)
             if (details.Roster.GetValueOrDefault(seat)?.CharacterId != state.CharacterId)
                 RemoveState(seat, state);
 
