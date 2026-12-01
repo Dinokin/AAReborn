@@ -98,18 +98,7 @@ internal partial class CharacterLiquidEffect : Node3D
     {
         _bodies = _physics.LiquidBodies();
         _targetPhysics?.RegisterLiquidSource(_physics);
-        foreach (var skeleton in _target.FindChildren("*", "Skeleton3D", owned: false).Cast<Skeleton3D>())
-        {
-            if (IsAncestorOf(skeleton))
-            {
-                continue;
-            }
-            for (int boneIndex = 0, boneCount = skeleton.GetBoneCount(); boneIndex < boneCount; boneIndex++)
-            {
-                string name = skeleton.GetBoneName(boneIndex);
-                _targetBones.TryAdd(name, new(skeleton, boneIndex));
-            }
-        }
+        BindTargetBones();
         for (int bodyIndex = 0; bodyIndex < _bodies.Length; bodyIndex++)
         {
             var body = _bodies[bodyIndex];
@@ -148,6 +137,22 @@ internal partial class CharacterLiquidEffect : Node3D
     public override void _ExitTree()
     {
         _targetPhysics?.UnregisterLiquidSource(_physics);
+    }
+
+    internal void BindTargetBones()
+    {
+        _targetBones.Clear();
+        foreach (var skeleton in _target.FindChildren("*", "Skeleton3D", owned: false).Cast<Skeleton3D>())
+        {
+            if (IsAncestorOf(skeleton))
+                continue;
+
+            for (int bone = 0, boneCount = skeleton.GetBoneCount(); bone < boneCount; bone++)
+            {
+                string name = skeleton.GetBoneName(bone);
+                _targetBones.TryAdd(name, new(skeleton, bone));
+            }
+        }
     }
 
     public override void _PhysicsProcess(double delta)

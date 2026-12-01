@@ -24,6 +24,13 @@ internal partial class CharacterPhysics
         AddCarrier(rig, ignoresLiquidProjectiles ? WithoutLiquidProjectiles(model) : model, isSkirt);
     }
 
+    internal void ReplaceEncounterSkirt(CharacterRig rig, BpsModel? skirt)
+    {
+        _carriers.RemoveAll(static carrier => carrier.IsSkirt);
+        if (WithoutLiquidProjectiles(skirt) is { } carrier)
+            _carriers.Insert(_bodyCollisionAsset is null ? 0 : 1, new(rig, carrier, true));
+    }
+
     private static BpsModel? WithoutLiquidProjectiles(BpsModel? model)
     {
         if (model is null)
@@ -58,10 +65,11 @@ internal partial class CharacterPhysics
         SetLiquidContactExceptions(source, ignore: false);
     }
 
-    private void SetLiquidContactExceptions(CharacterPhysics source, bool ignore)
+    private void SetLiquidContactExceptions(CharacterPhysics source, bool ignore, int firstBody = 0)
     {
-        foreach (var body in _bodies)
+        for (var index = firstBody; index < _bodies.Count; index++)
         {
+            var body = _bodies[index];
             // The character collider owns the exception so a pose rebuild discards old exceptions.
             foreach (var projectile in source._bodies)
             {

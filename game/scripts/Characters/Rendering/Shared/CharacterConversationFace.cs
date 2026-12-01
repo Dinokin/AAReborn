@@ -158,30 +158,27 @@ internal sealed class CharacterConversationFace
         ApplyEyeGaze(delta);
     }
 
-    internal bool ConstrainNeck(Dictionary<string, Transform3D> locals, Dictionary<string, Transform3D> frames, double delta)
+    internal void ConstrainNeck(CharacterModel.ConversationPose pose, double delta)
     {
         if (!_gazeEnabled || _gaze is null || !TryTarget(out var neckTarget))
-            return false;
+            return;
 
         var bone = _body.FindBone(_gaze.NeckName);
-        if (bone < 0 || !frames.TryGetValue(_gaze.NeckName, out var global))
-            return false;
+        if (bone < 0 || pose.Frame(_gaze.NeckName) is not { } global)
+            return;
 
         var parentBoneIndex = _body.GetBoneParent(bone);
         var parentGlobal = Transform3D.Identity;
         if (parentBoneIndex >= 0)
         {
             var parentName = _body.GetBoneName(parentBoneIndex);
-            var parentPose = _body.GetBoneGlobalPose(parentBoneIndex);
-            parentGlobal = frames.GetValueOrDefault(parentName, parentPose);
+            parentGlobal = pose.Frame(parentName) ?? _body.GetBoneGlobalPose(parentBoneIndex);
         }
 
         var authored = parentGlobal.AffineInverse() * global;
-        var anchor = frames.GetValueOrDefault("a01_J_Spin_020", Transform3D.Identity);
+        var anchor = pose.Frame("a01_J_Spin_020") ?? Transform3D.Identity;
         neckTarget = CharacterConversationGaze.ResolveTarget(_route.NeckTarget, neckTarget, _neckTargets, anchor, OtherFrame);
-        locals[_gaze.NeckName] = _gaze.UpdateNeck(authored, parentGlobal, neckTarget, delta);
-
-        return true;
+        pose.SetLocal(_gaze.NeckName, _gaze.UpdateNeck(authored, parentGlobal, neckTarget, delta));
     }
 
     internal void Apply(float eyes, float mouth, double delta, CharacterFaceAnimation? animation, float eyeBlend = 1, float mouthBlend = 1, float browBlend = 1)

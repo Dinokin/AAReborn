@@ -7,6 +7,7 @@ internal sealed partial class CharacterShadows : Node
 {
     internal static readonly StringName SharedShadowCameraGroup = "shared_character_shadow_camera";
     private const string ShadowMapName = "ContactShadowMap";
+    private const string TorsoSourceMaterial = "character_torso_shadow_source";
     private static readonly Vector3 LightDirection = new(0, 0.34202006f, 0.93969256f);
     private const uint CasterLayer = 1u << 19;
     private const float ProjectionWidth = 40;
@@ -152,6 +153,19 @@ internal sealed partial class CharacterShadows : Node
         SetProcess(hasShadowCasters);
     }
 
+    internal void RefreshClothing()
+    {
+        if (!IsInsideTree() || GetParent() is not Node3D model || GetViewport().GetCamera3D() is not { } camera)
+            return;
+
+        _receivers.Clear();
+        _appearanceCopies.Clear();
+        var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
+        var enabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
+        Attach(model, camera, direction, enabled);
+        SetProcess(enabled && _casters.Count > 0);
+    }
+
     public override void _Process(double delta)
     {
         if (GetParent() is Node3D model && model.IsVisibleInTree())
@@ -189,6 +203,7 @@ internal sealed partial class CharacterShadows : Node
     {
         var meshes = CharacterModel.Meshes(model).ToArray();
         var receivers = new Dictionary<ShaderMaterial, Texture2D?>();
+        var bindShadowMap = shadowsEnabled || _lightCamera is not null;
         foreach (var mesh in meshes)
         {
             var skin = mesh.Skin;
@@ -203,7 +218,7 @@ internal sealed partial class CharacterShadows : Node
                 bool torso = rig is not null && IsTorsoSkin(sourceMaterial);
                 if (!torso)
                 {
-                    if (shadowsEnabled && filteredReceiver)
+                    if (bindShadowMap && filteredReceiver)
                     {
                         // Keep the shadow binding when a conversation swaps the face mesh to an expression variant.
                         EncounterSimpleBody.SetOrdinaryMaterial(mesh, surface, sourceMaterial);
@@ -213,40 +228,50 @@ internal sealed partial class CharacterShadows : Node
                     continue;
                 }
                 var outline = OrderedCharacterMesh.Outline(sourceMaterial);
-                if (!shadowsEnabled && outline is null)
+                if (!bindShadowMap && outline is null)
                 {
                     continue;
                 }
 
-                var material = (ShaderMaterial)sourceMaterial.Duplicate();
-                if (outline is not null)
+                var material = sourceMaterial;
+                if (material.HasMeta(TorsoSourceMaterial))
                 {
-                    var depthOutline = (ShaderMaterial)outline.Duplicate();
-                    depthOutline.Shader = GD.Load<Shader>("res://game/shaders/character_torso_outline.gdshader");
-                    if (mesh is OrderedCharacterMesh { DrawPass: not CharacterDrawPass.Early } ordered)
-                    {
-                        CharacterStencil.ApplyCharacterPass(depthOutline, ordered.Stencil, ordered.DrawPass, outline: true);
-                        OrderedCharacterMesh.SetOutline(material, depthOutline);
-                    }
-                    else
-                    {
-                        material.NextPass = depthOutline;
-                    }
+                    sourceMaterial = material.GetMeta(TorsoSourceMaterial).As<ShaderMaterial>();
                 }
-                EncounterSimpleBody.SetOrdinaryMaterial(mesh, surface, material);
+                else
+                {
+                    material = (ShaderMaterial)sourceMaterial.Duplicate();
+                    material.SetMeta(TorsoSourceMaterial, sourceMaterial);
+                    if (outline is not null)
+                    {
+                        var depthOutline = (ShaderMaterial)outline.Duplicate();
+                        depthOutline.Shader = GD.Load<Shader>("res://game/shaders/character_torso_outline.gdshader");
+                        if (mesh is OrderedCharacterMesh { DrawPass: not CharacterDrawPass.Early } ordered)
+                        {
+                            CharacterStencil.ApplyCharacterPass(depthOutline, ordered.Stencil, ordered.DrawPass, outline: true);
+                            OrderedCharacterMesh.SetOutline(material, depthOutline);
+                        }
+                        else
+                        {
+                            material.NextPass = depthOutline;
+                        }
+                    }
+                    EncounterSimpleBody.SetOrdinaryMaterial(mesh, surface, material);
+                }
                 var appearanceCopy = (sourceMaterial, material);
                 _appearanceCopies.Add(appearanceCopy);
-                if (shadowsEnabled)
+                if (bindShadowMap)
                 {
                     if (!filteredReceiver)
                         joints ??= CreateNeckJoints(skin!, rig!);
 
-                    receivers.Add(material, filteredReceiver ? null : joints);
+                    receivers.TryAdd(material, filteredReceiver ? null : joints);
                 }
             }
         }
         if (receivers.Count == 0)
         {
+            RefreshMeshes();
             return;
         }
 
@@ -258,7 +283,7 @@ internal sealed partial class CharacterShadows : Node
 
         Node mapOwner = viewCamera.IsInGroup(SharedShadowCameraGroup) ? viewCamera : model;
         var shadowMapViewport = mapOwner.GetNodeOrNull<SubViewport>(ShadowMapName) ?? CreateShadowMap(mapOwner);
-        shadowMapViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.WhenParentVisible;
+        shadowMapViewport.RenderTargetUpdateMode = shadowsEnabled ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Disabled;
         var lightCamera = shadowMapViewport.GetChild<Camera3D>(0);
         _lightCamera = lightCamera;
         UpdateProjection(lightDirection);
@@ -271,7 +296,7 @@ internal sealed partial class CharacterShadows : Node
         foreach (var (material, joints) in receivers)
         {
             _receivers.Add(material);
-            material.SetShaderParameter("use_character_contact_shadow", true);
+            material.SetShaderParameter("use_character_contact_shadow", shadowsEnabled);
             material.SetShaderParameter("character_shadow_map", shadowMapTexture);
             material.SetShaderParameter("character_shadow_jitter", _jitter);
             if (joints is not null)
@@ -319,6 +344,11 @@ internal sealed partial class CharacterShadows : Node
         {
             if (!IsInstanceValid(sourceMesh))
             {
+                _casters.Remove(sourceMesh);
+            }
+            else if (!model.IsAncestorOf(sourceMesh))
+            {
+                _casters[sourceMesh].Free();
                 _casters.Remove(sourceMesh);
             }
         }

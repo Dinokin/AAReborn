@@ -25,6 +25,39 @@ internal sealed class CharacterRig(Node3D model, string name)
         return _indices.GetValueOrDefault(bone, NoBone);
     }
 
+    internal bool MatchesPrefix(CharacterRig other, int count)
+    {
+        if (Skeleton.GetBoneCount() < count || other.Skeleton.GetBoneCount() < count)
+            return false;
+
+        for (var bone = 0; bone < count; bone++)
+            if (Skeleton.GetBoneName(bone) != other.Skeleton.GetBoneName(bone) || Skeleton.GetBoneParent(bone) != other.Skeleton.GetBoneParent(bone) || Skeleton.GetBoneRest(bone) != other.Skeleton.GetBoneRest(bone))
+                return false;
+
+        return true;
+    }
+
+    internal void CopyLayout(CharacterRig source, int firstBone)
+    {
+        if (firstBone == 0 && _indices.Count > 0)
+        {
+            Skeleton.ClearBones();
+            _indices.Clear();
+        }
+
+        var boneCount = source.Skeleton.GetBoneCount();
+        for (var bone = firstBone; bone < boneCount; bone++)
+        {
+            string name = source.Skeleton.GetBoneName(bone);
+            Skeleton.AddBone(name);
+            _indices.Add(name, bone);
+            Skeleton.SetBoneParent(bone, source.Skeleton.GetBoneParent(bone));
+            var rest = source.Skeleton.GetBoneRest(bone);
+            Skeleton.SetBoneRest(bone, rest);
+            Skeleton.SetBonePose(bone, rest);
+        }
+    }
+
     public void AddFrames(XxFrame root, IReadOnlyDictionary<string, Transform3D> world, Transform3D? origin = null)
     {
         Register(root, NoBone, origin ?? Transform3D.Identity);

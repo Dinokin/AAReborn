@@ -83,7 +83,7 @@ internal partial class CharacterPhysics : Node3D
     private readonly List<Rid> _sleepingCreatorBodies = [];
     private Body[] _writeback = [];
     private Skeleton3D? _skirtRig;
-    private bool _inertiaSynchronized;
+    private int _synchronizedJoints;
 
     internal bool UseUpperCollisionLayers
     {
@@ -193,41 +193,95 @@ internal partial class CharacterPhysics : Node3D
 
     private void BindBodies()
     {
-        _inertiaSynchronized = false;
         _liquidAttachmentBones.Clear();
+        ForgetSkirtPose();
+        foreach (var carrier in _carriers)
+            BindCarrier(carrier);
+
+        FinishBinding(0);
+    }
+
+    internal void ForgetSkirtPose()
+    {
         _skirtRig = null;
         _skirtAnimationPoses.Clear();
-        foreach (var (rig, model, isSkirt) in _carriers)
+        _skirtAnimationBases.Clear();
+    }
+
+    internal void RebuildSkirtForPose(Action applyPose)
+    {
+        for (var index = _joints.Count - 1; index >= 0; index--)
         {
-            var bodies = new Body?[model.Bodies.Length];
-            for (int bodyIndex = 0; bodyIndex < bodies.Length; bodyIndex++)
-            {
-                int boneIndex = FindBodyBone(rig, model, bodyIndex);
-                if (boneIndex >= 0)
-                {
-                    var bodyDefinition = model.Bodies[bodyIndex];
-                    var body = CreateBody(rig, boneIndex, bodyDefinition, isSkirt);
-                    bodies[bodyIndex] = body;
-                    if (body is null)
-                        continue;
+            var joint = _joints[index];
+            if (!joint.BodyA.IsSkirt)
+                continue;
 
-                    if (isSkirt && bodyDefinition.LocalGravity && !body.RigidBody.Freeze)
-                        _skirtRig = rig.Skeleton;
+            PhysicsServer3D.FreeRid(joint.Rid);
+            _joints.RemoveAt(index);
+            if (index < _synchronizedJoints)
+                _synchronizedJoints--;
+        }
 
-                    if (ReferenceEquals(model, _bodyCollisionAsset))
-                        _liquidAttachmentBones.Add(body.RigidBody, bodyDefinition.Name);
-                }
-            }
-            foreach (var joint in model.Joints)
+        for (var index = _bodies.Count - 1; index >= 0; index--)
+        {
+            var body = _bodies[index];
+            if (!body.IsSkirt)
+                continue;
+
+            if (_skirtAnimationPoses.TryGetValue(body.Bone, out var pose))
+                body.Rig.Skeleton.SetBonePose(body.Bone, pose);
+
+            RemoveChild(body.RigidBody);
+            body.RigidBody.QueueFree();
+            _bodies.RemoveAt(index);
+        }
+
+        ForgetSkirtPose();
+        _writeback = Array.FindAll(_writeback, static body => !body.IsSkirt);
+        applyPose();
+        var firstNewBody = _bodies.Count;
+        foreach (var carrier in _carriers)
+            if (carrier.IsSkirt)
+                BindCarrier(carrier);
+
+        FinishBinding(firstNewBody);
+    }
+
+    private void BindCarrier(Carrier carrier)
+    {
+        var (rig, model, isSkirt) = carrier;
+        var bodies = new Body?[model.Bodies.Length];
+        for (int bodyIndex = 0; bodyIndex < bodies.Length; bodyIndex++)
+        {
+            int boneIndex = FindBodyBone(rig, model, bodyIndex);
+            if (boneIndex >= 0)
             {
-                if (joint.Type == SupportedJointType && bodies[joint.BodyAIndex] is { } bodyA && bodies[joint.BodyBIndex] is { } bodyB && !(bodyA.RigidBody.Freeze && bodyB.RigidBody.Freeze))
-                    CreateJoint(bodyA, bodyB, joint);
+                var bodyDefinition = model.Bodies[bodyIndex];
+                var body = CreateBody(rig, boneIndex, bodyDefinition, isSkirt);
+                bodies[bodyIndex] = body;
+                if (body is null)
+                    continue;
+
+                if (isSkirt && bodyDefinition.LocalGravity && !body.RigidBody.Freeze)
+                    _skirtRig = rig.Skeleton;
+
+                if (ReferenceEquals(model, _bodyCollisionAsset))
+                    _liquidAttachmentBones.Add(body.RigidBody, bodyDefinition.Name);
             }
         }
+        foreach (var joint in model.Joints)
+        {
+            if (joint.Type == SupportedJointType && bodies[joint.BodyAIndex] is { } bodyA && bodies[joint.BodyBIndex] is { } bodyB && !(bodyA.RigidBody.Freeze && bodyB.RigidBody.Freeze))
+                CreateJoint(bodyA, bodyB, joint);
+        }
+    }
+
+    private void FinishBinding(int firstNewBody)
+    {
         // Bullet's BPS masks require permission from both bodies. Godot can collide on a one-way match.
         for (int bodyIndexA = 0; bodyIndexA < _bodies.Count; bodyIndexA++)
         {
-            for (int bodyIndexB = bodyIndexA + 1; bodyIndexB < _bodies.Count; bodyIndexB++)
+            for (int bodyIndexB = Math.Max(firstNewBody, bodyIndexA + 1); bodyIndexB < _bodies.Count; bodyIndexB++)
             {
                 var bodyA = _bodies[bodyIndexA];
                 var bodyB = _bodies[bodyIndexB];
@@ -240,7 +294,7 @@ internal partial class CharacterPhysics : Node3D
         }
 
         foreach (var source in _liquidSources)
-            SetLiquidContactExceptions(source, ignore: true);
+            SetLiquidContactExceptions(source, ignore: true, firstNewBody);
 
         _writeback = _bodies.Where(HasBoneWriteback)
             .OrderBy(
@@ -318,6 +372,7 @@ internal partial class CharacterPhysics : Node3D
         }
 
         _joints.Clear();
+        _synchronizedJoints = 0;
     }
 
     internal void ApplyWind(Vector3 direction, float strength)
@@ -374,11 +429,11 @@ internal partial class CharacterPhysics : Node3D
             }
         }
 
-        foreach (var joint in _joints)
-            ApplySpring(joint, step, _inertiaSynchronized);
+        for (var index = 0; index < _joints.Count; index++)
+            ApplySpring(_joints[index], step, index < _synchronizedJoints);
 
         // The new bodies receive their inertia tensors at the first physics synchronization.
-        _inertiaSynchronized = true;
+        _synchronizedJoints = _joints.Count;
 
         foreach (var body in _writeback)
         {
