@@ -189,13 +189,29 @@ internal sealed partial class CampusAutonomy
             .Any(encounter => encounter.Session.Request.InitiatorSeat == participantSeat || encounter.Session.Request.RecipientSeat == participantSeat);
     }
 
-    private sealed record RenderedEncounterPose(CampusActorLocation Player, SelectedPlayerIdentity PlayerIdentity, CampusActorLocation Partner, SelectedPlayerIdentity PartnerIdentity);
+    private sealed record RenderedEncounterPose(CampusActorLocation Player, SelectedPlayerIdentity PlayerIdentity, CampusActorLocation Partner, SelectedPlayerIdentity PartnerIdentity)
+    {
+        internal required int EncounterRoom { get; init; }
+    }
 
     private RenderedEncounterPose? _renderedEncounterPose;
 
     internal void StageRenderedEncounter(CampusEncounterRequest request)
     {
         ReserveEncounter(request.InitiatorSeat, request.RecipientSeat);
+        StageEncounterPose(request);
+    }
+
+    internal void StageEncounterPose(CampusEncounterRequest request)
+    {
+        if (_renderedEncounterPose is { } staged)
+        {
+            if (staged.EncounterRoom == request.EncounterRoom && request.Includes(staged.PlayerIdentity.Seat) && request.Includes(staged.PartnerIdentity.Seat))
+                return;
+
+            RestoreRenderedEncounterPose();
+        }
+
         var playerSeat = _class.PlayerSeat;
         if (!request.Includes(playerSeat))
             return;
@@ -206,7 +222,7 @@ internal sealed partial class CampusAutonomy
         if (_world.Location(partner) is not { } location || !privateRoom && location.Room != player.Room)
             return;
 
-        _renderedEncounterPose = new RenderedEncounterPose(player, new SelectedPlayerIdentity(playerSeat, _class.Roster[playerSeat].CharacterId), location, new SelectedPlayerIdentity(partner, _class.Roster[partner].CharacterId));
+        _renderedEncounterPose = new RenderedEncounterPose(player, new SelectedPlayerIdentity(playerSeat, _class.Roster[playerSeat].CharacterId), location, new SelectedPlayerIdentity(partner, _class.Roster[partner].CharacterId)) { EncounterRoom = request.EncounterRoom };
         if (privateRoom && (player.Room != request.EncounterRoom || location.Room != request.EncounterRoom))
         {
             // 5ABE90 transfers the pair without applying a new campus anchor.
@@ -224,10 +240,10 @@ internal sealed partial class CampusAutonomy
         _world.Move(partner, player.Room, pose);
     }
 
-    internal void RestoreRenderedEncounterPose()
+    internal bool RestoreRenderedEncounterPose()
     {
         if (_renderedEncounterPose is not { } original)
-            return;
+            return false;
 
         _renderedEncounterPose = null;
         if (_class.PlayerSeat == original.PlayerIdentity.Seat && _class.Roster.GetValueOrDefault(original.PlayerIdentity.Seat)?.CharacterId == original.PlayerIdentity.CharacterId)
@@ -236,6 +252,8 @@ internal sealed partial class CampusAutonomy
         var partner = original.PartnerIdentity.Seat;
         if (_class.Roster.GetValueOrDefault(partner)?.CharacterId == original.PartnerIdentity.CharacterId && _world.Location(partner) is not null)
             _world.Move(partner, original.Partner.Room, original.Partner.Pose);
+
+        return true;
     }
 
     private void PlaceRenderedEncounterPlayer(CampusActorLocation location)

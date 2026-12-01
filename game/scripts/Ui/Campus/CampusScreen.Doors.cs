@@ -8,6 +8,7 @@ namespace AAReborn.Ui.Campus;
 public partial class CampusScreen
 {
     private CampusEncounterRequest? _specialDoorEncounter;
+    internal bool HasPrivateDoorConversation => _conversation?.InitialReply?.Encounter is not null;
 
     private void WalkToSpecialDoor(int destination)
     {
@@ -76,7 +77,7 @@ public partial class CampusScreen
         _playerActivity = true;
         _specialDoorEncounter = request;
         RequestEncounters([request]);
-        if (EncountersRequested is null)
+        if (_worldEncounter != request)
             EncounterFinished(request);
     }
 
@@ -95,10 +96,17 @@ public partial class CampusScreen
 
         _specialDoorEncounter = null;
         _playerActivity = false;
+        RestoreUnstartedDoorPlacement();
         if (completed && CampusPlayerActivities.IsSpecialDoor(request.EncounterRoom))
             PlaceSpecialDoorReturn(request);
 
         RefreshHud();
+    }
+
+    private void RestoreUnstartedDoorPlacement()
+    {
+        if (_autonomy?.RestoreRenderedEncounterPose() == true)
+            _actor.Transform = _world.PlayerLocation.Pose;
     }
 
     private void PlaceSpecialDoorReturn(CampusEncounterRequest request)
