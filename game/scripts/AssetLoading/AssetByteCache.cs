@@ -41,75 +41,41 @@ internal sealed class AssetByteCache
     private long _sequence;
     private long _retainedBytes;
     private long _capacity;
+    private Task? _resizeTask;
     private bool _closed;
 
     internal void SetSizeMiB(int sizeMiB)
     {
+        long capacity = sizeMiB * BytesPerMiB;
         lock (_gate)
         {
-            if (_closed)
+            if (_closed || capacity == _capacity)
                 return;
 
-            _capacity = sizeMiB * BytesPerMiB;
-            if (_capacity == 0)
-            {
-                _entries.Clear();
-                _recentReads.Clear();
-                _resident.Clear();
-                _retainedBytes = 0;
-            }
-            else
-            {
-                TrimTo(_capacity);
-            }
+            _capacity = capacity;
+            if (_resizeTask is null && (capacity == 0 || _retainedBytes > capacity))
+                _resizeTask = Task.Run(Resize);
         }
     }
 
     internal void Close()
     {
+        Task? resizeTask;
         lock (_gate)
         {
-            SetSizeMiB(0);
             _closed = true;
+            _capacity = 0;
+            resizeTask = _resizeTask;
+            if (resizeTask is null)
+                Clear();
         }
+
+        resizeTask?.GetAwaiter().GetResult();
     }
 
     internal byte[] Read(Key key, int length, Func<byte[]> load, long version = 0)
     {
-        Entry? entry;
-        lock (_gate)
-        {
-            entry = _entries.GetValueOrDefault(key);
-            if (entry is not null && (entry.Version != version || entry.Length != length))
-            {
-                if (entry.Bytes is not null)
-                    Evict(entry);
-                _entries.Remove(key);
-                entry = null;
-            }
-
-            if (length > 0 && length <= _capacity)
-            {
-                if (entry is null)
-                {
-                    _recentReads.Remove(key, out long previousReads);
-                    entry = new(key, length, version) { Reads = previousReads };
-                    _entries.Add(key, entry);
-                }
-
-                if (entry.Bytes is not null)
-                    _resident.Remove(entry);
-                entry.Reads++;
-                entry.LastRead = ++_sequence;
-                if (entry.Bytes is not null)
-                    _resident.Add(entry);
-            }
-            else
-            {
-                entry = null;
-            }
-        }
-
+        var entry = FindOrCreateEntry(key, length, version);
         if (entry is null)
             return load();
 
@@ -130,14 +96,14 @@ internal sealed class AssetByteCache
                 {
                     lock (_gate)
                     {
-                        if (_entries.GetValueOrDefault(key) == entry)
+                        if (_resizeTask is null && _entries.GetValueOrDefault(key) == entry)
                             _entries.Remove(key);
                     }
                     throw;
                 }
                 lock (_gate)
                 {
-                    if (_entries.GetValueOrDefault(key) != entry)
+                    if (_resizeTask is not null || _entries.GetValueOrDefault(key) != entry)
                         return bytes;
                     if (entry.Length > _capacity)
                     {
@@ -155,6 +121,86 @@ internal sealed class AssetByteCache
 
         // Only the decoder sees whole chunks. File callers own and may modify their arrays.
         return key.Kind == Source.PpxChunk ? bytes : (byte[])bytes.Clone();
+    }
+
+    private Entry? FindOrCreateEntry(Key key, int length, long version)
+    {
+        lock (_gate)
+        {
+            if (_resizeTask is not null)
+                return null;
+
+            var entry = _entries.GetValueOrDefault(key);
+            if (entry is not null && (entry.Version != version || entry.Length != length))
+            {
+                if (entry.Bytes is not null)
+                    Evict(entry);
+                _entries.Remove(key);
+                entry = null;
+            }
+
+            if (length <= 0 || length > _capacity)
+                return null;
+
+            if (entry is null)
+            {
+                _recentReads.Remove(key, out long previousReads);
+                entry = new(key, length, version) { Reads = previousReads };
+                _entries.Add(key, entry);
+            }
+
+            if (entry.Bytes is not null)
+                _resident.Remove(entry);
+            entry.Reads++;
+            entry.LastRead = ++_sequence;
+            if (entry.Bytes is not null)
+                _resident.Add(entry);
+
+            return entry;
+        }
+    }
+
+    private void Resize()
+    {
+        while (true)
+        {
+            long capacity;
+            lock (_gate)
+                capacity = _capacity;
+
+            // Reads bypass the cache while this task owns its entries.
+            if (capacity == 0)
+            {
+                Clear();
+            }
+            else
+            {
+                TrimTo(capacity);
+                // Pending loads can finish without publishing their bytes during the resize.
+                foreach (var (key, entry) in _entries)
+                {
+                    if (entry.Bytes is null)
+                        _entries.Remove(key);
+                }
+            }
+
+            lock (_gate)
+            {
+                if (_capacity != capacity)
+                    continue;
+
+                _resizeTask = null;
+                return;
+            }
+        }
+    }
+
+    private void Clear()
+    {
+        _entries.Clear();
+        _recentReads.Clear();
+        _resident.Clear();
+        _retainedBytes = 0;
     }
 
     private void Admit(Entry entry, byte[] bytes)
