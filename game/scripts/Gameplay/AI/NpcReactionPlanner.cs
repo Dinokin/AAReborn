@@ -44,11 +44,13 @@ internal sealed class NpcReactionPlanner
     private const int FallbackReactionWeight = 1;
     private readonly Dictionary<(int Actor, int Category), double> _elapsed = [];
     private readonly Dictionary<(int Actor, int TargetSeat), NpcReactionMemory> _remembered = [];
+    private readonly Dictionary<int, HashSet<int>> _rememberedTargets = [];
 
     internal void Reset()
     {
         _elapsed.Clear();
         _remembered.Clear();
+        _rememberedTargets.Clear();
     }
 
     internal NpcReactionCheckpoint CaptureCheckpoint()
@@ -69,21 +71,44 @@ internal sealed class NpcReactionPlanner
             _elapsed.Add((cooldown.Actor, (int)cooldown.Category), cooldown.ElapsedMilliseconds);
 
         foreach (var memory in checkpoint.Memories)
+        {
             _remembered.Add((memory.Actor, memory.TargetSeat), memory);
+            IndexRememberedTarget(memory);
+        }
     }
 
     // 552FF0 only calls 51B0A0 when the perception union is nonempty.
     // A record is keyed by the first target seat; changing category replaces it.
-    internal void Observe(int actor, IReadOnlyCollection<int> perceived)
+    internal void Observe(int actor, ReadOnlySpan<int> perceived)
     {
-        if (perceived.Count == 0)
-        {
+        if (perceived.IsEmpty || !_rememberedTargets.TryGetValue(actor, out var targets))
             return;
+
+        foreach (int target in targets)
+        {
+            if (perceived.Contains(target))
+                continue;
+
+            targets.Remove(target);
+            _remembered.Remove((actor, target));
+        }
+    }
+
+    private void IndexRememberedTarget(NpcReactionMemory memory)
+    {
+        if (!_rememberedTargets.TryGetValue(memory.Actor, out var targets))
+        {
+            targets = [];
+            _rememberedTargets.Add(memory.Actor, targets);
         }
 
-        foreach (var memoryKey in _remembered.Keys.Where(
-            memoryKey => memoryKey.Actor == actor && !perceived.Contains(memoryKey.TargetSeat)).ToArray())
-            _remembered.Remove(memoryKey);
+        targets.Add(memory.TargetSeat);
+    }
+
+    private void Remember(NpcReactionMemory memory)
+    {
+        _remembered[(memory.Actor, memory.TargetSeat)] = memory;
+        IndexRememberedTarget(memory);
     }
 
     internal int? RememberedCategory(int actor, int targetSeat)
@@ -163,7 +188,7 @@ internal sealed class NpcReactionPlanner
             _elapsed[cooldownKey] = 0;
             if (selectedOperationToken == (int)NpcReactionToken.Remember)
             {
-                _remembered[(actor, targetSeat)] = new(actor, targetSeat, (NpcReactionCategory)reactionCategory, null);
+                Remember(new(actor, targetSeat, (NpcReactionCategory)reactionCategory, null));
             }
 
             return new(reactionCategory, selectedOperationToken, targetSeat);
@@ -283,6 +308,6 @@ internal sealed class NpcReactionPlanner
             return;
         }
 
-        _remembered[(actor, choice.TargetSeat)] = new(actor, choice.TargetSeat, (NpcReactionCategory)choice.Category, otherSeat);
+        Remember(new(actor, choice.TargetSeat, (NpcReactionCategory)choice.Category, otherSeat));
     }
 }
