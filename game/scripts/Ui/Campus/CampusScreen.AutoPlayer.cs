@@ -49,6 +49,9 @@ public partial class CampusScreen
 
     private void ProjectPlayerLocation(bool force = false)
     {
+        if (HasPrivateDoorConversation)
+            return;
+
         var location = _world.PlayerLocation;
         bool wasPending = RoomProjectionPending;
         if (!force && (_autonomy is null || !_world.HasAutoPlayer) && !wasPending && location.Room == _room.PresentedRoom)

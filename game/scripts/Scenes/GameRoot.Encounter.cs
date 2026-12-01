@@ -52,7 +52,7 @@ public partial class GameRoot
         bool skip = GameSettings.Instance.GetValue("additional", "skip_intimate_scene").AsBool();
         foreach (var request in requests)
         {
-            var launch = saves.LaunchCampusEncounter(request, new(details, styles, skip, !campus.HasActiveEncounter && !_fade.Visible), campus.Autonomy);
+            var launch = saves.LaunchCampusEncounter(request, new(details, styles, skip, !campus.HasActiveEncounter && !campus.HasPrivateDoorConversation && !_fade.Visible), campus.Autonomy);
             switch (launch)
             {
                 case { Mode: null or CampusEncounterMode.Npc }:

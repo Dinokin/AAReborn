@@ -873,11 +873,17 @@ public partial class CampusScreen : Control
 
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
         var social = GameSession.Instance.Social;
-        int roomOccupants = _autonomy!.RoomOccupants(_currentRoom);
+        var entryEncounter = initialReply?.Encounter;
+        var entryBackdrop = entryEncounter is not null ? EncounterBackdrop(entryEncounter) : null;
+        if (entryEncounter is not null)
+            _autonomy!.StageEncounterPose(entryEncounter);
+
+        int conversationRoom = entryEncounter?.EncounterRoom ?? _currentRoom;
+        int roomOccupants = _autonomy!.RoomOccupants(conversationRoom);
 
         bool CanMeetInRoom(int destinationRoom)
         {
-            var route = _room.Routes.GetRoute(_currentRoom, destinationRoom);
+            var route = _room.Routes.GetRoute(conversationRoom, destinationRoom);
 
             return route.Count > 0;
         }
@@ -890,13 +896,13 @@ public partial class CampusScreen : Control
         _conversation = new CampusConversation
         {
             Name = "Conversation",
-            RoomId = _currentRoom,
+            RoomId = conversationRoom,
             Period = Period,
             RoomOccupants = roomOccupants,
             CanMeetInRoom = CanMeetInRoom,
             FightResult = fightResult,
             InitialReply = initialReply,
-            EntryBackdrop = initialReply?.Encounter is { } entryEncounter ? EncounterBackdrop(entryEncounter) : null,
+            EntryBackdrop = entryBackdrop,
             HomeContinuation = homeContinuation,
             EncounterEndingResult = encounterEnding?.Result,
             PreviousEncounterAppearance = encounterEnding?.Appearance,

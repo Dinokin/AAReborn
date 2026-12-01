@@ -64,6 +64,9 @@ public partial class CampusScreen
         if (_conversation is { } previousConversation)
         {
             StopPairedGesture();
+            if (HasPrivateDoorConversation)
+                RestoreUnstartedDoorPlacement();
+
             previousConversation.StopForManualIntervention();
             previousConversation.Hide();
             previousConversation.QueueFree();
