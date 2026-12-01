@@ -295,7 +295,7 @@ public partial class CreatorScreen
 
         float width = Mathf.Min(ModuleVariablesWidth, Mathf.Max(0, _inspectorPanel.Position.X - PopoverGap - PopoverInset));
         float chromeHeight = editor.Panel.GetCombinedMinimumSize().Y - editor.Scroll.GetCombinedMinimumSize().Y;
-        float menuTop = _inspectorPanel.Position.Y + _sectionTabs.Position.Y;
+        float menuTop = InspectorPopoverTop;
         float availableHeight = Mathf.Max(0, Size.Y - menuTop - PopoverInset - chromeHeight);
         editor.Scroll.CustomMinimumSize = new(0, Mathf.Min(editor.Fields.GetCombinedMinimumSize().Y, availableHeight));
         editor.Panel.Size = new(width, editor.Panel.GetCombinedMinimumSize().Y);

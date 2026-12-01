@@ -11,7 +11,9 @@ public partial class CreatorScreen
     private Button? _popoverTrigger;
     private FocusBehaviorRecursiveEnum _popoverFocusBehavior;
 
-    private VBoxContainer OpenCreatorPopover(Button trigger, Vector2 popoverSize)
+    private float InspectorPopoverTop => _inspectorPanel.Position.Y + _sectionTabs.Position.Y;
+
+    private VBoxContainer OpenCreatorPopover(Button trigger, Vector2 popoverSize, float? top = null)
     {
         CloseCreatorPopover(false);
         _popoverFocusBehavior = FocusBehaviorRecursive;
@@ -50,8 +52,7 @@ public partial class CreatorScreen
         float maximumY = Size.Y - popoverSize.Y - PopoverInset;
         float desiredX = _inspectorPanel.Position.X - popoverSize.X - PopoverGap;
         float x = Mathf.Clamp(desiredX, PopoverInset, maximumX);
-        float triggerY = trigger.GetGlobalRect().Position.Y - GlobalPosition.Y;
-        float y = Mathf.Clamp(triggerY, PopoverInset, maximumY);
+        float y = Mathf.Clamp(top ?? trigger.GetGlobalRect().Position.Y - GlobalPosition.Y, PopoverInset, maximumY);
         panel.Position = new(x, y);
 
         var margin = new MarginContainer();

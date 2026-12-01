@@ -34,7 +34,7 @@ public partial class CreatorScreen
     private const int CompactColorWidth = 160;
     private const int CompactColorHeight = 120;
     private const int CompactHueWidth = 14;
-    private static readonly Vector2 ColorPopoverSize = new(230, 195);
+    private const int ColorPopoverWidth = 250;
     private const int HairPartCount = 4;
     private const int HairPartSeparation = 6;
     private const int HairPartButtonHeight = 24;
@@ -947,14 +947,15 @@ public partial class CreatorScreen
         DisplayColor(color);
         swatch.Pressed += () =>
         {
-            var content = OpenCreatorPopover(swatch, ColorPopoverSize);
+            var content = OpenCreatorPopover(swatch, new(ColorPopoverWidth, 0), InspectorPopoverTop);
             content.AccessibilityName = label;
             var picker = new ColorPicker
             {
                 Color = color,
                 EditAlpha = false,
+                EditIntensity = false,
+                ColorMode = ColorPicker.ColorModeType.Hsv,
                 ColorModesVisible = false,
-                SlidersVisible = false,
                 SamplerVisible = false,
                 PresetsVisible = false,
                 HexVisible = true
