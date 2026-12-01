@@ -13,6 +13,7 @@ public partial class SettingsScreen
     private const int SaveLabelLeft = 110;
     private const int EncounterAiLabelLeft = 664;
     private const int SubtitlesRowTop = SavePeriodsTop + 2 * AdditionalToggleRowStep;
+    private const int AssetCacheRowTop = SubtitlesRowTop + AdditionalToggleRowStep;
     private const int SaveCheckboxOffset = 462;
     private const int SaveDividerOffset = 34;
     private const int SavePanelBorder = 10;
@@ -62,6 +63,12 @@ public partial class SettingsScreen
         var master = AddOption(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, "H AI", new(EncounterAiLabelLeft, SavePeriodsTop));
         var evilLovers = AddOption(EncounterAiOptions.Group, EncounterAiOptions.EvilLoversKey, "H AI: Evil lover", new(EncounterAiLabelLeft, SavePeriodsTop + AdditionalToggleRowStep));
         AddOption("additional", GameSettings.SubtitlesEnabledKey, "Subtitles", new(EncounterAiLabelLeft, SubtitlesRowTop));
+        const string cacheLabel = "Asset cache size (MiB)";
+        var cacheNumberPosition = new Vector2(PeriodNumberPosition.X, AssetCacheRowTop);
+        AddSaveLabel(page, cacheLabel, new Rect2(EncounterAiLabelLeft, AssetCacheRowTop + SaveLabelTopOffset, SaveLabelSize.X, SaveLabelSize.Y), SaveSettingsFontSize);
+        AddSprite(page, new Rect2(cacheNumberPosition, SettingsNumberSize), SaveArtRegion(AdditionalBoardArt, new Rect2(PeriodNumberPosition, SettingsNumberSize)));
+        AddNumber(page, GameSettings.AssetCacheSizeKey, cacheLabel, cacheNumberPosition);
+        AddSprite(page, new Rect2(EncounterAiLabelLeft, AssetCacheRowTop + SaveDividerOffset, SaveDividerSource.Size.X, SaveDividerSource.Size.Y), divider);
         Bind(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, UpdateEvilLoversAvailability);
 
         Button AddOption(string group, string key, string label, Vector2 position)

@@ -156,17 +156,6 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
             return Find(path)?.ModifiedUtc ?? DateTime.UnixEpoch;
     }
 
-    public ArchiveFileVersion? ArchiveVersion(string path)
-    {
-        lock (_sync)
-        {
-            if (Find(path) is not { IsDirectory: false } document || document.ModifiedUtc == DateTime.UnixEpoch)
-                return null;
-
-            return new(document.ModifiedUtc, DocumentId: document.Id);
-        }
-    }
-
     public FileStream OpenRead(string path)
     {
         lock (_sync)

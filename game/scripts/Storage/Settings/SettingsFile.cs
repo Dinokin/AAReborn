@@ -9,19 +9,19 @@ internal static class SettingsFile
 {
     private static string FilePath => Path.Combine(Assets.DataDirectory, "setting.ini");
 
-    internal static Dictionary<(string, string), Variant> Read(IEnumerable<int> personalityIds)
+    internal static OriginalSettingsFormat Read(IInstallationFiles files)
     {
         try
         {
-            using var source = OpenExisting(FilePath);
+            using var source = OpenExisting(files, Path.Combine(files.DataDirectory, "setting.ini"));
 
-            return OriginalSettingsFormat.Read(source, personalityIds);
+            return new(source);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             GD.PushWarning($"Could not read setting.ini. {error.Message}");
 
-            return [];
+            return new(null);
         }
     }
 
@@ -35,7 +35,7 @@ internal static class SettingsFile
                 return Error.FileBadPath;
 
             OriginalSettingsFormat.EncodedSettings encoded;
-            using (var source = OpenExisting(path))
+            using (var source = OpenExisting(Assets.Files, path))
                 encoded = OriginalSettingsFormat.Encode(source, dirty, getValue, personalityIds);
 
             using (var writer = new StreamWriter(Assets.Files.CreateNewFile(pending), encoded.Encoding))
@@ -58,8 +58,8 @@ internal static class SettingsFile
         }
     }
 
-    private static FileStream? OpenExisting(string path)
+    private static FileStream? OpenExisting(IInstallationFiles files, string path)
     {
-        return Assets.Files.FileExists(path) ? Assets.Files.OpenRead(path) : null;
+        return files.FileExists(path) ? files.OpenRead(path) : null;
     }
 }

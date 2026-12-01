@@ -5,7 +5,7 @@ using AAReborn.Settings;
 
 namespace AAReborn.Formats.Original;
 
-internal static class OriginalSettingsFormat
+internal sealed class OriginalSettingsFormat(Stream? source)
 {
     private const int PercentScale = 100;
     private const int HundredthsOfDbPerPercent = 40;
@@ -154,22 +154,33 @@ internal static class OriginalSettingsFormat
         }
     }
 
+    private static readonly Field AssetCacheSizeField = new("additional", GameSettings.AssetCacheSizeKey, "AARebornAssetCache", "SizeMiB", Scale.Integer);
     private static readonly Field[] Fields = BuildFields();
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
-    internal static Dictionary<(string, string), Variant> Read(Stream? source, IEnumerable<int> personalityIds)
+    private readonly IniDocument _document = new(ReadLines(source).Lines);
+    internal Variant AssetCacheSize => ReadField(AssetCacheSizeField) ?? default;
+
+    private Variant? ReadField(Field field)
+    {
+        if (_document.Get(field) is not { } line)
+            return null;
+
+        return field.Decode(line[(line.IndexOf('=') + 1)..].Trim());
+    }
+
+    internal Dictionary<(string, string), Variant> Read(IEnumerable<int> personalityIds)
     {
         var settings = new Dictionary<(string, string), Variant>();
-        var document = new IniDocument(ReadLines(source).Lines);
         foreach (var field in Fields)
-            ReadField(field);
+            AddField(field);
 
         foreach (int personalityId in personalityIds)
         {
             foreach (var field in PersonalityFields(personalityId))
             {
-                if (!ReadField(field) && personalityId <= MaximumLegacyPersonalityId)
+                if (!AddField(field) && personalityId <= MaximumLegacyPersonalityId)
                 {
-                    ReadField(field with
+                    AddField(field with
                     {
                         Section = field.Scale == Scale.Muted ? "Mute" : "Volume",
                         Name = FormattableString.Invariant($"Pcm{Math.Min(personalityId, MaximumLegacyPersonalitySoundSlot):D2}"),
@@ -180,13 +191,12 @@ internal static class OriginalSettingsFormat
 
         return settings;
 
-        bool ReadField(Field field)
+        bool AddField(Field field)
         {
-            if (document.Get(field) is not { } line)
+            if (ReadField(field) is not { } setting)
                 return false;
 
-            string text = line[(line.IndexOf('=') + 1)..].Trim();
-            settings[(field.Group, field.Key)] = field.Decode(text);
+            settings[(field.Group, field.Key)] = setting;
 
             return true;
         }
@@ -397,6 +407,7 @@ internal static class OriginalSettingsFormat
             (EncounterAiOptions.MasterKey, "HAI"),
             (EncounterAiOptions.EvilLoversKey, "EvilLoversHAI"));
         Add("additional", "AARebornSubtitles", Scale.Boolean, (GameSettings.SubtitlesEnabledKey, "Enabled"));
+        fields.Add(AssetCacheSizeField);
 
         return fields.ToArray();
     }

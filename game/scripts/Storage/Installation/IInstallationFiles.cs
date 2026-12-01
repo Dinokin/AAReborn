@@ -1,7 +1,6 @@
 namespace AAReborn.Storage.Installation;
 
 internal readonly record struct InstallationEntry(string Path, bool IsDirectory, bool IsHidden);
-internal readonly record struct ArchiveFileVersion(DateTime ModifiedUtc, long? Length = null, DateTime? CreatedUtc = null, string? DocumentId = null);
 
 internal interface IInstallationFiles
 {
@@ -16,16 +15,6 @@ internal interface IInstallationFiles
     FileStream OpenArchiveRead(string path)
     {
         return OpenRead(path);
-    }
-
-    ArchiveFileVersion? ArchiveVersion(string path)
-    {
-        if (!FileExists(path))
-            return null;
-
-        var modified = ModifiedUtc(path);
-
-        return modified == DateTime.UnixEpoch ? null : new(modified);
     }
 
     FileStream CreateNewFile(string path);

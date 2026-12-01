@@ -427,7 +427,6 @@ public partial class CampusRoomView : Control
         _roomArt.Clear();
         _backdropTextures.Clear();
         _campusRooms.ClearNavigation();
-        Assets.Instance?.ClearDecodedArchiveCache();
     }
 
     internal bool ShowRoom(int roomId, bool evening = false, string? crossing = null)

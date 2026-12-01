@@ -1,6 +1,7 @@
 using Godot;
 using GodotDictionary = Godot.Collections.Dictionary;
 using AAReborn.AssetLoading;
+using AAReborn.Formats.Original;
 using AAReborn.Storage.Settings;
 
 namespace AAReborn.Settings;
@@ -22,6 +23,8 @@ public partial class GameSettings : Node
     private const int MaximumRelationshipRate = 10;
     internal const string AutoPlayerKey = "pc_auto_mode";
     internal const string SubtitlesEnabledKey = "subtitles_enabled";
+    internal const string AssetCacheSizeKey = "asset_cache_mib";
+    private static readonly Setting AssetCacheSizeSetting = new(AssetByteCache.DefaultSizeMiB, 0, int.MaxValue);
     internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
     internal static readonly string[] RelationshipRates =
     [
@@ -109,6 +112,7 @@ public partial class GameSettings : Node
         },
         ["additional"] = new()
         {
+            [AssetCacheSizeKey] = AssetCacheSizeSetting,
             [SubtitlesEnabledKey] = new(false),
             ["background_voices_enabled"] = new(false),
             ["background_voice_volume"] = new(DefaultBackgroundVoiceVolumePercent, 0, MaximumVolumePercent),
@@ -172,15 +176,26 @@ public partial class GameSettings : Node
             _schema[ExtendedSaveOptions.Group][ExtendedSaveOptions.AutosavePeriodSetting(period)] = new(false);
 
         Instance = this;
-        LoadInstallationSettings();
+        Assets.Instance.Mounted += LoadInstallationSettings;
+        if (Assets.Instance.OpenedFiles is { } files)
+            LoadInstallationSettings(SettingsFile.Read(files));
+        else
+            ApplySettings([]);
     }
 
-    internal void LoadInstallationSettings()
+    internal static int AssetCacheSizeMiB(Variant saved)
+    {
+        var normalized = AssetCacheSizeSetting.Normalize(saved);
+
+        return normalized.VariantType == Variant.Type.Nil ? AssetByteCache.DefaultSizeMiB : normalized.AsInt32();
+    }
+
+    private void LoadInstallationSettings(OriginalSettingsFormat saved)
     {
         foreach (var personality in Assets.Instance.Personalities.Entries)
             AddSoundPair(PersonalitySoundChannel(personality.Id));
 
-        LoadSettings();
+        ApplySettings(saved.Read(Assets.Instance.Personalities.Entries.Select(personality => personality.Id)));
         if (SubtitlesEnabled)
             _ = Assets.Instance.Subtitles;
         ApplyCursorMode();
@@ -194,11 +209,12 @@ public partial class GameSettings : Node
             return;
         }
 
-        Error result = Save();
-        if (result != Error.Ok)
+        if (Assets.Instance is { } assets)
         {
-            string settingsSaveFailureMessage = $"Could not save game settings: {result}";
-            GD.PushWarning(settingsSaveFailureMessage);
+            assets.Mounted -= LoadInstallationSettings;
+            Error result = Save();
+            if (result != Error.Ok)
+                GD.PushWarning($"Could not save game settings: {result}");
         }
 
         Engine.TimeScale = 1;
@@ -250,6 +266,9 @@ public partial class GameSettings : Node
         _dirty.Add(dirtyKey);
         switch ((group, key))
         {
+            case ("additional", AssetCacheSizeKey):
+                Assets.Instance.SetAssetCacheSizeMiB(normalized.AsInt32());
+                break;
             case ("additional", "cursor_unlocked"):
                 ApplyCursorMode();
                 break;
@@ -346,9 +365,8 @@ public partial class GameSettings : Node
         _schema["sound"][channel + "_volume"] = new(DefaultChannelVolumePercent, 0, MaximumVolumePercent);
     }
 
-    private void LoadSettings()
+    private void ApplySettings(Dictionary<(string, string), Variant> saved)
     {
-        var saved = SettingsFile.Read(Assets.Instance.Personalities.Entries.Select(personality => personality.Id));
         foreach (var (group, groupSchema) in _schema)
         {
             var groupValues = new GodotDictionary();
