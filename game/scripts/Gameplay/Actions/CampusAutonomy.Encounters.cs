@@ -253,6 +253,9 @@ internal sealed partial class CampusAutonomy
 
     private CampusEncounterReaction? SelectEncounterParticipantReaction(int participant, CampusEncounterRequest request, double milliseconds)
     {
+        if (request.EncounterRoom is < 0 or >= PublicActivityRoomLimit)
+            return null;
+
         var perception = ReadPublicPerception(participant);
         if (perception.PerceivedSeats.Length <= MinimumParticipantReactionWitnesses)
             return null;
