@@ -93,8 +93,7 @@ internal sealed partial class CampusAutonomy
         }
 
         if (!UsesPublicContactPursuit(routine) || routine.Plan.TargetSeat is not { } targetSeat ||
-            routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction ||
-            IsManualPlayer(targetSeat) && !routine.Plan.OrdinaryGroup.HasValue)
+            routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction)
         {
             //572A40→572610 reuses an existing pair for a triple.
             return BeginActivity(routine);
@@ -110,6 +109,16 @@ internal sealed partial class CampusAutonomy
             return PrepareLeg(routine);
         }
 
+        var previousRecipientActivity = ReadAiActivity(targetSeat);
+        // DEVIATION: original can buffer a retry after 5745E0 rejects contact; now the NPC returns to idle. Reason: use the existing pursuit cleanup for blocked conversations.
+        if (_manualInteractionSeats.Contains(targetSeat) || previousRecipientActivity is
+            {
+                AiState: (int)CampusAiState.ContactRecipient or (int)CampusAiState.ContactInitiator or (int)CampusAiState.Executing,
+                PartnerSeat: not null,
+                IsEncounterActive: false
+            })
+            return false;
+
         if (IsManualPlayer(targetSeat))
         {
             CheckOrdinaryContact(routine, actor.Room);
@@ -117,13 +126,11 @@ internal sealed partial class CampusAutonomy
             return BeginActivity(routine);
         }
 
-        var previousRecipientActivity = ReadAiActivity(targetSeat);
         var previousMover = _routines.GetValueOrDefault(targetSeat);
         // Priority reaction commands lack an ordinary selection group and keep their own admission rules.
         bool recipientAvailable = routine.Plan.OrdinaryGroup.HasValue ? CanReceiveOrdinaryContact(targetSeat, previousRecipientActivity) : previousRecipientActivity.CanBeContacted == true;
-        if (!recipientAvailable || _manualInteractionSeats.Contains(targetSeat) || _encounterParticipants.Contains(targetSeat))
+        if (!recipientAvailable || _encounterParticipants.Contains(targetSeat))
         {
-            //5745E0 can reject a reached target without ending task3.
             _world.SetMotion(routine.Seat, new(false)
             {
                 Action = routine.Plan.Action,
