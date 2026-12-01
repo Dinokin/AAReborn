@@ -408,9 +408,12 @@ internal sealed partial class CampusSocialState
 
         internal void SetCompatibility(int seat, int compatibilityScore)
         {
-            if (compatibilityScore != CompatibilityWith(seat))
+            int previous = CompatibilityWith(seat);
+            if (compatibilityScore != previous)
             {
                 _encounterCompatibility[seat] = compatibilityScore;
+                if ((previous >= OpinionCompatibilityMinimum) != (compatibilityScore >= OpinionCompatibilityMinimum))
+                    InvalidateActivityOpinion(seat);
             }
         }
 

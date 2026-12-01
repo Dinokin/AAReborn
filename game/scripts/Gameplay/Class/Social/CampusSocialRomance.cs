@@ -719,7 +719,10 @@ internal sealed partial class CampusSocialState
 
         internal void SetRomanceLover(int loverSeat, bool lover)
         {
-            _lovers[loverSeat] = lover ? new(1, ReadLoverProgress(loverSeat).DayWord) : default;
+            var previous = ReadLoverProgress(loverSeat);
+            _lovers[loverSeat] = lover ? new(1, previous.DayWord) : default;
+            if ((previous.Flag != 0) != lover)
+                InvalidateActivityOpinion(loverSeat);
         }
 
 

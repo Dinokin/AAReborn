@@ -173,6 +173,8 @@ internal sealed partial class CampusSocialState
             else
             {
                 SetOpinionFlag(seat, offset, strength);
+                if (Array.IndexOf(ActivityOpinionFields, (OpinionField)offset) >= 0)
+                    InvalidateActivityOpinion(seat);
             }
         }
 

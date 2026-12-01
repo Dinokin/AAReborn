@@ -47,6 +47,7 @@ internal sealed partial class CampusAutonomy
         CampusRandom.Shuffle(order, _draw);
         _ineligiblePlanners.Clear();
         bool submittedPlan = false;
+        HashSet<int>? busy = null;
         if (_discardedScore is { IsCompleted: true })
             _discardedScore = null;
         foreach (var actorSeat in order)
@@ -66,11 +67,13 @@ internal sealed partial class CampusAutonomy
 
             if (IsManualPlayer(actorSeat))
                 continue;
-            // A preceding handler can end a pair or cross a doorway. Later
-            // actors must see those new reservations and current room IDs.
-            var busy = ReservedSeats();
             if (_world.Location(actorSeat) is not { } location || location.Room is >= PublicActivityRoomLimit and <= LastFollowerTimeoutPausedRoom)
                 continue;
+
+            // A preceding handler can end a pair or cross a doorway. Later
+            // actors must see those new reservations and current room IDs.
+            busy ??= new(GameSession.SeatCount);
+            FillReservedSeats(busy);
 
             // AA2 expires idle in 56E430 before 517C80 can extend it, after the perception pass.
             var idlePoseActive = UpdateIdleGreetingPose(actorSeat, busy.Contains(actorSeat));

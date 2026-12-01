@@ -93,10 +93,24 @@ internal sealed partial class CampusSocialStatus
 
     internal void SetEncounterCounter(EncounterCounterKind kind, int count, int? seat = null)
     {
-        if (EncounterCounter(kind, seat) == count)
+        int previous = EncounterCounter(kind, seat);
+        if (previous == count)
             return;
 
-        _encounterCounters[new(kind, seat)] = count;
+        if (kind == EncounterCounterKind.PairEncounters && _activityOpinionOwner is { } owner &&
+            seat is int target && (uint)target < GameSession.SeatCount && (previous == 0 || count == 0))
+        {
+            bool hadManyPartners = HasManyOpinionPartners();
+            _encounterCounters[new(kind, seat)] = count;
+            owner.InvalidateActivityOpinion(target);
+            if (hadManyPartners != HasManyOpinionPartners())
+                owner.InvalidatePartnerCountOpinions();
+        }
+        else
+        {
+            _encounterCounters[new(kind, seat)] = count;
+        }
+
         _planningCopy = null;
     }
 

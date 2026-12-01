@@ -130,6 +130,9 @@ internal sealed class CampusMusicTiming
         var occupants = new List<CampusMusicOccupant>();
         foreach (var (seat, location) in world.Locations)
         {
+            if (seat == observed.PlayerSeat || location.Room != observed.PlayerRoom)
+                continue;
+
             var activity = social.ActiveAutonomy?.ReadAiActivity(seat) ?? CampusAiActivity.Initial;
             if (observed.ConversationPartner == seat && observed.ConversationAction is { } action)
                 activity = activity with { AiState = CampusMusicRules.ExecutingAiState, ActionId = action };

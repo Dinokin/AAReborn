@@ -416,9 +416,12 @@ internal sealed partial class CampusAutonomy
         _social.BeginPeriod();
     }
 
-    private HashSet<int> ReservedSeats()
+    private void FillReservedSeats(HashSet<int> busy)
     {
-        var busy = new HashSet<int>(_routines.Keys);
+        busy.Clear();
+        foreach (int seat in _routines.Keys)
+            busy.Add(seat);
+
         busy.UnionWith(_manualInteractionSeats);
         busy.UnionWith(_encounterParticipants);
         foreach (var seat in _class.Roster.Keys)
@@ -427,15 +430,19 @@ internal sealed partial class CampusAutonomy
 
         foreach (var routine in _routines.Values)
         {
-            if (routine is { FollowingPlayer: false, ObservingFight: false } && !IsOrdinaryLink(routine) && routine.Plan.TargetSeat is { } targetSeat) busy.Add(targetSeat);
+            if (routine is { FollowingPlayer: false, ObservingFight: false } && !IsOrdinaryLink(routine) && routine.Plan.TargetSeat is { } targetSeat)
+                busy.Add(targetSeat);
 
-            if (routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat is { } thirdSeat) busy.Add(thirdSeat);
+            if (routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat is { } thirdSeat)
+                busy.Add(thirdSeat);
         }
 
-        if (_gatherings.Any(gathering => gathering.Includes(_class.PlayerSeat)))
-            busy.Add(_class.PlayerSeat);
-
-        return busy;
+        foreach (var gathering in _gatherings)
+            if (gathering.Includes(_class.PlayerSeat))
+            {
+                busy.Add(_class.PlayerSeat);
+                break;
+            }
     }
 
     private CampusGroupContext GroupContext => new(_class, _social, _draw, _clock) { Reachable = _world.Routes.HasExit };

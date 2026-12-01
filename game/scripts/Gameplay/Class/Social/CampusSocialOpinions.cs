@@ -1,3 +1,4 @@
+using System.Numerics;
 using AAReborn.Gameplay.Actions;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -10,7 +11,7 @@ internal sealed partial class CampusSocialState
     private const int HateRelationshipAxis = 3;
     private const int StrongOpinionLevel = 0;
     private const int UnknownPopularityTier = -1;
-    private const int IntrusionHistoryType = 17;
+    internal const int IntrusionHistoryType = 17;
     private const int NativeOpinionRoomCount = 40;
     private int _highestPopularityTier = UnknownPopularityTier;
     private readonly HashSet<int> _mostPopularSeats = [];
@@ -18,7 +19,6 @@ internal sealed partial class CampusSocialState
     private const int ModerateOpinionLevel = 1;
     private const int AngelPopularityMinimum = 4;
     private const int FullHateTokenCount = 30;
-    private const int OpinionPartnerThreshold = 5;
     private const int OpinionCompatibilityMinimum = 700;
     private const int FormerLoverHistory = 6;
     private const int FamiliarOpinionTokenMinimum = 16;
@@ -146,8 +146,11 @@ internal sealed partial class CampusSocialState
     internal void RefreshActivityOpinions(int ownerSeat)
     {
         var owner = _actors[ownerSeat];
-        for (int targetSeat = 0; targetSeat < GameSession.SeatCount; targetSeat++)
+        uint targets = owner.TakeActivityOpinionTargets();
+        while (targets != 0)
         {
+            int targetSeat = BitOperations.TrailingZeroCount(targets);
+            targets &= targets - 1;
             if (targetSeat == ownerSeat && !owner.HasSavedOpinionSlot(targetSeat))
                 continue;
 
@@ -281,7 +284,7 @@ internal sealed partial class CampusSocialState
                 OpinionField.LovedStudent => !lover && owner.Seat == GameSession.TeacherSeat && (dominatesLove ??= relation!.Dominates(LoveRelationshipAxis)),
                 OpinionField.TeacherEncounter => !lover && (owner.Seat == GameSession.TeacherSeat || targetSeat == GameSession.TeacherSeat) && (encounters ??= owner.Status.PairEncounterCount(targetSeat)) != 0,
                 OpinionField.TeacherLover => lover && (owner.Seat == GameSession.TeacherSeat || targetSeat == GameSession.TeacherSeat),
-                OpinionField.ManyPartners => (encounters ??= owner.Status.PairEncounterCount(targetSeat)) != 0 && subject is not null && HasManyOpinionPartners(subject),
+                OpinionField.ManyPartners => (encounters ??= owner.Status.PairEncounterCount(targetSeat)) != 0 && subject is not null && subject.Status.HasManyOpinionPartners(),
                 OpinionField.GoodChemistry => !lover && subject is not null && owner.CompatibilityWith(targetSeat) >= OpinionCompatibilityMinimum,
                 _ => throw new ArgumentOutOfRangeException(nameof(field))
             };
@@ -345,22 +348,6 @@ internal sealed partial class CampusSocialState
     {
         return Enumerable.Range(0, GameSession.SeatCount).Any(
             seat => OrdinaryMatrixLevel(ownerSeat, seat, LoveRelationshipAxis) == StrongOpinionLevel && OrdinaryMatrixLevel(targetSeat, seat, LoveRelationshipAxis) == StrongOpinionLevel);
-    }
-
-    private static bool HasManyOpinionPartners(Actor subject)
-    {
-        int partners = 0;
-        for (int seat = 0; seat < GameSession.SeatCount; seat++)
-        {
-            if (subject.Status.PairEncounterCount(seat) == 0)
-                continue;
-
-            partners++;
-            if (partners == OpinionPartnerThreshold)
-                return true;
-        }
-
-        return false;
     }
 
     internal void UpdatePopularityCache()
@@ -434,6 +421,38 @@ internal sealed partial class CampusSocialState
 
     internal sealed partial class Actor
     {
+        private const uint AllActivityOpinionTargets = (1u << GameSession.SeatCount) - 1;
+        private uint _activityOpinionTargets = AllActivityOpinionTargets;
+        internal CampusSocialState? ActivityOpinionState { get; init; }
+
+        internal uint TakeActivityOpinionTargets()
+        {
+            uint targets = _activityOpinionTargets;
+            _activityOpinionTargets = 0;
+
+            return targets;
+        }
+
+        internal void InvalidateActivityOpinion(int seat)
+        {
+            _activityOpinionTargets |= 1u << seat;
+        }
+
+        internal void InvalidateActivityOpinionTargets(uint targets = AllActivityOpinionTargets)
+        {
+            _activityOpinionTargets |= targets;
+        }
+
+        internal void InvalidatePartnerCountOpinions()
+        {
+            if (ActivityOpinionState is not { } social)
+                return;
+
+            foreach (var observer in social._actors.Values)
+                if (observer.Status.PairEncounterCount(Seat) != 0)
+                    observer.InvalidateActivityOpinion(Seat);
+        }
+
         private const int ConcernOpinion = 7;
         private const int ConcernMirrorOpinion = 0x49;
         private const int LoverConversationConcern = 0x52;
@@ -527,5 +546,48 @@ internal sealed partial class CampusSocialState
         {
             EditOpinion(targetSeat).ConcernDays = OpinionProgress.InitialConcernDays;
         }
+    }
+}
+
+internal sealed partial class CampusSocialStatus
+{
+    private const int OpinionPartnerThreshold = 5;
+    private readonly CampusSocialState.Actor? _activityOpinionOwner;
+    private uint _intrusionOpinionSeats;
+    private uint _recentIntrusionOpinionSeats;
+
+    internal bool HasManyOpinionPartners()
+    {
+        int partners = 0;
+        for (int seat = 0; seat < GameSession.SeatCount; seat++)
+            if (PairEncounterCount(seat) != 0 && ++partners == OpinionPartnerThreshold)
+                return true;
+
+        return false;
+    }
+
+    private void InvalidateChangedIntrusionOpinions()
+    {
+        if (_activityOpinionOwner is null)
+            return;
+
+        uint seats = 0;
+        uint recent = 0;
+        if (_events.TryGetValue(CampusSocialState.IntrusionHistoryType, out var entries))
+            foreach (var entry in entries)
+            {
+                uint participants = 0;
+                foreach (byte seat in entry.Seats)
+                    if (seat < GameSession.SeatCount)
+                        participants |= 1u << seat;
+
+                seats |= participants;
+                if (entry.Class < CampusSocialState.DayHistoryClass)
+                    recent |= participants;
+            }
+
+        _activityOpinionOwner.InvalidateActivityOpinionTargets((_intrusionOpinionSeats ^ seats) | (_recentIntrusionOpinionSeats ^ recent));
+        _intrusionOpinionSeats = seats;
+        _recentIntrusionOpinionSeats = recent;
     }
 }
