@@ -97,7 +97,16 @@ internal sealed partial class CampusSocialState
     private bool OrdinaryTriadEligible(int owner, int recipient, int partner, int cycleDay)
     {
         Actor[] members = [_actors[owner], _actors[recipient], _actors[partner]];
-        if (members.Count(member => member.Gender == 0) != 1 || members.Count(member => member.Gender == 1) != 2)
+        int men = 0;
+        int women = 0;
+        foreach (var member in members)
+        {
+            if (member.Gender == 0)
+                men++;
+            else if (member.Gender == 1)
+                women++;
+        }
+        if (men != 1 || women != 2)
         {
             return false;
         }
@@ -105,7 +114,7 @@ internal sealed partial class CampusSocialState
         int? actorRoom = AiActivity(owner).RoomId;
         foreach (var member in members)
         {
-            if (AiActivity(member.Seat).RoomId != actorRoom || member.Gender == 1 && (!member.HasEncounterExperience || member.CycleRisk(cycleDay) == 2))
+            if (member.Seat != owner && AiActivity(member.Seat).RoomId != actorRoom || member.Gender == 1 && (!member.HasEncounterExperience || member.CycleRisk(cycleDay) == 2))
             {
                 return false;
             }
@@ -135,20 +144,27 @@ internal sealed partial class CampusSocialState
             return false;
         }
 
-        var lovers = Enumerable.Range(0, GameSession.SeatCount)
-            .Where(
-                seat => actor.OrdinaryLoverFlag(seat) != 0)
-            .ToArray();
-        if (Enumerable.Range(0, GameSession.SeatCount).Count(
-            seat => actor.OrdinaryLoverFlag(seat) == 1) <= OrdinaryLoverThreshold)
+        int activeLovers = 0;
+        int ordinal = 0;
+        bool match = false;
+        for (int seat = 0; seat < GameSession.SeatCount; seat++)
         {
-            return false;
+            int flag = actor.OrdinaryLoverFlag(seat);
+            if (flag == 0)
+                continue;
+
+            if (flag == 1)
+                activeLovers++;
+            // 57E960 advances the matrix by vector ordinal, not the stored lover seat.
+            if (!match && seat != owner)
+                match = OrdinaryMatrixLevel(owner, ordinal, 0) < 2 || OrdinaryMatrixLevel(owner, ordinal, 1) < 2;
+            if (match && activeLovers > OrdinaryLoverThreshold)
+                return true;
+
+            ordinal++;
         }
 
-        // 57E960 advances the matrix by vector ordinal, not the stored lover seat.
-        return lovers.Where(
-            (lover, ordinal) => lover != owner &&
-            (OrdinaryMatrixLevel(owner, ordinal, 0) < 2 || OrdinaryMatrixLevel(owner, ordinal, 1) < 2)).Any();
+        return false;
     }
 
     internal bool HasStrongSelfAffectionAndRecipientHate(int owner, int recipient)
@@ -259,20 +275,20 @@ internal sealed partial class CampusSocialState
                 7,
                 2,
                 owner);
-        var firstDisagreements = History(owner, 24);
-        var secondDisagreements = History(owner, 26);
-        var disagreements = firstDisagreements.Concat(secondDisagreements).ToArray();
-        bool early = disagreements.Any(
-            entry => entry.Class < 2 &&
-            (entry.Payload == 0 && entry.Matches(-1, recipient) || entry.Payload == 1 && entry.Matches(recipient)));
-        bool late = disagreements.Any(
-            entry => entry.Class < 3 && entry.Payload != recipient && entry.Payload != -1 &&
-            (entry.Matches(recipient) || entry.Matches(-1, recipient)));
+        if (shared)
+            return new(false, false);
 
-        bool lacksSharedOrEarlyApologyCause = !(shared || early);
-        bool lacksSharedOrLateApologyCause = !(shared || late);
+        bool early = false;
+        bool late = false;
+        foreach (var entry in History(owner, 24).Concat(History(owner, 26)))
+        {
+            early |= entry.Class < 2 && (entry.Payload == 0 && entry.Matches(-1, recipient) || entry.Payload == 1 && entry.Matches(recipient));
+            late |= entry.Class < 3 && entry.Payload != recipient && entry.Payload != -1 && (entry.Matches(recipient) || entry.Matches(-1, recipient));
+            if (early && late)
+                break;
+        }
 
-        return new(lacksSharedOrEarlyApologyCause, lacksSharedOrLateApologyCause);
+        return new(!early, !late);
     }
 }
 

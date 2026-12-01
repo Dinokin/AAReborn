@@ -434,8 +434,8 @@ internal sealed partial class CampusAutonomy
     internal void SetManualFightContext(
         int initiatorSeat,
         int recipientSeat,
-        int? initiatorMotion,
-        int? recipientMotion)
+        int initiatorMotion,
+        int recipientMotion)
     {
         _manualAiActivities.Clear();
         _manualAiActivities[initiatorSeat] = new(

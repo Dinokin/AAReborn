@@ -18,7 +18,6 @@ internal sealed class CampusConflictRules
     private const int DirectionRows = 40;
     private const int DirectionColumns = 2;
     private const int FollowRows = 46;
-    private const int CommonAmbienceRow = 13;
     private const float MinimumRoundedScore = 0.01f;
     private const int MediumCompatibilityMinimum = 400;
     private const int MediumCompatibilityMaximum = 699;
@@ -79,9 +78,9 @@ internal sealed class CampusConflictRules
         int cycleDay,
         int roomOccupants,
         bool hasEncounterWitness,
-        int ambienceRow = CommonAmbienceRow,
-        CampusPeriod period = CampusPeriod.Home,
-        DayOfWeek weekday = DayOfWeek.Monday,
+        int ambienceRow,
+        CampusPeriod period,
+        DayOfWeek weekday,
         int? initiatorPartner = null)
     {
         if (!recipient.HasOpinion(initiator.Seat))
@@ -202,7 +201,7 @@ internal sealed class CampusConflictRules
                 score *= Factor(29);
             }
 
-            if (!lovesInitiator && recipient.Events(66).Any(
+            if (!lovesInitiator && recipient.Status.Events(66).Any(
                 entry =>
                     entry.Payload > 0 && entry.Matches(initiator.Seat, recipient.Seat)))
             {
@@ -253,7 +252,7 @@ internal sealed class CampusConflictRules
                     score *= Factor(38);
                 }
 
-                if (!recipient.Events(4).Any(
+                if (!recipient.Status.Events(4).Any(
                     entry =>
                     {
                         byte initiatorSeatByte = (byte)initiator.Seat;
@@ -274,7 +273,7 @@ internal sealed class CampusConflictRules
                     score *= Factor(40);
                 }
 
-                if (!initiator.Events(5).Any(
+                if (!initiator.Status.Events(5).Any(
                     entry =>
                     {
                         byte recipientSeatByte = (byte)recipient.Seat;
@@ -285,7 +284,7 @@ internal sealed class CampusConflictRules
                     score *= Factor(41);
                 }
             }
-            if (initiator.Events(49).Any(
+            if (initiator.Status.Events(49).Any(
                 entry => entry.Class < 3 && entry.Matches(-1, recipient.Seat)))
             {
                 score *= Factor(42);
@@ -600,7 +599,7 @@ internal sealed class CampusConflictRules
             case (int)CampusAction.Kiss when towardInitiator.Counts[0] < towardInitiator.Counts[1]:
                 return recipient.Mood.Mode == 6 || CampusSocialRules.AdditionalFlag("everyone_in_mood") ? new(97, 102) : new(95, 100);
             case (int)CampusAction.Kiss:
-                return recipient.Events(4).Any() ? new(98, 103) : new(96, 101);
+                return recipient.Status.Events(4).Any() ? new(98, 103) : new(96, 101);
             case (int)CampusAction.Touch:
                 return accepted ? new(101, 106) : neutral ? new(99, 104) : new(100, 105);
             case (int)CampusAction.InviteToEncounter:
@@ -819,14 +818,9 @@ internal sealed class CampusConflictRules
 
     internal static int FightStyle(Actor actor)
     {
-        int style = NativeFightStyle(actor);
+        int style = RosterCard.ReadFightingStyle(actor.Card);
 
         return style < FightStyleCount ? style : 0;
-    }
-
-    internal static int NativeFightStyle(Actor actor)
-    {
-        return RosterCard.ReadFightingStyle(actor.Card);
     }
 
     // The original applies different private-room modifiers by recipient gender (0x445220).

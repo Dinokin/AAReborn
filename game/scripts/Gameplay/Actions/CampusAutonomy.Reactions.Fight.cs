@@ -185,14 +185,14 @@ internal sealed partial class CampusAutonomy
         {
             var candidates = _class.Roster.Keys.Where(
                 candidateSeat => IsFightRoomTarget(observer, candidateSeat, resolving: true)).ToArray();
-            CampusRandom.Shuffle(candidates, _draw);
+
             //Actual592D80 failure: no effects, no timer reset, no lower category.
             if (candidates.Length == 0)
             {
                 return false;
             }
 
-            int selectedTargetSeat = candidates[0];
+            int selectedTargetSeat = candidates[CampusRandom.FirstShuffledIndex(candidates.Length, _draw)];
 
             bool playerTarget = selectedTargetSeat == _class.PlayerSeat;
             bool automaticPlayer = observer == _class.PlayerSeat && GameSession.EffectiveAutoPlayer;

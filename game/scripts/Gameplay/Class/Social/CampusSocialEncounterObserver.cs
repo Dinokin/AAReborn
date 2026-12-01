@@ -111,7 +111,7 @@ internal sealed partial class CampusSocialState
 
         bool HasRecentAcceptedIgnoreRequestAboutSeat(int ignoredSubjectSeat)
         {
-            return actor.Events(ignoreRequestHistoryType).Any(
+            return actor.Status.Events(ignoreRequestHistoryType).Any(
                 ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 &&
                     ignoreRequestEvent.Matches(-1, observer, ignoredSubjectSeat));
         }
@@ -121,7 +121,6 @@ internal sealed partial class CampusSocialState
     // manual male player/two female relationship configuration. No generic proximity shortcut.
     internal bool CanJoinEncounterGroup(int observer, int firstParticipantSeat, int secondParticipantSeat)
     {
-        const int requiredMen = 1;
         const int requiredWomen = 2;
         const int grievanceOpinionOffset = 6;
         if (GameSession.EffectiveAutoPlayer ||
@@ -132,23 +131,30 @@ internal sealed partial class CampusSocialState
         }
 
         Actor[] members = [actor, firstParticipantActor, secondParticipantActor];
-        var men = members.Where(
-            member => member.Gender == 0).ToArray();
-        var women = members.Where(
-            member => member.Gender != 0).ToArray();
-        if (men.Length != requiredMen || women.Length != requiredWomen || !men[0].IsPlayer ||
-            women.Any(
-                woman => !woman.HasEncounterExperience) || women.Any(
-                    woman => !men[0].HasLover(woman.Seat)))
-        {
+        var man = Array.Find(members, member => member.Gender == 0);
+        if (man is null || !man.IsPlayer)
             return false;
+
+        int women = 0;
+        foreach (var woman in members)
+        {
+            if (woman.Gender == 0)
+                continue;
+            if (!woman.HasEncounterExperience || !man.HasLover(woman.Seat))
+                return false;
+
+            women++;
         }
+        if (women != requiredWomen)
+            return false;
 
         foreach (var member in members)
         {
-            foreach (var otherParticipant in members.Where(
-                candidateParticipant => candidateParticipant != member))
+            foreach (var otherParticipant in members)
             {
+                if (otherParticipant == member)
+                    continue;
+
                 if (!member.HasOpinion(otherParticipant.Seat) || member.Opinion(otherParticipant.Seat, grievanceOpinionOffset))
                 {
                     return false;

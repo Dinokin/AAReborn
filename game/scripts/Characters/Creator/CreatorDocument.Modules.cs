@@ -17,14 +17,13 @@ internal sealed partial class CreatorDocument
             throw new InvalidDataException($"This card already has {module.Name}.");
 
         var globals = current.Globals.ToList();
-        var names = globals.Select(global => global.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var global in module.Globals)
-            if (names.Add(global.Name))
-                globals.Add(global);
-
         var initial = new Dictionary<string, AauValue>(StringComparer.Ordinal);
         foreach (var global in globals)
             initial.TryAdd(global.Name, global.InitialValue);
+
+        foreach (var global in module.Globals)
+            if (initial.TryAdd(global.Name, global.InitialValue))
+                globals.Add(global);
 
         var binding = AauTriggerInterpreter.Bind(module, initial, AauModuleSession.SupportsOperation);
         switch (binding.Failure)
@@ -61,11 +60,15 @@ internal sealed partial class CreatorDocument
     {
         var current = Programs;
         var globals = current.Globals.ToList();
+        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int index = 0; index < globals.Count; index++)
+            positions.TryAdd(globals[index].Name, index);
+
         foreach (var edit in edits)
         {
-            int index = globals.FindIndex(global => global.Name == edit.Name);
-            if (index < 0)
+            if (!positions.TryGetValue(edit.Name, out int index))
             {
+                positions.Add(edit.Name, globals.Count);
                 globals.Add(edit);
                 continue;
             }

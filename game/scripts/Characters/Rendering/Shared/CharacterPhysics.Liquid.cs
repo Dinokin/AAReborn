@@ -37,6 +37,9 @@ internal partial class CharacterPhysics
 
     private static BpsBody ExcludeLiquidGroup(BpsBody body)
     {
+        if ((body.CollidesWith & LiquidProjectileGroup) == 0)
+            return body;
+
         return body with
         {
             CollidesWith = (ushort)(body.CollidesWith & ~LiquidProjectileGroup)

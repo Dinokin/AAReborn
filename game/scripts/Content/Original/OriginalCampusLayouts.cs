@@ -19,9 +19,12 @@ internal static class OriginalCampusLayouts
     private const int SpriteHeightColumn = 3;
     private const int SpriteXColumn = 4;
     private const int SpriteYColumn = 5;
-    private const int TextureLabelPartCount = 3;
 
-    private sealed record TextureRow(string Label, string File);
+    private sealed record TextureRow(string Name, string File)
+    {
+        private string? _label;
+        internal string Label => _label ??= MapLabel(Name);
+    }
 
     internal static Dictionary<string, OriginalCampusSprite> ReadMap(Func<string, string, byte[]?> readMember)
     {
@@ -31,6 +34,17 @@ internal static class OriginalCampusLayouts
     internal static Dictionary<string, OriginalCampusSprite> ReadClothesSelector(Func<string, string, byte[]?> readMember)
     {
         return Read(readMember(LayoutPack, "ClothSelectUI.lst"), map: false);
+    }
+
+    private static string MapLabel(string name)
+    {
+        int first = name.IndexOf('_');
+        if (first < 0)
+            return name;
+
+        int second = name.IndexOf('_', first + 1);
+
+        return name[(second < 0 ? first + 1 : second + 1)..];
     }
 
     private static Dictionary<string, OriginalCampusSprite> Read(byte[]? bytes, bool map)
@@ -59,8 +73,7 @@ internal static class OriginalCampusLayouts
                 if (map && name.StartsWith("BG_", StringComparison.Ordinal))
                     name = "BG";
 
-                string label = map ? row.Label.Split('_', TextureLabelPartCount).Last() : "";
-                sprites[name] = new(row.File, label, new(x, y, width, height));
+                sprites[name] = new(row.File, map ? row.Label : "", new(x, y, width, height));
             }
         }
 

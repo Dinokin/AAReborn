@@ -161,8 +161,6 @@ internal sealed partial class NpcPlanner
 
         AddCoefficientRowIf(coefficientRows, 255, actorIsNotAroused);
 
-        return;
-
         bool AcceptedRecently(int counterpartSeat, int actionId)
         {
             return social.RecentAcceptances(actorSeat, counterpartSeat, actionId) != 0 ||
@@ -171,16 +169,11 @@ internal sealed partial class NpcPlanner
 
     }
 
-    private void EmitEncounterRecipientFlags(
-        SortedSet<int> coefficientRows,
-        int action,
-        int actorSeat,
-        NpcCandidate recipientCandidate,
-        ClassData details,
-        CampusSocialState social,
-        int love,
-        bool lover)
+    private void EmitEncounterRecipientFlags(SortedSet<int> coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, RecipientAffection affection)
     {
+        var ((actorSeat, _), _, details, social) = inputs;
+        var (action, recipientCandidate, _, _) = evaluation;
+        var (love, lover, primaryAxes) = affection;
         const int announceCheatingAction = 89;
         const int ignoreShowWearOrForceResultHistoryType = 66;
         const int firstContactRefusalHistoryType = 49;
@@ -267,22 +260,10 @@ internal sealed partial class NpcPlanner
                 recipient);
 
             AddCoefficientRowIf(coefficientRows, 38, hasRecentFirstContactRefusalWithRecipient);
-            bool lowestVirtueActorHasPrimaryHateForRecipient = virtue == 0 && HasPrimaryAxis(
-                social,
-                actorSeat,
-                recipient,
-                3);
+            bool lowestVirtueActorHasPrimaryHateForRecipient = virtue == 0 && ((primaryAxes & RelationshipAxes.Hate) != 0);
 
             AddCoefficientRowIf(coefficientRows, 39, lowestVirtueActorHasPrimaryHateForRecipient);
-            bool lowVirtueActorHasPrimaryDislikeOrHateForRecipient = virtue == 1 && (HasPrimaryAxis(
-                social,
-                actorSeat,
-                recipient,
-                2) || HasPrimaryAxis(
-                    social,
-                    actorSeat,
-                    recipient,
-                    3));
+            bool lowVirtueActorHasPrimaryDislikeOrHateForRecipient = virtue == 1 && ((primaryAxes & (RelationshipAxes.Dislike | RelationshipAxes.Hate)) != 0);
 
             AddCoefficientRowIf(coefficientRows, 40, lowVirtueActorHasPrimaryDislikeOrHateForRecipient);
             bool normalVirtueActorLacksNonneutralLoveForRecipient = virtue == 2 && love > 1;
@@ -447,8 +428,6 @@ internal sealed partial class NpcPlanner
 
             AddCoefficientRowIf(coefficientRows, 346, pervertedActorHasNoPairEncounterCountWithRecipient);
         }
-
-        return;
 
     }
 }

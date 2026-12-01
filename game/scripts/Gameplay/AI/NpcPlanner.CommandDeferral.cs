@@ -34,9 +34,8 @@ internal sealed partial class NpcPlanner
         }
 
         // 4452D0 takes the front of 595FC0's forward shuffle.
-        CampusRandom.Shuffle(choices, draw);
 
-        return choices.Count > 0 ? choices[0] : null;
+        return choices.Count > 0 ? choices[CampusRandom.FirstShuffledIndex(choices.Count, draw)] : null;
     }
 
     internal NpcPlan CheckOrdinaryContact(NpcPlan plan, int actor, ContactEnvironment environment, ref byte deferralCount)

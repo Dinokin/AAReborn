@@ -27,7 +27,7 @@ internal sealed partial class CardModelOverrides
     {
     }
 
-    private CardModelOverrides(AauCardMetadata metadata)
+    internal CardModelOverrides(AauCardMetadata metadata)
     {
         _metadata = metadata;
         _assetReferences = new(metadata.AssetReferences, StringComparer.OrdinalIgnoreCase);
@@ -61,10 +61,10 @@ internal sealed partial class CardModelOverrides
         if (FindObject(frame.Name) is { } replacement)
             return XxModel.DecodeReplacementFrame(replacement.Bytes, replacement.Name);
 
-        if (frame.Children.Length == 0)
-            return frame;
+        for (int index = 0; index < frame.Children.Length; index++)
+            frame.Children[index] = ApplyObjectOverrides(frame.Children[index]);
 
-        return frame with { Children = Array.ConvertAll(frame.Children, ApplyObjectOverrides) };
+        return frame;
     }
 
     private AssetFile? FindNamedRule(IReadOnlyDictionary<string, List<string>> rules, string name)

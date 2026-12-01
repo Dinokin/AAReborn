@@ -11,7 +11,7 @@ internal sealed partial class AauCardMetadata
 
     internal static IReadOnlyList<AauCardStyle> ReadStyles(byte[] card)
     {
-        return ReadStyleLayout(RosterCard.AauChunkFromCard(card))?.Records ?? [];
+        return ReadStyleLayout(RosterCard.AauChunkMemory(card, RosterCard.PreviewLength(card)))?.Records ?? [];
     }
 
     internal static byte[] ProjectStyleCard(byte[] original, byte[] projectionBase, AauCardStyle style)
@@ -33,7 +33,7 @@ internal sealed partial class AauCardMetadata
         return card;
     }
 
-    internal static byte[] WriteStyles(ReadOnlySpan<byte> chunk, byte[] defaultCard, IReadOnlyList<AauStyleWrite> alternates)
+    internal static byte[] WriteStyles(ReadOnlyMemory<byte> chunk, byte[] defaultCard, IReadOnlyList<AauStyleWrite> alternates)
     {
         var layout = ReadStyleLayout(chunk);
         if (layout is null && alternates.Count == 0)
@@ -41,7 +41,7 @@ internal sealed partial class AauCardMetadata
         if (layout is null && !chunk.IsEmpty)
             throw new InvalidDataException("This card's AA2U styles cannot be edited.");
 
-        var metadata = chunk.IsEmpty ? NewMetadata() : chunk[TagPrefixBytes..^TagBytes];
+        var metadata = chunk.IsEmpty ? NewMetadata() : chunk.Span[TagPrefixBytes..^TagBytes];
         var original = layout?.Records[0];
         if (layout is { Records.Count: 1 } && original is { PackedStart: < 0 } && alternates.Count == 0)
             return chunk.ToArray();
@@ -99,15 +99,15 @@ internal sealed partial class AauCardMetadata
     private static string ReadStyleName(BinaryReader reader)
     {
         // DEVIATION: original widened only the low byte of each style-name code unit; now use full UTF-16. Reason: retain the authored name.
-        return Encoding.Unicode.GetString(ReadBytes(reader, StyleNameBytes)).Split('\0', 2)[0];
+        return BinaryFormat.ReadUnicodeName(ReadBytes(reader, StyleNameBytes));
     }
 
-    private static StyleWalk? ReadStyleLayout(ReadOnlySpan<byte> chunk)
+    private static StyleWalk? ReadStyleLayout(ReadOnlyMemory<byte> chunk)
     {
-        if (chunk.IsEmpty || !chunk[TagPrefixBytes..^TagBytes].StartsWith("sreV"u8))
+        if (chunk.IsEmpty || !chunk.Span[TagPrefixBytes..^TagBytes].StartsWith("sreV"u8))
             return null;
 
-        using var reader = new BinaryReader(new MemoryStream(chunk[TagPrefixBytes..^TagBytes].ToArray(), false));
+        using var reader = new BinaryReader(BinaryFormat.Open(chunk[TagPrefixBytes..^TagBytes]));
         var walk = new StyleWalk(EnumerateStyles);
         var parsed = new AauCardMetadata { _styleWalk = walk };
         try

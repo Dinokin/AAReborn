@@ -9,7 +9,7 @@ internal sealed partial class CampusSocialState
         const int summonsEvent = 55;
         const int noticedSummonsEvent = 56;
         var actor = _actors[observer];
-        if (actor.Events(summonsEvent).Any())
+        if (actor.Status.Events(summonsEvent).Any())
         {
             actor.Status.RecordEvent(
                 noticedSummonsEvent,

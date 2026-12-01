@@ -33,7 +33,7 @@ internal sealed partial class AauCardMetadata
                 _submeshOutlines.Clear();
         }
 
-        foreach (var _ in Rows(reader))
+        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
         {
             var model = ReadAppearanceText(reader);
             var frame = ReadAppearanceText(reader);

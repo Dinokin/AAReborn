@@ -95,7 +95,7 @@ internal sealed partial class CampusSocialState
         const int ignoreRequestHistoryType = 65;
         const int maximumHistoryClassExclusive = 3;
 
-        return actor.Events(ignoreRequestHistoryType).Any(
+        return actor.Status.Events(ignoreRequestHistoryType).Any(
             entry => entry.Class < maximumHistoryClassExclusive && entry.Payload == 1 && entry.Matches(-1, actor.Seat, seat));
     }
 

@@ -38,7 +38,8 @@ internal partial class CharacterLiquidEffect : Node3D
     private CharacterPhysics _physics = null!;
     private CharacterPhysics? _targetPhysics;
     private CharacterPhysics.LiquidBody[] _bodies = [];
-    private readonly Dictionary<string, Skeleton3D> _targetBones = [];
+    private readonly record struct TargetBone(Skeleton3D Skeleton, int Index);
+    private readonly Dictionary<string, TargetBone> _targetBones = [];
     private Action? _hit;
     private Vector3 _velocity;
     private LaunchParameters _parameters;
@@ -103,10 +104,10 @@ internal partial class CharacterLiquidEffect : Node3D
             {
                 continue;
             }
-            for (int boneIndex = 0; boneIndex < skeleton.GetBoneCount(); boneIndex++)
+            for (int boneIndex = 0, boneCount = skeleton.GetBoneCount(); boneIndex < boneCount; boneIndex++)
             {
                 string name = skeleton.GetBoneName(boneIndex);
-                _targetBones.TryAdd(name, skeleton);
+                _targetBones.TryAdd(name, new(skeleton, boneIndex));
             }
         }
         for (int bodyIndex = 0; bodyIndex < _bodies.Length; bodyIndex++)
@@ -158,16 +159,19 @@ internal partial class CharacterLiquidEffect : Node3D
 
             return;
         }
+        if (_bodies.Length == 0)
+            return;
+
+        var targetInverse = _target.GlobalTransform.AffineInverse();
         foreach (var body in _bodies)
         {
             var previousBodyState = _state.Bodies.GetValueOrDefault(body.Bone);
-            if (previousBodyState?.AttachedBone is { } bone && _targetBones.TryGetValue(bone, out var skeleton))
+            if (previousBodyState?.AttachedBone is { } bone && _targetBones.TryGetValue(bone, out var targetBone))
             {
-                int attachmentBoneIndex = skeleton.FindBone(bone);
-                var pose = skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(attachmentBoneIndex);
+                var pose = targetBone.Skeleton.GlobalTransform * targetBone.Skeleton.GetBoneGlobalPose(targetBone.Index);
                 body.Node.GlobalTransform = pose * previousBodyState.Attachment;
             }
-            var local = _target.GlobalTransform.AffineInverse() * body.Node.GlobalTransform;
+            var local = targetInverse * body.Node.GlobalTransform;
             var attachment = previousBodyState?.Attachment ?? Transform3D.Identity;
             _state.Bodies[body.Bone] = new BodyState(
                 local,
@@ -192,11 +196,10 @@ internal partial class CharacterLiquidEffect : Node3D
 
             return;
         }
-        if (!_targetBones.TryGetValue(bone, out var skeleton))
+        if (!_targetBones.TryGetValue(bone, out var targetBone))
             return;
 
-        int hitBoneIndex = skeleton.FindBone(bone);
-        var pose = skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(hitBoneIndex);
+        var pose = targetBone.Skeleton.GlobalTransform * targetBone.Skeleton.GetBoneGlobalPose(targetBone.Index);
         var attachment = pose.AffineInverse() * body.Node.GlobalTransform;
         var local = _target.GlobalTransform.AffineInverse() * body.Node.GlobalTransform;
         _state.Bodies[body.Bone] = new BodyState(
@@ -223,7 +226,7 @@ internal partial class CharacterLiquidEffect : Node3D
     {
         var directBodyState = PhysicsServer3D.BodyGetDirectState(body.GetRid());
         ulong targetInstanceId = targetBody.GetInstanceId();
-        for (int contactIndex = 0; contactIndex < directBodyState.GetContactCount(); contactIndex++)
+        for (int contactIndex = 0, contactCount = directBodyState.GetContactCount(); contactIndex < contactCount; contactIndex++)
         {
             if (directBodyState.GetContactColliderId(contactIndex) != targetInstanceId)
             {

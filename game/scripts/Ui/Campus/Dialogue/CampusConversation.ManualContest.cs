@@ -25,11 +25,6 @@ internal sealed partial class CampusConversation
     private QueuedDialogueVoice? _pendingObserverChallenge;
     private VoiceMouth? _observerChallengeMouth;
 
-    private void InitializeManualContestDecisionDelay()
-    {
-        _manualContestDecisionDelay = CampusConversationSession.DrawManualContestDecisionDelay();
-    }
-
     private void AdvanceManualContest(EncounterContestStep step)
     {
         var task = _session.ManualIntervention!;
@@ -180,7 +175,7 @@ internal sealed partial class CampusConversation
             Name = "ContestChallengeVoice"
         };
         AddChild(_manualContestChallengeVoice);
-        PlayConversationVoice(voice.Stream, member, member.Personality, _manualContestChallengeVoice);
+        PlayConversationVoice(voice.Stream, member, _manualContestChallengeVoice);
         _observerChallengeMouth = voice.Mouth;
         if (_presentLineVoice is not null)
             _interruptionPreview!.SetConversationVoice(_manualContestChallengeVoice, _observerChallengeMouth);

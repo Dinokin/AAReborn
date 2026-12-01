@@ -11,12 +11,12 @@ internal static partial class CampusSnapshotFormat
     private const int MaximumPayloadBytes = 8 * 1024 * 1024;
     private const int CharacterIdBytes = 16;
 
-    internal static CampusSnapshot? Read(ReadOnlySpan<byte> payload, CampusPeriod period)
+    internal static CampusSnapshot? Read(ReadOnlyMemory<byte> payload, CampusPeriod period)
     {
-        if (payload.IsEmpty || payload.Length > MaximumPayloadBytes || payload[0] != Version)
+        if (payload.IsEmpty || payload.Length > MaximumPayloadBytes || payload.Span[0] != Version)
             return null;
 
-        using var stream = new MemoryStream(payload.ToArray(), writable: false);
+        using var stream = BinaryFormat.Open(payload);
         using var reader = new BinaryReader(stream);
         try
         {

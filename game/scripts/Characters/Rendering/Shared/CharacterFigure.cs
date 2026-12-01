@@ -9,7 +9,7 @@ internal static class CharacterFigure
     private const int ChestSizeMidpoint = 50;
     private const float ChestHalfReciprocal = 0.02f;
 
-    public static XxModel Apply(XxModel model, byte[]? carrier, CardModelOverrides? overrides = null)
+    public static XxModel Apply(XxModel model, byte[]? carrier, CardModelOverrides? overrides)
     {
         if (carrier is null)
         {
@@ -44,6 +44,9 @@ internal static class CharacterFigure
                 bindings[frame] = overrides?.ApplyBoneTransforms(section.Bones, model.Name) ?? section.Bones;
             }
         }
+
+        if (bindings.Count == 0)
+            return model;
 
         return model with
         {

@@ -89,6 +89,6 @@ internal sealed record KysHairDescriptor(KysHairDescriptor.Chain[] Chains, KysHa
         for (int index = 0; index < name.Length; index++)
             name[index] = (byte)~name[index];
 
-        return ShiftJis.GetString(name).TrimEnd('\0');
+        return ShiftJis.GetString(name.TrimEnd((byte)0));
     }
 }

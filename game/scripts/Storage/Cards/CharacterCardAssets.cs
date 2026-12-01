@@ -21,21 +21,23 @@ internal static class CharacterCardAssets
         int nativePreview = RosterCard.PreviewLength(native);
         var nativeChunk = RosterCard.AauChunk(native.AsSpan(0, nativePreview));
         byte[] sourceCardBytes = member.ImportedCardData ?? native;
-        int preview = RosterCard.PreviewLength(sourceCardBytes);
+        bool usesNativeCard = ReferenceEquals(sourceCardBytes, native);
+        int preview = usesNativeCard ? nativePreview : RosterCard.PreviewLength(sourceCardBytes);
         CharacterEmbeddedAsset[] embedded = member.EmbeddedAssets;
         byte[] metadata = sourceCardBytes;
         if (RosterCard.HasEmbeddedAssets(sourceCardBytes))
         {
-            embedded = [.. ReadEmbeddedFiles(sourceCardBytes, preview), .. embedded];
-            metadata = AauCardMetadata.WithoutEmbeddedAssets(sourceCardBytes);
+            var parsed = AauCardMetadata.Read(sourceCardBytes, preview) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
+            embedded = [.. new CardModelOverrides(parsed).EmbeddedAssets(), .. embedded];
+            metadata = parsed.WithoutEmbeddedAssets(sourceCardBytes);
         }
         lock (PublicationLock)
             InstallFiles(directory, embedded);
 
-        var metadataChunk = RosterCard.AauChunk(metadata.AsSpan(0, preview));
+        bool retainMetadata = !usesNativeCard && nativeChunk.IsEmpty && !RosterCard.AauChunk(metadata.AsSpan(0, preview)).IsEmpty;
         return member with
         {
-            ImportedCardData = nativeChunk.IsEmpty && !metadataChunk.IsEmpty ? metadata : null,
+            ImportedCardData = retainMetadata ? metadata : null,
             EmbeddedAssets = []
         };
     }
@@ -45,16 +47,10 @@ internal static class CharacterCardAssets
         if (!RosterCard.HasEmbeddedAssets(card))
             return;
 
-        var files = ReadEmbeddedFiles(card, RosterCard.PreviewLength(card));
+        var overrides = CardModelOverrides.Read(card, RosterCard.PreviewLength(card)) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
+        var files = overrides.EmbeddedAssets();
         lock (PublicationLock)
             InstallFiles(directory, files);
-    }
-
-    private static IReadOnlyList<CharacterEmbeddedAsset> ReadEmbeddedFiles(byte[] card, int previewLength)
-    {
-        var overrides = CardModelOverrides.Read(card, previewLength) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
-
-        return overrides.EmbeddedAssets();
     }
 
     internal static ClassData InstallClass(ClassData classDetails, string directory)

@@ -104,7 +104,7 @@ internal sealed partial class CampusSocialState
             rows[128] = mutuallyLinkedPartners;
             rows[129] = actor.HasTrait(2) && observedTargetActor.Gender == 0;
             rows[130] = actor.HasTrait(3) && observedTargetActor.Gender == 1;
-            rows[131] = actor.Events(65).Any(
+            rows[131] = actor.Status.Events(65).Any(
                 ignoreRequestEvent => ignoreRequestEvent.Class < 3 && ignoreRequestEvent.Payload == 1 &&
                 ignoreRequestEvent.Matches(-1, observer, observedTargetSeat));
         }
@@ -203,7 +203,7 @@ internal sealed partial class CampusSocialState
         !CampusSocialRules.AdditionalFlag("disable_violence") && GetRules() is not null &&
         // 43C610's matching Ignore history takes a separate888 continuation.
         // That branch must not be converted into an automatically completed slap.
-        !responder.Events(65).Any(
+        !responder.Status.Events(65).Any(
             ignoreRequestEvent => ignoreRequestEvent.Class < 3 && ignoreRequestEvent.Payload == 1 &&
             ignoreRequestEvent.Matches(-1, recipient, initiator));
     }

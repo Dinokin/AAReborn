@@ -55,7 +55,9 @@ internal sealed partial class AauModuleCompatibility
 
     private sealed record Investigation(int Victim, int Culprit, Dictionary<int, InvestigationMember> Members);
     private sealed record InvestigationMember(string NativeKey, InvestigationActivity Activity, Dictionary<int, InvestigationRelationship> Relationships);
-    private readonly record struct InvestigationActivity(int Room, CampusAction Action, CampusAiState Movement, int? Target);
+    private readonly record struct InvestigationActivity(int Room, CampusAction Action, int? Target);
+    private sealed record InvestigationHeader(int Victim, int Culprit, IReadOnlyList<AauStoredValue> Members);
+    private sealed record StoredInvestigationMember(string NativeKey, InvestigationActivity Activity, IReadOnlyList<AauStoredValue> Relationships);
     private readonly record struct InvestigationRelationship(AauRelationshipPoints Points, bool Lovers);
     private sealed record InvestigationReport(string Case, int Detective, int Witness, string Heading);
 
@@ -99,9 +101,7 @@ internal sealed partial class AauModuleCompatibility
         foreach (var (seat, key) in seats)
         {
             var activity = social.AiActivity(seat);
-            var snapshot = seat == attack.Initiator
-                ? new InvestigationActivity(activity.RoomId ?? _currentRoom(seat), attack.Action, CampusAiState.Executing, attack.Recipient)
-                : new InvestigationActivity(activity.RoomId ?? _currentRoom(seat), (CampusAction)activity.ActionId, (CampusAiState)activity.AiState, activity.ControllerTargetSeat);
+            bool attacker = seat == attack.Initiator;
             var relationships = new AauStoredValue[GameSession.SeatCount];
             foreach (int target in seats.Keys)
             {
@@ -112,10 +112,10 @@ internal sealed partial class AauModuleCompatibility
             members[seat] = new(table: new Dictionary<string, AauStoredValue>(StringComparer.Ordinal)
             {
                 ["card"] = new AauValue(key),
-                ["room"] = new AauValue(snapshot.Room),
-                ["action"] = new AauValue((int)snapshot.Action),
-                ["movement"] = new AauValue((int)snapshot.Movement),
-                ["target"] = new AauValue(snapshot.Target ?? AauModuleSession.NoSeat),
+                ["room"] = new AauValue(activity.RoomId ?? _currentRoom(seat)),
+                ["action"] = new AauValue(attacker ? (int)attack.Action : activity.ActionId),
+                ["movement"] = new AauValue(attacker ? (int)CampusAiState.Executing : activity.AiState),
+                ["target"] = new AauValue(attacker ? attack.Recipient : activity.ControllerTargetSeat ?? AauModuleSession.NoSeat),
                 ["relationships"] = new(list: relationships)
             });
         }
@@ -133,30 +133,48 @@ internal sealed partial class AauModuleCompatibility
         return member.Storage.GetValueOrDefault(InvestigatorFlag) is { Type: AauValueKind.Boolean, Boolean: true };
     }
 
-    private Investigation? ReadInvestigation(string name)
+    private InvestigationHeader? InvestigationHeaderFor(string name)
     {
         var stored = _classStorage.GetValueOrDefault(name);
         if (stored.Field("victim") is not { Type: AauValueKind.Integer } victim || stored.Field("culprit") is not { Type: AauValueKind.Integer } culprit ||
-            victim.Integer == culprit.Integer || stored.Field("members").List is not { Count: GameSession.SeatCount } rows)
+            victim.Integer == culprit.Integer || (uint)victim.Integer >= GameSession.SeatCount || (uint)culprit.Integer >= GameSession.SeatCount || stored.Field("members").List is not { Count: GameSession.SeatCount } rows)
+            return null;
+
+        return ReadStoredInvestigationMember(rows[victim.Integer]) is not null && ReadStoredInvestigationMember(rows[culprit.Integer]) is not null
+            ? new(victim.Integer, culprit.Integer, rows) : null;
+    }
+
+    private Investigation? ReadInvestigation(string name)
+    {
+        if (InvestigationHeaderFor(name) is not { } header)
             return null;
 
         var members = new Dictionary<int, InvestigationMember>();
-        for (int seat = 0; seat < rows.Count; seat++)
+        for (int seat = 0; seat < header.Members.Count; seat++)
         {
-            if (ReadInvestigationMember(rows[seat]) is { } member)
+            if (ReadInvestigationMember(header.Members[seat]) is { } member)
                 members.Add(seat, member);
         }
 
-        return members.ContainsKey(victim.Integer) && members.ContainsKey(culprit.Integer) ? new(victim.Integer, culprit.Integer, members) : null;
+        return new(header.Victim, header.Culprit, members);
+    }
+
+    private static StoredInvestigationMember? ReadStoredInvestigationMember(AauStoredValue stored)
+    {
+        if (stored.Field("card") is not { Type: AauValueKind.String } card || stored.Field("room") is not { Type: AauValueKind.Integer } room ||
+            stored.Field("action") is not { Type: AauValueKind.Integer } action || stored.Field("movement") is not { Type: AauValueKind.Integer } ||
+            stored.Field("target") is not { Type: AauValueKind.Integer } target || stored.Field("relationships").List is not { Count: GameSession.SeatCount } rows)
+            return null;
+
+        return new(card.String, new(room.Integer, (CampusAction)action.Integer, target.Integer == AauModuleSession.NoSeat ? null : target.Integer), rows);
     }
 
     private static InvestigationMember? ReadInvestigationMember(AauStoredValue stored)
     {
-        if (stored.Field("card") is not { Type: AauValueKind.String } card || stored.Field("room") is not { Type: AauValueKind.Integer } room ||
-            stored.Field("action") is not { Type: AauValueKind.Integer } action || stored.Field("movement") is not { Type: AauValueKind.Integer } movement ||
-            stored.Field("target") is not { Type: AauValueKind.Integer } target || stored.Field("relationships").List is not { Count: GameSession.SeatCount } rows)
+        if (ReadStoredInvestigationMember(stored) is not { } member)
             return null;
 
+        var rows = member.Relationships;
         var relationships = new Dictionary<int, InvestigationRelationship>();
         for (int seat = 0; seat < rows.Count; seat++)
         {
@@ -164,22 +182,20 @@ internal sealed partial class AauModuleCompatibility
                 relationships.Add(seat, new(saved, lovers.Boolean));
         }
 
-        var activity = new InvestigationActivity(room.Integer, (CampusAction)action.Integer, (CampusAiState)movement.Integer, target.Integer == AauModuleSession.NoSeat ? null : target.Integer);
-
-        return new(card.String, activity, relationships);
+        return new(member.NativeKey, member.Activity, relationships);
     }
 
     internal void CheckInvestigationsForPeriod()
     {
         string latest = _classStorage.GetValueOrDefault(LatestInvestigation).String;
-        if (ReadInvestigation(latest) is { } current && (SnapshotTargetKey(current.Victim) == current.Members[current.Victim].NativeKey ||
-            SnapshotTargetKey(current.Culprit) != current.Members[current.Culprit].NativeKey))
+        if (InvestigationHeaderFor(latest) is { } current && (SnapshotTargetKey(current.Victim) == current.Members[current.Victim].Field("card").String ||
+            SnapshotTargetKey(current.Culprit) != current.Members[current.Culprit].Field("card").String))
             CloseInvestigation(latest);
 
         foreach (var member in _members.Values)
         {
             string assigned = member.Storage.GetValueOrDefault(AssignedInvestigation).String;
-            if (IsInvestigator(member) && ReadInvestigation(assigned) is { } investigation && _game.ModuleMemberAt(investigation.Culprit) is null)
+            if (IsInvestigator(member) && InvestigationHeaderFor(assigned) is { } investigation && _game.ModuleMemberAt(investigation.Culprit) is null)
             {
                 member.Store(AssignedInvestigation, new AauValue(ColdInvestigation));
             }

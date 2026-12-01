@@ -86,8 +86,6 @@ internal static class GameCameraShortcuts
 
     internal static GameCameraPose Apply(GameCameraPose pose, GameCameraPose reset, CameraShortcut command)
     {
-        var basis = Basis.FromEuler(pose.Angles);
-
         return command switch
         {
             CameraShortcut.None => pose,
@@ -104,10 +102,10 @@ internal static class GameCameraShortcuts
             CameraShortcut.ZoomOut => pose with { Dolly = Math.Clamp(pose.Dolly + MoveStep, MinimumDolly, MaximumDolly) },
             CameraShortcut.Raise => pose with { Target = pose.Target + Vector3.Up * MoveStep },
             CameraShortcut.Lower => pose with { Target = pose.Target - Vector3.Up * MoveStep },
-            CameraShortcut.MoveLeft => pose with { Target = pose.Target - basis.X * MoveStep },
-            CameraShortcut.MoveRight => pose with { Target = pose.Target + basis.X * MoveStep },
-            CameraShortcut.MoveForward => pose with { Target = pose.Target - basis.Z * MoveStep },
-            CameraShortcut.MoveBack => pose with { Target = pose.Target + basis.Z * MoveStep },
+            CameraShortcut.MoveLeft => pose with { Target = pose.Target - Basis.FromEuler(pose.Angles).X * MoveStep },
+            CameraShortcut.MoveRight => pose with { Target = pose.Target + Basis.FromEuler(pose.Angles).X * MoveStep },
+            CameraShortcut.MoveForward => pose with { Target = pose.Target - Basis.FromEuler(pose.Angles).Z * MoveStep },
+            CameraShortcut.MoveBack => pose with { Target = pose.Target + Basis.FromEuler(pose.Angles).Z * MoveStep },
             CameraShortcut.NarrowPerspective => pose with { Fov = Math.Clamp(pose.Fov - PerspectiveStep, MinimumFov, MaximumFov) },
             CameraShortcut.WidenPerspective => pose with { Fov = Math.Clamp(pose.Fov + PerspectiveStep, MinimumFov, MaximumFov) },
             CameraShortcut.ResetPerspective => pose with { Fov = reset.Fov },

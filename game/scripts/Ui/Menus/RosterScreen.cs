@@ -52,7 +52,10 @@ public partial class RosterScreen : ClassMenuScreen
         TextureRect HomeMarker,
         Label Family,
         Label Given,
-        Label Club);
+        Label Club)
+    {
+        internal string? PortraitSource { get; set; }
+    }
 
     public event Action<string>? OperationFailed;
     public event Action? TransferOutRequested;
@@ -314,7 +317,11 @@ public partial class RosterScreen : ClassMenuScreen
         {
             bool player = seatIndex == _draft.PlayerSeat;
             seat.Button.TextureNormal = _seatArt[teacher ? (int)RosterSeatArt.Teacher : member.Gender];
-            seat.Portrait.Texture = CharacterCardImages.PortraitTexture(member.Portrait);
+            if (seat.PortraitSource != member.Portrait)
+            {
+                seat.Portrait.Texture = CharacterCardImages.PortraitTexture(member.Portrait);
+                seat.PortraitSource = member.Portrait;
+            }
             seat.Badge.Texture = player ? Assets.Instance.Texture("sp_09_02_05.tga") :
                 Assets.Instance.PersonalityBadge(member.Personality);
             seat.Family.Text = member.Family;
@@ -336,6 +343,7 @@ public partial class RosterScreen : ClassMenuScreen
 
         seat.Button.TextureNormal = teacher ? _emptyTeacher : _emptyStudent;
         seat.Portrait.Texture = null;
+        seat.PortraitSource = null;
         seat.Badge.Texture = null;
         seat.HomeMarker.Hide();
         seat.Family.Text = "";

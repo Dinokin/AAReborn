@@ -45,7 +45,7 @@ internal sealed partial class CampusSocialState
                 continue;
             }
 
-            bool spoke = owner.Events(DailyConversationHistory).Any(
+            bool spoke = owner.Status.Events(DailyConversationHistory).Any(
                 entry => entry.Seats.Contains((byte)seat));
             if (!spoke && owner.HasLover(seat))
             {
@@ -73,7 +73,7 @@ internal sealed partial class CampusSocialState
             }
 
             // 519D30's ordinary tuple starts with owner; imported tuples retain their saved order.
-            bool missedDate = weekday == DayOfWeek.Tuesday && owner.Events(DailyMissedDateHistory).Any(
+            bool missedDate = weekday == DayOfWeek.Tuesday && owner.Status.Events(DailyMissedDateHistory).Any(
                 entry => entry.Payload == 0 && entry.Seats.Length != 0 && entry.Seats[0] == seat);
             if (missedDate)
             {

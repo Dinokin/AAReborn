@@ -16,7 +16,7 @@ public static partial class RosterCard
     private const int ChecksumByteMask = ChecksumTableEntries - 1;
     private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
     private static readonly Encoding AppearanceEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    private sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId);
+    internal sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId);
 
     private enum AppearanceRecord : uint
     {
@@ -26,8 +26,9 @@ public static partial class RosterCard
         ExtendedPersonality = 0x73726550
     }
 
-    private static SavedAppearance? ReadAppearance(ReadOnlySpan<byte> preview)
+    private static SavedAppearance? ReadAppearance(ReadOnlyMemory<byte> source)
     {
+        var preview = source.Span;
         for (int chunkOffset = PngSignatureBytes; chunkOffset <= preview.Length - PngChunkOverheadBytes;)
         {
             int chunkPayloadBytes = BinaryPrimitives.ReadInt32BigEndian(preview[chunkOffset..]);
@@ -45,7 +46,7 @@ public static partial class RosterCard
 
                 try
                 {
-                    return ReadAppearancePayload(preview.Slice(payloadOffset, chunkPayloadBytes));
+                    return ReadAppearancePayload(source.Slice(payloadOffset, chunkPayloadBytes));
                 }
                 catch (Exception error) when (error is EndOfStreamException or FormatException or DecoderFallbackException)
                 {
@@ -58,9 +59,9 @@ public static partial class RosterCard
         return null;
     }
 
-    private static SavedAppearance ReadAppearancePayload(ReadOnlySpan<byte> payload)
+    private static SavedAppearance ReadAppearancePayload(ReadOnlyMemory<byte> payload)
     {
-        using var stream = new MemoryStream(payload.ToArray(), writable: false);
+        using var stream = BinaryFormat.Open(payload);
         using var reader = new BinaryReader(stream, AppearanceEncoding);
         if ((AppearanceRecord)reader.ReadUInt32() != AppearanceRecord.Version || reader.ReadInt32() != AppearanceVersion)
             throw new InvalidDataException("Unsupported character appearance version.");
@@ -140,7 +141,17 @@ public static partial class RosterCard
         return AauChunk(card[..PreviewLength(card)]);
     }
 
+    internal static ReadOnlyMemory<byte> AauChunkMemory(byte[] card, int previewLength)
+    {
+        return card.AsMemory(FindChunk(card.AsSpan(0, previewLength)));
+    }
+
     internal static ReadOnlySpan<byte> AauChunk(ReadOnlySpan<byte> preview)
+    {
+        return preview[FindChunk(preview)];
+    }
+
+    private static Range FindChunk(ReadOnlySpan<byte> preview)
     {
         int end = preview.Length - PngChunkOverheadBytes;
         for (int offset = PngSignatureBytes; offset < end;)
@@ -150,12 +161,12 @@ public static partial class RosterCard
             int chunkBytes = length + PngChunkOverheadBytes;
             if (preview.Slice(typeOffset, PngChunkTypeBytes).SequenceEqual("aaUd"u8))
             {
-                return preview.Slice(offset, chunkBytes);
+                return offset..(offset + chunkBytes);
             }
             offset += chunkBytes;
         }
 
-        return [];
+        return 0..0;
     }
 
     internal static void WriteAppearancePreview(

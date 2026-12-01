@@ -214,30 +214,18 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 }
             }
 
-            if (childCount == 0)
+            XxFrame[] children = [];
+            if (childCount > 0)
             {
-                return new XxFrame(
-                    name,
-                    transform,
-                    surfaces,
-                    bones,
-                    [])
-                {
-                    IsObjectReplacement = isObjectReplacement,
-                    Hidden = hidden,
-                    Toon = toon,
-                    CastsShadow = castsShadow,
-                    ShadowReceiver = shadowReceiver,
-                    SortedDraw = sortedDraw
-                };
+                // Grow as frames are consumed so nested counts cannot repeatedly reserve the same input bytes.
+                var decoded = new List<XxFrame>();
+                for (int index = 0; index < childCount; index++)
+                    decoded.Add(ReadFrame(depth + 1));
+
+                children = decoded.ToArray();
             }
 
-            // Grow as frames are consumed so nested counts cannot repeatedly reserve the same input bytes.
-            var children = new List<XxFrame>();
-            for (int i = 0; i < childCount; i++)
-                children.Add(ReadFrame(depth + 1));
-
-            return new XxFrame(name, transform, surfaces, bones, children.ToArray())
+            return new XxFrame(name, transform, surfaces, bones, children)
             {
                 IsObjectReplacement = isObjectReplacement,
                 Hidden = hidden,
@@ -534,7 +522,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 decoded[i] = (byte)~decoded[i];
             }
 
-            return ShiftJis.GetString(decoded).TrimEnd('\0');
+            return ShiftJis.GetString(decoded.AsSpan().TrimEnd((byte)0));
         }
 
         private void SkipName()

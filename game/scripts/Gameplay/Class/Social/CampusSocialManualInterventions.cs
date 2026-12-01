@@ -161,14 +161,14 @@ internal sealed partial class CampusSocialState
 
     internal bool CompleteManualIntervention(CampusManualIntervention task, Func<int> draw)
     {
-        if (task.Completed || task.Cancelled || !_actors.ContainsKey(task.Observer) ||
-            !_actors.ContainsKey(task.Selected) || !_actors.ContainsKey(task.OtherSeat) || GetRules() is not { } rules)
+        if (task.Completed || task.Cancelled || !_actors.TryGetValue(task.Observer, out var observerActor) ||
+            !_actors.TryGetValue(task.Selected, out var selectedParticipant) || !_actors.TryGetValue(task.OtherSeat, out var otherParticipant) || GetRules() is not { } rules)
         {
             return false;
         }
 
         task.Completed = true;
-        Actor[] roles = [_actors[task.Observer], _actors[task.Selected], _actors[task.OtherSeat]];
+        Actor[] roles = [observerActor, selectedParticipant, otherParticipant];
         //4573F0→457A10 commits only after the final non-PC Psv phase.
         if (task.ActionId == (int)CampusAction.ConversationIntervention)
         {
@@ -179,8 +179,7 @@ internal sealed partial class CampusSocialState
             ApplyRelation(2, ManualInterventionRole.Selected, ManualInterventionRole.Observer);
             ApplyRelation(3, ManualInterventionRole.Other, ManualInterventionRole.Observer);
             int observerMoodRow = !IsNeutral(task.Observer, task.Selected) || !IsNeutral(task.Observer, task.OtherSeat) ? 0 : 1;
-            int[] observerMoodSourceRoles = [(int)ManualInterventionRole.Selected, (int)ManualInterventionRole.Other];
-            ApplyMood(ManualInterventionRole.Observer, observerMoodRow, observerMoodSourceRoles);
+            ApplyMood(ManualInterventionRole.Observer, observerMoodRow, [(int)ManualInterventionRole.Selected, (int)ManualInterventionRole.Other]);
             int selectedMoodRow = task.SelectedResponse switch
             {
                 (int)CampusResponse.Refused => 2,
@@ -188,8 +187,7 @@ internal sealed partial class CampusSocialState
                 (int)CampusResponse.Pardon => 4,
                 _ => 4,
             };
-            int[] selectedMoodSourceRoles = [(int)ManualInterventionRole.Observer, (int)ManualInterventionRole.Other];
-            ApplyMood(ManualInterventionRole.Selected, selectedMoodRow, selectedMoodSourceRoles);
+            ApplyMood(ManualInterventionRole.Selected, selectedMoodRow, [(int)ManualInterventionRole.Observer, (int)ManualInterventionRole.Other]);
             int otherMoodRow = task.OtherResponse switch
             {
                 (int)CampusResponse.Refused => 2,
@@ -197,8 +195,7 @@ internal sealed partial class CampusSocialState
                 (int)CampusResponse.Pardon => 4,
                 _ => 4,
             };
-            int[] otherMoodSourceRoles = [(int)ManualInterventionRole.Observer, (int)ManualInterventionRole.Selected];
-            ApplyMood(ManualInterventionRole.Other, otherMoodRow, otherMoodSourceRoles);
+            ApplyMood(ManualInterventionRole.Other, otherMoodRow, [(int)ManualInterventionRole.Observer, (int)ManualInterventionRole.Selected]);
 
             void ApplyRelation(int block, ManualInterventionRole relationshipOwnerRole, ManualInterventionRole recipient)
             {
@@ -250,14 +247,10 @@ internal sealed partial class CampusSocialState
                 selectedActor,
                 otherRelation,
                 draw);
-            int[] selectedMoodSourceRoles = [(int)ManualInterventionRole.Selected];
-            ApplyMood(ManualInterventionRole.Observer, ManualFightObserverMoodRow, selectedMoodSourceRoles);
-            int[] otherMoodSourceRoles = [(int)ManualInterventionRole.Other];
-            ApplyMood(ManualInterventionRole.Observer, ManualFightObserverMoodRow, otherMoodSourceRoles);
-            int[] observerSourcesForSelected = [(int)ManualInterventionRole.Observer];
-            ApplyMood(ManualInterventionRole.Selected, ManualFightParticipantMoodRow, observerSourcesForSelected);
-            int[] observerSourcesForOther = [(int)ManualInterventionRole.Observer];
-            ApplyMood(ManualInterventionRole.Other, ManualFightParticipantMoodRow, observerSourcesForOther);
+            ApplyMood(ManualInterventionRole.Observer, ManualFightObserverMoodRow, [(int)ManualInterventionRole.Selected]);
+            ApplyMood(ManualInterventionRole.Observer, ManualFightObserverMoodRow, [(int)ManualInterventionRole.Other]);
+            ApplyMood(ManualInterventionRole.Selected, ManualFightParticipantMoodRow, [(int)ManualInterventionRole.Observer]);
+            ApplyMood(ManualInterventionRole.Other, ManualFightParticipantMoodRow, [(int)ManualInterventionRole.Observer]);
         }
         foreach (var contactOwner in roles)
         {
@@ -270,7 +263,7 @@ internal sealed partial class CampusSocialState
 
         return true;
 
-        void ApplyMood(ManualInterventionRole role, int moodRow, int[] recipients)
+        void ApplyMood(ManualInterventionRole role, int moodRow, ReadOnlySpan<int> recipients)
         {
             var moodOwner = roles[(int)role];
             float[] moodRowValues = task.ActionId == (int)CampusAction.ConversationIntervention ? _conversationInterruptMoods![moodRow] : _fightStopMoods![moodRow];

@@ -119,7 +119,7 @@ internal sealed record TtyPreset(string[,][] Names, Dictionary<int, TtyPreset.Pr
             nameBytes[byteIndex] ^= byte.MaxValue;
         }
 
-        return Encoding.ASCII.GetString(nameBytes).TrimEnd('\0');
+        return Encoding.ASCII.GetString(nameBytes.AsSpan().TrimEnd((byte)0));
     }
 
     private static void SkipName(BinaryReader reader)

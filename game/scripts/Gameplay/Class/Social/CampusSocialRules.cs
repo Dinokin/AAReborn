@@ -146,12 +146,12 @@ internal sealed partial class CampusSocialRules
         bool hadBreak,
         int? aboutSeat,
         CampusSocialRelation? aboutRelation,
-        CampusPeriod period = CampusPeriod.Home,
-        DayOfWeek weekday = DayOfWeek.Monday,
-        int cycleDay = 1,
-        int priorAttempts = 0,
-        CampusSchoolDay? schoolDay = null,
-        bool highestLove = false)
+        CampusPeriod period,
+        DayOfWeek weekday,
+        int cycleDay,
+        int priorAttempts,
+        CampusSchoolDay? schoolDay,
+        bool highestLove)
     {
         // Response families 589290, 589500 and 589A70 share the same first 27 rows.
         var responseTable = action <= (int)CampusAction.Apologize ? _reassurance : action <= (int)CampusAction.Reprimand ? _suggestions : action <= (int)CampusAction.AskAboutLove ? _about :
@@ -515,7 +515,9 @@ internal sealed partial class CampusSocialRules
                 score *= ResponseFactor(76);
             }
 
-            if (action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter && !recipient.HasLover(initiator.Seat))
+            bool isHomeStudy = action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter;
+            bool lovesInitiator = recipient.HasLover(initiator.Seat);
+            if (isHomeStudy && !lovesInitiator)
             {
                 if (recipient.Virtue > 2 && Enumerable.Range(0, GameSession.SeatCount).Any(
                     recipient.HasLover))
@@ -529,7 +531,7 @@ internal sealed partial class CampusSocialRules
                     score *= ResponseFactor(78);
                 }
             }
-            if (recipient.HasTrait(25) && !recipient.HasLover(initiator.Seat))
+            if (recipient.HasTrait(25) && !lovesInitiator)
             {
                 score *= ResponseFactor(79);
             }
@@ -539,12 +541,11 @@ internal sealed partial class CampusSocialRules
                 score *= ResponseFactor(80);
             }
 
-            if (recipient.HasLover(initiator.Seat))
+            if (lovesInitiator)
             {
                 score *= ResponseFactor(81);
             }
 
-            bool isHomeStudy = action is (int)CampusAction.StudyAtHome or (int)CampusAction.StudyAtHomeWithEncounter;
             bool sameGender = initiator.Gender == recipient.Gender;
             if (isHomeStudy && recipient.Orientation == (sameGender ? 0 : 4))
                 score *= ResponseFactor(82);
@@ -590,7 +591,7 @@ internal sealed partial class CampusSocialRules
         // 589DD0 uses recipient status, then the initiator's matching conversation history.
         int initiatorSeat = initiator.Seat;
         bool loves = relation.Levels[0] == 0;
-        if (!loves && recipient.Events(66).Any(
+        if (!loves && recipient.Status.Events(66).Any(
             encounterHistoryEvent => encounterHistoryEvent.Payload > 0 && encounterHistoryEvent.Matches(initiatorSeat, recipient.Seat)))
         {
             score *= responseFactor(53);
@@ -623,7 +624,7 @@ internal sealed partial class CampusSocialRules
             score *= responseFactor(virtueGate);
         }
 
-        if (virtue == 4 && !initiator.Events(5).Any(
+        if (virtue == 4 && !initiator.Status.Events(5).Any(
             historyEvent =>
             {
                 byte recipientSeat = (byte)recipient.Seat;

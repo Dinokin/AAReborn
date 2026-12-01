@@ -79,16 +79,12 @@ internal sealed partial class CampusSocialState
             return null;
         }
 
-        CampusRandom.Shuffle(
-            candidates,
-            draw ?? CampusRandom.Draw);
-
-        return candidates[0];
+        return candidates[CampusRandom.FirstShuffledIndex(candidates.Count, draw ?? CampusRandom.Draw)];
     }
 
     private static bool HasPregnancyPartner(Actor actor, int partner)
     {
-        return actor.Events(PregnancyEventType).Any(
+        return actor.Status.Events(PregnancyEventType).Any(
             pregnancyEvent => pregnancyEvent.Seats.Contains((byte)partner));
     }
 }

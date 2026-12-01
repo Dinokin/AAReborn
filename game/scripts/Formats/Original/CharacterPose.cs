@@ -208,7 +208,7 @@ internal static class CharacterPose
             nameBytes[nameByteIndex] ^= byte.MaxValue;
         }
 
-        string name = Encoding.ASCII.GetString(nameBytes).TrimEnd('\0');
+        string name = Encoding.ASCII.GetString(nameBytes.AsSpan().TrimEnd((byte)0));
         int keys = reader.ReadInt32();
         int transformEncoding = reader.ReadInt32();
         if (keys < 0 || keys > (stream.Length - stream.Position) / KeySize)

@@ -193,8 +193,12 @@ internal partial class CampusSpeechBubbles : Control
 
     private void ResizeBubbles()
     {
+        if (_bubbles.Count == 0)
+            return;
+
+        float width = BubbleWidth();
         foreach (var bubble in _bubbles.Values)
-            bubble.Plate.SetCaption(bubble.Text, BubbleWidth());
+            bubble.Plate.SetCaption(bubble.Text, width);
     }
 
     private void RemoveBubble(int seat)

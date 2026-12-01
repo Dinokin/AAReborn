@@ -70,7 +70,7 @@ internal sealed partial class CampusSocialState
             return new(CampusGreetingRow.Grievance);
         }
 
-        bool hasAcceptedIgnoreRequest = speaker.Events((int)GreetingHistory.Ignore).Any(
+        bool hasAcceptedIgnoreRequest = speaker.Status.Events((int)GreetingHistory.Ignore).Any(
             ignoreRequestEvent => ignoreRequestEvent.Class <= GreetingIgnoreMaximumAge && ignoreRequestEvent.Payload == GreetingIgnoreValue && ignoreRequestEvent.Matches(-1, speakerSeat, listenerSeat));
         if (hasAcceptedIgnoreRequest)
         {
@@ -109,14 +109,14 @@ internal sealed partial class CampusSocialState
             candidates.Add(CampusGreetingRow.Pose);
         }
 
-        var lastMissedDateEvent = speaker.Events((int)GreetingHistory.MissedDate).LastOrDefault(
+        var lastMissedDateEvent = speaker.Status.Events((int)GreetingHistory.MissedDate).LastOrDefault(
             missedDateEvent => missedDateEvent.Matches(listenerSeat, speakerSeat));
         if (lastMissedDateEvent is { RuntimeValue: 0 })
         {
             candidates.Add(CampusGreetingRow.MissedDate);
         }
 
-        bool hasContactCountOne = speaker.Events((int)GreetingHistory.ContactToday).Any(
+        bool hasContactCountOne = speaker.Status.Events((int)GreetingHistory.ContactToday).Any(
             contactEvent => contactEvent.Matches(listenerSeat) && contactEvent.Payload == GreetingFirstContactValue);
         if (period == CampusPeriod.BeforeClass && positiveAffection && hasContactCountOne)
         {
@@ -146,12 +146,19 @@ internal sealed partial class CampusSocialState
 
         if (CampusIntrusionReactionRules.WrongGenderRoom(greetingContext.Room, listener.Gender))
         {
-            var currentIntrusionEvents = speaker.Events((int)GreetingHistory.Intrusion).Where(
-                intrusionEvent => intrusionEvent.Class == 0 && intrusionEvent.Matches(listenerSeat));
-            bool hasNonDressedObserverIntrusion = currentIntrusionEvents.Any(
-                intrusionEvent => intrusionEvent.Payload == 1);
-            bool hasDressedObserverIntrusion = currentIntrusionEvents.Any(
-                intrusionEvent => intrusionEvent.Payload == 0);
+            bool hasNonDressedObserverIntrusion = false;
+            bool hasDressedObserverIntrusion = false;
+            foreach (var intrusion in speaker.Status.Events((int)GreetingHistory.Intrusion))
+            {
+                if (intrusion.Class != 0 || !intrusion.Matches(listenerSeat))
+                    continue;
+
+                hasNonDressedObserverIntrusion |= intrusion.Payload == 1;
+                hasDressedObserverIntrusion |= intrusion.Payload == 0;
+                if (hasNonDressedObserverIntrusion && hasDressedObserverIntrusion)
+                    break;
+            }
+
             if (hasNonDressedObserverIntrusion)
             {
                 candidates.Add(CampusGreetingRow.NonDressedObserverIntrusion);
@@ -177,10 +184,7 @@ internal sealed partial class CampusSocialState
         draw ??= CampusRandom.Draw;
         if (candidates.Count != 0)
         {
-            CampusRandom.Shuffle(
-                candidates,
-                draw);
-            var selectedContextGreetingRow = candidates[0];
+            var selectedContextGreetingRow = candidates[CampusRandom.FirstShuffledIndex(candidates.Count, draw)];
             CommitGreeting(
                 speaker,
                 listenerSeat,
@@ -232,11 +236,7 @@ internal sealed partial class CampusSocialState
             return new(CampusGreetingRow.Neutral);
         }
 
-        CampusRandom.Shuffle(
-            candidates,
-            draw);
-
-        return new(candidates[0], greetingContext.Startled);
+        return new(candidates[CampusRandom.FirstShuffledIndex(candidates.Count, draw)], greetingContext.Startled);
     }
 
     private bool RecentGreetingHistory(int ownerSeat, GreetingHistory history, int participantSeat)
@@ -261,7 +261,7 @@ internal sealed partial class CampusSocialState
             return;
         }
 
-        var lastEncounterEvent = listener.Events((int)GreetingHistory.EncounterPartners).LastOrDefault();
+        var lastEncounterEvent = listener.Status.Events((int)GreetingHistory.EncounterPartners).LastOrDefault();
         if (lastEncounterEvent is null)
         {
             return;
@@ -288,7 +288,7 @@ internal sealed partial class CampusSocialState
             return;
         }
 
-        var lastRecentClassEvent = listener.Events((int)GreetingHistory.ClassTogether).LastOrDefault(
+        var lastRecentClassEvent = listener.Status.Events((int)GreetingHistory.ClassTogether).LastOrDefault(
             classTogetherEvent => classTogetherEvent.Class <= GreetingRecentAge);
         if (lastRecentClassEvent is null)
         {

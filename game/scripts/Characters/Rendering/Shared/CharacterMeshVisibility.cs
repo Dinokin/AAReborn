@@ -40,28 +40,22 @@ internal static class CharacterMeshVisibility
         }
     }
 
-    internal static Dictionary<XxFrame, bool> Resolve(XxModel sourceModel, CharacterAppearanceSettings? appearance, WardrobeSlot useCase)
+    internal static Dictionary<XxFrame, bool> Resolve(XxModel sourceModel, CharacterAppearanceSettings? appearance, WardrobeSlot useCase, IReadOnlyList<CharacterMeshPart>? parts = null)
     {
         var visibilityByFrame = new Dictionary<XxFrame, bool>(ReferenceEqualityComparer.Instance);
         if (appearance?.MeshVisibility is not { Length: > 0 } rules)
         {
             return visibilityByFrame;
         }
-        var matching = rules.Where(
-            rule => rule.UseCase == useCase && rule.Model.Equals(sourceModel.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (matching.Length == 0)
-        {
-            return visibilityByFrame;
-        }
-        foreach (var part in Describe(sourceModel))
-        {
-            var rule = matching.LastOrDefault(
-                rule => rule.Frame == part.Path);
-            if (rule is not null)
-            {
-                visibilityByFrame[part.Frame] = rule.Visible;
-            }
-        }
+        var paths = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var rule in rules)
+            if (rule.UseCase == useCase && rule.Model.Equals(sourceModel.Name, StringComparison.OrdinalIgnoreCase))
+                paths[rule.Frame] = rule.Visible;
+
+        if (paths.Count > 0)
+            foreach (var part in parts ?? Describe(sourceModel))
+                if (paths.TryGetValue(part.Path, out bool visible))
+                    visibilityByFrame[part.Frame] = visible;
 
         return visibilityByFrame;
     }
@@ -80,15 +74,17 @@ internal static class CharacterMeshVisibility
     internal static List<CharacterMeshPart> Capture(IReadOnlyList<CharacterMeshPart> parts, Node3D model)
     {
         var visible = new HashSet<string>(StringComparer.Ordinal);
-        Visit(model, true);
+        Visit(model);
 
         return parts.Select(
             part => part with { Visible = visible.Contains(MeshIdentityKey(part.Model, part.Path)) }).ToList();
 
-        void Visit(Node sceneNode, bool parentVisible)
+        void Visit(Node sceneNode)
         {
-            bool shown = parentVisible && (sceneNode is not Node3D spatial || spatial.Visible);
-            if (shown && sceneNode.HasMeta(ModelMetadata))
+            if (sceneNode is Node3D { Visible: false })
+                return;
+
+            if (sceneNode.HasMeta(ModelMetadata))
             {
                 string sourceModelName = sceneNode.GetMeta(ModelMetadata).AsString();
                 string path = sceneNode.GetMeta(PathMetadata).AsString();
@@ -96,7 +92,7 @@ internal static class CharacterMeshVisibility
             }
             foreach (var childNode in sceneNode.GetChildren())
             {
-                Visit(childNode, shown);
+                Visit(childNode);
             }
         }
     }

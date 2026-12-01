@@ -16,21 +16,6 @@ internal sealed partial class CampusSocialState
     private bool _loadedSpecialDoorResponses;
 
     internal CampusSocialOutcome? ResolveSpecialDoor(
-        int initiator,
-        int follower,
-        ClassData details,
-        CampusPeriod period,
-        int currentRoom,
-        int occupants,
-        Func<int>? draw = null)
-    {
-        var request = new CampusConversationRequest(CampusAction.SpecialDoorEncounter, initiator, follower, null);
-        var context = new CampusConversationContext(details, period, currentRoom, occupants);
-
-        return ResolveSpecialDoor(request, context, draw ?? CampusRandom.Draw, beforeNpcTally: null);
-    }
-
-    internal CampusSocialOutcome? ResolveSpecialDoor(
         CampusConversationRequest request,
         CampusConversationContext context,
         Func<int> draw,
@@ -89,7 +74,7 @@ internal sealed partial class CampusSocialState
             Grievance = recipient.Opinion(initiator, 6),
             InitiatorSociability = asker.Sociability,
             Virtue = recipient.Virtue,
-            AcceptedConflictFromInitiator = recipient.Events(66).Any(
+            AcceptedConflictFromInitiator = recipient.Status.Events(66).Any(
                 conflictResponseEvent => conflictResponseEvent.Payload > 0 && conflictResponseEvent.Matches(initiator, follower)),
             DominantDislike = relation.Dominates(2),
             DominantHate = relation.Dominates(3),
@@ -98,21 +83,21 @@ internal sealed partial class CampusSocialState
             DaysLovers = recipient.DaysLovers(initiator),
             //58CEE1 copies recipient16A24, including saved self/absent slots.
             HighestLove = IsHighestLove(follower, initiator),
-            KissedInitiator = recipient.Events(4).Any(
+            KissedInitiator = recipient.Status.Events(4).Any(
                 kissEvent =>
                 {
                     byte initiatorSeatByte = (byte)initiator;
 
                     return kissEvent.Seats.Contains(initiatorSeatByte);
                 }),
-            InitiatorTouchedRecipient = asker.Events(5).Any(
+            InitiatorTouchedRecipient = asker.Status.Events(5).Any(
                 touchEvent =>
                 {
                     byte followerSeatByte = (byte)follower;
 
                     return touchEvent.Seats.Contains(followerSeatByte);
                 }),
-            InitiatorHasRecentFirstContactRefusalForRecipient = asker.Events(49).Any(
+            InitiatorHasRecentFirstContactRefusalForRecipient = asker.Status.Events(49).Any(
                 firstContactRefusal => firstContactRefusal.Class < 3 && firstContactRefusal.Seats.Length >= 2 && firstContactRefusal.Seats[1] == follower),
             OutgoingAgreementEarnedFlag = recipient.Status.EncounterAgreement(1, initiator),
             IncomingAgreementEarnedFlag = recipient.Status.EncounterAgreement(0, initiator),

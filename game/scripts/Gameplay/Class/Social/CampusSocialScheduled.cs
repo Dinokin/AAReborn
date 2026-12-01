@@ -119,9 +119,21 @@ internal sealed partial class CampusSocialState
         {
             // The teacher does not receive pupil training or mood. 45DD1A..27 truncates
             // the mean of completed, non-absent pupils rather than running a lottery.
-            var pupils = outcomes.Values.Where(
-                outcome => outcome != -1).ToArray();
-            playerOutcome = Absent(player.Seat) ? ScheduledAbsent : pupils.Length == 0 ? ScheduledNoPupils : pupils.Sum() / pupils.Length;
+            playerOutcome = ScheduledAbsent;
+            if (!Absent(player.Seat))
+            {
+                int pupilCount = 0;
+                int total = 0;
+                foreach (int outcome in outcomes.Values)
+                {
+                    if (outcome == ScheduledAbsent)
+                        continue;
+
+                    total = checked(total + outcome);
+                    pupilCount++;
+                }
+                playerOutcome = pupilCount == 0 ? ScheduledNoPupils : total / pupilCount;
+            }
             outcomes[player.Seat] = playerOutcome;
         }
         else

@@ -1099,7 +1099,7 @@ internal sealed partial class CampusAutonomy
         CancelNpcEncounter(routine);
         ForgetPublicAffection(routine);
         _publicFightObservations.Remove(routine);
-        if (TryCancelManualIntervention(routine))
+        if (EndManualIntervention(routine, cancelled: true))
             return;
 
         if (TryCancelPublicContact(routine))
@@ -1214,7 +1214,7 @@ internal sealed partial class CampusAutonomy
 
         _ = _draw(); // 56C8CE consumes a draw even though its result is overwritten.
         var wanderMoodAxis = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? RunningArousedMood : _social.MoodAxis(routine.Seat);
-        float[] moodSpeed = [EnergeticWanderAnimationRate, EmbarrassedWanderAnimationRate, JealousWanderAnimationRate, AngryWanderAnimationRate, SadWanderAnimationRate, RelaxedWanderAnimationRate, 1, SeriousWanderAnimationRate, NormalWanderAnimationRate];
+        ReadOnlySpan<float> moodSpeed = [EnergeticWanderAnimationRate, EmbarrassedWanderAnimationRate, JealousWanderAnimationRate, AngryWanderAnimationRate, SadWanderAnimationRate, RelaxedWanderAnimationRate, 1, SeriousWanderAnimationRate, NormalWanderAnimationRate];
 
         return (bonus + ((uint)wanderMoodAxis < moodSpeed.Length ? moodSpeed[wanderMoodAxis] : 1)) * teacher * trait;
     }

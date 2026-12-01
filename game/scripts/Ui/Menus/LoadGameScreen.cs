@@ -73,7 +73,7 @@ public partial class LoadGameScreen : ClassMenuScreen
     private readonly List<(TextureButton Button, TextureRect Selection, Label Name, Label Date)> _rows = [];
     private readonly List<Label> _details = [];
     private readonly Expression _compareNames = new();
-    private List<ClassSave> _saveRecords = [];
+    private List<ClassSaveSummary> _saveRecords = [];
     private string _selected = "";
     private int _firstRow;
     private bool _sortByDate = true;
@@ -211,6 +211,7 @@ public partial class LoadGameScreen : ClassMenuScreen
 
     private void OrderRecords()
     {
+        using var names = _sortByDate ? null : new GodotArray { "", "" };
         _saveRecords.Sort(
             (a, b) =>
         {
@@ -221,11 +222,8 @@ public partial class LoadGameScreen : ClassMenuScreen
             }
             else
             {
-                var names = new GodotArray();
-                string leftName = ClassNameText(a.SavedClass);
-                names.Add(leftName);
-                string rightName = ClassNameText(b.SavedClass);
-                names.Add(rightName);
+                names![0] = ClassNameText(a);
+                names[1] = ClassNameText(b);
                 order = _compareNames.Execute(names).AsInt32();
             }
             if (order == 0)
@@ -288,7 +286,7 @@ public partial class LoadGameScreen : ClassMenuScreen
             }
 
             var saveRecord = _saveRecords[recordIndex];
-            rowControls.Name.Text = ClassNameText(saveRecord.SavedClass);
+            rowControls.Name.Text = ClassNameText(saveRecord);
             var date = rowControls.Date;
             long savedAt = saveRecord.SavedAt + timeZoneOffset;
             date.Text = Time.GetDatetimeStringFromUnixTime(savedAt, true).Left(SaveDateLabelLength);
@@ -343,15 +341,12 @@ public partial class LoadGameScreen : ClassMenuScreen
         }
 
         var saveRecord = _saveRecords[recordIndex];
-        var girls = saveRecord.SavedClass.Roster.Values.Count(
-            member => member.Gender == 1);
-        var boys = saveRecord.SavedClass.Roster.Count - girls;
         var seconds = saveRecord.PlaytimeMs / PlaytimeMillisecondsPerSecond;
         var girlDetail = _details[0];
-        FormattableString girlText = $"{girls:00}";
+        FormattableString girlText = $"{saveRecord.Girls:00}";
         girlDetail.Text = FormattableString.Invariant(girlText);
         var boyDetail = _details[1];
-        FormattableString boyText = $"{boys:00}";
+        FormattableString boyText = $"{saveRecord.Boys:00}";
         boyDetail.Text = FormattableString.Invariant(boyText);
         var timeDetail = _details[2];
         FormattableString timeText = $"{seconds / SecondsPerHour:00}:{seconds / SecondsPerMinute % SecondsPerMinute:00}:{seconds % SecondsPerMinute:00}";
@@ -464,7 +459,7 @@ public partial class LoadGameScreen : ClassMenuScreen
         GetNode<TextureButton>("Delete").GrabFocus(hideFocus);
     }
 
-    private static string ClassNameText(ClassData classDetails)
+    private static string ClassNameText(ClassSaveSummary classDetails)
     {
         return FormattableString.Invariant($"{classDetails.University} Year {classDetails.Year} Class {classDetails.ClassNumber}");
     }

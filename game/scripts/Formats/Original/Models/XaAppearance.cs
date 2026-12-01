@@ -130,7 +130,7 @@ internal static class XaAppearance
         return reader;
     }
 
-    internal static Dictionary<string, Dictionary<int, BoneKey>> ReadTracks(BinaryReader reader, HashSet<string> names)
+    internal static Dictionary<string, Dictionary<int, BoneKey>> ReadTracks(BinaryReader reader, Func<string, bool> includesName)
     {
         var tracks = new Dictionary<string, Dictionary<int, BoneKey>>(StringComparer.Ordinal);
         long resumeOffset = reader.BaseStream.Position;
@@ -157,7 +157,7 @@ internal static class XaAppearance
             string name = ReadName(reader);
             int keyCount = ReadCount(reader, 52);
             Skip(reader, 4);
-            if (!names.Contains(name))
+            if (!includesName(name) || tracks.ContainsKey(name))
             {
                 int skippedTrackBytes = keyCount * 52;
                 Skip(reader, skippedTrackBytes);
@@ -183,7 +183,7 @@ internal static class XaAppearance
                 var boneKey = new BoneKey(normalizedRotation, localPosition, localScale);
                 track.TryAdd(keyCoordinate, boneKey);
             }
-            tracks.TryAdd(name, track);
+            tracks.Add(name, track);
         }
 
         return tracks;
@@ -207,7 +207,7 @@ internal static class XaAppearance
             nameBytes[i] ^= byte.MaxValue;
         }
 
-        return Encoding.ASCII.GetString(nameBytes).TrimEnd('\0');
+        return Encoding.ASCII.GetString(nameBytes.AsSpan().TrimEnd((byte)0));
     }
 
     private static int ReadNameLength(BinaryReader reader)

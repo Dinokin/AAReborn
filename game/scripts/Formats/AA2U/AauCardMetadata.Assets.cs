@@ -12,28 +12,15 @@ internal sealed partial class AauCardMetadata
     private readonly HashSet<string> _assetReferences = new(StringComparer.OrdinalIgnoreCase);
     private int _assetVersion;
     private bool _hasInlineAssets;
+    private RosterCard.AssetFooter? _assetFooter;
 
-    internal static byte[] WithoutEmbeddedAssets(byte[] card)
+    internal byte[] WithoutEmbeddedAssets(byte[] card)
     {
-        int preview = RosterCard.PreviewLength(card);
-        var footer = RosterCard.ReadAssetFooter(card, preview);
-        int tagStart = RosterCard.FindAauTags(card, preview);
-        if (tagStart < MinimumTagStart)
-        {
-            return card;
-        }
-        var overrides = Read(card, preview, loadAssets: false);
-        if (overrides is null || overrides._assetVersion != SupportedVersion || overrides._hasInlineAssets)
-        {
+        if (_assetVersion != SupportedVersion || _hasInlineAssets)
             throw new InvalidDataException("Character card embedded assets could not be externalized.");
-        }
-        if (footer is null)
-        {
-            return card;
-        }
 
         // AAU retains its raw metadata and native card bytes, truncating at the bulk-data offset.
-        return card.AsSpan(0, footer.BlobStart).ToArray();
+        return _assetFooter is null ? card : card.AsSpan(0, _assetFooter.BlobStart).ToArray();
     }
 
     internal static AssetBlock BuildAssetBlock(ReadOnlySpan<byte> aauChunk, IReadOnlyCollection<CharacterEmbeddedAsset> assets)
@@ -49,7 +36,7 @@ internal sealed partial class AauCardMetadata
             throw new InvalidDataException("Embedded character assets are too large.");
         }
 
-        byte[] existing = aauChunk.IsEmpty ? [] : aauChunk[TagPrefixBytes..^TagBytes].ToArray();
+        ReadOnlySpan<byte> existing = aauChunk.IsEmpty ? [] : aauChunk[TagPrefixBytes..^TagBytes];
         int appearanceStart = existing.Length == 0 ? 0 : EndOfBlobList(existing);
         using var metadata = new MemoryStream();
         var payload = new byte[(int)decodedBytes];
@@ -81,7 +68,7 @@ internal sealed partial class AauCardMetadata
             asset.Bytes.CopyTo(payload, payloadOffset);
             payloadOffset += asset.Bytes.Length;
         }
-        writer.Write(existing.AsSpan(appearanceStart));
+        writer.Write(existing[appearanceStart..]);
 
         int payloadBytes = (int)metadata.Length - TagPrefixBytes;
         var contents = metadata.GetBuffer().AsSpan(0, (int)metadata.Length);
@@ -111,18 +98,34 @@ internal sealed partial class AauCardMetadata
             return VersionTagBytes;
         }
 
-        using var stream = new MemoryStream(payload.ToArray(), false);
-        stream.Position = VersionTagBytes + TagBytes;
-        using var reader = new BinaryReader(stream);
-        int count = ReadCount(reader);
-        for (int i = 0; i < count; i++)
+        var remaining = payload[(VersionTagBytes + TagBytes)..];
+        int count = ReadBoundedCount(ref remaining, MaximumRows);
+        for (int index = 0; index < count; index++)
         {
-            reader.ReadInt32();
-            SkipText(reader);
-            reader.ReadUInt32();
+            Advance(ref remaining, sizeof(int));
+            int length = ReadBoundedCount(ref remaining, MaximumTextCharacters);
+            Advance(ref remaining, length * sizeof(char));
+            Advance(ref remaining, sizeof(uint));
         }
 
-        return (int)stream.Position;
+        return payload.Length - remaining.Length;
+    }
+
+    private static int ReadBoundedCount(ref ReadOnlySpan<byte> remaining, int maximum)
+    {
+        var field = remaining;
+        Advance(ref remaining, sizeof(int));
+        int count = BinaryPrimitives.ReadInt32LittleEndian(field);
+
+        return count >= 0 && count <= maximum ? count : throw new InvalidDataException("Invalid card appearance count.");
+    }
+
+    private static void Advance(ref ReadOnlySpan<byte> remaining, int length)
+    {
+        if (length > remaining.Length)
+            throw new EndOfStreamException();
+
+        remaining = remaining[length..];
     }
 
     internal static string NormalizeAssetPath(string path)
@@ -130,7 +133,7 @@ internal sealed partial class AauCardMetadata
         string normalized = path.Replace('\\', '/');
         string[] parts = normalized.Split('/');
         if (parts.Any(
-            part => part.Length == 0 || part is "." or ".." || part.EndsWith('.') || part.EndsWith(' ') || part.Any(char.IsControl) || part.IndexOfAny(['\0', ':', '*', '?', '"', '<', '>', '|']) >= 0))
+            part => part.Length == 0 || part is "." or ".." || part.EndsWith('.') || part.EndsWith(' ') || part.Any(char.IsControl) || part.AsSpan().IndexOfAny("\0:*?\"<>|") >= 0))
         {
             throw new InvalidDataException("Invalid character asset path.");
         }

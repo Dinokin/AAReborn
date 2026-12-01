@@ -24,6 +24,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     private sealed record Binding(string Part, ImageTexture SourceTexture, Image Base, ImageTexture Target, Color Skin, Color Shadow, float Opacity);
     private readonly List<Binding> _bindings = [];
     private readonly Dictionary<string, Image> _layers = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Name, int Width, int Height), byte[]> _scaledLayers = [];
     private OriginalSkinTextures _table = null!;
     private CardModelOverrides? _overrides;
     private CharacterSkinLiquidState _state = null!;
@@ -93,10 +94,19 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         return composedTexture;
     }
 
-    private void Refresh()
+    private void Refresh(CharacterLiquidRegion? region)
     {
         foreach (var binding in _bindings)
         {
+            if (region.HasValue && binding.Part switch
+            {
+                "body_00" => region == CharacterLiquidRegion.Head,
+                "kao" => region != CharacterLiquidRegion.Head,
+                "ude_00" or "tikubi_00" => region != CharacterLiquidRegion.UpperFront,
+                _ => throw new InvalidOperationException("Unknown original skin liquid material.")
+            })
+                continue;
+
             using var image = Compose(
                 binding.Base,
                 binding.Part,
@@ -120,6 +130,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         switch (part)
         {
             case "body_00":
+                int bodyAtlasSize = _table.AtlasSize("body_00");
                 for (int family = 0; family < (int)CharacterLiquidRegion.Head; family++)
                 {
                     var region = (CharacterLiquidRegion)family;
@@ -129,7 +140,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                         height,
                         (TextureFamily)family,
                         _state[region],
-                        _table.AtlasSize("body_00"),
+                        bodyAtlasSize,
                         skin,
                         shadow,
                         false);
@@ -233,9 +244,21 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         int targetHeight = family.Height * height / atlasSize;
         int offsetX = family.AtlasOffsetX * width / atlasSize;
         int offsetY = family.AtlasOffsetY * height / atlasSize;
-        using var layer = (Image)overlayImage.Duplicate();
-        layer.Resize(targetWidth, targetHeight, Image.Interpolation.Bilinear);
-        var overlay = layer.GetData();
+        var geometry = (name, targetWidth, targetHeight);
+        if (!_scaledLayers.TryGetValue(geometry, out var overlay))
+        {
+            if (targetWidth == overlayImage.GetWidth() && targetHeight == overlayImage.GetHeight())
+            {
+                overlay = overlayImage.GetData();
+            }
+            else
+            {
+                using var layer = (Image)overlayImage.Duplicate();
+                layer.Resize(targetWidth, targetHeight, Image.Interpolation.Bilinear);
+                overlay = layer.GetData();
+            }
+            _scaledLayers.Add(geometry, overlay);
+        }
         for (int overlayY = 0; overlayY < targetHeight; overlayY++)
         {
             for (int overlayX = 0; overlayX < targetWidth; overlayX++)

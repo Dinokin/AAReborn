@@ -22,7 +22,7 @@ internal static partial class NativeClassProgress
         return new(ClassSaveFile.HasInitialDay(native), native.FreeSeats, members, rosterSeats);
     }
 
-    internal static NativeMemberState Capture(int seat, ClassData classDetails, NativeMemberState basis, int version)
+    internal static NativeMemberSections Capture(int seat, ClassData classDetails, NativeMemberState basis, int version)
     {
         if (classDetails.ProgressForSeat(seat) is not { } progress)
             return basis;
@@ -58,17 +58,8 @@ internal static partial class NativeClassProgress
         using var moodWriter = new BinaryWriter(moodStream);
         WriteVector(moodWriter, progress.Mood.Current);
         WriteVector(moodWriter, progress.Mood.Baseline);
-        var status = WriteStatus(basis, progress.Memory, version);
 
-        return basis with
-        {
-            Mood = moodStream.ToArray(),
-            Relationships = relationships,
-            Status = status.Bytes,
-            StatusLayout = status.Layout,
-            Opinions = opinions,
-            Lovers = lovers
-        };
+        return new(moodStream.ToArray(), relationships, WriteStatus(basis, progress.Memory, version), opinions, lovers);
     }
 
     private static MemberProgress ReadMember(int seat, Dictionary<int, Guid> rosterSeats, NativeMemberState original)
@@ -144,6 +135,7 @@ internal static partial class NativeClassProgress
     private const int OpinionTimerOffset = ClassSaveFile.OpinionBytes - sizeof(int);
     private const int FirstOpinionFlagOffset = sizeof(int);
     private const int OmittedOpinionId = 0x4f;
+    private static readonly byte[] InitialOpinion = ClassSaveFile.InitialOpinion(0);
 
     private static OpinionProgress ReadOpinion(ReadOnlySpan<byte> record)
     {
@@ -164,7 +156,7 @@ internal static partial class NativeClassProgress
 
         BinaryPrimitives.WriteInt32LittleEndian(record.AsSpan(OpinionTimerOffset), opinion.ConcernDays);
 
-        if (opinions.ContainsKey(target) || !record.AsSpan().SequenceEqual(ClassSaveFile.InitialOpinion(target)))
+        if (opinions.ContainsKey(target) || !record.AsSpan(FirstOpinionFlagOffset).SequenceEqual(InitialOpinion.AsSpan(FirstOpinionFlagOffset)))
             opinions[target] = record;
     }
 

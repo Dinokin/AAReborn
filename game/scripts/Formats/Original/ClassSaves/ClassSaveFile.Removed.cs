@@ -17,10 +17,11 @@ internal static partial class ClassSaveFile
     private const int RemovedVoiceCodeBytes = 520;
     private const int RemovedFixedBytes = RemovedVoiceCodeOffset + RemovedVoiceCodeBytes;
 
-    private static Dictionary<int, byte[]> ReadRemovedRecords(ref SaveReader reader)
+    private static Dictionary<int, Range> ReadRemovedRecords(ref SaveReader reader)
     {
+        int sectionStart = reader.Position;
         int count = reader.Count(Seats);
-        var records = new Dictionary<int, byte[]>();
+        var records = new Dictionary<int, Range>(count);
         for (int index = 0; index < count; index++)
         {
             int start = reader.Position;
@@ -30,26 +31,27 @@ internal static partial class ClassSaveFile
                 throw new InvalidDataException("Invalid removed character seat.");
 
             reader.Take(reader.Count(reader.Remaining));
-            if (!records.TryAdd(seat, reader.Slice(start)))
+            if (!records.TryAdd(seat, (start - sectionStart)..(reader.Position - sectionStart)))
                 throw new InvalidDataException("Duplicate removed character seat.");
         }
 
         return records;
     }
 
-    private static Dictionary<int, RemovedClassMember> DecodeRemovedMembers(Dictionary<int, byte[]> records)
+    private static Dictionary<int, RemovedClassMember> DecodeRemovedMembers(Dictionary<int, Range> records, byte[] section)
     {
         var removed = new Dictionary<int, RemovedClassMember>();
-        foreach (var (seat, record) in records)
+        foreach (var (seat, range) in records)
         {
-            var identity = new RemovedMemberIdentity(Guid.NewGuid(), ReadText(record.AsSpan(RemovedFamilyOffset, RemovedNameBytes)), ReadText(record.AsSpan(RemovedGivenOffset, RemovedNameBytes)))
+            var record = section.AsSpan(range);
+            var identity = new RemovedMemberIdentity(Guid.NewGuid(), ReadText(record.Slice(RemovedFamilyOffset, RemovedNameBytes)), ReadText(record.Slice(RemovedGivenOffset, RemovedNameBytes)))
             {
-                Personality = BinaryPrimitives.ReadInt32LittleEndian(record.AsSpan(RemovedPersonalityOffset)),
-                VoiceCode = Encoding.Unicode.GetString(record.AsSpan(RemovedVoiceCodeOffset, RemovedVoiceCodeBytes)).Split('\0')[0]
+                Personality = BinaryPrimitives.ReadInt32LittleEndian(record.Slice(RemovedPersonalityOffset)),
+                VoiceCode = BinaryFormat.ReadUnicodeName(record.Slice(RemovedVoiceCodeOffset, RemovedVoiceCodeBytes))
             };
             int reason = BinaryPrimitives.ReadInt32LittleEndian(record);
-            int club = BinaryPrimitives.ReadInt32LittleEndian(record.AsSpan(RemovedClubOffset));
-            string portrait = Convert.ToBase64String(record.AsSpan(RemovedFixedBytes + sizeof(int)));
+            int club = BinaryPrimitives.ReadInt32LittleEndian(record.Slice(RemovedClubOffset));
+            string portrait = Convert.ToBase64String(record.Slice(RemovedFixedBytes + sizeof(int)));
             removed.Add(seat, new(identity, reason, club, portrait));
         }
 
@@ -59,26 +61,35 @@ internal static partial class ClassSaveFile
     private static void WriteRemovedMembers(BinaryWriter writer, ClassData classDetails)
     {
         var native = classDetails.NativeState;
-        var reader = new SaveReader(native?.Removed ?? new byte[sizeof(int)]);
-        var records = ReadRemovedRecords(ref reader);
-        int importedCount = records.Count;
+        var section = native?.Removed ?? new byte[sizeof(int)];
+        var reader = new SaveReader(section);
+        var stored = ReadRemovedRecords(ref reader);
+        Dictionary<int, byte[]>? added = null;
         foreach (var (seat, removed) in classDetails.RemovedMembers)
         {
             // Native removal keeps the first record when a removed seat is reused.
-            if (!records.ContainsKey(seat))
-                records.Add(seat, EncodeRemovedMember(seat, removed, classDetails.Clubs[removed.Club].Name));
+            if (stored.ContainsKey(seat))
+                continue;
+
+            added ??= [];
+            added.Add(seat, EncodeRemovedMember(seat, removed, classDetails.Clubs[removed.Club].Name));
         }
 
-        if (native is not null && records.Count == importedCount)
+        if (added is null)
         {
-            writer.Write(native.Removed);
+            writer.Write(section);
 
             return;
         }
 
-        writer.Write(records.Count);
-        foreach (var record in records.OrderBy(entry => entry.Key))
-            writer.Write(record.Value);
+        writer.Write(stored.Count + added.Count);
+        foreach (int seat in stored.Keys.Concat(added.Keys).Order())
+        {
+            if (stored.TryGetValue(seat, out var range))
+                writer.Write(section.AsSpan(range));
+            else
+                writer.Write(added[seat]);
+        }
     }
 
     private static byte[] EncodeRemovedMember(int seat, RemovedClassMember removed, string clubName)

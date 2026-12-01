@@ -8,23 +8,19 @@ internal sealed partial class CardModelOverrides
     private AssetFile? ReadEditedOverride(string? archive, string member)
     {
         CharacterFileOverride[] rules = Appearance?.FileOverrides ?? [];
-        foreach (var rule in rules.Reverse())
+        string? archiveName = null;
+        for (int index = rules.Length - 1; index >= 0; index--)
         {
+            var rule = rules[index];
             string input = rule.InputPath.Replace('\\', '/');
             int separator = input.IndexOf('/');
             string sourceMember = separator < 0 ? input : input[(separator + 1)..];
-            bool archiveMatches = separator < 0;
-            if (separator >= 0 && archive is not null)
-            {
-                string sourceArchive = input[..separator];
-                string sourceName = ArchiveName(sourceArchive);
-                string targetName = ArchiveName(archive);
-                archiveMatches = sourceName.Equals(targetName, StringComparison.OrdinalIgnoreCase);
-            }
-            if (!archiveMatches || !sourceMember.Equals(member, StringComparison.OrdinalIgnoreCase) || rule.OutputPath.Length == 0)
-            {
+            if (!sourceMember.Equals(member, StringComparison.OrdinalIgnoreCase) || rule.OutputPath.Length == 0)
                 continue;
-            }
+
+            if (separator >= 0 && (archive is null || !ArchiveName(input[..separator]).Equals(archiveName ??= ArchiveName(archive), StringComparison.OrdinalIgnoreCase)))
+                continue;
+
             string path = "override/" + rule.OutputPath;
             byte[]? bytes = ReadLooseAsset(path);
 

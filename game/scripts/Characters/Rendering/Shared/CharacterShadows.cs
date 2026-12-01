@@ -173,7 +173,7 @@ internal sealed partial class CharacterShadows : Node
                 caster.Mesh = sourceMesh.Mesh;
             }
 
-            for (int shape = 0; shape < sourceMesh.GetBlendShapeCount(); shape++)
+            for (int shape = 0, blendShapeCount = sourceMesh.GetBlendShapeCount(); shape < blendShapeCount; shape++)
             {
                 float blendShapeWeight = sourceMesh.GetBlendShapeValue(shape);
                 caster.SetBlendShapeValue(shape, blendShapeWeight);
@@ -194,7 +194,7 @@ internal sealed partial class CharacterShadows : Node
             var skin = mesh.Skin;
             var rig = skin is null ? null : mesh.GetNodeOrNull<Skeleton3D>(mesh.Skeleton);
             Texture2D? joints = null;
-            for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+            for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
             {
                 if (ToonMaterial(mesh, surface) is not { } sourceMaterial)
                     continue;
@@ -266,18 +266,17 @@ internal sealed partial class CharacterShadows : Node
 
         RefreshMeshes();
 
+        var shadowMapTexture = shadowMapViewport.GetTexture();
+        var lightBasis = lightCamera.IsInsideTree() ? lightCamera.GlobalBasis : lightCamera.Basis;
         foreach (var (material, joints) in receivers)
         {
             _receivers.Add(material);
             material.SetShaderParameter("use_character_contact_shadow", true);
-            StringName shadowMapUniformName = "character_shadow_map";
-            Variant shadowMapTexture = shadowMapViewport.GetTexture();
-            material.SetShaderParameter(shadowMapUniformName, shadowMapTexture);
+            material.SetShaderParameter("character_shadow_map", shadowMapTexture);
             material.SetShaderParameter("character_shadow_jitter", _jitter);
             if (joints is not null)
                 material.SetShaderParameter("character_shadow_joints", joints);
             material.SetShaderParameter("character_shadow_direction", lightDirection);
-            var lightBasis = lightCamera.IsInsideTree() ? lightCamera.GlobalBasis : lightCamera.Basis;
             material.SetShaderParameter("character_shadow_up", lightBasis.Y);
             material.SetShaderParameter("character_shadow_right", lightBasis.X);
             CharacterLighting.RefreshToonLighting(material);
@@ -327,7 +326,7 @@ internal sealed partial class CharacterShadows : Node
         var activeMaterials = new HashSet<Material>();
         foreach (var mesh in meshes)
         {
-            for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+            for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
             {
                 if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is { } material)
                     activeMaterials.Add(material);
@@ -374,7 +373,7 @@ internal sealed partial class CharacterShadows : Node
 
             bool isHead = sourceMesh.Name.ToString().EndsWith("_O_kao", StringComparison.Ordinal);
 
-            for (int surface = 0; surface < sourceMesh.Mesh.GetSurfaceCount(); surface++)
+            for (int surface = 0, surfaceCount = sourceMesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
             {
                 var material = ToonMaterial(sourceMesh, surface);
                 if (material is null)
@@ -467,7 +466,7 @@ internal sealed partial class CharacterShadows : Node
             1,
             false,
             Image.Format.R8);
-        for (int bind = 0; bind < skin.GetBindCount(); bind++)
+        for (int bind = 0; bind < bindCount; bind++)
         {
             int bone = skin.GetBindBone(bind);
             if (bone < 0 || bone >= rig.GetBoneCount())

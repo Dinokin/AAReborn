@@ -95,12 +95,12 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         return version is BaseVersion or ExtendedVersion or CompoundStorageVersion or WorldVersion;
     }
 
-    internal static AauModuleSave? Read(ReadOnlySpan<byte> payload)
+    internal static AauModuleSave? Read(ReadOnlyMemory<byte> payload)
     {
-        if (payload.Length < MinimumPayloadBytes || !SupportsVersion(payload[0]))
+        if (payload.Length < MinimumPayloadBytes || !SupportsVersion(payload.Span[0]))
             return null;
 
-        var version = payload[0];
+        var version = payload.Span[0];
         try
         {
             var reader = new PayloadReader(payload[sizeof(byte)..]);
@@ -272,8 +272,6 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
             WriteValue(writer, stored.Scalar);
         }
 
-        return;
-
         void WriteChild(BinaryWriter output, AauStoredValue child)
         {
             WriteStoredValue(output, child, depth + 1);
@@ -396,9 +394,9 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
             writer.Write((ushort)codeUnit);
     }
 
-    private ref struct PayloadReader(ReadOnlySpan<byte> payload)
+    private ref struct PayloadReader(ReadOnlyMemory<byte> payload)
     {
-        private ReadOnlySpan<byte> _remaining = payload;
+        private ReadOnlyMemory<byte> _remaining = payload;
         internal int Remaining => _remaining.Length;
 
         internal int Count(int entryBytes, int maximum = int.MaxValue)
@@ -414,14 +412,14 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         {
             var characters = new char[Count(sizeof(char))];
             foreach (ref var codeUnit in characters.AsSpan())
-                codeUnit = (char)BinaryPrimitives.ReadUInt16LittleEndian(Take(sizeof(ushort)));
+                codeUnit = (char)BinaryPrimitives.ReadUInt16LittleEndian(Take(sizeof(ushort)).Span);
 
             return new string(characters);
         }
 
         internal byte Byte()
         {
-            return Take(sizeof(byte))[0];
+            return Take(sizeof(byte)).Span[0];
         }
 
         internal bool Boolean()
@@ -436,39 +434,39 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
 
         internal int Int32()
         {
-            return BinaryPrimitives.ReadInt32LittleEndian(Take(sizeof(int)));
+            return BinaryPrimitives.ReadInt32LittleEndian(Take(sizeof(int)).Span);
         }
 
         internal uint UInt32()
         {
-            return BinaryPrimitives.ReadUInt32LittleEndian(Take(sizeof(uint)));
+            return BinaryPrimitives.ReadUInt32LittleEndian(Take(sizeof(uint)).Span);
         }
 
         internal float Single()
         {
-            return BinaryPrimitives.ReadSingleLittleEndian(Take(sizeof(float)));
+            return BinaryPrimitives.ReadSingleLittleEndian(Take(sizeof(float)).Span);
         }
 
         internal double Double()
         {
-            return BinaryPrimitives.ReadDoubleLittleEndian(Take(sizeof(double)));
+            return BinaryPrimitives.ReadDoubleLittleEndian(Take(sizeof(double)).Span);
         }
 
         internal Guid Identity()
         {
-            var identity = new Guid(Take(GuidBytes));
+            var identity = new Guid(Take(GuidBytes).Span);
             if (identity == Guid.Empty)
                 throw new InvalidDataException("Invalid module character identity.");
 
             return identity;
         }
 
-        internal ReadOnlySpan<byte> Bytes(int maximum)
+        internal ReadOnlyMemory<byte> Bytes(int maximum)
         {
             return Take(Count(sizeof(byte), maximum));
         }
 
-        private ReadOnlySpan<byte> Take(int byteCount)
+        private ReadOnlyMemory<byte> Take(int byteCount)
         {
             if (byteCount > Remaining)
                 throw new InvalidDataException("Truncated module state.");

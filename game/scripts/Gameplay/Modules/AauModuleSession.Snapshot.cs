@@ -47,19 +47,19 @@ internal sealed partial class AauModuleSession
             AauModuleFaceMask shown = AauModuleFaceMask.None;
             foreach (var part in FaceParts)
             {
+                var mask = FaceMask(part);
                 if (visuals.Override(part).HasValue)
-                    overridden |= FaceMask(part);
+                    overridden |= mask;
                 if (visuals.Shown(part))
-                    shown |= FaceMask(part);
+                    shown |= mask;
             }
 
-            var decals = visuals.Decals.Snapshot();
             members.Add(new(seat, state.ActionAboutRoom, state.NpcRoomTarget, state.ForcedPlan)
             {
                 FaultedAttachments = faulted.GetValueOrDefault(seat)?.Order().ToArray() ?? [],
                 FaceOverrides = overridden,
                 FaceShown = shown,
-                DecalTiers = decals is null ? [] : DecalRegions.Select(region => decals[region]).ToArray()
+                DecalTiers = visuals.Decals.HasDecals ? Array.ConvertAll(DecalRegions, region => visuals.Decals[region]) : []
             });
         }
 

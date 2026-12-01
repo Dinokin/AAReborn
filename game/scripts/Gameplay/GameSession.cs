@@ -220,8 +220,7 @@ public partial class GameSession : Node
             return true;
         }
 
-        int[] loadedSeats = _active!.Roster.Keys.ToArray();
-        Social.SettlePeriod(CampusPeriod.BeforeClass, _active.Weekday, loadedSeats);
+        Social.SettlePeriod(CampusPeriod.BeforeClass, _active!.Weekday, _active.Roster.Keys);
         BeginModuleCampusPeriod(resuming);
 
         return true;

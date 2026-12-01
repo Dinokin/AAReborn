@@ -14,6 +14,8 @@ internal sealed class OriginalCampusRooms
 
     internal readonly record struct RoomCameraFrame
     {
+        private readonly Transform3D _inverse;
+        private readonly float _halfHeightScale;
         private static readonly Vector2 SpawnFocus = new(0.52f, 0.73f);
         internal Transform3D Transform
         {
@@ -31,20 +33,26 @@ internal sealed class OriginalCampusRooms
             var zRotation = new Basis(Vector3.Back, Mathf.DegToRad(camera[6]));
             Transform = new(zRotation * yRotation * xRotation, new Vector3(camera[1], camera[2], camera[3]));
             Fov = Mathf.RadToDeg(camera[0]);
+            _inverse = Transform.AffineInverse();
+            _halfHeightScale = Mathf.Tan(Mathf.DegToRad(Fov) * 0.5f);
         }
 
         internal float SpawnDistance(Transform3D pose)
         {
-            return Project(Transform, Fov, pose.Origin).DistanceSquaredTo(SpawnFocus);
+            return Project(_inverse * pose.Origin, _halfHeightScale).DistanceSquaredTo(SpawnFocus);
         }
 
         internal static Vector2 Project(Transform3D frame, float fov, Vector3 world)
         {
-            var local = frame.AffineInverse() * world;
+            return Project(frame.AffineInverse() * world, Mathf.Tan(Mathf.DegToRad(fov) * 0.5f));
+        }
+
+        private static Vector2 Project(Vector3 local, float halfHeightScale)
+        {
             if (local.Z >= -RoomCameraNear)
                 return new Vector2(float.PositiveInfinity, float.PositiveInfinity);
 
-            float halfHeight = -local.Z * Mathf.Tan(Mathf.DegToRad(fov) * 0.5f);
+            float halfHeight = -local.Z * halfHeightScale;
             float halfWidth = halfHeight * FrameSize.X / FrameSize.Y;
 
             return new(0.5f + local.X / (2 * halfWidth), 0.5f - local.Y / (2 * halfHeight));
@@ -196,7 +204,10 @@ internal sealed class OriginalCampusRooms
     internal static Dictionary<int, Room> ReadRooms()
     {
         var rooms = new Dictionary<int, Room>();
-        var cameras = ReadRows("cam.lst");
+        var cameras = ReadRows("cam.lst").ToArray();
+        Span<float> camera = stackalloc float[CameraValueCount];
+        Span<float> bounds = stackalloc float[HotspotBoundsCount];
+        Span<float> label = stackalloc float[HotspotHintValueCount];
         foreach (var registration in ReadRows("js_map_00_00_00.lst"))
         {
             if (registration.Length < RoomRegistrationColumns || !int.TryParse(registration[0], out int roomId) ||
@@ -205,30 +216,37 @@ internal sealed class OriginalCampusRooms
                 continue;
             }
 
-            var rows = ReadRows(registration[2]);
-            int end2DRowIndex = Array.FindIndex(
-                rows,
-                row => row[0] == "END_2D");
-            int end3DRowIndex = Array.FindIndex(
-                rows,
-                row => row[0] == "END_3D");
+            var rows = ReadRows(registration[2]).ToArray();
+            int end2DRowIndex = -1;
+            int end3DRowIndex = -1;
+            for (int row = 0; row < rows.Length; row++)
+            {
+                if (end2DRowIndex < 0 && rows[row][0] == "END_2D")
+                    end2DRowIndex = row;
+                else if (end3DRowIndex < 0 && rows[row][0] == "END_3D")
+                    end3DRowIndex = row;
+
+                if (end2DRowIndex >= 0 && end3DRowIndex >= 0)
+                    break;
+            }
             if (end2DRowIndex < 1 || end3DRowIndex != end2DRowIndex + 2 ||
-                ReadNumbers(cameras[roomId], 0, CameraValueCount) is not { } camera || camera[0] is <= 0 or >= Mathf.Pi)
+                !ReadNumbers(cameras[roomId], 0, camera) || camera[0] is <= 0 or >= Mathf.Pi)
             {
                 continue;
             }
 
             var backdrops = new List<Backdrop>();
-            foreach (var backdropRow in rows[..end2DRowIndex])
+            bool hasBase = false;
+            for (int row = 0; row < end2DRowIndex; row++)
             {
-                if (ReadBackdrop(backdropRow) is { } backdrop)
-                    backdrops.Add(backdrop);
+                if (ReadBackdrop(rows[row]) is not { } backdrop)
+                    continue;
+
+                backdrops.Add(backdrop);
+                hasBase |= backdrop.Mode == BackdropMode.Base;
             }
-            if (!backdrops.Any(
-                backdrop => backdrop.Mode == BackdropMode.Base))
-            {
+            if (!hasBase)
                 continue;
-            }
 
             var carriers = rows[end2DRowIndex + 1];
             var doors = new List<Door>();
@@ -238,7 +256,7 @@ internal sealed class OriginalCampusRooms
             string hotspotTableFile = registration[1] + "_2D.lst";
             foreach (var hotspotRow in ReadRows(hotspotTableFile))
             {
-                if (hotspotRow.Length < HotspotMinimumColumns || ReadNumbers(hotspotRow, 1, HotspotBoundsCount) is not { } bounds ||
+                if (hotspotRow.Length < HotspotMinimumColumns || !ReadNumbers(hotspotRow, 1, bounds) ||
                     bounds[2] <= bounds[0] || bounds[3] <= bounds[1])
                 {
                     continue;
@@ -253,7 +271,7 @@ internal sealed class OriginalCampusRooms
                     hotspotY,
                     hotspotWidth,
                     hotspotHeight);
-                Vector2? hint = ReadNumbers(hotspotRow, HotspotHintColumn, HotspotHintValueCount) is { } label ? new Vector2(label[0], label[1]) : null;
+                Vector2? hint = ReadNumbers(hotspotRow, HotspotHintColumn, label) ? new Vector2(label[0], label[1]) : null;
                 HotspotKind? kind = hotspotRow[0] switch
                 {
                     "0" => HotspotKind.Door,
@@ -332,7 +350,7 @@ internal sealed class OriginalCampusRooms
                 navigation,
                 new(wanderGroup, exitGroup, seatGroup),
                 registration[4],
-                camera,
+                camera.ToArray(),
                 doors.ToArray(),
                 new(registration[3], exits, doors.Select(door => door.Route).ToArray()),
                 statue,
@@ -374,7 +392,8 @@ internal sealed class OriginalCampusRooms
 
     private static Backdrop? ReadBackdrop(string[] row)
     {
-        if (ReadNumbers(row, 1, BackdropValueCount) is not { } values || values[0] <= 0 || values[1] <= 0 ||
+        Span<float> values = stackalloc float[BackdropValueCount];
+        if (!ReadNumbers(row, 1, values) || values[0] <= 0 || values[1] <= 0 ||
             values[4] is not ((int)BackdropMode.Base or (int)BackdropMode.Additive or (int)BackdropMode.Foreground))
         {
             return null;
@@ -388,15 +407,25 @@ internal sealed class OriginalCampusRooms
         return columnIndex < row.Length && row[columnIndex] != "-1" ? row[columnIndex] : "";
     }
 
-    private static string[][] ReadRows(string file)
+    private static IEnumerable<string[]> ReadRows(string file)
     {
-        var tableBytes = Assets.Instance.ReadMember(Tables, file);
+        var bytes = Assets.Instance.ReadMember(Tables, file);
 
-        return tableBytes is null ? [] : ShiftJis.GetString(tableBytes)
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(
-                line => line.TrimEnd('\r').Split('\t'))
-            .ToArray();
+        return bytes is null ? [] : SplitRows(ShiftJis.GetString(bytes));
+    }
+
+    private static IEnumerable<string[]> SplitRows(string table)
+    {
+        int start = 0;
+        while (start < table.Length)
+        {
+            int newline = table.IndexOf('\n', start);
+            int end = newline < 0 ? table.Length : newline;
+            if (end != start)
+                yield return table.AsSpan(start, end - start).TrimEnd('\r').ToString().Split('\t');
+
+            start = end + 1;
+        }
     }
 
     private static Dictionary<int, int> ReadDismissalRooms()
@@ -437,13 +466,12 @@ internal sealed class OriginalCampusRooms
         }
     }
 
-    private static float[]? ReadNumbers(string[] row, int firstColumn, int valueCount)
+    private static bool ReadNumbers(string[] row, int firstColumn, Span<float> values)
     {
-        if (row.Length < firstColumn + valueCount)
-            return null;
+        if (row.Length < firstColumn + values.Length)
+            return false;
 
-        var values = new float[valueCount];
-        for (int valueIndex = 0; valueIndex < valueCount; valueIndex++)
+        for (int valueIndex = 0; valueIndex < values.Length; valueIndex++)
         {
             if (!float.TryParse(
                 row[firstColumn + valueIndex],
@@ -452,11 +480,11 @@ internal sealed class OriginalCampusRooms
                 out values[valueIndex]) ||
                 !float.IsFinite(values[valueIndex]))
             {
-                return null;
+                return false;
             }
         }
 
-        return values;
+        return true;
     }
 
     internal CampusRoomNavigation? Navigation(int roomId)
@@ -490,7 +518,7 @@ internal sealed class OriginalCampusRooms
 
         var navigationModel = Assets.Instance.ReadModel(navigationBytes);
 
-        return new(ReadNavigationLayout(navigationModel, room.AnchorGroups, ReadRows(room.LocalRoutes)));
+        return new(ReadNavigationLayout(navigationModel, room.AnchorGroups, ReadRows(room.LocalRoutes).ToArray()));
     }
 
     private const int TriangleVertexCount = 3;
@@ -499,11 +527,20 @@ internal sealed class OriginalCampusRooms
 
     private static CampusRoomNavigationData ReadNavigationLayout(XxModel model, CampusRoomAnchorGroups groups, string[][] rows)
     {
-        var frames = new Dictionary<string, CampusRoomFrame>(StringComparer.OrdinalIgnoreCase);
+        var poses = new Dictionary<string, Transform3D>(StringComparer.OrdinalIgnoreCase);
+        var frames = new Dictionary<string, CampusRoomFrame>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["jimen"] = default,
+            ["NO_jimen"] = default,
+            ["kabe"] = default,
+            [groups.Wander] = default,
+            [groups.Exit] = default,
+            [groups.Seats] = default
+        };
         foreach (var frame in Frames(model.Root, Transform3D.Identity))
-            frames.TryAdd(frame.Frame.Name, frame);
+            if (poses.TryAdd(frame.Frame.Name, frame.Pose) && frames.ContainsKey(frame.Frame.Name))
+                frames[frame.Frame.Name] = frame;
 
-        var poses = frames.ToDictionary(pair => pair.Key, pair => pair.Value.Pose, StringComparer.OrdinalIgnoreCase);
         var floor = Triangles(frames.GetValueOrDefault("jimen").Frame).ToArray();
         var forbidden = Triangles(frames.GetValueOrDefault("NO_jimen").Frame).ToArray();
         var walls = Triangles(frames.GetValueOrDefault("kabe").Frame).ToArray();

@@ -63,7 +63,7 @@ internal static class CampusSchedule
         }
 
         int sociability = social.Sociability(actorSeat);
-        int[] rates = [10, 25, 40, 55, 70];
+        ReadOnlySpan<int> rates = [10, 25, 40, 55, 70];
         if ((uint)sociability >= rates.Length)
         {
             return false;
@@ -80,15 +80,11 @@ internal static class CampusSchedule
         {
             return false;
         }
-        var present = context.ReadPresentSeats().ToArray();
-        if (present.Length == 0)
-        {
-            return false;
-        }
-
+        bool hasCompany = false;
         int arrivalTicketCount = 0;
-        foreach (int presentSeat in present)
+        foreach (int presentSeat in context.ReadPresentSeats())
         {
+            hasCompany = true;
             arrivalTicketCount += social.RelationshipLevel(actorSeat, presentSeat, SundayLoveAxis) switch
             {
                 SundayHighRelationshipLevel => SundayStrongLoveTickets,
@@ -102,6 +98,9 @@ internal static class CampusSchedule
                 _ => 0
             };
         }
+        if (!hasCompany)
+            return false;
+
         if (arrivalTicketCount >= SundayArrivalLotteryTickets || SundayLottery(
             arrivalTicketCount,
             draw))

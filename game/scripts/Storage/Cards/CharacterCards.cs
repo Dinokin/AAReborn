@@ -36,9 +36,9 @@ internal static class CharacterCards
             if (Assets.Files.IsLink(path))
                 continue;
 
-            foreach (var cardPath in (Assets.Files.TryVisibleFilesIn(path) ?? []).Order(StringComparer.Ordinal))
+            foreach (var cardPath in (Assets.Files.TryVisibleFilesIn(path) ?? []).Where(file => Path.GetExtension(file).Equals(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
             {
-                if (!Path.GetExtension(cardPath).Equals(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase) || Assets.Files.IsLink(cardPath))
+                if (Assets.Files.IsLink(cardPath))
                 {
                     continue;
                 }
@@ -73,7 +73,7 @@ internal static class CharacterCards
 
     internal static CharacterCard? FindTransferCard(string dataDirectory, bool female, string filename)
     {
-        if (filename.Length == 0 || filename is "." or ".." || filename.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
+        if (filename.Length == 0 || filename is "." or ".." || filename.AsSpan().IndexOfAny("/\\:\0") >= 0)
             return null;
 
         string directory = female ? "Female" : "Male";

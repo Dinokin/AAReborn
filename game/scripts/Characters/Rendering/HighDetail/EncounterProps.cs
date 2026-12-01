@@ -11,7 +11,7 @@ internal static class EncounterProps
 {
     private const string Models = "jg2p01_00_00";
 
-    internal static Node3D? Build(string member, CharacterLightingBinding? lighting = null)
+    internal static Node3D? Build(string member, CharacterLightingBinding lighting)
     {
         if (Assets.Instance.ReadMember(Models, member) is not { } modelBytes)
         {
@@ -20,39 +20,20 @@ internal static class EncounterProps
 
         var model = Assets.Instance.ReadModel(modelBytes);
         CampusRoomGeometry geometry = null!;
-        Func<XxFrame, XxSurface, XxMaterial, Texture2D?, Material>? materialFactory = lighting is null ? null :
-            (
-                frame,
-                surface,
-                native,
-                texture) =>
-            {
-                Texture2D? secondary = native.SecondaryLayer is { } layer ? geometry.ReadTexture(layer.Name).Texture : null;
-
-                return EncounterPropMaterial.Create(
-                    frame,
-                    surface,
-                    native,
-                    texture,
-                    lighting,
-                    secondary);
-            };
-        geometry = new CampusRoomGeometry(
-            model,
-            null,
-            materialFactory);
+        geometry = new CampusRoomGeometry(model, null, CreateMaterial);
         var root = geometry.Build();
-        if (lighting is not null)
-        {
-            var binding = new CharacterLighting
-            {
-                Name = "CharacterLighting"
-            };
-            binding.Configure(lighting);
-            root.AddChild(binding);
-        }
+        var binding = new CharacterLighting { Name = "CharacterLighting" };
+        binding.Configure(lighting);
+        root.AddChild(binding);
 
         return root;
+
+        Material CreateMaterial(XxFrame frame, XxSurface surface, XxMaterial native, Texture2D? texture)
+        {
+            Texture2D? secondary = native.SecondaryLayer is { } layer ? geometry.ReadTexture(layer.Name).Texture : null;
+
+            return EncounterPropMaterial.Create(frame, surface, native, texture, lighting, secondary);
+        }
     }
 
     internal static Transform3D? FinishPlacement(int slot)

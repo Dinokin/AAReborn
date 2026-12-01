@@ -42,7 +42,7 @@ internal sealed partial class CampusSocialState
         DayOfWeek weekday,
         int cycleDay,
         Func<int> draw,
-        int newcomerSeat = NoticeNoSeat)
+        int newcomerSeat)
     {
         var notices = PendingHomeroomNotices with
         {

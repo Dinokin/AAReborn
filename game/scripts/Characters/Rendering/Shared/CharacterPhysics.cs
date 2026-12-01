@@ -71,7 +71,6 @@ internal partial class CharacterPhysics : Node3D
         Body BodyB,
         BpsJoint Definition,
         Transform3D FrameA,
-        Transform3D FrameB,
         Vector3 AngularRest,
         bool HasLinearSpring,
         float MaximumAngularStiffness);
@@ -666,7 +665,6 @@ internal partial class CharacterPhysics : Node3D
             bodyB,
             jointDefinition,
             frameA,
-            jointDefinition.Local,
             rest,
             hasLinearSpring,
             maximumAngularStiffness);
@@ -689,7 +687,7 @@ internal partial class CharacterPhysics : Node3D
         // interruptions rotate/offset each model, so local frames cannot be mixed
         // with those velocities (or passed as world-space force offsets).
         var frameA = bodyA.GlobalTransform * joint.FrameA;
-        var frameB = bodyB.GlobalTransform * joint.FrameB;
+        var frameB = bodyB.GlobalTransform * joint.Definition.Local;
         var inverse = frameA.Basis.Inverse();
         var offsetA = Vector3.Zero;
         var offsetB = Vector3.Zero;

@@ -1,6 +1,6 @@
 namespace AAReborn.Formats.AA2U;
 
-internal sealed class AauModuleReader(BinaryReader reader)
+internal sealed class AauModuleReader(BinaryReader reader, bool discardPrograms = false)
 {
     // DEVIATION: original used file counts and nesting directly; now both are bounded before decoding. Reason: bound allocations and recursion for imported cards and loose files.
     private const int MaximumRows = 65536;
@@ -14,16 +14,89 @@ internal sealed class AauModuleReader(BinaryReader reader)
     private const int MinimumModuleBytes = 5 * sizeof(int);
     private const int MinimumStorageEntryBytes = 2 * sizeof(int);
 
+    internal bool DiscardPrograms { get; private set; } = discardPrograms;
+
     internal static AauModule ReadLoose(byte[] bytes)
     {
-        using var binary = new BinaryReader(new MemoryStream(bytes, writable: false));
+        using var reader = new BinaryReader(new MemoryStream(bytes, writable: false));
+
+        return ReadLooseModule(reader);
+    }
+
+    internal static AauModule ReadLoose(Stream stream, long length)
+    {
+        using var input = new BoundedModuleStream(stream, length);
+        using var binary = new BinaryReader(input);
+        Span<byte> trailing = stackalloc byte[1024];
         try
         {
-            return new AauModuleReader(binary).ReadModule();
+            return ReadLooseModule(binary);
+        }
+        finally
+        {
+            while (stream.Position < length)
+                stream.ReadExactly(trailing[..(int)Math.Min(trailing.Length, length - stream.Position)]);
+        }
+    }
+
+    private static AauModule ReadLooseModule(BinaryReader reader)
+    {
+        try
+        {
+            return new AauModuleReader(reader).ReadModule();
         }
         catch (EndOfStreamException error)
         {
             throw new InvalidDataException("Truncated AA2Unlimited module.", error);
+        }
+    }
+
+    private sealed class BoundedModuleStream(Stream source, long length) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => length;
+        public override long Position
+        {
+            get => source.Position;
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            int count = (int)Math.Min(buffer.Length, length - Position);
+
+            return source.Read(buffer[..count]);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            return Read(buffer.AsSpan(offset, count));
+        }
+
+        public override int ReadByte()
+        {
+            return Position < length ? source.ReadByte() : -1;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long size)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
         }
     }
 
@@ -39,52 +112,79 @@ internal sealed class AauModuleReader(BinaryReader reader)
 
     internal void SkipStandaloneTriggers()
     {
-        int count = ReadCount(MinimumTriggerBytes, MaximumRows);
-        for (int index = 0; index < count; index++)
-            ReadTrigger();
+        bool previous = DiscardPrograms;
+        DiscardPrograms = true;
+        try
+        {
+            ReadVector(ReadTrigger, MinimumTriggerBytes);
+        }
+        finally
+        {
+            DiscardPrograms = previous;
+        }
     }
 
     internal IReadOnlyDictionary<string, AauValue> ReadCardStorage()
     {
         int count = ReadCount(MinimumStorageEntryBytes, MaximumRows);
-        var storage = new Dictionary<string, AauValue>(count, StringComparer.Ordinal);
+        var storage = DiscardPrograms ? null : new Dictionary<string, AauValue>(count, StringComparer.Ordinal);
         for (int index = 0; index < count; index++)
-            storage.TryAdd(ReadText(), ReadValue());
+        {
+            string key = ReadText();
+            var entry = ReadValue();
+            storage?.TryAdd(key, entry);
+        }
 
-        return storage;
+        return storage ?? AauModuleCardData.Empty.CardStorage;
     }
 
     private AauModule ReadModule()
     {
-        var module = new AauModule(ReadText(), ReadText(), ReadVector(ReadTrigger, MinimumTriggerBytes), ReadGlobals())
-        {
-            Dependencies = ReadVector(ReadText, sizeof(int))
-        };
+        var name = ReadText();
+        var description = ReadText();
+        var triggers = ReadVector(ReadTrigger, MinimumTriggerBytes);
+        var globals = ReadGlobals();
+        var dependencies = ReadVector(ReadText, sizeof(int));
 
-        return module;
+        return DiscardPrograms ? null! : new(name, description, triggers, globals) { Dependencies = dependencies };
     }
 
     private AauTrigger ReadTrigger()
     {
-        return new(ReadText(), ReadVector(ReadEvent, MinimumEventBytes), ReadVector(ReadVariable, MinimumVariableBytes), ReadActions(0));
+        var name = ReadText();
+        var events = ReadVector(ReadEvent, MinimumEventBytes);
+        var locals = ReadVector(ReadVariable, MinimumVariableBytes);
+        var actions = ReadActions(0);
+
+        return DiscardPrograms ? null! : new(name, events, locals, actions);
     }
 
     private AauEventBinding ReadEvent()
     {
-        return new(reader.ReadInt32(), ReadExpressions(0));
+        int id = reader.ReadInt32();
+        var parameters = ReadExpressions(0);
+
+        return DiscardPrograms ? null! : new(id, parameters);
     }
 
     private AauGlobal ReadGlobal()
     {
-        return new(ReadKind(), ReadText(), ReadValue(), ReadValue())
-        {
-            Initialized = reader.ReadBoolean()
-        };
+        var type = ReadKind();
+        var name = ReadText();
+        var initial = ReadValue();
+        var current = ReadValue();
+        bool initialized = reader.ReadBoolean();
+
+        return DiscardPrograms ? null! : new(type, name, initial, current) { Initialized = initialized };
     }
 
     private AauVariable ReadVariable()
     {
-        return new(ReadKind(), ReadText(), ReadExpression(0));
+        var type = ReadKind();
+        var name = ReadText();
+        var initial = ReadExpression(0);
+
+        return DiscardPrograms ? null! : new(type, name, initial);
     }
 
     private AauAction[] ReadActions(int depth)
@@ -96,7 +196,11 @@ internal sealed class AauModuleReader(BinaryReader reader)
     {
         CheckDepth(depth);
 
-        return new(reader.ReadInt32(), ReadExpressions(0), ReadActions(depth + 1));
+        int id = reader.ReadInt32();
+        var parameters = ReadExpressions(0);
+        var children = ReadActions(depth + 1);
+
+        return DiscardPrograms ? null! : new(id, parameters, children);
     }
 
     private AauExpression[] ReadExpressions(int depth)
@@ -111,13 +215,21 @@ internal sealed class AauModuleReader(BinaryReader reader)
         AauValueKind type = ReadKind();
         int id = reader.ReadInt32();
 
-        return (AauStructuralExpression)id switch
+        switch ((AauStructuralExpression)id)
         {
-            AauStructuralExpression.Constant => new(type, id) { Constant = ReadValue() },
-            AauStructuralExpression.Variable => new(type, id) { Variable = ReadText() },
-            AauStructuralExpression.NamedConstant => new(type, id) { Selector = reader.ReadInt32() },
-            _ => new(type, id) { Parameters = ReadExpressions(depth + 1) }
-        };
+            case AauStructuralExpression.Constant:
+                var constant = ReadValue();
+                return DiscardPrograms ? null! : new(type, id) { Constant = constant };
+            case AauStructuralExpression.Variable:
+                var name = ReadText();
+                return DiscardPrograms ? null! : new(type, id) { Variable = name };
+            case AauStructuralExpression.NamedConstant:
+                int selector = reader.ReadInt32();
+                return DiscardPrograms ? null! : new(type, id) { Selector = selector };
+            default:
+                var parameters = ReadExpressions(depth + 1);
+                return DiscardPrograms ? null! : new(type, id) { Parameters = parameters };
+        }
     }
 
     private AauValue ReadValue()
@@ -143,6 +255,12 @@ internal sealed class AauModuleReader(BinaryReader reader)
     private string ReadText()
     {
         int length = ReadCount(sizeof(char), int.MaxValue);
+        if (DiscardPrograms)
+        {
+            reader.BaseStream.Position += (long)length * sizeof(char);
+
+            return "";
+        }
 
         return string.Create(length, reader, static (text, input) =>
         {
@@ -157,11 +275,15 @@ internal sealed class AauModuleReader(BinaryReader reader)
         if (count == 0)
             return [];
 
-        var entries = new T[count];
+        var entries = DiscardPrograms ? null : new T[count];
         for (int index = 0; index < count; index++)
-            entries[index] = read();
+        {
+            var entry = read();
+            if (entries is not null)
+                entries[index] = entry;
+        }
 
-        return entries;
+        return entries ?? [];
     }
 
     private int ReadCount(int minimumBytes, int maximum)

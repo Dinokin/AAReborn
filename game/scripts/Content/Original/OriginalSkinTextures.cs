@@ -13,10 +13,13 @@ internal sealed class OriginalSkinTextures
     private const int LiquidNameRow = 10;
     internal sealed record LiquidFamily(string Name, int Width, int Height, int AtlasOffsetX, int AtlasOffsetY);
     private readonly string[][] _rows;
+    private readonly Dictionary<string, int> _materialColumns = new(StringComparer.Ordinal);
 
     private OriginalSkinTextures(string[][] rows)
     {
         _rows = rows;
+        for (int column = 1; column <= MaterialColumns; column++)
+            _materialColumns.TryAdd(MaterialPart(rows[0][column]), column);
     }
 
     internal static OriginalSkinTextures Read(bool male, CardModelOverrides? overrides)
@@ -110,13 +113,7 @@ internal sealed class OriginalSkinTextures
 
     private int FindMaterialColumn(string part)
     {
-        for (int candidateColumn = 1; candidateColumn <= MaterialColumns; candidateColumn++)
-        {
-            if (MaterialPart(_rows[0][candidateColumn]) == part)
-                return candidateColumn;
-        }
-
-        return -1;
+        return _materialColumns.GetValueOrDefault(part, -1);
     }
 
     private static string MaterialPart(string materialName)

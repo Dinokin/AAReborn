@@ -281,8 +281,6 @@ internal sealed class EncounterMotion
         ApplyBodyRoleDisplay();
         ApplyProtection();
 
-        return;
-
         MotionSet ReadPosition(string member, Role role, MotionSet? primaryTiming = null)
         {
             if (role.ActiveLoop?.RestartAt(archive, member, motionSlot) is { } loaded)
@@ -595,8 +593,6 @@ internal sealed class EncounterMotion
         var accessoryRoleMask = _style?.AccessoryRoleMask ?? 0;
         SetRole(_initiator);
         SetRole(_recipient);
-
-        return;
 
         void SetRole(Role role)
         {
@@ -1064,7 +1060,7 @@ internal sealed class EncounterMotion
             Sample(primary._elapsed, primary._firstWeight, primary._secondWeight, primary._variationFrame, primary);
         }
 
-        internal void Sample(double elapsed, float firstWeight = 0, float secondWeight = 0, float? variationFrame = null, Role? primaryTiming = null)
+        internal void Sample(double elapsed, float firstWeight, float secondWeight, float? variationFrame = null, Role? primaryTiming = null)
         {
             _elapsed = elapsed;
             _firstWeight = firstWeight;
@@ -1077,8 +1073,6 @@ internal sealed class EncounterMotion
             var firstVariationFrame = variationFrame ?? Relative(timing.FirstVariation);
             var secondVariationFrame = variationFrame ?? Relative(timing.SecondVariation);
             visual.Sample(frame, firstVariationFrame, secondVariationFrame, firstWeight, secondWeight, elapsed);
-
-            return;
 
             float Relative(Motion? variant)
             {
@@ -1175,8 +1169,6 @@ internal sealed class EncounterMotion
             _glutePhysics = Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics");
             _changeFace = built.ChangeConversationPose;
 
-            return;
-
             void BindFace(Action<float, float, double> animate)
             {
                 _animateFace = animate;
@@ -1270,8 +1262,6 @@ internal sealed class EncounterMotion
             if (transition.Reset != PhysicsReset.Keep)
                 _pendingPhysicsReset = transition.Reset;
 
-            return;
-
             void ResetTracks(BoundTrack[] previousTracks)
             {
                 foreach (var track in previousTracks) Physics.SetAnimationBonePose(_rig, track.Bone, _baseline[track.Bone]);
@@ -1307,8 +1297,6 @@ internal sealed class EncounterMotion
             // Render-frame samples can run after the physics tick. Apply its current result to the fresh pose.
             if (Model.IsInsideTree())
                 _chestPhysics?.ApplyPose();
-
-            return;
 
             void ApplyPose()
             {

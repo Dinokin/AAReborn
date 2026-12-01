@@ -40,6 +40,11 @@ internal sealed record EncounterStyle
         NativeOrder = nativeOrder;
         Category = category;
         Fields = fields;
+        _primaryParts = PartsMask(fields[PrimaryPartsColumn]);
+        _secondaryParts = PartsMask(fields[SecondaryPartsColumn]);
+        for (int bit = 0; bit < PreferenceCount; bit++)
+            if (fields[FirstPreferenceColumn + bit] != "0")
+                AuthoredPreferenceMask |= 1 << bit;
     }
 
     private const int NameColumn = 0;
@@ -85,17 +90,13 @@ internal sealed record EncounterStyle
         _ => EncounterEndingOption.Default
     };
 
-    internal int AuthoredPreferenceMask
-    {
-        get
-        {
-            int mask = 0;
-            for (int bit = 0; bit < PreferenceCount; bit++)
-                if (Fields[FirstPreferenceColumn + bit] != "0")
-                    mask |= 1 << bit;
+    internal int AuthoredPreferenceMask { get; }
+    private readonly int _primaryParts;
+    private readonly int _secondaryParts;
 
-            return mask;
-        }
+    internal int RolePartsMask(bool primary)
+    {
+        return primary ? _primaryParts : _secondaryParts;
     }
 
     internal static int PartsMask(string text)

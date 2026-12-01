@@ -652,8 +652,6 @@ internal sealed partial class NpcPlanner
 
         AddCoefficientRowIf(coefficientRows, 259, hasMoreThanFourEncounterPartners);
 
-        return;
-
         bool AcceptedDailyEither(int actionId)
         {
             return social.HasDailyAcceptedSent(actorSeat, actionId) || social.HasDailyReceived(actorSeat, actionId, acceptedOnly: true);

@@ -112,13 +112,16 @@ internal sealed partial class CampusLowTalk
     private const int AloneOtherActorCount = 1;
     private const int MissingSpeechMap = -1;
 
-    private readonly ILookup<int, OriginalLowTalkRow> _rows;
+    private readonly Dictionary<int, ILookup<string, OriginalLowTalkRow>> _rows;
     private readonly Func<string, string, byte[]?> _readMember;
 
     internal CampusLowTalk(Func<string, string, byte[]?> readMember)
     {
         _readMember = readMember;
-        _rows = OriginalConversationTables.ReadLowTalk(readMember).ToLookup(row => row.Action);
+        _rows = OriginalConversationTables.ReadLowTalk(readMember).GroupBy(row => row.Action)
+            .ToDictionary(group => group.Key,
+                group => group.ToLookup(
+                    row => row.Role, StringComparer.Ordinal));
     }
 
     internal IEnumerable<CampusSpeechLine> Select(CampusSocialOutcome outcome, ClassData details, CampusSocialState social)
@@ -127,10 +130,12 @@ internal sealed partial class CampusLowTalk
         CampusExchangeItemNames? exchangeItemNames = outcome.Action == (int)CampusAction.ExchangeItems
             ? social.ReadExchangeItemNames(outcome.InitiatorSeat, outcome.RecipientSeat)
             : null;
-        var rows = _rows[outcome.Action];
-        foreach (string role in rows.Select(
-            conditionRow => conditionRow.Role).Distinct())
+        if (!_rows.TryGetValue(outcome.Action, out var roles))
+            yield break;
+
+        foreach (var rows in roles)
         {
+            string role = rows.Key;
             bool answers = role is "Psv" or "Ans";
             if (role is "Win" or "Lose")
             {
@@ -147,7 +152,7 @@ internal sealed partial class CampusLowTalk
                 continue;
             }
 
-            var row = FindSpeechRow(rows, role, outcome.Response, MatchCondition);
+            var row = FindSpeechRow(rows, outcome.Response, MatchCondition);
             if (SpeechSuffix(row, member.Gender) is { } suffix)
                 yield return new CampusSpeechLine(speaker, member.Personality, suffix, outcome.AboutSeat) { ExchangeItemNames = exchangeItemNames };
 
@@ -158,11 +163,11 @@ internal sealed partial class CampusLowTalk
         }
     }
 
-    private static OriginalLowTalkRow? FindSpeechRow(IEnumerable<OriginalLowTalkRow> rows, string role, int response, Func<string, bool?> matches)
+    private static OriginalLowTalkRow? FindSpeechRow(IEnumerable<OriginalLowTalkRow> rows, int response, Func<string, bool?> matches)
     {
         foreach (var row in rows)
         {
-            if (row.Role != role || row.Response != OriginalConversationTables.AnyReactionResponse && row.Response != response)
+            if (row.Response != OriginalConversationTables.AnyReactionResponse && row.Response != response)
                 continue;
 
             // Evaluate every authored condition. A false skips the row, while an unknown in an otherwise matching row silences the phase.

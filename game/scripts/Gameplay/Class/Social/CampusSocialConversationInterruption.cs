@@ -41,7 +41,7 @@ internal sealed partial class CampusSocialState
         const int ignoreRequestHistoryType = 65;
         const int maximumHistoryClassExclusive = 3;
         if (actionId is not ((int)CampusAction.ContestConversation or (int)CampusAction.ConversationIntervention or (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter) || observer == selected || observer == otherSeat || selected == otherSeat ||
-            !_actors.ContainsKey(observer) || !_actors.ContainsKey(selected) || !_actors.ContainsKey(otherSeat))
+            !_actors.ContainsKey(observer) || !_actors.TryGetValue(selected, out var selectedActor) || !_actors.ContainsKey(otherSeat))
         {
             return false;
         }
@@ -67,7 +67,7 @@ internal sealed partial class CampusSocialState
             (actionId is (int)CampusAction.ConversationIntervention or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter ? _conversationInterruptResponses is not null && _conversationInterruptRelations is not null :
                 _conversationContestResponse is not null && _conversationContestWeights is not null && _conversationContestRelations is not null && _conversationResponseMoods is not null) &&
             //43C610's provisional two-person Ignore888 continuation is separate.
-            (actionId is (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter || !_actors[selected].Events(ignoreRequestHistoryType).Any(
+            (actionId is (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter || !selectedActor.Status.Events(ignoreRequestHistoryType).Any(
                 ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, selected, observer)));
     }
 
@@ -477,56 +477,38 @@ internal sealed partial class CampusSocialState
         bool loverA = contestedActor.HasLover(observer), loverB = contestedActor.HasLover(selected);
         int difference = RelationshipCount(otherSeat, observer, 0) - RelationshipCount(otherSeat, selected, 0);
         var scores = new int[ContestOutcomeCount];
-        for (int outcomeColumn = 0; outcomeColumn < ContestOutcomeCount; outcomeColumn++)
+        var weights = _conversationContestWeights!;
+        if (neutralA && neutralB)
         {
-            int ContestScoreCell(int scoreRow)
-            {
-                return (int)_conversationContestWeights![scoreRow][outcomeColumn];
-            }
-
-            if (neutralA && neutralB)
-            {
-                scores[outcomeColumn] = ContestScoreCell(0);
-                continue;
-            }
-            int loverPreferenceRow = loverA && loverB ? Math.Abs(difference) > ContestBothLoversDifferenceThreshold ? 6 : 5 : !loverA && !loverB ? Math.Abs(difference) > ContestNeitherLoversDifferenceThreshold ? 8 : 7 :
-                (loverA ? difference : -difference) switch
-                {
-                    >= ContestPreferredDifferenceMinimum => 9,
-                    < ContestOtherDifferenceMaximumExclusive => 10,
-                    _ => 11
-                };
-            int score = ContestScoreCell(loverPreferenceRow);
-            if (contestedActor.HasTrait(26))
-            {
-                score += ContestScoreCell(1);
-            }
-
-            if (contestedActor.HasTrait(6))
-            {
-                score += ContestScoreCell(2);
-            }
-
-            if (contestedActor.HasTrait(34))
-            {
-                int neutralRow = IsNeutral(observer, selected) || IsNeutral(selected, observer) ? 4 : 3;
-                score += ContestScoreCell(neutralRow);
-            }
-
-            if (loverA != loverB && contestedActor.HasTrait(25))
-            {
-                score += ContestScoreCell(12);
-            }
-
-            if (contestedActor.Events(ignoreRequestHistoryType).Any(
-                ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 &&
-                (ignoreRequestEvent.Matches(-1, otherSeat, observer) || ignoreRequestEvent.Matches(-1, otherSeat, selected))))
-            {
-                score += ContestScoreCell(13);
-            }
-
-            scores[outcomeColumn] = score;
+            for (int column = 0; column < scores.Length; column++)
+                scores[column] = (int)weights[0][column];
         }
+        else
+        {
+            int relationRow = ContestPreferenceRow(loverA, loverB, difference);
+            bool indecisive = contestedActor.HasTrait(ContestIndecisiveTrait);
+            bool chivalrous = contestedActor.HasTrait(ContestChivalrousTrait);
+            int pardonRow = contestedActor.HasTrait(PardonTraitIndex) ? IsNeutral(observer, selected) || IsNeutral(selected, observer) ? 4 : 3 : -1;
+            bool singleminded = loverA != loverB && contestedActor.HasTrait(ContestSinglemindedTrait);
+            bool hasIgnoreHistory = contestedActor.Status.Events(ignoreRequestHistoryType).Any(IsRecentIgnoreRequest);
+            for (int column = 0; column < scores.Length; column++)
+            {
+                int score = (int)weights[relationRow][column];
+                if (indecisive)
+                    score += (int)weights[1][column];
+                if (chivalrous)
+                    score += (int)weights[2][column];
+                if (pardonRow >= 0)
+                    score += (int)weights[pardonRow][column];
+                if (singleminded)
+                    score += (int)weights[12][column];
+                if (hasIgnoreHistory)
+                    score += (int)weights[13][column];
+
+                scores[column] = score;
+            }
+        }
+
         int top = scores.Max();
         if (top == 0)
         {
@@ -538,20 +520,30 @@ internal sealed partial class CampusSocialState
             return (int)CampusConversationContestResult.Unresolved;
         }
 
-        var leaders = Enumerable.Range(0, ContestOrdinaryOutcomeCount)
-            .Where(
-                candidateColumn => scores[candidateColumn] == top)
-            .ToArray();
-        if (leaders.Length != 1 || leaders[0] == unresolvedLeaderColumn)
+        int leader = -1;
+        for (int column = 0; column < ContestOrdinaryOutcomeCount; column++)
         {
-            return ContestFallbackResult;
-        }
+            if (scores[column] != top)
+                continue;
+            if (leader >= 0)
+                return ContestFallbackResult;
 
-        return leaders[0] switch
+            leader = column;
+        }
+        if (leader < 0 || leader == unresolvedLeaderColumn)
+            return ContestFallbackResult;
+
+        return leader switch
         {
             0 => difference == 0 ? draw() % ContestWinnerCount : difference > 0 ? 0 : 1,
             1 => loverA ? 0 : 1,
             _ => loverA ? 1 : 0
         };
+
+        bool IsRecentIgnoreRequest(CampusSocialEvent entry)
+        {
+            return entry.Class < maximumHistoryClassExclusive && entry.Payload == 1 &&
+                (entry.Matches(-1, otherSeat, observer) || entry.Matches(-1, otherSeat, selected));
+        }
     }
 }

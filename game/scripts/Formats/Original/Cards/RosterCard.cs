@@ -27,7 +27,7 @@ public static partial class RosterCard
     internal const int NativeChestSizeOffset = 0x42f;
     internal const int NativeVoicePitchOffset = 0x6a1;
     private const int NeutralVoicePitchSelector = 2;
-    private const int NativePortraitLengthOffset = 0xbc3;
+    internal const int NativePortraitLengthOffset = 0xbc3;
     private const int NativeLengthBytes = sizeof(uint);
     internal const int MaximumPortraitDimension = 512;
     internal const int MaximumClub = 7;
@@ -124,7 +124,7 @@ public static partial class RosterCard
     {
         int header = PreviewLength(card);
 
-        return ReadAppearance(card.AsSpan(0, header))?.ExtendedPersonalityId ?? card[header + NativePersonalityOffset];
+        return ReadAppearance(card.AsMemory(0, header))?.ExtendedPersonalityId ?? card[header + NativePersonalityOffset];
     }
 
     internal static RosterName ReadRosterName(RosterMember member)
@@ -134,8 +134,11 @@ public static partial class RosterCard
         return new(native[NativeGenderOffset], ReadCreatorText(native.Slice(NativeFamilyNameOffset, NativeNameBytes)), ReadCreatorText(native.Slice(NativeGivenNameOffset, NativeNameBytes)));
     }
 
-    internal static RosterMember ReadNative(ReadOnlySpan<byte> bytes, string filename)
+    internal readonly record struct NativeCardLayout(int PreviewBytes, int NativeBytes, byte Gender, SavedAppearance? Appearance);
+
+    internal static NativeCardLayout ReadLayout(ReadOnlyMemory<byte> card)
     {
+        var bytes = card.Span;
         int header = PreviewLength(bytes);
         var nativeFields = bytes[header..];
         bool invalidVersion = nativeFields.Length < V103HeaderSize + NativeLengthBytes || !nativeFields.StartsWith(NativeMarker);
@@ -155,6 +158,30 @@ public static partial class RosterCard
             throw new InvalidDataException("Invalid character card gender.");
         }
 
+        uint portraitLength = BinaryPrimitives.ReadUInt32LittleEndian(nativeFields[NativePortraitLengthOffset..]);
+        if (portraitLength > nativeFields.Length - V103HeaderSize - NativeLengthBytes)
+        {
+            throw new InvalidDataException("Truncated character card portrait.");
+        }
+
+        int nativeSize = V103HeaderSize + (int)portraitLength + NativeLengthBytes;
+        var nativeLengthField = nativeFields[(nativeSize - NativeLengthBytes)..];
+        if (BinaryPrimitives.ReadUInt32LittleEndian(nativeLengthField) != nativeSize)
+        {
+            throw new InvalidDataException("Invalid character card length.");
+        }
+
+        return new(header, nativeSize, gender, ReadAppearance(card[..header]));
+    }
+
+    internal static RosterMember ReadNative(ReadOnlyMemory<byte> bytes, string filename)
+    {
+        return ProjectMember(bytes.Span, filename, ReadLayout(bytes));
+    }
+
+    private static RosterMember ProjectMember(ReadOnlySpan<byte> bytes, string filename, NativeCardLayout layout)
+    {
+        var nativeFields = bytes[layout.PreviewBytes..];
         var familyField = nativeFields[NativeFamilyNameOffset..];
         var family = ReadName(familyField);
         var givenField = nativeFields[NativeGivenNameOffset..];
@@ -175,25 +202,11 @@ public static partial class RosterCard
         }
 
         var portrait = "";
-        var portraitLengthField = nativeFields[NativePortraitLengthOffset..];
-        var portraitLength = BinaryPrimitives.ReadUInt32LittleEndian(portraitLengthField);
-        if (portraitLength > nativeFields.Length - V103HeaderSize - NativeLengthBytes)
-        {
-            throw new InvalidDataException("Truncated character card portrait.");
-        }
-
-        int nativeSize = V103HeaderSize + (int)portraitLength + NativeLengthBytes;
-        var nativeLengthField = nativeFields[(nativeSize - NativeLengthBytes)..];
-        if (BinaryPrimitives.ReadUInt32LittleEndian(nativeLengthField) != nativeSize)
-        {
-            throw new InvalidDataException("Invalid character card length.");
-        }
-
-        int consumedBytes = header + nativeSize;
+        int consumedBytes = layout.PreviewBytes + layout.NativeBytes;
+        int portraitLength = layout.NativeBytes - V103HeaderSize - NativeLengthBytes;
         if (portraitLength <= MaxPortraitBytes)
         {
-            int portraitBytes = (int)portraitLength;
-            var png = nativeFields.Slice(V103HeaderSize, portraitBytes);
+            var png = nativeFields.Slice(V103HeaderSize, portraitLength);
             if (IsBoundedPng(png, MaximumPortraitDimension))
             {
                 portrait = Convert.ToBase64String(png);
@@ -202,7 +215,6 @@ public static partial class RosterCard
 
         int storedClub = (int)nativeFields[NativeClubOffset];
         int club = Math.Min(storedClub, MaximumClub);
-        var savedAppearance = ReadAppearance(bytes[..header]);
         byte[]? imported = null;
         if (bytes.Length >= consumedBytes + CardFooterBytes && AssetFooterStart(bytes) >= 0)
         {
@@ -211,15 +223,15 @@ public static partial class RosterCard
         return new RosterMember(
             family,
             given,
-            gender,
+            layout.Gender,
             club,
             portrait,
             filename)
         {
             NativeCard = bytes[..consumedBytes].ToArray(),
             ImportedCardData = imported,
-            Appearance = savedAppearance?.Settings,
-            Personality = savedAppearance?.ExtendedPersonalityId ?? nativeFields[NativePersonalityOffset],
+            Appearance = layout.Appearance?.Settings,
+            Personality = layout.Appearance?.ExtendedPersonalityId ?? nativeFields[NativePersonalityOffset],
         };
     }
 
@@ -297,6 +309,9 @@ public static partial class RosterCard
 
     private static string LimitFallbackName(string name)
     {
+        if (name.Length <= MaximumNameRunes)
+            return name;
+
         var utf16Length = 0;
         foreach (var rune in name.EnumerateRunes().Take(MaximumNameRunes))
         {

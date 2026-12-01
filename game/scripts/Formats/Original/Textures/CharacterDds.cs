@@ -59,7 +59,7 @@ internal static class CharacterDds
                 {
                     uint widthBlocks = (mipWidth + BlockDimension - 1) / BlockDimension;
                     uint heightBlocks = (mipHeight + BlockDimension - 1) / BlockDimension;
-                    long mipByteCount = (long)Math.Max(1u, widthBlocks) * Math.Max(1u, heightBlocks) * blockBytes;
+                    long mipByteCount = (long)widthBlocks * heightBlocks * blockBytes;
                     if (levels == 0)
                     {
                         top = mipByteCount;

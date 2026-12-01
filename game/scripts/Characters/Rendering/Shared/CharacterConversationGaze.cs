@@ -42,9 +42,9 @@ internal sealed class CharacterConversationGaze
     private readonly record struct RegionResult(bool Inside, int Sign);
     private readonly record struct AxisResult(Basis Rotation, Vector3 Axis, float Angle);
 
-    internal OriginalGazeRouting.Row SelectSelection(OriginalGazeRouting table, int selection, bool highDetail, float eyeOpenness)
+    internal OriginalGazeRouting.Row SelectSelection(OriginalGazeRouting table, int selection, float eyeOpenness)
     {
-        var route = table.At(selection, highDetail);
+        var route = table.At(selection, highDetail: true);
         if (route.OverrideWhenClosed && eyeOpenness < ClosedEyeThreshold)
         {
             route = route with

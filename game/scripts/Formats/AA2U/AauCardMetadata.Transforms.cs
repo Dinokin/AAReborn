@@ -15,7 +15,7 @@ internal sealed partial class AauCardMetadata
     private void ReadLegacyBoneTransforms(BinaryReader reader)
     {
         // The AA2Unlimited hook that used BnTr matrices was retired.
-        foreach (var _ in Rows(reader))
+        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
         {
             SkipText(reader, SkipAppearance);
             Skip(reader, LegacyTransformMatrixBytes);
@@ -30,7 +30,7 @@ internal sealed partial class AauCardMetadata
             _boneTransformRules.Clear();
         }
 
-        foreach (var _ in Rows(reader))
+        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
         {
             var target = (AauTransformTarget)reader.ReadInt32();
             var model = ReadAppearanceText(reader);

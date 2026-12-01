@@ -177,8 +177,8 @@ public partial class CampusHud : ClassMenuScreen
     internal void Refresh(
         CampusPeriod period,
         bool interactive,
-        bool? canAdvance = null,
-        bool forcedTravel = false)
+        bool canAdvance,
+        bool forcedTravel)
     {
         bool freeTime = CampusSchedule.IsFreeTime(period);
         if (!interactive || _period != period)
@@ -220,9 +220,7 @@ public partial class CampusHud : ClassMenuScreen
         TextureButton rosterButton = _roster;
         bool rosterEnabled = interactive && RosterRequested is not null;
         SetEnabled(rosterButton, rosterEnabled);
-        TextureButton advanceButton = _advance;
-        bool advanceEnabled = canAdvance ?? interactive;
-        SetEnabled(advanceButton, advanceEnabled);
+        SetEnabled(_advance, canAdvance);
     }
 
     internal void SetTarget(string name)

@@ -19,6 +19,14 @@ internal sealed class CharacterConversationFace
     private bool _gazeEnabled = true;
     private readonly Node3D _model;
     private readonly Skeleton3D _rig;
+    private enum ExpressionBoneKind { Mouth, Eye, Highlight }
+    private readonly record struct ExpressionBone(int Index, ExpressionBoneKind Kind);
+    private readonly List<ExpressionBone> _expressionBones = [];
+    private readonly int _browBone;
+    private readonly int _gazeCenter = NoBone;
+    private readonly record struct EyeBinding(string Name, int Observation, int Iris);
+    private EyeBinding _rightEye;
+    private EyeBinding _leftEye;
     private readonly Skeleton3D _body;
     private readonly CharacterConversationGaze? _gaze;
     private readonly OriginalGazeRouting? _routing;
@@ -41,6 +49,20 @@ internal sealed class CharacterConversationFace
     {
         _model = model;
         _rig = rig;
+        _browBone = rig.FindBone(CharacterAppearanceMotion.BrowBone);
+        for (int index = 0, count = rig.GetBoneCount(); index < count; index++)
+        {
+            string name = rig.GetBoneName(index);
+            if (_gazeCenter == NoBone && name.EndsWith("_J_meC", StringComparison.Ordinal))
+                _gazeCenter = index;
+
+            if (name.EndsWith("_J_sita00", StringComparison.Ordinal) || name.EndsWith("_J_kuti", StringComparison.Ordinal))
+                _expressionBones.Add(new(index, ExpressionBoneKind.Mouth));
+            else if (IsNumbered(name, "_O_meL") || IsNumbered(name, "_O_meR"))
+                _expressionBones.Add(new(index, ExpressionBoneKind.Eye));
+            else if (IsNumbered(name, "_O_mehiL") || IsNumbered(name, "_O_mehiR"))
+                _expressionBones.Add(new(index, ExpressionBoneKind.Highlight));
+        }
         _body = body;
         _meshes = meshes.ToArray();
         _effects = new CharacterFaceEffects(_meshes);
@@ -67,14 +89,13 @@ internal sealed class CharacterConversationFace
 
         _expressionState = expressionState;
         if (_gaze is not null && _routing is not null)
-            _route = _gaze.SelectSelection(_routing, expressionState.Gaze, true, expressionState.EyeOpenness);
+            _route = _gaze.SelectSelection(_routing, expressionState.Gaze, expressionState.EyeOpenness);
 
         RefreshVisuals();
     }
 
     internal void RefreshVisuals()
     {
-        _effects.Retarget(_meshes);
         var blushIntensity = _expressionState.Blush;
         var blushLineIntensity = _expressionState.BlushLines;
         var tearMode = (CharacterFaceEffects.TearMode)_expressionState.TearMode == CharacterFaceEffects.TearMode.None && _expressionState.Tears ? (int)CharacterFaceEffects.TearMode.Tears : _expressionState.TearMode;
@@ -101,22 +122,20 @@ internal sealed class CharacterConversationFace
         {
             if (_gaze is not null)
             {
-                ResetEye(_gaze.RightEyeName);
-                ResetEye(_gaze.LeftEyeName);
+                BindEyes(_gaze);
+                ResetEye(_rightEye);
+                ResetEye(_leftEye);
             }
         }
 
-        return;
-
-        void ResetEye(string name)
+        void ResetEye(EyeBinding eye)
         {
-            var bone = _rig.FindBone(name);
-            if (bone >= 0)
-            {
-                var rest = _rig.GetBoneRest(bone);
-                _rig.SetBonePose(bone, rest);
-                CopyEyeOrientation(name, rest.Basis);
-            }
+            if (eye.Observation < 0)
+                return;
+
+            var rest = _rig.GetBoneRest(eye.Observation);
+            _rig.SetBonePose(eye.Observation, rest);
+            CopyEyeOrientation(eye.Iris, rest.Basis);
         }
     }
 
@@ -129,12 +148,11 @@ internal sealed class CharacterConversationFace
     internal void ApplyEditorExpression(float eyes, float mouth, CharacterFaceAnimation? animation, double delta)
     {
         animation?.Apply(eyes, mouth);
-        var brow = _rig.FindBone(CharacterAppearanceMotion.BrowBone);
-        if (brow >= 0 && animation is not null)
+        if (_browBone >= 0 && animation is not null)
         {
-            var rest = _rig.GetBoneRest(brow);
+            var rest = _rig.GetBoneRest(_browBone);
             var pose = animation.GetBrowPose(eyes, rest);
-            _rig.SetBonePose(brow, pose);
+            _rig.SetBonePose(_browBone, pose);
         }
 
         ApplyEyeGaze(delta);
@@ -169,12 +187,11 @@ internal sealed class CharacterConversationFace
     internal void Apply(float eyes, float mouth, double delta, CharacterFaceAnimation? animation, float eyeBlend = 1, float mouthBlend = 1, float browBlend = 1)
     {
         animation?.Apply(eyes, mouth, eyeBlend, mouthBlend, browBlend);
-        var brow = _rig.FindBone(CharacterAppearanceMotion.BrowBone);
-        if (brow >= 0 && animation is not null)
+        if (_browBone >= 0 && animation is not null)
         {
-            var browRestPose = _rig.GetBoneRest(brow);
+            var browRestPose = _rig.GetBoneRest(_browBone);
             var browPose = animation.GetBrowPose(eyes, browRestPose);
-            _rig.SetBonePose(brow, browPose);
+            _rig.SetBonePose(_browBone, browPose);
         }
 
         ApplyEyeGaze(delta);
@@ -190,24 +207,23 @@ internal sealed class CharacterConversationFace
             _highlightOffset = _highlight.Update(delta);
 
         var shimmer = highlightShimmer || encounterHighlights.HasValue ? _highlightOffset : 0;
-        for (var bone = 0; bone < _rig.GetBoneCount(); bone++)
+        foreach (var (bone, kind) in _expressionBones)
         {
-            var name = _rig.GetBoneName(bone);
-            if (name.EndsWith("_J_sita00", StringComparison.Ordinal) || name.EndsWith("_J_kuti", StringComparison.Ordinal))
+            if (kind == ExpressionBoneKind.Mouth)
             {
                 var pose = _rig.GetBoneRest(bone);
                 var scale = new Vector3(width, 1, 1);
                 pose.Basis *= Basis.FromScale(scale);
                 _rig.SetBonePose(bone, pose);
             }
-            else if (IsNumbered(name, "_O_meL") || IsNumbered(name, "_O_meR"))
+            else if (kind == ExpressionBoneKind.Eye)
             {
                 var pose = _rig.GetBoneRest(bone);
                 var eyeScaleSelector = _expressionState.NarrowEyes ? 1 : 0;
                 var scaledEyePose = CharacterConversationGaze.EyeExpressionScale(pose, eyeScaleSelector);
                 _rig.SetBonePose(bone, scaledEyePose);
             }
-            else if (IsNumbered(name, "_O_mehiL") || IsNumbered(name, "_O_mehiR"))
+            else
             {
                 var pose = _rig.GetBoneRest(bone);
                 pose.Origin.X += shimmer;
@@ -220,16 +236,16 @@ internal sealed class CharacterConversationFace
     {
         if (_gazeEnabled && _gaze is not null && TryTarget(out var eyeTarget))
         {
-            int rightEyeBoneIndex = _rig.FindBone(_gaze.RightEyeName), leftEyeBoneIndex = _rig.FindBone(_gaze.LeftEyeName);
+            BindEyes(_gaze);
+            int rightEyeBoneIndex = _rightEye.Observation;
+            int leftEyeBoneIndex = _leftEye.Observation;
             if (rightEyeBoneIndex >= 0 && leftEyeBoneIndex >= 0)
             {
-                var boneCount = _rig.GetBoneCount();
-                var center = Enumerable.Range(0, boneCount).FirstOrDefault(bone => _rig.GetBoneName(bone).ToString().EndsWith("_J_meC", StringComparison.Ordinal), NoBone);
                 var anchor = Transform3D.Identity;
-                if (center >= 0)
+                if (_gazeCenter >= 0)
                 {
-                    var parentTransform = ParentBonePose(center);
-                    var centerOrigin = _rig.GetBoneRest(center).Origin;
+                    var parentTransform = ParentBonePose(_gazeCenter);
+                    var centerOrigin = _rig.GetBoneRest(_gazeCenter).Origin;
                     anchor = parentTransform * new Transform3D(Basis.Identity, centerOrigin);
                 }
 
@@ -241,8 +257,8 @@ internal sealed class CharacterConversationFace
                 var poses = _gaze.UpdateEyes(rightEyeRestPose, rightParentPose, leftEyeRestPose, leftParentPose, eyeTarget, delta, _expressionState.EyeOpenness);
                 _rig.SetBonePose(rightEyeBoneIndex, poses.Right);
                 _rig.SetBonePose(leftEyeBoneIndex, poses.Left);
-                CopyEyeOrientation(_gaze.RightEyeName, poses.Right.Basis);
-                CopyEyeOrientation(_gaze.LeftEyeName, poses.Left.Basis);
+                CopyEyeOrientation(_rightEye.Iris, poses.Right.Basis);
+                CopyEyeOrientation(_leftEye.Iris, poses.Left.Basis);
             }
         }
     }
@@ -252,12 +268,23 @@ internal sealed class CharacterConversationFace
         return _rig.GetBoneParent(bone) is var parentBoneIndex && parentBoneIndex >= 0 ? _rig.GetBoneGlobalPose(parentBoneIndex) : Transform3D.Identity;
     }
 
-    private void CopyEyeOrientation(string observationFrame, Basis orientation)
+    private void BindEyes(CharacterConversationGaze gaze)
+    {
+        if (_rightEye.Name != gaze.RightEyeName)
+            _rightEye = Bind(gaze.RightEyeName);
+        if (_leftEye.Name != gaze.LeftEyeName)
+            _leftEye = Bind(gaze.LeftEyeName);
+
+        EyeBinding Bind(string name)
+        {
+            return new(name, _rig.FindBone(name), _rig.FindBone(name.Replace("_N_kansoku", "_N_sisen", StringComparison.Ordinal)));
+        }
+    }
+
+    private void CopyEyeOrientation(int bone, Basis orientation)
     {
         // 5CB732..5CB7B9 copies the observation frame's 3x3 matrix into
         // its sibling sisen frame, which actually owns the iris hierarchy.
-        var irisFrameName = observationFrame.Replace("_N_kansoku", "_N_sisen", StringComparison.Ordinal);
-        var bone = _rig.FindBone(irisFrameName);
         if (bone < 0)
             return;
 

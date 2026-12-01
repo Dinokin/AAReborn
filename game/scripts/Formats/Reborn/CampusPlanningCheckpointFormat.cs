@@ -17,7 +17,6 @@ internal static class CampusPlanningCheckpointFormat
     private const int MaximumTopics = MaximumActions * ClassData.SeatCount;
     private const int HistoryKinds = 256;
     private const int RelationshipAxes = 4;
-    private const int GuidBytes = 16;
     private const int MaximumRoll = 32767;
 
     internal static void Write(BinaryWriter writer, NpcPlanner.PlanningCheckpoint planning)
@@ -120,47 +119,7 @@ internal static class CampusPlanningCheckpointFormat
         if (compression.ReadByte() != -1)
             throw new InvalidDataException("The pending NPC class length does not match the saved data.");
 
-        var frozen = ClassSaveFile.ReadPlanningClass(native);
-        if (frozen.Roster.Count == 0)
-            throw new InvalidDataException("The pending NPC planner has an empty frozen roster.");
-
-        var identities = new Dictionary<Guid, Guid>(frozen.Roster.Count);
-        var roster = new Dictionary<int, Characters.RosterMember>(frozen.Roster.Count);
-        foreach (var (seat, member) in frozen.Roster)
-        {
-            var identity = new Guid(reader.ReadBytes(GuidBytes));
-            identities.Add(member.CharacterId, identity);
-            roster.Add(seat, member with { CharacterId = identity });
-        }
-
-        var loaded = frozen.Progress!;
-        var actors = new Dictionary<Guid, MemberProgress>(loaded.Members.Count);
-        foreach (var (identity, member) in loaded.Members)
-        {
-            actors.Add(identities[identity], member with
-            {
-                Relationships = Remap(member.Relationships),
-                Opinions = Remap(member.Opinions),
-                Lovers = Remap(member.Lovers)
-            });
-        }
-
-        return frozen with
-        {
-            Roster = roster,
-            SelectedPlayer = new(frozen.PlayerSeat, roster[frozen.PlayerSeat].CharacterId),
-            NativeState = null,
-            Progress = new(loaded.InitialDay, loaded.NewcomerSeats, actors, roster.ToDictionary(entry => entry.Key, entry => entry.Value.CharacterId))
-        };
-
-        Dictionary<Guid, T> Remap<T>(Dictionary<Guid, T> source)
-        {
-            var mapped = new Dictionary<Guid, T>(source.Count);
-            foreach (var (identity, payload) in source)
-                mapped.Add(identities[identity], payload);
-
-            return mapped;
-        }
+        return ClassSaveFile.ReadPlanningClass(native, reader);
     }
 
     private static void WriteCandidate(BinaryWriter writer, NpcCandidate candidate)
@@ -202,9 +161,14 @@ internal static class CampusPlanningCheckpointFormat
     private static NpcPlanner.Eligibility ReadEligibility(BinaryReader reader)
     {
         var eligibility = new NpcPlanner.Eligibility(reader.ReadBoolean());
-        eligibility.Actions.UnionWith(ReadList(reader, ReadInt, MaximumActions));
-        foreach (var (action, targets) in ReadMap(reader, ReadMask, MaximumActions))
-            eligibility.Targets.Add(action, targets);
+        int actions = ReadCount(reader, MaximumActions);
+        for (int index = 0; index < actions; index++)
+            eligibility.Actions.Add(reader.ReadInt32());
+
+        int targets = ReadCount(reader, MaximumActions);
+        for (int index = 0; index < targets; index++)
+            if (!eligibility.Targets.TryAdd(reader.ReadInt32(), ReadMask(reader)))
+                throw new InvalidDataException("Duplicate campus checkpoint entry.");
 
         int topics = ReadCount(reader, MaximumTopics);
         for (int index = 0; index < topics; index++)

@@ -46,9 +46,11 @@ public partial class GameRoot
         using var image = _cursor!.GetImage();
         float normalizedHue = hue / DegreesPerTurn;
         var tint = Color.FromHsv(normalizedHue, 1, 1);
-        for (int y = 0; y < image.GetHeight(); y++)
+        int width = image.GetWidth();
+        int height = image.GetHeight();
+        for (int y = 0; y < height; y++)
         {
-            for (int x = 0; x < image.GetWidth(); x++)
+            for (int x = 0; x < width; x++)
             {
                 Color tintedPixel = image.GetPixel(x, y) * tint;
                 image.SetPixel(x, y, tintedPixel);

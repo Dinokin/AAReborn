@@ -118,9 +118,15 @@ internal static class CharacterAppearanceMotion
 
         internal BoneAnimation(IEnumerable<XxFrame> frames, byte[]? motion)
         {
+            if (motion is null)
+            {
+                _tracks = [];
+                return;
+            }
+
             var names = frames.Select(
                 frame => frame.Name).ToHashSet(StringComparer.Ordinal);
-            Dictionary<string, Dictionary<int, BoneKey>> tracks = motion is null ? [] : ReadKeys(motion, names);
+            var tracks = ReadKeys(motion, names.Contains);
             _tracks = tracks.Select(
                 pair =>
                 {
@@ -145,11 +151,6 @@ internal static class CharacterAppearanceMotion
         }
     }
 
-    internal static BoneAnimation ReadBoneAnimation(IEnumerable<XxFrame> frames, byte[]? motion)
-    {
-        return new BoneAnimation(frames, motion);
-    }
-
     private static readonly (int FirstKeyIndex, int Last, int CardFieldOffset, bool Move, bool Rotate, bool Scale)[] Adjustments =
     [
         (12, 10, OriginalCardFields.EyePosition, true, true, false),
@@ -166,7 +167,7 @@ internal static class CharacterAppearanceMotion
         byte[]? expression,
         byte[]? edit,
         ReadOnlySpan<byte> card,
-        CharacterFaceExpression? expressionState = null,
+        CharacterFaceExpression? expressionState,
         float? eyeOpenness = null,
         float? mouthOpenness = null)
     {
@@ -181,8 +182,7 @@ internal static class CharacterAppearanceMotion
         var locals = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
         if (edit is not null)
         {
-            HashSet<string> frameNames = byName.Keys.ToHashSet(StringComparer.Ordinal);
-            var keys = ReadKeys(edit, frameNames);
+            var keys = ReadKeys(edit, byName.ContainsKey);
             foreach (var (name, track) in keys)
             {
                 var local = byName[name].Transform;
@@ -231,11 +231,7 @@ internal static class CharacterAppearanceMotion
                     mouthOpenness);
                 if (byName.TryGetValue(BrowBone, out var frame))
                 {
-                    var browNames = new HashSet<string>(StringComparer.Ordinal)
-                    {
-                        BrowBone
-                    };
-                    var browTracks = ReadTracks(reader, browNames);
+                    var browTracks = ReadTracks(reader, static name => name == BrowBone);
                     if (browTracks.TryGetValue(BrowBone, out var track))
                     {
                         float time;
@@ -304,11 +300,7 @@ internal static class CharacterAppearanceMotion
 
         var tracks = new List<CharacterFaceAnimation.MorphTrack>();
         ReadMorphs(reader, [], 0, collect: tracks);
-        var browNames = new HashSet<string>(StringComparer.Ordinal)
-        {
-            BrowBone
-        };
-        var brows = ReadTracks(reader, browNames);
+        var brows = ReadTracks(reader, static name => name == BrowBone);
         var positions = brows.TryGetValue(BrowBone, out var browTrack)
             ? browTrack.OrderBy(pair => pair.Key)
                 .Select(pair => KeyValuePair.Create(pair.Key, pair.Value.Position)).ToArray() : [];
@@ -340,8 +332,7 @@ internal static class CharacterAppearanceMotion
         }
 
         var locals = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
-        HashSet<string> hairFrameNames = byName.Keys.ToHashSet(StringComparer.Ordinal);
-        var keys = ReadKeys(motion, hairFrameNames);
+        var keys = ReadKeys(motion, byName.ContainsKey);
         foreach (var (name, track) in keys)
         {
             // The original length control only changes scale on tracks with both endpoint keys.
@@ -360,7 +351,7 @@ internal static class CharacterAppearanceMotion
         return locals;
     }
 
-    private static Dictionary<string, Dictionary<int, BoneKey>> ReadKeys(byte[] bytes, HashSet<string> names)
+    private static Dictionary<string, Dictionary<int, BoneKey>> ReadKeys(byte[] bytes, Func<string, bool> includesName)
     {
         using var reader = Open(bytes);
         if (reader is null)
@@ -371,7 +362,7 @@ internal static class CharacterAppearanceMotion
         var emptyFrames = new Dictionary<string, XxFrame>();
         ReadMorphs(reader, emptyFrames, 0);
 
-        return ReadTracks(reader, names);
+        return ReadTracks(reader, includesName);
     }
 
     private static void ReadMorphs(
@@ -435,6 +426,9 @@ internal static class CharacterAppearanceMotion
                 };
                 collect.Add(collectedTrack);
             }
+            if (!frames.TryGetValue(mesh, out var meshFrame) || meshFrame.Surfaces.Length != 1)
+                continue;
+
             float currentEyeOpenness = eyeOpenness ?? MaximumOpenness;
             float maximumEyeOpenness = expressionState?.EyeOpenness ?? MaximumOpenness;
             float eyes = CharacterFaceAnimation.Coordinate(currentEyeOpenness, maximumEyeOpenness);
@@ -457,7 +451,7 @@ internal static class CharacterAppearanceMotion
                 _ => neutral
             };
             if (neutral < 0 || Interval(time) is not { } interval ||
-                !sets.TryGetValue(indexSetName, out var indices) || !frames.TryGetValue(mesh, out var meshFrame) || meshFrame.Surfaces.Length != 1)
+                !sets.TryGetValue(indexSetName, out var indices))
             {
                 continue;
             }

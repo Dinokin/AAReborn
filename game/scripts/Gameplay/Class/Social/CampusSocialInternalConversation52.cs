@@ -20,7 +20,7 @@ internal sealed partial class CampusSocialState
         int initiator,
         int recipient,
         Func<int> draw,
-        int? conversationRoom = null)
+        int conversationRoom)
     {
         if (GetRules() is null)
         {

@@ -7,6 +7,7 @@ namespace AAReborn.Storage.Installation;
 internal sealed class AndroidInstallationFiles : IInstallationFiles
 {
     internal const string RebornDirectory = "AAReborn";
+    private static readonly char[] PathSeparators = ['/', '\\'];
     private const long MenuDirectoryCacheMilliseconds = 1000;
     private static string RememberedFolderPath => ProjectSettings.GlobalizePath("user://aa2-folder.uri");
 
@@ -358,7 +359,7 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
 
     private static string[] PathParts(string path)
     {
-        var parts = path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        var parts = path.Split(PathSeparators, StringSplitOptions.RemoveEmptyEntries);
         if (Path.IsPathRooted(path) || parts.Any(part => part is "." or ".."))
             throw new ArgumentException("Installation paths must stay inside the selected AA2 folder.", nameof(path));
 

@@ -6,63 +6,26 @@ namespace AAReborn.Gameplay.AI;
 
 internal sealed partial class NpcPlanner
 {
-    private float ActionWeight(
-        int action,
-        int actorSeat,
-        int actorRoom,
-        CampusPeriod period,
-        int actorMood,
-        ClassData details,
-        IReadOnlyList<NpcCandidate> subjects,
-        CampusSocialState social)
+    private float ActionWeight(int action, TargetedAttempt attempt, PlanningInputs inputs, bool hasEligibleTriad)
     {
-        var coefficientRows = new SortedSet<int>();
-        EmitActionFlags(
-            coefficientRows,
-            action,
-            actorSeat,
-            actorRoom,
-            period,
-            actorMood,
-            details,
-            subjects,
-            social);
+        var rows = ActionCoefficientRows(action, attempt, inputs, hasEligibleTriad);
 
-        return CoefficientProduct(_actionFactors, _columns[action].ActionFactorColumn, coefficientRows);
+        return CoefficientProduct(_actionFactors, _columns[action].ActionFactorColumn, rows);
     }
 
-    private float RecipientWeightInWorld(
-        int action,
-        int coefficientColumn,
-        int actorSeat,
-        NpcCandidate target,
-        int? recipientOfTopic,
-        CampusPeriod period,
-        int actorMood,
-        ClassData details,
-        CampusSocialState social,
-        int actorRoom,
-        IReadOnlyList<NpcCandidate> population)
+    private float RecipientWeightInWorld(RecipientEvaluation evaluation, PlanningInputs inputs, TargetedAttempt attempt)
     {
+        var ((actorSeat, actorRoom), _, details, social) = inputs;
+        var target = evaluation.Target;
         if (!MaySelectOrdinaryCandidate(actorSeat, target.Seat, details) || social.AiActivity(target.Seat).IsLunchWithdrawn)
         {
             return 0;
         }
 
         var coefficientRows = new SortedSet<int>();
-        EmitRecipientFlags(
-            coefficientRows,
-            action,
-            coefficientColumn,
-            actorSeat,
-            target,
-            recipientOfTopic,
-            period,
-            actorMood,
-            details,
-            social);
+        EmitRecipientFlags(coefficientRows, evaluation, inputs, attempt.MoodAxis);
         const int sameRoomLoveThreshold = 29;
-        bool aloneWithTargetAndHighLoveCount = actorRoom == target.Room && population.Count(
+        bool aloneWithTargetAndHighLoveCount = actorRoom == target.Room && attempt.Subjects.Count(
             other => other.Seat != actorSeat && other.Room == actorRoom) == 1 &&
             social.RelationshipCount(actorSeat, target.Seat, 0) > sameRoomLoveThreshold;
 
@@ -70,7 +33,7 @@ internal sealed partial class NpcPlanner
 
         return CoefficientProduct(
             _targetFactors,
-            coefficientColumn,
+            evaluation.Column,
             coefficientRows,
             stopAtZero: true);
     }

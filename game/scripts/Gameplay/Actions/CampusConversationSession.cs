@@ -619,7 +619,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
 
     internal CampusEncounterDecision ResolveNpcEncounterDecision(CampusEncounterInterruption interruption)
     {
-        var resultCode = social.EncounterInterruptionContestResult(interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat);
+        var resultCode = social.ContestResult(interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat);
         if (resultCode == (int)EncounterContestResult.Neither && social.HasTrait(interruption.OtherSeat, DeafInterruptionTrait))
             resultCode = (int)EncounterContestResult.Pardon;
 

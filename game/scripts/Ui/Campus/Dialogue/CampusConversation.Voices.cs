@@ -70,12 +70,12 @@ internal sealed partial class CampusConversation
             if (index >= _lines.Length || string.IsNullOrEmpty(_lines[index].File))
                 return null;
 
-            return CharacterVoice.ResolveMember(Assets.Instance, personality, _lines[index].File, _teacherDismissal ? _teacherDismissalIdentity.VoiceCode : null);
+            return CharacterVoice.ResolveMember(Assets.Instance, personality, _lines[index].File, _teacherDismissalFinished is not null ? _teacherDismissalIdentity.VoiceCode : null);
         }
 
         QueuedDialogueVoice? Queue(PersonalityResource? resource)
         {
-            return resource is null ? null : new(resource, !_teacherDismissal);
+            return resource is null ? null : new(resource, _teacherDismissalFinished is null);
         }
     }
 

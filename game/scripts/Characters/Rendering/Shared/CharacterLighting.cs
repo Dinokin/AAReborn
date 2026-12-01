@@ -59,7 +59,7 @@ internal sealed partial class CharacterLighting : Node
         Node modelRoot = GetParent();
         foreach (var mesh in Meshes(modelRoot))
         {
-            for (int surfaceIndex = 0; surfaceIndex < mesh.Mesh.GetSurfaceCount(); surfaceIndex++)
+            for (int surfaceIndex = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surfaceIndex < surfaceCount; surfaceIndex++)
             {
                 if (EncounterSimpleBody.OrdinaryMaterial(mesh, surfaceIndex) is ShaderMaterial material &&
                     UsesCharacterLightingShader(material) &&

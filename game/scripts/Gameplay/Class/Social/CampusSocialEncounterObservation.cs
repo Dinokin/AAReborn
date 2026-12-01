@@ -55,15 +55,15 @@ internal sealed partial class CampusSocialState
         bool neutralTowardNonLover = otherRelation.Levels[0] == 2 && otherRelation.Levels[1] == 2;
         actor.SetOpinion(nonLoverSeat, ObservedOtherNeutralOpinion, neutralTowardNonLover);
         actor.RecordEncounterConcern(lover);
-        foreach (int observedSeat in new[]
+        bool evil = actor.HasTrait(EvilTrait);
+        RefreshObservedOpinion(firstObservedSeat, lovesFirst);
+        RefreshObservedOpinion(secondObservedSeat, lovesSecond);
+
+        void RefreshObservedOpinion(int observedSeat, bool lover)
         {
-            firstObservedSeat,
-            secondObservedSeat
-        })
-        {
-            bool loverConcern = actor.HasTrait(EvilTrait) && actor.HasLover(observedSeat) &&
+            bool loverConcern = evil && lover &&
                 actor.Opinion(observedSeat, ObservedLoverOpinion) && actor.Opinion(observedSeat, ObservedLoverLoveOpinion);
-            bool otherConcern = actor.HasTrait(EvilTrait) && actor.Opinion(observedSeat, ObservedOtherOpinion) &&
+            bool otherConcern = evil && actor.Opinion(observedSeat, ObservedOtherOpinion) &&
                 actor.Opinion(observedSeat, ObservedOtherNeutralOpinion);
             actor.SetOpinion(observedSeat, LoverEvilOpinion, loverConcern);
             actor.SetOpinion(observedSeat, OtherEvilOpinion, otherConcern);

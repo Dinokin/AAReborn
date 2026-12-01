@@ -234,12 +234,13 @@ internal static partial class CharacterModel
         bool animateBlink = mesh.GetBlendShapeCount() != 0;
         var closedPositions = animateBlink ? new Vector3[positions.Length] : [];
         var closedNormals = animateBlink ? new Vector3[positions.Length] : [];
+        int influenceCount = slots is null && bones.Count == 0 ? 0 : MaximumBoneInfluences;
         for (int vertexIndex = 0; vertexIndex < positions.Length; vertexIndex++)
         {
             var vertex = surface.Vertices[vertexIndex];
             var closedVertex = closed?[vertexIndex] ?? vertex;
             float total = 0;
-            for (int influenceIndex = 0; influenceIndex < MaximumBoneInfluences; influenceIndex++)
+            for (int influenceIndex = 0; influenceIndex < influenceCount; influenceIndex++)
             {
                 int bone = (byte)(vertex.BoneIndices >> (BoneIndexBits * influenceIndex));
                 float influenceWeight = influenceIndex == MaximumBoneInfluences - 1 ? 1 - vertex.Weights.X - vertex.Weights.Y - vertex.Weights.Z : vertex.Weights[influenceIndex];

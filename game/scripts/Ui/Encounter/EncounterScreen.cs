@@ -34,7 +34,6 @@ public partial class EncounterScreen : Control
     private const int BackgroundCanvasLayer = -1;
     private EncounterMotion _motion = null!;
     private IReadOnlyList<EncounterStyle> _styles = [];
-    private CampusEncounterRequest _request = null!;
     private int _playerSeat;
     private Node3D? _male;
     private Camera3D _camera = null!;
@@ -121,7 +120,6 @@ public partial class EncounterScreen : Control
             Name = "EncounterScreen",
             _motion = motion,
             _styles = context.Styles,
-            _request = request,
             _playerSeat = actors.PlayerSeat,
             Session = session,
             _male = initiator.Gender == 0 ? motion.Initiator : recipient.Gender == 0 ? motion.Recipient : null,
@@ -180,10 +178,10 @@ public partial class EncounterScreen : Control
     internal CampusConversation.ParticipantAppearance PartnerAppearanceForDialogue()
     {
         // 4839D0 saves the other participant's clothing, skin coverage and mouth overlay for the dialogue rebuild.
-        bool initiator = _request.InitiatorSeat != _playerSeat;
+        bool initiator = Session.Request.InitiatorSeat != _playerSeat;
         var outfit = _motion.ParticipantOutfit(initiator);
 
-        return new(initiator ? _request.InitiatorSeat : _request.RecipientSeat, (ClothingPreviewState)outfit.BodyVariant, outfit.HideSkirt, _motion.ParticipantLiquid(initiator));
+        return new(initiator ? Session.Request.InitiatorSeat : Session.Request.RecipientSeat, (ClothingPreviewState)outfit.BodyVariant, outfit.HideSkirt, _motion.ParticipantLiquid(initiator));
     }
 
     private static void AddBackgroundPresentation(Control background)
@@ -439,8 +437,8 @@ public partial class EncounterScreen : Control
         if (GameSession.Instance.Modules is not { } modules)
             return;
 
-        Apply(_request.InitiatorSeat, initiator: true);
-        Apply(_request.RecipientSeat, initiator: false);
+        Apply(Session.Request.InitiatorSeat, initiator: true);
+        Apply(Session.Request.RecipientSeat, initiator: false);
 
         void Apply(int seat, bool initiator)
         {
@@ -466,7 +464,7 @@ public partial class EncounterScreen : Control
         if (_style is { } style)
             return ChangePosition(style, !Session.RequestedRoleSwap, checkAvailability: false);
 
-        if (!Session.TrySwapRenderedIntroRoles(roles => _motion.SwapIntro(_request.Route, roles), RefreshSwapPresentation))
+        if (!Session.TrySwapRenderedIntroRoles(roles => _motion.SwapIntro(Session.Request.Route, roles), RefreshSwapPresentation))
             return false;
 
         ApplyBodyVisibility();
@@ -571,7 +569,7 @@ public partial class EncounterScreen : Control
                     ApplyCamera(pose);
             }
 
-            string? prop = OriginalEncounterCatalog.StyleProp(_request.EncounterRoom, selected.Prop, Assets.Instance.ReadMember);
+            string? prop = OriginalEncounterCatalog.StyleProp(Session.Request.EncounterRoom, selected.Prop, Assets.Instance.ReadMember);
             SetProp(prop);
         }
     }
@@ -612,8 +610,8 @@ public partial class EncounterScreen : Control
         var settings = GameSettings.Instance;
         bool playerVisible = settings.GetValue("system", "show_current_character").AsBool();
         bool partnerVisible = settings.GetValue("system", "show_partner").AsBool();
-        _motion.Initiator.Visible = _request.InitiatorSeat == _playerSeat ? playerVisible : partnerVisible;
-        _motion.Recipient.Visible = _request.RecipientSeat == _playerSeat ? playerVisible : partnerVisible;
+        _motion.Initiator.Visible = Session.Request.InitiatorSeat == _playerSeat ? playerVisible : partnerVisible;
+        _motion.Recipient.Visible = Session.Request.RecipientSeat == _playerSeat ? playerVisible : partnerVisible;
     }
 
     private void SetProp(string? member)
@@ -653,8 +651,8 @@ public partial class EncounterScreen : Control
     private void RefreshProp()
     {
         string? member = _style is { } style
-            ? OriginalEncounterCatalog.StyleProp(_request.EncounterRoom, style.Prop, Assets.Instance.ReadMember)
-            : OriginalEncounterCatalog.IntroProp(_request.EncounterRoom, _motion.IntroMotionSlot, Assets.Instance.ReadMember);
+            ? OriginalEncounterCatalog.StyleProp(Session.Request.EncounterRoom, style.Prop, Assets.Instance.ReadMember)
+            : OriginalEncounterCatalog.IntroProp(Session.Request.EncounterRoom, _motion.IntroMotionSlot, Assets.Instance.ReadMember);
         SetProp(member);
     }
 

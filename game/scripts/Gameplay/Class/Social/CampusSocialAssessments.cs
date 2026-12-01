@@ -53,11 +53,8 @@ internal sealed partial class CampusSocialState
                 actor => outcomes[actor.Seat]).OrderByDescending(
                     group => group.Key))
             {
-                var sameOutcomePupils = bucket.ToList();
-                AssessmentShuffle(
-                    sameOutcomePupils,
-                    draw);
-                foreach (var actor in sameOutcomePupils.OrderByDescending(
+                CampusRandom.ConsumeShuffleDraws(bucket.Count(), draw);
+                foreach (var actor in bucket.OrderByDescending(
                     actor => actor.AbilityValues[assessmentKind]).ThenByDescending(
                         actor => actor.Seat))
                 {
@@ -307,7 +304,7 @@ internal sealed partial class CampusSocialState
 
         return tickets;
 
-        void Add(int outcome, int[] weights)
+        void Add(int outcome, ReadOnlySpan<int> weights)
         {
             IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, weights[band]);
             tickets.AddRange(outcomeTickets);

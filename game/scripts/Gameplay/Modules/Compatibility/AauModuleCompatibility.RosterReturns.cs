@@ -13,7 +13,7 @@ internal sealed partial class AauModuleCompatibility
     private const string ReturnCountKey = "UndyingCount";
     internal const string RosterReturnsStorageKey = "\0AAReborn.RosterReturns";
     private const string SourceFingerprintKey = "\0AAReborn.SourceCard";
-    private sealed record QueuedRosterReturn(int Seat, AauRosterReturnCard Card, AauModuleMemberSave State);
+    private sealed record QueuedRosterReturn(int Seat, AauRosterReturnCard Card, int Style, IReadOnlyDictionary<string, AauStoredValue> Storage, IReadOnlyDictionary<string, AauStoredValue> Globals, IReadOnlyDictionary<string, AauStoredValue> Modifiers);
 
     private IReadOnlyList<AauStoredValue> PendingRosterReturns => _classStorage.GetValueOrDefault(RosterReturnsStorageKey).List ?? [];
 
@@ -34,7 +34,6 @@ internal sealed partial class AauModuleCompatibility
 
     private void QueueRosterReturn(int seat, ModuleMember departing, string fileName, bool female)
     {
-        var state = AauModuleSession.CaptureMemberState(departing);
         var queue = PendingRosterReturns.Where(entry => !IsRosterReturnForSeat(entry, seat)).ToList();
         queue.Add(new(table: new Dictionary<string, AauStoredValue>(StringComparer.Ordinal)
         {
@@ -42,10 +41,10 @@ internal sealed partial class AauModuleCompatibility
             ["character"] = new AauValue(departing.CharacterId.ToString("N")),
             ["file"] = new AauValue(fileName),
             ["female"] = new AauValue(female),
-            ["storage"] = new(table: state.CardStorage),
-            ["globals"] = new(table: AauModuleSession.StoreScalars(state.Globals)),
-            ["modifiers"] = new(table: AauModuleSession.StoreScalars(state.Modifiers)),
-            ["style"] = new AauValue(state.ActiveStyle)
+            ["storage"] = new(table: new Dictionary<string, AauStoredValue>(departing.Storage, StringComparer.Ordinal)),
+            ["globals"] = new(table: AauModuleSession.StoreScalars(departing.Globals)),
+            ["modifiers"] = new(table: AauModuleSession.StoreScalars(departing.Modifiers)),
+            ["style"] = new AauValue(departing.Style)
         }));
         _classStorage[RosterReturnsStorageKey] = new(list: queue);
     }
@@ -64,9 +63,8 @@ internal sealed partial class AauModuleCompatibility
             return null;
 
         var card = new AauRosterReturnCard(identity, file.String, female.Boolean, cardStorage.GetValueOrDefault(SourceFingerprintKey).String);
-        var state = new AauModuleMemberSave(cardStorage, ReadScalars(globals), style.Integer) { Modifiers = ReadScalars(modifiers) };
 
-        return new(seat.Integer, card, state);
+        return new(seat.Integer, card, style.Integer, cardStorage, globals, modifiers);
     }
 
     internal AauModuleMemberSave? TakeRosterReturn(int seat, Guid characterId)
@@ -86,7 +84,7 @@ internal sealed partial class AauModuleCompatibility
                 _classStorage[RosterReturnsStorageKey] = new(list: remaining);
             }
 
-            return queued.State;
+            return new(queued.Storage, ReadScalars(queued.Globals), queued.Style) { Modifiers = ReadScalars(queued.Modifiers) };
         }
 
         return null;

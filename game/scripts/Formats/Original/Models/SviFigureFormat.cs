@@ -136,7 +136,7 @@ internal static class SviFigureFormat
         for (int byteIndex = 0; byteIndex < nameByteCount; byteIndex++)
             nameBytes[byteIndex] ^= byte.MaxValue;
 
-        return Encoding.ASCII.GetString(nameBytes).TrimEnd('\0');
+        return Encoding.ASCII.GetString(nameBytes.AsSpan().TrimEnd((byte)0));
     }
 
     private static XxBone ReadBone(BinaryReader reader)

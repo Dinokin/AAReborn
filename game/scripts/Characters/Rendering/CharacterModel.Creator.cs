@@ -26,7 +26,7 @@ internal static partial class CharacterModel
 
     private static void UpdateCreatorRest(Skeleton3D rig, IReadOnlyDictionary<string, Transform3D> frames)
     {
-        for (int bone = 0; bone < rig.GetBoneCount(); bone++)
+        for (int bone = 0, boneCount = rig.GetBoneCount(); bone < boneCount; bone++)
         {
             string name = rig.GetBoneName(bone);
             if (!frames.TryGetValue(name, out var rest))

@@ -480,8 +480,7 @@ public partial class Assets : Node
 
             foreach (var directory in EnabledSets())
             {
-                var path = $"{pack}/{member}";
-                var resolved = ResolveLoosePath(directory, path);
+                var resolved = ResolveLoosePath(directory, unpackedPath);
                 if (resolved is not null && ReadLoose(resolved) is { } shadowed)
                     return shadowed;
             }
@@ -493,7 +492,7 @@ public partial class Assets : Node
 
         private static bool IsLeaf(string name)
         {
-            return name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\', ':']) < 0;
+            return name.Length > 0 && name is not ("." or "..") && name.AsSpan().IndexOfAny('/', '\\', ':') < 0;
         }
 
         public byte[]? ReadRegisteredMember(string packPrefix, string name)

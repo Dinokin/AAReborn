@@ -49,19 +49,29 @@ internal sealed partial class NpcPlanner
         AddCoefficientRowIf(coefficientRows, 16, femaleActorHasHighVirtueAndDangerousCycleRisk);
         bool closeReserved = social.OrdinaryReservedSeats(actorSeat).Any(
             other => Affinity(actorSeat, other, social) < 2);
-        bool hasOutgoingReservationWithNonneutralAffection = social.HasOutgoingRoomReservation(actorSeat) && closeReserved;
+        bool hasOutgoingReservation = social.HasOutgoingRoomReservation(actorSeat);
+        bool hasOutgoingReservationWithNonneutralAffection = hasOutgoingReservation && closeReserved;
 
         AddCoefficientRowIf(coefficientRows, 14, hasOutgoingReservationWithNonneutralAffection);
-        bool hasOutgoingReservationWithoutNonneutralAffection = social.HasOutgoingRoomReservation(actorSeat) && !closeReserved;
+        bool hasOutgoingReservationWithoutNonneutralAffection = hasOutgoingReservation && !closeReserved;
 
         AddCoefficientRowIf(coefficientRows, 15, hasOutgoingReservationWithoutNonneutralAffection);
-        bool strongDate = roster.Any(
-            other => social.HasDatePromise(actorSeat, other) && Affinity(actorSeat, other, social) == 0);
-        AddCoefficientRowIf(coefficientRows, 17, strongDate);
-        bool hasDatePromiseWithoutStrongAffection = roster.Any(
-            other => social.HasDatePromise(actorSeat, other)) && !strongDate;
+        bool hasDate = false;
+        bool strongDate = false;
+        foreach (int other in roster)
+        {
+            if (!social.HasDatePromise(actorSeat, other))
+                continue;
 
-        AddCoefficientRowIf(coefficientRows, 18, hasDatePromiseWithoutStrongAffection);
+            hasDate = true;
+            if (Affinity(actorSeat, other, social) == 0)
+            {
+                strongDate = true;
+                break;
+            }
+        }
+        AddCoefficientRowIf(coefficientRows, 17, strongDate);
+        AddCoefficientRowIf(coefficientRows, 18, hasDate && !strongDate);
         bool singlemindedActorHasLoverWithoutNegativeAffection = social.HasTrait(actorSeat, 25) && lovers.Any(
             other => social.OrdinaryMatrixLevel(actorSeat, other, 2) > 1 && social.OrdinaryMatrixLevel(actorSeat, other, 3) > 1);
 
@@ -72,7 +82,7 @@ internal sealed partial class NpcPlanner
         bool actorIsEvil = social.HasTrait(actorSeat, 33);
 
         AddCoefficientRowIf(coefficientRows, 89, actorIsEvil);
-        bool evilActorHasLoverWithPairAndContactCounts = social.HasTrait(actorSeat, 33) && lovers.Any(
+        bool evilActorHasLoverWithPairAndContactCounts = actorIsEvil && lovers.Any(
             other => social.EncounterTargetState(actorSeat, other) is var pair && pair.PairCount != 0 && pair.ContactCount != 0);
 
         AddCoefficientRowIf(coefficientRows, 90, evilActorHasLoverWithPairAndContactCounts);
@@ -144,7 +154,7 @@ internal sealed partial class NpcPlanner
                 other => social.HasLover(actorSeat, other)));
 
         AddCoefficientRowIf(coefficientRows, 179, dayClassEncounterWitnessHasOtherSecondParticipantAndLover);
-        bool hasNoOutgoingRoomReservation = !social.HasOutgoingRoomReservation(actorSeat);
+        bool hasNoOutgoingRoomReservation = !hasOutgoingReservation;
 
         AddCoefficientRowIf(coefficientRows, 181, hasNoOutgoingRoomReservation);
         bool hasNpcReservationInCurrentRoom = social.HasNpcRoomReservation(actorSeat, actorRoom);

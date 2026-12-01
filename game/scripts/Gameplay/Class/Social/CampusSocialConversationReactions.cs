@@ -63,7 +63,7 @@ internal sealed partial class CampusSocialState
         rows[123] = actor.HasTrait(25) && !rows[ObserverLovesOneRow];
         rows[129] = actor.HasTrait(2) && (firstObservedActor.Gender == 0 || secondObservedActor.Gender == 0);
         rows[130] = actor.HasTrait(3) && (firstObservedActor.Gender == 1 || secondObservedActor.Gender == 1);
-        rows[131] = actor.Events(ignoreRequestHistoryType).Any(
+        rows[131] = actor.Status.Events(ignoreRequestHistoryType).Any(
             ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 &&
             (ignoreRequestEvent.Matches(-1, observer, firstObservedSeat) || ignoreRequestEvent.Matches(-1, observer, secondObservedSeat)));
         rows[132] = firstObservedActor.HasTrait(26) || firstObservedActor.HasTrait(34) || secondObservedActor.HasTrait(26) || secondObservedActor.HasTrait(34);

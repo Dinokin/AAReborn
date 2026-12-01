@@ -45,6 +45,7 @@ public partial class CreatorScreen
             }
         }
     }
+    private readonly record struct ScrollBounds(Rect2 Visible, Rect2 Nearby, float CenterY);
     private readonly record struct ThumbnailPriority(CatalogThumbnail Thumbnail, bool Visible, bool Nearby, float Distance);
     private readonly List<CatalogThumbnail> _catalogThumbnails = [];
     private readonly HashSet<ScrollContainer> _catalogScrolls = [];
@@ -115,28 +116,6 @@ public partial class CreatorScreen
         ScheduleCatalogThumbnails();
     }
 
-    private ThumbnailPriority ThumbnailOrder(CatalogThumbnail thumbnail)
-    {
-        var scrollBounds = thumbnail.Scroll.GetGlobalRect();
-        var buttonBounds = thumbnail.Button.GetGlobalRect();
-        float distance = Math.Abs(buttonBounds.GetCenter().Y - scrollBounds.GetCenter().Y);
-        if (!thumbnail.Button.IsVisibleInTree())
-            return new(thumbnail, false, false, distance);
-
-        bool visible = scrollBounds.Intersects(buttonBounds);
-        float margin = thumbnail.Scroll.Size.Y * NearbyThumbnailScreens;
-        bool nearby = scrollBounds.GrowIndividual(0, margin, 0, margin).Intersects(buttonBounds);
-        if (nearby && (_creatorPopover is null || !_creatorPopover.IsAncestorOf(thumbnail.Button)))
-        {
-            var propertyBounds = _propertyScroll.GetGlobalRect();
-            visible &= propertyBounds.Intersects(buttonBounds);
-            float propertyMargin = _propertyScroll.Size.Y * NearbyThumbnailScreens;
-            nearby = propertyBounds.GrowIndividual(0, propertyMargin, 0, propertyMargin).Intersects(buttonBounds);
-        }
-
-        return new(thumbnail, visible, nearby, distance);
-    }
-
     private static bool ThumbnailAlive(CatalogThumbnail thumbnail)
     {
         return IsInstanceValid(thumbnail.Button) && !thumbnail.Button.IsQueuedForDeletion() &&
@@ -167,10 +146,12 @@ public partial class CreatorScreen
             }
         }
 
+        var boundsByScroll = new Dictionary<ScrollContainer, ScrollBounds>();
         var pending = _catalogThumbnails.Where(NeedsThumbnail).Select(ThumbnailOrder)
             .OrderByDescending(priority => priority.Visible)
             .ThenByDescending(priority => priority.Nearby)
-            .ThenBy(priority => priority.Distance);
+            .ThenBy(priority => priority.Distance)
+            .DistinctBy(priority => priority.Thumbnail.CacheKey);
         foreach (var priority in pending)
         {
             var thumbnail = priority.Thumbnail;
@@ -197,9 +178,40 @@ public partial class CreatorScreen
             _thumbnailWorker ??= CreatorThumbnailWorker.ForInstallation(Assets.Instance);
         }
 
-        var distinctRequests = requests.DistinctBy(
-            request => request.CacheKey);
-        _thumbnailWorker?.ReplaceRequests(distinctRequests);
+        _thumbnailWorker?.ReplaceRequests(requests);
+
+        ScrollBounds Bounds(ScrollContainer container)
+        {
+            if (boundsByScroll.TryGetValue(container, out var bounds))
+                return bounds;
+
+            var rect = container.GetGlobalRect();
+            float margin = container.Size.Y * NearbyThumbnailScreens;
+            bounds = new(rect, rect.GrowIndividual(0, margin, 0, margin), rect.GetCenter().Y);
+            boundsByScroll.Add(container, bounds);
+
+            return bounds;
+        }
+
+        ThumbnailPriority ThumbnailOrder(CatalogThumbnail thumbnail)
+        {
+            var scroll = Bounds(thumbnail.Scroll);
+            var buttonBounds = thumbnail.Button.GetGlobalRect();
+            float distance = Math.Abs(buttonBounds.GetCenter().Y - scroll.CenterY);
+            if (!thumbnail.Button.IsVisibleInTree())
+                return new(thumbnail, false, false, distance);
+
+            bool visible = scroll.Visible.Intersects(buttonBounds);
+            bool nearby = scroll.Nearby.Intersects(buttonBounds);
+            if (nearby && (_creatorPopover is null || !_creatorPopover.IsAncestorOf(thumbnail.Button)))
+            {
+                var property = Bounds(_propertyScroll);
+                visible &= property.Visible.Intersects(buttonBounds);
+                nearby = property.Nearby.Intersects(buttonBounds);
+            }
+
+            return new(thumbnail, visible, nearby, distance);
+        }
 
         static bool NeedsThumbnail(CatalogThumbnail thumbnail)
         {

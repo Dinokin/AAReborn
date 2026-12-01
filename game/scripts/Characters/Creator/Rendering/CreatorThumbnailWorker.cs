@@ -165,12 +165,9 @@ internal sealed class CreatorThumbnailWorker
                 }
             }
 
-            var retiredKeys = _fulfilledTargets.Keys.Where(
-                cacheKey => !_requestedTargets.ContainsKey(cacheKey)).ToArray();
-            foreach (string cacheKey in retiredKeys)
-            {
-                _fulfilledTargets.Remove(cacheKey);
-            }
+            foreach (string cacheKey in _fulfilledTargets.Keys)
+                if (!_requestedTargets.ContainsKey(cacheKey))
+                    _fulfilledTargets.Remove(cacheKey);
 
             Monitor.PulseAll(_sync);
         }

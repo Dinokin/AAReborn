@@ -10,23 +10,18 @@ public partial class GameRoot
 {
     private const uint EncounterMusicFadeMilliseconds = 300;
     private const int MillisecondsPerSecond = 1000;
-    private const int MusicIdOffset = 3;
-    private const int MusicIdWidth = 2;
-    private const int MinimumMusicNameLength = 5;
     private readonly NativeMusicTransition _musicTransition = new();
     private AudioStream? _queuedMusic;
-    private float _musicGain = 1;
     private double _musicMillisecondFraction;
 
     private static bool CustomBgmEnabled => GameSettings.Instance?.GetValue("additional", "custom_bgm_enabled").AsBool() ?? false;
 
-    private void PlayMusic(string name)
+    private void PlayMusic(int trackId)
     {
-        int trackId = MusicId(name);
         _musicTransition.Adopt(trackId);
         _queuedMusic = null;
-        ApplyMusicGain(1);
-        AudioStream? trackStream = Assets.Instance.Music(name, CustomBgmEnabled);
+        ApplyMusicGain();
+        AudioStream? trackStream = Assets.Instance.Music($"Bgm{trackId:00}.ogg", CustomBgmEnabled);
         PlayMusicTrack(trackStream);
     }
 
@@ -80,12 +75,6 @@ public partial class GameRoot
         }
     }
 
-    private void FadeEncounterMusic(string name)
-    {
-        int trackId = MusicId(name);
-        RequestMusic(trackId, EncounterMusicFadeMilliseconds);
-    }
-
     private void RequestMusic(int trackId, uint fadeMilliseconds)
     {
         if (trackId < 0)
@@ -105,7 +94,7 @@ public partial class GameRoot
         {
             _musicTransition.Adopt(trackId);
             _queuedMusic = null;
-            ApplyMusicGain(1);
+            ApplyMusicGain();
             PlayMusicTrack(track);
         }
         else if (_musicTransition.Request(trackId, fadeMilliseconds, _music.Playing))
@@ -130,7 +119,7 @@ public partial class GameRoot
         }
 
         int? switched = _musicTransition.Update(elapsedMilliseconds);
-        ApplyMusicGain(_musicTransition.Gain);
+        ApplyMusicGain();
         if (switched is not null)
         {
             PlayMusicTrack(_queuedMusic);
@@ -138,21 +127,8 @@ public partial class GameRoot
         }
     }
 
-    private void ApplyMusicGain(float gain)
+    private void ApplyMusicGain()
     {
-        _musicGain = gain;
-        _music.VolumeDb = GameSettings.Instance.ChannelVolumeDb("bgm", gain);
-    }
-
-    private static int MusicId(string name)
-    {
-        if (!name.StartsWith("Bgm", StringComparison.OrdinalIgnoreCase) || name.Length < MinimumMusicNameLength)
-        {
-            return -1;
-        }
-
-        var digits = name.AsSpan(MusicIdOffset, MusicIdWidth);
-
-        return int.TryParse(digits, out int trackId) ? trackId : -1;
+        _music.VolumeDb = GameSettings.Instance.ChannelVolumeDb("bgm", _musicTransition.Gain);
     }
 }

@@ -43,6 +43,9 @@ internal static partial class CharacterModel
 
     private sealed class Appearance
     {
+        private static readonly string[] MoleNames = ["hokuroLU", "hokuroRU", "hokuroLS", "hokuroRS"];
+        private static readonly string[] HairUniforms = ["hair_mask", "sharp_hair_mask", "use_sharp_hair_mask", "card_tint", "two_sided"];
+        private static readonly string[] DecalUniforms = ["decal", "tint"];
         private enum GarmentPart
         {
             None = -1,
@@ -336,12 +339,11 @@ internal static partial class CharacterModel
                 $"matugeU{upperLash}", $"matugeU{upperLash}t", $"matugeS{lowerLash}"]);
             if (_prefix != "s00")
             {
-                string[] moles = ["hokuroLU", "hokuroRU", "hokuroLS", "hokuroRS"];
-                for (int moleIndex = 0; moleIndex < moles.Length; moleIndex++)
+                for (int moleIndex = 0; moleIndex < MoleNames.Length; moleIndex++)
                 {
                     if (cardFields[CardMoleOffset + moleIndex] != 0)
                     {
-                        FaceLayers.Add(moles[moleIndex]);
+                        FaceLayers.Add(MoleNames[moleIndex]);
                     }
                 }
             }
@@ -391,7 +393,7 @@ internal static partial class CharacterModel
         {
             foreach (var mesh in meshes)
             {
-                for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+                for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
                 {
                     var material = mesh.Mesh.SurfaceGetMaterial(surface);
                     if (!_paletteMaterialUpdates.Remove(material, out var removed))
@@ -572,8 +574,7 @@ internal static partial class CharacterModel
                             name,
                             detailTint,
                             hair);
-                        string[] uniforms = hair ? ["hair_mask", "sharp_hair_mask", "use_sharp_hair_mask", "card_tint", "two_sided"] : ["decal", "tint"];
-                        foreach (string uniform in uniforms)
+                        foreach (string uniform in hair ? HairUniforms : DecalUniforms)
                         {
                             using StringName parameter = uniform;
                             detail.SetShaderParameter(parameter, fresh.GetShaderParameter(parameter));

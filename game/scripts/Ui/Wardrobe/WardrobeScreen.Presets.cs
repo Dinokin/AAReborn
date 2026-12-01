@@ -276,6 +276,8 @@ public partial class WardrobeScreen
             () => Sort(true),
             panel);
 
+        var rowTexture = Assets.Instance.Texture("sp_01_02_06.bmp");
+        var selectionTexture = Assets.Instance.Texture("sp_01_02_07.tga");
         for (int rowPosition = 0; rowPosition < rows.Length; rowPosition++)
         {
             int rowIndex = rowPosition;
@@ -297,10 +299,8 @@ public partial class WardrobeScreen
                 },
                 panel);
             Rect2 rowArtBounds = PresetRowArtworkBounds;
-            Texture2D? rowTexture = Assets.Instance.Texture("sp_01_02_06.bmp");
             AddArt(rowArtBounds, rowTexture, rowButton);
             Rect2 selectionBounds = PresetRowArtworkBounds;
-            Texture2D? selectionTexture = Assets.Instance.Texture("sp_01_02_07.tga");
             var star = AddArt(selectionBounds, selectionTexture, rowButton);
             var icon = AddArt(PresetRowIconBounds, null, rowButton);
             var name = PresetLabel(

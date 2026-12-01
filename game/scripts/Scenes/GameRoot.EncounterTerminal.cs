@@ -26,10 +26,10 @@ public partial class GameRoot
             }
 
             ReturnFromCampus();
-            if (!dayAdvanced)
-            {
-                GameSession.Instance.TrySleep();
-            }
+            if (dayAdvanced)
+                return;
+
+            GameSession.Instance.TrySleep();
             _bedroom!.RefreshRoom();
             PlayBedroomMusic();
         }

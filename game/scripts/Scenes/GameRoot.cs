@@ -30,9 +30,8 @@ public partial class GameRoot : Control
         TransferOut = 4,
     }
 
-    private const string TitleMusic = "Bgm11.ogg";
-    private const string SundayBedroomMusic = "Bgm13.ogg";
-    private const string WeekdayBedroomMusic = "Bgm11.ogg";
+    private const int TitleMusic = 11;
+    private const int SundayBedroomMusic = 13;
     private const uint CampusDepartureMusicFadeMilliseconds = 300;
     private const string NewGameScene = "res://game/scenes/NewGameScreen.tscn";
     private const string ClubSetupScene = "res://game/scenes/ClubSetupScreen.tscn";
@@ -380,7 +379,7 @@ public partial class GameRoot : Control
 
         IReadOnlyList<Club> clubDetails = _clubSetup.ClubDetails();
         var draft = screen.CreateClass(clubDetails);
-        if (GameSession.ValidateNewClass(draft) is { } error)
+        if (ClassSaveFile.ValidateHeaderNames(draft) is { } error)
         {
             ShowSaveError(error.Field switch
             {
@@ -456,8 +455,7 @@ public partial class GameRoot : Control
 
     private void PlayBedroomMusic()
     {
-        string bedroomMusic = GameSession.Instance.Weekday == DayOfWeek.Sunday ? SundayBedroomMusic : WeekdayBedroomMusic;
-        PlayMusic(bedroomMusic);
+        PlayMusic(GameSession.Instance.Weekday == DayOfWeek.Sunday ? SundayBedroomMusic : TitleMusic);
     }
 
     private void DepartForCampus()
@@ -830,7 +828,7 @@ public partial class GameRoot : Control
             return;
         }
 
-        ApplyMusicGain(_musicGain);
+        ApplyMusicGain();
         _clickSound.VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects");
     }
 
@@ -874,14 +872,17 @@ public partial class GameRoot : Control
 
     private void SetMenuActive(bool active)
     {
-        var encounter = GetChildren().OfType<Control>().LastOrDefault(
-            screen => screen.IsVisibleInTree() && screen is EncounterScreen or CampusConversation);
         Control? classScreen = _clubSetup is { Visible: true } ? _clubSetup : _classScreen is { Visible: true } ? _classScreen : null;
-        Control activeScreen = (Control?)_settings ?? (Control?)_creator ?? classScreen ?? (Control?)_roster ?? encounter ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
+        Control activeScreen = (Control?)_settings ?? (Control?)_creator ?? classScreen ?? (Control?)_roster ?? GetChildren().OfType<Control>().LastOrDefault(IsVisibleEncounter) ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
         activeScreen.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
         if (_campus is { HasActiveEncounter: true } campus && activeScreen != campus)
         {
             campus.ProcessMode = active && _settings is null ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+        }
+
+        static bool IsVisibleEncounter(Control screen)
+        {
+            return screen is (EncounterScreen or CampusConversation) && screen.IsVisibleInTree();
         }
     }
 

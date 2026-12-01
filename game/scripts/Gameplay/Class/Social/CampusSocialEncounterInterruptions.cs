@@ -54,7 +54,7 @@ internal sealed partial class CampusSocialState
         Actor[] roles = [_actors[observer], _actors[selected], _actors[otherSeat]];
         int controllerResponse = actionId == (int)CampusAction.ContestEncounter ? (int)CampusResponse.Accepted : (int)CampusResponse.Refused;
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
-        bool targetHasAcceptedIgnoreRequest = roles[(int)EncounterInterruptionRole.Target].Events(ignoreRequestHistoryType).Any(
+        bool targetHasAcceptedIgnoreRequest = roles[(int)EncounterInterruptionRole.Target].Status.Events(ignoreRequestHistoryType).Any(
             ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, selected, observer));
         if (!targetHasAcceptedIgnoreRequest)
         {

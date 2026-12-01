@@ -60,14 +60,14 @@ public partial class EncounterScreen
         var conversation = new CampusConversation
         {
             Name = "EncounterInterruption",
-            RoomId = _request.EncounterRoom,
+            RoomId = Session.Request.EncounterRoom,
             Period = period,
             PreviousEncounterAppearance = interruption.ActionId == (int)CampusAction.ContestEncounter ? PartnerAppearanceForDialogue() : null
         };
         conversation.Configure(details, GameSession.Instance.Social, interruption.ObserverSeat);
         conversation.ConfigureEncounterInterruption(
             interruption,
-            _request,
+            Session.Request,
             interruptionResult =>
         {
             if (_encounterInterruptionOverlay != conversation)

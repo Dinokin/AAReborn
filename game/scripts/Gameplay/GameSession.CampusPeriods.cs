@@ -96,8 +96,7 @@ public partial class GameSession
 
     internal int PrepareCampusPeriod(ClassData details, CampusPeriod period, CampusAutonomy? autonomy, bool retainAutomaticDate)
     {
-        int[] loadedSeats = details.Roster.Keys.ToArray();
-        Social.SettlePeriod(period, details.Weekday, loadedSeats);
+        Social.SettlePeriod(period, details.Weekday, details.Roster.Keys);
         int newcomer = period is CampusPeriod.BeforeClass or CampusPeriod.Home ? -1 : Social.SelectNewcomer(CampusRandom.Draw);
         autonomy?.Reset(retainAutomaticDate);
 

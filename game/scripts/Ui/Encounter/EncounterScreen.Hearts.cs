@@ -64,20 +64,21 @@ public partial class EncounterScreen
         bool initiatorFirst = Session.PlaybackRoles.InitiatorPrimary;
         int firstMatches = initiatorFirst ? matches.Initiator : matches.Recipient;
         int secondMatches = initiatorFirst ? matches.Recipient : matches.Initiator;
-        bool firstIsPlayer = (initiatorFirst ? _request.InitiatorSeat : _request.RecipientSeat) == _playerSeat;
-        bool secondIsPlayer = (initiatorFirst ? _request.RecipientSeat : _request.InitiatorSeat) == _playerSeat;
-        var cycle = new List<bool>(firstMatches + secondMatches);
+        bool firstIsPlayer = (initiatorFirst ? Session.Request.InitiatorSeat : Session.Request.RecipientSeat) == _playerSeat;
+        bool secondIsPlayer = (initiatorFirst ? Session.Request.RecipientSeat : Session.Request.InitiatorSeat) == _playerSeat;
+        var cycle = new bool[firstMatches + secondMatches];
+        int nextTicket = 0;
         // 47FC70 alternates match tickets starting at the second participant in the current animation.
         int maximumMatches = Math.Max(firstMatches, secondMatches);
         for (int matchIndex = 0; matchIndex < maximumMatches; matchIndex++)
         {
             if (matchIndex < secondMatches)
-                cycle.Add(secondIsPlayer);
+                cycle[nextTicket++] = secondIsPlayer;
 
             if (matchIndex < firstMatches)
-                cycle.Add(firstIsPlayer);
+                cycle[nextTicket++] = firstIsPlayer;
         }
-        _preferenceHeartCycle = cycle.ToArray();
+        _preferenceHeartCycle = cycle;
     }
 
     private void EmitPreferenceHearts(InputEventMouseMotion motion)
@@ -100,6 +101,12 @@ public partial class EncounterScreen
         }
 
         var direction = delta / pathLength;
+        float directionAngle = direction.Angle() + Mathf.Pi;
+        float spreadFactor = _preferenceHeartCycle.Length + 1;
+        float minimumAngle = -PreferenceHeartAngleSpread * spreadFactor;
+        float maximumAngle = PreferenceHeartAngleSpread * spreadFactor;
+        float minimumSpeed = MinimumPreferenceHeartSpeed * spreadFactor;
+        float maximumSpeed = MaximumPreferenceHeartSpeed * spreadFactor;
         float spacing = PreferenceHeartSpacing / _preferenceHeartCycle.Length;
         float distance = _preferenceHeartDistance;
         var window = GetWindow();
@@ -115,14 +122,9 @@ public partial class EncounterScreen
             var texture = player ? _playerHeart : _partnerHeart;
             if (texture is not null)
             {
-                float spreadFactor = _preferenceHeartCycle.Length + 1;
-                float minimumAngle = -PreferenceHeartAngleSpread * spreadFactor;
-                float maximumAngle = PreferenceHeartAngleSpread * spreadFactor;
                 float angleDraw = Random.Shared.NextSingle();
                 float spread = Mathf.Lerp(minimumAngle, maximumAngle, angleDraw);
-                float angle = direction.Angle() + Mathf.Pi + Mathf.DegToRad(spread);
-                float minimumSpeed = MinimumPreferenceHeartSpeed * spreadFactor;
-                float maximumSpeed = MaximumPreferenceHeartSpeed * spreadFactor;
+                float angle = directionAngle + Mathf.DegToRad(spread);
                 float speedDraw = Random.Shared.NextSingle();
                 float speed = Mathf.Lerp(minimumSpeed, maximumSpeed, speedDraw);
                 var image = new TextureRect

@@ -40,24 +40,22 @@ internal static class OriginalCreatorNames
             throw new InvalidDataException("The original name database is missing.");
         }
 
-        var rows = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!.GetString(nameTableBytes)
-            .Split('\n')
-            .Select(
-                line => line.TrimEnd('\r').Split('\t'))
-            .Where(
-                columns => columns.Length >= RequiredColumns && int.TryParse(columns[0], out _))
-            .ToArray();
-        var family = rows.Select(
-            columns => columns[FamilyColumn])
-            .Where(
-                familyName => familyName != "0" && !string.IsNullOrWhiteSpace(familyName))
-            .ToArray();
-        var given = rows.Select(
-            columns => columns[GivenColumn])
-                .Where(
-                    givenName => givenName != "0" && !string.IsNullOrWhiteSpace(givenName))
-                .ToArray();
-        names = new(family, given);
+        var family = new List<string>();
+        var given = new List<string>();
+        string text = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!.GetString(nameTableBytes);
+        foreach (var line in text.AsSpan().Split('\n'))
+        {
+            var columns = text.AsSpan(line).TrimEnd('\r').ToString().Split('\t');
+            if (columns.Length < RequiredColumns || !int.TryParse(columns[0], out _))
+                continue;
+
+            if (columns[FamilyColumn] != "0" && !string.IsNullOrWhiteSpace(columns[FamilyColumn]))
+                family.Add(columns[FamilyColumn]);
+            if (columns[GivenColumn] != "0" && !string.IsNullOrWhiteSpace(columns[GivenColumn]))
+                given.Add(columns[GivenColumn]);
+        }
+
+        names = new(family.ToArray(), given.ToArray());
         if (names.Family.Length == 0 || names.Given.Length == 0)
         {
             throw new InvalidDataException("The original name database is empty.");

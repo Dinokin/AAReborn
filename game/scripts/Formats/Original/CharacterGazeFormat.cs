@@ -138,7 +138,11 @@ internal static class CharacterGazeFormat
         for (int recordIndex = 0; recordIndex < recordCount; recordIndex++)
         {
             int slot = reader.ReadUInt16();
-            _ = ReadName(reader); // The Japanese display label occupies the same field as a frame name.
+            int labelBytes = reader.ReadByte();
+            if (labelBytes > reader.BaseStream.Length - reader.BaseStream.Position)
+                throw new EndOfStreamException();
+
+            reader.BaseStream.Position += labelBytes;
             var parameters = ReadParameters(reader, mode, eyes);
             if (slot >= SlotCount || parameters.Algorithm is not (GazeAlgorithm.Unchanged or GazeAlgorithm.Rest or GazeAlgorithm.Bounded or GazeAlgorithm.Damped or GazeAlgorithm.Projected or GazeAlgorithm.Averted or GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion) ||
                 !slots.TryAdd(slot, parameters) || !HasFiniteParameters(parameters))

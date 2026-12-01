@@ -710,7 +710,7 @@ internal sealed partial class CampusConversation : Control
 
             return;
         }
-        if (_teacherDismissal || _gameEndingActionId is not null)
+        if (_teacherDismissalFinished is not null || _gameEndingActionId is not null)
         {
             return;
         }
@@ -1007,7 +1007,7 @@ internal sealed partial class CampusConversation : Control
             return;
         }
 
-        if (_teacherDismissal)
+        if (_teacherDismissalFinished is not null)
         {
             AdvanceTeacherDismissal();
 
@@ -1291,7 +1291,7 @@ internal sealed partial class CampusConversation : Control
             _remaining = CaptionDuration(line.Caption);
             if (voice is not null)
             {
-                PlayConversationVoice(voice.Stream, member, member.Personality);
+                PlayConversationVoice(voice.Stream, member);
                 preview.SetConversationVoice(_voice, voice.Mouth);
                 _remaining = _encounterInterruption is null ? Math.Max(_remaining, voice.Stream.GetLength() / _voice.PitchScale) : 0;
             }
@@ -1301,15 +1301,15 @@ internal sealed partial class CampusConversation : Control
         }
     }
 
-    private void PlayConversationVoice(AudioStream voice, RosterMember member, int gainPersonality, AudioStreamPlayer? player = null)
+    private void PlayConversationVoice(AudioStream voice, RosterMember member, AudioStreamPlayer? player = null)
     {
         player ??= _voice;
         if (player == _voice)
-            _voicePersonality = gainPersonality;
+            _voicePersonality = member.Personality;
 
         player.Stream = voice;
         player.PitchScale = CharacterVoice.PitchScale(member);
-        RefreshConversationVoiceVolume(player, gainPersonality);
+        RefreshConversationVoiceVolume(player, member.Personality);
         player.Play();
     }
 

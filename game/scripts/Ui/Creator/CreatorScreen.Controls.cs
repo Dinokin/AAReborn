@@ -10,6 +10,10 @@ namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
+    private static readonly string[] HairPartNames = ["Front", "Sides", "Back", "Extra"];
+    private static readonly string[] PalettePartNames = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
+    private static readonly List<CreatorCatalog.Choice> MaleSocks = [new(0, "None"), new(1, "Socks")];
+    private static readonly List<CreatorCatalog.Choice> FemaleSocks = [new(0, "None"), new(1, "Knee socks"), new(2, "Short socks"), new(3, "Loose socks"), new(4, "Ankle socks")];
     private const int GroupTitleFontSize = 12;
     private const int IrisShapeChoiceCount = 4;
     private const int EyeHighlightChoiceCount = 7;
@@ -144,8 +148,7 @@ public partial class CreatorScreen
             for (int moleIndex = 0; moleIndex < MoleFieldCount; moleIndex++)
             {
                 string moleKey = $"mole{moleIndex}";
-                var field = CreatorDocument.Fields.First(
-                    f => f.Key == moleKey);
+                var field = CreatorDocument.FieldsByKey[moleKey];
                 var check = new CheckBox
                 {
                     Text = field.Label,
@@ -401,13 +404,12 @@ public partial class CreatorScreen
         hairOptions.AddThemeConstantOverride("separation", PropertiesSeparation);
         parts.AddThemeConstantOverride("separation", HairPartSeparation);
         _properties.AddChild(parts);
-        string[] partNames = ["Front", "Sides", "Back", "Extra"];
         for (int part = 0; part < HairPartCount; part++)
         {
             int hairKind = part;
             var button = new Button
             {
-                Text = partNames[part],
+                Text = HairPartNames[part],
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 CustomMinimumSize = new(0, HairPartButtonHeight),
                 MouseDefaultCursorShape = CursorShape.PointingHand
@@ -454,7 +456,7 @@ public partial class CreatorScreen
     {
         var styles = CreatorCatalog.Hairs(_hairPartIndex);
         var choices = styles.Select(
-            hair => new CreatorCatalog.Choice(hair.Id, hair.Name)).ToList();
+            hair => new CreatorCatalog.Choice(hair.Id, hair.Name) { HasHairModel = hair.Model.Length > 0 }).ToList();
         string hairKey = $"hair{_hairPartIndex}";
         int selectedHairId = (int)Document.Get(hairKey);
         CatalogChoices(
@@ -685,23 +687,10 @@ public partial class CreatorScreen
         {
             if (style.SelectableSocks)
             {
-                List<CreatorCatalog.Choice> sockChoices = (Document.Gender == 0 ? new[]
-                    {
-                        "None",
-                        "Socks"
-                    } : new[]
-                    {
-                        "None",
-                        "Knee socks",
-                        "Short socks",
-                        "Loose socks",
-                        "Ankle socks"
-                    }).Select(
-                        (sockLabel, socksId) => new CreatorCatalog.Choice(socksId, sockLabel)).ToList();
                 int selectedSocksId = outfit.Socks;
                 Choice(
                     "Socks",
-                    sockChoices,
+                    Document.Gender == 0 ? MaleSocks : FemaleSocks,
                     selectedSocksId,
                     socksId => Change(
                         d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { Socks = (byte)socksId }));
@@ -749,8 +738,7 @@ public partial class CreatorScreen
                     d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { SkirtLength = (byte)skirtLength }));
         }
 
-        string[] parts = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
-        for (int palettePartIndex = 0; Section == CreatorSection.Colors && palettePartIndex < parts.Length; palettePartIndex++)
+        for (int palettePartIndex = 0; Section == CreatorSection.Colors && palettePartIndex < PalettePartNames.Length; palettePartIndex++)
         {
             if ((style.EditableParts & (1 << palettePartIndex)) == 0)
             {
@@ -759,7 +747,7 @@ public partial class CreatorScreen
 
             int part = palettePartIndex;
             ColorControl(
-                parts[palettePartIndex],
+                PalettePartNames[palettePartIndex],
                 outfit.Palette[part],
                 rgb => Change(
                     d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase].WithColor(part, rgb)));
@@ -809,8 +797,7 @@ public partial class CreatorScreen
 
     private void NumberedChoice(string key, int choiceCount)
     {
-        var field = CreatorDocument.Fields.First(
-            f => f.Key == key);
+        var field = CreatorDocument.FieldsByKey[key];
         string fieldLabel = field.Label;
         List<CreatorCatalog.Choice> fieldChoices = Enumerable.Range(0, choiceCount)
                 .Select(
@@ -836,8 +823,7 @@ public partial class CreatorScreen
 
     private void FieldSlider(string key)
     {
-        var field = CreatorDocument.Fields.First(
-            f => f.Key == key);
+        var field = CreatorDocument.FieldsByKey[key];
         var row = new HBoxContainer();
         _properties.AddChild(row);
         string caption = Section == CreatorSection.Chest ? field.Label.Replace("Chest ", "") : field.Label;
@@ -845,12 +831,13 @@ public partial class CreatorScreen
         var label = Text(row, caption, ChromeControlFontSize);
         label.CustomMinimumSize = new(SliderLabelWidth, CreatorRowHeight);
         label.VerticalAlignment = VerticalAlignment.Center;
+        uint current = Document.Get(key);
         var slider = new HSlider
         {
             MinValue = 0,
             MaxValue = field.Maximum,
             Step = 1,
-            Value = Document.Get(key),
+            Value = current,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             CustomMinimumSize = new(SliderWidth, CreatorRowHeight)
         };
@@ -859,7 +846,7 @@ public partial class CreatorScreen
             MinValue = 0,
             MaxValue = field.Maximum,
             Step = 1,
-            Value = Document.Get(key),
+            Value = current,
             CustomMinimumSize = new(SliderNumberWidth, CreatorRowHeight)
         };
         row.AddChild(slider);
@@ -903,8 +890,7 @@ public partial class CreatorScreen
 
     private void ColorField(string key)
     {
-        string colorLabel = CreatorDocument.Fields.First(
-            f => f.Key == key).Label;
+        string colorLabel = CreatorDocument.FieldsByKey[key].Label;
         uint currentColor = Document.Get(key);
         ColorControl(
             colorLabel,
@@ -1203,8 +1189,7 @@ public partial class CreatorScreen
 
         )
         {
-            string statisticLabel = CreatorDocument.Fields.First(
-                f => f.Key == key).Label;
+            string statisticLabel = CreatorDocument.FieldsByKey[key].Label;
             List<CreatorCatalog.Choice> statisticTierChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
             int selectedStatisticTier = (int)Document.Get(key);
             Choice(

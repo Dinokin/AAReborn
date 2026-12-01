@@ -31,6 +31,7 @@ internal sealed class PpxAssetIndex : IDisposable
     private readonly record struct MemberKey(string Pack, string Name);
     private sealed record Chunk(
         string ArchivePath,
+        string ArchiveName,
         uint Id,
         int Order,
         byte Compression,
@@ -45,7 +46,7 @@ internal sealed class PpxAssetIndex : IDisposable
         ulong ChunkOffset,
         ulong Size);
     private sealed record CachedMember(MemberKey Key, byte[] Bytes);
-    private sealed record ArchiveDirectory(IReadOnlyDictionary<MemberKey, Member> Members, IReadOnlyDictionary<MemberKey, Member> Aliases)
+    private sealed record ArchiveDirectory(IReadOnlyDictionary<MemberKey, Member> Members, IReadOnlyDictionary<MemberKey, MemberKey> Aliases)
     {
         private readonly Member[] _membersByName = SortMembers(Members);
 
@@ -84,7 +85,7 @@ internal sealed class PpxAssetIndex : IDisposable
             if (byName != 0)
                 return byName;
 
-            int byArchive = ArchiveOrder.Compare(Path.GetFileName(right.Chunk.ArchivePath), Path.GetFileName(left.Chunk.ArchivePath));
+            int byArchive = ArchiveOrder.Compare(right.Chunk.ArchiveName, left.Chunk.ArchiveName);
 
             return byArchive != 0 ? byArchive : string.CompareOrdinal(left.EmulatedKey.Pack, right.EmulatedKey.Pack);
         }
@@ -124,7 +125,12 @@ internal sealed class PpxAssetIndex : IDisposable
         }
 
         // Readers share the completed directory. Only decoded data is mutable.
-        archiveDirectory = new(members, aliases);
+        var redirects = new Dictionary<MemberKey, MemberKey>();
+        foreach (var (key, alias) in aliases)
+            if (!members.ContainsKey(key))
+                redirects.Add(key, alias.EmulatedKey);
+
+        archiveDirectory = new(members, redirects);
     }
 
     internal PpxAssetIndex(PpxAssetIndex source)
@@ -153,10 +159,8 @@ internal sealed class PpxAssetIndex : IDisposable
         {
             var directory = archiveDirectory;
             ObjectDisposedException.ThrowIf(directory is null, this);
-            if (directory.Aliases.TryGetValue(key, out var alias) && !directory.Members.ContainsKey(key))
-            {
-                key = alias.EmulatedKey;
-            }
+            if (directory.Aliases.TryGetValue(key, out var canonical))
+                key = canonical;
 
             if (decodedMembers.TryGetValue(key, out var cachedMember))
             {
@@ -251,7 +255,11 @@ internal sealed class PpxAssetIndex : IDisposable
             throw new InvalidDataException("Expected a PPX version 8 header.");
         }
 
-        ReadName(reader); // Display title.
+        int titleBytes = ReadNameLength(reader);
+        if (titleBytes > stream.Length - stream.Position)
+            throw new EndOfStreamException("Unexpected end of PPX archive table.");
+
+        stream.Position += titleBytes;
         long chunkTableOffset = checked((long)reader.ReadUInt64());
         long memberTableOffset = checked((long)reader.ReadUInt64());
         long payloadStart = stream.Position;
@@ -268,6 +276,7 @@ internal sealed class PpxAssetIndex : IDisposable
             throw new InvalidDataException("Invalid PPX chunk table size.");
         }
 
+        string archiveName = Path.GetFileName(path);
         var chunks = new Dictionary<uint, Chunk>();
         for (int order = 0; order < chunkCount; order++)
         {
@@ -283,6 +292,7 @@ internal sealed class PpxAssetIndex : IDisposable
             {
                 var chunk = new Chunk(
                     path,
+                    archiveName,
                     chunkId,
                     order,
                     compression,
@@ -416,7 +426,7 @@ internal sealed class PpxAssetIndex : IDisposable
         return file.ReadBytes(archiveOffset, byteCount);
     }
 
-    private static string ReadName(BinaryReader reader)
+    private static int ReadNameLength(BinaryReader reader)
     {
         int nameByteCount = reader.ReadUInt16();
         if (nameByteCount % sizeof(char) != 0)
@@ -424,6 +434,12 @@ internal sealed class PpxAssetIndex : IDisposable
             throw new InvalidDataException("Invalid PPX UTF-16 name length.");
         }
 
+        return nameByteCount;
+    }
+
+    private static string ReadName(BinaryReader reader)
+    {
+        int nameByteCount = ReadNameLength(reader);
         Span<byte> bytes = nameByteCount <= StackNameBufferBytes ? stackalloc byte[nameByteCount] : new byte[nameByteCount];
         ReadExactly(reader, bytes);
 

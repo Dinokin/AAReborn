@@ -25,7 +25,7 @@ internal sealed partial class CampusSocialState
         }
 
         if (table is null || observer == firstFighterSeat || observer == secondFighterSeat || firstFighterSeat == secondFighterSeat ||
-            !_actors.TryGetValue(observer, out var actor) || !_actors.ContainsKey(firstFighterSeat) || !_actors.ContainsKey(secondFighterSeat) ||
+            !_actors.TryGetValue(observer, out var actor) || !_actors.TryGetValue(firstFighterSeat, out var firstFighter) || !_actors.TryGetValue(secondFighterSeat, out var secondFighter) ||
             !_relationships.TryGetValue(firstKey, out var observerTowardFirst) ||
             !_relationships.TryGetValue(secondKey, out var observerTowardSecond))
         {
@@ -54,8 +54,8 @@ internal sealed partial class CampusSocialState
         rows[firstLover && secondLover ? 63 : firstLover || secondLover ? 64 : 65] = true;
         rows[70] = observerTowardFirst.Levels[0] == 0 && observerTowardSecond.Levels[0] == 0;
         rows[eligibleRoomTarget ? 126 : 127] = true;
-        rows[129] = actor.HasTrait(2) && (_actors[firstFighterSeat].Gender == 0 || _actors[secondFighterSeat].Gender == 0);
-        rows[130] = actor.HasTrait(3) && (_actors[firstFighterSeat].Gender == 1 || _actors[secondFighterSeat].Gender == 1);
+        rows[129] = actor.HasTrait(2) && (firstFighter.Gender == 0 || secondFighter.Gender == 0);
+        rows[130] = actor.HasTrait(3) && (firstFighter.Gender == 1 || secondFighter.Gender == 1);
         rows[131] = HasFightIgnoreHistory(observer, firstFighterSeat) || HasFightIgnoreHistory(observer, secondFighterSeat);
 
         return CampusFightReactionRules.Evaluate(table, rows);
@@ -63,7 +63,7 @@ internal sealed partial class CampusSocialState
 
     internal bool HasFightIgnoreHistory(int observer, int ignoredSubjectSeat)
     {
-        return _actors.TryGetValue(observer, out var actor) && actor.Events(65).Any(
+        return _actors.TryGetValue(observer, out var actor) && actor.Status.Events(65).Any(
             ignoreRequestEvent =>
             ignoreRequestEvent.Class < 3 && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, observer, ignoredSubjectSeat));
     }

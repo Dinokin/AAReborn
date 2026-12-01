@@ -9,8 +9,19 @@ internal static class OriginalScheduledMessages
         return ReadRow(table, row).TakeWhile(cell => cell is not ("-1" or "" or "0"));
     }
 
-    internal static string[] ReadRow(byte[] table, int messageRow)
+    internal static IEnumerable<string> ReadRow(byte[] table, int messageRow)
     {
-        return OriginalTableFormat.ReadLines(table).ElementAtOrDefault(messageRow)?.Split('\t') ?? [];
+        if (OriginalTableFormat.ReadLines(table).ElementAtOrDefault(messageRow) is not { } line)
+            yield break;
+
+        int start = 0;
+        int separator;
+        while ((separator = line.IndexOf('\t', start)) >= 0)
+        {
+            yield return line[start..separator];
+            start = separator + 1;
+        }
+
+        yield return line[start..];
     }
 }

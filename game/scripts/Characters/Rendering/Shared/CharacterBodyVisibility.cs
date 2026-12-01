@@ -8,13 +8,22 @@ internal static class CharacterBodyVisibility
 {
     private const string BloodOverlayMetadata = "native_blood_overlay";
 
+    internal static Dictionary<string, XxFrame> FirstFramesByName(XxFrame root)
+    {
+        var frames = new Dictionary<string, XxFrame>(StringComparer.Ordinal);
+        foreach (var frame in CharacterModel.Frames(root))
+            frames.TryAdd(frame.Name, frame);
+
+        return frames;
+    }
+
     internal static HashSet<string> BloodFrames(XxFrame root)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
+        var frames = FirstFramesByName(root);
         foreach (string name in OriginalBodyVisibility.BloodFrames())
         {
-            if (CharacterModel.Frames(root).FirstOrDefault(
-                frame => frame.Name == name) is { } branch)
+            if (frames.TryGetValue(name, out var branch))
             {
                 foreach (var frame in CharacterModel.Frames(branch))
                 {
@@ -50,15 +59,15 @@ internal static class CharacterBodyVisibility
     internal static HashSet<string> HiddenPreviewFrames(XxFrame root, IEnumerable<OriginalBodyVisibility.Branch> branches, HashSet<string>? accessoryFrames)
     {
         var hidden = new HashSet<string>(StringComparer.Ordinal);
+        var frames = FirstFramesByName(root);
         foreach (var branch in branches)
             Hide(branch.Name, branch.Accessory ? accessoryFrames : null);
 
         return hidden;
 
-        void Hide(string name, HashSet<string>? branchNames = null)
+        void Hide(string name, HashSet<string>? branchNames)
         {
-            if (CharacterModel.Frames(root).FirstOrDefault(
-                candidateFrame => candidateFrame.Name == name) is { } frame)
+            if (frames.TryGetValue(name, out var frame))
             {
                 foreach (var descendantFrame in CharacterModel.Frames(frame))
                 {

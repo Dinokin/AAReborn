@@ -7,7 +7,7 @@ internal sealed partial class AauCardMetadata
 {
     private const int SliderRecordBytes = 2 * sizeof(int) + sizeof(float);
 
-    private readonly List<TagRange> _sliderBlocks = [];
+    private List<TagRange>? _sliderBlocks;
     private AauSliderValue[] _sliderRecords = [];
 
     private void ReadSliders(BinaryReader reader, int start)
@@ -27,7 +27,7 @@ internal sealed partial class AauCardMetadata
         }
 
         _sliderRecords = records;
-        _sliderBlocks.Add(new TagRange(start, (int)reader.BaseStream.Position));
+        _sliderBlocks?.Add(new TagRange(start, (int)reader.BaseStream.Position));
     }
 
     internal static AauSliderValue[]? ReadSliderValues(byte[] card)
@@ -44,28 +44,29 @@ internal sealed partial class AauCardMetadata
         return parsed?._assetVersion is LegacyModuleVersion or SupportedVersion ? parsed._sliderRecords : null;
     }
 
-    internal static byte[] WriteSliders(ReadOnlySpan<byte> originalChunk, AauSliderValue[] records)
+    internal static byte[] WriteSliders(ReadOnlyMemory<byte> originalChunk, AauSliderValue[] records)
     {
         if (records.Length > MaximumRows)
             throw new InvalidDataException("Could not save this card's AA2U sliders.");
 
-        var metadata = originalChunk.IsEmpty ? NewMetadata() : originalChunk[TagPrefixBytes..^TagBytes].ToArray();
-        var parsed = ReadMetadata(metadata);
+        var metadata = originalChunk.IsEmpty ? NewMetadata() : originalChunk[TagPrefixBytes..^TagBytes];
+        var parsed = new AauCardMetadata { _sliderBlocks = [] };
+        parsed.ReadMetadata(metadata);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         var position = 0;
         foreach (var block in parsed._sliderBlocks)
         {
-            writer.Write(metadata.AsSpan(position, block.Start - position));
+            writer.Write(metadata.Span.Slice(position, block.Start - position));
             position = block.End;
         }
 
         var insertion = parsed._sliderBlocks.Count == 0 ? parsed._parsedEnd : position;
-        writer.Write(metadata.AsSpan(position, insertion - position));
+        writer.Write(metadata.Span.Slice(position, insertion - position));
         if (records.Length > 0)
             WriteSliderBlock(writer, records);
 
-        writer.Write(metadata.AsSpan(insertion));
+        writer.Write(metadata.Span.Slice(insertion));
         var length = (int)stream.Length;
         var chunk = new byte[length + PngChunkOverheadBytes];
         WriteMetadataChunk(chunk, stream.GetBuffer().AsSpan(0, length));
