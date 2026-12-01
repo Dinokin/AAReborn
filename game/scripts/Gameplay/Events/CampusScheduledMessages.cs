@@ -9,7 +9,7 @@ internal sealed record CampusHomeroomNotices(
 
 internal sealed record CampusHomeroomSelection(
     int Row,
-    int[] AdditionalRows,
+    int? AdditionalRow,
     CampusHomeroomNotices RemainingNotices,
     string ReplacementName);
 
@@ -71,25 +71,16 @@ internal static class CampusScheduledMessages
             selectedMessageRow = draw() % OrdinaryMessageRows;
         }
 
-        var additionalRows = new List<int>();
+        int? additionalRow = null;
         if (assessment)
         {
             if (remaining.NewcomerSeat != -1)
             {
-                additionalRows.Add(NewcomerRow(remaining.NewcomerSeat));
-            }
-            else if (HasInjury(remaining))
-            {
-                additionalRows.Add(InjuryRow(remaining));
-                remaining = remaining with
-                {
-                    InjurySeatA = -1,
-                    InjurySeatB = -1
-                };
+                additionalRow = NewcomerRow(remaining.NewcomerSeat);
             }
             else if (remaining.DismissedTeacherPersonality != -1)
             {
-                additionalRows.Add((int)HomeroomMessageRow.DismissedTeacher);
+                additionalRow = (int)HomeroomMessageRow.DismissedTeacher;
                 remaining = remaining with
                 {
                     DismissedTeacherPersonality = -1
@@ -97,7 +88,7 @@ internal static class CampusScheduledMessages
             }
         }
 
-        return new(selectedMessageRow, additionalRows.ToArray(), remaining, notices?.DismissedTeacherName ?? "");
+        return new(selectedMessageRow, additionalRow, remaining, notices?.DismissedTeacherName ?? "");
     }
 
     private static bool HasInjury(CampusHomeroomNotices notices)

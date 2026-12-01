@@ -57,7 +57,7 @@ internal static partial class CharacterModel
             "jg2e01_",
             overrides);
         var animationFrames = Frames(root);
-        var animation = CharacterAppearanceMotion.ReadBoneAnimation(animationFrames, motion);
+        var animation = new CharacterAppearanceMotion.BoneAnimation(animationFrames, motion);
         var tongue = new CharacterTongue
         {
             Name = "TongueAttachment"
@@ -144,7 +144,7 @@ internal sealed partial class CharacterTongue : Node3D
         float coordinate = _state.TimedMouthStart.HasValue ? mouth
             : _state.Mouth * ChannelSampleCount + CharacterFaceAnimation.Coordinate(mouth, _state.MouthOpenness, _state.MouthMinimum);
         _animation.Sample(coordinate, _locals);
-        for (int bone = 0; bone < _rig.GetBoneCount(); bone++)
+        for (int bone = 0, boneCount = _rig.GetBoneCount(); bone < boneCount; bone++)
         {
             string name = _rig.GetBoneName(bone);
             var local = _locals[name];

@@ -370,7 +370,7 @@ internal sealed partial class CampusAutonomy
         {
             SpeechStopped?.Invoke(encounter.Session.Request.InitiatorSeat);
             SpeechStopped?.Invoke(encounter.Session.Request.RecipientSeat);
-            _social.RecordInterruptedEncounterExit(encounter.Session.Request, encounter.Session, _draw);
+            _social.RecordInterruptedEncounterExit(encounter.Session);
             RestoreNpcEncounterClothing(encounter.Session.Request);
         }
     }

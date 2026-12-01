@@ -21,7 +21,7 @@ internal sealed partial class CreatorDocument
     internal CreatorPreviewUpdate PreparePreviewUpdate(CreatorPreviewChanges changes)
     {
         var member = ToMember();
-        byte[] fields = changes.Palette || changes.Shape ? RosterCard.NativeFields(member.NativeCard!).ToArray() : [];
+        byte[] fields = changes.Palette || changes.Shape ? RosterCard.NativeFields(member.NativeCard!)[..RosterCard.NativePortraitLengthOffset].ToArray() : [];
 
         return new(member, changes, fields);
     }

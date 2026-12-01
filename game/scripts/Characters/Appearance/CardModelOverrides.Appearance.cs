@@ -95,10 +95,10 @@ internal sealed partial class CardModelOverrides
 
     private AssetFile? ReadArchiveRule(string pack, string member, bool exact)
     {
+        string? requestedArchive = null;
         foreach (var rule in _metadata.Rules)
         {
-            bool archiveMatches = rule.Archive.Length > 0 && ArchiveName(rule.Archive) == ArchiveName(pack);
-            if (rule.Member != member || (exact ? !archiveMatches : rule.Archive.Length > 0))
+            if (rule.Member != member || exact != (rule.Archive.Length > 0) || exact && ArchiveName(rule.Archive) != (requestedArchive ??= ArchiveName(pack)))
             {
                 continue;
             }

@@ -110,7 +110,7 @@ internal static class CampusEncounterObserverRules
             return (int)NpcReactionToken.Remember;
         }
 
-        NpcReactionToken[] operations = [NpcReactionToken.Observe, NpcReactionToken.ObserveAlternate, NpcReactionToken.Escape];
+        ReadOnlySpan<NpcReactionToken> operations = [NpcReactionToken.Observe, NpcReactionToken.ObserveAlternate, NpcReactionToken.Escape];
 
         return (int)(CampusAiMath.FindWeightedIndex(weights, roll) is { } selectedColumn ? operations[selectedColumn] : NpcReactionToken.None);
     }

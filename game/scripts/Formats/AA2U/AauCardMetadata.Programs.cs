@@ -4,11 +4,11 @@ namespace AAReborn.Formats.AA2U;
 
 internal sealed partial class AauCardMetadata
 {
-    private readonly List<TagRange> _programTags = [];
+    private List<TagRange>? _programTags;
 
     private void TrackProgramTag(int start, Stream stream)
     {
-        _programTags.Add(new(start, (int)stream.Position));
+        _programTags?.Add(new(start, (int)stream.Position));
     }
 
     internal static AauModuleCardData ReadEditablePrograms(byte[] card)
@@ -16,7 +16,7 @@ internal sealed partial class AauCardMetadata
         if (card.Length == 0)
             return AauModuleCardData.Empty;
 
-        var chunk = RosterCard.AauChunkFromCard(card);
+        var chunk = RosterCard.AauChunkMemory(card, RosterCard.PreviewLength(card));
         if (chunk.IsEmpty)
             return AauModuleCardData.Empty;
 
@@ -27,10 +27,10 @@ internal sealed partial class AauCardMetadata
         return parsed._moduleData ?? AauModuleCardData.Empty;
     }
 
-    internal static byte[] WritePrograms(ReadOnlySpan<byte> chunk, AauModuleCardData programs)
+    internal static byte[] WritePrograms(ReadOnlyMemory<byte> chunk, AauModuleCardData programs)
     {
         var metadata = chunk.IsEmpty ? NewMetadata() : chunk[TagPrefixBytes..^TagBytes];
-        var parsed = ReadProgramMetadata(metadata);
+        var parsed = ReadProgramMetadata(metadata, rewriting: true);
         if (parsed._assetVersion is not (LegacyModuleVersion or SupportedVersion))
             throw new InvalidDataException("This card's AA2U metadata version cannot be edited.");
         if (programs.Globals.Count > MaximumRows || programs.Modules.Count > MaximumRows)
@@ -39,13 +39,13 @@ internal sealed partial class AauCardMetadata
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         int position = 0;
-        foreach (var tag in parsed._programTags)
+        foreach (var tag in parsed._programTags!)
         {
-            writer.Write(metadata[position..tag.Start]);
+            writer.Write(metadata.Span[position..tag.Start]);
             position = tag.End;
         }
 
-        writer.Write(metadata[position..parsed._parsedEnd]);
+        writer.Write(metadata.Span[position..parsed._parsedEnd]);
         var programWriter = new AauModuleWriter(writer);
         if (programs.Globals.Count > 0)
         {
@@ -57,19 +57,19 @@ internal sealed partial class AauCardMetadata
             writer.Write("dMrT"u8);
             programWriter.WriteModules(programs.Modules);
         }
-        writer.Write(metadata[parsed._parsedEnd..]);
+        writer.Write(metadata.Span[parsed._parsedEnd..]);
 
         return CreateMetadataChunk(stream.GetBuffer().AsSpan(0, (int)stream.Length));
     }
 
-    private static AauCardMetadata ReadProgramMetadata(ReadOnlySpan<byte> metadata)
+    private static AauCardMetadata ReadProgramMetadata(ReadOnlyMemory<byte> metadata, bool rewriting = false)
     {
-        var parsed = new AauCardMetadata();
-        if (!metadata.StartsWith("sreV"u8))
+        var parsed = new AauCardMetadata { _programTags = rewriting ? [] : null };
+        if (!metadata.Span.StartsWith("sreV"u8))
             return parsed;
 
-        using var reader = new BinaryReader(new MemoryStream(metadata.ToArray(), false));
-        parsed._moduleReader = new AauModuleReader(reader);
+        using var reader = new BinaryReader(BinaryFormat.Open(metadata));
+        parsed._moduleReader = new AauModuleReader(reader, discardPrograms: rewriting);
         parsed.ReadTags(reader);
 
         return parsed;

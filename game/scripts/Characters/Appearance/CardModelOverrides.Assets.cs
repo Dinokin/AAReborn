@@ -38,10 +38,7 @@ internal sealed partial class CardModelOverrides
         return embeddedAssets;
     }
 
-    internal IReadOnlyList<string> ReferencedAssetPaths()
-    {
-        return _assetReferences.ToArray();
-    }
+    internal IReadOnlySet<string> ReferencedAssetPaths => _assetReferences;
 
     internal CardModelOverrides WithEmbeddedAssets(CharacterEmbeddedAsset[]? assets)
     {

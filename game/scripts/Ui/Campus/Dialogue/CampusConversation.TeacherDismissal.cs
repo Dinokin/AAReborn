@@ -12,7 +12,6 @@ namespace AAReborn.Ui.Campus.Dialogue;
 internal sealed partial class CampusConversation
 {
     private const int NpcTeacherDismissalRow = 369;
-    private bool _teacherDismissal;
     private bool _teacherDismissalComplete;
     private RemovedMemberIdentity _teacherDismissalIdentity = null!;
     private Action? _teacherDismissalFinished;
@@ -20,13 +19,12 @@ internal sealed partial class CampusConversation
 
     internal void ConfigureTeacherDismissal(Action finished)
     {
-        _teacherDismissal = true;
         _teacherDismissalFinished = finished;
     }
 
     private bool StartTeacherDismissal()
     {
-        if (!_teacherDismissal)
+        if (_teacherDismissalFinished is null)
         {
             return false;
         }
@@ -59,7 +57,7 @@ internal sealed partial class CampusConversation
 
     private bool TickTeacherDismissal(double delta)
     {
-        if (!_teacherDismissal)
+        if (_teacherDismissalFinished is null)
         {
             return false;
         }
@@ -128,7 +126,7 @@ internal sealed partial class CampusConversation
             // 45F520 keeps the archived resource ID; 4EF800/4ED9B0 still use live seat24 for pitch and gain.
             var teacher = _details.Roster[GameSession.TeacherSeat];
             _remaining = 0;
-            PlayConversationVoice(voice.Stream, teacher, teacher.Personality);
+            PlayConversationVoice(voice.Stream, teacher);
         }
     }
 

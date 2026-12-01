@@ -12,7 +12,8 @@ namespace AAReborn.Scenes;
 
 public partial class GameRoot
 {
-    private const string EncounterMusic = "Bgm09.ogg";
+    private const int EncounterMusic = 9;
+    private const int ForcedEncounterMusic = 8;
     private const double EncounterRevealSeconds = 0.8;
     private const double IncomingSpecialDoorFadeSeconds = 0.6;
     private const double EncounterInterruptionFadeSeconds = 0.5;
@@ -62,7 +63,7 @@ public partial class GameRoot
                     campus.ShowEncounterEnding(simulated);
                     break;
                 case { Mode: CampusEncounterMode.Interactive, Session: { } session, Actors: { } actors }:
-                    ShowEncounter(campus, new(request, session, actors, styles));
+                    ShowEncounter(campus, new(session, actors, styles));
                     break;
                 default:
                     throw new InvalidOperationException("Campus encounter preparation returned an incomplete result.");
@@ -70,12 +71,12 @@ public partial class GameRoot
         }
     }
 
-    private sealed record EncounterPresentation(CampusEncounterRequest Request, CampusEncounterSession Session, CampusEncounterActors Actors, IReadOnlyList<EncounterStyle> Styles);
+    private sealed record EncounterPresentation(CampusEncounterSession Session, CampusEncounterActors Actors, IReadOnlyList<EncounterStyle> Styles);
 
     private void ShowEncounter(CampusScreen campus, EncounterPresentation presentation, bool coveredByFade = false)
     {
         var session = presentation.Session;
-        var request = presentation.Request;
+        var request = session.Request;
         var actors = presentation.Actors;
         var styles = presentation.Styles;
         var saves = GameSession.Instance;
@@ -121,8 +122,8 @@ public partial class GameRoot
 
             campus.UpdateEncounterIntro(session.InitiatorPlaysFirstCampusClip);
             campus.Hide();
-            string encounterTrackName = request.ActionId == (int)CampusAction.ForceEncounter ? "Bgm08.ogg" : EncounterMusic;
-            FadeEncounterMusic(encounterTrackName);
+            int encounterTrack = request.ActionId == (int)CampusAction.ForceEncounter ? ForcedEncounterMusic : EncounterMusic;
+            RequestMusic(encounterTrack, EncounterMusicFadeMilliseconds);
             screen.SelectCueRequested += () => PlayClick(_listSound);
             screen.PositionChanged += PresentCampusPosition;
             screen.ThreeCharacterEncounterStarted += campus.BeginThreeCharacterEncounter;

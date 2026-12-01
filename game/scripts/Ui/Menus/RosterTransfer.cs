@@ -145,8 +145,19 @@ public partial class RosterTransfer : ClassMenuScreen
     private SortColumn _sortColumn;
     private bool _ascending = true;
 
+    private readonly Expression _naturalCompare = new();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _naturalCompare.Dispose();
+
+        base.Dispose(disposing);
+    }
+
     public override void _Ready()
     {
+        _naturalCompare.Parse("left.naturalnocasecmp_to(right)", ["left", "right"]);
         PrepareButtonArt();
         var backdrop = new ColorRect
         {
@@ -246,6 +257,8 @@ public partial class RosterTransfer : ClassMenuScreen
         scrollDown.TextureHover = Assets.Instance.Texture("sp_01_02_05.bmp");
         scrollDown.Pressed += () => _scroll.Value++;
 
+        var rowTexture = Assets.Instance.Texture("sp_10_00_08.bmp");
+        var selectionTexture = Assets.Instance.Texture("sp_10_00_09.tga");
         for (var rowPosition = 0; rowPosition < RowCount; rowPosition++)
         {
             var rowIndex = rowPosition;
@@ -257,8 +270,10 @@ public partial class RosterTransfer : ClassMenuScreen
                 TransferListWidth,
                 TransferRowHeight);
             var rowButton = AddButton(_picker, rowNodeName, rowBounds);
-            rowButton.TextureNormal = Assets.Instance.Texture("sp_10_00_08.bmp");
-            AddArt(rowButton, TransferRowSelectionBounds, "sp_10_00_09.tga").Name = "Selection";
+            rowButton.TextureNormal = rowTexture;
+            var selection = AddArt(rowButton, TransferRowSelectionBounds);
+            selection.Texture = selectionTexture;
+            selection.Name = "Selection";
             AddLabel(rowButton, TransferRowTextBounds).Name = "Text";
             rowButton.Pressed += () => SelectCard(rowIndex);
             _rows.Add(rowButton);
@@ -379,21 +394,18 @@ public partial class RosterTransfer : ClassMenuScreen
     private void OrderCards()
     {
         // The C# bindings do not expose Godot's natural string comparison.
-        using var naturalCompare = new Expression();
         using var inputs = new Godot.Collections.Array
         {
             "",
             ""
         };
-        string[] parameters = ["left", "right"];
-        naturalCompare.Parse("left.naturalnocasecmp_to(right)", parameters);
 
         int CompareText(string left, string right)
         {
             inputs[0] = left;
             inputs[1] = right;
 
-            return naturalCompare.Execute(inputs).AsInt32();
+            return _naturalCompare.Execute(inputs).AsInt32();
         }
 
         _visibleCards.Sort(

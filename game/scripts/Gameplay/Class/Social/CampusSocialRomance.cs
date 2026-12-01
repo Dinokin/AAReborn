@@ -343,7 +343,7 @@ internal sealed partial class CampusSocialState
     internal bool IsFormerLover(int ownerSeat, int formerPartnerSeat)
     {
         return _actors.TryGetValue(ownerSeat, out var actor) && !actor.HasLover(formerPartnerSeat) &&
-        actor.Events(6).Any(
+        actor.Status.Events(6).Any(
             breakupEvent =>
             {
                 byte formerPartnerSeatByte = (byte)formerPartnerSeat;
@@ -392,6 +392,7 @@ internal sealed partial class CampusSocialState
                 ConvertMeetingRelationshipPoint)
             .ToArray();
 
+        bool? hasMissedDatePoints = null;
         foreach (int missedOutgoingPartnerSeat in asker.Status.OutgoingDates)
         {
             if (missedOutgoingPartnerSeat == asker.Seat || !present.Contains(missedOutgoingPartnerSeat) || !_actors.TryGetValue(missedOutgoingPartnerSeat, out var responder))
@@ -404,7 +405,7 @@ internal sealed partial class CampusSocialState
                 responder,
                 missedDateOwnerMoodRow,
                 draw);
-            if (rules is not null && missedDatePoints is not null && missedDatePoints.Sum() != 0)
+            if (rules is not null && missedDatePoints is not null && (hasMissedDatePoints ??= missedDatePoints.Sum() != 0))
             {
                 var relation = _relationships[(asker.Seat, missedOutgoingPartnerSeat)];
                 rules.ApplyRelationshipValues(
@@ -534,22 +535,41 @@ internal sealed partial class CampusSocialState
         ClassData details,
         int roomId)
     {
-        var peers = _actors.Values.Where(
-            actor => actor.Seat != responder.Seat && actor.Club == responder.Club).ToArray();
-        var peersInDates = responder.Status.DatePartners.Where(
-            seat => seat != asker.Seat).ToArray();
         bool topLove = IsHighestLove(responder.Seat, asker.Seat);
+        bool recipientHasNoClubmates = true;
+        bool recipientHasMutuallyNeutralClubmate = false;
+        bool recipientHasMutuallyHostileClubmate = false;
+        foreach (var peer in _actors.Values)
+        {
+            if (peer.Seat == responder.Seat || peer.Club != responder.Club)
+                continue;
 
-        bool recipientHasNoClubmates = peers.Length == 0;
-        bool recipientHasMutuallyNeutralClubmate = peers.Any(
-            peer => Neutral(responder.Seat, peer.Seat) && Neutral(peer.Seat, responder.Seat));
-        bool recipientHasMutuallyHostileClubmate = peers.Any(
-            peer => Hostile(responder.Seat, peer.Seat) && Hostile(peer.Seat, responder.Seat));
-        bool initiatorIsDatePartner = responder.Status.DatePartners.Contains(asker.Seat);
-        bool recipientHasOtherDatePartner = peersInDates.Length != 0;
-        bool recipientStronglyLovesOrLikesOtherDatePartner = peersInDates.Any(
-            seat => RelationshipLevel(responder.Seat, seat, 0) == 0 ||
-                RelationshipLevel(responder.Seat, seat, 1) == 0);
+            recipientHasNoClubmates = false;
+            if (!recipientHasMutuallyNeutralClubmate)
+                recipientHasMutuallyNeutralClubmate = Neutral(responder.Seat, peer.Seat) && Neutral(peer.Seat, responder.Seat);
+            if (!recipientHasMutuallyHostileClubmate)
+                recipientHasMutuallyHostileClubmate = Hostile(responder.Seat, peer.Seat) && Hostile(peer.Seat, responder.Seat);
+            if (recipientHasMutuallyNeutralClubmate && recipientHasMutuallyHostileClubmate)
+                break;
+        }
+
+        bool initiatorIsDatePartner = false;
+        bool recipientHasOtherDatePartner = false;
+        bool recipientStronglyLovesOrLikesOtherDatePartner = false;
+        foreach (int seat in responder.Status.DatePartners)
+        {
+            if (seat == asker.Seat)
+            {
+                initiatorIsDatePartner = true;
+            }
+            else
+            {
+                recipientHasOtherDatePartner = true;
+                recipientStronglyLovesOrLikesOtherDatePartner |= RelationshipLevel(responder.Seat, seat, 0) == 0 || RelationshipLevel(responder.Seat, seat, 1) == 0;
+            }
+            if (initiatorIsDatePartner && recipientStronglyLovesOrLikesOtherDatePartner)
+                break;
+        }
         bool recipientHasFormalLover = _actors.Keys.Any(
             responder.HasLover);
         bool initiatorHasFormalLover = _actors.Keys.Any(
@@ -652,7 +672,7 @@ internal sealed partial class CampusSocialState
         static void Join(Actor actor, int partner)
         {
             // 51A240 looks for the partner in breakup history before incrementing this counter.
-            if (!actor.Events(6).Any(
+            if (!actor.Status.Events(6).Any(
                 breakupEvent =>
                 {
                     byte partnerSeatByte = (byte)partner;

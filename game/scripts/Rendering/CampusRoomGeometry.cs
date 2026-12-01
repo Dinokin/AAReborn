@@ -23,7 +23,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
 
     private Node3D BuildBranch(XxFrame frame, bool attachmentRoot = false)
     {
-        var mesh = new ArrayMesh();
+        ArrayMesh? mesh = null;
         foreach (var surface in frame.Surfaces)
         {
             if (surface.Vertices.Length == 0 || surface.Indices.Length == 0 || surface.MaterialIndex < 0)
@@ -31,21 +31,29 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
                 continue;
             }
 
-            var arrays = new Godot.Collections.Array();
+            mesh ??= new ArrayMesh();
+            using var arrays = new Godot.Collections.Array();
             arrays.Resize((int)Mesh.ArrayType.Max);
-            arrays[(int)Mesh.ArrayType.Vertex] = surface.Vertices.Select(
-                vertex => vertex.Position).ToArray();
-            arrays[(int)Mesh.ArrayType.Normal] = surface.Vertices.Select(
-                vertex => vertex.Normal.Normalized()).ToArray();
-            arrays[(int)Mesh.ArrayType.TexUV] = surface.Vertices.Select(
-                vertex => vertex.Uv).ToArray();
+            var positions = new Vector3[surface.Vertices.Length];
+            var normals = new Vector3[positions.Length];
+            var uvs = new Vector2[positions.Length];
+            for (int index = 0; index < positions.Length; index++)
+            {
+                var vertex = surface.Vertices[index];
+                positions[index] = vertex.Position;
+                normals[index] = vertex.Normal.Normalized();
+                uvs[index] = vertex.Uv;
+            }
+            arrays[(int)Mesh.ArrayType.Vertex] = positions;
+            arrays[(int)Mesh.ArrayType.Normal] = normals;
+            arrays[(int)Mesh.ArrayType.TexUV] = uvs;
             arrays[(int)Mesh.ArrayType.Index] = surface.Indices;
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
             int surfaceIndex = mesh.GetSurfaceCount() - 1;
             var material = ReadMaterial(frame, surface);
             mesh.SurfaceSetMaterial(surfaceIndex, material);
         }
-        Node3D frameNode = mesh.GetSurfaceCount() > 0
+        Node3D frameNode = mesh is not null && mesh.GetSurfaceCount() > 0
             ? new MeshInstance3D
             {
                 Mesh = mesh,
@@ -73,7 +81,6 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
     private Material ReadMaterial(XxFrame frame, XxSurface surface)
     {
         var native = model.Materials[surface.MaterialIndex];
-        var (texture, hasAlpha) = ReadTexture(native.Texture);
         // A supplied renderer may consume additional per-surface fields (blend,
         // cutoff and shadow parameters). Do not alias those through the room cache.
         if (materialFactory is not null)
@@ -82,7 +89,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
                 frame,
                 surface,
                 native,
-                texture);
+                ReadTexture(native.Texture).Texture);
             custom.ResourceName = native.Name;
 
             return custom;
@@ -95,6 +102,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
             return material;
         }
 
+        var (texture, hasAlpha) = ReadTexture(native.Texture);
         if (additive is not null && texture is not null && !alphaBlend && !surface.TwoSided && !hasAlpha)
         {
             var lit = new ShaderMaterial

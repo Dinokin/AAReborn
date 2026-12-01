@@ -94,14 +94,16 @@ internal static class CreatorCardFile
         }
 
         ValidatePreview(document.Cover);
-        if (document.Cover.Length == 0)
-        {
-            throw new InvalidDataException("A card preview image is required before saving.");
-        }
 
         lock (CharacterCardAssets.PublicationLock)
         {
-            byte[]? existingCard = overwrite is not null && Assets.Files.FileExists(path) ? Read(path).ImportedCard : null;
+            byte[]? existingCard = null;
+            if (overwrite is not null && Assets.Files.FileExists(path))
+            {
+                existingCard = ReadBytes(path);
+                CreatorDocument.ValidateOverwrite(existingCard);
+            }
+
             var composed = CharacterCardAssets.BuildCard(document, Assets.DataDirectory, existingCard);
             if (composed.Bytes.Length > MaximumBytes)
                 throw new InvalidDataException("Character card is too large.");
@@ -178,9 +180,7 @@ internal static class CreatorCardFile
     private static void ValidatePreview(byte[] previewBytes)
     {
         if (previewBytes.Length == 0)
-        {
-            return;
-        }
+            throw new InvalidDataException("A card preview image is required before saving.");
 
         if (previewBytes.Length > MaximumPreviewBytes || RosterCard.PreviewLength(previewBytes) != previewBytes.Length || previewBytes.Length < MinimumPngHeaderBytes)
         {

@@ -14,6 +14,9 @@ public partial class CampusRoomView
 
     private void RefreshSpecialDoors()
     {
+        if (_specialDoorButtons.Count == 0)
+            return;
+
         bool available = HasFollower?.Invoke() == true;
         foreach (var (button, hint) in _specialDoorButtons)
         {

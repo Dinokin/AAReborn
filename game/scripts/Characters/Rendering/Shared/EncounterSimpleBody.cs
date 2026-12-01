@@ -27,7 +27,7 @@ internal static class EncounterSimpleBody
                 mesh.MaterialOverride = null;
             }
 
-            for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+            for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
             {
                 var simple = SimpleMaterial(mesh, surface);
                 if (simple is null)
@@ -51,7 +51,7 @@ internal static class EncounterSimpleBody
 
     private static void Restore(MeshInstance3D mesh)
     {
-        for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+        for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
         {
             if (SimpleMaterial(mesh, surface) is { } simple)
                 mesh.SetSurfaceOverrideMaterial(surface, SavedMaterial(simple, SurfaceOverrideMetadata));

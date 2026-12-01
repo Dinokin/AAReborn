@@ -104,7 +104,7 @@ public partial class CampusScreen
             _ => throw new ArgumentOutOfRangeException(nameof(endingKind)),
         };
         string name = subject is { } seat ? $"{_details.Roster[seat].Family} {_details.Roster[seat].Given}".Trim() : "";
-        var selection = new CampusHomeroomSelection(endingTextRow, [], new(), name);
+        var selection = new CampusHomeroomSelection(endingTextRow, null, new(), name);
         string[] lines = table is null ? [] : CampusScheduledDialogue.Read(table, selection);
         ShowScheduledMessage(lines);
     }

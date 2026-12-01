@@ -151,7 +151,7 @@ internal sealed partial class AauModuleSession
             saved = _compatibility.TakeRosterReturn(seat, member.CharacterId);
         }
 
-        var state = new ModuleMember(member.CharacterId, saved ?? new(StoreScalars(card?.CardStorage), new Dictionary<string, AauValue>(), 0), saved is not null);
+        var state = new ModuleMember(member.CharacterId, saved, card?.CardStorage);
         _members.Add(seat, state);
         _memberOrder.Add(seat);
         var modules = new List<AauModule>();
@@ -396,7 +396,7 @@ internal sealed partial class AauModuleSession
         return new(new Dictionary<string, AauStoredValue>(_classStorage, StringComparer.Ordinal), members) { Encounter = encounter, World = world };
     }
 
-    internal static AauModuleMemberSave CaptureMemberState(ModuleMember member)
+    private static AauModuleMemberSave CaptureMemberState(ModuleMember member)
     {
         return new(new Dictionary<string, AauStoredValue>(member.Storage, StringComparer.Ordinal), new Dictionary<string, AauValue>(member.Globals, StringComparer.Ordinal), member.Style)
         {
@@ -416,20 +416,21 @@ internal sealed partial class AauModuleSession
         _compatibility.ClearRosterReturns();
     }
 
-    internal sealed class ModuleMember(Guid characterId, AauModuleMemberSave initial, bool wasSaved)
+    internal sealed class ModuleMember(Guid characterId, AauModuleMemberSave? saved, IReadOnlyDictionary<string, AauValue>? cardStorage)
     {
         internal Guid CharacterId { get; } = characterId;
-        internal Dictionary<string, AauStoredValue> Storage { get; } = new(initial.CardStorage, StringComparer.Ordinal);
+        internal Dictionary<string, AauStoredValue> Storage { get; } = saved is null ? StoreScalars(cardStorage) : new(saved.CardStorage, StringComparer.Ordinal);
         internal Dictionary<string, AauValue> Globals { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, AauValue> Modifiers { get; } = new(initial.Modifiers, StringComparer.Ordinal);
+        internal Dictionary<string, AauValue> Modifiers { get; } = saved is null ? new(StringComparer.Ordinal) : new(saved.Modifiers, StringComparer.Ordinal);
         internal ForcedNpcPlan? ForcedPlan { get; set; }
         internal int ActionAboutRoom { get; set; } = NoRoom;
         internal int? NpcRoomTarget { get; set; }
         internal bool Retiring { get; set; }
         internal bool HasPrograms { get; set; }
         internal bool StorageChanged { get; set; }
-        internal int Style { get; set; } = initial.ActiveStyle;
-        internal bool HasState => wasSaved || StorageChanged || Style > 0 || HasPrograms && (Globals.Count != 0 || Storage.Count != 0);
+        internal int Style { get; set; } = saved?.ActiveStyle ?? 0;
+        private readonly bool _wasSaved = saved is not null;
+        internal bool HasState => _wasSaved || StorageChanged || Style > 0 || HasPrograms && (Globals.Count != 0 || Storage.Count != 0);
 
         internal void Store(string key, AauStoredValue stored)
         {

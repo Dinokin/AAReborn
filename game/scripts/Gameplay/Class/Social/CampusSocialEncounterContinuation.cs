@@ -58,7 +58,7 @@ internal sealed partial class CampusSocialState
         rows[forcedSecondRow] = activity.ForcedEncounterRecipient;
         rows[crowdRow] = nearby.Count >= EncounterContinuationCrowdSize;
         // 591D/5922 reads history type25 (194 = 4 + 25*10h), value1, in stored order.
-        var winningEncounterContestEvent = actor.Events(EncounterContinuationEvent).FirstOrDefault(
+        var winningEncounterContestEvent = actor.Status.Events(EncounterContinuationEvent).FirstOrDefault(
             contestEvent => contestEvent.Payload == EncounterContinuationEventValue);
         if (winningEncounterContestEvent is { Seats.Length: >= EncounterContinuationParticipantSeatCount } &&
             _actors.TryGetValue(winningEncounterContestEvent.Seats[0], out var contestedActor) && _actors.ContainsKey(winningEncounterContestEvent.Seats[1]))

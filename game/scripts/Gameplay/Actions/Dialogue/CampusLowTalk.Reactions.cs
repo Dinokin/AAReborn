@@ -67,7 +67,10 @@ internal sealed partial class CampusLowTalk
             return null;
         }
 
-        var row = FindSpeechRow(_rows[actionId], phase, response, MatchCondition);
+        if (!_rows.TryGetValue(actionId, out var roles))
+            return null;
+
+        var row = FindSpeechRow(roles[phase], response, MatchCondition);
         return SpeechSuffix(row, member.Gender) is { } suffix ? new CampusSpeechLine(speaker, member.Personality, suffix, about) : null;
 
         bool? MatchCondition(string condition)

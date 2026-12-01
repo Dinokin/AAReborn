@@ -139,11 +139,6 @@ internal sealed partial class CampusAutonomy
             yield return player;
     }
 
-    private bool IsManualInteractionReserved(int seat)
-    {
-        return _manualInteractionSeats.Contains(seat);
-    }
-
     private bool IsApproachingManualIntervention(Routine routine)
     {
         return routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction &&

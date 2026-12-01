@@ -21,31 +21,17 @@ internal sealed class VoiceMouth
     private readonly byte[] _pcm;
     private readonly int _rate;
     private readonly int _channels;
+    private readonly bool _eightBit;
     private float _previousLevel;
 
     internal VoiceMouth(AudioStream stream)
     {
-        if (stream is AudioStreamWav wave && wave.Format is AudioStreamWav.FormatEnum.Format16Bits)
+        if (stream is AudioStreamWav wave && wave.Format is AudioStreamWav.FormatEnum.Format16Bits or AudioStreamWav.FormatEnum.Format8Bits)
         {
+            _eightBit = wave.Format == AudioStreamWav.FormatEnum.Format8Bits;
             _pcm = wave.Data;
             _rate = wave.MixRate;
             _channels = wave.Stereo ? StereoChannels : 1;
-        }
-        else if (stream is AudioStreamWav eight && eight.Format is AudioStreamWav.FormatEnum.Format8Bits)
-        {
-            var eightBitSamples = eight.Data;
-            _pcm = new byte[eightBitSamples.Length * PcmSampleBytes];
-
-            for (var sampleIndex = 0; sampleIndex < eightBitSamples.Length; sampleIndex++)
-            {
-                var widenedSampleOffset = sampleIndex * PcmSampleBytes;
-                var widenedSampleBytes = _pcm.AsSpan(widenedSampleOffset, PcmSampleBytes);
-                var sample = (short)((sbyte)eightBitSamples[sampleIndex] << EightBitPcmShift);
-                BinaryPrimitives.WriteInt16LittleEndian(widenedSampleBytes, sample);
-            }
-
-            _rate = eight.MixRate;
-            _channels = eight.Stereo ? StereoChannels : 1;
         }
         else
         {
@@ -85,19 +71,23 @@ internal sealed class VoiceMouth
         if (!playing)
             return 0;
 
-        var cursor = (long)(Math.Max(0, seconds) * _rate * _channels) * PcmSampleBytes;
+        var cursor = (long)(Math.Max(0, seconds) * _rate * _channels);
         var amplitude = 0;
 
-        if (cursor < _pcm.LongLength - SamplingTailBytes)
+        long pcmLength = _eightBit ? _pcm.LongLength * PcmSampleBytes : _pcm.LongLength;
+        if (cursor * PcmSampleBytes < pcmLength - SamplingTailBytes)
         {
             var sum = 0;
-            for (var windowSampleIndex = 0; windowSampleIndex < SamplingWindowSamples; windowSampleIndex++)
+            if (_eightBit)
             {
-                var sampleByteOffset = (int)cursor + windowSampleIndex * PcmSampleBytes;
-                var sampleBytes = _pcm.AsSpan(sampleByteOffset, PcmSampleBytes);
-                var sample = BinaryPrimitives.ReadInt16LittleEndian(sampleBytes);
-                int signedSample = sample;
-                sum += Math.Abs(signedSample);
+                foreach (byte sample in _pcm.AsSpan((int)cursor, SamplingWindowSamples))
+                    sum += Math.Abs((sbyte)sample << EightBitPcmShift);
+            }
+            else
+            {
+                int offset = (int)(cursor * PcmSampleBytes);
+                for (int sample = 0; sample < SamplingWindowSamples; sample++)
+                    sum += Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(_pcm.AsSpan(offset + sample * PcmSampleBytes)));
             }
 
             amplitude = sum / AmplitudeDivisor;

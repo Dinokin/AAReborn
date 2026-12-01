@@ -75,7 +75,7 @@ internal static class OriginalDialogueLines
         if (rowIndex < 0)
             return null;
 
-        var columns = OriginalTableFormat.ReadDialogueRows(table).Skip(rowIndex).FirstOrDefault();
+        var columns = OriginalTableFormat.ReadLines(table).Skip(rowIndex).FirstOrDefault()?.TrimEnd('\0').Split('\t');
         if (columns is null || columns.Length <= (int)Column.Caption || IsEmptyCampusCaption(columns[(int)Column.Caption]))
             return null;
 

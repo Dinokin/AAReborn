@@ -165,7 +165,7 @@ internal sealed class CampusEvents
         {
             case CampusPeriod.Homeroom:
                 var selection = session.Social.SelectHomeroomAnnouncement(details.Weekday, details.CycleDay, CampusRandom.Draw, newcomerSeat);
-                if ((selection.Row == TeacherRemovedAnnouncementRow || selection.AdditionalRows.Contains(TeacherRemovedAnnouncementRow)) &&
+                if ((selection.Row == TeacherRemovedAnnouncementRow || selection.AdditionalRow == TeacherRemovedAnnouncementRow) &&
                     session.RemovedMemberName(GameSession.TeacherSeat) is { } removedTeacher)
                     selection = selection with
                     {

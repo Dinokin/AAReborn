@@ -19,7 +19,8 @@ public static partial class RosterCard
         var target = card.AsSpan(PreviewLength(card) + TextOffset(field), NativeNameBytes);
         // The Play structure exposes 260 bytes even for the longer packed Creator description.
         // DEVIATION: original wcstombs_s uses the process locale; now use the card's Shift JIS encoding. Reason: preserve names across Windows and Linux.
-        WriteCreatorText(target, text.Split('\0', 2)[0]);
+        int terminator = text.IndexOf('\0');
+        WriteCreatorText(target, terminator < 0 ? text.AsSpan() : text.AsSpan(0, terminator));
         return ReadCreatorText(target);
     }
 

@@ -30,22 +30,14 @@ internal readonly record struct CharacterConversationCamera(
             return null;
         }
         // Original member names are ASCII even when the table itself uses CP932.
-        string tableText = Encoding.ASCII.GetString(table);
-        using var reader = new StringReader(tableText);
         // 4F2EF0 selects the row by listener height and the column by speaker height.
-        int cameraTableRowIndex = preset * HeightCount + listenerHeight;
-        for (int tableRowIndex = 0; reader.ReadLine() is { } line; tableRowIndex++)
-        {
-            if (tableRowIndex == cameraTableRowIndex)
-            {
-                var columns = line.TrimEnd('\0').Split('\t');
+        int row = preset * HeightCount + listenerHeight;
+        if (OriginalTableFormat.FindRow(table, row, splitCarriageReturns: true) is not { } range)
+            return null;
 
-                return speakerHeight < columns.Length && columns[speakerHeight].Length > 0
-                    ? columns[speakerHeight] : null;
-            }
-        }
+        var filename = OriginalTableFormat.Column(table[range].TrimEnd((byte)0), speakerHeight);
 
-        return null;
+        return filename.IsEmpty ? null : Encoding.ASCII.GetString(filename);
     }
 
     // 0x4F2100 reads eight floats; the optional sixteen-float tail is not consumed.

@@ -1,5 +1,6 @@
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.AI;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -20,7 +21,7 @@ internal sealed partial class CampusAutonomy
 
     internal CampusSocialOutcome? ResolveDoorInvitation(int follower, CampusPeriod period, int room)
     {
-        return _social.ResolveSpecialDoor(_class.PlayerSeat, follower, _class, period, room, RoomOccupants(room));
+        return _social.ResolveSpecialDoor(new(CampusAction.SpecialDoorEncounter, _class.PlayerSeat, follower, null), new(_class, period, room, RoomOccupants(room)), CampusRandom.Draw, beforeNpcTally: null);
     }
 
     internal DoorTripResult BeginDoorTrip(int destination, int follower, CampusSocialOutcome outcome)

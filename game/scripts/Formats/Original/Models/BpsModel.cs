@@ -59,7 +59,7 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
             var shape = (BpsShape)reader.ReadInt32();
             string name = ReadName(reader);
             int bodyByteCount = version == 0 ? LegacyBodyBytes : BodyBytes;
-            var bodyFields = Read(reader, bodyByteCount);
+            var bodyFields = ReadFields(bodyByteCount);
             var angles = Vector(bodyFields, 12);
             var basis = Euler(angles);
             var position = Vector(bodyFields, 0);
@@ -72,9 +72,9 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
             float friction = Float(bodyFields, 61);
             float restitution = Float(bodyFields, 65);
             float gravity = version == 0 ? LegacyGravity : Float(bodyFields, 70);
-            var groupField = bodyFields.AsSpan(36);
+            var groupField = bodyFields[(36)..];
             ushort group = BinaryPrimitives.ReadUInt16LittleEndian(groupField);
-            var collidesWithField = bodyFields.AsSpan(38);
+            var collidesWithField = bodyFields[(38)..];
             ushort collidesWith = BinaryPrimitives.ReadUInt16LittleEndian(collidesWithField);
             bool writeback = bodyFields[44] != 0;
             bodies[i] = new BpsBody(
@@ -96,11 +96,11 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
         var joints = new BpsJoint[Count(reader, JointBytes)];
         for (int i = 0; i < joints.Length; i++)
         {
-            var jointFields = Read(reader, JointBytes);
+            var jointFields = ReadFields(JointBytes);
             int type = BinaryPrimitives.ReadInt32LittleEndian(jointFields);
-            var firstEndpointField = jointFields.AsSpan(sizeof(int));
+            var firstEndpointField = jointFields[(sizeof(int))..];
             int bodyAIndex = BinaryPrimitives.ReadInt32LittleEndian(firstEndpointField);
-            var secondEndpointField = jointFields.AsSpan(2 * sizeof(int));
+            var secondEndpointField = jointFields[(2 * sizeof(int))..];
             int bodyBIndex = BinaryPrimitives.ReadInt32LittleEndian(secondEndpointField);
             if ((uint)bodyAIndex >= bodies.Length || (uint)bodyBIndex >= bodies.Length || bodyAIndex == bodyBIndex)
             {
@@ -145,7 +145,7 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
             }
             for (int i = 0; i < joints.Length; i++)
             {
-                var attachmentFields = Read(reader, JointAttachmentBytes);
+                var attachmentFields = ReadFields(JointAttachmentBytes);
                 if (attachmentFields[16] == 1)
                 {
                     var parentAngles = Vector(attachmentFields, 17);
@@ -167,7 +167,7 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
         {
             for (int i = 0; i < bodies.Length; i++)
             {
-                var revisionFields = Read(reader, BodyRevisionBytes);
+                var revisionFields = ReadFields(BodyRevisionBytes);
                 bodies[i] = bodies[i] with
                 {
                     AngularFactor = Vector(revisionFields, 0),
@@ -185,39 +185,32 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
         {
             for (int i = 0; i < bodies.Length; i++)
             {
-                var body = bodies[i] with
-                {
-                    ScaleShape = reader.ReadByte() != 0
-                };
+                var body = bodies[i];
+                bool scaleShape = reader.ReadByte() != 0;
+                bool localGravity = body.LocalGravity;
+                var linearFactor = body.LinearFactor;
                 if (version >= 5)
                 {
-                    var factorFields = Read(reader, BodyFactorBytes);
-                    body = body with
-                    {
-                        LocalGravity = factorFields[0] != 0,
-                        LinearFactor = Vector(factorFields, 13)
-                    };
+                    var factors = ReadFields(BodyFactorBytes);
+                    localGravity = factors[0] != 0;
+                    linearFactor = Vector(factors, 13);
                 }
                 if (version >= 6)
-                {
                     Skip(reader, BodyReservedBytes);
-                }
 
+                var skirtChain = body.SkirtChain;
                 if (version == 7)
                 {
-                    body = body with
+                    skirtChain = ReadName(reader).Trim() switch
                     {
-                        SkirtChain = ReadName(reader).Trim() switch
-                        {
-                            "0" => BpsSkirtChain.Front,
-                            "1" => BpsSkirtChain.FrontRight,
-                            "2" => BpsSkirtChain.FrontLeft,
-                            _ => BpsSkirtChain.Other
-                        }
+                        "0" => BpsSkirtChain.Front,
+                        "1" => BpsSkirtChain.FrontRight,
+                        "2" => BpsSkirtChain.FrontLeft,
+                        _ => BpsSkirtChain.Other
                     };
                     Skip(reader, AttachmentReservedBytes);
                 }
-                bodies[i] = body;
+                bodies[i] = body with { ScaleShape = scaleShape, LocalGravity = localGravity, LinearFactor = linearFactor, SkirtChain = skirtChain };
             }
         }
 
@@ -227,6 +220,14 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
         }
 
         return new BpsModel(bodies, joints);
+
+        ReadOnlySpan<byte> ReadFields(int length)
+        {
+            int position = (int)stream.Position;
+            Skip(reader, length);
+
+            return bytes.AsSpan(position, length);
+        }
     }
 
     private static Basis Euler(Vector3 angles)
@@ -235,14 +236,14 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
     }
 
     // The native motion state clamps in Y, Z, X order before rebuilding an XYZ basis.
-    private static Vector3 RevisionAngles(byte[] fields, int offset)
+    private static Vector3 RevisionAngles(ReadOnlySpan<byte> fields, int offset)
     {
         var stored = Vector(fields, offset);
 
         return new Vector3(stored.Z, stored.X, stored.Y);
     }
 
-    private static Vector3 Vector(byte[] recordFieldBytes, int offset)
+    private static Vector3 Vector(ReadOnlySpan<byte> recordFieldBytes, int offset)
     {
         float x = Float(recordFieldBytes, offset);
         int yByteOffset = offset + sizeof(float);
@@ -253,9 +254,9 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
         return new(x, y, z);
     }
 
-    private static float Float(byte[] recordFieldBytes, int offset)
+    private static float Float(ReadOnlySpan<byte> recordFieldBytes, int offset)
     {
-        var field = recordFieldBytes.AsSpan(offset);
+        var field = recordFieldBytes[offset..];
         float decodedPhysicsScalar = BinaryPrimitives.ReadSingleLittleEndian(field);
 
         return float.IsFinite(decodedPhysicsScalar) ? decodedPhysicsScalar : throw new InvalidDataException("Invalid character physics number.");
@@ -297,7 +298,7 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
             name[i] ^= byte.MaxValue;
         }
 
-        return Encoding.Latin1.GetString(name).TrimEnd('\0');
+        return Encoding.Latin1.GetString(name.AsSpan().TrimEnd((byte)0));
     }
 }
 

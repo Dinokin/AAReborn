@@ -29,7 +29,6 @@ internal static class OriginalEncounterMotion
 
     internal static string[]? FocusFrames(int gender)
     {
-        const int firstFrameColumn = 1;
         const int focusPointCount = 3;
         string table = gender == 0 ? "jg2p_00_00_00_00.lst" : "jg2p_00_01_00_00.lst";
         byte[]? focusTableBytes = Assets.Instance.ReadMember("jg2e00_00_00", table);
@@ -38,15 +37,19 @@ internal static class OriginalEncounterMotion
             return null;
         }
 
-        var focusFrameColumns = ShiftJis.GetString(focusTableBytes).Split('\n').Select(
-            line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).FirstOrDefault(
-            columns => columns.Length > focusPointCount && columns[0] == "0");
-        if (focusFrameColumns is null)
+        var text = ShiftJis.GetString(focusTableBytes).AsSpan();
+        foreach (var range in text.Split('\n'))
         {
-            return null;
+            var line = text[range].TrimStart();
+            if (line.Length < 2 || line[0] != '0' || !char.IsWhiteSpace(line[1]))
+                continue;
+
+            var frames = line[1..].ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (frames.Length >= focusPointCount)
+                return frames;
         }
 
-        return focusFrameColumns[firstFrameColumn..];
+        return null;
     }
 
     internal sealed record IntroContext(int InitiatorGender, bool Forced, bool Rut, bool FemalePair);

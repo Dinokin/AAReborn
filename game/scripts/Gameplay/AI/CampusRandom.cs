@@ -22,12 +22,33 @@ internal static class CampusRandom
     internal static int DrawUntriedIndex(bool[] used, Func<int> draw)
     {
         // 4320E0 rebuilds and shuffles the remaining indices for each attempt.
-        int[] untried = Enumerable.Range(0, used.Length).Where(index => !used[index]).ToArray();
-        Shuffle(untried, draw);
-        int selected = untried[0];
+        const int stackSeatLimit = 64;
+        Span<int> untried = used.Length <= stackSeatLimit ? stackalloc int[used.Length] : new int[used.Length];
+        int count = 0;
+        for (int seat = 0; seat < used.Length; seat++)
+            if (!used[seat])
+                untried[count++] = seat;
+
+        int selected = untried[..count][FirstShuffledIndex(count, draw)];
         used[selected] = true;
 
         return selected;
+    }
+
+    internal static int FirstShuffledIndex(int count, Func<int> draw)
+    {
+        int first = 0;
+        for (int index = 1; index < count; index++)
+            if (draw() % (index + 1) == 0)
+                first = index;
+
+        return first;
+    }
+
+    internal static void ConsumeShuffleDraws(int count, Func<int> draw)
+    {
+        for (int index = 1; index < count; index++)
+            _ = draw();
     }
 
     internal static void Shuffle<T>(IList<T> items, Func<int> draw)

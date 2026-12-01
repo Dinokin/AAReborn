@@ -60,15 +60,14 @@ public partial class GameInstance : Node
         try
         {
             using var config = JsonDocument.Parse(File.ReadAllText(configPath));
-            if (config.RootElement.ValueKind != JsonValueKind.Object ||
-                !config.RootElement.TryGetProperty("dataPath", out var pathElement) ||
-                pathElement.ValueKind != JsonValueKind.String ||
-                string.IsNullOrWhiteSpace(pathElement.GetString()))
+            string? dataPath = config.RootElement.ValueKind == JsonValueKind.Object &&
+                config.RootElement.TryGetProperty("dataPath", out var pathElement) && pathElement.ValueKind == JsonValueKind.String ? pathElement.GetString() : null;
+            if (string.IsNullOrWhiteSpace(dataPath))
             {
                 return new(null, $"Set the path to the original AA2 data folder in {ConfigFileName}. Expected a JSON property named dataPath.");
             }
 
-            return new(Path.GetFullPath(pathElement.GetString()!, executableDirectory), "");
+            return new(Path.GetFullPath(dataPath, executableDirectory), "");
         }
         catch (FileNotFoundException)
         {

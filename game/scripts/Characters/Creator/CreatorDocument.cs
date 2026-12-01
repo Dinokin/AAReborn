@@ -344,7 +344,7 @@ internal sealed partial class CreatorDocument
             })
     ];
 
-    private static readonly Dictionary<string, RosterCard.CreatorCardField> FieldsByKey = Fields.ToDictionary(field => field.Key, StringComparer.Ordinal);
+    internal static readonly IReadOnlyDictionary<string, RosterCard.CreatorCardField> FieldsByKey = Fields.ToDictionary(field => field.Key, StringComparer.Ordinal);
 
     private static RosterCard.CreatorCardField CreatePreferenceField((CreatorPreference Preference, string Label) preference)
     {
@@ -406,7 +406,8 @@ internal sealed partial class CreatorDocument
             throw new ArgumentOutOfRangeException(nameof(tier));
         }
         // AA2Play 0x539F30 / 0x53A090. Choose once when edited, never during preview/render.
-        int[] low = [100, 200, 400, 600, 800], high = [199, 399, 599, 799, 899];
+        ReadOnlySpan<int> low = [100, 200, 400, 600, 800];
+        ReadOnlySpan<int> high = [199, 399, 599, 799, 899];
         var random = Random.Shared;
         int minimumStatisticValue = low[tier];
         int maximumExclusive = high[tier] + 1;

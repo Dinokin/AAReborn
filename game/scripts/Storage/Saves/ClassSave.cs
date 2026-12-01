@@ -4,6 +4,8 @@ using AAReborn.Gameplay.Class;
 
 namespace AAReborn.Storage.Saves;
 
+internal sealed record ClassSaveSummary(string Id, long SavedAt, long PlaytimeMs, string University, int Year, int ClassNumber, int Boys, int Girls);
+
 public sealed record ClassSave(
     string Id,
     long SavedAt,

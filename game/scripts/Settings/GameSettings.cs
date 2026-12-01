@@ -238,35 +238,32 @@ public partial class GameSettings : Node
             return false;
         }
 
-        Variant previous = _values[group][key];
-        bool changed = !previous.Equals(normalized);
-        if (changed)
+        lock (_values)
         {
-            lock (_values)
-            {
-                _values[group][key] = normalized;
-            }
-            var dirtyKey = (group, key);
-            _dirty.Add(dirtyKey);
-            switch ((group, key))
-            {
-                case ("additional", "cursor_unlocked"):
-                    ApplyCursorMode();
-                    break;
-                case ("additional", "global_speed_enabled"):
-                case ("additional", "global_speed"):
-                    ApplyWorldSpeed();
-                    break;
-                case ("additional", SubtitlesEnabledKey) when normalized.AsBool():
-                    _ = Assets.Instance.Subtitles;
-                    break;
-                default:
-                    break;
-            }
+            if (_values[group][key].Equals(normalized))
+                return true;
+
+            _values[group][key] = normalized;
         }
 
-        if (changed)
-            ValueChanged?.Invoke(group, key);
+        var dirtyKey = (group, key);
+        _dirty.Add(dirtyKey);
+        switch ((group, key))
+        {
+            case ("additional", "cursor_unlocked"):
+                ApplyCursorMode();
+                break;
+            case ("additional", "global_speed_enabled"):
+            case ("additional", "global_speed"):
+                ApplyWorldSpeed();
+                break;
+            case ("additional", SubtitlesEnabledKey) when normalized.AsBool():
+                _ = Assets.Instance.Subtitles;
+                break;
+            default:
+                break;
+        }
+        ValueChanged?.Invoke(group, key);
 
         return true;
     }

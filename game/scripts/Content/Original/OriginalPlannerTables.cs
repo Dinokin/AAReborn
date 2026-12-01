@@ -22,9 +22,8 @@ internal static class OriginalPlannerTables
         return bytes is null ? [] : OriginalTableFormat.ReadPlannerFactors(bytes);
     }
 
-    internal static Dictionary<int, OriginalActionColumns> ReadActionColumns(Func<int, bool> isOrdinary, Func<string, string, byte[]?> readMember, bool preferLast = false)
+    internal static Dictionary<int, OriginalActionColumns> ReadActionColumns(float[][] rows, Func<int, bool> isOrdinary, bool preferLast = false)
     {
-        var rows = Read("05_08", readMember);
         var columns = new Dictionary<int, OriginalActionColumns>();
         for (int ordinal = 0; ordinal < rows.Length; ordinal++)
         {

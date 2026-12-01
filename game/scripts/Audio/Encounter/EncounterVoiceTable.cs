@@ -77,6 +77,7 @@ internal sealed partial class EncounterVoiceTable
     internal const float MinimumMediumSpeed = 1;
     internal const float MaximumMediumSpeed = 2.5f;
     private const int AccumulatedConditionBits = 0xFFDF;
+    private const EncounterVoiceCondition NamedConditions = (EncounterVoiceCondition)(((int)EncounterVoiceCondition.FemalePair << 1) - 1);
 
     internal sealed record Entry(int Id, string Stem, int Kind, bool Loop, int PartMask, int Priority, bool EqualPriorityInterrupt, int Kiss, int PublicSpace, int Preference, int Expression, int Unwilling, int Speed, bool Once)
     {
@@ -87,24 +88,21 @@ internal sealed partial class EncounterVoiceTable
         internal bool IsVariant { get; init; }
     }
 
-    internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression, bool? Unwilling, IReadOnlyDictionary<string, bool> Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
+    internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression, bool? Unwilling, EncounterVoiceCondition Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
 
-    internal IReadOnlyList<Entry> Entries { get; }
+    private readonly ILookup<int, Entry> _entriesByKind;
 
     internal EncounterVoiceTable(byte[] voiceTableBytes)
     {
-        Entries = OriginalEncounterVoiceCatalog.Read(voiceTableBytes);
+        _entriesByKind = OriginalEncounterVoiceCatalog.Read(voiceTableBytes).ToLookup(static entry => entry.Kind);
     }
 
     internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)
     {
         var matches = new List<Entry>();
         var highestTier = SelectionTier.Ineligible;
-        foreach (var entry in Entries)
+        foreach (var entry in _entriesByKind[voiceKindCode])
         {
-            if (entry.Kind != voiceKindCode)
-                continue;
-
             var tier = GetTier(entry, context, played);
             if (tier == SelectionTier.Ineligible || tier < highestTier)
                 continue;
@@ -146,16 +144,13 @@ internal sealed partial class EncounterVoiceTable
 
         // Native event flags are sign-extended from a word before mask overlap.
         int signExtendedEventFlags = unchecked((short)context.EventFlags);
-        if (((int)required & signExtendedEventFlags) != 0) return SelectionTier.Once;
+        if (((int)required & signExtendedEventFlags) != 0)
+            return SelectionTier.Once;
 
-        foreach (var condition in OriginalEncounterVoiceCatalog.ConditionNames)
-        {
-            if ((required & condition.Key) == EncounterVoiceCondition.None || condition.Key == EncounterVoiceCondition.SimultaneousClimax)
-                continue;
-
-            if (condition.Key == EncounterVoiceCondition.ExpressionEvent || !context.Conditions.TryGetValue(condition.Value, out var conditionSatisfied) || !conditionSatisfied)
-                return SelectionTier.Ineligible;
-        }
+        var tested = required & NamedConditions & ~EncounterVoiceCondition.SimultaneousClimax;
+        var active = context.Conditions & ~EncounterVoiceCondition.ExpressionEvent;
+        if ((tested & active) != tested)
+            return SelectionTier.Ineligible;
 
         // 49BA94 compares signed SI; bit 0x20 and high flags never accumulate.
         int accumulated = unchecked((short)((int)required & AccumulatedConditionBits));

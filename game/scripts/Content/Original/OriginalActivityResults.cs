@@ -1,3 +1,4 @@
+using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions;
 
 namespace AAReborn.Content.Original;
@@ -50,8 +51,13 @@ internal static class OriginalActivityResults
 
     internal static string? ReadCaption(int row, Func<string, string, byte[]?> readMember)
     {
-        return readMember("jg2p00_00_00", "jg2_00_00_03.lst") is { } table
-            ? OriginalScheduledMessages.ReadRow(table, Math.Max(0, row)).FirstOrDefault() : null;
+        var table = readMember("jg2p00_00_00", "jg2_00_00_03.lst");
+        if (OriginalTableFormat.ReadLines(table).ElementAtOrDefault(Math.Max(0, row)) is not { } line)
+            return null;
+
+        int separator = line.IndexOf('\t');
+
+        return separator < 0 ? line : line[..separator];
     }
 
     internal static int ResultEffect(int outcome)

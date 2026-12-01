@@ -131,7 +131,7 @@ public partial class GameSession
 
         session.InterruptionStarted = true;
         // 4806D0 -> 4839D0 saves snapshots before the interruption dialogue; 43B7B0 skips ordinary pair aftermath.
-        Social.RecordInterruptedEncounterExit(session.Request, session);
+        Social.RecordInterruptedEncounterExit(session);
         Modules?.EndRenderedEncounter(session);
     }
 

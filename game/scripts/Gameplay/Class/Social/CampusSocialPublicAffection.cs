@@ -32,8 +32,8 @@ internal sealed partial class CampusSocialState
         int cycleDay,
         int roomOccupants,
         Action<CampusSocialOutcome> beforeOutcomeHistory,
-        ClassData? details = null,
-        CampusPeriod period = CampusPeriod.Home)
+        ClassData details,
+        CampusPeriod period)
     {
         if (!CanResolvePublicAffection(action, initiator, recipient))
         {

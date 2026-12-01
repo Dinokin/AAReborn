@@ -9,7 +9,7 @@ internal sealed partial class AauModuleSession
     internal void ReceiveKey(Key key, int? roomTarget = null)
     {
         int player = ScriptPlayerSeat;
-        if (player < 0 || !HasListeners(AauEventId.KeyPressed))
+        if (player < 0)
             return;
 
         int virtualKey = VirtualKey(key);

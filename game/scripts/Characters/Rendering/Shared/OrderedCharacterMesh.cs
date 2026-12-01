@@ -125,7 +125,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         }
 
         _draws.Clear();
-        for (int surface = 0; surface < source.GetSurfaceCount(); surface++)
+        for (int surface = 0, surfaceCount = source.GetSurfaceCount(); surface < surfaceCount; surface++)
         {
             var geometry = DrawGeometry(source, surface);
             var material = source.SurfaceGetMaterial(surface);
@@ -149,7 +149,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
             return source;
 
         var geometry = new ArrayMesh { BlendShapeMode = source.BlendShapeMode };
-        for (int shape = 0; shape < source.GetBlendShapeCount(); shape++)
+        for (int shape = 0, blendShapeCount = source.GetBlendShapeCount(); shape < blendShapeCount; shape++)
             geometry.AddBlendShape(source.GetBlendShapeName(shape));
 
         using var arrays = source.SurfaceGetArrays(surface);

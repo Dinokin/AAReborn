@@ -8,6 +8,17 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
 {
+    private static readonly MemberStatusCounter[] RecordCounters =
+    [
+        MemberStatusCounter.PartnerCount,
+        MemberStatusCounter.EncounterPartnerCount,
+        MemberStatusCounter.Rejections,
+        MemberStatusCounter.FightVictories,
+        MemberStatusCounter.WinsOverOthers,
+        MemberStatusCounter.ClassesSkipped,
+    ];
+    private static readonly MemberStatusCounter[] RecordGrades = [MemberStatusCounter.AcademicGrade, MemberStatusCounter.SportsGrade, MemberStatusCounter.ClubGrade];
+
     private const int OpinionFlagCount = 61;
     private const int OpinionFlagOffset = 4;
     private const int DefaultRosterOpinion = 9;
@@ -71,16 +82,6 @@ internal sealed partial class CampusSocialState
 
     internal IndividualRecord ReadIndividualRecord(int seat, RosterMember member, MemberProgress? saved)
     {
-        MemberStatusCounter[] counters =
-        [
-            MemberStatusCounter.PartnerCount,
-            MemberStatusCounter.EncounterPartnerCount,
-            MemberStatusCounter.Rejections,
-            MemberStatusCounter.FightVictories,
-            MemberStatusCounter.WinsOverOthers,
-            MemberStatusCounter.ClassesSkipped,
-        ];
-        MemberStatusCounter[] grades = [MemberStatusCounter.AcademicGrade, MemberStatusCounter.SportsGrade, MemberStatusCounter.ClubGrade];
         var items = new string[RecordItemCount];
         var partners = new string[RecordItemCount];
         for (int index = 0; index < items.Length; index++)
@@ -88,7 +89,7 @@ internal sealed partial class CampusSocialState
             items[index] = RosterCard.ReadRecordItem(member.NativeCard, (CreatorItem)index);
             partners[index] = saved?.Memory.EncounterPartners.ElementAtOrDefault(index)?.Trim() ?? "";
         }
-        var counterValues = Array.ConvertAll(counters, SavedDisplayCounter);
+        var counterValues = Array.ConvertAll(RecordCounters, SavedDisplayCounter);
         var actor = LiveActor(seat, member);
         if (actor is not null)
         {
@@ -99,7 +100,7 @@ internal sealed partial class CampusSocialState
             }
         }
 
-        int[] assessmentOutcomes = Array.ConvertAll(grades, ReadGrade);
+        int[] assessmentOutcomes = Array.ConvertAll(RecordGrades, ReadGrade);
         string recordNotes = RosterCard.ReadRecordDescription(member.NativeCard);
 
         counterValues[0] = RomanceCounter(seat, 0) ?? counterValues[0];

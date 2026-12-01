@@ -64,8 +64,9 @@ public static partial class RosterCard
 
     internal static CreatorCardSnapshot ReadCreator(byte[] card, string filename, IReadOnlyList<CreatorCardField> fields)
     {
-        var member = ReadNative(card, filename);
-        int previewLength = PreviewLength(card);
+        var layout = ReadLayout(card);
+        var member = ProjectMember(card, filename, layout);
+        int previewLength = layout.PreviewBytes;
         var payload = member.NativeCard!.AsSpan(previewLength);
         var values = new Dictionary<string, uint>(StringComparer.Ordinal);
         foreach (var field in fields)
@@ -73,7 +74,7 @@ public static partial class RosterCard
 
         return new CreatorCardSnapshot
         {
-            Member = member with { Wardrobe = WardrobeFile.Read(member) },
+            Member = member with { Wardrobe = WardrobeFile.Decode(payload.Slice(WardrobeFile.Offset, WardrobeFile.Size)) },
             Description = ReadCreatorText(payload.Slice(NativeDescriptionOffset, CreatorDescriptionBytes)),
             Cover = card[..previewLength],
             Portrait = member.Portrait.Length == 0 ? [] : payload[V103HeaderSize..^NativeLengthBytes].ToArray(),
@@ -89,10 +90,12 @@ public static partial class RosterCard
             throw new InvalidDataException("Invalid character data.");
 
         byte[] payload;
+        byte? sourceGender = null;
         if (importedCard.Length > 0)
         {
-            ReadNative(importedCard, "");
-            payload = NativeFields(importedCard)[..NativePortraitLengthOffset].ToArray();
+            var layout = ReadLayout(importedCard);
+            sourceGender = layout.Gender;
+            payload = importedCard.AsSpan(layout.PreviewBytes, NativePortraitLengthOffset).ToArray();
         }
         else
         {
@@ -125,7 +128,7 @@ public static partial class RosterCard
             Club = payload[NativeClubOffset],
             Portrait = Convert.ToBase64String(snapshot.Portrait),
             NativeCard = WriteCreatorCardBytes(snapshot.Cover, payload, snapshot.Portrait),
-            ImportedCardData = importedCard.Length > 0 && CardGender(importedCard) == member.Gender ? importedCard : null
+            ImportedCardData = sourceGender == member.Gender ? importedCard : null
         };
     }
 
@@ -136,15 +139,17 @@ public static partial class RosterCard
 
     private static byte[] WriteCreatorCardBytes(ReadOnlySpan<byte> cover, ReadOnlySpan<byte> nativeFields, ReadOnlySpan<byte> portrait)
     {
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-        writer.Write(cover);
-        writer.Write(nativeFields);
-        writer.Write((uint)portrait.Length);
-        writer.Write(portrait);
-        writer.Write((uint)(V103HeaderSize + portrait.Length + NativeLengthBytes));
+        int portraitLengthOffset = checked(cover.Length + nativeFields.Length);
+        int portraitOffset = checked(portraitLengthOffset + sizeof(uint));
+        int sizeOffset = checked(portraitOffset + portrait.Length);
+        var card = new byte[checked(sizeOffset + NativeLengthBytes)];
+        cover.CopyTo(card);
+        nativeFields.CopyTo(card.AsSpan(cover.Length));
+        BinaryPrimitives.WriteUInt32LittleEndian(card.AsSpan(portraitLengthOffset), (uint)portrait.Length);
+        portrait.CopyTo(card.AsSpan(portraitOffset));
+        BinaryPrimitives.WriteUInt32LittleEndian(card.AsSpan(sizeOffset), (uint)(V103HeaderSize + portrait.Length + NativeLengthBytes));
 
-        return stream.ToArray();
+        return card;
     }
 
     private static byte[] DefaultCreatorPayload()
@@ -250,7 +255,7 @@ public static partial class RosterCard
         return CreatorItemStart + (int)item * NativeNameBytes;
     }
 
-    private static void WriteCreatorText(Span<byte> target, string unicodeText)
+    private static void WriteCreatorText(Span<byte> target, ReadOnlySpan<char> unicodeText)
     {
         target.Fill(byte.MaxValue);
         // Unicode lives losslessly in the editor document; this is only the legacy runtime adapter.
@@ -272,12 +277,13 @@ public static partial class RosterCard
 
     private static string ReadCreatorText(ReadOnlySpan<byte> bytes)
     {
-        var decoded = bytes.ToArray()
-            .Select(
-                b => (byte)(b ^ byte.MaxValue))
-            .TakeWhile(
-                b => b != 0)
-            .ToArray();
+        int length = bytes.IndexOf(byte.MaxValue);
+        if (length < 0)
+            length = bytes.Length;
+
+        Span<byte> decoded = length <= CreatorDescriptionBytes ? stackalloc byte[length] : new byte[length];
+        for (int index = 0; index < length; index++)
+            decoded[index] = (byte)~bytes[index];
 
         return ShiftJis.GetString(decoded);
     }

@@ -49,7 +49,7 @@ internal sealed class PpAssetIndex
 
     internal byte[]? Read(string pack, string member, ArchiveFileCache? handles)
     {
-        if (string.IsNullOrWhiteSpace(pack) || pack.IndexOfAny(['/', '\\', ':']) >= 0)
+        if (string.IsNullOrWhiteSpace(pack) || pack.AsSpan().IndexOfAny('/', '\\', ':') >= 0)
         {
             return null;
         }
@@ -152,25 +152,28 @@ internal sealed class PpAssetIndex
         }
 
         var members = new Dictionary<string, Member>(StringComparer.OrdinalIgnoreCase);
-        Span<byte> name = stackalloc byte[Sb3NameSize];
-        Span<byte> sizeBytes = stackalloc byte[sizeof(uint)];
-        for (int i = 0; i < memberCount; i++)
+        const int BatchMembers = 128;
+        Span<byte> names = stackalloc byte[BatchMembers * Sb3NameSize];
+        Span<byte> sizes = stackalloc byte[BatchMembers * sizeof(uint)];
+        for (int first = 0; first < memberCount;)
         {
-            stream.Position = sizeTable + (long)i * sizeof(uint);
-            stream.ReadExactly(sizeBytes);
-            uint memberByteCount = BinaryPrimitives.ReadUInt32LittleEndian(sizeBytes);
-            if (memberByteCount > archiveLength - payloadOffset)
+            int count = Math.Min(BatchMembers, memberCount - first);
+            stream.Position = sizeTable + (long)first * sizeof(uint);
+            stream.ReadExactly(sizes[..(count * sizeof(uint))]);
+            stream.Position = Sb3HeaderPrefixSize + (long)first * Sb3NameSize;
+            stream.ReadExactly(names[..(count * Sb3NameSize)]);
+            for (int index = 0; index < count; index++)
             {
-                return null;
-            }
+                uint memberByteCount = BinaryPrimitives.ReadUInt32LittleEndian(sizes[(index * sizeof(uint))..]);
+                if (memberByteCount > archiveLength - payloadOffset)
+                    return null;
 
-            stream.Position = Sb3HeaderPrefixSize + (long)i * Sb3NameSize;
-            stream.ReadExactly(name);
-            DecodeSb3(name);
-            string memberName = ReadName(name);
-            var entry = new Member(payloadOffset, memberByteCount);
-            members.TryAdd(memberName, entry);
-            payloadOffset += memberByteCount;
+                var name = names.Slice(index * Sb3NameSize, Sb3NameSize);
+                DecodeSb3(name);
+                members.TryAdd(ReadName(name), new Member(payloadOffset, memberByteCount));
+                payloadOffset += memberByteCount;
+            }
+            first += count;
         }
 
         return payloadOffset == archiveLength ? members : null;

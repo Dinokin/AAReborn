@@ -7,6 +7,7 @@ namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
+    private static readonly CameraFocusPoint[] FocusPoints = Enum.GetValues<CameraFocusPoint>();
     private TextureRect? _cameraMarker;
     private bool _cameraMarkerActive;
     private const ulong MaximumFocusClickMilliseconds = 200;
@@ -37,12 +38,13 @@ public partial class EncounterScreen
 
         Vector3? focusTarget = null;
         float nearest = float.PositiveInfinity;
-        float halfFov = Mathf.DegToRad(_camera.Fov) * 0.5f;
+        float fovTangent = Mathf.Tan(Mathf.DegToRad(_camera.Fov) * 0.5f);
+        float near = _camera.Near;
         var renderSize = _camera.GetViewport().GetVisibleRect().Size;
         var logicalScale = (Vector2)FrameSize / renderSize;
-        foreach (bool initiator in new[] { true, false })
+        foreach (bool initiator in (ReadOnlySpan<bool>)[true, false])
         {
-            foreach (var point in Enum.GetValues<CameraFocusPoint>())
+            foreach (var point in FocusPoints)
             {
                 if (_motion.ParticipantFocusPoint(point, initiator) is not { } position || _camera.IsPositionBehind(position))
                 {
@@ -52,12 +54,12 @@ public partial class EncounterScreen
                 var projected = _camera.UnprojectPosition(position) * logicalScale;
                 float distance = click.Position.DistanceTo(projected);
                 float depth = -_camera.ToLocal(position).Z;
-                if (depth < _camera.Near)
+                if (depth < near)
                 {
                     continue;
                 }
 
-                float radius = FrameSize.Y / (Mathf.Tan(halfFov) * depth) * 0.5f;
+                float radius = FrameSize.Y / (fovTangent * depth) * 0.5f;
                 if (distance <= radius && distance < nearest)
                 {
                     nearest = distance;

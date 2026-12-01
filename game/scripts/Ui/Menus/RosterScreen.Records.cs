@@ -330,6 +330,7 @@ public partial class RosterScreen
             IndividualSecondaryCounterX,
             IndividualCounterTop,
             individualRecord.Counters[5]);
+        Texture2D? partnerPlaceholderTexture = null;
         for (int detailSlot = 0; detailSlot < IndividualGradeCount; detailSlot++)
         {
             int assessmentOutcome = individualRecord.Grades[detailSlot];
@@ -344,7 +345,7 @@ public partial class RosterScreen
             AddRecordImage(view, gradeTexture, gradeBounds);
             if (string.IsNullOrEmpty(individualRecord.Partners[detailSlot]))
             {
-                Texture2D? partnerPlaceholderTexture = Assets.Instance.Texture("sp_13_03_00.bmp");
+                partnerPlaceholderTexture ??= Assets.Instance.Texture("sp_13_03_00.bmp");
                 float partnerPlaceholderY = PartnersTop + detailSlot * RecordRowStep;
                 Rect2 partnerPlaceholderBounds = new Rect2(
                     GradeX,

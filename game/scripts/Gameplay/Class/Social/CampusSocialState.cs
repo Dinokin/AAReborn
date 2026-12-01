@@ -16,11 +16,6 @@ internal enum CampusAbility
     Club = 2
 }
 
-internal readonly record struct CampusHomeStudyTargetState(
-    int DaysLovers,
-    int PairCount,
-    int Compatibility);
-
 internal sealed record CampusSocialOutcome(
     int Action,
     int InitiatorSeat,
@@ -116,7 +111,7 @@ internal sealed partial class CampusSocialState
         return (action == (int)CampusAction.AskAboutLove || subject != initiator) && subject != recipient && _actors.ContainsKey(subject);
     }
 
-    internal bool CanPlayerConverse(int action, int recipient, int? subject = null)
+    internal bool CanPlayerConverse(int action, int recipient, int? subject)
     {
         return CanConverse(action, _playerSeat, recipient) &&
         (action is >= (int)CampusAction.SpreadGoodRumor and <= (int)CampusAction.AskAboutLove
@@ -208,7 +203,7 @@ internal sealed partial class CampusSocialState
         int initiatorSeat,
         int recipientSeat,
         int aboutSeat,
-        Func<int>? draw = null,
+        Func<int> draw,
         Action<CampusSocialOutcome>? beforeEffects = null)
     {
         return CanAttemptAbout(
@@ -292,12 +287,14 @@ internal sealed partial class CampusSocialState
         int invitationRow = -1;
         if (action >= (int)CampusAction.StudyTogether)
         {
-            var outstanding = recipient.Status.OtherInvitations(initiatorSeat).ToArray();
-            if (outstanding.Length != 0)
+            foreach (int invitedSeat in recipient.Status.OtherInvitations(initiatorSeat))
             {
-                bool hasUnlovedInvitation = outstanding.Any(
-                    HasUnlovedInvitation);
-                invitationRow = hasUnlovedInvitation ? 38 : 39;
+                if (HasUnlovedInvitation(invitedSeat))
+                {
+                    invitationRow = 38;
+                    break;
+                }
+                invitationRow = 39;
             }
         }
 
@@ -774,23 +771,6 @@ internal sealed partial class CampusSocialState
         return (int)_recent.GetValueOrDefault(actionHistoryKey).Total;
     }
 
-    internal CampusHomeStudyTargetState HomeStudyTargetState(int ownerSeat, int counterpartSeat)
-    {
-        if (!_actors.TryGetValue(ownerSeat, out var actor))
-        {
-            return default;
-        }
-
-        int daysLovers = actor.DaysLovers(counterpartSeat);
-        int pairCount = actor.Status.PairEncounterCount(counterpartSeat);
-        int compatibility = actor.CompatibilityWith(counterpartSeat);
-
-        return new(
-            daysLovers,
-            pairCount,
-            compatibility);
-    }
-
     internal bool HasDailyAcceptedSent(int ownerSeat, int action)
     {
         return _daily.Any(
@@ -826,7 +806,7 @@ internal sealed partial class CampusSocialState
 
     internal IEnumerable<CampusSocialEvent> History(int ownerSeat, int historyType)
     {
-        return _actors.TryGetValue(ownerSeat, out var actor) ? actor.Events(historyType) : [];
+        return _actors.TryGetValue(ownerSeat, out var actor) ? actor.Status.Events(historyType) : [];
     }
 
     internal bool HasHistoryEvent(
@@ -836,12 +816,22 @@ internal sealed partial class CampusSocialState
         int? maxClass,
         params int[] seats)
     {
-        return History(ownerSeat, historyType).Any(
-            historyEvent => (historyValue is null || historyEvent.Payload == historyValue) &&
-            (maxClass is null || historyEvent.Class <= maxClass) && seats.Select(
-                (seat, index) => (seat, index)).All(
-                    pair =>
-                pair.seat < 0 || pair.index < historyEvent.Seats.Length && historyEvent.Seats[pair.index] == pair.seat));
+        foreach (var historyEvent in History(ownerSeat, historyType))
+        {
+            if ((historyValue is null || historyEvent.Payload == historyValue) && (maxClass is null || historyEvent.Class <= maxClass) && MatchesSeats(historyEvent))
+                return true;
+        }
+
+        return false;
+
+        bool MatchesSeats(CampusSocialEvent historyEvent)
+        {
+            for (int index = 0; index < seats.Length; index++)
+                if (!historyEvent.MatchesSeat(index, seats[index]))
+                    return false;
+
+            return true;
+        }
     }
 
     internal bool HasHistorySeat(
@@ -992,6 +982,7 @@ internal sealed partial class CampusSocialState
         }
 
         var seatsByCharacter = classData.Roster.ToDictionary(entry => entry.Value.CharacterId, entry => entry.Key);
+        Dictionary<int, MemberProgress?>? originalBySeat = null;
         foreach (var (seat, member) in classData.Roster)
         {
             if (_actors.TryGetValue(seat, out var actor))
@@ -1000,7 +991,7 @@ internal sealed partial class CampusSocialState
                 actor.IsPlayer = seat == _playerSeat;
                 continue;
             }
-            var original = Original(seat);
+            var original = SavedProgress(seat);
             Actor newActor = new Actor(seat, member, original, seatsByCharacter)
             {
                 IsPlayer = seat == _playerSeat
@@ -1023,19 +1014,24 @@ internal sealed partial class CampusSocialState
                 }
 
                 RelationProgress? saved = null;
-                if (Original(otherSeat) is not null && Original(ownerSeat) is { } original)
-                {
-                    original.Relationships.TryGetValue(classData.Roster[otherSeat].CharacterId, out saved);
-                }
+                if (SavedProgress(ownerSeat) is { } ownerProgress && SavedProgress(otherSeat) is not null)
+                    ownerProgress.Relationships.TryGetValue(classData.Roster[otherSeat].CharacterId, out saved);
 
                 var relation = new CampusSocialRelation(saved);
                 _relationships.Add(relationshipKey, relation);
             }
         }
 
-        MemberProgress? Original(int seat)
+        MemberProgress? SavedProgress(int seat)
         {
-            return classData.ProgressForSeat(seat);
+            originalBySeat ??= [];
+            if (!originalBySeat.TryGetValue(seat, out var progress))
+            {
+                progress = classData.ProgressForSeat(seat);
+                originalBySeat.Add(seat, progress);
+            }
+
+            return progress;
         }
     }
 
@@ -1346,7 +1342,7 @@ internal sealed partial class CampusSocialState
                 return;
             }
 
-            bool noContactHistory = !Events(0).Any(
+            bool noContactHistory = !Status.Events(0).Any(
                 contactEvent =>
                 {
                     byte historySeat = (byte)targetSeat;
@@ -1434,20 +1430,15 @@ internal sealed partial class CampusSocialState
             Status.ClearContact(targetSeat);
         }
 
-        internal IEnumerable<CampusSocialEvent> Events(int historyType)
-        {
-            return Status.Events(historyType);
-        }
-
         internal bool HasEvent(
             int historyType,
             int? historyValue,
             int? maxClass,
-            int firstSeat = -1,
+            int firstSeat,
             int secondSeat = -1,
             int thirdSeat = -1)
         {
-            return Events(historyType).Any(
+            return Status.Events(historyType).Any(
                 historyEvent => (historyValue is null || historyEvent.Payload == historyValue) &&
                 (maxClass is null || historyEvent.Class <= maxClass) && historyEvent.Matches(firstSeat, secondSeat, thirdSeat));
         }

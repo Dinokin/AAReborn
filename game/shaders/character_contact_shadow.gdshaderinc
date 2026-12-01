@@ -65,9 +65,11 @@ vec4 character_shadow_offsets(vec2 jitter_uv, int layer) {
 }
 
 float character_shadow_filtered_tap(vec2 uv, float depth_limit) {
+	if (!(all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))))
+		return 0.0;
 	vec2 packed_depth = textureLod(character_shadow_map, uv, 0.0).rg;
 	float blocker = packed_depth.r + packed_depth.g / CONTACT_SHADOW_DEPTH_PACK_SCALE;
-	return float(blocker < depth_limit && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))));
+	return float(blocker < depth_limit);
 }
 
 vec2 character_shadow_contour_extension(vec3 normal) {
@@ -105,49 +107,45 @@ float character_shadow_filtered(vec3 center, vec2 jitter_uv, vec2 contour_extens
 	return occlusion / CONTACT_SHADOW_TOTAL_TAPS;
 }
 
-float character_shadow_tap(
-	vec2 uv,
-	vec2 center,
-	float depth,
-	vec2 slope,
-	float neck_receiver) {
-	vec2 minimum_uv = vec2(0.0);
-	vec2 maximum_uv = vec2(1.0);
-	bvec2 below_minimum = lessThan(uv, minimum_uv);
-	bvec2 at_or_above_maximum = greaterThanEqual(uv, maximum_uv);
-	if (any(below_minimum) || any(at_or_above_maximum)) {
+struct CharacterShadowReceiver {
+	vec2 map_extent;
+	ivec2 maximum_texel;
+	vec2 center_texel;
+	float depth;
+	vec2 slope;
+	float neck_receiver;
+};
+
+float character_shadow_tap(vec2 uv, CharacterShadowReceiver receiver) {
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) {
 		return 0.0;
 	}
 	// Interpolate coverage. Interpolating depth and caster identity blends unrelated surfaces at creases.
-	ivec2 map_size = textureSize(character_shadow_map, 0);
-	vec2 map_extent = vec2(map_size);
-	vec2 pixel = uv * map_extent - CONTACT_SHADOW_TEXEL_CENTER;
+	vec2 pixel = uv * receiver.map_extent - CONTACT_SHADOW_TEXEL_CENTER;
 	vec2 pixel_floor = floor(pixel);
 	ivec2 base = ivec2(pixel_floor);
 	vec2 fraction = fract(pixel);
 	ivec2 minimum_texel = ivec2(0);
-	ivec2 maximum_texel = map_size - 1;
-	ivec2 lo = clamp(base, minimum_texel, maximum_texel);
+	ivec2 lo = clamp(base, minimum_texel, receiver.maximum_texel);
 	ivec2 next_texel = base + 1;
-	ivec2 hi = clamp(next_texel, minimum_texel, maximum_texel);
+	ivec2 hi = clamp(next_texel, minimum_texel, receiver.maximum_texel);
 	// Compare with the receiver's depth at each texel, so its own slope does not cast bands onto it.
-	vec2 center_texel = center * map_extent - CONTACT_SHADOW_TEXEL_CENTER;
-	vec2 low_depth = slope * (vec2(lo) - center_texel) / map_extent;
-	vec2 high_depth = slope * (vec2(hi) - center_texel) / map_extent;
+	vec2 low_depth = receiver.slope * (vec2(lo) - receiver.center_texel) / receiver.map_extent;
+	vec2 high_depth = receiver.slope * (vec2(hi) - receiver.center_texel) / receiver.map_extent;
 	vec3 top_left_depth = texelFetch(character_shadow_map, lo, 0).rgb;
-	float top_left_receiver = depth + low_depth.x + low_depth.y;
-	float top_left = character_shadow_compare(top_left_depth, top_left_receiver, neck_receiver);
+	float top_left_receiver = receiver.depth + low_depth.x + low_depth.y;
+	float top_left = character_shadow_compare(top_left_depth, top_left_receiver, receiver.neck_receiver);
 	ivec2 top_right_texel = ivec2(hi.x, lo.y);
 	vec3 top_right_depth = texelFetch(character_shadow_map, top_right_texel, 0).rgb;
-	float top_right_receiver = depth + high_depth.x + low_depth.y;
-	float top_right = character_shadow_compare(top_right_depth, top_right_receiver, neck_receiver);
+	float top_right_receiver = receiver.depth + high_depth.x + low_depth.y;
+	float top_right = character_shadow_compare(top_right_depth, top_right_receiver, receiver.neck_receiver);
 	ivec2 bottom_left_texel = ivec2(lo.x, hi.y);
 	vec3 bottom_left_depth = texelFetch(character_shadow_map, bottom_left_texel, 0).rgb;
-	float bottom_left_receiver = depth + low_depth.x + high_depth.y;
-	float bottom_left = character_shadow_compare(bottom_left_depth, bottom_left_receiver, neck_receiver);
+	float bottom_left_receiver = receiver.depth + low_depth.x + high_depth.y;
+	float bottom_left = character_shadow_compare(bottom_left_depth, bottom_left_receiver, receiver.neck_receiver);
 	vec3 bottom_right_depth = texelFetch(character_shadow_map, hi, 0).rgb;
-	float bottom_right_receiver = depth + high_depth.x + high_depth.y;
-	float bottom_right = character_shadow_compare(bottom_right_depth, bottom_right_receiver, neck_receiver);
+	float bottom_right_receiver = receiver.depth + high_depth.x + high_depth.y;
+	float bottom_right = character_shadow_compare(bottom_right_depth, bottom_right_receiver, receiver.neck_receiver);
 	float top = mix(top_left, top_right, fraction.x);
 	float bottom = mix(bottom_left, bottom_right, fraction.x);
 	return mix(top, bottom, fraction.y);
@@ -180,23 +178,17 @@ float character_contact_shadow(vec3 world_position, vec4 receiver, vec2 pixel, b
 	vec2 minimum_slope = vec2(-CONTACT_SHADOW_MAXIMUM_SLOPE);
 	vec2 maximum_slope = vec2(CONTACT_SHADOW_MAXIMUM_SLOPE);
 	slope = clamp(slope, minimum_slope, maximum_slope);
+	ivec2 map_size = textureSize(character_shadow_map, 0);
+	vec2 map_extent = vec2(map_size);
+	vec2 center_texel = uv * map_extent - CONTACT_SHADOW_TEXEL_CENTER;
+	CharacterShadowReceiver shadow_receiver = CharacterShadowReceiver(map_extent, map_size - 1, center_texel, depth, slope, neck_receiver);
 	float occlusion = 0.0;
 	for (int i = 0; i < CONTACT_SHADOW_KERNEL_ITERATIONS; i++) {
 		vec4 offset = character_shadow_offsets(jitter_uv, i);
 		vec2 first_uv = uv + offset.xy * CONTACT_SHADOW_SAMPLE_RADIUS;
-		occlusion += character_shadow_tap(
-			first_uv,
-			uv,
-			depth,
-			slope,
-			neck_receiver);
+		occlusion += character_shadow_tap(first_uv, shadow_receiver);
 		vec2 second_uv = uv + offset.zw * CONTACT_SHADOW_SAMPLE_RADIUS;
-		occlusion += character_shadow_tap(
-			second_uv,
-			uv,
-			depth,
-			slope,
-			neck_receiver);
+		occlusion += character_shadow_tap(second_uv, shadow_receiver);
 		if (i + 1 == CONTACT_SHADOW_EARLY_PAIRS && (occlusion == 0.0 || occlusion == CONTACT_SHADOW_EARLY_TAPS)) {
 			return occlusion / CONTACT_SHADOW_EARLY_TAPS;
 		}

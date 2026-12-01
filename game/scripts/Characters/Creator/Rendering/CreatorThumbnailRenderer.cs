@@ -182,7 +182,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         string catalogField,
         int choiceId,
         int gender,
-        string? fileName = null)
+        string? fileName)
     {
         catalogField = CreatorCatalog.ThumbnailField(catalogField);
         var document = CreatorDocument.New(gender);

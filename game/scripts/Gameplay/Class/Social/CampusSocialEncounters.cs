@@ -160,13 +160,12 @@ internal sealed partial class CampusSocialState
 
     // 4839D0 records 490CE0 snapshots and compatibility before the intervenor's
     // dialogue. 43B7B0 skips the ordinary pair aftermath when a third actor exists.
-    internal void RecordInterruptedEncounterExit(CampusEncounterRequest request, CampusEncounterSession session,
-        Func<int>? draw = null)
+    internal void RecordInterruptedEncounterExit(CampusEncounterSession session)
     {
         FinalizeEncounter(
-            request,
+            session.Request,
             session,
-            draw,
+            null,
             applyAftermath: false);
     }
 

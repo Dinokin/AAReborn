@@ -49,26 +49,7 @@ internal static class OriginalWardrobeCatalog
                 continue;
             }
 
-            bool onePiece = row[2] != "0";
-            bool skirt = row[3] != "0";
-            bool underwear = row[11] != "0";
-            byte socks = Socks(row[4]);
-            byte indoorShoes = Selection(row[15]);
-            byte outdoorShoes = Selection(row[16]);
-            int editableParts = Parts(row, BaseEditablePartsColumn);
-            bool selectableSocks = row[4] == "1";
-            var baseStyle = new Style(
-                id,
-                "jg2p06_00_00",
-                onePiece,
-                skirt,
-                underwear,
-                socks,
-                indoorShoes,
-                outdoorShoes,
-                editableParts,
-                selectableSocks);
-            styles.TryAdd(id, baseStyle);
+            styles.TryAdd(id, ReadStyle(row, id, "jg2p06_00_00", BaseEditablePartsColumn));
         }
 
         const string registry = "jg2p_00_00_00_00.lst";
@@ -83,30 +64,20 @@ internal static class OriginalWardrobeCatalog
                     continue;
                 }
 
-                bool onePiece = row[6] != "0";
-                bool skirt = row[7] != "0";
-                bool underwear = row[15] != "0";
-                byte socks = Socks(row[8]);
-                byte indoorShoes = Selection(row[19]);
-                byte outdoorShoes = Selection(row[20]);
-                int editableParts = Parts(row, RegisteredEditablePartsColumn);
-                bool selectableSocks = row[8] == "1";
-                var registeredStyle = new Style(
-                    id,
-                    pack,
-                    onePiece,
-                    skirt,
-                    underwear,
-                    socks,
-                    indoorShoes,
-                    outdoorShoes,
-                    editableParts,
-                    selectableSocks);
-                styles.TryAdd(id, registeredStyle);
+                styles.TryAdd(id, ReadStyle(row, id, pack, RegisteredEditablePartsColumn));
             }
         }
 
         return styles.Values.ToList();
+    }
+
+    private static Style ReadStyle(string[] row, int id, string pack, int editableParts)
+    {
+        string socks = row[editableParts - 1];
+
+        return new(id, pack, row[editableParts - 3] != "0", row[editableParts - 2] != "0",
+            row[editableParts + 6] != "0", Socks(socks), Selection(row[editableParts + 10]),
+            Selection(row[editableParts + 11]), Parts(row, editableParts), socks == "1");
     }
 
     private static byte Socks(string socksToken)

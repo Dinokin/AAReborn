@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Buffers;
 using System.Buffers.Binary;
 using Concentus;
@@ -355,8 +356,15 @@ internal static class AudioDecoder
     {
         int byteCount = samples.Length * sizeof(short);
         var pcmBytes = pcmOutput.GetSpan(byteCount);
-        for (int i = 0; i < samples.Length; i++)
-            BinaryPrimitives.WriteInt16LittleEndian(pcmBytes[(i * sizeof(short))..], samples[i]);
+        if (BitConverter.IsLittleEndian)
+        {
+            MemoryMarshal.AsBytes(samples).CopyTo(pcmBytes);
+        }
+        else
+        {
+            for (int i = 0; i < samples.Length; i++)
+                BinaryPrimitives.WriteInt16LittleEndian(pcmBytes[(i * sizeof(short))..], samples[i]);
+        }
 
         pcmOutput.Advance(byteCount);
     }

@@ -49,10 +49,8 @@ internal sealed class OriginalEncounterExpressions
         }
     }
 
-    internal sealed record StateEntry(int State, int Action, EncounterExpressionCondition Conditions, FaceEntry Face);
-    internal sealed record VoiceEntry(int VoiceId, FaceEntry Face);
-    internal readonly List<StateEntry> StateRows = [];
-    internal readonly List<VoiceEntry> VoiceRows = [];
+    private readonly Dictionary<(int State, int Action), Dictionary<EncounterExpressionCondition, List<FaceEntry>>> _stateFaces = [];
+    internal readonly Dictionary<int, List<FaceEntry>> VoiceFaces = [];
 
     internal OriginalEncounterExpressions(byte[] states, byte[] voices)
     {
@@ -72,17 +70,44 @@ internal sealed class OriginalEncounterExpressions
                 if (stateRow[2].Contains(Conditions[conditionIndex], StringComparison.Ordinal))
                     conditions |= (EncounterExpressionCondition)(1 << conditionIndex);
             }
-            var face = ReadFace(stateRow, 3);
-            StateRows.Add(new(stateIndex, actionIndex, conditions, face));
+            var key = (stateIndex, actionIndex);
+            if (!_stateFaces.TryGetValue(key, out var byCondition))
+                _stateFaces.Add(key, byCondition = []);
+
+            if (!byCondition.TryGetValue(conditions, out var faces))
+                byCondition.Add(conditions, faces = []);
+
+            faces.Add(ReadFace(stateRow, 3));
         }
         foreach (var voiceRow in OriginalTableFormat.ReadEncounterRows(voices))
         {
             if (voiceRow.Length < VoiceColumnCount || !int.TryParse(voiceRow[0], out int voiceId))
                 continue;
 
-            var face = ReadFace(voiceRow, 1);
-            VoiceRows.Add(new(voiceId, face));
+            if (!VoiceFaces.TryGetValue(voiceId, out var faces))
+                VoiceFaces.Add(voiceId, faces = []);
+
+            faces.Add(ReadFace(voiceRow, 1));
         }
+    }
+
+    internal List<FaceEntry>? StateFaces(int state, int action, EncounterExpressionCondition conditions)
+    {
+        if (!_stateFaces.TryGetValue((state, action), out var byCondition))
+            return null;
+
+        List<FaceEntry>? selected = null;
+        var highest = EncounterExpressionCondition.None;
+        foreach (var (required, faces) in byCondition)
+        {
+            if (required >= highest && (required & conditions) == required)
+            {
+                highest = required;
+                selected = faces;
+            }
+        }
+
+        return selected;
     }
 
     private static FaceEntry ReadFace(string[] faceRow, int firstFaceColumn)

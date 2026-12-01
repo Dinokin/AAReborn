@@ -106,6 +106,7 @@ void vertex() {
 	float eye_facing = dot(n, eye);
 	float clamped_eye_facing = max(eye_facing, 0.0);
 	float ramp_y = 1.0 - clamped_eye_facing;
+	native_gloss_weight = vec3(0.0);
 	shadow_suppression = 0.0;
 	if (native_lighting) {
 		vec3 contribution = vec3(0.0);
@@ -117,6 +118,13 @@ void vertex() {
 			contribution += native_light_diffuse[i] * amount;
 			ramp_x += native_light_flags[i].x * amount;
 			shadow_suppression += native_light_flags[i].y * amount;
+			if (gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR) {
+				vec3 native_half_direction = eye + direction;
+				vec3 native_half_normal = normalize(native_half_direction);
+				float native_specular_facing = dot(n, native_half_normal);
+				float native_specular_amount = clamp(native_specular_facing, 0.0, 1.0);
+				native_gloss_weight += native_light_specular[i] * pow(native_specular_amount, gloss_power);
+			}
 		}
 		toon_uv = vec2(clamp(ramp_x, 0.0, 1.0), ramp_y);
 		shadow_suppression = clamp(shadow_suppression, 0.0, 1.0);
@@ -151,24 +159,12 @@ void vertex() {
 	shadow_position_and_facing = vec4(shadow_world_position, shadow_facing);
 	vec2 gloss_uv = UV;
 	float gloss_weight = 0.0;
-	native_gloss_weight = vec3(0.0);
-	if (gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR) {
-		if (native_lighting) {
-			for (int i = 0; i < native_light_count; i++) {
-				vec3 direction = native_light_flags[i].z > CHARACTER_TOON_CAMERA_LIGHT_THRESHOLD ? normalize(INV_VIEW_MATRIX[2].xyz) : native_light_directions[i];
-				vec3 native_half_direction = eye + direction;
-				vec3 native_half_normal = normalize(native_half_direction);
-				float native_specular_facing = dot(n, native_half_normal);
-				float native_specular_amount = clamp(native_specular_facing, 0.0, 1.0);
-				native_gloss_weight += native_light_specular[i] * pow(native_specular_amount, gloss_power);
-			}
-		} else {
-			vec3 half_direction = eye + key;
-			vec3 half_normal = normalize(half_direction);
-			float specular_facing = dot(n, half_normal);
-			float specular_amount = clamp(specular_facing, 0.0, 1.0);
-			gloss_weight = pow(specular_amount, gloss_power);
-		}
+	if (gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR && !native_lighting) {
+		vec3 half_direction = eye + key;
+		vec3 half_normal = normalize(half_direction);
+		float specular_facing = dot(n, half_normal);
+		float specular_amount = clamp(specular_facing, 0.0, 1.0);
+		gloss_weight = pow(specular_amount, gloss_power);
 	} else if (gloss_mode == CHARACTER_TOON_GLOSS_REFLECTION) {
 		vec3 radial_position = (gloss_reference * vec4(VERTEX, 1.0)).xyz;
 		vec3 radial = normalize(radial_position);

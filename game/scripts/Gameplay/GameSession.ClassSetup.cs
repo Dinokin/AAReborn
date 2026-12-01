@@ -1,7 +1,6 @@
 using AAReborn.Storage.Cards;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
-using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
 using Godot;
 
@@ -16,11 +15,6 @@ internal enum RosterRandomization
 
 public partial class GameSession
 {
-    internal static InvalidClassHeaderName? ValidateNewClass(ClassData draft)
-    {
-        return ClassSaveFile.ValidateHeaderNames(draft);
-    }
-
     internal RosterRandomization RandomizeRoster()
     {
         if (_active is not { } active)

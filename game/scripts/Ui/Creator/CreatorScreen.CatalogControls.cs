@@ -111,7 +111,7 @@ public partial class CreatorScreen
 
     private void CatalogField(string key, int nativeChoiceCount)
     {
-        string label = CreatorDocument.Fields.First(field => field.Key == key).Label;
+        string label = CreatorDocument.FieldsByKey[key].Label;
         var choices = Enumerable.Range(0, nativeChoiceCount)
             .Select(slot => new CreatorCatalog.Choice(slot, $"{label} {slot + 1}")).ToList();
         int selected = (int)Document.Get(key);
@@ -253,13 +253,8 @@ public partial class CreatorScreen
         {
             return choice.Id != 0;
         }
-        if (CreatorCatalog.HairPart(catalogField) is { } hairKind)
-        {
-            var hair = CreatorCatalog.Hairs(hairKind).FirstOrDefault(
-                hair => hair.Id == choice.Id);
-
-            return hair is not null && hair.Model.Length > 0;
-        }
+        if (CreatorCatalog.HairPart(catalogField).HasValue)
+            return choice.HasHairModel;
 
         return true;
     }
@@ -326,7 +321,7 @@ public partial class CreatorScreen
             }
 
             var filtered = options.Where(
-                option => !hair || option.Id.ToString("00").Contains(_hairSearch.Trim(), StringComparison.Ordinal));
+                option => !hair || _hairSearch.Length == 0 || option.Id.ToString("00").Contains(_hairSearch, StringComparison.Ordinal));
             Button? selectedButton = null;
             foreach (var choice in filtered)
             {

@@ -130,7 +130,7 @@ internal sealed class CharacterFaceEffects
                 continue;
             }
 
-            for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+            for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
             {
                 if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is ShaderMaterial material)
                 {

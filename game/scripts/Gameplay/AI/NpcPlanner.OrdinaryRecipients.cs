@@ -15,16 +15,11 @@ internal sealed partial class NpcPlanner
 
     // These 57E960 flags are shared by every recipient/about column. Keep their
     // conditions separate from execution eligibility and the shipped coefficients.
-    private void EmitOrdinarySharedRecipientFlags(
-        SortedSet<int> coefficientRows,
-        int actionId,
-        int actorSeat,
-        NpcCandidate evaluatedCandidate,
-        int? listener,
-        CampusPeriod period,
-        ClassData details,
-        CampusSocialState social)
+    private void EmitOrdinarySharedRecipientFlags(SortedSet<int> coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, RecipientAffection affection)
     {
+        var ((actorSeat, _), period, details, social) = inputs;
+        var (actionId, evaluatedCandidate, listener, _) = evaluation;
+        var (love, lover, primaryAxes) = affection;
         int recipient = evaluatedCandidate.Seat;
         bool canJoinEvaluatedCandidateEncounterTriad = social.IsTriadWithActiveRecipientEligible(actorSeat, recipient, details.CycleDay);
 
@@ -34,8 +29,6 @@ internal sealed partial class NpcPlanner
         bool encounter = CampusSocialState.IsEncounterConversation(actionId);
         var actor = details.Roster[actorSeat];
         var member = details.Roster[recipient];
-        int love = social.RelationshipLevel(actorSeat, recipient, 0);
-        bool lover = social.HasLover(actorSeat, recipient);
         bool sameGender = actor.Gender == member.Gender;
         int orientation = OrientationPair(actorSeat, sameGender, social);
         var history = social.EncounterTargetState(actorSeat, recipient);
@@ -43,15 +36,7 @@ internal sealed partial class NpcPlanner
         var roster = details.Roster.Keys;
         var actorActivity = social.AiActivity(actorSeat);
         var recipientActivity = social.AiActivity(recipient);
-        EmitOrdinaryHistoryFlags(
-            coefficientRows,
-            actionId,
-            actorSeat,
-            evaluatedCandidate,
-            listener,
-            period,
-            details,
-            social);
+        var (highest, matchesPreviousLoveRecord) = EmitOrdinaryHistoryFlags(coefficientRows, evaluation, inputs, affection);
         if (!encounter)
         {
             bool evaluatedCandidateIsPlayer = recipient == details.PlayerSeat;
@@ -127,31 +112,15 @@ internal sealed partial class NpcPlanner
         }
 
         int virtue = social.Virtue(actorSeat);
-        var (highest, matchesPreviousLoveRecord) = LoveRanks(
-            actorSeat,
-            recipient,
-            social);
 
         {
-            bool zeroVirtueWithPrimaryHateForCandidate = virtue == 0 && HasPrimaryAxis(
-                social,
-                actorSeat,
-                recipient,
-                3);
+            bool zeroVirtueWithPrimaryHateForCandidate = virtue == 0 && ((primaryAxes & RelationshipAxes.Hate) != 0);
 
             AddCoefficientRowIf(coefficientRows, 39, zeroVirtueWithPrimaryHateForCandidate);
-            bool oneVirtueWithPrimaryDislikeOrHateForCandidate = virtue == 1 && (HasPrimaryAxis(
-                social,
-                actorSeat,
-                recipient,
-                2) || HasPrimaryAxis(
-                    social,
-                    actorSeat,
-                    recipient,
-                    3));
+            bool oneVirtueWithPrimaryDislikeOrHateForCandidate = virtue == 1 && ((primaryAxes & (RelationshipAxes.Dislike | RelationshipAxes.Hate)) != 0);
 
             AddCoefficientRowIf(coefficientRows, 40, oneVirtueWithPrimaryDislikeOrHateForCandidate);
-            bool twoVirtueWithNeutralLoveForCandidate = virtue == 2 && love == 2;
+            bool twoVirtueWithNeutralLoveForCandidate = virtue == 2 && (love == 2 || actionId == (int)CampusAction.StudyAtHome && love > 2);
 
             AddCoefficientRowIf(coefficientRows, 41, twoVirtueWithNeutralLoveForCandidate);
             bool threeVirtueWithoutStrongLoveForCandidate = virtue == 3 && love != 0;
@@ -595,8 +564,6 @@ internal sealed partial class NpcPlanner
 
         AddCoefficientRowIf(coefficientRows, 359, candidateTracksSomeoneElse);
         AddCoefficientRowIf(coefficientRows, 360, apology.LacksSharedOrLateApologyCause);
-
-        return;
 
         IEnumerable<CampusSocialEvent> PairHistory(int ownerSeat, int firstHistoryType, int secondHistoryType)
         {

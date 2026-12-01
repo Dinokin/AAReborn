@@ -11,6 +11,48 @@ internal static class OriginalTableFormat
     private const float MissingCoefficient = -1;
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
+    internal static Range? FindRow(ReadOnlySpan<byte> table, int index, bool splitCarriageReturns = false)
+    {
+        if (index < 0)
+            return null;
+
+        int start = 0;
+        for (int row = 0; start <= table.Length; row++)
+        {
+            var tail = table[start..];
+            int newline = splitCarriageReturns ? tail.IndexOfAny((byte)'\r', (byte)'\n') : tail.IndexOf((byte)'\n');
+            if (row == index)
+                return start..(newline < 0 ? table.Length : start + newline);
+
+            if (newline < 0)
+                break;
+
+            start += newline + 1;
+            if (splitCarriageReturns && table[start - 1] == '\r' && start < table.Length && table[start] == '\n')
+                start++;
+        }
+
+        return null;
+    }
+
+    internal static ReadOnlySpan<byte> Column(ReadOnlySpan<byte> row, int index)
+    {
+        if (index < 0)
+            throw new IndexOutOfRangeException();
+
+        for (int column = 0; column < index; column++)
+        {
+            int separator = row.IndexOf((byte)'\t');
+            if (separator < 0)
+                return [];
+
+            row = row[(separator + 1)..];
+        }
+        int end = row.IndexOf((byte)'\t');
+
+        return end < 0 ? row : row[..end];
+    }
+
     internal static IEnumerable<string> ReadLines(byte[]? bytes)
     {
         if (bytes is null)

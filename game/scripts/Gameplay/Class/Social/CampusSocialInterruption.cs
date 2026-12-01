@@ -176,7 +176,9 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    private int ContestResult(int intervenorSeat, int selected, int partner)
+    // 44D210 uses the same 588410 / jg2_01_00_14 evaluator as ordinary three-way contests.
+    // Its first role is the NPC intervenor, not always PC.
+    internal int ContestResult(int intervenorSeat, int selected, int partner)
     {
         // 0x588410 and 0x58F3A0 evaluate the five possible outcomes against jg2_01_00_14.
         var weights = _contestWeights ??= ReadInterruptionTable("jg2_01_00_14.lst", ContestWeightRows, ContestOutcomeCount);
@@ -189,25 +191,26 @@ internal sealed partial class CampusSocialState
         bool selectedLover = HasLover(partner, selected);
         int loveDifference = RelationshipCount(partner, intervenorSeat, 0) - RelationshipCount(partner, selected, 0);
         var actor = _actors[partner];
-        float[] scores = new float[ContestOutcomeCount];
-        for (int scoreColumn = 0; scoreColumn < scores.Length; scoreColumn++)
+        var scores = new float[ContestOutcomeCount];
+        if (IsNeutral(partner, intervenorSeat) && IsNeutral(partner, selected))
         {
-            if (IsNeutral(partner, intervenorSeat) && IsNeutral(partner, selected))
+            Array.Copy(weights[0], scores, scores.Length);
+        }
+        else
+        {
+            int relationRow = ContestPreferenceRow(playerLover, selectedLover, loveDifference);
+            bool indecisive = actor.HasTrait(ContestIndecisiveTrait);
+            bool chivalrous = actor.HasTrait(ContestChivalrousTrait);
+            int pardonRow = actor.HasTrait(PardonTraitIndex) ? IsNeutral(intervenorSeat, selected) || IsNeutral(selected, intervenorSeat) ? 4 : 3 : -1;
+            bool singleminded = playerLover != selectedLover && actor.HasTrait(ContestSinglemindedTrait);
+            for (int column = 0; column < scores.Length; column++)
             {
-                scores[scoreColumn] = weights[0][scoreColumn];
-                continue;
+                scores[column] = weights[relationRow][column] +
+                    (indecisive ? weights[1][column] : 0) +
+                    (chivalrous ? weights[2][column] : 0) +
+                    (pardonRow >= 0 ? weights[pardonRow][column] : 0) +
+                    (singleminded ? weights[12][column] : 0);
             }
-            int relation = (playerLover, selectedLover) switch
-            {
-                (true, true) => Math.Abs(loveDifference) > ContestBothLoversDifferenceThreshold ? 6 : 5,
-                (false, false) => Math.Abs(loveDifference) > ContestNeitherLoversDifferenceThreshold ? 8 : 7,
-                _ => (playerLover ? loveDifference : -loveDifference) switch { >= ContestPreferredDifferenceMinimum => 9, < ContestOtherDifferenceMaximumExclusive => 10, _ => 11 },
-            };
-            scores[scoreColumn] = weights[relation][scoreColumn] +
-                (actor.HasTrait(ContestIndecisiveTrait) ? weights[1][scoreColumn] : 0) +
-                (actor.HasTrait(ContestChivalrousTrait) ? weights[2][scoreColumn] : 0) +
-                (actor.HasTrait(PardonTraitIndex) ? weights[IsNeutral(intervenorSeat, selected) || IsNeutral(selected, intervenorSeat) ? 4 : 3][scoreColumn] : 0) +
-                (playerLover != selectedLover && actor.HasTrait(ContestSinglemindedTrait) ? weights[12][scoreColumn] : 0);
         }
 
         float top = scores.Max();
@@ -221,21 +224,40 @@ internal sealed partial class CampusSocialState
             return ContestPriorityScoreColumn;
         }
 
-        var leaders = Enumerable.Range(0, ContestOrdinaryOutcomeCount)
-            .Where(
-                candidateColumn => scores[candidateColumn] == top)
-            .ToArray();
-        if (leaders.Length != 1)
+        int leader = -1;
+        for (int column = 0; column < ContestOrdinaryOutcomeCount; column++)
         {
-            return ContestFallbackResult;
-        }
+            if (scores[column] != top)
+                continue;
+            if (leader >= 0)
+                return ContestFallbackResult;
 
-        return leaders[0] switch
+            leader = column;
+        }
+        if (leader < 0)
+            return ContestFallbackResult;
+
+        return leader switch
         {
             0 => loveDifference == 0 ? CampusRandom.Draw() % ContestWinnerCount : loveDifference > 0 ? 0 : 1,
             1 => playerLover ? 0 : 1,
             2 => playerLover ? 1 : 0,
             _ => actor.HasTrait(PardonTraitIndex) ? 3 : 2,
+        };
+    }
+
+    private static int ContestPreferenceRow(bool firstLover, bool secondLover, int difference)
+    {
+        return (firstLover, secondLover) switch
+        {
+            (true, true) => Math.Abs(difference) > ContestBothLoversDifferenceThreshold ? 6 : 5,
+            (false, false) => Math.Abs(difference) > ContestNeitherLoversDifferenceThreshold ? 8 : 7,
+            _ => (firstLover ? difference : -difference) switch
+            {
+                >= ContestPreferredDifferenceMinimum => 9,
+                < ContestOtherDifferenceMaximumExclusive => 10,
+                _ => 11
+            }
         };
     }
 

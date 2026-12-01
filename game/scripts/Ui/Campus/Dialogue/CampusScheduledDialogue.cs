@@ -16,13 +16,18 @@ internal static class CampusScheduledDialogue
 
     internal static string[] Read(byte[] table, CampusHomeroomSelection selection)
     {
-        var lines = Read(table, selection.Row).ToList();
-        foreach (int additionalMessageRow in selection.AdditionalRows)
+        IEnumerable<string> MessageLines()
         {
-            lines.AddRange(Read(table, additionalMessageRow).Take(1));
+            foreach (string line in OriginalScheduledMessages.ReadMessage(table, selection.Row))
+                yield return line;
+
+            if (selection.AdditionalRow is { } row && OriginalScheduledMessages.ReadMessage(table, row).FirstOrDefault() is { } extra)
+                yield return extra;
         }
+
+        var lines = MessageLines().Take(MaximumMessageLines).ToArray();
         // Native 454650 substitutes only the first @ found across the message lines.
-        for (int messageLineIndex = 0; messageLineIndex < lines.Count; messageLineIndex++)
+        for (int messageLineIndex = 0; messageLineIndex < lines.Length; messageLineIndex++)
         {
             int marker = lines[messageLineIndex].IndexOf('@');
             if (marker < 0)
@@ -34,6 +39,6 @@ internal static class CampusScheduledDialogue
             break;
         }
 
-        return lines.Take(MaximumMessageLines).ToArray();
+        return lines;
     }
 }

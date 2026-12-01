@@ -140,8 +140,8 @@ public partial class EncounterScreen
     private bool EncounterEyeHighlightsVisible(bool initiator)
     {
         // 0x492391 checks the first ranked relationship axis for a receiving participant.
-        int ownerSeat = initiator ? _request.InitiatorSeat : _request.RecipientSeat;
-        int partnerSeat = initiator ? _request.RecipientSeat : _request.InitiatorSeat;
+        int ownerSeat = initiator ? Session.Request.InitiatorSeat : Session.Request.RecipientSeat;
+        int partnerSeat = initiator ? Session.Request.RecipientSeat : Session.Request.InitiatorSeat;
         var leadingAxis = (HostileRelationshipAxis?)GameSession.Instance.Social.LeadingRelationshipAxis(ownerSeat, partnerSeat);
 
         return leadingAxis is not (HostileRelationshipAxis.Dislike or HostileRelationshipAxis.Hate);
@@ -187,7 +187,7 @@ public partial class EncounterScreen
                 EncounterEndingPhase.Recovery => EncounterEyeTiming.Recovery,
                 _ => throw new InvalidOperationException("Unknown encounter ending phase.")
             };
-        int seat = face.Initiator ? _request.InitiatorSeat : _request.RecipientSeat;
+        int seat = face.Initiator ? Session.Request.InitiatorSeat : Session.Request.RecipientSeat;
         var condition = FaceMood(seat) switch
         {
             EncounterMood.Embarrassed => EncounterEyeCondition.Embarrassed,

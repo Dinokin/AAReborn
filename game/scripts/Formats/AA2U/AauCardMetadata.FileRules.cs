@@ -9,32 +9,34 @@ internal sealed partial class AauCardMetadata
 {
     private readonly record struct ArchiveRulePath(string Archive, string Member);
 
-    private readonly Dictionary<AauFileOverrideKind, TagRange> _fileRuleBlocks = [];
+    private AauFileOverrideKind? _editedFileKind;
+    private TagRange? _fileRuleBlock;
 
     private void TrackFileRules(BinaryReader reader, AauFileOverrideKind kind, int start)
     {
-        if (!SkipAppearance)
-            _fileRuleBlocks[kind] = new TagRange(start, (int)reader.BaseStream.Position);
+        if (kind == _editedFileKind && !SkipAppearance)
+            _fileRuleBlock = new TagRange(start, (int)reader.BaseStream.Position);
     }
 
     internal static byte[] RewriteFileRules(byte[] card, AauFileOverrideKind kind, IReadOnlyList<AauFileOverride> rules)
     {
         var preview = RosterCard.PreviewLength(card);
         var original = RosterCard.AauChunk(card.AsSpan(0, preview));
-        var parsed = original.IsEmpty ? new AauCardMetadata() : Read(card, preview, false);
+        var edit = new AauCardMetadata { _editedFileKind = kind };
+        var parsed = original.IsEmpty ? edit : ReadCard(card, preview, false, edit);
         if (parsed is null || rules.Count > MaximumRows)
             throw new InvalidDataException("Could not edit AA2U file rules.");
 
-        var metadata = original.IsEmpty ? NewMetadata() : original[TagPrefixBytes..^TagBytes].ToArray();
+        var metadata = original.IsEmpty ? NewMetadata() : original[TagPrefixBytes..^TagBytes];
         var insert = parsed._parsedEnd == 0 ? metadata.Length : parsed._parsedEnd;
-        var block = parsed._fileRuleBlocks.GetValueOrDefault(kind, new TagRange(insert, insert));
+        var block = parsed._fileRuleBlock ?? new TagRange(insert, insert);
 
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        writer.Write(metadata.AsSpan(0, block.Start));
+        writer.Write(metadata[..block.Start]);
         if (rules.Count > 0)
             WriteFileRules(writer, kind, rules);
-        writer.Write(metadata.AsSpan(block.End));
+        writer.Write(metadata[block.End..]);
 
         return ReplaceMetadata(card, preview, stream.GetBuffer().AsSpan(0, (int)stream.Length));
     }
@@ -56,21 +58,21 @@ internal sealed partial class AauCardMetadata
         return rewritten;
     }
 
-    internal static byte[]? CreatorSaveChunk(ReadOnlySpan<byte> chunk, byte[]? existingCard)
+    internal static byte[]? CreatorSaveChunk(ReadOnlyMemory<byte> chunk, byte[]? existingCard)
     {
-        var existingChunk = existingCard is null ? [] : RosterCard.AauChunkFromCard(existingCard);
-        if (chunk.SequenceEqual(existingChunk))
+        ReadOnlyMemory<byte> existingChunk = existingCard is null ? default : RosterCard.AauChunkMemory(existingCard, RosterCard.PreviewLength(existingCard));
+        if (chunk.Span.SequenceEqual(existingChunk.Span))
             return null;
 
-        var metadata = chunk.IsEmpty ? [] : chunk[TagPrefixBytes..^TagBytes];
-        var existingMetadata = existingChunk.IsEmpty ? [] : existingChunk[TagPrefixBytes..^TagBytes];
+        var metadata = chunk.IsEmpty ? default : chunk[TagPrefixBytes..^TagBytes];
+        var existingMetadata = existingChunk.IsEmpty ? default : existingChunk[TagPrefixBytes..^TagBytes];
         var appearanceEnd = ReadRecognizedEnd(metadata);
         var existingAppearanceEnd = ReadRecognizedEnd(existingMetadata);
-        var existingOpaque = existingMetadata[existingAppearanceEnd..];
-        if (metadata[appearanceEnd..].SequenceEqual(existingOpaque))
+        var existingOpaque = existingMetadata.Span[existingAppearanceEnd..];
+        if (metadata.Span[appearanceEnd..].SequenceEqual(existingOpaque))
             return null;
 
-        if (existingAppearanceEnd == 0 && existingMetadata.StartsWith("sreV"u8))
+        if (existingAppearanceEnd == 0 && existingMetadata.Span.StartsWith("sreV"u8))
             return existingChunk.ToArray();
 
         var metadataLength = appearanceEnd + existingOpaque.Length;
@@ -79,20 +81,20 @@ internal sealed partial class AauCardMetadata
 
         var rewritten = new byte[TagPrefixBytes + metadataLength + TagBytes];
         var payload = rewritten.AsSpan(TagPrefixBytes, metadataLength);
-        metadata[..appearanceEnd].CopyTo(payload);
+        metadata.Span[..appearanceEnd].CopyTo(payload);
         existingOpaque.CopyTo(payload[appearanceEnd..]);
         WriteMetadataChunk(rewritten, payload);
 
         return rewritten;
     }
 
-    private static int ReadRecognizedEnd(ReadOnlySpan<byte> metadata)
+    private static int ReadRecognizedEnd(ReadOnlyMemory<byte> metadata)
     {
         if (metadata.IsEmpty)
             return 0;
 
-        using var reader = new BinaryReader(new MemoryStream(metadata.ToArray(), false));
-        var parsed = new AauCardMetadata { _moduleReader = new AauModuleReader(reader) };
+        using var reader = new BinaryReader(BinaryFormat.Open(metadata));
+        var parsed = new AauCardMetadata { _moduleReader = new AauModuleReader(reader, discardPrograms: true) };
         try
         {
             parsed.ReadTags(reader);

@@ -61,8 +61,8 @@ internal static class CampusEncounterInterruptionEffects
         const int passiveTrait = 19;
         const int passiveTraitRow = 20;
         const int arousedAxis = 6;
-        int[] moodTraits = [9, 10, 11, 18, 12, 17, 13, 14, 15];
-        int[] traitRows = [10, 11, 12, 19, 13, 18, 14, 15, 16];
+        ReadOnlySpan<int> moodTraits = [9, 10, 11, 18, 12, 17, 13, 14, 15];
+        ReadOnlySpan<int> traitRows = [10, 11, 12, 19, 13, 18, 14, 15, 16];
         var points = new int[moodTraits.Length];
 
         for (int moodAxis = 0; moodAxis < points.Length; moodAxis++)

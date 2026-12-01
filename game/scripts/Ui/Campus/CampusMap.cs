@@ -248,10 +248,17 @@ public partial class CampusMap : Control
             return;
         }
 
-        var tile = _rooms.Values.FirstOrDefault(
-            tile => tile.Button.IsHovered()) ??
-            _rooms.Values.FirstOrDefault(
-                tile => tile.Button.HasFocus(ignoreHiddenFocus: true));
+        RoomTile? tile = null;
+        foreach (var candidate in _rooms.Values)
+        {
+            if (candidate.Button.IsHovered())
+            {
+                tile = candidate;
+                break;
+            }
+            if (tile is null && candidate.Button.HasFocus(ignoreHiddenFocus: true))
+                tile = candidate;
+        }
         _focusBackground!.Visible = tile is not null;
         _roomName.Visible = tile is not null;
         _focusGlow!.Visible = tile is not null && !tile.Shade.Visible;

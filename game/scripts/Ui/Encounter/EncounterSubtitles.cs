@@ -38,11 +38,17 @@ internal partial class EncounterSubtitles : Control
         SetProcess(false);
     }
 
-    internal void Begin(AudioStreamPlayer player, string? text, string speakerName, bool loop = false)
+    internal void Begin(AudioStreamPlayer player, string? text, string speakerName, bool loop)
     {
-        Clear(player);
         if (text is null)
+        {
+            Clear(player);
             return;
+        }
+
+        int previous = _captions.FindIndex(caption => caption.Player == player);
+        if (previous >= 0)
+            RemoveCaption(previous);
 
         var label = new Label
         {

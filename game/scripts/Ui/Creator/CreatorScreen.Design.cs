@@ -5,6 +5,14 @@ namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
+    private static readonly CreatorSection[] FaceSections = [CreatorSection.Shape, CreatorSection.Eyes, CreatorSection.Brows, CreatorSection.Details];
+    private static readonly CreatorSection[] HairSections = [CreatorSection.Style, CreatorSection.Color];
+    private static readonly CreatorSection[] ClothingSections = [CreatorSection.Outfit, CreatorSection.Colors, CreatorSection.Meshes];
+    private static readonly CreatorSection[] PersonalitySections = [CreatorSection.Character, CreatorSection.Traits, CreatorSection.Preferences];
+    private static readonly CreatorSection[] AauSections = [CreatorSection.Sliders, CreatorSection.FileOverrides, CreatorSection.Styles, CreatorSection.Modules];
+    private static readonly CreatorSection[] IdentitySections = [CreatorSection.Profile];
+    private static readonly CreatorSection[] FemaleBodySections = [CreatorSection.Figure, CreatorSection.Chest, CreatorSection.Skin, CreatorSection.Details];
+    private static readonly CreatorSection[] MaleBodySections = [CreatorSection.Figure, CreatorSection.Skin, CreatorSection.Details];
     private const int StageGradientDimension = 512;
     private const int ChromeLabelFontSize = 11;
     private const int ChromeControlFontSize = 11;
@@ -453,14 +461,14 @@ public partial class CreatorScreen
         }
         CreatorSection[] names = _category switch
         {
-            CreatorCategory.Face => [CreatorSection.Shape, CreatorSection.Eyes, CreatorSection.Brows, CreatorSection.Details],
-            CreatorCategory.Hair => [CreatorSection.Style, CreatorSection.Color],
-            CreatorCategory.Body => Document.Gender == 1 ? [CreatorSection.Figure, CreatorSection.Chest, CreatorSection.Skin, CreatorSection.Details] : [CreatorSection.Figure, CreatorSection.Skin, CreatorSection.Details],
-            CreatorCategory.Clothing => [CreatorSection.Outfit, CreatorSection.Colors, CreatorSection.Meshes],
-            CreatorCategory.Personality => [CreatorSection.Character, CreatorSection.Traits, CreatorSection.Preferences],
-            CreatorCategory.AAU => [CreatorSection.Sliders, CreatorSection.FileOverrides, CreatorSection.Styles, CreatorSection.Modules],
-            CreatorCategory.Identity => [CreatorSection.Profile],
-            _ => [CreatorSection.Profile]
+            CreatorCategory.Face => FaceSections,
+            CreatorCategory.Hair => HairSections,
+            CreatorCategory.Body => Document.Gender == 1 ? FemaleBodySections : MaleBodySections,
+            CreatorCategory.Clothing => ClothingSections,
+            CreatorCategory.Personality => PersonalitySections,
+            CreatorCategory.AAU => AauSections,
+            CreatorCategory.Identity => IdentitySections,
+            _ => IdentitySections
         };
         if (!names.Contains(Section))
         {

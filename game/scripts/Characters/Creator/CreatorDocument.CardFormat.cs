@@ -15,7 +15,8 @@ internal sealed partial class CreatorDocument
     internal static CreatorDocument Import(byte[] cardBytes, string name)
     {
         var snapshot = RosterCard.ReadCreator(cardBytes, name, Fields);
-        var imported = cardBytes.ToArray();
+        var native = snapshot.Member.NativeCard!;
+        var imported = snapshot.Member.ImportedCardData ?? (native.Length == cardBytes.Length ? native : cardBytes.ToArray());
         var styles = AauCardMetadata.ReadStyles(imported);
         var projectionBase = styles.Count > 1 ? RosterCard.CreateStyleProjectionBase(snapshot.Member.NativeCard!, BlankPreview()) : [];
 
@@ -52,6 +53,21 @@ internal sealed partial class CreatorDocument
         AauModuleCardData ReadPrograms()
         {
             return AauCardMetadata.ReadEditablePrograms(imported);
+        }
+    }
+
+    internal static void ValidateOverwrite(byte[] card)
+    {
+        RosterCard.ReadLayout(card);
+        var styles = AauCardMetadata.ReadStyles(card);
+        if (styles.Count < 2)
+            return;
+
+        var projectionBase = RosterCard.CreateStyleProjectionBase(card, BlankPreview());
+        for (int index = 1; index < styles.Count; index++)
+        {
+            var projection = AauCardMetadata.ProjectStyleCard(card, projectionBase, styles[index]);
+            RosterCard.ReadLayout(projection);
         }
     }
 
@@ -150,7 +166,7 @@ internal sealed partial class CreatorDocument
                 throw new InvalidDataException("Could not read embedded AAU assets.");
             }
             overrides ??= new CardModelOverrides();
-            var originalReferences = overrides.ReferencedAssetPaths();
+            var originalReferences = overrides.ReferencedAssetPaths;
             var assets = new Dictionary<string, CharacterEmbeddedAsset>(StringComparer.OrdinalIgnoreCase);
             if (!blob.IsEmpty)
                 foreach (var asset in overrides.EmbeddedAssets())
@@ -169,7 +185,7 @@ internal sealed partial class CreatorDocument
                         {
                             assets.Add(path, new(path, asset));
                         }
-                        else if (blob.IsEmpty || !originalReferences.Contains(path, StringComparer.OrdinalIgnoreCase))
+                        else if (blob.IsEmpty || !originalReferences.Contains(path))
                         {
                             throw new InvalidDataException($"Character asset is missing: {path}");
                         }
@@ -198,7 +214,7 @@ internal sealed partial class CreatorDocument
 
         return new(RosterCard.WriteStandalone(member, native.AsSpan(0, preview), finalChunk, blob), looseAssets);
 
-        void AddReferences(ReadOnlySpan<byte> chunk, byte[] card)
+        void AddReferences(ReadOnlyMemory<byte> chunk, byte[] card)
         {
             foreach (string path in AauCardMetadata.ReadReferencedAssetPaths(chunk))
                 references.Add(EffectiveTexturePath(path, Appearance));
@@ -212,7 +228,7 @@ internal sealed partial class CreatorDocument
     private static byte[] AppearanceChunk(CreatorLook look)
     {
         int preview = look.Card.Length == 0 ? 0 : RosterCard.PreviewLength(look.Card);
-        var chunk = RosterCard.AauChunk(look.Card.AsSpan(0, preview));
+        var chunk = RosterCard.AauChunkMemory(look.Card, preview);
         if (look.FileRulesEdited)
         {
             var rules = AauCardMetadata.Read(look.Card, preview, loadAssets: false)?.ImportedFileOverrides ?? [];
@@ -235,8 +251,9 @@ internal sealed partial class CreatorDocument
         }
         string name = Path.GetFileName(path);
         CharacterFileOverride[] rules = appearance?.FileOverrides ?? [];
-        foreach (var rule in rules.Reverse())
+        for (int index = rules.Length - 1; index >= 0; index--)
         {
+            var rule = rules[index];
             if (rule.InputPath.Equals(name, StringComparison.OrdinalIgnoreCase))
             {
                 return "override/" + rule.OutputPath.Replace('\\', '/');

@@ -34,36 +34,16 @@ internal sealed class EncounterExpressions(byte[] states, byte[] voices)
 
     internal CharacterFaceExpression? SelectState(EncounterExpressionState state, EncounterExpressionAction action, EncounterExpressionCondition conditions)
     {
-        var candidates = _catalog.StateRows.Where(
-            stateEntry => stateEntry.State == (int)state && stateEntry.Action == (int)action && (stateEntry.Conditions & conditions) == stateEntry.Conditions).ToArray();
-        if (candidates.Length == 0)
-        {
-            candidates = _catalog.StateRows.Where(
-                stateEntry => stateEntry.State == (int)state && stateEntry.Action == (int)EncounterExpressionAction.None && (stateEntry.Conditions & conditions) == stateEntry.Conditions).ToArray();
-        }
-        if (candidates.Length == 0)
-        {
-            return null;
-        }
-        var selectedConditions = candidates.Max(
-            stateEntry => stateEntry.Conditions);
-        var matching = candidates.Where(
-            stateEntry => stateEntry.Conditions == selectedConditions).ToArray();
-        int selected = Random.Shared.Next(matching.Length);
+        var matching = _catalog.StateFaces((int)state, (int)action, conditions);
+        if (matching is null && action != EncounterExpressionAction.None)
+            matching = _catalog.StateFaces((int)state, (int)EncounterExpressionAction.None, conditions);
 
-        return ToExpression(matching[selected].Face);
+        return matching is null ? null : ToExpression(matching[Random.Shared.Next(matching.Count)]);
     }
 
     internal CharacterFaceExpression? SelectVoice(int voiceId)
     {
-        var matching = _catalog.VoiceRows.Where(
-            voiceEntry => voiceEntry.VoiceId == voiceId).ToArray();
-        if (matching.Length == 0)
-            return null;
-
-        int selected = Random.Shared.Next(matching.Length);
-
-        return ToExpression(matching[selected].Face);
+        return _catalog.VoiceFaces.TryGetValue(voiceId, out var matching) ? ToExpression(matching[Random.Shared.Next(matching.Count)]) : null;
     }
 
     private static CharacterFaceExpression ToExpression(OriginalEncounterExpressions.FaceEntry face)

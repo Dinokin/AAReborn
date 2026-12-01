@@ -118,7 +118,11 @@ internal static partial class AauPrimitiveOperations
             return new(float.NaN);
 
         if (number.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-            return new((float)(negative ? -ParseHexFloat(number[2..]) : ParseHexFloat(number[2..])));
+        {
+            double magnitude = ParseHexFloat(number[2..]);
+
+            return new((float)(negative ? -magnitude : magnitude));
+        }
 
         return new((float)double.Parse(prefix.ValueSpan, NumberStyles.Float, CultureInfo.InvariantCulture));
     }

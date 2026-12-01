@@ -34,8 +34,10 @@ internal sealed partial class CampusSocialState
             return [];
         }
 
-        bool firstExempt = initiatorActor.HasTrait(SpecialAttackLuckyTrait) && !recipientActor.HasTrait(SpecialAttackLuckyTrait);
-        bool secondExempt = recipientActor.HasTrait(SpecialAttackLuckyTrait) && !initiatorActor.HasTrait(SpecialAttackLuckyTrait);
+        bool initiatorLucky = initiatorActor.HasTrait(SpecialAttackLuckyTrait);
+        bool recipientLucky = recipientActor.HasTrait(SpecialAttackLuckyTrait);
+        bool firstExempt = initiatorLucky && !recipientLucky;
+        bool secondExempt = recipientLucky && !initiatorLucky;
         PendingHomeroomNotices = PendingHomeroomNotices with
         {
             InjurySeatA = secondExempt ? PendingHomeroomNotices.InjurySeatA : attack.Recipient,
@@ -119,10 +121,15 @@ internal sealed partial class CampusSocialState
 
         bool hasOtherIntent = _actors.Keys.Any(
             opinionTargetSeat => actor.Opinion(opinionTargetSeat, SpecialAttackOtherOpinion));
-        bool hasInitiatorHistory = actor.Events(SpecialAttackMurderNoticeHistoryType).Any(
-            murderNoticeEvent => murderNoticeEvent.Matches(initiator));
-        bool hasRecipientHistory = actor.Events(SpecialAttackMurderNoticeHistoryType).Any(
-            murderNoticeEvent => murderNoticeEvent.Matches(-1, recipient));
+        bool hasInitiatorHistory = false;
+        bool hasRecipientHistory = false;
+        foreach (var notice in actor.Status.Events(SpecialAttackMurderNoticeHistoryType))
+        {
+            hasInitiatorHistory |= notice.Matches(initiator);
+            hasRecipientHistory |= notice.Matches(-1, recipient);
+            if (hasInitiatorHistory && hasRecipientHistory)
+                break;
+        }
 
         return !actor.Opinion(recipient, SpecialAttackLoverOpinion) && hasOtherIntent && hasInitiatorHistory && hasRecipientHistory;
     }

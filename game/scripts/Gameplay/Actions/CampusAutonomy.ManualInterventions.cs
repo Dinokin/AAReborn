@@ -103,11 +103,6 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private bool TryCancelManualIntervention(Routine routine)
-    {
-        return EndManualIntervention(routine, cancelled: true);
-    }
-
     private bool EndManualIntervention(Routine routine, bool cancelled)
     {
         if (!_manualInterventions.Remove(routine, out var roles))

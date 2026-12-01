@@ -213,6 +213,13 @@ internal sealed partial class CampusSocialState
         bool? formerLover = null;
         bool? highestLove = null;
         bool? highestLike = null;
+        bool? dominatesLove = null;
+        bool? dominatesLike = null;
+        bool? dominatesDislike = null;
+        bool? dominatesHate = null;
+        int? encounters = null;
+        CampusSocialRelation? reverseRelation = null;
+        bool checkedReverse = false;
         foreach (var field in fields)
         {
             if (relation is null && field is >= OpinionField.ReceivedPositiveCommand and <= OpinionField.LovedStudent)
@@ -225,66 +232,77 @@ internal sealed partial class CampusSocialState
             {
                 OpinionField.TogetherForever => owner.HasTrait(EvilTrait) && lover && owner.Opinion(targetSeat, ObservedLoverOpinion) && owner.Opinion(targetSeat, ObservedLoverLoveOpinion),
                 OpinionField.Revenge => owner.HasTrait(EvilTrait) && owner.Opinion(targetSeat, ObservedOtherOpinion) && owner.Opinion(targetSeat, ObservedOtherNeutralOpinion),
-                OpinionField.ReceivedPositiveCommand => (receivedHostile ??= HasAcceptedHostileCommand(owner, targetSeat, false)) && relation!.Levels[LoveRelationshipAxis] != StrongOpinionLevel && (relation.Dominates(LoveRelationshipAxis) || relation.Dominates(LikeRelationshipAxis)),
-                OpinionField.ReceivedNegativeCommand => (receivedHostile ??= HasAcceptedHostileCommand(owner, targetSeat, false)) && (relation!.Dominates(DislikeRelationshipAxis) || relation.Dominates(HateRelationshipAxis)),
-                OpinionField.SentPositiveCommand => (sentHostile ??= HasAcceptedHostileCommand(owner, targetSeat, true)) && relation!.Levels[LoveRelationshipAxis] != StrongOpinionLevel && (relation.Dominates(LoveRelationshipAxis) || relation.Dominates(LikeRelationshipAxis)),
-                OpinionField.SentNegativeCommand => (sentHostile ??= HasAcceptedHostileCommand(owner, targetSeat, true)) && (relation!.Dominates(DislikeRelationshipAxis) || relation.Dominates(HateRelationshipAxis)),
+                OpinionField.ReceivedPositiveCommand => (receivedHostile ??= HasAcceptedHostileCommand(owner, targetSeat, false)) && relation!.Levels[LoveRelationshipAxis] != StrongOpinionLevel && ((dominatesLove ??= relation!.Dominates(LoveRelationshipAxis)) || (dominatesLike ??= relation!.Dominates(LikeRelationshipAxis))),
+                OpinionField.ReceivedNegativeCommand => (receivedHostile ??= HasAcceptedHostileCommand(owner, targetSeat, false)) && ((dominatesDislike ??= relation!.Dominates(DislikeRelationshipAxis)) || (dominatesHate ??= relation!.Dominates(HateRelationshipAxis))),
+                OpinionField.SentPositiveCommand => (sentHostile ??= HasAcceptedHostileCommand(owner, targetSeat, true)) && relation!.Levels[LoveRelationshipAxis] != StrongOpinionLevel && ((dominatesLove ??= relation!.Dominates(LoveRelationshipAxis)) || (dominatesLike ??= relation!.Dominates(LikeRelationshipAxis))),
+                OpinionField.SentNegativeCommand => (sentHostile ??= HasAcceptedHostileCommand(owner, targetSeat, true)) && ((dominatesDislike ??= relation!.Dominates(DislikeRelationshipAxis)) || (dominatesHate ??= relation!.Dominates(HateRelationshipAxis))),
                 OpinionField.Unfamiliar => relation!.TokenCount < FamiliarOpinionTokenMinimum,
                 OpinionField.StrongDislike => relation!.Levels[DislikeRelationshipAxis] == StrongOpinionLevel,
-                OpinionField.ModerateDislike => relation!.Levels[DislikeRelationshipAxis] == ModerateOpinionLevel && relation.Dominates(DislikeRelationshipAxis),
+                OpinionField.ModerateDislike => relation!.Levels[DislikeRelationshipAxis] == ModerateOpinionLevel && (dominatesDislike ??= relation!.Dominates(DislikeRelationshipAxis)),
                 OpinionField.Curious => !lover && relation!.Counts[DislikeRelationshipAxis] == 0 && relation.Counts[HateRelationshipAxis] == 0,
                 OpinionField.FormerLoverLove => !lover && relation!.Levels[LoveRelationshipAxis] == StrongOpinionLevel && (formerLover ??= HasOpinionHistory(owner, targetSeat, FormerLoverHistory)),
-                OpinionField.FormerLoverLike => !lover && relation!.Dominates(LikeRelationshipAxis) && (formerLover ??= HasOpinionHistory(owner, targetSeat, FormerLoverHistory)),
+                OpinionField.FormerLoverLike => !lover && (dominatesLike ??= relation!.Dominates(LikeRelationshipAxis)) && (formerLover ??= HasOpinionHistory(owner, targetSeat, FormerLoverHistory)),
                 OpinionField.HighestLoveLover => lover && (highestLove ??= IsHighestRelationship(owner.Seat, targetSeat, LoveRelationshipAxis)),
-                OpinionField.LovingLover => lover && relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel && relation.Dominates(LoveRelationshipAxis),
+                OpinionField.LovingLover => lover && relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel && (dominatesLove ??= relation!.Dominates(LoveRelationshipAxis)),
                 OpinionField.NeutralLover => lover && relation!.Levels[LoveRelationshipAxis] == NeutralOpinionLevel && relation.Levels[DislikeRelationshipAxis] == NeutralOpinionLevel && relation.Levels[HateRelationshipAxis] == NeutralOpinionLevel,
-                OpinionField.NegativeLover => lover && (relation!.Levels[DislikeRelationshipAxis] != NeutralOpinionLevel || relation.Levels[HateRelationshipAxis] != NeutralOpinionLevel) && (relation.Dominates(DislikeRelationshipAxis) || relation.Dominates(HateRelationshipAxis)),
+                OpinionField.NegativeLover => lover && (relation!.Levels[DislikeRelationshipAxis] != NeutralOpinionLevel || relation.Levels[HateRelationshipAxis] != NeutralOpinionLevel) && ((dominatesDislike ??= relation!.Dominates(DislikeRelationshipAxis)) || (dominatesHate ??= relation!.Dominates(HateRelationshipAxis))),
                 OpinionField.HighestLove => !lover && (highestLove ??= IsHighestRelationship(owner.Seat, targetSeat, LoveRelationshipAxis)),
                 OpinionField.Angel => !lover && relation!.Levels[LoveRelationshipAxis] == StrongOpinionLevel && _highestPopularityTier >= AngelPopularityMinimum && _mostPopularSeats.Contains(targetSeat),
-                OpinionField.UnreciprocatedLove => !lover && relation!.Levels[LoveRelationshipAxis] == StrongOpinionLevel && subject is not null && OpinionRelationship(subject, owner.Seat)?.Levels[LoveRelationshipAxis] == NeutralOpinionLevel,
-                OpinionField.OneSidedLove => !lover && relation!.Levels[LoveRelationshipAxis] == StrongOpinionLevel && subject is not null && OpinionRelationship(subject, owner.Seat) is { } reverse && !reverse.Dominates(LoveRelationshipAxis),
+                OpinionField.UnreciprocatedLove => !lover && relation!.Levels[LoveRelationshipAxis] == StrongOpinionLevel && subject is not null && ReverseRelation()?.Levels[LoveRelationshipAxis] == NeutralOpinionLevel,
+                OpinionField.OneSidedLove => !lover && relation!.Levels[LoveRelationshipAxis] == StrongOpinionLevel && subject is not null && ReverseRelation() is { } reverse && !reverse.Dominates(LoveRelationshipAxis),
                 OpinionField.OtherStrongLove => !lover && relation!.Levels[LoveRelationshipAxis] == StrongOpinionLevel && !(highestLove ??= IsHighestRelationship(owner.Seat, targetSeat, LoveRelationshipAxis)),
-                OpinionField.ModerateLove => !lover && relation!.Levels[LoveRelationshipAxis] == ModerateOpinionLevel && relation.Dominates(LoveRelationshipAxis),
+                OpinionField.ModerateLove => !lover && relation!.Levels[LoveRelationshipAxis] == ModerateOpinionLevel && (dominatesLove ??= relation!.Dominates(LoveRelationshipAxis)),
                 OpinionField.Shameless => relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel && HasOpinionHistory(owner, targetSeat, IntrusionHistoryType, DayHistoryClass),
-                OpinionField.HateButLove => relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel && relation.Dominates(LoveRelationshipAxis) && (relation.Dominates(HateRelationshipAxis) || IsPositiveOpinionComparison(relation, HateRelationshipAxis)),
+                OpinionField.HateButLove => relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel && (dominatesLove ??= relation!.Dominates(LoveRelationshipAxis)) && ((dominatesHate ??= relation!.Dominates(HateRelationshipAxis)) || IsPositiveOpinionComparison(relation, HateRelationshipAxis)),
                 OpinionField.HighestLike => !lover && (highestLike ??= IsHighestRelationship(owner.Seat, targetSeat, LikeRelationshipAxis)),
                 OpinionField.OtherStrongLike => !lover && relation!.Levels[LikeRelationshipAxis] == StrongOpinionLevel && !(highestLike ??= IsHighestRelationship(owner.Seat, targetSeat, LikeRelationshipAxis)),
                 OpinionField.SharedPartner => !lover && relation!.Levels[LikeRelationshipAxis] != NeutralOpinionLevel && subject is not null && HasSharedEncounterPartner(owner, subject),
-                OpinionField.ModerateLike => !lover && relation!.Levels[LikeRelationshipAxis] == ModerateOpinionLevel && relation.Dominates(LikeRelationshipAxis),
-                OpinionField.EncounterInterest => !lover && owner.Status.PairEncounterCount(targetSeat) != 0 && (relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel || relation.Levels[LikeRelationshipAxis] != NeutralOpinionLevel),
-                OpinionField.InexperiencedInterest => !lover && owner.Status.PairEncounterCount(targetSeat) == 0 && relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel && relation.Levels[LikeRelationshipAxis] != NeutralOpinionLevel && relation.Counts[LoveRelationshipAxis] <= relation.Counts[LikeRelationshipAxis],
-                OpinionField.JealousOfLovers => relation!.Dominates(LikeRelationshipAxis) && !HasOpinionLover(owner) && subject is not null && HasOpinionLover(subject),
-                OpinionField.LoveRivals => !lover && relation!.Dominates(LikeRelationshipAxis) && subject is not null && HasSharedStrongLove(owner.Seat, targetSeat),
-                OpinionField.Classmate => !lover && owner.Seat != GameSession.TeacherSeat && targetSeat != GameSession.TeacherSeat && relation!.Dominates(LikeRelationshipAxis),
+                OpinionField.ModerateLike => !lover && relation!.Levels[LikeRelationshipAxis] == ModerateOpinionLevel && (dominatesLike ??= relation!.Dominates(LikeRelationshipAxis)),
+                OpinionField.EncounterInterest => !lover && (encounters ??= owner.Status.PairEncounterCount(targetSeat)) != 0 && (relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel || relation.Levels[LikeRelationshipAxis] != NeutralOpinionLevel),
+                OpinionField.InexperiencedInterest => !lover && (encounters ??= owner.Status.PairEncounterCount(targetSeat)) == 0 && relation!.Levels[LoveRelationshipAxis] != NeutralOpinionLevel && relation.Levels[LikeRelationshipAxis] != NeutralOpinionLevel && relation.Counts[LoveRelationshipAxis] <= relation.Counts[LikeRelationshipAxis],
+                OpinionField.JealousOfLovers => (dominatesLike ??= relation!.Dominates(LikeRelationshipAxis)) && !HasOpinionLover(owner) && subject is not null && HasOpinionLover(subject),
+                OpinionField.LoveRivals => !lover && (dominatesLike ??= relation!.Dominates(LikeRelationshipAxis)) && subject is not null && HasSharedStrongLove(owner.Seat, targetSeat),
+                OpinionField.Classmate => !lover && owner.Seat != GameSession.TeacherSeat && targetSeat != GameSession.TeacherSeat && (dominatesLike ??= relation!.Dominates(LikeRelationshipAxis)),
                 OpinionField.HighestHate => IsHighestRelationship(owner.Seat, targetSeat, HateRelationshipAxis),
                 OpinionField.SameGenderEnemy => relation!.Counts[HateRelationshipAxis] == FullHateTokenCount && subject is not null && owner.Gender == subject.Gender,
-                OpinionField.MaliciousHate => relation!.Dominates(HateRelationshipAxis) && owner.HasTrait(EvilTrait),
-                OpinionField.IntruderHate => relation!.Dominates(HateRelationshipAxis) && HasOpinionHistory(owner, targetSeat, IntrusionHistoryType),
-                OpinionField.LoveButHate => relation!.Levels[HateRelationshipAxis] != NeutralOpinionLevel && relation.Dominates(LikeRelationshipAxis) && (relation.Dominates(LoveRelationshipAxis) || IsPositiveOpinionComparison(relation, LoveRelationshipAxis)),
+                OpinionField.MaliciousHate => (dominatesHate ??= relation!.Dominates(HateRelationshipAxis)) && owner.HasTrait(EvilTrait),
+                OpinionField.IntruderHate => (dominatesHate ??= relation!.Dominates(HateRelationshipAxis)) && HasOpinionHistory(owner, targetSeat, IntrusionHistoryType),
+                OpinionField.LoveButHate => relation!.Levels[HateRelationshipAxis] != NeutralOpinionLevel && (dominatesLike ??= relation!.Dominates(LikeRelationshipAxis)) && ((dominatesLove ??= relation!.Dominates(LoveRelationshipAxis)) || IsPositiveOpinionComparison(relation, LoveRelationshipAxis)),
                 OpinionField.DifferentGenderEnemy => relation!.Counts[HateRelationshipAxis] == FullHateTokenCount && subject is not null && owner.Gender != subject.Gender,
                 OpinionField.StrongHate => relation!.Levels[HateRelationshipAxis] == StrongOpinionLevel,
-                OpinionField.ModerateHate => relation!.Levels[HateRelationshipAxis] == ModerateOpinionLevel && relation.Dominates(HateRelationshipAxis),
-                OpinionField.OrdinaryTeacher => !lover && targetSeat == GameSession.TeacherSeat && relation!.Dominates(DislikeRelationshipAxis),
-                OpinionField.HatedTeacher => !lover && targetSeat == GameSession.TeacherSeat && relation!.Dominates(HateRelationshipAxis),
-                OpinionField.LikedTeacher => !lover && targetSeat == GameSession.TeacherSeat && relation!.Dominates(LikeRelationshipAxis),
-                OpinionField.LovedTeacher => !lover && targetSeat == GameSession.TeacherSeat && relation!.Dominates(LoveRelationshipAxis),
-                OpinionField.OrdinaryStudent => !lover && owner.Seat == GameSession.TeacherSeat && relation!.Dominates(DislikeRelationshipAxis),
-                OpinionField.HatedStudent => !lover && owner.Seat == GameSession.TeacherSeat && relation!.Dominates(HateRelationshipAxis),
-                OpinionField.LikedStudent => !lover && owner.Seat == GameSession.TeacherSeat && relation!.Dominates(LikeRelationshipAxis),
-                OpinionField.LovedStudent => !lover && owner.Seat == GameSession.TeacherSeat && relation!.Dominates(LoveRelationshipAxis),
-                OpinionField.TeacherEncounter => !lover && (owner.Seat == GameSession.TeacherSeat || targetSeat == GameSession.TeacherSeat) && owner.Status.PairEncounterCount(targetSeat) != 0,
+                OpinionField.ModerateHate => relation!.Levels[HateRelationshipAxis] == ModerateOpinionLevel && (dominatesHate ??= relation!.Dominates(HateRelationshipAxis)),
+                OpinionField.OrdinaryTeacher => !lover && targetSeat == GameSession.TeacherSeat && (dominatesDislike ??= relation!.Dominates(DislikeRelationshipAxis)),
+                OpinionField.HatedTeacher => !lover && targetSeat == GameSession.TeacherSeat && (dominatesHate ??= relation!.Dominates(HateRelationshipAxis)),
+                OpinionField.LikedTeacher => !lover && targetSeat == GameSession.TeacherSeat && (dominatesLike ??= relation!.Dominates(LikeRelationshipAxis)),
+                OpinionField.LovedTeacher => !lover && targetSeat == GameSession.TeacherSeat && (dominatesLove ??= relation!.Dominates(LoveRelationshipAxis)),
+                OpinionField.OrdinaryStudent => !lover && owner.Seat == GameSession.TeacherSeat && (dominatesDislike ??= relation!.Dominates(DislikeRelationshipAxis)),
+                OpinionField.HatedStudent => !lover && owner.Seat == GameSession.TeacherSeat && (dominatesHate ??= relation!.Dominates(HateRelationshipAxis)),
+                OpinionField.LikedStudent => !lover && owner.Seat == GameSession.TeacherSeat && (dominatesLike ??= relation!.Dominates(LikeRelationshipAxis)),
+                OpinionField.LovedStudent => !lover && owner.Seat == GameSession.TeacherSeat && (dominatesLove ??= relation!.Dominates(LoveRelationshipAxis)),
+                OpinionField.TeacherEncounter => !lover && (owner.Seat == GameSession.TeacherSeat || targetSeat == GameSession.TeacherSeat) && (encounters ??= owner.Status.PairEncounterCount(targetSeat)) != 0,
                 OpinionField.TeacherLover => lover && (owner.Seat == GameSession.TeacherSeat || targetSeat == GameSession.TeacherSeat),
-                OpinionField.ManyPartners => owner.Status.PairEncounterCount(targetSeat) != 0 && subject is not null && HasManyOpinionPartners(subject),
+                OpinionField.ManyPartners => (encounters ??= owner.Status.PairEncounterCount(targetSeat)) != 0 && subject is not null && HasManyOpinionPartners(subject),
                 OpinionField.GoodChemistry => !lover && subject is not null && owner.CompatibilityWith(targetSeat) >= OpinionCompatibilityMinimum,
                 _ => throw new ArgumentOutOfRangeException(nameof(field))
             };
             owner.SetOpinion(targetSeat, (int)field, opinionEnabled);
         }
+
+        CampusSocialRelation? ReverseRelation()
+        {
+            if (!checkedReverse)
+            {
+                reverseRelation = OpinionRelationship(subject!, owner.Seat);
+                checkedReverse = true;
+            }
+
+            return reverseRelation;
+        }
     }
 
     private static bool HasOpinionHistory(Actor owner, int target, int historyType, int? beforeClass = null)
     {
-        foreach (var entry in owner.Events(historyType))
+        foreach (var entry in owner.Status.Events(historyType))
             if ((beforeClass is null || entry.Class < beforeClass) && entry.Seats.Contains((byte)target))
                 return true;
 
@@ -377,10 +395,8 @@ internal sealed partial class CampusSocialState
 
         for (int seat = 0; seat < GameSession.SeatCount; seat++)
         {
-            var candidateKey = (ownerSeat, seat);
-            int candidateCount = _relationships.TryGetValue(candidateKey, out var candidate)
-                ? candidate.Counts[axis] : _actors[ownerSeat].OrdinarySavedRelationshipCount(seat, axis);
-            if (OrdinaryMatrixLevel(ownerSeat, seat, axis) == StrongOpinionLevel && candidateCount > relation.Counts[axis])
+            var candidate = _relationships.GetValueOrDefault((ownerSeat, seat)) ?? actor.OrdinarySavedRelationship(seat);
+            if (candidate is not null && candidate.Levels[axis] == StrongOpinionLevel && candidate.Counts[axis] > relation.Counts[axis])
             {
                 return false;
             }

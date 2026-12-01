@@ -25,7 +25,7 @@ internal sealed class SubtitleCatalog
         string[] files;
         try
         {
-            files = installation.FilesIn(Path.Combine(Path.GetDirectoryName(installation.DataDirectory) ?? "", "AAReborn", "subtitles")).ToArray();
+            files = installation.FilesIn(Path.Combine(Path.GetDirectoryName(installation.DataDirectory) ?? "", "AAReborn", "subtitles")).Where(file => Path.GetExtension(file).Equals(".txt", StringComparison.OrdinalIgnoreCase)).ToArray();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -37,9 +37,6 @@ internal sealed class SubtitleCatalog
         var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files)
         {
-            if (!Path.GetExtension(file).Equals(".txt", StringComparison.OrdinalIgnoreCase))
-                continue;
-
             string text;
             try
             {

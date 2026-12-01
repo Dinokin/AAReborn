@@ -293,6 +293,7 @@ public partial class CreatorScreen
         };
         cardList.AddChild(coverPreview);
         var cards = CharacterCards.Catalog();
+        var portraits = new Dictionary<string, ImageTexture?>(StringComparer.Ordinal);
         var cardsByPath = cards.ToDictionary(card => card.Path, StringComparer.Ordinal);
         var personalities = Assets.Instance.Personalities;
         CardColumn? sortColumn = null;
@@ -420,11 +421,14 @@ public partial class CreatorScreen
                 row.SetMetadata((int)CardColumn.LastModified, modifiedAt);
                 row.SetText((int)CardColumn.Personality, personalities.DisplayName(card.Member.Personality));
                 row.SetText((int)CardColumn.Name, name.Trim());
-                if (CharacterCardImages.PortraitTexture(card.Member.Portrait) is { } portrait)
+                if (!portraits.TryGetValue(card.Path, out var portrait))
                 {
-                    portrait.SetSizeOverride(CardThumbnailSize);
-                    row.SetIcon((int)CardColumn.Name, portrait);
+                    portrait = CharacterCardImages.PortraitTexture(card.Member.Portrait);
+                    portrait?.SetSizeOverride(CardThumbnailSize);
+                    portraits.Add(card.Path, portrait);
                 }
+                if (portrait is not null)
+                    row.SetIcon((int)CardColumn.Name, portrait);
                 row.SetText((int)CardColumn.Filename, filename);
                 row.SetText((int)CardColumn.LastModified, modifiedAt == 0 ? "—" : DateTimeOffset.FromUnixTimeSeconds(modifiedAt).ToLocalTime().ToString("g"));
 

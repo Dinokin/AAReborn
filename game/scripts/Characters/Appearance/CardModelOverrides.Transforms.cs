@@ -108,11 +108,20 @@ internal sealed partial class CardModelOverrides
 
         XxFrame Apply(XxFrame frame)
         {
-            var children = frame.Children.Length > 0 ? Array.ConvertAll(
-                frame.Children,
-                Apply) : frame.Children;
+            var children = frame.Children;
+            for (int index = 0; index < children.Length; index++)
+            {
+                var child = Apply(children[index]);
+                if (ReferenceEquals(child, children[index]))
+                    continue;
+
+                if (ReferenceEquals(children, frame.Children))
+                    children = (XxFrame[])children.Clone();
+
+                children[index] = child;
+            }
             var bones = TransformBinds(frame.Bones, boneModifiers, boneSliders);
-            var result = frame with
+            var result = ReferenceEquals(children, frame.Children) && ReferenceEquals(bones, frame.Bones) ? frame : frame with
             {
                 Children = children,
                 Bones = bones
@@ -159,23 +168,28 @@ internal sealed partial class CardModelOverrides
         if (bones.Length == 0 || (modifiers.Count == 0 && sliders is not { Count: > 0 }))
             return bones;
 
-        var transformed = Array.ConvertAll(bones, TransformBind);
-        if (sliders is { Count: > 0 })
-            AauSliderTransform.BindBones(transformed, sliders);
-
-        return transformed;
-
-        XxBone TransformBind(XxBone bone)
+        var transformed = bones;
+        for (int index = 0; index < bones.Length; index++)
         {
-            if (sliders?.ContainsKey(bone.Name) == true)
-                return bone;
+            var bone = bones[index];
+            if (sliders?.ContainsKey(bone.Name) == true || !modifiers.TryGetValue(bone.Name, out var modifier))
+                continue;
+
+            if (ReferenceEquals(transformed, bones))
+                transformed = (XxBone[])bones.Clone();
 
             // Godot stores the transpose of the native row-vector matrix.
-            return modifiers.TryGetValue(bone.Name, out var modifier) ? bone with
-            {
-                Bind = bone.Bind * modifier
-            } : bone;
+            transformed[index] = bone with { Bind = bone.Bind * modifier };
         }
+        if (sliders is { Count: > 0 })
+        {
+            if (ReferenceEquals(transformed, bones))
+                transformed = (XxBone[])bones.Clone();
+
+            AauSliderTransform.BindBones(transformed, sliders);
+        }
+
+        return transformed;
     }
 
     private Dictionary<string, Transform3D> GetModifiers(ModelTransform model)

@@ -61,17 +61,20 @@ internal sealed partial class CampusWorld
             }
 
             // 55ECD0: preserve precedence, including the shuffled 49/51 lottery.
-            var lottery = Enumerable.Range(0, ArrivalLotteryTickets)
-                .Select(
-                    ticketIndex => ticketIndex > LastMorningPresentTicket)
-                .ToArray();
-            CampusRandom.Shuffle(lottery, draw);
             int clubIndex = (uint)member.Club < details.Clubs.Count ? member.Club : 0;
             bool absent = false;
             if (social.HasTrait(seat, MorningAbsentmindedTrait))
             {
+                var lottery = Enumerable.Range(0, ArrivalLotteryTickets)
+                    .Select(ticketIndex => ticketIndex > LastMorningPresentTicket)
+                    .ToArray();
+                CampusRandom.Shuffle(lottery, draw);
                 int ticket = draw() % ArrivalLotteryTickets;
                 absent = lottery[ticket];
+            }
+            else
+            {
+                CampusRandom.ConsumeShuffleDraws(ArrivalLotteryTickets, draw);
             }
             var arrivalKind = absent ? MorningArrivalKind.Absent : details.Clubs[clubIndex].Category < PhysicalClubCategoryCount ? MorningArrivalKind.Club :
                 seat == GameSession.TeacherSeat ? MorningArrivalKind.Teacher : social.HasTrait(seat, MorningSeriousTrait) ? MorningArrivalKind.Classroom :

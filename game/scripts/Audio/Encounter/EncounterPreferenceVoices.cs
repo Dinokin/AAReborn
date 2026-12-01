@@ -32,34 +32,35 @@ internal sealed class EncounterPreferenceVoices
 
     internal readonly record struct VoicePair(Entry First, Entry Second);
 
-    private readonly Entry[] _entries;
+    private readonly Entry[] _leaders;
     private readonly Dictionary<string, Entry> _byKey;
 
     internal EncounterPreferenceVoices(byte[] tableBytes)
     {
-        _entries = OriginalPreferenceVoiceCatalog.Read(tableBytes);
-        _byKey = _entries.ToDictionary(static preferenceEntry => preferenceEntry.Key, StringComparer.OrdinalIgnoreCase);
+        var entries = OriginalPreferenceVoiceCatalog.Read(tableBytes);
+        _leaders = entries.Where(static entry => entry.Key.StartsWith('A')).ToArray();
+        _byKey = entries.ToDictionary(static preferenceEntry => preferenceEntry.Key, StringComparer.OrdinalIgnoreCase);
     }
 
     // 498E20 selects an eligible A entry, then one of its eligible linked B entries.
     // The owner queues the two records only if both are present (49AE40).
     internal VoicePair? Select(Context context, Func<int> draw)
     {
-        var firstCandidates = _entries.Where(candidateEntry => candidateEntry.Key.StartsWith('A') && Matches(candidateEntry, context)).ToArray();
+        var firstCandidates = _leaders.Where(candidateEntry => Matches(candidateEntry, context)).ToArray();
         if (firstCandidates.Length == 0)
             return null;
 
         var firstEntry = firstCandidates[(int)((uint)draw() % (uint)firstCandidates.Length)];
-        var linked = firstEntry.Links
-            .Where(_byKey.ContainsKey)
-            .Select(linkedKey => _byKey[linkedKey])
-            .Where(linkedEntry => Matches(linkedEntry, context))
-            .ToArray();
-
-        if (linked.Length == 0)
+        var linked = new List<Entry>(firstEntry.Links.Length);
+        foreach (string key in firstEntry.Links)
+        {
+            if (_byKey.TryGetValue(key, out var entry) && Matches(entry, context))
+                linked.Add(entry);
+        }
+        if (linked.Count == 0)
             return null;
 
-        var secondEntry = linked[(int)((uint)draw() % (uint)linked.Length)];
+        var secondEntry = linked[(int)((uint)draw() % (uint)linked.Count)];
 
         return new VoicePair(firstEntry, secondEntry);
     }

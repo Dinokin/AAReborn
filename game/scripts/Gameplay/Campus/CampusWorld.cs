@@ -300,10 +300,10 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         if (candidates.Length == 0)
             return null;
 
-        CampusRandom.Shuffle(candidates, draw);
-        _roomPoints.Add(seat, new(room, candidates[0].Name));
+        var point = candidates[CampusRandom.FirstShuffledIndex(candidates.Length, draw)];
+        _roomPoints.Add(seat, new(room, point.Name));
 
-        return candidates[0];
+        return point;
     }
 
     private void ReservePlacementPoint(int seat, CampusActorLocation location)
@@ -382,9 +382,9 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
             // 505F70 removes occupied points and 5064E0 shuffles the remainder before choosing the first.
             // DEVIATION: original tracks authored point IDs; now compares walkable poses. Reason: the campus world stores positions and rooms.
             var candidates = anchors.Where(anchor => !occupied.Contains(anchor.Origin)).ToArray();
-            CampusRandom.Shuffle(candidates, draw);
+
             if (candidates.Length > 0)
-                return candidates[0];
+                return candidates[CampusRandom.FirstShuffledIndex(candidates.Length, draw)];
         }
 
         var best = anchors[0];

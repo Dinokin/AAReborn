@@ -5,7 +5,6 @@ using AAReborn.Audio;
 using AAReborn.Audio.Encounter;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
@@ -234,9 +233,11 @@ public partial class EncounterScreen
     {
         string roles = style.ClimaxRoles;
         bool both = roles.Contains('両');
-        bool hasResultRole = both || roles.Contains('責') || roles.Contains('受');
+        bool primaryClimaxes = both || roles.Contains('責');
+        bool secondaryClimaxes = both || roles.Contains('受');
+        bool hasResultRole = primaryClimaxes || secondaryClimaxes;
         bool primary = speaker.Initiator == Session.PlaybackRoles.InitiatorPrimary;
-        bool self = both || (primary ? roles.Contains('責') : roles.Contains('受'));
+        bool self = primary ? primaryClimaxes : secondaryClimaxes;
         var participant = speaker.Initiator ? Session.Initiator : Session.Recipient;
         bool expressionEvent = endingPhase == VoicePreClimaxPhase && participant.PreClimaxExpressionEvent;
 
@@ -245,7 +246,7 @@ public partial class EncounterScreen
             VoicePreClimaxPhase => !hasResultRole ? (int)EncounterVoiceKind.Breathing : both ? (int)EncounterVoiceKind.BothBefore : self ? (int)EncounterVoiceKind.SelfBefore : (int)EncounterVoiceKind.PartnerBefore,
             VoiceClimaxPhase => !hasResultRole ? (int)EncounterVoiceKind.Breathing : both ? (int)EncounterVoiceKind.BothClimax : self ? (int)EncounterVoiceKind.SelfClimax : (int)EncounterVoiceKind.PartnerClimax,
             // 496CA0 tests the role index against this mask.
-            >= VoiceRecoveryStartPhase => (int)EncounterVoiceKind.PartnerAfter - (((primary ? 0 : 1) & (both || roles.Contains('責') ? 1 : roles.Contains('受') ? 2 : 0)) != 0 ? 1 : 0),
+            >= VoiceRecoveryStartPhase => (int)EncounterVoiceKind.PartnerAfter - (((primary ? 0 : 1) & (primaryClimaxes ? 1 : secondaryClimaxes ? 2 : 0)) != 0 ? 1 : 0),
             _ => -1,
         };
         if (voiceKind < 0)
@@ -303,13 +304,9 @@ public partial class EncounterScreen
         _subtitles.Clear(speaker.Player);
     }
 
-    private bool PlayEncounterVoice(
-        EncounterSpeaker speaker,
-        int voiceKind,
-        bool force = false,
-        EncounterVoiceCondition eventFlags = EncounterVoiceCondition.None)
+    private bool PlayEncounterVoice(EncounterSpeaker speaker, int voiceKind, bool force = false)
     {
-        var selectedVoice = SelectEncounterVoice(speaker, voiceKind, eventFlags);
+        var selectedVoice = SelectEncounterVoice(speaker, voiceKind, EncounterVoiceCondition.None);
         if (selectedVoice is null || !force && speaker.Player.Playing && speaker.Current is { } currentVoice &&
             !EncounterVoiceTable.CanInterrupt(selectedVoice, currentVoice))
         {
@@ -326,7 +323,7 @@ public partial class EncounterScreen
         if (_encounterVoices is null)
             return null;
 
-        var context = EncounterVoiceContext(speaker) with { EventFlags = eventFlags };
+        var context = EncounterVoiceContext(speaker, eventFlags);
 
         return _encounterVoices.Select(voiceKind, context, speaker.Played, speaker.Current, () => Random.Shared.Next());
     }
@@ -360,14 +357,7 @@ public partial class EncounterScreen
         SelectEncounterVoiceFace(speaker, voiceEntry);
         speaker.Player.Stream = stream;
         var player = speaker.Player;
-        float pitch = 1;
-        if (speaker.Member.NativeCard is { } card)
-        {
-            int previewLength = RosterCard.PreviewLength(card);
-            var nativeCard = card.AsSpan(previewLength);
-            pitch = CharacterVoice.PitchScale(RosterCard.ReadVoicePitchSelector(nativeCard));
-        }
-        player.PitchScale = pitch;
+        player.PitchScale = CharacterVoice.PitchScale(speaker.Member);
         ApplyEncounterVoiceVolume(speaker);
         speaker.Player.Play();
         if (GameSettings.Instance.SubtitlesEnabled)
@@ -407,7 +397,7 @@ public partial class EncounterScreen
         int selfPartMask = EncounterVoiceTable.PartMask(style, primary, self.Gender);
         int partnerPartMask = EncounterVoiceTable.PartMask(style, !primary, partner.Gender);
         int compatibilityBand = Session.CompatibilityBand;
-        bool isFirstVaginalContact = (EncounterVoiceTable.InitialContact(style, primary, self) & EncounterVoiceTable.VaginalVoicePart) != 0;
+        bool isFirstVaginalContact = (EncounterVoiceTable.InitialContact(style, selfPartMask, self) & EncounterVoiceTable.VaginalVoicePart) != 0;
         bool isFemalePair = Session.PairMode == (int)EncounterPairMode.Female;
         var preferenceContext = new EncounterPreferenceVoices.Context(
             selfPartMask,
@@ -424,7 +414,7 @@ public partial class EncounterScreen
         PlayDirectEncounterVoice(speaker, pair.First.Voice);
         var interlude = _encounterVoices.Select(
             (int)EncounterVoiceKind.Interlude,
-            EncounterVoiceContext(speaker),
+            EncounterVoiceContext(speaker, EncounterVoiceCondition.None),
             speaker.Played,
             speaker.Current,
             () => Random.Shared.Next());
@@ -438,16 +428,15 @@ public partial class EncounterScreen
         return true;
     }
 
-    private EncounterVoiceTable.Context EncounterVoiceContext(EncounterSpeaker speaker)
+    private EncounterVoiceTable.Context EncounterVoiceContext(EncounterSpeaker speaker, EncounterVoiceCondition eventFlags)
     {
         var playback = new EncounterVoiceTable.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _speed, _playerSeat)
         {
+            EventFlags = eventFlags,
             OutsideFinishEffectActive = OutsideFinishEffectActive
         };
-        int seat = speaker.Initiator ? _request.InitiatorSeat : _request.RecipientSeat;
-        int partnerSeat = speaker.Initiator ? _request.RecipientSeat : _request.InitiatorSeat;
 
-        return EncounterVoiceTable.ContextForPlayback(Session, playback, new(speaker.Initiator, seat, partnerSeat), GameSession.Instance.Social);
+        return EncounterVoiceTable.ContextForPlayback(Session, playback, speaker.Initiator, GameSession.Instance.Social);
     }
 
     private static void ApplyEncounterVoiceVolume(EncounterSpeaker speaker)

@@ -24,8 +24,6 @@ internal static partial class NativeClassProgress
     private const int ShiftJisCodePage = 932;
     private static readonly Encoding PartnerEncoding = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
-    private sealed record StatusRecord(byte[] Bytes, NativeStatusLayout Layout);
-
     private static MemoryProgress ReadStatus(NativeMemberState member)
     {
         using var reader = new BinaryReader(new MemoryStream(member.Status, writable: false));
@@ -82,7 +80,7 @@ internal static partial class NativeClassProgress
         };
     }
 
-    private static StatusRecord WriteStatus(NativeMemberState basis, MemoryProgress memory, int version)
+    private static byte[] WriteStatus(NativeMemberState basis, MemoryProgress memory, int version)
     {
         using var source = new BinaryReader(new MemoryStream(basis.Status, writable: false));
         using var stream = new MemoryStream();
@@ -90,7 +88,6 @@ internal static partial class NativeClassProgress
         WriteVector(writer, memory.OutgoingDates);
         WriteVector(writer, memory.IncomingDates);
 
-        int actionsStart = (int)stream.Position;
         source.BaseStream.Position = basis.StatusLayout.ActionsStart;
         WriteActions(writer, source, basis.Status, memory.ReceivedActions);
         WriteActions(writer, source, basis.Status, memory.SentActions);
@@ -121,9 +118,8 @@ internal static partial class NativeClassProgress
         }
 
         int fixedStart = (int)stream.Position;
-        byte[] fixedFields = basis.Status.AsSpan(basis.StatusLayout.FixedStart, FixedStatusBytes).ToArray();
-        WriteFixedFields(fixedFields, memory);
-        writer.Write(fixedFields);
+        writer.Write(basis.Status.AsSpan(basis.StatusLayout.FixedStart, FixedStatusBytes));
+        WriteFixedFields(stream.GetBuffer().AsSpan(fixedStart, FixedStatusBytes), memory);
 
         int historyTypeCount = basis.StatusLayout.HistoryTypeCount;
         if (version != ClassSaveFile.LegacyVersion)
@@ -140,14 +136,13 @@ internal static partial class NativeClassProgress
             writer.Write(historyTypeCount);
         }
 
-        int historyStart = (int)stream.Position;
         for (int type = 0; type < historyTypeCount; type++)
         {
             var entries = memory.History.GetValueOrDefault(type) ?? [];
             WriteHistory(writer, type, entries);
         }
 
-        return new(stream.ToArray(), new(actionsStart, fixedStart, historyStart, historyTypeCount));
+        return stream.ToArray();
     }
 
     private static ActionProgress[] ReadActions(BinaryReader reader)
@@ -172,7 +167,23 @@ internal static partial class NativeClassProgress
     private static void WriteActions(BinaryWriter writer, BinaryReader source, byte[] nativeStatus, ActionProgress[] actions)
     {
         int start = (int)source.BaseStream.Position;
-        if (ReadActions(source).AsSpan().SequenceEqual(actions))
+        int targets = source.ReadInt32();
+        int actionIndex = 0;
+        bool matches = true;
+        for (int target = 0; target < targets; target++)
+        {
+            int seat = source.ReadInt32();
+            int count = source.ReadInt32();
+            for (int index = 0; index < count; index++, actionIndex++)
+            {
+                var action = (CampusAction)source.ReadInt32();
+                var statistics = new CampusActionRecord(source.ReadUInt32(), source.ReadUInt32(), source.ReadUInt32(), source.ReadUInt32());
+                if (actionIndex >= actions.Length || actions[actionIndex].CounterpartSeat != seat || actions[actionIndex].Action != action || actions[actionIndex].Counts != statistics)
+                    matches = false;
+            }
+        }
+
+        if (matches && actionIndex == actions.Length)
         {
             // A flattened action snapshot has no slot for a native empty seat row.
             writer.Write(nativeStatus.AsSpan(start, (int)source.BaseStream.Position - start));

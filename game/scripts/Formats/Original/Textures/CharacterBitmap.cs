@@ -90,24 +90,26 @@ internal static class CharacterBitmap
             return Error.FileCorrupt;
         }
 
-        var indices = new byte[width * height];
         if (compression == Compression.Rgb)
         {
             int stride = (width + StrideAlignmentBytes - 1) / StrideAlignmentBytes * StrideAlignmentBytes;
             if (stride * height > bitmapBytes.Length - pixelDataCursor)
                 return Error.FileCorrupt;
 
+            var rgb = new byte[width * height * RgbChannels];
             for (int row = 0; row < height; row++)
             {
                 int sourceRow = signedHeight < 0 ? row : height - 1 - row;
-                int sourceOffset = pixelDataCursor + sourceRow * stride;
-                var input = bitmapBytes.AsSpan(sourceOffset, width);
-                var output = indices.AsSpan(row * width, width);
-                input.CopyTo(output);
+                var input = bitmapBytes.AsSpan(pixelDataCursor + sourceRow * stride, width);
+                if (!Expand(input, rgb.AsSpan(row * width * RgbChannels)))
+                    return Error.FileCorrupt;
             }
+            image.SetData(width, height, false, Image.Format.Rgb8, rgb);
 
-            return ExpandPalette();
+            return Error.Ok;
         }
+
+        var indices = new byte[width * height];
         if (signedHeight < 0)
             return Error.FileCorrupt;
 
@@ -191,21 +193,28 @@ internal static class CharacterBitmap
             return BinaryPrimitives.ReadInt32LittleEndian(headerField);
         }
 
+        bool Expand(ReadOnlySpan<byte> input, Span<byte> rgb)
+        {
+            for (int pixel = 0; pixel < input.Length; pixel++)
+            {
+                if (input[pixel] >= colors)
+                    return false;
+
+                int entry = (int)palette + input[pixel] * PaletteEntryBytes;
+                rgb[pixel * RgbChannels] = bitmapBytes[entry + 2];
+                rgb[pixel * RgbChannels + 1] = bitmapBytes[entry + 1];
+                rgb[pixel * RgbChannels + 2] = bitmapBytes[entry];
+            }
+
+            return true;
+        }
+
         Error ExpandPalette()
         {
             var rgb = new byte[indices.Length * RgbChannels];
-            for (int pixelIndex = 0; pixelIndex < indices.Length; pixelIndex++)
-            {
-                if (indices[pixelIndex] >= colors)
-                {
-                    return Error.FileCorrupt;
-                }
+            if (!Expand(indices, rgb))
+                return Error.FileCorrupt;
 
-                int paletteEntryOffset = (int)palette + indices[pixelIndex] * PaletteEntryBytes;
-                rgb[pixelIndex * RgbChannels] = bitmapBytes[paletteEntryOffset + 2];
-                rgb[pixelIndex * RgbChannels + 1] = bitmapBytes[paletteEntryOffset + 1];
-                rgb[pixelIndex * RgbChannels + 2] = bitmapBytes[paletteEntryOffset];
-            }
             image.SetData(
                 width,
                 height,

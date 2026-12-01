@@ -12,7 +12,7 @@ internal sealed record AssetFile(string Name, byte[] Bytes)
 
 public partial class Assets
 {
-    internal IReadOnlyList<string> DataFileNames(string relative)
+    internal IEnumerable<string> DataFileNames(string relative)
     {
         return _installation?.DataFileNames(relative) ?? [];
     }
@@ -44,7 +44,7 @@ public partial class Assets
             overrides.ApplySubmeshRules(model);
         }
 
-        foreach (var name in model.Textures.Keys.ToArray())
+        foreach (var name in model.Textures.Keys)
             if (ReadGlobalTexture(name) is { } replacement)
                 model.Textures[name] = replacement;
 
@@ -53,16 +53,14 @@ public partial class Assets
 
     private sealed partial class Installation
     {
-        public IReadOnlyList<string> DataFileNames(string relative)
+        public IEnumerable<string> DataFileNames(string relative)
         {
             var directory = ResolveLoosePath(DataPath, relative);
             if (directory is null || !Files.DirectoryExists(directory))
                 return [];
 
             return Files.FilesIn(directory)
-                .Select(static path => Path.GetFileName(path))
-                .Order(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+                .Select(static path => Path.GetFileName(path));
         }
 
         public byte[]? ReadDataFile(string relative)
@@ -77,7 +75,7 @@ public partial class Assets
             var normalized = relative.Replace('\\', '/');
             var parts = normalized.Split('/');
             foreach (var part in parts)
-                if (!IsLeaf(part) || part.IndexOfAny(['\0', '*', '?', '"', '<', '>', '|']) >= 0)
+                if (!IsLeaf(part) || part.AsSpan().IndexOfAny("\0*?\"<>|") >= 0)
                     return null;
 
             if (Files is AndroidInstallationFiles android)

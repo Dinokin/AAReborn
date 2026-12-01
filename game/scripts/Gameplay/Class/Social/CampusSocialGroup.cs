@@ -112,14 +112,6 @@ internal sealed partial class CampusSocialState
 
         int roll = draw() % ResponseLotterySize;
         int response = score >= GuaranteedResponseChance || score > 0 && roll <= score ? (int)CampusResponse.Accepted : (int)CampusResponse.Refused;
-        bool canIgnore = action is not (>= (int)CampusAction.NeverMind and <= (int)CampusAction.GatherAround or >= 103 and <= (int)CampusAction.GroupEncounter);
-        if (canIgnore && response == (int)CampusResponse.Accepted && score < GuaranteedResponseChance && recipient.HasTrait(PardonTraitIndex) && GetRules() is { } responseRules)
-        {
-            int ignoreDraw = draw();
-            if (responseRules.Ignores(action, ignoreDraw))
-                response = (int)CampusResponse.Pardon;
-        }
-
         var moduleReply = Modules is { WatchesNpcReply: true } modules
             ? modules.BeforeNpcReply(participantSeat, new(initiatorSeat, action, response, score), draw)
             : null;

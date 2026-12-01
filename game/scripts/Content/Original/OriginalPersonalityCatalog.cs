@@ -157,12 +157,12 @@ internal sealed class OriginalPersonalityCatalog
         if (movementTableBytes is null)
             throw new InvalidDataException($"Missing campus movement table '{name}'.");
 
-        var rows = Encoding.ASCII.GetString(movementTableBytes).Split('\n');
         float coefficient = DefaultCampusMovementCoefficient;
-        if ((uint)movementRow < rows.Length)
+        if (OriginalTableFormat.FindRow(movementTableBytes, movementRow) is { } range)
         {
-            var columns = rows[movementRow].TrimEnd('\r', '\0').Split('\t');
-            if (bodyVariant + 1 < columns.Length && float.TryParse(columns[bodyVariant + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed))
+            var row = ((ReadOnlySpan<byte>)movementTableBytes)[range].TrimEnd("\r\0"u8);
+            var field = OriginalTableFormat.Column(row, bodyVariant + 1);
+            if (!field.IsEmpty && float.TryParse(Encoding.ASCII.GetString(field), NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed))
                 coefficient = parsed;
         }
 
@@ -318,6 +318,6 @@ internal sealed class OriginalPersonalityCatalog
 
     private static bool IsFileName(string name)
     {
-        return name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\', ':', '\0']) < 0;
+        return name.Length > 0 && name is not ("." or "..") && name.AsSpan().IndexOfAny("/\\:\0") < 0;
     }
 }

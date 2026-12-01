@@ -19,7 +19,68 @@ internal static class OriginalSettingsFormat
     internal sealed record EncodedSettings(string Contents, Encoding Encoding);
     private sealed record SettingsText(List<string> Lines, Encoding Encoding);
 
-    private readonly record struct FieldLocation(int LineIndex, int SectionEnd);
+    private sealed class IniSection(LinkedListNode<string> end)
+    {
+        internal LinkedListNode<string> End = end;
+        internal readonly Dictionary<string, LinkedListNode<string>> Keys = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private sealed class IniDocument
+    {
+        private readonly LinkedList<string> _lines = new();
+        private readonly Dictionary<string, IniSection> _sections = new(StringComparer.OrdinalIgnoreCase);
+
+        internal IniDocument(IEnumerable<string> lines)
+        {
+            IniSection? current = null;
+            foreach (var text in lines)
+            {
+                var node = _lines.AddLast(text);
+                var line = text.AsSpan().Trim();
+                if (line.StartsWith("[", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal))
+                {
+                    string name = line[1..^1].ToString();
+                    if (!_sections.TryGetValue(name, out current))
+                        _sections.Add(name, current = new(node));
+                }
+                else if (current is not null)
+                {
+                    int separator = line.IndexOf('=');
+                    if (separator > 0)
+                        current.Keys.TryAdd(line[..separator].TrimEnd().ToString(), node);
+                }
+
+                if (current is not null)
+                    current.End = node;
+            }
+        }
+
+        internal string? Get(Field field)
+        {
+            return _sections.GetValueOrDefault(field.Section)?.Keys.GetValueOrDefault(field.Name)?.Value;
+        }
+
+        internal void Set(Field field, string line)
+        {
+            if (!_sections.TryGetValue(field.Section, out var section))
+                _sections.Add(field.Section, section = new(_lines.AddLast($"[{field.Section}]")));
+
+            if (section.Keys.TryGetValue(field.Name, out var existing))
+            {
+                existing.Value = line;
+            }
+            else
+            {
+                section.End = _lines.AddAfter(section.End, line);
+                section.Keys.Add(field.Name, section.End);
+            }
+        }
+
+        internal string Encode()
+        {
+            return string.Join("\r\n", _lines) + "\r\n";
+        }
+    }
 
     private enum Scale
     {
@@ -98,7 +159,7 @@ internal static class OriginalSettingsFormat
     internal static Dictionary<(string, string), Variant> Read(Stream? source, IEnumerable<int> personalityIds)
     {
         var settings = new Dictionary<(string, string), Variant>();
-        var lines = ReadLines(source).Lines;
+        var document = new IniDocument(ReadLines(source).Lines);
         foreach (var field in Fields)
             ReadField(field);
 
@@ -121,11 +182,10 @@ internal static class OriginalSettingsFormat
 
         bool ReadField(Field field)
         {
-            int lineIndex = Find(lines, field).LineIndex;
-            if (lineIndex < 0)
+            if (document.Get(field) is not { } line)
                 return false;
 
-            string text = lines[lineIndex][(lines[lineIndex].IndexOf('=') + 1)..].Trim();
+            string text = line[(line.IndexOf('=') + 1)..].Trim();
             settings[(field.Group, field.Key)] = field.Decode(text);
 
             return true;
@@ -135,8 +195,8 @@ internal static class OriginalSettingsFormat
     internal static EncodedSettings Encode(Stream? source, HashSet<(string, string)> dirty, Func<string, string, Variant> getValue, IEnumerable<int> personalityIds)
     {
         var text = ReadLines(source);
-        var lines = text.Lines;
-        bool newFile = lines.Count == 0;
+        var document = new IniDocument(text.Lines);
+        bool newFile = text.Lines.Count == 0;
         foreach (var field in Fields)
         {
             if (newFile || dirty.Contains((field.Group, field.Key)))
@@ -150,7 +210,7 @@ internal static class OriginalSettingsFormat
                 WriteField(field);
         }
 
-        return new(string.Join("\r\n", lines) + "\r\n", text.Encoding);
+        return new(document.Encode(), text.Encoding);
 
         void WriteField(Field field)
         {
@@ -158,21 +218,7 @@ internal static class OriginalSettingsFormat
             if (setting.VariantType == Variant.Type.Nil)
                 return;
 
-            var (lineIndex, sectionEndIndex) = Find(lines, field);
-            string line = $"{field.Name}={field.Encode(setting)}";
-            if (lineIndex >= 0)
-            {
-                lines[lineIndex] = line;
-            }
-            else if (sectionEndIndex >= 0)
-            {
-                lines.Insert(sectionEndIndex, line);
-            }
-            else
-            {
-                lines.Add($"[{field.Section}]");
-                lines.Add(line);
-            }
+            document.Set(field, $"{field.Name}={field.Encode(setting)}");
         }
     }
 
@@ -195,32 +241,6 @@ internal static class OriginalSettingsFormat
             lines.Add(line);
 
         return new(lines, reader.CurrentEncoding);
-    }
-
-    private static FieldLocation Find(List<string> lines, Field field)
-    {
-        bool inSection = false;
-        int sectionEndIndex = -1;
-        for (int lineIndex = 0; lineIndex < lines.Count; lineIndex++)
-        {
-            var line = lines[lineIndex].AsSpan().Trim();
-            if (line.StartsWith("[", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal))
-            {
-                inSection = line[1..^1].Equals(field.Section, StringComparison.OrdinalIgnoreCase);
-            }
-            else if (inSection)
-            {
-                int separator = line.IndexOf('=');
-                if (separator > 0 && line[..separator].TrimEnd().Equals(field.Name, StringComparison.OrdinalIgnoreCase))
-                    return new(lineIndex, -1);
-            }
-            if (inSection)
-            {
-                sectionEndIndex = lineIndex + 1;
-            }
-        }
-
-        return new(-1, sectionEndIndex);
     }
 
     private static Field[] BuildFields()

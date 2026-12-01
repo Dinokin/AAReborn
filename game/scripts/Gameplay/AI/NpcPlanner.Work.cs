@@ -16,6 +16,8 @@ internal sealed partial class NpcPlanner
     }
 
     private sealed record TargetedAttempt(NpcCandidate[] Targets, IReadOnlyList<NpcCandidate> Subjects, int MoodAxis);
+    private readonly record struct RecipientEvaluation(int Action, NpcCandidate Target, int? Listener, int Column);
+    private readonly record struct RecipientAffection(int Love, bool Lover, RelationshipAxes PrimaryAxes);
 
     private static readonly string[] PlanningFlags =
     [
@@ -271,6 +273,7 @@ internal sealed partial class NpcPlanner
         internal ChoiceWeight[]? PassiveWeights { get; set; }
         internal Task? OutstandingScore => _score;
         internal Dictionary<int, ChoiceWeight[]> BranchWeights { get; } = [];
+        internal bool? HasEligibleTriad { get; set; }
         internal Dictionary<int, ChoiceWeight[]> ActionWeights { get; } = [];
         internal Dictionary<int, ChoiceWeight[]> RecipientWeights { get; } = [];
         internal Dictionary<(int Action, int Recipient), ChoiceWeight[]> TopicWeights { get; } = [];
@@ -398,6 +401,7 @@ internal sealed partial class NpcPlanner
             PassiveWeights = null;
             BranchWeights.Clear();
             ActionWeights.Clear();
+            HasEligibleTriad = null;
             RecipientWeights.Clear();
             TopicWeights.Clear();
         }

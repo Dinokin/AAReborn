@@ -27,16 +27,20 @@ internal static class ClassSaveStore
         }
     }
 
-    internal static List<ClassSave> Catalog()
+    internal static List<ClassSaveSummary> Catalog()
     {
-        var records = new List<ClassSave>();
-        foreach (string path in (Assets.Files.TryVisibleFilesIn(Folder) ?? []).Order(StringComparer.Ordinal))
+        var records = new List<ClassSaveSummary>();
+        foreach (string path in (Assets.Files.TryVisibleFilesIn(Folder) ?? []).Where(path => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
         {
-            if (!IsUnlinkedSave(path))
+            if (Assets.Files.IsLink(path))
                 continue;
 
             if (ReadPath(path, Path.GetFileNameWithoutExtension(path)) is { } record)
-                records.Add(record);
+            {
+                var details = record.SavedClass;
+                int girls = details.Roster.Values.Count(member => member.Gender == 1);
+                records.Add(new(record.Id, record.SavedAt, record.PlaytimeMs, details.University, details.Year, details.ClassNumber, details.Roster.Count - girls, girls));
+            }
         }
 
         return records;
@@ -144,7 +148,7 @@ internal static class ClassSaveStore
 
     internal static bool ValidName(string id)
     {
-        return id.Length > 0 && id is not ("." or "..") && id.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) < 0 &&
+        return id.Length > 0 && id is not ("." or "..") && id.AsSpan().IndexOfAny("/\\:*?\"<>|") < 0 &&
             id.All(character => !char.IsControl(character));
     }
 

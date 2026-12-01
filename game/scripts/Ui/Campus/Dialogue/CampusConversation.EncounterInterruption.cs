@@ -91,7 +91,7 @@ internal sealed partial class CampusConversation
         float rightModelYaw = -leftModelYaw;
         _interruptionPreview!.PlaceConversationModel(InterruptionModelOffset, rightModelYaw);
         if (_session.Action == (int)CampusAction.ContestConversation)
-            InitializeManualContestDecisionDelay();
+            _manualContestDecisionDelay = CampusConversationSession.DrawManualContestDecisionDelay();
 
         AdvanceEncounterInterruption();
 

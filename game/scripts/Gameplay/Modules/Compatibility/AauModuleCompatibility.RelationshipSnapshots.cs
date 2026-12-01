@@ -70,9 +70,9 @@ internal sealed partial class AauModuleCompatibility
         if (stored.List is not null || stored.Type != AauValueKind.Invalid && (stored.Type != AauValueKind.Boolean || stored.Boolean))
             return;
 
-        var points = stored.Table is { } previous ? new Dictionary<string, AauStoredValue>(previous, StringComparer.Ordinal) : new(StringComparer.Ordinal);
-
-        ClearRelationshipSnapshot(points, scope);
+        var points = scope != RelationshipSnapshotScope.BothDirections && stored.Table is { } previous ? new Dictionary<string, AauStoredValue>(previous, StringComparer.Ordinal) : new(StringComparer.Ordinal);
+        if (scope == RelationshipSnapshotScope.Outgoing)
+            ClearRelationshipSnapshot(points, scope);
         foreach (var entry in RelationshipSnapshotPairs(request, scope))
             points[entry.Key] = AauModuleSession.ReadDirectedRelationshipPoints(_game.Social, entry.Pair).ToStoredValue();
 
@@ -100,7 +100,8 @@ internal sealed partial class AauModuleCompatibility
                     continue;
 
                 saved = original;
-                points[entry.Key] = new AauRelationshipPoints().ToStoredValue();
+                if (scope is RelationshipSnapshotScope.Target or RelationshipSnapshotScope.OutgoingTarget)
+                    points[entry.Key] = new AauRelationshipPoints().ToStoredValue();
             }
 
             float spare = Math.Max(0, AauModuleSession.RelationshipCapacity - (float)saved.Love - saved.Like - saved.Dislike - saved.Hate);

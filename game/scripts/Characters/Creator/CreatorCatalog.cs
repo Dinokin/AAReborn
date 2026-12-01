@@ -10,6 +10,7 @@ internal static partial class CreatorCatalog
 {
     internal readonly record struct Choice(int Id, string Name)
     {
+        internal bool HasHairModel { get; init; }
         internal string? FileName
         {
             get;
@@ -70,6 +71,7 @@ internal static partial class CreatorCatalog
         return Assets.Instance.DataFileNames(directory)
             .Where(
                 name => Path.GetExtension(name).ToLowerInvariant() is ".bmp" or ".png" or ".tga" or ".dds")
+            .Order(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 

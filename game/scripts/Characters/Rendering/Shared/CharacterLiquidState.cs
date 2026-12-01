@@ -85,13 +85,23 @@ internal sealed class CharacterLiquidState
 
     internal void Add(CharacterLiquidEffect.State mark)
     {
-        if (!mark.Condom && _marks.Count(
-            existing => !existing.Condom) == MaximumMarks)
+        if (!mark.Condom)
         {
-            var oldest = _marks.First(
-                existing => !existing.Condom);
-            oldest.Active = false;
-            _marks.Remove(oldest);
+            int eligible = 0;
+            int oldest = -1;
+            for (int index = 0; index < _marks.Count; index++)
+            {
+                if (_marks[index].Condom)
+                    continue;
+
+                if (eligible++ == 0)
+                    oldest = index;
+            }
+            if (eligible == MaximumMarks)
+            {
+                _marks[oldest].Active = false;
+                _marks.RemoveAt(oldest);
+            }
         }
         _marks.Add(mark);
     }

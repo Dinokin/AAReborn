@@ -27,7 +27,7 @@ public partial class GameRoot
         void ReplaceScene()
         {
             var saves = GameSession.Instance;
-            var oldRequest = interruption.Presentation.Request;
+            var oldRequest = interruption.Presentation.Session.Request;
             bool accepted = saves.CompleteRenderedEncounterInterruption(oldScreen.Session, interruption.Result, interruption.Observer);
             oldScreen.Hide();
             oldScreen.QueueFree();
@@ -136,7 +136,7 @@ public partial class GameRoot
 
             if (saves.ContinueCampusEncounter(continuation, styles, campus.Autonomy) is { } session)
             {
-                ShowEncounter(campus, new(continuation.Request, session, continuation.Actors, styles), coveredByFade: true);
+                ShowEncounter(campus, new(session, continuation.Actors, styles), coveredByFade: true);
                 if (campus.HasActiveEncounter)
                 {
                     return;

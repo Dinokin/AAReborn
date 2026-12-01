@@ -211,12 +211,12 @@ internal sealed class CampusHairPhysics
             var chain = _chains[chainIndex];
             var bones = chain.Bones;
             var direction = chain.DirectionFrame?.GlobalBasis.Y.Normalized() ?? Vector3.Up;
-            foreach (var bone in bones)
-                bone.Position += direction * (bone.Motion.GravityScale * milliseconds * Gravity);
-
             // DEVIATION: 5B89B0 advances CRT random state for zero force; campus hair omits those unused draws. Reason: zero-force impulses have no effect.
             foreach (var bone in bones)
+            {
+                bone.Position += direction * (bone.Motion.GravityScale * milliseconds * Gravity);
                 bone.Position += bone.Displacement;
+            }
 
             var root = bones[0];
             var rootPosition = root.Frame.GlobalPosition;

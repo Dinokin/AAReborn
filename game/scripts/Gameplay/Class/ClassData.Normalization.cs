@@ -62,7 +62,7 @@ public sealed partial record ClassData
         if (!IsText(member.Family, MaximumMemberNameCharacters) || !IsText(member.Given, MaximumMemberNameCharacters) ||
             (member.Family.Length == 0 && member.Given.Length == 0) || member.NativeCard is null ||
             member.Gender is < 0 or > 1 || member.Club is < 0 or > MaximumClubCategory ||
-            member.Portrait.EnumerateRunes().Count() > MaxPortraitLength)
+            ExceedsRuneLimit(member.Portrait, MaxPortraitLength))
         {
             return null;
         }
@@ -84,8 +84,20 @@ public sealed partial record ClassData
             };
     }
 
+    private static bool ExceedsRuneLimit(string text, int limit)
+    {
+        if (text.Length <= limit)
+            return false;
+
+        foreach (var _ in text.EnumerateRunes())
+            if (--limit < 0)
+                return true;
+
+        return false;
+    }
+
     private static bool IsText(string? candidateText, int limit)
     {
-        return candidateText is not null && !candidateText.Contains('\n') && !candidateText.Contains('\r') && candidateText.EnumerateRunes().Count() <= limit;
+        return candidateText is not null && !candidateText.AsSpan().ContainsAny('\n', '\r') && !ExceedsRuneLimit(candidateText, limit);
     }
 }

@@ -190,6 +190,7 @@ internal sealed class CampusSocialMood
     private const int BaselineTokenCount = 3;
     private const int RemovedTokenThreshold = 100;
     private const int DefaultMoodAxis = 8;
+    private static readonly int[] DefaultMoodTokens = [DefaultMoodAxis, DefaultMoodAxis, DefaultMoodAxis];
     private static readonly (int Trait, int Axis)[] BaselineTraits =
         [(9, 0), (10, 1), (11, 2), (12, 4), (13, 6), (14, 7), (15, 8), (17, 5), (18, 3)];
     private readonly List<int> _currentTokens = [0, 1, 2, 3, 4, 5, 6, 7, 8];
@@ -211,8 +212,7 @@ internal sealed class CampusSocialMood
 
             if (_baseline.Count == 0)
             {
-                int[] defaultTokens = [DefaultMoodAxis, DefaultMoodAxis, DefaultMoodAxis];
-                _baseline.AddRange(defaultTokens);
+                _baseline.AddRange(DefaultMoodTokens);
             }
             else if (_baseline.Count == 2)
             {
@@ -405,11 +405,8 @@ internal sealed class CampusSocialMood
             .Where(
                 axis => counts[axis] == maximum)
             .ToArray();
-        CampusRandom.Shuffle(
-            tied,
-            draw);
 
-        return tied[0];
+        return tied[CampusRandom.FirstShuffledIndex(tied.Length, draw)];
     }
 }
 
@@ -425,7 +422,7 @@ internal sealed record CampusSocialEvent(
         return MatchesSeat(0, firstSeat) && MatchesSeat(1, secondSeat) && MatchesSeat(2, thirdSeat);
     }
 
-    private bool MatchesSeat(int seatIndex, int seat)
+    internal bool MatchesSeat(int seatIndex, int seat)
     {
         return seat < 0 || seatIndex < Seats.Length && Seats[seatIndex] == seat;
     }
@@ -843,7 +840,7 @@ internal sealed partial class CampusSocialStatus
 
     }
 
-    internal CampusDeferredCommand? ActiveMeetingCommand(int seat, bool normalizeRequest = true)
+    internal CampusDeferredCommand? ActiveMeetingCommand(int seat, bool normalizeRequest)
     {
         int index = FindActiveOutgoingMeeting(seat);
         if (index < 0)
@@ -876,8 +873,12 @@ internal sealed partial class CampusSocialStatus
 
     internal bool HasSameOutgoingMeeting(int seat, CampusSocialStatus snapshot)
     {
+        return HasSameOutgoingMeeting(seat, snapshot, snapshot.FindActiveOutgoingMeeting(seat));
+    }
+
+    private bool HasSameOutgoingMeeting(int seat, CampusSocialStatus snapshot, int captured)
+    {
         int current = FindActiveOutgoingMeeting(seat);
-        int captured = snapshot.FindActiveOutgoingMeeting(seat);
         if (current < 0 || captured < 0)
             return current == captured;
 

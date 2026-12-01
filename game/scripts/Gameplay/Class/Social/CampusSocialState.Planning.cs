@@ -314,7 +314,7 @@ internal sealed partial class CampusSocialStatus
 
         List<int> meetings = [];
         for (int seat = 0; seat < ClassData.SeatCount; seat++)
-            if (FindActiveOutgoingMeeting(seat) >= 0 && live.HasSameOutgoingMeeting(seat, this))
+            if (FindActiveOutgoingMeeting(seat) is var captured && captured >= 0 && live.HasSameOutgoingMeeting(seat, this, captured))
                 meetings.Add(seat);
 
         return new(events.ToArray(), meetings.ToArray());

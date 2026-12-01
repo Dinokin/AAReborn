@@ -88,9 +88,9 @@ internal sealed partial class NpcPlanner
         int virtue = social.Virtue(actorSeat);
         bool lover = social.HasLover(actorSeat, recipient);
         bool recipientHasOtherLover = social.HasOtherLover(recipient, actorSeat);
+        int recipientLoveCount = social.RelationshipCount(actorSeat, recipient, 0);
         bool mostLoved = details.Roster.Keys.All(
-            comparisonSeat => social.RelationshipCount(actorSeat, comparisonSeat, 0) <=
-            social.RelationshipCount(actorSeat, recipient, 0));
+            comparisonSeat => social.RelationshipCount(actorSeat, comparisonSeat, 0) <= recipientLoveCount);
         bool actorOrientationRejectsRecipientGender = OrientationPair(actorSeat, sameGender, social) < 0;
         if (Blocked(29, actorOrientationRejectsRecipientGender))
         {
@@ -103,26 +103,14 @@ internal sealed partial class NpcPlanner
             return false;
         }
 
-        bool zeroVirtueWithPrimaryHateForRecipient = virtue == 0 && HasPrimaryAxis(
-            social,
-            actorSeat,
-            recipient,
-            3);
+        var primaryAxes = virtue is 0 or 1 ? RankRelationshipAxes(social, actorSeat, recipient).Primary : RelationshipAxes.None;
+        bool zeroVirtueWithPrimaryHateForRecipient = virtue == 0 && ((primaryAxes & RelationshipAxes.Hate) != 0);
         if (Blocked(39, zeroVirtueWithPrimaryHateForRecipient))
         {
             return false;
         }
 
-        bool oneVirtueWithPrimaryDislikeOrHateForRecipient = virtue == 1 && (HasPrimaryAxis(
-            social,
-            actorSeat,
-            recipient,
-            2) ||
-                HasPrimaryAxis(
-                    social,
-                    actorSeat,
-                    recipient,
-                    3));
+        bool oneVirtueWithPrimaryDislikeOrHateForRecipient = virtue == 1 && ((primaryAxes & (RelationshipAxes.Dislike | RelationshipAxes.Hate)) != 0);
         if (Blocked(40, oneVirtueWithPrimaryDislikeOrHateForRecipient))
         {
             return false;
@@ -248,21 +236,55 @@ internal sealed partial class NpcPlanner
         }
     }
 
-    private static bool HasPrimaryAxis(
-        CampusSocialState social,
-        int ownerSeat,
-        int targetSeat,
-        int axisIndex)
+    [Flags]
+    private enum RelationshipAxes
     {
-        // 57E960 leaves the primary axis list empty if there is no positive second place.
-        const int relationshipAxisCount = 4;
-        var counts = Enumerable.Range(0, relationshipAxisCount)
-            .Select(
-                comparedAxisIndex => social.RelationshipCount(ownerSeat, targetSeat, comparedAxisIndex))
-            .ToArray();
-        int axisCount = counts[axisIndex];
+        None = 0,
+        Love = 1,
+        Like = 2,
+        Dislike = 4,
+        Hate = 8
+    }
 
-        return axisCount > 0 && axisCount == counts.Max() && counts.Any(
-            otherAxisCount => otherAxisCount > 0 && otherAxisCount < axisCount);
+    private readonly record struct RelationshipRanks(RelationshipAxes Primary, RelationshipAxes Secondary);
+
+    private static RelationshipRanks RankRelationshipAxes(CampusSocialState social, int ownerSeat, int targetSeat)
+    {
+        const int relationshipAxisCount = 4;
+        int maximum = 0;
+        int runnerUp = 0;
+        var primary = RelationshipAxes.None;
+        var secondary = RelationshipAxes.None;
+        for (int axis = 0; axis < relationshipAxisCount; axis++)
+        {
+            int count = social.RelationshipCount(ownerSeat, targetSeat, axis);
+            if (count <= 0)
+                continue;
+
+            var mark = (RelationshipAxes)(1 << axis);
+            if (count > maximum)
+            {
+                runnerUp = maximum;
+                secondary = primary;
+                maximum = count;
+                primary = mark;
+            }
+            else if (count == maximum)
+            {
+                primary |= mark;
+            }
+            else if (count > runnerUp)
+            {
+                runnerUp = count;
+                secondary = mark;
+            }
+            else if (count == runnerUp)
+            {
+                secondary |= mark;
+            }
+        }
+
+        // 57E960 leaves both rankings empty without a strictly lower positive count.
+        return runnerUp > 0 ? new(primary, secondary) : default;
     }
 }

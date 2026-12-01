@@ -165,8 +165,7 @@ internal sealed class CampusRoomNavigation
 
         if (destination < 0)
         {
-            var nearest = NearestAnchors(goal).Where(
-                anchorIndex => anchorIndex < _wanderCount).ToArray();
+            var nearest = NearestAnchors(goal).ToArray();
             destination = Array.FindIndex(
                 nearest,
                 anchorIndex => !CrossesWall(_anchors[anchorIndex].Pose.Origin, goal));
@@ -187,12 +186,15 @@ internal sealed class CampusRoomNavigation
             }
         }
 
-        var visible = alternatives.Where(
-            route => !CrossesWall(startRoomPosition, _anchors[route[0]].Pose.Origin)).ToList();
-        if (visible.Count > 0)
+        int visibleCount = 0;
+        for (int index = 0; index < alternatives.Count; index++)
         {
-            alternatives = visible;
+            var route = alternatives[index];
+            if (!CrossesWall(startRoomPosition, _anchors[route[0]].Pose.Origin))
+                alternatives[visibleCount++] = route;
         }
+        if (visibleCount > 0)
+            alternatives.RemoveRange(visibleCount, alternatives.Count - visibleCount);
         if (alternatives.Count == 0)
         {
             return [];
@@ -252,7 +254,7 @@ internal sealed class CampusRoomNavigation
 
     private IEnumerable<int> NearestAnchors(Vector3 position)
     {
-        return Enumerable.Range(0, _anchors.Length).OrderBy(
+        return Enumerable.Range(0, _wanderCount).OrderBy(
             anchorIndex => _anchors[anchorIndex].Pose.Origin.DistanceSquaredTo(position));
     }
 

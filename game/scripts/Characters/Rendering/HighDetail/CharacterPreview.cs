@@ -447,11 +447,7 @@ public partial class CharacterPreview : TextureRect
                 SetEditorLookAtCamera(_editorLookAtCamera);
                 _animateFace?.Invoke(_editorEyeOpenness, 0, 0);
             }
-            _blinkMeshes = _model.GetChildren()
-                .OfType<MeshInstance3D>()
-                .Where(
-                    mesh => mesh.GetBlendShapeCount() > 0)
-                .ToArray();
+            _blinkMeshes = OrdinaryBlinkMeshes(_model);
             if (resetCamera)
             {
                 _blinkClock = -InitialBlinkDelay;
@@ -561,6 +557,12 @@ public partial class CharacterPreview : TextureRect
         return true;
     }
 
+    private MeshInstance3D[] OrdinaryBlinkMeshes(Node3D model)
+    {
+        return EditorInput || _conversation ? [] : model.GetChildren().OfType<MeshInstance3D>()
+            .Where(mesh => mesh.GetBlendShapeCount() > 0).ToArray();
+    }
+
     private void RefreshEditorMeshes()
     {
         if (_model is null)
@@ -568,11 +570,7 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        _blinkMeshes = _model.GetChildren()
-            .OfType<MeshInstance3D>()
-            .Where(
-                mesh => mesh.GetBlendShapeCount() > 0)
-            .ToArray();
+        _blinkMeshes = OrdinaryBlinkMeshes(_model);
         CharacterLighting.ForModel(_model)?.Refresh();
         foreach (var shadows in _model.GetChildren().OfType<CharacterShadows>())
         {

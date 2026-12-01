@@ -61,7 +61,7 @@ internal sealed partial class CampusAutonomy
             if (_routines.TryGetValue(actorSeat, out var routine) && !IsManualRoutineHeld(routine) &&
                 !IsPairedControllerRoutine(routine))
                 UpdateRoutine(routine, 0);
-            if (IsManualInteractionReserved(actorSeat))
+            if (_manualInteractionSeats.Contains(actorSeat))
                 continue;
 
             if (IsManualPlayer(actorSeat))

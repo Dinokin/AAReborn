@@ -1,11 +1,17 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Creator;
 
 internal sealed partial class CreatorDocument
 {
+    private byte[]? _eyeNameCard;
+    private AauEyeEdits? _importedEyeNames;
+    private byte[]? _irisAssetCard;
+    private IReadOnlyList<CharacterEmbeddedAsset> _importedIris = [];
+
     internal AauEyeEdits? EyeEdits => CurrentLook.EyeEdits;
 
     internal string IrisTextureFile(ExternalTextureKind kind)
@@ -19,13 +25,31 @@ internal sealed partial class CreatorDocument
 
     internal IReadOnlyList<CharacterEmbeddedAsset> EmbeddedIrisTextures()
     {
-        bool hasCardAssets = RosterCard.HasEmbeddedAssets(ImportedCard);
-        if (!hasCardAssets && EmbeddedAssets.Length == 0)
+        if (!ReferenceEquals(_irisAssetCard, ImportedCard))
+        {
+            var packed = RosterCard.HasEmbeddedAssets(ImportedCard) ? CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard)) : null;
+            _importedIris = packed?.EmbeddedAssets(CharacterExternalTextures.IrisDirectory) ?? [];
+            _irisAssetCard = ImportedCard;
+        }
+        if (_importedIris.Count == 0 && EmbeddedAssets.Length == 0)
             return [];
 
-        var overrides = hasCardAssets ? CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard)) : null;
+        var attached = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var asset in EmbeddedAssets)
+        {
+            string path = AauCardMetadata.NormalizeAssetPath(asset.Path);
+            if (path.StartsWith(CharacterExternalTextures.IrisDirectory + "/", StringComparison.OrdinalIgnoreCase))
+                attached[path] = asset.Bytes;
+        }
+        var result = new List<CharacterEmbeddedAsset>(_importedIris.Count + attached.Count);
+        foreach (var asset in _importedIris)
+            if (!attached.ContainsKey(asset.Path))
+                result.Add(asset with { Bytes = asset.Bytes.ToArray() });
 
-        return (overrides ?? new CardModelOverrides()).WithEmbeddedAssets(EmbeddedAssets).EmbeddedAssets(CharacterExternalTextures.IrisDirectory);
+        foreach (var (path, bytes) in attached)
+            result.Add(new(path, bytes));
+
+        return result;
     }
 
     internal void SetIrisTexture(ExternalTextureKind kind, string filename)
@@ -68,9 +92,13 @@ internal sealed partial class CreatorDocument
         if (AppearanceCard.Length == 0)
             return "";
 
-        int preview = RosterCard.PreviewLength(AppearanceCard);
-        var overrides = CardModelOverrides.Read(AppearanceCard, preview, loadAssets: false);
-        string? overrideName = overrides?.EyeTextureName(kind);
+        if (!ReferenceEquals(_eyeNameCard, AppearanceCard))
+        {
+            var metadata = AauCardMetadata.Read(AppearanceCard, RosterCard.PreviewLength(AppearanceCard), loadAssets: false);
+            _importedEyeNames = metadata is null ? null : new(metadata.LeftEye, metadata.RightEye, metadata.EyeHighlight);
+            _eyeNameCard = AppearanceCard;
+        }
+        string? overrideName = _importedEyeNames?.Texture(kind);
         if (!string.IsNullOrEmpty(overrideName))
             return overrideName;
         if (kind == ExternalTextureKind.RightEye)

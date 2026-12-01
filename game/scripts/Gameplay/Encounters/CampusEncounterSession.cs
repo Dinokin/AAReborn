@@ -89,6 +89,7 @@ internal sealed class CampusEncounterSession
     private const float MaximumPreferenceWeight = 4f;
     private const float SimulationRankBonusRate = 0.05f;
     private const float MaximumSimulationDraw = 32767f;
+    private static readonly int[] SimulationGroupTickets = [0, 0, 0, 1, 1, 2];
     private static readonly int[] SimulationGroups = [0, 0, 0, 1, 1, 2, 2, 2, 2];
     private readonly int _compatibility;
     private readonly int _reversedCompatibility;
@@ -561,7 +562,7 @@ internal sealed class CampusEncounterSession
         }
 
         bool primary = (self == Initiator) == initiatorIsPrimary;
-        int part = EncounterStyle.PartsMask(style.Parts(primary));
+        int part = style.RolePartsMask(primary);
         if ((part & (int)EncounterPart.Vaginal) == 0)
         {
             return false;
@@ -765,8 +766,8 @@ internal sealed class CampusEncounterSession
         int contactPartMask = ContactParts(style);
         ContactPartMask |= contactPartMask;
         _styleCount++;
-        int firstPart = EncounterStyle.PartsMask(style.Parts(primary: true));
-        int secondPart = EncounterStyle.PartsMask(style.Parts(primary: false));
+        int firstPart = style.RolePartsMask(primary: true);
+        int secondPart = style.RolePartsMask(primary: false);
         if ((firstPart & (int)EncounterPart.Oral) != 0)
         {
             primaryParticipant.PrimaryOralStyles++;
@@ -857,8 +858,8 @@ internal sealed class CampusEncounterSession
                 RecordInternalClimax(
                     primaryParticipant,
                     secondaryParticipant,
-                    EncounterStyle.PartsMask(style.Parts(primary: true)),
-                    EncounterStyle.PartsMask(style.Parts(primary: false)));
+                    style.RolePartsMask(primary: true),
+                    style.RolePartsMask(primary: false));
                 break;
             case EncounterClimaxMode.Outside:
                 primaryParticipant.Outside++;
@@ -966,6 +967,8 @@ internal sealed class CampusEncounterSession
         return !_finalized && style.IsAvailableForPair(PairMode) && style.CompatibilityRequired <= CompatibilityBand;
     }
 
+    private readonly record struct SimulationCandidate(EncounterStyle Style, int StaminaCost);
+
     private EncounterStyle? ChooseStyle(IReadOnlyList<EncounterStyle> styles, Func<int> draw, bool isFirstStyle)
     {
         int preferences = Initiator.Preferences | Recipient.Preferences;
@@ -974,28 +977,18 @@ internal sealed class CampusEncounterSession
             .Where(
                 style => CanSelectPosition(style) &&
                 (uint)style.Category < SimulationGroups.Length && (!isFirstStyle || style.Category < (int)EncounterStyleCategory.CaressClimax))
-            .GroupBy(
-                style => SimulationGroups[style.Category])
-            .ToDictionary(
-                group => group.Key,
-                group => group.OrderByDescending(
-                    style => style.StaminaCost).ToArray());
-        var tickets = new[]
-        {
-            0,
-            0,
-            0,
-            1,
-            1,
-            2
-        }.Where(
-            styleGroups.ContainsKey).ToArray();
+            .GroupBy(style => SimulationGroups[style.Category])
+            .ToDictionary(group => group.Key, ReadCandidates);
+        var tickets = SimulationGroupTickets.Where(styleGroups.ContainsKey).ToArray();
         if (tickets.Length == 0)
         {
             return null;
         }
 
         var candidates = styleGroups[tickets[draw() % tickets.Length]];
+        if (candidates.Length > 1)
+            candidates = candidates.OrderByDescending(candidate => candidate.StaminaCost).ToArray();
+
         float candidateBonus = candidates.Length * SimulationRankBonusRate;
         float rankBonus = Math.Max(1, candidateBonus);
         float rankStep = rankBonus / candidates.Length;
@@ -1003,7 +996,7 @@ internal sealed class CampusEncounterSession
         float total = 0;
         for (int candidateIndex = 0; candidateIndex < candidates.Length; candidateIndex++)
         {
-            float preferred = (candidates[candidateIndex].AuthoredPreferenceMask & preferences) != 0 ? preferenceWeight : 0;
+            float preferred = (candidates[candidateIndex].Style.AuthoredPreferenceMask & preferences) != 0 ? preferenceWeight : 0;
             float rankWeight = rankBonus - rankStep * candidateIndex;
             float candidateWeight = preferred + Math.Max(1, rankWeight);
             total += candidateWeight;
@@ -1014,7 +1007,16 @@ internal sealed class CampusEncounterSession
             weights,
             cumulativeWeight => selectionThreshold < cumulativeWeight);
 
-        return choice < 0 ? candidates[0] : candidates[choice];
+        return candidates[choice < 0 ? 0 : choice].Style;
+
+        static SimulationCandidate[] ReadCandidates(IGrouping<int, EncounterStyle> group)
+        {
+            // The original sort reads stamina before the group draw and skips the key for a singleton.
+            if (group.Count() == 1)
+                return [new(group.First(), 0)];
+
+            return group.Select(style => new SimulationCandidate(style, style.StaminaCost)).ToArray();
+        }
     }
 
     internal readonly record struct PreferenceMatches(int Initiator, int Recipient);
@@ -1033,7 +1035,7 @@ internal sealed class CampusEncounterSession
             case EncounterClimaxMode.None:
                 break;
             case EncounterClimaxMode.Internal:
-                stylePreferenceMask |= EncounterStyle.PartsMask(style.Parts(primary: true)) == (int)EncounterPart.Oral || EncounterStyle.PartsMask(style.Parts(primary: false)) == (int)EncounterPart.Oral ? SwallowingPreferenceMask : CreampiesPreferenceMask;
+                stylePreferenceMask |= style.RolePartsMask(primary: true) == (int)EncounterPart.Oral || style.RolePartsMask(primary: false) == (int)EncounterPart.Oral ? SwallowingPreferenceMask : CreampiesPreferenceMask;
                 break;
             case EncounterClimaxMode.Outside:
                 stylePreferenceMask |= BukkakePreferenceMask;

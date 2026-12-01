@@ -26,22 +26,24 @@ internal static partial class OriginalEncounterCatalog
 
     internal static string? StyleProp(int roomId, string propSelectors, Func<string, string, byte[]?> readMember)
     {
-        var indices = propSelectors.Split(',')
-            .Select(
-                selectorText => int.TryParse(selectorText, out int selectorNumber) ? selectorNumber - 1 : -1)
-            .Where(
-                selectorIndex => selectorIndex >= 0 && selectorIndex < StandardProps.Length + RoomPropFallback.Length)
-            .Order()
-            .ToArray();
-        if (indices.Length == 0)
+        int selectors = 0;
+        foreach (var cell in propSelectors.AsSpan().Split(','))
+        {
+            if (int.TryParse(propSelectors.AsSpan(cell), out int selector) && selector > 0 && selector <= StandardProps.Length + RoomPropFallback.Length)
+                selectors |= 1 << (selector - 1);
+        }
+        if (selectors == 0)
             return null;
 
         string roomKey = FormattableString.Invariant($"MP{roomId:00}");
         var roomRow = ReadOptionalRows("MP_ITEM.lst", readMember).FirstOrDefault(
             roomEntry => roomEntry.Length >= MinimumRoomColumns && roomEntry[0] == roomKey);
         // 0x493BB0 takes the first available set bit. An empty room slot has a prop fallback.
-        foreach (int selectorIndex in indices)
+        for (int selectorIndex = 0; selectorIndex < StandardProps.Length + RoomPropFallback.Length; selectorIndex++)
         {
+            if ((selectors & (1 << selectorIndex)) == 0)
+                continue;
+
             if (selectorIndex < StandardProps.Length)
                 return "MP_ITEM_" + StandardProps[selectorIndex] + ".xx";
 
@@ -50,7 +52,7 @@ internal static partial class OriginalEncounterCatalog
                 return roomRow[roomPropColumn] + ".xx";
         }
 
-        return "MP_ITEM_" + RoomPropFallback[indices[0] - StandardProps.Length] + ".xx";
+        return "MP_ITEM_" + RoomPropFallback[System.Numerics.BitOperations.TrailingZeroCount((uint)selectors) - StandardProps.Length] + ".xx";
     }
 
     internal static PropPlacement? FinishPropPlacement(int slot, Func<string, string, byte[]?> readMember)

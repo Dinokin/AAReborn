@@ -62,7 +62,7 @@ internal static class OriginalConversationTables
 
     internal static IEnumerable<OriginalDialogueCondition> ReadConditions(Func<string, string, byte[]?> readMember, Func<string, string, byte[]?> readRegistered, string file = "TalkCondition.lst")
     {
-        foreach (var columns in ReadSharedRows(file, readMember, readRegistered))
+        foreach (var columns in OriginalTableFormat.ReadDialogueRows(readMember(Pack, file) ?? readRegistered("jg2p00_", file)))
         {
             if (columns.Length <= (int)ConditionColumn.Row ||
                 !int.TryParse(columns[(int)ConditionColumn.Action], out int action) ||
@@ -71,11 +71,6 @@ internal static class OriginalConversationTables
 
             yield return new(action, columns[(int)ConditionColumn.Role], columns[(int)ConditionColumn.Conditions].Split(','), row);
         }
-    }
-
-    internal static string[][] ReadSharedRows(string file, Func<string, string, byte[]?> readMember, Func<string, string, byte[]?> readRegistered)
-    {
-        return OriginalTableFormat.ReadDialogueRows(readMember(Pack, file) ?? readRegistered("jg2p00_", file)).ToArray();
     }
 
     internal static string? ReadPublicVoiceFile(int row, Func<string, string, byte[]?> readMember)
@@ -91,8 +86,11 @@ internal static class OriginalConversationTables
         if (readMember(Pack, VoiceCueFile) is not { } bytes)
             return null;
 
-        var rows = Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.TrimEntries);
+        if (OriginalTableFormat.FindRow(bytes, proposalRow) is not { } range)
+            return null;
 
-        return proposalRow < rows.Length && rows[proposalRow].EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? rows[proposalRow] : null;
+        string filename = Encoding.ASCII.GetString(bytes.AsSpan(range)).Trim();
+
+        return filename.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? filename : null;
     }
 }

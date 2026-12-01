@@ -273,11 +273,8 @@ internal sealed partial class CampusAutonomy
         }
         else
         {
-            var replies = groupState.Task.Participants.ToArray();
-            CampusRandom.Shuffle(
-                replies,
-                _draw);
-            groupState.ReplySeat = replies[0];
+            int replyIndex = CampusRandom.FirstShuffledIndex(groupState.Task.Participants.Count, _draw);
+            groupState.ReplySeat = groupState.Task.Participants[replyIndex];
         }
         // 5A9E90 starts state 8 on the leader with 59FD00's selected invitee.
         if (groupState.Route == EncounterGroupRoute.NonChat && groupState.ReplySeat is { } inviteeSeat &&

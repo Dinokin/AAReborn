@@ -36,13 +36,6 @@ internal sealed record XlModel
     {
         ArgumentNullException.ThrowIfNull(bytes);
 
-        var lightingFileSpan = bytes.AsSpan();
-
-        return Read(lightingFileSpan);
-    }
-
-    public static XlModel Read(ReadOnlySpan<byte> bytes)
-    {
         if (bytes.Length > MaximumFileBytes)
         {
             throw new InvalidDataException("The AA2 lighting file exceeds the supported size.");

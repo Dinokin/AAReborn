@@ -14,14 +14,18 @@ internal sealed partial class CampusSocialState
     internal void SettlePeriod(
         CampusPeriod incoming,
         DayOfWeek weekday,
-        IReadOnlyList<int> loadedSeats,
+        IEnumerable<int> loadedSeats,
         Func<int>? draw = null)
     {
         draw ??= CampusRandom.Draw;
         //55F450/55CD30 append activities in loaded character order, including
         //offscreen/home characters. Physical population is a different list.
-        int[] orderedSeats = loadedSeats.Distinct().ToArray();
-        var present = orderedSeats.ToHashSet();
+        var present = new HashSet<int>();
+        var orderedSeats = new List<int>();
+        foreach (int seat in loadedSeats)
+            if (present.Add(seat))
+                orderedSeats.Add(seat);
+
         bool sundayDates = weekday == DayOfWeek.Sunday && incoming == CampusPeriod.Evening;
         bool promoteMeetings = incoming is CampusPeriod.BeforeClass or CampusPeriod.Lunch or
             CampusPeriod.BeforeClubs or CampusPeriod.Evening;
@@ -98,9 +102,11 @@ internal sealed partial class CampusSocialState
                     .Select(
                         ConvertMeetingRelationshipPoint)
                     .ToArray();
+                if (_missedMeetingRelationshipPoints.Sum() == 0)
+                    _missedMeetingRelationshipPoints = [];
             }
 
-            if (_missedMeetingRelationshipPoints.Sum() == 0)
+            if (_missedMeetingRelationshipPoints.Length == 0)
             {
                 continue;
             }

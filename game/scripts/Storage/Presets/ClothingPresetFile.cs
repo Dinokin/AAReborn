@@ -64,6 +64,7 @@ internal static class ClothingPresetFile
             return presets;
         }
 
+        Span<byte> packed = stackalloc byte[ClothingPresetFormat.FileSize];
         foreach (string path in Assets.Files.FilesIn(Folder))
         {
             string file = Path.GetFileName(path);
@@ -74,10 +75,10 @@ internal static class ClothingPresetFile
 
             try
             {
-                if (Read(file, gender) is { } record)
+                if (ReadPacked(file, packed) && ClothingPresetFormat.ReadStyle(packed, gender) is { } style)
                 {
                     var modifiedAt = Assets.Files.ModifiedUtc(path).ToLocalTime();
-                    presets.Add(new Preset(file, modifiedAt, record.Style));
+                    presets.Add(new Preset(file, modifiedAt, style));
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -91,22 +92,24 @@ internal static class ClothingPresetFile
 
     internal static WardrobeOutfit? Read(string file, byte gender)
     {
+        Span<byte> packed = stackalloc byte[ClothingPresetFormat.FileSize];
+
+        return ReadPacked(file, packed) ? ClothingPresetFormat.Decode(packed, gender) : null;
+    }
+
+    private static bool ReadPacked(string file, Span<byte> packed)
+    {
         string path = PresetPath(file);
         if (!PresetFolderExists() || !Assets.Files.FileExists(path) || Assets.Files.IsLink(path))
-        {
-            return null;
-        }
+            return false;
 
         using var stream = Assets.Files.OpenRead(path);
         if (stream.Length != ClothingPresetFormat.FileSize)
-        {
-            return null;
-        }
+            return false;
 
-        Span<byte> packed = stackalloc byte[ClothingPresetFormat.FileSize];
         stream.ReadExactly(packed);
 
-        return ClothingPresetFormat.Decode(packed, gender);
+        return true;
     }
 
     internal static bool Exists(string file)

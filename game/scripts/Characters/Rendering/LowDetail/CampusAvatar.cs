@@ -26,6 +26,9 @@ internal sealed record CampusAvatarCheckpoint(CampusMotionCheckpoint Body, Campu
 
 public partial class CampusAvatar : Node3D
 {
+    private static readonly string[] SpineVariants = ["spin", "spinS", "spinK", "spinB"];
+    private static readonly string[] ChestVariants = ["mune", "muneB"];
+    private static readonly string[] HipVariants = ["koshi", "koshiS", "koshiB", "koshiP", "pantu", "koshiPA", "koshiPN"];
     private const string PlayPack = "jg2p01_00_00";
     private const int HairKindCount = 4;
     private const int SocksOnlyShoeSelection = 5;
@@ -48,6 +51,12 @@ public partial class CampusAvatar : Node3D
     private const int AlternateShoeGroup = 20;
     private const int MaximumBodyDetail = 5;
     private const int SecondaryMotionProcessPriority = 1;
+
+    private readonly record struct BodyFrameSelection(HashSet<string> Frames, Dictionary<int, string[]> Groups, string PartPrefix, int Gender)
+    {
+        internal int? SkirtLength { get; init; }
+        internal int Detail { get; init; }
+    }
 
     private sealed record BodyVisibility(HashSet<string> HiddenBody, HashSet<string> HiddenShoes, bool RequestedShoesAvailable);
 
@@ -191,20 +200,24 @@ public partial class CampusAvatar : Node3D
             var indoorShoes = naked ? 0 : outfit.IndoorShoes;
             var outdoorShoeSelection = naked ? 0 : outfit.OutdoorShoes;
             var socksOnlyShoes = naked ? 0 : SocksOnlyShoeSelection;
-            var groups = cardPalette.Parts.FrameGroups;
+            var frames = CharacterModel.Frames(body.Root).ToArray();
+            var bodySelection = new BodyFrameSelection(frames.Select(frame => frame.Name).ToHashSet(StringComparer.Ordinal), cardPalette.Parts.FrameGroups, rigPrefix + "_O_", gender)
+            {
+                SkirtLength = skirt ? outfit.SkirtLength : null,
+                Detail = appearance[OriginalCardFields.TanType]
+            };
             var hidden = new[]
             {
-                HiddenBodyFrames(body.Root, rigPrefix, gender, socks, indoorShoes, skirt, outfit.SkirtLength, appearance[OriginalCardFields.TanType], groups),
-                HiddenBodyFrames(body.Root, rigPrefix, gender, socks, outdoorShoeSelection, skirt, outfit.SkirtLength, appearance[OriginalCardFields.TanType], groups),
-                HiddenBodyFrames(body.Root, rigPrefix, gender, socks, socksOnlyShoes, skirt, outfit.SkirtLength, appearance[OriginalCardFields.TanType], groups),
-                HiddenBodyFrames(body.Root, rigPrefix, gender, 0, 0, skirt, outfit.SkirtLength, appearance[OriginalCardFields.TanType], groups),
+                HiddenBodyFrames(bodySelection, socks, indoorShoes),
+                HiddenBodyFrames(bodySelection, socks, outdoorShoeSelection),
+                HiddenBodyFrames(bodySelection, socks, socksOnlyShoes),
+                HiddenBodyFrames(bodySelection, 0, 0),
             };
             var supportedShoeModes = 0;
             for (var modeIndex = 0; modeIndex < hidden.Length; modeIndex++)
                 if (hidden[modeIndex].RequestedShoesAvailable)
                     supportedShoeModes |= 1 << modeIndex;
 
-            var frames = CharacterModel.Frames(body.Root).ToArray();
             var bodyMeshes = VisibleBodyMeshes(frames, hidden, visibility, rigPrefix + "_O_foot_");
             foreach (var mesh in bodyMeshes)
             {
@@ -230,7 +243,7 @@ public partial class CampusAvatar : Node3D
             var boneNames = new HashSet<string>(StringComparer.Ordinal);
             foreach (var frame in frames)
                 // Skeleton3D rejects empty names and NodePath separators.
-                if (frame.Name.Length != 0 && frame.Name.IndexOfAny([':', '/']) < 0)
+                if (frame.Name.Length != 0 && frame.Name.AsSpan().IndexOfAny(':', '/') < 0)
                     boneNames.Add(frame.Name);
 
             if (!boneNames.Contains(headName))
@@ -744,8 +757,6 @@ public partial class CampusAvatar : Node3D
         foreach (var mesh in prepared.BodyMeshes)
             AddBodyFrame(mesh);
 
-        return;
-
         void AddBodyFrame(BodyMesh bodyMesh)
         {
             var (frame, frameBoneIndex, meshVisibility, visibilityOverride) = bodyMesh;
@@ -888,13 +899,9 @@ public partial class CampusAvatar : Node3D
         return mesh;
     }
 
-    private static BodyVisibility HiddenBodyFrames(XxFrame root, string rigPrefix, int gender, int socks, int shoes, bool skirt, int skirtLength, int detail, Dictionary<int, string[]> groups)
+    private static BodyVisibility HiddenBodyFrames(BodyFrameSelection body, int socks, int shoes)
     {
-        var frames = CharacterModel.Frames(root)
-            .Select(static frame => frame.Name)
-            .ToHashSet(StringComparer.Ordinal);
-
-        var hidden = frames
+        var hidden = body.Frames
             .Where(static name => name is "LP_O_karadaatari" or "LP_O_circle_murasaki")
             .ToHashSet(StringComparer.Ordinal);
 
@@ -908,42 +915,38 @@ public partial class CampusAvatar : Node3D
         var selectedShoeGroup = SelectGroup(shoeGroupIds, validShoeRequest ? shoeGroup : ShoeGroupStart, hiddenShoes);
 
         // Native body switch 0x5484a0 applies the variant groups in the low-model part table.
-        var part = rigPrefix + "_O_";
-        detail = Math.Clamp(detail, 0, MaximumBodyDetail);
-        int[] spinByDetail = [0, 1, 1, 2, 3, 1];
-        int[] hipByDetail = [0, 1, 1, 2, 2, 1];
-        string[] spineVariants = ["spin", "spinS", "spinK", "spinB"];
+        int detail = Math.Clamp(body.Detail, 0, MaximumBodyDetail);
+        ReadOnlySpan<int> spinByDetail = [0, 1, 1, 2, 3, 1];
+        ReadOnlySpan<int> hipByDetail = [0, 1, 1, 2, 2, 1];
         var preferredSpine = spinByDetail[detail];
-        SelectVariant(spineVariants, preferredSpine, 0);
-        string[] muneFrameVariants = ["mune", "muneB"];
+        SelectVariant(SpineVariants, preferredSpine, 0);
         var preferredMuneVariantIndex = detail == 0 ? 0 : 1;
-        SelectVariant(muneFrameVariants, preferredMuneVariantIndex, 0);
-        string[] hips = ["koshi", "koshiS", "koshiB", "koshiP", "pantu", "koshiPA", "koshiPN"];
-        if (gender == 1 && sockGroup == AlternateSockGroup)
+        SelectVariant(ChestVariants, preferredMuneVariantIndex, 0);
+        if (body.Gender == 1 && sockGroup == AlternateSockGroup)
         {
             var preferredAlternateHipVariantIndex = detail == 0 ? 5 : 6;
-            SelectVariant(hips, preferredAlternateHipVariantIndex, 5);
-            var visibleAlternateHipFrameName = part + "koshiP";
+            SelectVariant(HipVariants, preferredAlternateHipVariantIndex, 5);
+            var visibleAlternateHipFrameName = body.PartPrefix + "koshiP";
             hidden.Remove(visibleAlternateHipFrameName);
         }
         else
         {
-            SelectVariant(hips, hipByDetail[detail], 0);
-            var visiblePantuFrameName = part + "pantu";
+            SelectVariant(HipVariants, hipByDetail[detail], 0);
+            var visiblePantuFrameName = body.PartPrefix + "pantu";
             hidden.Remove(visiblePantuFrameName);
         }
 
-        if (gender == 1)
+        if (body.Gender == 1)
         {
-            if (!skirt || skirtLength == 1)
+            if (body.SkirtLength is null or 1)
             {
-                IEnumerable<string> longSkirtFrameNames = [part + "sa_l", part + "sa_lU"];
+                IEnumerable<string> longSkirtFrameNames = [body.PartPrefix + "sa_l", body.PartPrefix + "sa_lU"];
                 hidden.UnionWith(longSkirtFrameNames);
             }
 
-            if (!skirt || skirtLength != 1)
+            if (body.SkirtLength != 1)
             {
-                IEnumerable<string> shortSkirtFrameNames = [part + "sa_s", part + "sa_sU"];
+                IEnumerable<string> shortSkirtFrameNames = [body.PartPrefix + "sa_s", body.PartPrefix + "sa_sU"];
                 hidden.UnionWith(shortSkirtFrameNames);
             }
         }
@@ -952,30 +955,32 @@ public partial class CampusAvatar : Node3D
 
         bool Available(int group)
         {
-            return groups.TryGetValue(group, out var names) && names.Length > 0 && names.All(
-                frames.Contains);
+            return body.Groups.TryGetValue(group, out var names) && names.Length > 0 && names.All(
+                body.Frames.Contains);
         }
 
         int SelectGroup(IEnumerable<int> groupIds, int requested, HashSet<string> hiddenFrames)
         {
             var available = groupIds.Where(
                 Available).ToArray();
-            if (available.Length == 0) return -1;
+            if (available.Length == 0)
+                return -1;
 
             var active = available.Contains(requested) ? requested : available[0];
-            foreach (var group in available) hiddenFrames.UnionWith(groups[group]);
+            foreach (var group in available)
+                hiddenFrames.UnionWith(body.Groups[group]);
 
-            hiddenFrames.ExceptWith(groups[active]);
+            hiddenFrames.ExceptWith(body.Groups[active]);
 
             return active;
         }
 
         void SelectVariant(string[] variants, int preferred, int fallback)
         {
-            var variantFrameNames = variants.Select(variant => part + variant);
+            var variantFrameNames = variants.Select(variant => body.PartPrefix + variant);
             hidden.UnionWith(variantFrameNames);
-            var preferredFrame = part + variants[preferred];
-            var visibleVariantFrameName = part + variants[frames.Contains(preferredFrame) ? preferred : fallback];
+            var preferredFrame = body.PartPrefix + variants[preferred];
+            var visibleVariantFrameName = body.PartPrefix + variants[body.Frames.Contains(preferredFrame) ? preferred : fallback];
             hidden.Remove(visibleVariantFrameName);
         }
     }

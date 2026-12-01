@@ -78,24 +78,34 @@ internal sealed partial class AauModuleCompatibility
         {
             foreach (var target in EncounterSnapshotTargets(request.SubjectSeat))
             {
-                AauStoredValue pair = default;
+                IReadOnlyList<AauStoredValue>? outgoing = null;
+                IReadOnlyList<AauStoredValue>? incoming = null;
                 // The original aborts on a missing roster key and leaves the snapshot available.
-                if (snapshot.Table is { } pairs && (!pairs.TryGetValue(target.Key, out pair) || !IsEncounterPair(pair)))
-                    return;
+                if (snapshot.Table is { } pairs)
+                {
+                    if (!pairs.TryGetValue(target.Key, out var pair))
+                        return;
+                    if (pair.Table is null)
+                    {
+                        if (pair.Type != AauValueKind.Invalid || pair.List is not null)
+                            return;
+                    }
+                    else
+                    {
+                        incoming = pair.Field("incoming").List;
+                        outgoing = pair.Field("outgoing").List;
+                        if (!IsEncounterStats(incoming) || !IsEncounterStats(outgoing))
+                            return;
+                    }
+                }
 
-                RestoreEncounterStats(subject, target.Actor.Seat, pair.Field("outgoing"));
-                RestoreEncounterStats(target.Actor, subject.Seat, pair.Field("incoming"));
+                RestoreEncounterStats(subject, target.Actor.Seat, outgoing);
+                RestoreEncounterStats(target.Actor, subject.Seat, incoming);
             }
         }
 
         // The companion replaces a consumed snapshot with a table lacking both directions.
         request.Storage.Store(request.Key, new(table: ReadOnlyDictionary<string, AauStoredValue>.Empty));
-    }
-
-    private static bool IsEncounterPair(AauStoredValue pair)
-    {
-        return pair.Table is null ? pair.Type == AauValueKind.Invalid && pair.List is null :
-            IsEncounterStats(pair.Field("incoming").List) && IsEncounterStats(pair.Field("outgoing").List);
     }
 
     private static bool IsEncounterStats(IReadOnlyList<AauStoredValue>? stats)
@@ -113,9 +123,8 @@ internal sealed partial class AauModuleCompatibility
         return new(list: stats);
     }
 
-    private static void RestoreEncounterStats(Actor actor, int targetSeat, AauStoredValue stored)
+    private static void RestoreEncounterStats(Actor actor, int targetSeat, IReadOnlyList<AauStoredValue>? stats)
     {
-        var stats = stored.List;
         for (int index = 0; index < SnapshotCounterKinds.Length; index++)
             actor.Status.SetEncounterCounter(SnapshotCounterKinds[index], stats?[index + 1].Integer ?? 0, targetSeat);
 
