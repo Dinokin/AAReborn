@@ -58,6 +58,11 @@ internal partial class CharacterChestPhysics : Node
     }
 
     private Skeleton3D _skeleton = null!;
+
+    internal void BindSkeleton(Skeleton3D skeleton)
+    {
+        _skeleton = skeleton;
+    }
     private Chain[][] _sides = [];
     private bool _perChain;
     private double _time;

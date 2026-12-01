@@ -51,50 +51,42 @@ internal partial class CharacterConversationAnimation : Node
     private Transform3D _headAdjustment = Transform3D.Identity;
     private bool _breathingEnabled = true;
     private bool _editorAnimation;
-    private Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>> _mapFrames = null!;
+    private CharacterModel.ConversationPose _pose = null!;
     private CharacterPhysics _physics = null!;
-    private Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? _constraints;
+    private CharacterConversationFace? _face;
     private int _appliedClip;
     private CondomPackage? _condomPackage;
-    private readonly Dictionary<string, Transform3D> _locals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Transform3D> _skirtLocals = new(StringComparer.Ordinal);
     private int _breathingPeriodMilliseconds = EditorBreathingPeriodMilliseconds;
     private double _breathingClockMilliseconds;
 
-    internal static CharacterConversationAnimation Create(
-        Node3D model,
-        Skeleton3D rig,
-        Node3D[] attachments,
-        Transform3D initialNeck,
-        byte[] xa,
-        int initialClip,
-        Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>> mapFrames,
-        CharacterPhysics physics,
-        Func<Dictionary<string, Transform3D>, Dictionary<string, Transform3D>, double, bool>? constraints = null,
-        bool editorAnimation = false)
+    internal sealed record PoseRig(Skeleton3D Skeleton, Node3D[] Attachments, Transform3D InitialNeck, CharacterPhysics Physics);
+    internal sealed record Playback(byte[] Motion, int Clip, CharacterModel.ConversationPose Pose, bool Editor = false);
+
+    internal static CharacterConversationAnimation Create(Node3D model, PoseRig rig, Playback playback, CharacterConversationFace? face)
     {
         var animation = new CharacterConversationAnimation
         {
             Name = "ConversationAnimation",
             // Authored motion drives fixed BPS anchors before BPS (0) and TTY (10).
             ProcessPhysicsPriority = PhysicsPriority,
-            _timeline = new Timeline(xa, initialClip),
+            _timeline = new Timeline(playback.Motion, playback.Clip),
             _model = model,
-            _rig = rig,
-            _attachments = attachments,
-            _initialNeckInverse = initialNeck.AffineInverse(),
-            _mapFrames = mapFrames,
-            _physics = physics,
-            _constraints = constraints,
-            _appliedClip = initialClip,
-            _editorAnimation = editorAnimation,
+            _rig = rig.Skeleton,
+            _attachments = rig.Attachments,
+            _initialNeckInverse = rig.InitialNeck.AffineInverse(),
+            _pose = playback.Pose,
+            _physics = rig.Physics,
+            _face = face,
+            _appliedClip = playback.Clip,
+            _editorAnimation = playback.Editor,
         };
-        if (!editorAnimation)
+        if (!playback.Editor)
         {
             // Conversation setup 0x4498D4 draws the period and initial clock independently.
             animation._breathingPeriodMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
             animation._breathingClockMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
-            physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(initialClip);
+            rig.Physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(playback.Clip);
         }
 
         model.AddChild(animation);
@@ -160,14 +152,11 @@ internal partial class CharacterConversationAnimation : Node
     {
         _timeline.Advance(delta);
         _skirtTimeline?.Advance(delta);
-        _timeline.Sample(_locals);
-        // The owner applies figure fitting before composing the original XX frame tree.
-        var frames = _mapFrames(_locals);
-        frames = ApplyBreathing(delta, frames);
-        if (_constraints?.Invoke(_locals, frames, delta) == true)
-        {
-            frames = _mapFrames(_locals);
-        }
+        _timeline.Sample(_pose.Locals);
+        _pose.Fit(_rig.GetVersion());
+        ApplyBreathing(delta);
+        _face?.ConstrainNeck(_pose, delta);
+        var frames = _pose.Map();
 
         if (_appliedClip != _timeline.CurrentClip)
         {
@@ -203,8 +192,8 @@ internal partial class CharacterConversationAnimation : Node
 
         if ((CondomPackageClip)_timeline.CurrentClip is CondomPackageClip.Show or CondomPackageClip.ShowAlternate)
         {
-            package.Motion.Sample(_timeline.Frame, _locals);
-            if (_locals.TryGetValue(package.MotionFrame, out var pose))
+            package.Motion.Sample(_timeline.Frame, _pose.Locals);
+            if (_pose.Locals.TryGetValue(package.MotionFrame, out var pose))
             {
                 package.Model.Transform = pose;
                 package.Model.Show();
@@ -283,21 +272,17 @@ internal partial class CharacterConversationAnimation : Node
         return (SkirtAnimationClip)clip is not (SkirtAnimationClip.HoldAgainstGust or SkirtAnimationClip.Lift or SkirtAnimationClip.Fidget);
     }
 
-    private Dictionary<string, Transform3D> ApplyBreathing(double delta, Dictionary<string, Transform3D> frames)
+    private void ApplyBreathing(double delta)
     {
         // AA2Edit 0x41B500 suppresses clip 2. The conversation routine 0x44A710 uses its own clip range.
         int clip = _timeline.CurrentClip;
         bool suppressBreathing = _editorAnimation ? clip == EditorBreathingSuppressedClip : SuppressesBreathing(clip);
-        if (!_breathingEnabled || suppressBreathing || !frames.TryGetValue("Null_kao", out var reference))
-        {
-            return frames;
-        }
+        if (!_breathingEnabled || suppressBreathing || _pose.Frame("Null_kao") is not { } reference)
+            return;
 
         int bone = _rig.FindBone(BreathingSpineBone);
         if (bone < 0 || !_model.IsInsideTree() || _model.GetViewport().GetCamera3D() is not { } camera)
-        {
-            return frames;
-        }
+            return;
 
         if (double.IsFinite(delta) && delta > 0)
         {
@@ -313,13 +298,11 @@ internal partial class CharacterConversationAnimation : Node
             distance,
             suppressForClip: !_editorAnimation);
         var rest = _rig.GetBoneRest(bone);
-        var spine = _locals.GetValueOrDefault(BreathingSpineBone, rest);
+        var spine = _pose.Locals.GetValueOrDefault(BreathingSpineBone, rest);
         // Native row-vector G=A*(L*P) becomes parent*local*extra in Godot.
         // Apply the extra local Y translation through the authored local basis.
         spine.Origin += spine.Basis * new Vector3(0, breathingYOffset, 0);
-        _locals[BreathingSpineBone] = spine;
-
-        return _mapFrames(_locals);
+        _pose.SetLocal(BreathingSpineBone, spine);
     }
 
     internal static float BreathingOffset(

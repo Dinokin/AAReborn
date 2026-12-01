@@ -36,6 +36,11 @@ internal partial class CharacterGlutePhysics : Node
     }
 
     private Skeleton3D _skeleton = null!;
+
+    internal void BindSkeleton(Skeleton3D skeleton)
+    {
+        _skeleton = skeleton;
+    }
     private Chain?[,] _chains = null!;
     private Group _animatedRoot = null!;
     private GluteAnimationSides _animatedSides;

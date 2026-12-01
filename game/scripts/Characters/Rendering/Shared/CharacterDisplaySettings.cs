@@ -24,6 +24,12 @@ internal sealed partial class CharacterDisplaySettings : Node
         }
     }
 
+    internal void RefreshMeshes()
+    {
+        if (GameSettings.Instance is not null)
+            ApplySettings("system", "");
+    }
+
     private void ApplySettings(string group, string settingKey)
     {
         if (group != "system")
