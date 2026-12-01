@@ -41,13 +41,12 @@ internal partial class SubtitlePlate : Control
         var font = _label.GetThemeFont("font");
         float naturalWidth = Mathf.Ceil(font.GetStringSize(text, fontSize: FontSize).X);
         float textWidth = Mathf.Min(naturalWidth, Mathf.Max(MinimumTextWidth, maximumWidth - 2 * HorizontalPadding));
-        var lineBreaks = TextServer.LineBreakFlag.Mandatory | TextServer.LineBreakFlag.WordBound | TextServer.LineBreakFlag.Adaptive;
-        float textHeight = Mathf.Ceil(font.GetMultilineStringSize(text, HorizontalAlignment.Center, textWidth, FontSize, -1, lineBreaks).Y);
-        // Fit the label at its measured width before shaping the caption at that width.
-        _label.Text = "";
-        _label.Size = new(textWidth, textHeight);
+
+        // Set the wrap width before measuring the label's height.
+        _label.Size = new(textWidth, 0);
         _label.Text = text;
-        Size = new(textWidth + 2 * HorizontalPadding, textHeight + 2 * VerticalPadding);
+        _label.Size = new(textWidth, Mathf.Ceil(_label.GetMinimumSize().Y));
+        Size = _label.Size + new Vector2(2 * HorizontalPadding, 2 * VerticalPadding);
         QueueRedraw();
     }
 
