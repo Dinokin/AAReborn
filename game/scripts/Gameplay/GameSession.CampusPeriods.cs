@@ -2,23 +2,30 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Modules;
 using AAReborn.Storage.Saves;
 
 namespace AAReborn.Gameplay;
 
 public partial class GameSession
 {
-    private const int MorningBedroomPeriod = 0;
+    private enum ModuleBedroomPeriod
+    {
+        Morning = 0,
+        Sleep = 10
+    }
+
+    private bool _dispatchingModuleSleep;
     private CampusPeriodClock? _campusClock;
     private Func<bool>? _canSaveCampus;
     private Func<CampusSnapshot>? _captureCampusSnapshot;
     private ClassSaveResume? _loadedCampusResume;
 
     internal CampusPeriodClock? ModuleCampusClock => _phase == ClassPhase.Campus ? _campusClock : null;
-    internal int ModuleCurrentPeriod => _phase switch
+    internal int ModuleCurrentPeriod => _dispatchingModuleSleep ? (int)ModuleBedroomPeriod.Sleep : _phase switch
     {
         ClassPhase.Night => (int)CampusPeriod.Home,
-        ClassPhase.Morning => (int?)_loadedCampusResume?.Period ?? MorningBedroomPeriod,
+        ClassPhase.Morning => (int?)_loadedCampusResume?.Period ?? (int)ModuleBedroomPeriod.Morning,
         ClassPhase.Campus => (int)(_campusClock?.Period ?? CampusPeriod.BeforeClass),
         _ => throw new ArgumentOutOfRangeException(nameof(_phase))
     };
@@ -55,7 +62,7 @@ public partial class GameSession
         return weekday == DayOfWeek.Sunday && period == CampusPeriod.Evening;
     }
 
-    internal bool StartCampusPeriod(CampusPeriodClock clock, CampusPeriod period)
+    internal bool StartCampusPeriod(CampusPeriodClock clock, CampusPeriod period, CampusWorld world)
     {
         if (!ReferenceEquals(_campusClock, clock))
             return false;
@@ -65,20 +72,35 @@ public partial class GameSession
             return false;
 
         Modules?.ChangeWorldPeriod((int)previous, (int)period);
+        // Period handlers can reset appearance before the scheduled room changes apply it again.
+        world.PublishScheduledRoomChanges(ModuleMemberAt);
 
         return true;
     }
 
+    private void BeginModuleSleep()
+    {
+        // DEVIATION: original enters a separate Sleep phase; now Sleep is visible during module dispatch. Reason: the bedroom advances the day in one action.
+        _dispatchingModuleSleep = true;
+        try
+        {
+            Modules?.ChangeWorldPeriod((int)CampusPeriod.Home, (int)ModuleBedroomPeriod.Sleep);
+        }
+        finally
+        {
+            _dispatchingModuleSleep = false;
+        }
+    }
+
     private void BeginModuleMorning()
     {
-        // DEVIATION: original has a separate Sleep period; now the evening-to-morning change is committed together. Reason: the bedroom advances the day atomically.
-        Modules?.ChangeWorldPeriod((int)CampusPeriod.Home, MorningBedroomPeriod);
+        Modules?.ChangeWorldPeriod((int)ModuleBedroomPeriod.Sleep, (int)ModuleBedroomPeriod.Morning);
     }
 
     private void BeginModuleCampusPeriod(bool resuming)
     {
         if (!resuming && _campusClock is { } clock)
-            Modules?.ChangeWorldPeriod(MorningBedroomPeriod, (int)clock.Period);
+            Modules?.ChangeWorldPeriod((int)ModuleBedroomPeriod.Morning, (int)clock.Period);
     }
 
     private void CompleteModuleCampusPeriod()
@@ -125,8 +147,13 @@ public partial class GameSession
         if (sundayStation)
             world.PlaceSundayEveningPlayer(Social, CampusRandom.Draw);
         else
-            world.PlacePlayerForPeriod(period);
+            world.PlacePlayerForPeriod(period, CollectScheduledRoomChanges(period));
 
         autonomy?.InitializeLunchWithdrawal(period);
+    }
+
+    internal bool CollectScheduledRoomChanges(CampusPeriod period)
+    {
+        return _campusClock?.Period != period && Modules?.HasListeners(AauEventId.RoomChanged) == true;
     }
 }

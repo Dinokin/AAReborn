@@ -166,6 +166,7 @@ internal sealed partial class CampusAutonomy
         internal bool MotionAdvanced;
         internal bool MotionPending;
         internal bool SummonsEndsMovement;
+        internal Guid? ModuleCancellation;
         internal int? ContactTarget;
         internal readonly Queue<Vector3> Points = [];
         internal int MotionActionId = plan.Action;
@@ -454,7 +455,34 @@ internal sealed partial class CampusAutonomy
         return _routines.TryGetValue(seat, out var routine) ? routine.Plan.Room : null;
     }
 
-    private bool ExecutePlan(NpcPlan plan, PlanExecution execution)
+    internal bool RequestModuleRoutineCancellation(CampusSocialState.Actor actor)
+    {
+        if (!_routines.TryGetValue(actor.Seat, out var routine))
+            return false;
+
+        // DEVIATION: the original clears the NPC status immediately; defer cleanup so a room-entry trigger cannot tear down a routine while it is moving.
+        routine.ModuleCancellation = actor.CharacterId;
+
+        return true;
+    }
+
+    private bool FinishModuleCancellation(Routine routine)
+    {
+        if (routine.ModuleCancellation is not { } character)
+            return false;
+
+        routine.ModuleCancellation = null;
+        if (_routines.GetValueOrDefault(routine.Seat) != routine)
+            return true;
+        if (_social.ActorAt(routine.Seat)?.CharacterId != character)
+            return false;
+
+        Finish(routine);
+
+        return true;
+    }
+
+    private bool ExecutePlan(NpcPlan plan, PlanExecution execution, bool retryRoute = true)
     {
         var (actor, period, candidates, busy) = execution;
         var actorSeat = actor.Seat;
@@ -497,7 +525,9 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        var routine = StartPlanRoutine(actorSeat, actorRoom, plan);
+        if (StartPlanRoutine(actorSeat, actorRoom, plan, retryRoute) is not { } routine)
+            return false;
+
         busy.Add(actorSeat);
         if (!IsOrdinaryLink(routine) && plan.TargetSeat is { } targetSeat)
             busy.Add(targetSeat);
@@ -505,11 +535,14 @@ internal sealed partial class CampusAutonomy
         return false;
     }
 
-    private Routine StartPlanRoutine(int actorSeat, int actorRoom, NpcPlan plan)
+    private Routine? StartPlanRoutine(int actorSeat, int actorRoom, NpcPlan plan, bool retryRoute = true)
     {
         var routine = new Routine(actorSeat, plan, ShouldRun(actorSeat, actorRoom, plan));
         if (!PrepareLeg(routine))
         {
+            if (!retryRoute)
+                return null;
+
             // 573E20 leaves the pending transition intact when its route is unavailable.
             // Retry that transition on the next update rather than drawing another action.
             routine.Stage = RoutineStage.PendingRoute;
@@ -547,6 +580,9 @@ internal sealed partial class CampusAutonomy
     {
         // An earlier shuffled handler can replace a conversation in this frame's snapshot.
         if (_routines.GetValueOrDefault(routine.Seat) != routine)
+            return;
+
+        if (FinishModuleCancellation(routine))
             return;
 
         if (routine.SummonsEndsMovement || routine.Stage == RoutineStage.PendingIdle)
@@ -615,6 +651,9 @@ internal sealed partial class CampusAutonomy
                 }
 
                 EndModuleConversation(routine);
+                if (FinishModuleCancellation(routine))
+                    return;
+
                 var continuing = routine.Accepted && (StartNpcFollowAgreement(routine) || StartPairedActivity(routine));
                 if (routine is { Accepted: true, Plan: { Action: (int)CampusAction.LewdPromise or (int)CampusAction.LewdReward, TargetSeat: { } promisePartner } })
                     _social.CompleteNpcPromiseConversation(routine.Plan.Action, routine.Seat, promisePartner, _class.CycleDay, _period);
@@ -657,6 +696,8 @@ internal sealed partial class CampusAutonomy
 
         if (!routine.MotionAdvanced)
             AdvanceMotion(routine, delta);
+        if (_routines.GetValueOrDefault(routine.Seat) != routine)
+            return;
 
         routine.MotionAdvanced = false;
         var localTimedOut = routine.Stage is RoutineStage.Local or RoutineStage.Departing && routine.LocalDeadline > 0 && _clock >= routine.LocalDeadline;
@@ -712,6 +753,9 @@ internal sealed partial class CampusAutonomy
     private void CompleteDeparture(Routine routine, Transform3D pose)
     {
         _world.Move(routine.Seat, routine.Plan.Room, pose);
+        if (FinishModuleCancellation(routine))
+            return;
+
         if (routine.Gathering is not null)
             WaitAtDestination(routine);
         else
@@ -723,6 +767,9 @@ internal sealed partial class CampusAutonomy
         if (_world.Routes.Crossing(location.Room, routine.NextRoom, routine.ExitFrame!) is { } spawn)
         {
             _world.Move(routine.Seat, routine.NextRoom, spawn);
+            if (FinishModuleCancellation(routine))
+                return true;
+
             if (routine.NextRoom == routine.Plan.Room)
             {
                 routine.PublicReactionEscape = false;
@@ -806,6 +853,9 @@ internal sealed partial class CampusAutonomy
 
     private void AdvanceMotion(Routine routine, float delta)
     {
+        if (FinishModuleCancellation(routine))
+            return;
+
         if (routine.TracksLeader)
         {
             AdvanceFollowerMotion(routine);
@@ -1085,7 +1135,10 @@ internal sealed partial class CampusAutonomy
             return;
 
         routine.ActiveModuleConversation = null;
-        _social.Modules?.EndConversationPair(routine.Seat, conversation.Recipient, conversation.Action);
+        if (routine.EncounterOutcome is { Response: (int)CampusResponse.Accepted } outcome)
+            _social.Modules?.EndConversationPair(routine.Seat, conversation.Recipient, conversation.Action, outcome);
+        else
+            _social.Modules?.EndConversationPair(routine.Seat, conversation.Recipient, conversation.Action);
         if (conversation.Third is { } third)
             _social.Modules?.EndConversation(third, -1, conversation.Action);
     }

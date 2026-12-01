@@ -61,7 +61,12 @@ internal partial class CharacterConversationAnimation : Node
     private double _breathingClockMilliseconds;
 
     internal sealed record PoseRig(Skeleton3D Skeleton, Node3D[] Attachments, Transform3D InitialNeck, CharacterPhysics Physics);
-    internal sealed record Playback(byte[] Motion, int Clip, CharacterModel.ConversationPose Pose, bool Editor = false);
+    internal sealed record Playback(byte[] Motion, int Clip, CharacterModel.ConversationPose Pose, bool Editor = false)
+    {
+        internal CharacterConversationAnimation? Previous { get; init; }
+    }
+
+    internal int CurrentClip => _timeline.CurrentClip;
 
     internal static CharacterConversationAnimation Create(Node3D model, PoseRig rig, Playback playback, CharacterConversationFace? face)
     {
@@ -70,7 +75,7 @@ internal partial class CharacterConversationAnimation : Node
             Name = "ConversationAnimation",
             // Authored motion drives fixed BPS anchors before BPS (0) and TTY (10).
             ProcessPhysicsPriority = PhysicsPriority,
-            _timeline = new Timeline(playback.Motion, playback.Clip),
+            _timeline = playback.Previous?._timeline ?? new Timeline(playback.Motion, playback.Clip),
             _model = model,
             _rig = rig.Skeleton,
             _attachments = rig.Attachments,
@@ -81,22 +86,28 @@ internal partial class CharacterConversationAnimation : Node
             _appliedClip = playback.Clip,
             _editorAnimation = playback.Editor,
         };
-        if (!playback.Editor)
+        if (playback.Previous is { } previous)
+        {
+            animation.KeepBreathingPhase(previous);
+            animation._breathingEnabled = previous._breathingEnabled;
+        }
+        else if (!playback.Editor)
         {
             // Conversation setup 0x4498D4 draws the period and initial clock independently.
             animation._breathingPeriodMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
             animation._breathingClockMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
-            rig.Physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(playback.Clip);
         }
+        if (!playback.Editor)
+            rig.Physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(animation.CurrentClip);
 
         model.AddChild(animation);
 
         return animation;
     }
 
-    internal void BindSkirtAnimation(byte[] xa)
+    internal void BindSkirtAnimation(byte[] xa, CharacterConversationAnimation? previous)
     {
-        _skirtTimeline = new Timeline(xa, _timeline.CurrentClip);
+        _skirtTimeline = previous?._skirtTimeline ?? new Timeline(xa, _timeline.CurrentClip, previous?._timeline);
         ApplySkirtFrames(resetPoses: true);
     }
 
@@ -393,7 +404,22 @@ internal partial class CharacterConversationAnimation : Node
             }
         }
 
-        internal Timeline(byte[] animationBytes, int initialClip)
+        internal float Progress
+        {
+            get
+            {
+                var clip = _clips[_currentPlayback.Clip];
+                float span = clip.EndFrame - clip.StartFrame;
+                if (span <= 0)
+                    return 0;
+
+                float travel = clip.Reverse ? clip.EndFrame - Frame : Frame - clip.StartFrame;
+
+                return Math.Clamp(travel / span, 0, 1);
+            }
+        }
+
+        internal Timeline(byte[] animationBytes, int initialClip, Timeline? phaseSource = null)
         {
             if (!CharacterPose.IsAnimationOnly(animationBytes) || !CharacterPose.IsClipIndex(initialClip))
             {
@@ -415,7 +441,9 @@ internal partial class CharacterConversationAnimation : Node
             }
 
             _tracks = CharacterPose.ReadTracks(animationBytes, 0, "Invalid conversation XA track count.").ToArray();
-            _currentPlayback = new ClipPlaybackState(initialClip, _clips[initialClip].InitialFrame);
+            var clip = _clips[initialClip];
+            float frame = phaseSource is null ? clip.InitialFrame : Mathf.Lerp(clip.InitialFrame, clip.Reverse ? clip.StartFrame : clip.EndFrame, phaseSource.Progress);
+            _currentPlayback = new ClipPlaybackState(initialClip, frame);
         }
 
         internal bool SelectClip(int clip, bool immediate = false)

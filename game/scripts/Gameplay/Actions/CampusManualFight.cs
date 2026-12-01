@@ -4,6 +4,10 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed class CampusManualFight(CampusSocialState social, CampusSocialOutcome outcome, int playerSeat)
 {
+    private readonly CampusSocialState.Actor? _initiator = social.ActorAt(outcome.InitiatorSeat);
+    private readonly CampusSocialState.Actor? _recipient = social.ActorAt(outcome.RecipientSeat);
+    private bool _conversationEnded;
+
     internal CampusSocialOutcome Outcome => outcome;
     internal int Partner => outcome.InitiatorSeat == playerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
     internal int? Winner { get; private set; }
@@ -31,5 +35,15 @@ internal sealed class CampusManualFight(CampusSocialState social, CampusSocialOu
     internal void Cancel()
     {
         social.CancelPendingFight(outcome);
+    }
+
+    internal void EndConversation()
+    {
+        if (_conversationEnded)
+            return;
+
+        _conversationEnded = true;
+        if (ReferenceEquals(social.ActorAt(outcome.InitiatorSeat), _initiator) && ReferenceEquals(social.ActorAt(outcome.RecipientSeat), _recipient))
+            social.Modules?.EndConversationPair(outcome.InitiatorSeat, outcome.RecipientSeat, outcome.Action);
     }
 }

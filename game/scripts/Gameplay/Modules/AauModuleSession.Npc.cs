@@ -42,7 +42,10 @@ internal sealed partial class AauModuleSession
     private const int AnswerOptions = 3;
     private const int NativeNpcStatusCount = 9;
 
-    internal sealed record ForcedNpcPlan(NpcPlan Plan, ModuleActorIdentity? Target, ModuleActorIdentity? About);
+    internal sealed record ForcedNpcPlan(NpcPlan Plan, ModuleActorIdentity? Target, ModuleActorIdentity? About)
+    {
+        internal bool ReplacesCancelledRoutine { get; init; }
+    }
 
     internal bool WatchesNpcReply => HasListeners(AauEventId.NpcResponse) || HasListeners(AauEventId.NpcAfterResponse);
 
@@ -56,6 +59,11 @@ internal sealed partial class AauModuleSession
     internal void AfterNpcReply(int recipient, AauNpcReplyContext reply, Func<int> draw)
     {
         Dispatch(new(AauEventId.NpcAfterResponse, recipient, reply, draw));
+    }
+
+    internal bool HasReplacementNpcPlan(int seat)
+    {
+        return _members.GetValueOrDefault(seat)?.ForcedPlan is { ReplacesCancelledRoutine: true };
     }
 
     internal NpcPlan? ConsumeForcedNpcPlan(int seat, int actorRoom)
@@ -105,7 +113,7 @@ internal sealed partial class AauModuleSession
         return plan.AboutSeat.HasValue ? AauEventId.NpcTalkAboutIntent : AauEventId.NpcTalkIntent;
     }
 
-    private void QueueNpcPlan(int seat, NpcPlan plan)
+    private void QueueNpcPlan(Invocation invocation, int seat, NpcPlan plan)
     {
         if (!_members.TryGetValue(seat, out var member))
             return;
@@ -115,15 +123,18 @@ internal sealed partial class AauModuleSession
         if (plan.TargetSeat.HasValue && target is null || plan.AboutSeat.HasValue && about is null)
             return;
 
-        member.ForcedPlan = new(plan, target, about);
+        member.ForcedPlan = new(plan, target, about)
+        {
+            ReplacesCancelledRoutine = invocation.CancelledNpcRoutines?.Contains(new(seat, member.CharacterId)) == true
+        };
     }
 
-    private void CancelNpcPlan(AauTriggerEvent signal, int seat)
+    private void CancelNpcPlan(Invocation invocation, int seat)
     {
         if (!_members.TryGetValue(seat, out var member))
             return;
 
-        if (signal.Context is AauNpcIntentContext intent)
+        if (invocation.Signal.Context is AauNpcIntentContext intent)
         {
             intent.Cancelled = true;
             return;
@@ -131,7 +142,17 @@ internal sealed partial class AauModuleSession
 
         member.ForcedPlan = null;
         if (_game.Social.ActorAt(seat) is { } actor)
-            actor.NpcStatusOverride = CampusAiState.Idle;
+        {
+            if (_game.Social.ActiveAutonomy?.RequestModuleRoutineCancellation(actor) == true)
+            {
+                actor.NpcStatusOverride = null;
+                (invocation.CancelledNpcRoutines ??= []).Add(new(seat, actor.CharacterId));
+            }
+            else
+            {
+                actor.NpcStatusOverride = CampusAiState.Idle;
+            }
+        }
     }
 
     private int PendingRoom(int seat)
@@ -159,7 +180,7 @@ internal sealed partial class AauModuleSession
         operations.Action(AauActionOpcode.NpcActionNoTarget, QueueSolo);
         operations.Action(AauActionOpcode.NpcTalkTo, QueueTalk);
         operations.Action(AauActionOpcode.NpcTalkToAbout, QueueTalkAbout);
-        operations.Action(AauActionOpcode.NpcCancelAction, static (invocation, operands) => invocation.Session.CancelNpcPlan(invocation.Signal, operands[0].Integer));
+        operations.Action(AauActionOpcode.NpcCancelAction, static (invocation, operands) => invocation.Session.CancelNpcPlan(invocation, operands[0].Integer));
         operations.Action(AauActionOpcode.SetNpcStatus, SetNpcStatus);
         operations.Action(AauActionOpcode.SetCharacterLocked, SetInteractionLock);
         operations.Action(AauActionOpcode.SetMasturbating, SetIdlePosePhase);
@@ -239,22 +260,22 @@ internal sealed partial class AauModuleSession
     private static void MoveNpc(Invocation invocation, AauValue[] operands)
     {
         if (operands[1].Integer >= 0)
-            invocation.Session.QueueNpcPlan(operands[0].Integer, new((int)CampusAction.None, null, operands[1].Integer));
+            invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new((int)CampusAction.None, null, operands[1].Integer));
     }
 
     private static void QueueSolo(Invocation invocation, AauValue[] operands)
     {
-        invocation.Session.QueueNpcPlan(operands[0].Integer, new(operands[1].Integer, null, NoRoom));
+        invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new(operands[1].Integer, null, NoRoom));
     }
 
     private static void QueueTalk(Invocation invocation, AauValue[] operands)
     {
-        invocation.Session.QueueNpcPlan(operands[0].Integer, new(operands[1].Integer, operands[2].Integer, NoRoom));
+        invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new(operands[1].Integer, operands[2].Integer, NoRoom));
     }
 
     private static void QueueTalkAbout(Invocation invocation, AauValue[] operands)
     {
-        invocation.Session.QueueNpcPlan(operands[0].Integer, new(operands[1].Integer, operands[2].Integer, NoRoom, operands[3].Integer));
+        invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new(operands[1].Integer, operands[2].Integer, NoRoom, operands[3].Integer));
     }
 
     private static void SetNpcStatus(Invocation invocation, AauValue[] operands)
@@ -359,7 +380,12 @@ internal sealed partial class AauModuleSession
     {
         var social = invocation.Session._game.Social;
         int seat = operands[0].Integer;
-        return social.ActorAt(seat) is { } actor ? new((int?)actor.NpcStatusOverride ?? social.AiActivity(seat).AiState) : new(NoSeat);
+        if (social.ActorAt(seat) is not { } actor)
+            return new(NoSeat);
+        if (actor.NpcStatusOverride is { } status)
+            return new((int)status);
+
+        return new(invocation.CancelledNpcRoutines?.Contains(new(seat, actor.CharacterId)) == true ? (int)CampusAiState.Idle : social.AiActivity(seat).AiState);
     }
 
     private static AauValue ReadNpcTarget(Invocation invocation, AauValue[] operands)

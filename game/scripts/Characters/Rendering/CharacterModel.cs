@@ -129,6 +129,12 @@ internal static partial class CharacterModel
 
     internal sealed record ConversationLiquid(CharacterSkinLiquidState? Skin, bool MouthVisible);
 
+    internal readonly record struct ConversationPresentation(ConversationClothing? Clothing, ConversationLiquid? Liquid)
+    {
+        internal CharacterAppearanceState? Appearance { get; init; }
+        internal CharacterConversationAnimation? PreviousAnimation { get; init; }
+    }
+
     internal sealed record EncounterBinding(IReadOnlyDictionary<string, Transform3D> Pose, Action<Skeleton3D, Node3D[], Transform3D> Bind, EncounterOutfit Outfit, Func<float> RelativeMotionFrame)
     {
         internal bool BodyOnly { get; init; }
@@ -197,15 +203,17 @@ internal static partial class CharacterModel
     public static BuildResult Build(RosterMember member, int useCase, bool outdoorShoes, WardrobePreviewMode wardrobeMode, int? conversationClip, EncounterBinding? encounter = null,
         Action<Action<float, float, double>>? bindFaceAnimation = null, Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null,
         Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, Action<Action<byte[]>>? bindShape = null, CardRenderPose? cardPose = null,
-        ConversationLiquid? conversationLiquid = null, Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null, ConversationClothing? conversationClothing = null)
+        Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null, ConversationPresentation conversation = default)
     {
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
         var wardrobe = encounter is null && wardrobeMode != WardrobePreviewMode.ReadOnly ? member.Wardrobe : null;
-        var card = member.ModelCard ?? throw new InvalidDataException("Character card data is missing.");
+        var appearanceState = conversation.Appearance ?? new CharacterAppearanceState((WardrobeSlot)useCase, ClothingPreviewState.Dressed);
+        var style = appearanceState.ResolveStyle(member);
+        var card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         var cardFieldsOffset = RosterCard.PreviewLength(card);
         var appearance = card.AsSpan(cardFieldsOffset);
-        var overrides = CardModelOverrides.FromMember(member);
+        var overrides = CardModelOverrides.FromMember(member, style);
         if (bindAppearance is not null)
             overrides ??= new CardModelOverrides();
 
@@ -216,13 +224,14 @@ internal static partial class CharacterModel
             overrides.EnableLiveSliders();
         }
 
-        var male = member.ModelGender == 0;
+        var male = (style is null ? member.Gender : RosterCard.CardGender(card)) == 0;
         var sex = male ? "S" : "A";
         var prefix = sex + "00";
         var height = RosterCard.ReadCampusBodyVariantField(appearance, !male);
         var figure = RosterCard.ReadCampusFigureField(appearance);
-        var appearanceState = new CharacterAppearanceState((WardrobeSlot)useCase, ClothingPreviewState.Dressed);
         var outfit = appearanceState.ReadOutfit(member);
+        var conversationClothing = conversation.Clothing;
+        var conversationLiquid = conversation.Liquid;
         var slot = outfit.Style;
         var originalOutfitSlot = slot;
         var originalSkirtFlag = outfit.SkirtFlag;
@@ -813,10 +822,11 @@ internal static partial class CharacterModel
                         .Skip(headAttachmentStart)
                         .OfType<Node3D>()
                         .ToArray();
-                    bodyAnimation = CharacterConversationAnimation.Create(model, new(bodyRig.Skeleton, headAttachments, rig["a01_J_Neck_03"], physics), new(dialoguePoses, initialClip, BindConversationPose()), faceController);
+                    var playback = new CharacterConversationAnimation.Playback(dialoguePoses, initialClip, BindConversationPose()) { Previous = conversation.PreviousAnimation };
+                    bodyAnimation = CharacterConversationAnimation.Create(model, new(bodyRig.Skeleton, headAttachments, rig["a01_J_Neck_03"], physics), playback, faceController);
 
                     if (conversationSkirtMotion is not null)
-                        bodyAnimation.BindSkirtAnimation(conversationSkirtMotion);
+                        bodyAnimation.BindSkirtAnimation(conversationSkirtMotion, conversation.PreviousAnimation);
 
                     if (!male)
                         AttachConversationCondomPackage(bodyAnimation, bodyRig, colors);

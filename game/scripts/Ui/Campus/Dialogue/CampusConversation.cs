@@ -232,6 +232,7 @@ internal sealed partial class CampusConversation : Control
     private bool _greetingFinished;
 
     internal event Action? Closed;
+    internal bool DeferFightConversationEnd { get; set; }
 
     internal event Action<CampusSocialOutcome>? ActionResolved;
     internal event Action<CampusSocialOutcome>? ReplyStarted;
@@ -580,14 +581,19 @@ internal sealed partial class CampusConversation : Control
         }
         var clothing = new CharacterModel.ConversationClothing(appearance.Clothing, footwear, previous?.HideSkirt, appearance.Skirt);
         preview.Display(member, (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid, conversationClothing: clothing);
-        if (preview.PreviewAvailable)
-            game?.ModuleHighDetailLoaded(seat, member.CharacterId);
+        if (game?.Modules is not null)
+        {
+            AauModuleSession.ModuleActorIdentity? actor = preview.PreviewAvailable ? new(seat, member.CharacterId) : null;
+            _session.ModuleActors = preview == _preview ? new(actor, _session.ModuleActors?.Second) : new(_session.ModuleActors?.First, actor);
+            if (actor.HasValue)
+                game.ModuleHighDetailLoaded(seat, member.CharacterId, _session.ModuleActors);
+        }
     }
 
     public override void _ExitTree()
     {
         StopLineVoice();
-        _session?.EndTalk();
+        _session?.EndTalk(DeferFightConversationEnd || FightResult is not null);
         foreach (var preview in _modulePreviews.Values)
             GameSession.Instance?.EndModuleHighDetail(preview.Seat, preview.Character);
 
@@ -625,6 +631,11 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Process(double delta)
     {
+        if (GameSession.Instance?.Modules is { } modules)
+            foreach (var (preview, appearance) in _modulePreviews)
+                if (preview.PreviewAvailable && modules.TakeHighDetailWardrobe(appearance.Seat, appearance.Character) is { } change)
+                    preview.ApplyConversationWardrobe(change);
+
         if (AmbientWindActive)
             UpdateWind(delta);
 

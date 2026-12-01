@@ -39,6 +39,8 @@ internal enum CampusEncounterReplyFlags
     Lover = 0x40000,
 }
 
+internal sealed record CampusModuleEncounterRoute(int Flags, Guid InitiatorId, Guid RecipientId);
+
 internal sealed record CampusEncounterRequest(
     int ActionId,
     int InitiatorSeat,
@@ -49,6 +51,7 @@ internal sealed record CampusEncounterRequest(
     CampusEncounterReplyFlags ReplyFlags = CampusEncounterReplyFlags.None)
 {
     internal bool ModuleStarted { get; init; }
+    internal CampusModuleEncounterRoute? ModuleRoute { get; init; }
 
     internal bool Includes(int seat)
     {

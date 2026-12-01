@@ -50,6 +50,11 @@ internal sealed partial class CampusSocialState
         return CreateEncounterSession(request, cycleDay, null);
     }
 
+    internal CampusModuleEncounterRoute? BindModuleEncounterRoute(int initiator, int recipient, int flags)
+    {
+        return ActorAt(initiator) is { } first && ActorAt(recipient) is { } second ? new(flags, first.CharacterId, second.CharacterId) : null;
+    }
+
     // 44DC90 assigns global+9C=1 before 47A170 constructs the replacement.
     internal CampusEncounterSession? BeginRestartedEncounter(CampusEncounterRequest request, int cycleDay)
     {
@@ -67,16 +72,17 @@ internal sealed partial class CampusSocialState
         var recipient = actors.Recipient;
         var woman = initiator.Gender == 1 ? initiator : recipient;
         int risk = initiator.Gender != recipient.Gender ? woman.CycleRisk(cycleDay) : -1;
-        int routeFlags = CampusEncounterLaunch.RouteFlags(request, initiator.IsPlayer, recipient.IsPlayer, routeFlagsOverride);
-        routeFlags = Modules?.TakeEncounterRouteFlags(routeFlags) ?? routeFlags;
+        int routeFlags = routeFlagsOverride is null && request.ModuleRoute is { } moduleRoute && moduleRoute.InitiatorId == initiator.CharacterId && moduleRoute.RecipientId == recipient.CharacterId
+            ? moduleRoute.Flags : CampusEncounterLaunch.RouteFlags(request, initiator.IsPlayer, recipient.IsPlayer, routeFlagsOverride);
         bool protection = request.ModuleStarted
             ? initiator.Gender != recipient.Gender && CampusEncounterLaunch.UseProtection(recipient, risk, routeFlags)
             : CampusEncounterLaunch.SelectProtection(initiator, recipient, risk, routeFlags);
 
-        return new CampusEncounterSession(request, initiator, recipient, risk, routeFlags, protection)
-        {
-            Condom = initiator.Gender != recipient.Gender ? Modules?.EncounterProtection(protection) ?? protection : protection
-        };
+        // 478B00 stores the effective protection when it prepares the encounter.
+        if (initiator.Gender != recipient.Gender && Modules is { } modules)
+            protection = modules.EncounterProtection(protection);
+
+        return new CampusEncounterSession(request, initiator, recipient, risk, routeFlags, protection);
     }
 
     private readonly record struct EncounterActorPair(Actor Initiator, Actor Recipient);
@@ -106,36 +112,16 @@ internal sealed partial class CampusSocialState
         Func<int>? draw = null)
     {
         var session = BeginEncounter(request, cycleDay);
-        bool completed = SimulatePreparedEncounter(
-            session,
-            styles,
-            draw);
-
-        return completed ? session : null;
-    }
-
-    internal void SimulateRestartedEncounter(
-        CampusEncounterRequest request,
-        int cycleDay,
-        IReadOnlyList<EncounterStyle> styles,
-        Func<int>? draw = null)
-    {
-        CampusEncounterSession? restartedSession = BeginRestartedEncounter(request, cycleDay);
-
-        SimulatePreparedEncounter(
-            restartedSession,
-            styles,
-            draw);
-    }
-
-    private bool SimulatePreparedEncounter(CampusEncounterSession? session, IReadOnlyList<EncounterStyle> styles,
-        Func<int>? draw)
-    {
         if (session is null || styles.Count == 0)
-        {
-            return false;
-        }
+            return null;
 
+        SimulatePreparedEncounter(session, styles, draw);
+
+        return session;
+    }
+
+    internal void SimulatePreparedEncounter(CampusEncounterSession session, IReadOnlyList<EncounterStyle> styles, Func<int>? draw = null)
+    {
         draw ??= CampusRandom.Draw;
         session.Simulate(
             styles,
@@ -144,8 +130,6 @@ internal sealed partial class CampusSocialState
             session.Request,
             session,
             draw);
-
-        return true;
     }
 
     internal void RecordEncounterExit(CampusEncounterRequest request, CampusEncounterSession? session = null,

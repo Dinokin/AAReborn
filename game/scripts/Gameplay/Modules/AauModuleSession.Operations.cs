@@ -82,6 +82,10 @@ internal sealed partial class AauModuleSession
 
     internal sealed record Invocation(AauModuleSession Session, int Owner, Guid OwnerId, AauTriggerEvent Signal)
     {
+        internal int? EncounterRouteFlags { get; set; }
+
+        internal HashSet<ModuleActorIdentity>? CancelledNpcRoutines { get; set; }
+
         internal AauValue TriggeringCard()
         {
             return new(Signal.Id is AauEventId.KeyPressed or AauEventId.EncounterPositionChanged or AauEventId.EncounterEnded

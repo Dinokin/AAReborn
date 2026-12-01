@@ -6,11 +6,13 @@ using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Modules;
 
-internal sealed record AauEncounterContext(int DominantSeat, int SubmissiveSeat) : AauEventContext
+internal sealed record AauEncounterContext(int DominantSeat, int SubmissiveSeat, CampusEncounterSession Encounter, bool Skipped = false) : AauEventContext
 {
     internal int Position { get; set; } = -1;
     internal bool SwapRequested { get; set; }
 }
+
+internal sealed record AauEncounterEndContext(int ActiveSeat, int PassiveSeat) : AauEventContext;
 
 internal sealed partial class AauModuleSession
 {
@@ -37,7 +39,7 @@ internal sealed partial class AauModuleSession
 
     private ModuleEncounterView? _moduleEncounterView;
     private CampusEncounterSession? _renderedEncounter;
-    private int? _nextEncounterRouteFlags;
+    private CampusEncounterSession? _skippedEncounter;
     private bool _encounterAiRequested;
     private bool _encounterExitLocked = true;
     private bool _condomOverride;
@@ -50,7 +52,7 @@ internal sealed partial class AauModuleSession
     {
         operations.Action(AauActionOpcode.StartHScene, StartScriptedEncounter);
         operations.Action(AauActionOpcode.RestoreEncounterPlayer, static (invocation, _) => invocation.Session.RestoreModulePlayer());
-        operations.Action(AauActionOpcode.IsConsensualH, static (invocation, operands) => invocation.Session.SetEncounterRouteFlags(operands[0].Integer));
+        operations.Action(AauActionOpcode.IsConsensualH, static (invocation, operands) => SetEncounterRouteFlags(invocation, operands[0].Integer));
         operations.Action(AauActionOpcode.SetH_AI, static (invocation, operands) => invocation.Session.SetEncounterAi(operands[0].Boolean));
         operations.Action(AauActionOpcode.Set_H_AI_LOCK, static (invocation, operands) => invocation.Session.SetEncounterExitLock(operands[0].Boolean));
         operations.Action(AauActionOpcode.SwitchActiveInH, static (invocation, _) => SwapEncounterRoles(invocation.Signal));
@@ -60,20 +62,30 @@ internal sealed partial class AauModuleSession
         operations.Expression(AauIntegerOpcode.GetHPosition, static (invocation, _) => new(EncounterEvent(invocation.Signal)?.Position ?? -1));
         operations.Expression(AauIntegerOpcode.GetDominantInH, static (invocation, _) => new(EncounterEvent(invocation.Signal)?.DominantSeat ?? -1));
         operations.Expression(AauIntegerOpcode.GetSubmissiveInH, static (invocation, _) => new(EncounterEvent(invocation.Signal)?.SubmissiveSeat ?? -1));
-        operations.Expression(AauIntegerOpcode.GetActiveInH, static (invocation, _) => new(invocation.Session.EncounterSlot(first: true)));
-        operations.Expression(AauIntegerOpcode.GetPassiveInH, static (invocation, _) => new(invocation.Session.EncounterSlot(first: false)));
+        operations.Expression(AauIntegerOpcode.GetActiveInH, static (invocation, _) => new(ReadEncounterSlot(invocation, first: true)));
+        operations.Expression(AauIntegerOpcode.GetPassiveInH, static (invocation, _) => new(ReadEncounterSlot(invocation, first: false)));
         operations.Expression(AauBooleanOpcode.GetCondomOverride, static (invocation, _) => new(invocation.Session._condomOverride));
         operations.Expression(AauBooleanOpcode.GetCondomValue, static (invocation, _) => new(invocation.Session._condomValue));
     }
 
     private static void StartScriptedEncounter(Invocation invocation, AauValue[] operands)
     {
-        invocation.Session.StartScriptedEncounter(operands[0].Integer, operands[1].Integer);
+        int? routeFlags = invocation.EncounterRouteFlags;
+        invocation.EncounterRouteFlags = null;
+        if (routeFlags.HasValue)
+        {
+            if (EncounterConversation(invocation) is { } conversation)
+                conversation.ModuleRouteFlags = null;
+            else if (invocation.Signal.Context is AauConversationEndContext { Outcome: { } outcome })
+                outcome.ModuleRoute = null;
+        }
+
+        invocation.Session.StartScriptedEncounter(operands[0].Integer, operands[1].Integer, routeFlags);
     }
 
-    private void StartScriptedEncounter(int initiator, int recipient)
+    private void StartScriptedEncounter(int initiator, int recipient, int? routeFlags)
     {
-        if (_moduleEncounterView is not null || _renderedEncounter is not null)
+        if (_moduleEncounterView is not null || _renderedEncounter is not null || _skippedEncounter is not null)
             return;
 
         var view = new ModuleEncounterView(initiator, recipient, _game.ModulePlayerSeat)
@@ -85,7 +97,7 @@ internal sealed partial class AauModuleSession
         _moduleEncounterView = view;
         try
         {
-            _game.RequestModuleEncounter(initiator, recipient);
+            _game.RequestModuleEncounter(initiator, recipient, routeFlags);
         }
         finally
         {
@@ -156,6 +168,32 @@ internal sealed partial class AauModuleSession
         return context.SwapRequested;
     }
 
+    internal void StartSkippedEncounter(CampusEncounterSession encounter)
+    {
+        _skippedEncounter = encounter;
+        if (HasListeners(AauEventId.EncounterStarted))
+            Dispatch(new(AauEventId.EncounterStarted, ScriptPlayerSeat, EncounterRoles(encounter, skipped: true)));
+    }
+
+    internal void FinishSkippedEncounter(CampusEncounterSession encounter, bool completed)
+    {
+        if (_skippedEncounter != encounter)
+            return;
+
+        try
+        {
+            if (completed)
+            {
+                ConfirmModuleEncounter(encounter);
+                NotifyEncounterEnded(encounter);
+            }
+        }
+        finally
+        {
+            _skippedEncounter = null;
+        }
+    }
+
     internal AauEncounterContext ChooseRenderedPosition(CampusEncounterSession encounter, int position)
     {
         var context = EncounterRoles(encounter);
@@ -177,7 +215,7 @@ internal sealed partial class AauModuleSession
         _renderedEncounter = null;
         try
         {
-            Dispatch(new(AauEventId.EncounterEnded, ScriptPlayerSeat));
+            NotifyEncounterEnded(encounter);
         }
         finally
         {
@@ -186,6 +224,14 @@ internal sealed partial class AauModuleSession
             if (encounter.UsesEncounterAi || _encounterAiRequested)
                 ResetEncounterAi();
         }
+    }
+
+    private void NotifyEncounterEnded(CampusEncounterSession encounter)
+    {
+        if (!HasListeners(AauEventId.EncounterEnded))
+            return;
+
+        Dispatch(new(AauEventId.EncounterEnded, ScriptPlayerSeat, new AauEncounterEndContext(EncounterSlot(encounter, first: true), EncounterSlot(encounter, first: false))));
     }
 
     internal void CompleteModuleEncounter(CampusEncounterSession encounter, bool waitForEndingTalk = false)
@@ -229,8 +275,6 @@ internal sealed partial class AauModuleSession
                 actor.NpcInteractionLock = activity.InteractionLock;
             }
 
-            if (view.Encounter is null)
-                _nextEncounterRouteFlags = null;
             if (view.Encounter is not { RenderedStarted: true })
                 ResetEncounterAi();
         }
@@ -268,24 +312,16 @@ internal sealed partial class AauModuleSession
         _encounterExitLocked = true;
     }
 
-    internal int TakeEncounterRouteFlags(int nativeFlags)
-    {
-        int effective = _nextEncounterRouteFlags ?? nativeFlags;
-        _nextEncounterRouteFlags = null;
-
-        return effective;
-    }
-
     internal bool EncounterProtection(bool stockProtection)
     {
         return _condomOverride ? _condomValue : stockProtection;
     }
 
-    private static AauEncounterContext EncounterRoles(CampusEncounterSession encounter)
+    private static AauEncounterContext EncounterRoles(CampusEncounterSession encounter, bool skipped = false)
     {
         var request = encounter.Request;
 
-        return encounter.InitiatorPlaysFirstCampusClip ? new(request.InitiatorSeat, request.RecipientSeat) : new(request.RecipientSeat, request.InitiatorSeat);
+        return encounter.InitiatorPlaysFirstCampusClip ? new(request.InitiatorSeat, request.RecipientSeat, encounter, skipped) : new(request.RecipientSeat, request.InitiatorSeat, encounter, skipped);
     }
 
     private static AauEncounterContext? EncounterEvent(AauTriggerEvent signal)
@@ -295,7 +331,8 @@ internal sealed partial class AauModuleSession
 
     private static void SwapEncounterRoles(AauTriggerEvent signal)
     {
-        if (EncounterEvent(signal) is { } context)
+        // Simulation uses the native saved actor order independently of rendered role swaps.
+        if (EncounterEvent(signal) is { Skipped: false } context)
             context.SwapRequested = !context.SwapRequested;
     }
 
@@ -305,25 +342,48 @@ internal sealed partial class AauModuleSession
             context.Position = position;
     }
 
-    private int EncounterSlot(bool first)
+    private static int ReadEncounterSlot(Invocation invocation, bool first)
     {
-        if (_renderedEncounter is not { } encounter)
-            return -1;
+        if (invocation.Signal.Context is AauEncounterEndContext ending)
+            return first ? ending.ActiveSeat : ending.PassiveSeat;
 
+        var encounter = EncounterEvent(invocation.Signal)?.Encounter ?? invocation.Session._renderedEncounter;
+
+        return encounter is null ? -1 : invocation.Session.EncounterSlot(encounter, first);
+    }
+
+    private int EncounterSlot(CampusEncounterSession encounter, bool first)
+    {
         int player = encounter.Request.ScenePlayerSeat(_game.ModulePlayerSeat);
         return encounter.OriginalFirstIsInitiator(player) == first ? encounter.Request.InitiatorSeat : encounter.Request.RecipientSeat;
     }
 
-    private void SetEncounterRouteFlags(int flags)
+    private static CampusConversationSession? EncounterConversation(Invocation invocation)
     {
-        if (_renderedEncounter is { } encounter)
+        return TalkContext(invocation)?.Conversation ?? (invocation.Signal.Context as AauConversationEndContext)?.Conversation;
+    }
+
+    private static void SetEncounterRouteFlags(Invocation invocation, int flags)
+    {
+        if (EncounterEvent(invocation.Signal) is { Encounter: { } encounter })
+        {
             encounter.RouteFlags = flags;
-        else
-            _nextEncounterRouteFlags = flags;
+            return;
+        }
+
+        // DEVIATION: AA2U writes a global route flag; AAReborn carries it through the owning interaction. Reason: other pairs can launch before that interaction continues.
+        invocation.EncounterRouteFlags = flags;
+        if (EncounterConversation(invocation) is { } conversation)
+            conversation.ModuleRouteFlags = flags;
+        else if (invocation.Signal.Context is AauConversationEndContext { Outcome: { Response: (int)CampusResponse.Accepted } outcome })
+            outcome.ModuleRoute = invocation.Session._game.Social.BindModuleEncounterRoute(outcome.InitiatorSeat, outcome.RecipientSeat, flags);
     }
 
     private void SetEncounterAi(bool enabled)
     {
+        if (_skippedEncounter is not null)
+            return;
+
         _encounterAiRequested = enabled;
         if (_renderedEncounter is { } encounter)
             encounter.ModuleEncounterAi = enabled;
@@ -331,6 +391,9 @@ internal sealed partial class AauModuleSession
 
     private void SetEncounterExitLock(bool locked)
     {
+        if (_skippedEncounter is not null)
+            return;
+
         _encounterExitLocked = locked;
         if (_renderedEncounter is { } encounter)
             encounter.ModuleEncounterExitLocked = locked;
@@ -339,18 +402,10 @@ internal sealed partial class AauModuleSession
     private void SetCondomOverride(bool enabled)
     {
         _condomOverride = enabled;
-        ApplyRenderProtection();
     }
 
     private void SetCondomValue(bool enabled)
     {
         _condomValue = enabled;
-        ApplyRenderProtection();
-    }
-
-    private void ApplyRenderProtection()
-    {
-        if (_renderedEncounter is { PairMode: (int)EncounterPairMode.Mixed } encounter)
-            encounter.Condom = EncounterProtection(encounter.DefaultProtection);
     }
 }

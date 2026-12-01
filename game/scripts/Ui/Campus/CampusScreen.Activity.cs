@@ -149,6 +149,7 @@ public partial class CampusScreen
             _manualFight = null;
             _avatar?.ClearGesture();
             _world.SetMotion(fight.Partner, new(false));
+            fight.EndConversation();
         }
 
         RefreshHud();

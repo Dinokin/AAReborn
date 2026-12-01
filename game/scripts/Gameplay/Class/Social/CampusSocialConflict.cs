@@ -565,7 +565,8 @@ internal sealed partial class CampusSocialState
             recipient.Seat,
             encounterRoom,
             route,
-            ReplyFlags: outcome.ReplyFlags);
+            ReplyFlags: outcome.ReplyFlags)
+        { ModuleRoute = outcome.ModuleRoute };
 
     }
 

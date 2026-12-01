@@ -126,7 +126,6 @@ internal sealed class CampusEncounterSession
         int averageEnergy = (firstOrderedActor.AbilityValues[0] + firstOrderedActor.AbilityValues[1]) / 2;
         InitialEnergy = Math.Clamp(averageEnergy, 0, MaximumInitialEnergy);
         _simulationEnergy = InitialEnergy;
-        DefaultProtection = protection;
         Condom = protection;
         CycleRisk = cycleRisk;
         RouteFlags = routeFlags;
@@ -443,7 +442,7 @@ internal sealed class CampusEncounterSession
     }
     internal bool Condom
     {
-        get; set;
+        get;
     }
     internal int CycleRisk
     {
@@ -453,7 +452,6 @@ internal sealed class CampusEncounterSession
     {
         get; set;
     }
-    internal bool DefaultProtection { get; }
     internal bool ModuleEncounterAi { get; set; }
     internal bool ModuleEncounterExitLocked { get; set; } = true;
     internal int ContactPartMask

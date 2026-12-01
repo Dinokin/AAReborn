@@ -17,7 +17,7 @@ internal sealed partial class CampusAutonomy
 
     private bool BlocksRoutineCheckpoint(Routine routine)
     {
-        return IsPairedControllerRoutine(routine) || routine.Stage == RoutineStage.PlayerPrompt && !IsDeferredPlayerPrompt(routine) ||
+        return routine.ModuleCancellation.HasValue || IsPairedControllerRoutine(routine) || routine.Stage == RoutineStage.PlayerPrompt && !IsDeferredPlayerPrompt(routine) ||
             routine.ActiveModuleConversation is not null || routine.PendingVoice is not null || routine.Speech.Count != 0 || routine.TouchPoses.HasValue || routine.RefusalGesture;
     }
 

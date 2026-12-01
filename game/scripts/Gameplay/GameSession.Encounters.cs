@@ -19,7 +19,7 @@ public partial class GameSession
     private const int ModuleEncounterStaminaBonus = 100;
     internal event Action<CampusEncounterRequest>? ModuleEncounterRequested;
 
-    internal void RequestModuleEncounter(int initiator, int recipient)
+    internal void RequestModuleEncounter(int initiator, int recipient, int? routeFlags)
     {
         if (initiator == recipient || ModuleMemberAt(initiator) is null || ModuleMemberAt(recipient) is null ||
             Social.SchoolDay is not { } schoolDay || !schoolDay.HasStudent(initiator) || !schoolDay.HasStudent(recipient))
@@ -27,7 +27,13 @@ public partial class GameSession
 
         int room = schoolDay.Room(initiator);
         if (room >= 0)
-            ModuleEncounterRequested?.Invoke(new((int)CampusAction.InviteToEncounter, initiator, recipient, room, CampusEncounterRoute.Invitation) { ModuleStarted = true });
+        {
+            ModuleEncounterRequested?.Invoke(new((int)CampusAction.InviteToEncounter, initiator, recipient, room, CampusEncounterRoute.Invitation)
+            {
+                ModuleStarted = true,
+                ModuleRoute = routeFlags is { } flags ? Social.BindModuleEncounterRoute(initiator, recipient, flags) : null
+            });
+        }
     }
 
     internal CharacterAppearanceState BeginModuleHighDetail(int seat, Guid character, CharacterAppearanceState appearance)
@@ -42,10 +48,10 @@ public partial class GameSession
         return appearance with { Clothing = (ClothingPreviewState)context.Clothing, Style = ModuleMemberAt(seat)?.ActiveAauAppearance, UseStoredStyle = false };
     }
 
-    internal void ModuleHighDetailLoaded(int seat, Guid character)
+    internal void ModuleHighDetailLoaded(int seat, Guid character, AauConversationActors? actors = null)
     {
         if (ModuleMemberAt(seat)?.CharacterId == character)
-            Modules?.Dispatch(new(AauEventId.HighDetailLoaded, seat));
+            Modules?.Dispatch(new(AauEventId.HighDetailLoaded, seat, actors));
     }
 
     internal void EndModuleHighDetail(int seat, Guid character)
@@ -71,11 +77,8 @@ public partial class GameSession
                         return new(CampusEncounterMode.Npc);
                     break;
                 case CampusEncounterMode.Skipped:
-                    if (Social.SimulateEncounterSession(request, details.CycleDay, context.Styles) is { } simulated)
-                    {
-                        Modules?.ConfirmModuleEncounter(simulated);
+                    if (SimulatePlayerEncounter(Social.BeginEncounter(request, details.CycleDay), context.Styles) is { } simulated)
                         return new(CampusEncounterMode.Skipped, simulated);
-                    }
                     break;
                 case CampusEncounterMode.Interactive:
                     if (context.CanPresent && Social.BeginEncounter(request, details.CycleDay) is { } session)
@@ -101,6 +104,31 @@ public partial class GameSession
     {
         return _active is { } active && active.Roster.GetValueOrDefault(request.InitiatorSeat)?.CharacterId == initiator &&
             active.Roster.GetValueOrDefault(request.RecipientSeat)?.CharacterId == recipient;
+    }
+
+    private CampusEncounterSession? SimulatePlayerEncounter(CampusEncounterSession? encounter, IReadOnlyList<EncounterStyle> styles)
+    {
+        if (encounter is null || styles.Count == 0)
+            return null;
+
+        var modules = Modules;
+        bool completed = false;
+        try
+        {
+            // DEVIATION: the original emits these events from rendered encounters. A skipped player encounter publishes them around simulation. Reason: modules must finish the same gameplay sequence when the player skips rendering.
+            modules?.StartSkippedEncounter(encounter);
+            if (!Social.IsCurrentEncounter(encounter))
+                return null;
+
+            Social.SimulatePreparedEncounter(encounter, styles);
+            completed = true;
+
+            return encounter;
+        }
+        finally
+        {
+            modules?.FinishSkippedEncounter(encounter, completed);
+        }
     }
 
     internal bool StartRenderedEncounter(CampusEncounterSession session, Action? applyModuleSwap = null)
@@ -207,10 +235,7 @@ public partial class GameSession
 
         if (actors.Initiator.Gender == 0 && actors.Recipient.Gender == 0 || CampusSocialRules.AdditionalFlag("skip_intimate_scene"))
         {
-            if (continuation.Restart)
-                Social.SimulateRestartedEncounter(request, day, styles);
-            else
-                Social.SimulateEncounterSession(request, day, styles);
+            SimulatePlayerEncounter(continuation.Restart ? Social.BeginRestartedEncounter(request, day) : Social.BeginEncounter(request, day), styles);
 
             return null;
         }

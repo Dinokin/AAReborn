@@ -97,9 +97,6 @@ public partial class EncounterScreen : Control
                     AppearanceLoaded = recipientAppearance.Loaded
                 },
                 new(session.PlaybackRoles, request.Route));
-            if (session.PairMode == (int)EncounterPairMode.Mixed)
-                session.Condom = game.Modules?.EncounterProtection(session.DefaultProtection) ?? session.Condom;
-
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
             string member = FormattableString.Invariant(cameraName);
@@ -380,9 +377,6 @@ public partial class EncounterScreen : Control
 
         SynchronizeEncounterAi();
         ApplyModuleWardrobe();
-        if (_motion.Protection != Session.Condom)
-            _motion.SetProtection(Session.Condom);
-
         TickEncounterAudio();
         TickEncounterEffects();
         TickPreferenceHearts(delta);

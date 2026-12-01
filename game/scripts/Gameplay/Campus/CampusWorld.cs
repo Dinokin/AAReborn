@@ -36,6 +36,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     private readonly Dictionary<int, IReadOnlyList<Transform3D>> _anchors = [];
     private readonly Dictionary<int, CampusActorMotion> _motions = [];
     private readonly Dictionary<int, CampusRoomPointReservation> _roomPoints = [];
+    private List<ScheduledRoomChange>? _scheduledRoomChanges;
     private Vector3? _preservedPlayerPosition;
 
     internal IReadOnlyDictionary<int, CampusActorLocation> Locations => _locations;
@@ -49,6 +50,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     }
 
     internal event Action<int, CampusActorLocation, bool>? ActorMoved;
+    internal event Action<int>? RoomChanged;
     internal event Action<int, bool>? MotionChanged;
     internal event Action? PeriodAppearanceChanged;
     internal event Action? AutoPlayerRemoved;
@@ -65,6 +67,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
     internal void Initialize(CampusActorLocation playerLocation)
     {
+        _scheduledRoomChanges = null;
         PlayerLocation = playerLocation;
         foreach (int seat in details.Roster.Keys)
             SchoolDay.InitializeActorState(seat, (int)WardrobeSlot.Uniform, seat == details.PlayerSeat ? playerLocation.Room : -1);
@@ -96,6 +99,7 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
     internal void RestoreCheckpoint(CampusWorldCheckpoint checkpoint, CampusSocialState social)
     {
+        _scheduledRoomChanges = null;
         PlayerLocation = checkpoint.PlayerLocation;
         _locations.Clear();
         foreach (var (seat, location) in checkpoint.Locations)
@@ -147,13 +151,21 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         PlayerLocation = location;
     }
 
-    internal void EnterPlayerRoom(int room, Transform3D pose)
+    internal void EnterPlayerRoom(int room, Transform3D pose, bool deferRoomChange = false)
     {
         int previousRoom = PlayerLocation.Room;
         PlayerLocation = new(room, pose);
-        SchoolDay.UpdateRoom(details.PlayerSeat, room);
-        if (room != previousRoom)
-            ActorMoved?.Invoke(details.PlayerSeat, PlayerLocation, true);
+        int player = details.PlayerSeat;
+        SchoolDay.UpdateRoom(player, room);
+        if (room == previousRoom)
+            return;
+
+        if (deferRoomChange)
+            (_scheduledRoomChanges ??= []).Add(new(player, details.Roster[player].CharacterId, room, Player: true));
+
+        ActorMoved?.Invoke(player, PlayerLocation, true);
+        if (!deferRoomChange)
+            RoomChanged?.Invoke(player);
     }
 
     internal void PreservePlayerPositionForPeriod()
@@ -161,13 +173,25 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         _preservedPlayerPosition = PlayerLocation.Pose.Origin;
     }
 
-    internal void PlacePlayerForPeriod(CampusPeriod period)
+    internal void PlacePlayerForPeriod(CampusPeriod period, bool collectRoomChanges)
     {
-        ApplyPeriod(period, PlayerLocation.Room, PlayerLocation.Pose.Origin);
+        SetPeriod(period);
+        Place(Classmates().Select(ScheduledPlacement).OfType<Placement>(), PlayerLocation.Room, PlayerLocation.Pose.Origin);
+
         if (_preservedPlayerPosition is { } preserved)
         {
             SetPlayerPose(new(PlayerLocation.Pose.Basis, preserved));
             _preservedPlayerPosition = null;
+        }
+
+        Placement? ScheduledPlacement(KeyValuePair<int, RosterMember> classmate)
+        {
+            if (CampusSchedule.ActivityRoomId(period, details, classmate.Value) is not { } room)
+                return null;
+            if (collectRoomChanges && _locations.TryGetValue(classmate.Key, out var previous) && previous.Room != room)
+                (_scheduledRoomChanges ??= []).Add(new(classmate.Key, classmate.Value.CharacterId, room));
+
+            return new(classmate.Key, room);
         }
     }
 
@@ -177,15 +201,26 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         return action == (int)CampusAction.RequestKiss ? initiator : recipient;
     }
 
-    internal void ApplyPeriod(CampusPeriod period, int playerRoomId, Vector3 playerPosition)
-    {
-        SetPeriod(period);
-        var assignments = Classmates().Select(ScheduledPlacement).OfType<Placement>();
-        Place(assignments, playerRoomId, playerPosition);
+    private readonly record struct ScheduledRoomChange(int Seat, Guid CharacterId, int Room, bool Player = false);
 
-        Placement? ScheduledPlacement(KeyValuePair<int, RosterMember> classmate)
+    internal void PublishScheduledRoomChanges(Func<int, RosterMember?> currentMember)
+    {
+        if (_scheduledRoomChanges is not { } roomChanges)
+            return;
+
+        _scheduledRoomChanges = null;
+        foreach (var change in roomChanges)
         {
-            return CampusSchedule.ActivityRoomId(period, details, classmate.Value) is { } room ? new(classmate.Key, room) : null;
+            if (details.Roster.GetValueOrDefault(change.Seat)?.CharacterId != change.CharacterId ||
+                currentMember(change.Seat)?.CharacterId != change.CharacterId)
+                continue;
+
+            if ((change.Player ? PlayerLocation : Location(change.Seat)) is not { } location || location.Room != change.Room)
+                continue;
+
+            if (!change.Player)
+                ActorMoved?.Invoke(change.Seat, location, true);
+            RoomChanged?.Invoke(change.Seat);
         }
     }
 
@@ -205,7 +240,10 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
             SetPlayerLocation(location);
 
         Enter(seat, location);
-        ActorMoved?.Invoke(seat, location, room != previous.Room);
+        bool roomChanged = room != previous.Room;
+        ActorMoved?.Invoke(seat, location, roomChanged);
+        if (roomChanged)
+            RoomChanged?.Invoke(seat);
     }
 
     internal void SetAutoPlayer(bool enabled, CampusActorLocation location)

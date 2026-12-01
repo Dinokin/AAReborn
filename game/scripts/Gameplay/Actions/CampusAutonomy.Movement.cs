@@ -272,7 +272,7 @@ internal sealed partial class CampusAutonomy
         foreach (int actorSeat in _class.Roster.Keys)
         {
             AdvancePublicContactMotion(actorSeat);
-            if (_routines.TryGetValue(actorSeat, out var routine))
+            if (_routines.TryGetValue(actorSeat, out var routine) && !FinishModuleCancellation(routine))
             {
                 if (!IsManualRoutineHeld(routine))
                 {

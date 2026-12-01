@@ -19,7 +19,7 @@ internal sealed partial class AauModuleSession
     {
         DetachWorld();
         _moduleWorld = world;
-        world.ActorMoved += OnWorldActorMoved;
+        world.RoomChanged += OnWorldRoomChanged;
     }
 
     internal void DetachWorld()
@@ -27,7 +27,7 @@ internal sealed partial class AauModuleSession
         if (_moduleWorld is not { } world)
             return;
 
-        world.ActorMoved -= OnWorldActorMoved;
+        world.RoomChanged -= OnWorldRoomChanged;
         _moduleWorld = null;
     }
 
@@ -37,9 +37,9 @@ internal sealed partial class AauModuleSession
         _delayedWorldEvents.Clear();
     }
 
-    private void OnWorldActorMoved(int seat, CampusActorLocation _, bool roomChanged)
+    private void OnWorldRoomChanged(int seat)
     {
-        if (roomChanged && HasListeners(AauEventId.RoomChanged) && _game.ModuleMemberAt(seat) is not null)
+        if (HasListeners(AauEventId.RoomChanged) && _game.ModuleMemberAt(seat) is not null)
             Dispatch(new(AauEventId.RoomChanged, seat));
     }
 
@@ -101,7 +101,6 @@ internal sealed partial class AauModuleSession
         _worldMilliseconds = world.ElapsedMilliseconds;
         AutoPlayer = world.AutoPlayer;
         GustEnabled = world.Gust;
-        _nextEncounterRouteFlags = world.NextEncounterRouteFlags;
         _encounterAiRequested = world.EncounterAiRequested;
         _encounterExitLocked = world.EncounterExitLocked;
         _condomOverride = world.ProtectionOverride;
@@ -119,7 +118,6 @@ internal sealed partial class AauModuleSession
         {
             Members = CaptureWorldMembers(details),
             Gust = GustEnabled,
-            NextEncounterRouteFlags = _nextEncounterRouteFlags,
             EncounterAiRequested = _encounterAiRequested,
             EncounterExitLocked = _encounterExitLocked,
             ProtectionOverride = _condomOverride,
