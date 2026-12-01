@@ -1,5 +1,6 @@
 using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Modules;
@@ -16,8 +17,12 @@ internal enum AauPlayerTalkState
     DismissalOrContestEnd = 6
 }
 
+internal sealed record AauConversationActors(AauModuleSession.ModuleActorIdentity? First = null, AauModuleSession.ModuleActorIdentity? Second = null) : AauEventContext;
+
 internal sealed record AauPlayerTalkContext(AauPlayerTalkState State, int Line, int Action) : AauEventContext
 {
+    internal CampusConversationSession? Conversation { get; init; }
+    internal AauConversationActors? Actors { get; init; }
     internal int AnswerAction { get; init; } = -1;
     internal int NpcResponse { get; init; } = -1;
     internal int PlayerResponse { get; init; } = -1;
@@ -32,7 +37,10 @@ internal sealed record AauPlayerResponseContext(AauPlayerTalkContext Talk, int O
     internal int Effective { get; set; } = -1;
 }
 
-internal sealed record AauConversationEndContext(int Target, int Action) : AauEventContext;
+internal sealed record AauConversationEndContext(int Target, int Action, CampusConversationSession? Conversation = null) : AauEventContext
+{
+    internal CampusSocialOutcome? Outcome { get; init; }
+}
 
 internal sealed partial class AauModuleSession
 {
@@ -109,24 +117,38 @@ internal sealed partial class AauModuleSession
         Dispatch(new(AauEventId.PlayerConversationState, player, frame));
     }
 
-    internal void EndConversationPair(int initiator, int recipient, int action)
+    internal void EndConversationPair(int initiator, int recipient, int action, CampusConversationSession? conversation = null)
     {
         if (!HasListeners(AauEventId.ConversationEnded))
             return;
 
-        EndConversation(initiator, recipient, action);
-        EndConversation(recipient, initiator, action);
+        EndConversation(initiator, recipient, action, conversation);
+        EndConversation(recipient, initiator, action, conversation);
     }
 
-    internal void EndConversation(int seat, int target, int action)
+    internal void EndConversationPair(int initiator, int recipient, int action, CampusSocialOutcome outcome)
     {
         if (!HasListeners(AauEventId.ConversationEnded))
             return;
 
-        if (action == (int)CampusAction.None && _game.Social.AiActivity(seat).ControllerTargetSeat is { } interruptedTarget)
-            action = _game.Social.AiActivity(interruptedTarget).ActionId;
+        EndConversation(initiator, new AauConversationEndContext(recipient, action) { Outcome = outcome });
+        EndConversation(recipient, new AauConversationEndContext(initiator, action) { Outcome = outcome });
+    }
 
-        Dispatch(new(AauEventId.ConversationEnded, seat, new AauConversationEndContext(target, action)));
+    internal void EndConversation(int seat, int target, int action, CampusConversationSession? conversation = null)
+    {
+        if (!HasListeners(AauEventId.ConversationEnded))
+            return;
+
+        EndConversation(seat, new AauConversationEndContext(target, action, conversation));
+    }
+
+    private void EndConversation(int seat, AauConversationEndContext context)
+    {
+        if (context.Action == (int)CampusAction.None && _game.Social.AiActivity(seat).ControllerTargetSeat is { } interruptedTarget)
+            context = context with { Action = _game.Social.AiActivity(interruptedTarget).ActionId };
+
+        Dispatch(new(AauEventId.ConversationEnded, seat, context));
     }
 
     internal CampusEncounterRequest SelectPlayerEncounterTarget(CampusEncounterRequest request, int player)
@@ -135,12 +157,14 @@ internal sealed partial class AauModuleSession
         if (PlayerTargetOverride() is not { } target || target == player)
             return request;
 
-        if (request.InitiatorSeat == player)
-            return request with { RecipientSeat = target };
-        if (request.RecipientSeat == player)
-            return request with { InitiatorSeat = target };
+        var redirected = request.InitiatorSeat == player ? request with { RecipientSeat = target } :
+            request.RecipientSeat == player ? request with { InitiatorSeat = target } : request;
+        if (ReferenceEquals(redirected, request) || request.ModuleRoute is not { } route)
+            return redirected;
 
-        return request;
+        bool sameOwners = CurrentActor(request.InitiatorSeat)?.CharacterId == route.InitiatorId && CurrentActor(request.RecipientSeat)?.CharacterId == route.RecipientId;
+
+        return redirected with { ModuleRoute = sameOwners ? _game.Social.BindModuleEncounterRoute(redirected.InitiatorSeat, redirected.RecipientSeat, route.Flags) : null };
     }
 
     private static void SetPlayerEncounterTarget(Invocation invocation, AauValue[] operands)
@@ -190,11 +214,27 @@ internal sealed partial class AauModuleSession
 
     private static AauValue ReadTalkActor(Invocation invocation, AauValue[] operands)
     {
+        int slot = operands[0].Integer;
+        var session = invocation.Session;
         return invocation.Signal.Id switch
         {
-            AauEventId.PlayerConversationState or AauEventId.PlayerConversationLine or AauEventId.PlayerResponse or AauEventId.PlayerAfterResponse or AauEventId.EncounterPositionChanged or AauEventId.HighDetailLoaded => new(invocation.Session.HighDetailConversationSeat(operands[0].Integer)),
+            AauEventId.PlayerConversationState or AauEventId.PlayerConversationLine or AauEventId.PlayerResponse or AauEventId.PlayerAfterResponse => new(CurrentSeat(TalkContext(invocation)?.Actors)),
+            AauEventId.HighDetailLoaded when invocation.Signal.Context is AauConversationActors actors => new(CurrentSeat(actors)),
+            AauEventId.EncounterPositionChanged or AauEventId.HighDetailLoaded => new(session.HighDetailConversationSeat(slot)),
             _ => new(NoSeat)
         };
+
+        int CurrentSeat(AauConversationActors? actors)
+        {
+            var actor = slot switch
+            {
+                0 => actors?.First,
+                1 => actors?.Second,
+                _ => null
+            };
+
+            return actor is { } current && session.IsCurrentActor(current) ? current.Seat : NoSeat;
+        }
     }
 
     private static AauValue ReadTalkState(Invocation invocation, AauValue[] _)

@@ -950,6 +950,7 @@ public partial class CampusScreen : Control
 
         _conversation = null;
         _autonomy?.CloseConversationInterruption(conversation.InterruptedEncounter, conversation.EncounterResult, conversation.PartnerSeat, conversation.ResolvedInterruptionPartner);
+        var completedFight = conversation.FightResult is not null ? _manualFight : null;
 
         if (conversation.CompletedDate)
         {
@@ -965,6 +966,7 @@ public partial class CampusScreen : Control
             _autonomy?.CompleteManualGreeting(conversation.PartnerSeat);
         }
 
+        conversation.DeferFightConversationEnd = conversation.Outcome is { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Accepted };
         RemoveChild(conversation);
         conversation.QueueFree();
         PauseRoomActors(false);
@@ -976,6 +978,7 @@ public partial class CampusScreen : Control
         RefreshSimulationReservations();
         _hud.SetTarget("");
         _hud.Show();
+        completedFight?.EndConversation();
         if (conversation.EncounterResult is { } encounterResult && conversation.InterruptedEncounter is { } interruptedEncounter)
         {
             GameSession.Instance.CompletePlayerEncounterInterruption(interruptedEncounter, encounterResult, _autonomy);
@@ -1554,18 +1557,18 @@ public partial class CampusScreen : Control
             RefreshHud();
     }
 
-    private bool ShowRoom(int roomId, bool? evening = null, string? crossing = null)
+    private bool ShowRoom(int roomId, bool? evening = null, string? crossing = null, bool deferRoomChange = false)
     {
         bool showEvening = evening ?? Period == CampusPeriod.Evening;
         if (!_room.ShowRoom(roomId, showEvening, crossing))
             return false;
 
-        FinishRoomEntry(roomId, crossing);
+        FinishRoomEntry(roomId, crossing, deferRoomChange: deferRoomChange);
 
         return true;
     }
 
-    private void FinishRoomEntry(int roomId, string? crossing, bool projectingPlayerLocation = false)
+    private void FinishRoomEntry(int roomId, string? crossing, bool projectingPlayerLocation = false, bool deferRoomChange = false)
     {
         if (projectingPlayerLocation || roomId != _currentRoom)
             StopNpcVoice();
@@ -1585,7 +1588,7 @@ public partial class CampusScreen : Control
         if (_world is { } world)
         {
             if (!projectingPlayerLocation)
-                world.EnterPlayerRoom(roomId, transform);
+                world.EnterPlayerRoom(roomId, transform, deferRoomChange);
 
             RefreshPlayerAppearance();
             if (_avatar is { } avatar)
@@ -1902,14 +1905,15 @@ public partial class CampusScreen : Control
     private void ApplyPeriodRoom(CampusPeriod nextPeriod, PeriodRoomEntry entry)
     {
         SetPeriodAppearance(nextPeriod);
+        bool deferRoomChange = GameSession.Instance.CollectScheduledRoomChanges(nextPeriod);
         if (entry.Station is { } station)
         {
             station.Attach();
-            FinishRoomEntry((int)CampusRoom.Station, crossing: null);
+            FinishRoomEntry((int)CampusRoom.Station, crossing: null, deferRoomChange: deferRoomChange);
         }
         else if (CampusSchedule.ActivityRoomId(nextPeriod, _details, _player) is { } activityRoom && activityRoom != _currentRoom)
         {
-            if (!ShowRoom(activityRoom))
+            if (!ShowRoom(activityRoom, deferRoomChange: deferRoomChange))
             {
                 ShowNotice("The original activity room could not be loaded.");
             }

@@ -134,6 +134,10 @@ internal sealed partial class CampusConversation
 
         int step = _encounterInterruptionStep++;
         _interruptionTalkState = (AauPlayerTalkState)step;
+        // The native state hook precedes the contest tick, including phases without a spoken line.
+        if (task.ActionId == (int)CampusAction.ContestEncounter)
+            _session.ObserveTalk(_interruptionTalkState, 0);
+
         switch (task.ActionId)
         {
             case (int)CampusAction.ContestConversation:
@@ -222,13 +226,7 @@ internal sealed partial class CampusConversation
                     fight: true,
                     answer =>
                 {
-                    _encounterInterruptionResponse = (EncounterFightChoice)answer switch
-                    {
-                        EncounterFightChoice.Fight => (int)CampusResponse.Accepted,
-                        EncounterFightChoice.Avoid => (int)CampusResponse.Refused,
-                        EncounterFightChoice.Pardon => (int)CampusResponse.Pardon,
-                        _ => (int)CampusResponse.Pardon,
-                    };
+                    _encounterInterruptionResponse = (int)_session.ChooseEncounterFight((EncounterFightChoice)answer);
                     if (answer != (int)EncounterFightChoice.Fight)
                     {
                         _encounterInterruptionStep = (int)EncounterContestStep.Complete;
@@ -239,6 +237,7 @@ internal sealed partial class CampusConversation
             }
             else
             {
+                _session.RecordNpcEncounterContestAcceptance();
                 int targetSeat = task.TargetSeat;
                 int targetReplyRow = ReluctantWithoutLove(task.TargetSeat) ? EncounterContestReluctantTargetRow : EncounterContestTargetRow;
                 SayEncounterInterruptionPhase(targetSeat, targetReplyRow);

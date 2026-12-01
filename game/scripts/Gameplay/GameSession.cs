@@ -187,15 +187,16 @@ public partial class GameSession : Node
 
     internal bool TrySleep()
     {
-        if (_phase != ClassPhase.Night || _active is not { Roster.Count: > 0 } active)
+        if (_phase != ClassPhase.Night || _active is not { Roster.Count: > 0 })
         {
             return false;
         }
 
-        _active = active with
+        BeginModuleSleep();
+        _active = _active with
         {
-            CycleDay = active.CycleDay % CycleDays + 1,
-            Weekday = (DayOfWeek)(((int)active.Weekday + 1) % DaysPerWeek),
+            CycleDay = _active.CycleDay % CycleDays + 1,
+            Weekday = (DayOfWeek)(((int)_active.Weekday + 1) % DaysPerWeek),
         };
         Social.AdvanceDay(_active.Weekday);
         _phase = ClassPhase.Morning;

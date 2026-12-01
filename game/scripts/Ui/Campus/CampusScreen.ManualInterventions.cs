@@ -70,6 +70,7 @@ public partial class CampusScreen
             _avatar?.ClearGesture();
             _world.SetMotion(npc, new(false));
             _playerActivity = false;
+            stopped.EndConversation();
         }
         var task = GameSession.Instance.Social.BeginManualIntervention(
             plan.Action,

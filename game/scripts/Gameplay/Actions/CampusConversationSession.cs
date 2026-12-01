@@ -82,6 +82,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     private AauPlayerTalkState _talkState;
     private int _talkLine;
     private int _playerAnswer = -1;
+    private CampusResponse? _encounterContestNpcResponse;
     private int _selectedAction = (int)CampusAction.None;
     private bool _talkStarted;
 
@@ -114,17 +115,21 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
 
     internal void SelectTalkAction()
     {
+        ModuleRouteFlags = null;
         _selectedAction = Action;
         ObserveTalk(AauPlayerTalkState.Reply, _talkLine);
     }
 
-    internal void EndTalk()
+    internal void EndTalk(bool deferFightConversationEnd = false)
     {
         if (!_talkStarted || social.Modules is not { } modules)
             return;
 
         _talkStarted = false;
         modules.EndPlayerTalk(this, details.PlayerSeat);
+        if (deferFightConversationEnd)
+            return;
+
         var action = Outcome?.Action ?? TalkFrame().Action;
         if (ManualIntervention is { } intervention)
         {
@@ -133,10 +138,13 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         }
         else
         {
-            modules.EndConversationPair(Incoming ? Partner : details.PlayerSeat, Incoming ? details.PlayerSeat : Partner, action);
+            modules.EndConversationPair(Incoming ? Partner : details.PlayerSeat, Incoming ? details.PlayerSeat : Partner, action, this);
             if (InterruptedPartner is { } third && third != Partner && third != details.PlayerSeat)
                 modules.EndConversation(third, -1, action);
         }
+
+        if (Outcome is { Response: (int)CampusResponse.Accepted } accepted && ModuleRouteFlags is { } flags)
+            accepted.ModuleRoute = social.BindModuleEncounterRoute(accepted.InitiatorSeat, accepted.RecipientSeat, flags);
     }
 
     private AauPlayerTalkContext TalkFrame()
@@ -144,8 +152,10 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         var currentAction = Incoming || Action != (int)CampusAction.Encourage || _selectedAction != (int)CampusAction.None || Outcome is not null ? Action : (int)CampusAction.None;
         return new AauPlayerTalkContext(_talkState, _talkLine, currentAction)
         {
+            Conversation = this,
+            Actors = ModuleActors,
             AnswerAction = _selectedAction,
-            NpcResponse = (int)NativeAnswer(Incoming ? null : (CampusResponse?)Outcome?.Response),
+            NpcResponse = _encounterContestNpcResponse is { } contestResponse ? (int)contestResponse : (int)NativeAnswer(Incoming ? null : (CampusResponse?)Outcome?.Response),
             PlayerResponse = (uint)_playerAnswer < 10 ? _playerAnswer : -1,
             Answering = !Incoming && Outcome is not null
         };
@@ -157,6 +167,8 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     internal int? MeetingRoom { get; set; }
     internal CampusDeferredCommand? DisplacedCommand { get; set; }
     internal CampusSocialOutcome? Outcome { get; set; }
+    internal int? ModuleRouteFlags { get; set; }
+    internal AauConversationActors? ModuleActors { get; set; }
     internal bool Incoming { get; set; }
     internal int? PendingIncomingAnswer { get; set; }
     internal CampusConversationContestResult ManualContestResult { get; private set; }
@@ -413,7 +425,14 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     internal CampusReplyResult ResolveReplyContinuation(int room, CampusEncounterRequest? doorEncounter)
     {
         if (doorEncounter is not null)
-            return new CampusReplyResult(CampusReplyContinuation.DoorEncounter, Encounter: social.Modules?.SelectPlayerEncounterTarget(doorEncounter, details.PlayerSeat) ?? doorEncounter);
+        {
+            if (ModuleRouteFlags is { } flags)
+                doorEncounter = doorEncounter with { ModuleRoute = social.BindModuleEncounterRoute(doorEncounter.InitiatorSeat, doorEncounter.RecipientSeat, flags) };
+
+            var destination = social.Modules?.SelectPlayerEncounterTarget(doorEncounter, details.PlayerSeat) ?? doorEncounter;
+
+            return new CampusReplyResult(CampusReplyContinuation.DoorEncounter, Encounter: destination);
+        }
 
         if (Outcome is { } existing && social.GetEncounterRequest(existing, room) is { } encounter)
             return new CampusReplyResult(CampusReplyContinuation.Encounter, Encounter: social.Modules?.SelectPlayerEncounterTarget(encounter, details.PlayerSeat) ?? encounter);
@@ -601,13 +620,39 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     {
         InterruptedEncounter = encounter;
         Action = interruption.ActionId;
+        if (Action == (int)CampusAction.ContestEncounter)
+            _encounterContestNpcResponse = CampusResponse.Refused;
+
         var classmates = new[] { interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat }.Where(seat => seat != details.PlayerSeat).ToArray();
         Partner = classmates[0];
         InterruptedPartner = classmates[1];
     }
 
+    internal CampusResponse ChooseEncounterFight(EncounterFightChoice choice)
+    {
+        _playerAnswer = (int)choice;
+        var response = choice switch
+        {
+            EncounterFightChoice.Fight => CampusResponse.Accepted,
+            EncounterFightChoice.Avoid => CampusResponse.Refused,
+            EncounterFightChoice.Pardon => CampusResponse.Pardon,
+            _ => CampusResponse.Pardon
+        };
+        // 44E630 leaves the NPC response slot at zero for a player who fights.
+        if (choice != EncounterFightChoice.Fight)
+            _encounterContestNpcResponse = response;
+
+        return response;
+    }
+
+    internal void RecordNpcEncounterContestAcceptance()
+    {
+        _encounterContestNpcResponse = CampusResponse.Accepted;
+    }
+
     internal CampusEncounterDecision SelectEncounterPartner(CampusEncounterInterruption interruption, int answer, bool firstParticipant)
     {
+        _playerAnswer = answer;
         if (answer >= (int)EncounterPartnerSelection.Neither)
             return new CampusEncounterDecision((EncounterPartnerSelection)answer);
 
@@ -623,7 +668,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         if (resultCode == (int)EncounterContestResult.Neither && social.HasTrait(interruption.OtherSeat, DeafInterruptionTrait))
             resultCode = (int)EncounterContestResult.Pardon;
 
-        return (EncounterContestResult)resultCode switch
+        var decision = (EncounterContestResult)resultCode switch
         {
             EncounterContestResult.Observer => new CampusEncounterDecision(EncounterPartnerSelection.Observer, interruption.ObserverSeat),
             EncounterContestResult.ApproachedParticipant => new CampusEncounterDecision(EncounterPartnerSelection.ApproachedParticipant, interruption.TargetSeat),
@@ -631,6 +676,10 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
             EncounterContestResult.Pardon => new CampusEncounterDecision(EncounterPartnerSelection.Pardon),
             _ => new CampusEncounterDecision((EncounterPartnerSelection)resultCode),
         };
+        // 44D210 writes the NPC judge's selection into the same slot as the PC answer.
+        _playerAnswer = (int)decision.Choice;
+
+        return decision;
     }
 
     internal CampusEncounterInterruptionResult ResolveEncounterInterruption(CampusEncounterInterruption task, int response, CampusEncounterDecision decision)

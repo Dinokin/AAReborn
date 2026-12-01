@@ -96,9 +96,10 @@ internal sealed partial class AauModuleSession
         return (uint)slot < _highDetailAppearance.Count ? _highDetailAppearance[slot].Seat : -1;
     }
 
-    internal AauAppearanceWardrobeChange? TakeHighDetailWardrobe(int seat)
+    internal AauAppearanceWardrobeChange? TakeHighDetailWardrobe(int seat, Guid? character = null)
     {
-        if (HighDetailAt(seat) is not { Wardrobe: { } changed } appearance || _game.ModuleMemberAt(seat)?.CharacterId != appearance.Character)
+        if (HighDetailAt(seat) is not { Wardrobe: { } changed } appearance ||
+            character.HasValue && character.Value != appearance.Character || _game.ModuleMemberAt(seat)?.CharacterId != appearance.Character)
             return null;
 
         appearance.Wardrobe = null;
@@ -108,7 +109,11 @@ internal sealed partial class AauModuleSession
 
     private HighDetailAppearance? HighDetailAt(int seat)
     {
-        return _highDetailAppearance.Find(appearance => appearance.Seat == seat);
+        foreach (var appearance in _highDetailAppearance)
+            if (appearance.Seat == seat)
+                return appearance;
+
+        return null;
     }
 
     private void SwitchStyle(int seat, int index)

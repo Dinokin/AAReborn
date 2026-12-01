@@ -348,6 +348,9 @@ internal sealed partial class CampusAutonomy
             return;
         }
         _world.Move(routine.Seat, routine.NextRoom, spawn);
+        if (FinishModuleCancellation(routine))
+            return;
+
         if (routine.Plan.Action == StalkFromAfarAction && routine.OrdinaryLink is { } linkState && routine.NextRoom == linkState.Destination)
         {
             linkState.Task = (int)OrdinaryLinkTask.Local;

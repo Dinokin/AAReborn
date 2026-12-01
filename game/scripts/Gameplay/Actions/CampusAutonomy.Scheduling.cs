@@ -15,6 +15,8 @@ internal sealed partial class CampusAutonomy
     private Task? _discardedScore;
     private int _planningGeneration;
 
+    private readonly record struct PlanningTurn(NpcCandidate Actor, CampusPeriod Period, bool ReplacesCancelledRoutine);
+
     internal void Update(double delta, CampusPeriod period, float movementScale, int playerRoom)
     {
         var autoPlayerEnabled = GameSession.EffectiveAutoPlayer;
@@ -119,14 +121,19 @@ internal sealed partial class CampusAutonomy
             }
 
             _ineligiblePlanners.Remove(actorSeat);
-            // DEVIATION: original completes ordinary choices during the shuffled pass; now ready NPCs can act on subsequent physics ticks. Reason: coefficient scoring runs off-thread in submission order.
-            if (!_planningOrder.Contains(actorSeat))
-                _planningOrder.Add(actorSeat);
             var actor = new NpcCandidate(actorSeat, location.Room);
-            if (_planningOrder[0] != actorSeat || _planning is null && submittedPlan || !PlanningTurnReady(actor, period))
+            bool moduleReplacement = _social.Modules?.HasReplacementNpcPlan(actorSeat) == true;
+            if (!moduleReplacement)
             {
-                InitializePendingOrdinaryLink(actorSeat);
-                continue;
+                // DEVIATION: original completes ordinary choices during the shuffled pass; now ready NPCs can act on subsequent physics ticks. Reason: coefficient scoring runs off-thread in submission order.
+                if (!_planningOrder.Contains(actorSeat))
+                    _planningOrder.Add(actorSeat);
+
+                if (_planningOrder[0] != actorSeat || _planning is null && submittedPlan || !PlanningTurnReady(actor, period))
+                {
+                    InitializePendingOrdinaryLink(actorSeat);
+                    continue;
+                }
             }
 
             var subjects = new List<NpcCandidate>();
@@ -143,8 +150,8 @@ internal sealed partial class CampusAutonomy
                 subjects.Add(playerSubject);
             }
 
-            submittedPlan |= _planning is null;
-            if (Plan(actor, period, subjects, busy))
+            submittedPlan |= !moduleReplacement && _planning is null;
+            if (Plan(new(actor, period, moduleReplacement), subjects, busy))
                 break;
 
             InitializePendingOrdinaryLink(actorSeat);
@@ -199,9 +206,9 @@ internal sealed partial class CampusAutonomy
         return false;
     }
 
-    private bool Plan(NpcCandidate actor, CampusPeriod period, List<NpcCandidate> subjects, HashSet<int> busy)
+    private bool Plan(PlanningTurn turn, List<NpcCandidate> subjects, HashSet<int> busy)
     {
-        var (actorSeat, actorRoom) = actor;
+        var (actorSeat, actorRoom) = turn.Actor;
         List<NpcCandidate> candidates = [];
         foreach (var candidate in subjects)
         {
@@ -214,7 +221,18 @@ internal sealed partial class CampusAutonomy
                 candidates.Add(candidate with { RequiresContactPursuit = true });
         }
 
-        var current = new NpcPlanner.PlanningInputs(actor, period, _class, _social) { Candidates = candidates, Subjects = subjects };
+        var modules = _social.Modules;
+        if (turn.ReplacesCancelledRoutine)
+        {
+            // DEVIATION: the native planner can inject a forced request after a failed choice. Consume a cancellation's paired request before ordinary planning so the worker cannot replace it.
+            if (_planning?.Inputs.Actor.Seat == actorSeat)
+                DiscardPlanning();
+            _planningOrder.Remove(actorSeat);
+
+            return modules!.ConsumeForcedNpcPlan(actorSeat, actorRoom) is { } replacement && StartPlan(replacement);
+        }
+
+        var current = new NpcPlanner.PlanningInputs(turn.Actor, turn.Period, _class, _social) { Candidates = candidates, Subjects = subjects };
         if (_planning is null)
         {
             if (_discardedScore is { IsCompleted: false } discarded)
@@ -235,22 +253,31 @@ internal sealed partial class CampusAutonomy
             return false;
 
         work.Commit(_planner, _social);
-        if ((selected ?? _social.Modules?.ConsumeForcedNpcPlan(actorSeat, actorRoom)) is not { } plan)
+        if ((selected ?? modules?.ConsumeForcedNpcPlan(actorSeat, actorRoom)) is not { } plan)
             return false;
 
-        if (_social.Modules is { } modules)
+        return StartPlan(plan);
+
+        bool StartPlan(NpcPlan proposed)
         {
-            int generation = _planningGeneration;
-            if (modules.ReviseNpcPlan(actorSeat, plan, actorRoom, _draw) is not { } revised || generation != _planningGeneration)
+            if (modules is not null)
+            {
+                int generation = _planningGeneration;
+                if (modules.ReviseNpcPlan(actorSeat, proposed, actorRoom, _draw) is not { } revised || generation != _planningGeneration)
+                    return false;
+
+                proposed = revised;
+            }
+
+            if (turn.ReplacesCancelledRoutine && (proposed.TargetSeat is { } target && !CanContactTarget(target, proposed.Action) ||
+                                                 proposed.AboutSeat is { } about && !HasSubject(about)))
                 return false;
 
-            plan = revised;
+            if (CampusGroupRules.Supports(proposed.Action))
+                candidates.RemoveAll(static candidate => candidate.RequiresContactPursuit);
+
+            return ExecutePlan(proposed, new(turn.Actor, turn.Period, candidates, busy), retryRoute: !turn.ReplacesCancelledRoutine);
         }
-
-        if (CampusGroupRules.Supports(plan.Action))
-            candidates.RemoveAll(static candidate => candidate.RequiresContactPursuit);
-
-        return ExecutePlan(plan, new PlanExecution(new NpcCandidate(actorSeat, actorRoom), period, candidates, busy));
 
         bool StillAvailable(NpcPlan choice)
         {
@@ -263,12 +290,25 @@ internal sealed partial class CampusAutonomy
             if (choice.Action is StalkAction or StalkFromAfarAction)
                 return true;
 
-            return candidates.Exists(AvailableTarget);
+            return CanContactTarget(target, choice.Action);
+        }
 
-            bool AvailableTarget(NpcCandidate candidate)
-            {
-                return candidate.Seat == target && (!candidate.RequiresContactPursuit || IsPublicContactPursuitAction(choice.Action));
-            }
+        bool CanContactTarget(int seat, int action)
+        {
+            foreach (var candidate in candidates)
+                if (candidate.Seat == seat)
+                    return !candidate.RequiresContactPursuit || IsPublicContactPursuitAction(action);
+
+            return false;
+        }
+
+        bool HasSubject(int seat)
+        {
+            foreach (var subject in subjects)
+                if (subject.Seat == seat)
+                    return true;
+
+            return false;
         }
 
         bool SameRoom(int seat)

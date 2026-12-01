@@ -76,6 +76,8 @@ public partial class CharacterPreview : TextureRect
     private AudioStreamPlayer? _voice;
     private VoiceMouth? _voiceMouth;
     private bool _conversation;
+    private ConversationWardrobe? _conversationWardrobe;
+    private CharacterFaceExpression? _conversationFace;
     private CharacterConversationAnimation? _editorAnimation;
     private Action<bool>? _setEditorLookAtCamera;
     private bool _editorBreathing = true;
@@ -409,6 +411,10 @@ public partial class CharacterPreview : TextureRect
                 (true, true) => CharacterModel.WardrobePreviewMode.Edit,
                 (true, false) => CharacterModel.WardrobePreviewMode.KeepEditPose
             };
+            var presentation = new CharacterModel.ConversationPresentation(conversationClothing, conversationLiquid);
+            if (_conversation && conversationClothing is { } clothing)
+                presentation = presentation with { Appearance = new CharacterAppearanceState((WardrobeSlot)useCase, clothing.State, selected.ActiveAauAppearance) { UseStoredStyle = true } };
+
             var built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip,
                 bindFaceAnimation: animate => _animateFace = animate,
                 bindGazeTarget: setter => _setGazeTarget = setter,
@@ -416,24 +422,10 @@ public partial class CharacterPreview : TextureRect
                 bindPalette: update => _updatePalette = update,
                 previewOutfit: previewOutfit,
                 bindShape: EditorInput ? update => _updateShape = update : null,
-                bindAppearance: EditorInput ? update => _updateAppearance = update : null,
-                conversationLiquid: conversationLiquid, conversationClothing: conversationClothing);
-            _model = built.Model;
-            MeshParts = built.MeshParts;
-            _wardrobeActions = built.WardrobeActions;
-            _changeConversationPose = built.ChangeConversationPose;
-            _changeUseCase = built.ChangeUseCase;
-            _updateAauSliders = built.UpdateAauSliders;
-            _updateEyeTextures = built.UpdateEyeTextures;
-            _editorAnimation = built.EditorAnimation;
-            _setEditorLookAtCamera = built.SetEditorLookAtCamera;
-            // In a shared world the two independently animated BPS rigs must still collide only with themselves.
-            if (_conversationView is not null)
-                _model.GetNode<CharacterPhysics>("CharacterPhysics").UseUpperCollisionLayers = true;
-
-            _viewport.AddChild(_model);
-            if ((_conversationView ?? _secondParticipant) is { } otherActor)
-                SetConversationPartner(otherActor);
+                bindAppearance: EditorInput ? update => _updateAppearance = update : null, conversation: presentation);
+            if (presentation.Appearance.HasValue)
+                _conversationWardrobe = new(selected, useCase, presentation);
+            AttachModel(built);
 
             if (EditorInput)
             {
@@ -442,12 +434,12 @@ public partial class CharacterPreview : TextureRect
 
                 SetEditorBreathing(_editorBreathing);
                 if (previousChest is not null)
-                    _model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.KeepSpringMotion(previousChest);
+                    built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.KeepSpringMotion(previousChest);
 
                 SetEditorLookAtCamera(_editorLookAtCamera);
                 _animateFace?.Invoke(_editorEyeOpenness, 0, 0);
             }
-            _blinkMeshes = OrdinaryBlinkMeshes(_model);
+            _blinkMeshes = OrdinaryBlinkMeshes(built.Model);
             if (resetCamera)
             {
                 _blinkClock = -InitialBlinkDelay;
@@ -475,6 +467,26 @@ public partial class CharacterPreview : TextureRect
         UpdateConversationViewport();
     }
 
+    private void AttachModel(CharacterModel.BuildResult built)
+    {
+        _model = built.Model;
+        MeshParts = built.MeshParts;
+        _wardrobeActions = built.WardrobeActions;
+        _changeConversationPose = built.ChangeConversationPose;
+        _changeUseCase = built.ChangeUseCase;
+        _updateAauSliders = built.UpdateAauSliders;
+        _updateEyeTextures = built.UpdateEyeTextures;
+        _editorAnimation = built.EditorAnimation;
+        _setEditorLookAtCamera = built.SetEditorLookAtCamera;
+        // In a shared world the two independently animated BPS rigs must still collide only with themselves.
+        if (_conversationView is not null)
+            _model.GetNode<CharacterPhysics>("CharacterPhysics").UseUpperCollisionLayers = true;
+
+        _viewport.AddChild(_model);
+        if ((_conversationView ?? _secondParticipant) is { } otherActor)
+            SetConversationPartner(otherActor);
+    }
+
     private void ClearModel()
     {
         if (_model is not null)
@@ -493,6 +505,8 @@ public partial class CharacterPreview : TextureRect
         _updateAauSliders = null;
         _updateEyeTextures = null;
         _changeConversationPose = null;
+        _conversationWardrobe = null;
+        _conversationFace = null;
         _animateFace = null;
         _setGazeTarget = null;
         _updateCardGaze = null;
@@ -609,6 +623,8 @@ public partial class CharacterPreview : TextureRect
         if (!_conversation || _model is null)
             return;
 
+        if (face.HasValue)
+            _conversationFace = face;
         _changeConversationPose?.Invoke(clip, face);
     }
 

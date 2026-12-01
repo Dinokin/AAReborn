@@ -29,6 +29,8 @@ internal sealed record CampusSocialOutcome(
     {
         get; set;
     }
+
+    internal CampusModuleEncounterRoute? ModuleRoute { get; set; }
 }
 
 internal sealed partial class CampusSocialState

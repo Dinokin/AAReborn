@@ -31,7 +31,7 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
     {
         clock.ChargeConversation(trip.Outcome, timed);
 
-        return new((int)CampusAction.SpecialDoorEncounter, player, trip.Follower, trip.Destination, CampusEncounterRoute.Invitation);
+        return new((int)CampusAction.SpecialDoorEncounter, player, trip.Follower, trip.Destination, CampusEncounterRoute.Invitation) { ModuleRoute = trip.Outcome.ModuleRoute };
     }
 
     internal static bool AdvanceAfterOuting(DayOfWeek weekday, CampusPeriod period)
