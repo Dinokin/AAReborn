@@ -148,12 +148,23 @@ internal sealed partial class CampusAutonomy
 
     private bool IsManualRoutineHeld(Routine routine)
     {
-        bool followsReservedPlayer = routine.FollowingPlayer && _doorFollower == routine.Seat ||
-            routine.FollowsActivityLeader && routine.Plan.TargetSeat == _class.PlayerSeat;
+        if (_manualInteractionSeats.Contains(routine.Seat))
+            return true;
 
-        return _manualInteractionSeats.Contains(routine.Seat) ||
-        !IsApproachingManualIntervention(routine) && !IsOrdinaryLink(routine) &&
-        (!routine.ObservingFight && !followsReservedPlayer && routine.Plan.TargetSeat is { } targetSeat && _manualInteractionSeats.Contains(targetSeat) ||
-         routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat is { } aboutSeat && _manualInteractionSeats.Contains(aboutSeat));
+        if (IsApproachingManualIntervention(routine) || IsOrdinaryLink(routine))
+            return false;
+
+        if (routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat is { } aboutSeat && _manualInteractionSeats.Contains(aboutSeat))
+            return true;
+
+        if (routine.ObservingFight || routine.Plan.TargetSeat is not { } targetSeat || !_manualInteractionSeats.Contains(targetSeat))
+            return false;
+
+        if (routine.FollowingPlayer && _doorFollower == routine.Seat || routine.FollowsActivityLeader && targetSeat == _class.PlayerSeat)
+            return false;
+
+        // 55BF20 advances the pursuer using its own controller. 5745E0 checks the target at contact.
+        return routine.Stage is not (RoutineStage.PendingRoute or RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach) ||
+            !UsesPublicContactPursuit(routine) || IsEncounterGroupApproach(routine);
     }
 }
