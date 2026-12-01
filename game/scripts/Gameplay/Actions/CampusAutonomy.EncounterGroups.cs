@@ -68,7 +68,7 @@ internal sealed partial class CampusAutonomy
             var activity = ReadAiActivity(candidateSeat);
             if (activity.CanBeContacted == false || activity.IsEncounterActive || activity.PreserveActivity || activity.InteractionLocked || activity.HasGroupEncounterPairContext ||
                 activity.ActionId is GroupExcludedSpecialDoorEncounterAction or GroupExcludedPromisedDateAction || _manualInteractionSeats.Contains(candidateSeat) ||
-                !IsAvailableOrdinaryTarget(candidateSeat, busy))
+                ClassifyOrdinaryTarget(candidateSeat, busy) != OrdinaryTargetAvailability.Ordinary)
             {
                 continue;
             }

@@ -391,20 +391,27 @@ internal sealed partial class NpcPlanner
         bool hasReceivedDoNotGetInvolvedToday = social.HasDailyReceived(actorSeat, doNotGetInvolvedAction);
 
         AddCoefficientRowIf(coefficientRows, 156, hasReceivedDoNotGetInvolvedToday);
-        var nearby = population.Where(
-            populationMember => populationMember.Room == currentRoomId)
-            .Select(
-                nearbySeat => nearbySeat.Seat)
-            .Append(actorSeat)
-            .Distinct()
-            .ToArray();
-        var fightingSeats = nearby.Where(
-            nearbySeat => social.AiActivity(nearbySeat).ActionId == (int)CampusAction.Fight).ToHashSet();
-        bool hasNearbyFightWithHatedNonfighter = fightingSeats.Count != 0 && nearby.Any(
-            nearbyNonfighterSeat => !fightingSeats.Contains(nearbyNonfighterSeat) &&
-            social.OrdinaryMatrixLevel(actorSeat, nearbyNonfighterSeat, 3) == 0);
+        int othersInRoom = 0;
+        bool hasFighter = social.AiActivity(actorSeat).ActionId == (int)CampusAction.Fight;
+        bool hasHatedNonfighter = !hasFighter && social.OrdinaryMatrixLevel(actorSeat, actorSeat, 3) == 0;
+        int populationCount = population.Count;
+        for (int index = 0; index < populationCount; index++)
+        {
+            var candidate = population[index];
+            if (candidate.Room != currentRoomId || candidate.Seat == actorSeat)
+                continue;
 
-        AddCoefficientRowIf(coefficientRows, 159, hasNearbyFightWithHatedNonfighter);
+            othersInRoom++;
+            if (hasFighter && hasHatedNonfighter)
+                continue;
+
+            if (social.AiActivity(candidate.Seat).ActionId == (int)CampusAction.Fight)
+                hasFighter = true;
+            else if (!hasHatedNonfighter)
+                hasHatedNonfighter = social.OrdinaryMatrixLevel(actorSeat, candidate.Seat, 3) == 0;
+        }
+
+        AddCoefficientRowIf(coefficientRows, 159, hasFighter && hasHatedNonfighter);
         bool isSoleClubMember = details.Roster.Values.Count(
             member => member.Club == details.Roster[actorSeat].Club) == 1;
 
@@ -435,18 +442,11 @@ internal sealed partial class NpcPlanner
             }
         }
 
+        bool hasExactlyOneOtherInRoom = othersInRoom == 1;
         if (!(CampusSocialState.IsEncounterConversation(actionId) && actionId is (int)CampusAction.Touch or (int)CampusAction.InviteToEncounter))
-        {
-            bool hasExactlyOneOtherInRoom = population.Count(
-                roomCandidate => roomCandidate.Room == currentRoomId && roomCandidate.Seat != actorSeat) == 1;
-
             AddCoefficientRowIf(coefficientRows, 170, hasExactlyOneOtherInRoom);
-        }
 
-        bool doesNotHaveExactlyOneOtherInRoom = population.Count(
-            roomCandidate => roomCandidate.Room == currentRoomId && roomCandidate.Seat != actorSeat) != 1;
-
-        AddCoefficientRowIf(coefficientRows, 171, doesNotHaveExactlyOneOtherInRoom);
+        AddCoefficientRowIf(coefficientRows, 171, !hasExactlyOneOtherInRoom);
         bool hasHighPopularityTier = social.PopularityTier(actorSeat) >= popularityThreshold;
 
         AddCoefficientRowIf(coefficientRows, 173, hasHighPopularityTier);

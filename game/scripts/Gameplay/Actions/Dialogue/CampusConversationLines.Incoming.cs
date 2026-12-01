@@ -1,4 +1,3 @@
-using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Class.Social;
 
@@ -8,7 +7,7 @@ internal sealed partial class CampusConversationLines
 {
     private const int PardonReplyRow = 0x1bb;
     private const int FemaleDialogueGender = 1;
-    private OriginalDialogueCondition[]? _reactions;
+    private ILookup<(int Action, string Role), OriginalDialogueCondition>? _reactions;
 
     internal CampusConversationLine[] IncomingReply(
         int actionId,
@@ -45,13 +44,10 @@ internal sealed partial class CampusConversationLines
     private CampusConversationLine[] SelectIncomingReaction(int actionId, int speaker, int? subject, int responseCode)
     {
         int listener = details.PlayerSeat;
-        _reactions ??= OriginalConversationTables.ReadConditions(Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember, "ReactReact.lst").ToArray();
+        _reactions ??= DialogueConditions("ReactReact.lst");
         string replyRole = responseCode == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
-        foreach (var conditionRecord in _reactions)
+        foreach (var conditionRecord in _reactions[(actionId, replyRole)])
         {
-            if (conditionRecord.Action != actionId || conditionRecord.Role != replyRole)
-                continue;
-
             if (conditionRecord.Conditions.All(Matches))
             {
                 return actionId == (int)CampusAction.ExchangeItems

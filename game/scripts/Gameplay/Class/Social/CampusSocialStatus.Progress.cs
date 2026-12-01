@@ -111,12 +111,12 @@ internal sealed partial class CampusSocialStatus
 
     private static AgreementProgress[] CaptureAgreements(List<Agreement> agreements)
     {
-        return agreements.ConvertAll(agreement => new AgreementProgress(agreement.CounterpartSeat, agreement.AssessmentKind, agreement.EarnedFlag)).ToArray();
+        return agreements.Select(static agreement => new AgreementProgress(agreement.CounterpartSeat, agreement.AssessmentKind, agreement.EarnedFlag)).ToArray();
     }
 
     private static RoomRequestProgress[] CaptureRequests(List<RoomRequest> requests)
     {
-        return requests.ConvertAll(CaptureRequest).ToArray();
+        return requests.Select(CaptureRequest).ToArray();
     }
 
     private static RoomRequestProgress CaptureRequest(RoomRequest request)
@@ -136,7 +136,7 @@ internal sealed partial class CampusSocialStatus
 
     private static HistoryProgress[] CaptureEvents(KeyValuePair<int, List<CampusSocialEvent>> history)
     {
-        return history.Value.ConvertAll(CaptureEvent).ToArray();
+        return history.Value.Select(CaptureEvent).ToArray();
     }
 
     private static HistoryProgress CaptureEvent(CampusSocialEvent entry)

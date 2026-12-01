@@ -10,8 +10,8 @@ internal sealed partial class CampusAutonomy
     {
         var candidates = _class.Roster.Keys.Where(
             seat => seat != observer && TryTargetLocation(seat, out var location) && location.Room == room).ToArray();
-        var eligible = _social.EncounterAlternativePartners(observer, candidates).ToArray();
+        var eligible = _social.EncounterAlternativePartners(observer, candidates);
 
-        return eligible.Length == 0 ? NoEncounterAlternativeSeat : eligible[CampusRandom.FirstShuffledIndex(eligible.Length, _draw)];
+        return eligible.Count == 0 ? NoEncounterAlternativeSeat : eligible[CampusRandom.FirstShuffledIndex(eligible.Count, _draw)];
     }
 }

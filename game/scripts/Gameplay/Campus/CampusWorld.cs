@@ -367,19 +367,12 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         var requestedPlacements = assignments.ToArray();
         var moving = requestedPlacements.Select(
             placement => placement.Seat).ToHashSet();
-        var stationary = _locations.Where(
-            locationEntry => !moving.Contains(locationEntry.Key))
-            .Select(
-                locationEntry => locationEntry.Value);
-        var playerPose = new Transform3D(Basis.Identity, playerPosition);
-        var playerLocation = new CampusActorLocation(playerRoomId, playerPose);
-        var occupied = stationary.Append(playerLocation)
-            .ToLookup(
-                location => location.Room,
-                location => location.Pose.Origin)
-            .ToDictionary(
-                group => group.Key,
-                group => group.ToList());
+        var occupied = new Dictionary<int, List<Vector3>>();
+        foreach (var (seat, location) in _locations)
+            if (!moving.Contains(seat))
+                OccupiedPositions(location.Room).Add(location.Pose.Origin);
+
+        OccupiedPositions(playerRoomId).Add(playerPosition);
 
         foreach (var (seat, requestedRoom) in requestedPlacements)
         {
@@ -399,17 +392,23 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
                     continue;
                 }
             }
-            if (!occupied.TryGetValue(placementRoomId, out var used))
-            {
-                used = [];
-                occupied.Add(placementRoomId, used);
-            }
-
+            var used = OccupiedPositions(placementRoomId);
             var spawn = SelectSpawn(anchors, used, draw);
             used.Add(spawn.Origin);
             var location = new CampusActorLocation(placementRoomId, spawn);
             Enter(seat, location);
             ReservePlacementPoint(seat, location);
+        }
+
+        List<Vector3> OccupiedPositions(int room)
+        {
+            if (!occupied.TryGetValue(room, out var positions))
+            {
+                positions = [];
+                occupied.Add(room, positions);
+            }
+
+            return positions;
         }
     }
 

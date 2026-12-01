@@ -399,7 +399,7 @@ internal sealed partial class CampusAutonomy
 
         if (selected.Action is { } reactionAction)
         {
-            if (!IsAvailableOrdinaryTarget(selected.TargetSeat, busy) || (reactionAction == (int)CampusAction.PublicSlap
+            if (ClassifyOrdinaryTarget(selected.TargetSeat, busy) != OrdinaryTargetAvailability.Ordinary || (reactionAction == (int)CampusAction.PublicSlap
                 ? !(IsManualPlayer(selected.TargetSeat) && PublicSlapPrompt is not null
                     ? _social.CanBeginManualPublicSlap(observerSeat, selected.TargetSeat)
                     : _social.CanResolvePublicSlap(observerSeat, selected.TargetSeat))

@@ -1,3 +1,4 @@
+using System.Numerics;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
@@ -182,10 +183,9 @@ internal sealed partial class NpcPlanner
     private IEnumerable<Action> Select(PlanningWork work)
     {
         var inputs = work.Inputs;
-        var (actor, period, details, social) = inputs;
+        var (actor, _, details, social) = inputs;
         int actorSeat = actor.Seat;
         int actorRoom = actor.Room;
-        var candidates = inputs.Candidates;
         var aboutCandidates = inputs.Subjects;
         if (!details.Roster.ContainsKey(actorSeat))
         {
@@ -199,6 +199,7 @@ internal sealed partial class NpcPlanner
         int sociability = Math.Clamp(rawSociability, 0, PlannerMaximumSociability);
         int moodAxis = EffectiveMoodAxis(actorSeat, social);
         byte retry = _pendingRetries.GetValueOrDefault(actorSeat);
+        TargetedAttempt? targetedAttempt = null;
         // 578080 retries both planners until success, incrementing an unsigned byte.
         // A degenerate/modded table can never succeed: yield one complete byte cycle
         // cooperatively, retaining state and probabilities instead of forcing passive.
@@ -216,8 +217,7 @@ internal sealed partial class NpcPlanner
             if (branch == PlannerTargetedBranch)
             {
                 work.PrepareEligibility();
-                var selectedTargets = aboutCandidates ?? targets;
-                var attempt = new TargetedAttempt(targets, selectedTargets, moodAxis);
+                var attempt = targetedAttempt ??= new TargetedAttempt(targets, aboutCandidates ?? targets, moodAxis);
                 foreach (var calculate in TryTargeted(attempt, sociability, work))
                     yield return calculate;
                 selected = work.Result;
@@ -433,13 +433,11 @@ internal sealed partial class NpcPlanner
         work.Result = null;
         var inputs = work.Inputs;
         var (targets, subjects, moodAxis) = attempt;
-        var (actor, period, details, social) = inputs;
+        var (actor, _, details, social) = inputs;
         int actorSeat = actor.Seat;
         int actorRoom = actor.Room;
         // 579A30 draws a group, an action, and a recipient. Action and recipient have separate acceptance rolls.
-        var availableTargets = Array.Exists(targets, candidate => candidate.RequiresContactPursuit)
-            ? Array.FindAll(targets, candidate => !candidate.RequiresContactPursuit)
-            : targets;
+        var availableTargets = attempt.TargetsWithoutPursuit;
         // 57A090 weighs every group before57A3E0 filters its actions. An empty
         // selected group fails its action draw and participates in the retry loop.
         var weightedGroups = work.GroupWeights;
@@ -484,13 +482,14 @@ internal sealed partial class NpcPlanner
 
         var columns = _columns[actionId];
         bool groupAction = CampusGroupRules.Supports(actionId);
-        var recipientTargets = CampusAutonomy.IsPublicContactPursuitAction(actionId) ? targets : availableTargets;
-        if (actionId is PlannerStalkAction or PlannerStalkFromAfarAction)
-            recipientTargets = subjects.Where(CanObserveTarget).OrderBy(candidate => candidate.Seat).ToArray();
+        bool stalkAction = actionId is PlannerStalkAction or PlannerStalkFromAfarAction;
+        var recipientTargets = stalkAction
+            ? attempt.StalkTargets ??= subjects.Where(CanObserveTarget).OrderBy(candidate => candidate.Seat).ToArray()
+            : CampusAutonomy.IsPublicContactPursuitAction(actionId) ? targets : availableTargets;
 
         if (!work.RecipientWeights.TryGetValue(actionId, out var recipientWeights))
         {
-            var eligible = groupAction ? recipientTargets : Array.FindAll(recipientTargets, CanTarget);
+            var eligible = groupAction || stalkAction ? recipientTargets : Array.FindAll(recipientTargets, CanTarget);
             recipientWeights = new ChoiceWeight[eligible.Length];
             if (eligible.Length != 0)
                 yield return CalculateRecipients;
@@ -636,9 +635,6 @@ internal sealed partial class NpcPlanner
 
         bool CanTarget(NpcCandidate candidate)
         {
-            if (actionId is PlannerStalkAction or PlannerStalkFromAfarAction)
-                return true;
-
             return _eligibility?.AllowsTarget(actionId, candidate.Seat) ?? this.CanTarget(actionId, candidate, inputs);
         }
 
@@ -650,16 +646,11 @@ internal sealed partial class NpcPlanner
 
     private NpcPlan? PlanPassive(PlanningInputs inputs, int sociability, int moodAxis, PlanningWork work)
     {
-        var (actor, period, details, social) = inputs;
-        int actorSeat = actor.Seat;
-        int actorRoom = actor.Room;
-        var member = details.Roster[actorSeat];
-        var candidates = inputs.Subjects ?? inputs.Candidates;
-        int trainingClubRoom = CampusSchedule.ActivityRoomId(CampusPeriod.ClubActivity, details, member) ?? (int)CampusRoom.AthleticField;
         // 585C00/585D80: prepare, wander, train, or leave. Readiness is reset each period.
         var operationWeights = work.PassiveWeights;
         if (operationWeights is null)
         {
+            uint rows = PassiveOperationRows(inputs, moodAxis);
             operationWeights =
             [
                 Weight(PassiveOperation.Prepare, schoolDay is not null),
@@ -668,6 +659,11 @@ internal sealed partial class NpcPlanner
                 Weight(PassiveOperation.GoHome, schoolDay is not null && !Setting("prevent_npc_going_home"))
             ];
             work.PassiveWeights = operationWeights;
+
+            ChoiceWeight Weight(PassiveOperation operation, bool enabled)
+            {
+                return new((int)operation, enabled ? OperationWeight((int)operation, rows) : 0);
+            }
         }
         int selectedOperation = Pick(operationWeights);
         if (selectedOperation < 0)
@@ -675,6 +671,8 @@ internal sealed partial class NpcPlanner
             return null;
         }
 
+        var (actor, _, details, social) = inputs;
+        var member = details.Roster[actor.Seat];
         switch ((PassiveOperation)selectedOperation)
         {
             case PassiveOperation.Prepare:
@@ -686,27 +684,12 @@ internal sealed partial class NpcPlanner
 
                 return new((int)CampusAction.None, null, homeRoom);
             case PassiveOperation.Train:
-                return PlanPassiveTraining(
-                    actorSeat,
-                    details,
-                    social,
-                    trainingClubRoom);
+                int trainingClubRoom = CampusSchedule.ActivityRoomId(CampusPeriod.ClubActivity, details, member) ?? (int)CampusRoom.AthleticField;
+
+                return PlanPassiveTraining(actor.Seat, details, social, trainingClubRoom);
             case PassiveOperation.Wander:
             default:
-                return PlanPassiveWander(
-                    actorSeat,
-                    actorRoom,
-                    period,
-                    details,
-                    candidates,
-                    sociability,
-                    moodAxis,
-                    social);
-        }
-
-        ChoiceWeight Weight(PassiveOperation operation, bool enabled)
-        {
-            return new((int)operation, enabled ? OperationWeight((int)operation, actorSeat, actorRoom, period, details, candidates, moodAxis, social) : 0);
+                return PlanPassiveWander(inputs, sociability, moodAxis);
         }
     }
 
@@ -750,198 +733,112 @@ internal sealed partial class NpcPlanner
             trainingDestinationRoom);
     }
 
-    private NpcPlan PlanPassiveWander(
-        int actorSeat,
-        int actorRoom,
-        CampusPeriod period,
-        ClassData details,
-        IReadOnlyList<NpcCandidate> candidates,
-        int sociability,
-        int moodAxis,
-        CampusSocialState social)
+    private uint PassiveOperationRows(PlanningInputs inputs, int moodAxis)
     {
-        // 586980 weighs all40 public rooms. Gender changes04_01 factors rather
-        // than hard-excluding the other changing/bathroom rooms.
-        IEnumerable<ChoiceWeight> weightedRooms = Enumerable.Range(0, PlannerPublicRoomCount)
-            .Select(
-                roomId =>
-                {
-                    float roomWeight = RoomWeight(
-                        roomId,
-                        actorSeat,
-                        actorRoom,
-                        period,
-                        details,
-                        candidates,
-                        sociability,
-                        moodAxis,
-                        social);
-
-                    return new ChoiceWeight(roomId, roomWeight);
-                });
-        int destination = Pick(
-            weightedRooms);
-
-        int destinationRoom = destination < 0 ? actorRoom : destination;
-
-        return new((int)CampusAction.None, null, destinationRoom);
-    }
-
-    private float OperationWeight(
-        int operationColumn,
-        int actorSeat,
-        int actorRoom,
-        CampusPeriod period,
-        ClassData details,
-        IReadOnlyList<NpcCandidate> population,
-        int moodAxis,
-        CampusSocialState social)
-    {
+        var ((actorSeat, actorRoom), period, details, social) = inputs;
+        var population = inputs.Subjects ?? inputs.Candidates;
         var member = details.Roster[actorSeat];
         int clubCategory = member.Club >= 0 && member.Club < details.Clubs.Count ? details.Clubs[member.Club].Category : 0;
         const int completedDateHistoryType = 20;
         const int operationHistoryMaximumClassExclusive = 3;
-        const int directEncouragementKindCount = 2;
         bool ready = UniformReady(actorSeat, period, details);
         bool sunday = details.Weekday == DayOfWeek.Sunday;
-        bool[] acceptedEncouragements = Enumerable.Range((int)CampusAction.EncourageStudy, PlannerRecommendationCount)
-            .Select(
-                encouragementActionId =>
-            social.DailyConversationAcceptances(actorSeat, encouragementActionId, sent: false) != 0)
-            .ToArray();
-        float baseWeight = Factor(_passive, 0, operationColumn);
-        int moodRow = 1 + moodAxis;
-        float moodWeight = Factor(_passive, moodRow, operationColumn);
-        float operationWeight = baseWeight * moodWeight;
-        float weightBeforeSeriousTrait = operationWeight;
-        bool hasSeriousTrait = social.HasTrait(actorSeat, 14);
-        operationWeight = Apply(
-            weightBeforeSeriousTrait,
-            _passive,
-            10,
-            operationColumn,
-            hasSeriousTrait);
-        float weightBeforeDiligentTrait = operationWeight;
-        bool hasDiligentTrait = social.HasTrait(actorSeat, 29);
-        operationWeight = Apply(
-            weightBeforeDiligentTrait,
-            _passive,
-            11,
-            operationColumn,
-            hasDiligentTrait);
-        float weightBeforePeriodFactor = operationWeight;
-        bool isNotEvening = period != CampusPeriod.Evening;
-        operationWeight = Apply(
-            weightBeforePeriodFactor,
-            _passive,
-            12,
-            operationColumn,
-            isNotEvening);
-        int readinessRow = ready ? 14 : 13;
-        operationWeight *= Factor(_passive, readinessRow, operationColumn);
+        bool evening = period == CampusPeriod.Evening;
+        uint rows = (1u << (1 + moodAxis)) | (1u << (ready ? 14 : 13));
 
-        void MultiplyFactor(int coefficientRow, bool enabled)
+        IncludeRow(10, social.HasTrait(actorSeat, 14));
+        IncludeRow(11, social.HasTrait(actorSeat, 29));
+        IncludeRow(12, !evening);
+        IncludeRow(16, social.HasAnyRoomReservation(actorSeat));
+        IncludeRow(17, HasSundayMorningDatePromise(inputs));
+        if (evening)
         {
-            if (!enabled)
+            int atHomeCount = 0;
+            bool hasPositiveContact = false;
+            bool hasStrongContactAway = false;
+            bool hasModerateContactAway = false;
+            foreach (var candidate in population)
             {
-                return;
-            }
-
-            operationWeight *= Factor(_passive, coefficientRow, operationColumn);
-        }
-        bool hasAcceptedEncouragement = acceptedEncouragements.Any(
-            wasAccepted => wasAccepted);
-        MultiplyFactor(
-            15,
-            hasAcceptedEncouragement);
-        bool hasAnyRoomReservation = social.HasAnyRoomReservation(actorSeat);
-        MultiplyFactor(16, hasAnyRoomReservation);
-        bool hasSundayMorningDatePromise = sunday && period == CampusPeriod.BeforeClass &&
-            Enumerable.Range(0, GameSession.SeatCount).Any(
-                datePartnerSeat => social.HasDatePromise(actorSeat, datePartnerSeat));
-        MultiplyFactor(
-            17,
-            hasSundayMorningDatePromise);
-        if (period == CampusPeriod.Evening)
-        {
-            if (!sunday && population.Count(
-                candidate => candidate.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome) >= details.Roster.Count / 2)
-            {
-                MultiplyFactor(18, true);
-            }
-
-            var strong = population.Where(
-                candidate => social.RelationshipLevel(actorSeat, candidate.Seat, 0) == 0 ||
-                social.RelationshipLevel(actorSeat, candidate.Seat, 1) == 0).ToArray();
-            var moderate = population.Where(
-                candidate => social.RelationshipLevel(actorSeat, candidate.Seat, 0) == 1 ||
-                social.RelationshipLevel(actorSeat, candidate.Seat, 1) == 1).ToArray();
-            bool allPositiveContactsAtHome = strong.Length + moderate.Length > 0 &&
-                strong.Concat(moderate).All(
-                    candidate => candidate.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome);
-            MultiplyFactor(
-                19,
-                allPositiveContactsAtHome);
-            bool hasStrongContactAwayFromHome = strong.Any(
-                candidate => candidate.Room is not ((int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome));
-            MultiplyFactor(
-                20,
-                hasStrongContactAwayFromHome);
-            bool hasModerateContactAwayFromHome = moderate.Any(
-                candidate => candidate.Room is not ((int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome));
-            MultiplyFactor(
-                21,
-                hasModerateContactAwayFromHome);
-        }
-        bool isInOwnLockerOrShower = actorRoom == (int)CampusRoom.MaleLockerRoom + member.Gender || actorRoom == (int)CampusRoom.MaleShower + member.Gender;
-        MultiplyFactor(22, isInOwnLockerOrShower);
-        bool hasRecentSundayDateOutcome = sunday && period == CampusPeriod.Evening && social.History(actorSeat, completedDateHistoryType).Any(
-            dateHistoryEntry => dateHistoryEntry.Class < operationHistoryMaximumClassExclusive);
-        MultiplyFactor(
-            23,
-            hasRecentSundayDateOutcome);
-        for (int encouragementKind = 0; encouragementKind < directEncouragementKindCount; encouragementKind++)
-        {
-            if (acceptedEncouragements[encouragementKind])
-            {
-                int encouragementRow = 24 + encouragementKind;
-                operationWeight *= Factor(_passive, encouragementRow, operationColumn);
-            }
-        }
-
-        MultiplyFactor(26, acceptedEncouragements[2]);
-        bool isTeacher = actorSeat == GameSession.TeacherSeat;
-        MultiplyFactor(27, isTeacher);
-        bool hasLoverAwayOnWeekday = !sunday && population.Any(
-            candidate => candidate.Seat != actorSeat &&
-            social.HasLover(actorSeat, candidate.Seat) && candidate.Room is not ((int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome));
-        MultiplyFactor(
-            28,
-            hasLoverAwayOnWeekday);
-        int attempts = social.PeriodSentAttempts(actorSeat);
-        if (period == CampusPeriod.Evening)
-        {
-            bool hasRepeatedUnreadyAttempts = !ready && attempts >= PlannerSentAttemptThreshold;
-            MultiplyFactor(29, hasRepeatedUnreadyAttempts);
-            bool hasAcceptedOutingWhileReady = ready && new[]
+                int love = social.RelationshipLevel(actorSeat, candidate.Seat, 0);
+                int like = social.RelationshipLevel(actorSeat, candidate.Seat, 1);
+                bool strong = love == 0 || like == 0;
+                bool moderate = love == 1 || like == 1;
+                hasPositiveContact |= strong || moderate;
+                if (candidate.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome)
                 {
-                    (int)CampusAction.HaveFun,
-                    (int)CampusAction.GoEat,
-                    (int)CampusAction.GoToKaraoke,
-                    (int)CampusAction.GroupHaveFun,
-                    (int)CampusAction.GroupGoEat,
-                    (int)CampusAction.GroupGoToKaraoke
-                }.Any(
-                    outingActionId =>
-                social.DailyConversationAcceptances(actorSeat, outingActionId, sent: false) != 0 ||
-                social.DailyConversationAcceptances(actorSeat, outingActionId, sent: true) != 0);
-            MultiplyFactor(
-                30,
-                hasAcceptedOutingWhileReady);
+                    atHomeCount++;
+                }
+                else
+                {
+                    hasStrongContactAway |= strong;
+                    hasModerateContactAway |= moderate;
+                }
+            }
+
+            IncludeRow(18, !sunday && atHomeCount >= details.Roster.Count / 2);
+            IncludeRow(19, hasPositiveContact && !hasStrongContactAway && !hasModerateContactAway);
+            IncludeRow(20, hasStrongContactAway);
+            IncludeRow(21, hasModerateContactAway);
         }
-        if (clubCategory <= PlannerLastPhysicalClubCategory && !ready && attempts < PlannerSentAttemptThreshold)
+        IncludeRow(22, actorRoom == (int)CampusRoom.MaleLockerRoom + member.Gender || actorRoom == (int)CampusRoom.MaleShower + member.Gender);
+        bool hasRecentSundayDateOutcome = sunday && evening && social.History(actorSeat, completedDateHistoryType).Any(
+            dateHistoryEntry => dateHistoryEntry.Class < operationHistoryMaximumClassExclusive);
+        IncludeRow(23, hasRecentSundayDateOutcome);
+        for (int encouragementKind = 0; encouragementKind < PlannerRecommendationCount; encouragementKind++)
         {
-            operationWeight *= Factor(_passive, 31, operationColumn);
+            if (social.DailyConversationAcceptances(actorSeat, (int)CampusAction.EncourageStudy + encouragementKind, sent: false) != 0)
+                rows |= (1u << 15) | (1u << (24 + encouragementKind));
+        }
+
+        IncludeRow(27, actorSeat == GameSession.TeacherSeat);
+        if (!sunday)
+        {
+            foreach (var candidate in population)
+            {
+                if (candidate.Seat == actorSeat || !social.HasLover(actorSeat, candidate.Seat) || candidate.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome)
+                    continue;
+
+                IncludeRow(28, true);
+                break;
+            }
+        }
+        int attempts = social.PeriodSentAttempts(actorSeat);
+        if (evening)
+        {
+            IncludeRow(29, !ready && attempts >= PlannerSentAttemptThreshold);
+            IncludeRow(30, ready && HasAcceptedOuting());
+        }
+        IncludeRow(31, clubCategory <= PlannerLastPhysicalClubCategory && !ready && attempts < PlannerSentAttemptThreshold);
+
+        return rows;
+
+        void IncludeRow(int row, bool enabled)
+        {
+            if (enabled)
+                rows |= 1u << row;
+        }
+
+        bool HasAcceptedOuting()
+        {
+            ReadOnlySpan<CampusAction> outings = [
+                CampusAction.HaveFun, CampusAction.GoEat, CampusAction.GoToKaraoke,
+                CampusAction.GroupHaveFun, CampusAction.GroupGoEat, CampusAction.GroupGoToKaraoke];
+            foreach (var outing in outings)
+                if (social.DailyConversationAcceptances(actorSeat, (int)outing, sent: false) != 0 || social.DailyConversationAcceptances(actorSeat, (int)outing, sent: true) != 0)
+                    return true;
+
+            return false;
+        }
+    }
+
+    private float OperationWeight(int operationColumn, uint rows)
+    {
+        float operationWeight = Factor(_passive, 0, operationColumn);
+        while (rows != 0)
+        {
+            int row = BitOperations.TrailingZeroCount(rows);
+            operationWeight *= Factor(_passive, row, operationColumn);
+            rows &= rows - 1;
         }
 
         return CampusAiMath.RoundWeight(operationWeight);
@@ -1009,117 +906,35 @@ internal sealed partial class NpcPlanner
         return CampusAiMath.RoundWeight(adjustedTrainingWeight);
     }
 
-    private float RoomWeight(
-        int candidateRoom,
-        int actorSeat,
-        int actorRoom,
-        CampusPeriod period,
-        ClassData details,
-        IReadOnlyList<NpcCandidate> candidates,
-        int sociability,
-        int moodAxis,
-        CampusSocialState social)
+    private NpcPlan PlanPassiveWander(PlanningInputs inputs, int sociability, int moodAxis)
     {
+        var ((actorSeat, actorRoom), period, details, social) = inputs;
         var member = details.Roster[actorSeat];
         int gender = member.Gender;
-        int clubActivityRoom = CampusSchedule.ActivityRoomId(CampusPeriod.ClubActivity, details, member) ?? (int)CampusRoom.AthleticField;
-        int clubCategory = member.Club >= 0 && member.Club < details.Clubs.Count ? details.Clubs[member.Club].Category : 0;
-        bool ready = UniformReady(actorSeat, period, details);
-        bool empty = candidateRoom != actorRoom && !candidates.Any(
-            candidate => candidate.Room == candidateRoom);
         int weekdayIndex = (int)details.Weekday;
-        float destinationWeight = Factor(_rooms, 0, candidateRoom);
-        int weekdayCoefficientRow = actorSeat == GameSession.TeacherSeat ? 11 : weekdayIndex == (int)DayOfWeek.Sunday ? 10 : period == CampusPeriod.BeforeClass ? 1 : 1 + weekdayIndex;
-        destinationWeight *= Factor(_rooms, weekdayCoefficientRow, candidateRoom);
-        // 586BD6 calls51A500(room,1), then selects each reserved/unreserved
-        // pair by actor gender. Both request vectors1AC and1CC participate.
-        int reservationBaseRow = social.HasRoomReservation(actorSeat, candidateRoom) ? 13 : 15;
-        int reservationRow = reservationBaseRow + gender;
-        destinationWeight *= Factor(_rooms, reservationRow, candidateRoom);
-        float weightBeforeDatePromise = destinationWeight;
-        bool hasSundayMorningDatePromise = weekdayIndex == (int)DayOfWeek.Sunday && period == CampusPeriod.BeforeClass &&
-            Enumerable.Range(0, GameSession.SeatCount).Any(
-                datePartnerSeat => social.HasDatePromise(actorSeat, datePartnerSeat));
-        destinationWeight = Apply(
-            weightBeforeDatePromise,
-            _rooms,
-            17,
-            candidateRoom,
-            hasSundayMorningDatePromise);
-        float weightBeforeHungryTrait = destinationWeight;
+        bool sunday = details.Weekday == DayOfWeek.Sunday;
+        int weekdayRow = actorSeat == GameSession.TeacherSeat ? 11 : sunday ? 10 : period == CampusPeriod.BeforeClass ? 1 : 1 + weekdayIndex;
+        bool hasDatePromise = HasSundayMorningDatePromise(inputs);
         bool hasAlwaysHungryTrait = social.HasTrait(actorSeat, 23);
-        destinationWeight = Apply(
-            weightBeforeHungryTrait,
-            _rooms,
-            18,
-            candidateRoom,
-            hasAlwaysHungryTrait);
-        float weightBeforeDiligentTrait = destinationWeight;
         bool hasDiligentTrait = social.HasTrait(actorSeat, 29);
-        destinationWeight = Apply(
-            weightBeforeDiligentTrait,
-            _rooms,
-            19,
-            candidateRoom,
-            hasDiligentTrait);
-        float weightBeforeLockerLocation = destinationWeight;
         bool isInOwnLockerRoom = actorRoom == (int)CampusRoom.MaleLockerRoom + gender;
-        destinationWeight = Apply(
-            weightBeforeLockerLocation,
-            _rooms,
-            20,
-            candidateRoom,
-            isInOwnLockerRoom);
-        float weightBeforeShowerLocation = destinationWeight;
         bool isInOwnShower = actorRoom == (int)CampusRoom.MaleShower + gender;
-        destinationWeight = Apply(
-            weightBeforeShowerLocation,
-            _rooms,
-            21,
-            candidateRoom,
-            isInOwnShower);
-        float weightBeforeRestroomLocation = destinationWeight;
         bool isInOwnRestroom = actorRoom == (int)CampusRoom.MaleRestroom + gender;
-        destinationWeight = Apply(
-            weightBeforeRestroomLocation,
-            _rooms,
-            22,
-            candidateRoom,
-            isInOwnRestroom);
-        if (candidateRoom == clubActivityRoom && period is CampusPeriod.BeforeClass or CampusPeriod.Evening)
-        {
-            int clubPeriodRow = period == CampusPeriod.BeforeClass ? 23 : 24;
-            destinationWeight *= Factor(_rooms, clubPeriodRow, candidateRoom);
-        }
-
-        if (sociability <= 1 && empty)
-        {
-            int emptyRoomRow = 25 + sociability;
-            destinationWeight *= Factor(_rooms, emptyRoomRow, candidateRoom);
-        }
-
-        if (social.HasTrait(actorSeat, 31) && moodAxis == PlannerArousedMoodAxis && period == CampusPeriod.Evening)
-        {
-            int moodRoomRow = empty ? 28 + gender : 27;
-            destinationWeight *= Factor(_rooms, moodRoomRow, candidateRoom);
-        }
-
+        bool clubPeriod = period is CampusPeriod.BeforeClass or CampusPeriod.Evening;
+        int clubRoom = CampusSchedule.ActivityRoomId(CampusPeriod.ClubActivity, details, member) ?? (int)CampusRoom.AthleticField;
+        int clubPeriodRow = period == CampusPeriod.BeforeClass ? 23 : 24;
+        bool prefersEmptyRoom = sociability <= 1;
+        bool arousedInEvening = social.HasTrait(actorSeat, 31) && moodAxis == PlannerArousedMoodAxis && period == CampusPeriod.Evening;
         int genderRow = 32 + gender;
-        destinationWeight *= Factor(_rooms, genderRow, candidateRoom);
-        float weightBeforeSweatyTrait = destinationWeight;
         int sweatyTraitRow = 34 + gender;
         bool hasSweatyTrait = social.HasTrait(actorSeat, 32);
-        destinationWeight = Apply(
-            weightBeforeSweatyTrait,
-            _rooms,
-            sweatyTraitRow,
-            candidateRoom,
-            hasSweatyTrait);
-        if (weekdayIndex != (int)DayOfWeek.Sunday && period is CampusPeriod.BeforeClass or CampusPeriod.Evening)
+        int uniformRow = -1;
+        if (!sunday && clubPeriod)
         {
+            int clubCategory = member.Club >= 0 && member.Club < details.Clubs.Count ? details.Clubs[member.Club].Category : 0;
+            bool ready = UniformReady(actorSeat, period, details);
             int uniformBaseRow = clubCategory >= PlannerPhysicalClubCategoryCount ? 36 : !ready ? 38 : 40;
-            int uniformRow = uniformBaseRow + (period == CampusPeriod.Evening ? 1 : 0);
-            destinationWeight *= Factor(_rooms, uniformRow, candidateRoom);
+            uniformRow = uniformBaseRow + (period == CampusPeriod.Evening ? 1 : 0);
         }
 
         const int fightOutcomeHistoryType = 30;
@@ -1127,14 +942,64 @@ internal sealed partial class NpcPlanner
         const int roomHistoryMaximumClassExclusive = 2;
         bool hasRecentFightLoss = social.History(actorSeat, fightOutcomeHistoryType).Any(
             historyEntry => historyEntry.Class < roomHistoryMaximumClassExclusive && historyEntry.Payload == fightLossPayload);
-        destinationWeight = Apply(
-            destinationWeight,
-            _rooms,
-            42,
-            candidateRoom,
-            hasRecentFightLoss);
 
-        return CampusAiMath.RoundWeight(destinationWeight);
+        ulong occupiedRooms = 0;
+        if (prefersEmptyRoom || arousedInEvening)
+        {
+            if ((uint)actorRoom < PlannerPublicRoomCount)
+                occupiedRooms = 1UL << actorRoom;
+
+            foreach (var candidate in inputs.Subjects ?? inputs.Candidates)
+                if ((uint)candidate.Room < PlannerPublicRoomCount)
+                    occupiedRooms |= 1UL << candidate.Room;
+        }
+
+        // 586980 weighs all40 public rooms. Gender changes04_01 factors rather
+        // than hard-excluding the other changing/bathroom rooms.
+        Span<ChoiceWeight> weightedRooms = stackalloc ChoiceWeight[PlannerPublicRoomCount];
+        for (int room = 0; room < weightedRooms.Length; room++)
+            weightedRooms[room] = new(room, RoomWeight(room));
+
+        int destination = PickMaterializedWeights(weightedRooms).Id;
+
+        return new((int)CampusAction.None, null, destination < 0 ? actorRoom : destination);
+
+        float RoomWeight(int room)
+        {
+            // 586BD6 calls51A500(room,1), then selects each reserved/unreserved
+            // pair by actor gender. Both request vectors1AC and1CC participate.
+            int reservationRow = (social.HasRoomReservation(actorSeat, room) ? 13 : 15) + gender;
+            bool empty = (occupiedRooms & (1UL << room)) == 0;
+            float weight = Factor(_rooms, 0, room) * Factor(_rooms, weekdayRow, room);
+            weight *= Factor(_rooms, reservationRow, room);
+            weight = Apply(weight, _rooms, 17, room, hasDatePromise);
+            weight = Apply(weight, _rooms, 18, room, hasAlwaysHungryTrait);
+            weight = Apply(weight, _rooms, 19, room, hasDiligentTrait);
+            weight = Apply(weight, _rooms, 20, room, isInOwnLockerRoom);
+            weight = Apply(weight, _rooms, 21, room, isInOwnShower);
+            weight = Apply(weight, _rooms, 22, room, isInOwnRestroom);
+            weight = Apply(weight, _rooms, clubPeriodRow, room, clubPeriod && room == clubRoom);
+            weight = Apply(weight, _rooms, 25 + sociability, room, prefersEmptyRoom && empty);
+            weight = Apply(weight, _rooms, empty ? 28 + gender : 27, room, arousedInEvening);
+            weight *= Factor(_rooms, genderRow, room);
+            weight = Apply(weight, _rooms, sweatyTraitRow, room, hasSweatyTrait);
+            weight = Apply(weight, _rooms, uniformRow, room, uniformRow >= 0);
+            weight = Apply(weight, _rooms, 42, room, hasRecentFightLoss);
+
+            return CampusAiMath.RoundWeight(weight);
+        }
+    }
+
+    private static bool HasSundayMorningDatePromise(PlanningInputs inputs)
+    {
+        if (inputs.Details.Weekday != DayOfWeek.Sunday || inputs.Period != CampusPeriod.BeforeClass)
+            return false;
+
+        for (int seat = 0; seat < GameSession.SeatCount; seat++)
+            if (inputs.Social.HasDatePromise(inputs.Actor.Seat, seat))
+                return true;
+
+        return false;
     }
 
     private static int Affinity(int actorSeat, int targetSeat, CampusSocialState social)
@@ -1213,29 +1078,40 @@ internal sealed partial class NpcPlanner
         bool drawWhenEmpty = false,
         int fallback = -1)
     {
-        float selectedWidth = 0;
-        var choices = candidates.Where(
-            candidate => candidate.Weight > 0).ToArray();
-        if (choices.Length == 0)
-        {
-            if (drawWhenEmpty)
-            {
-                _ = draw();
-            }
+        var choices = candidates as ChoiceWeight[] ?? candidates.Where(static candidate => candidate.Weight > 0).ToArray();
 
-            return new(fallback, selectedWidth);
-        }
+        return PickMaterializedWeights(choices, lastAtBoundary, drawWhenEmpty, fallback);
+    }
+
+    private WeightedSelection PickMaterializedWeights(
+        ReadOnlySpan<ChoiceWeight> choices,
+        bool lastAtBoundary = false,
+        bool drawWhenEmpty = false,
+        int fallback = -1)
+    {
         float total = 0;
         foreach (var choice in choices)
         {
-            total += choice.Weight;
+            if (choice.Weight > 0)
+                total += choice.Weight;
+        }
+        if (total == 0)
+        {
+            if (drawWhenEmpty)
+                _ = draw();
+
+            return new(fallback, 0);
         }
 
         float drawThreshold = CampusRandom.ToUnit(draw()) * total;
         float intervalEnd = 0;
+        float selectedWidth = 0;
         int selected = fallback;
         foreach (var choice in choices)
         {
+            if (!(choice.Weight > 0))
+                continue;
+
             float intervalStart = intervalEnd;
             intervalEnd += choice.Weight;
             if (!(drawThreshold >= intervalStart && drawThreshold <= intervalEnd))

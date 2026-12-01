@@ -146,19 +146,7 @@ internal sealed partial class CampusSocialState
         _actors.TryGetValue(firstTargetSeat, out var firstTargetActor);
         _actors.TryGetValue(otherTarget, out var secondTargetActor);
 
-        const int relationshipRows = 25;
-        const int relationshipColumns = 4;
-        const int moodRows = 28;
-        const int moodColumns = 9;
-        const int moodTraitRows = 40;
-        const int moodTraitColumns = 2;
-        if (!_loadedReactionEffects)
-        {
-            _loadedReactionEffects = true;
-            _reactionRelationships = ReadActivityTable("jg2_01_02_08.lst", relationshipRows, relationshipColumns);
-            _reactionMoods = ReadActivityTable("jg2_01_01_07.lst", moodRows, moodColumns);
-            _reactionMoodTraits = ReadActivityTable("jg2_00_00_04.lst", moodTraitRows, moodTraitColumns);
-        }
+        LoadReactionEffects();
         if (_reactionRelationships is null || _reactionMoods is null || _reactionMoodTraits is null)
         {
             return;

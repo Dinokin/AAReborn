@@ -3,26 +3,22 @@ using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Class.Social;
 
+internal readonly record struct EncounterObserverRoom(IReadOnlyList<int> Others, int EncounterParticipantCount, bool HasObservationMode);
+
 internal sealed partial class CampusSocialState
 {
     private float[][]? _encounterObserverFactors;
     private bool _loadedEncounterObserverFactors;
 
-    internal int[] EncounterObserverWeights(
-        int observer,
-        int firstObservedSeat,
-        int secondObservedSeat,
-        IReadOnlyList<int> sameRoomOthers,
-        IReadOnlySet<int> encounterSeats,
-        IReadOnlySet<int>? pairedSeats = null,
-        bool isGroupEncounterPair = false,
-        bool firstForced = false)
+    internal int[] EncounterObserverWeights(int observer, CampusEncounterRequest request, EncounterObserverRoom room)
     {
         const int observerWeightColumns = 12;
         const int orientationBoundary = 2;
         const int crowdSize = 3;
         const int ignoreRequestHistoryType = 65;
         const int maximumHistoryClassExclusive = 3;
+        int firstObservedSeat = request.InitiatorSeat;
+        int secondObservedSeat = request.RecipientSeat;
         if (!_loadedEncounterObserverFactors)
         {
             _loadedEncounterObserverFactors = true;
@@ -81,25 +77,23 @@ internal sealed partial class CampusSocialState
         rows[91] = HasAgreement(firstObservedSeat) || HasAgreement(secondObservedSeat);
         rows[93] = firstObservedActor.Gender == secondObservedActor.Gender && actor.Orientation < orientationBoundary;
         rows[94] = firstObservedActor.Gender != secondObservedActor.Gender && actor.Orientation > orientationBoundary;
-        rows[107] = sameRoomOthers.Count >= crowdSize;
-        rows[118] = sameRoomOthers.Count(
-            encounterSeats.Contains) >= crowdSize;
-        rows[119] = pairedSeats is not null && sameRoomOthers.Any(
-            pairedSeats.Contains);
+        rows[107] = room.Others.Count >= crowdSize;
+        rows[118] = room.EncounterParticipantCount >= crowdSize;
+        rows[119] = room.HasObservationMode;
         // 5852F0 reads status88: this-period received acceptances, reset by519FD0.
         rows[122] = _recent.Any(
             recentActionEntry => recentActionEntry.Key.Recipient == observer && recentActionEntry.Key.Action == (int)CampusAction.EncourageFriendliness &&
             recentActionEntry.Value.Acceptances != 0);
         rows[123] = actor.HasTrait(25) && !rows[ObserverLovesOneRow];
-        int eligible = EncounterAlternativePartners(observer, sameRoomOthers).Count;
+        int eligible = EncounterAlternativeCount(actor, room.Others);
         rows[124] = eligible == 1;
         rows[125] = eligible == 0;
         rows[129] = actor.HasTrait(2) && (firstObservedActor.Gender == 0 || secondObservedActor.Gender == 0);
         rows[130] = actor.HasTrait(3) && (firstObservedActor.Gender == 1 || secondObservedActor.Gender == 1);
         rows[131] = HasRecentAcceptedIgnoreRequestAboutSeat(firstObservedSeat) || HasRecentAcceptedIgnoreRequestAboutSeat(secondObservedSeat);
         rows[132] = firstObservedActor.HasTrait(26) || firstObservedActor.HasTrait(34) || secondObservedActor.HasTrait(26) || secondObservedActor.HasTrait(34);
-        rows[134] = isGroupEncounterPair;
-        rows[135] = firstForced;
+        rows[134] = request.GroupActionId == (int)CampusAction.GroupEncounter;
+        rows[135] = request.ActionId == (int)CampusAction.ForceEncounter;
 
         return CampusEncounterObserverRules.Evaluate(_encounterObserverFactors, rows);
 

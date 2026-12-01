@@ -81,26 +81,34 @@ internal sealed partial class AauModuleSession
 
     internal NpcPlan? ReviseNpcPlan(int seat, NpcPlan plan, int actorRoom, Func<int> draw)
     {
-        var identity = _game.ModuleMemberAt(seat)?.CharacterId;
-        var revised = DispatchNpcIntent(seat, plan, draw);
-        if (revised is not null || _closed || _game.ModuleMemberAt(seat)?.CharacterId != identity)
-            return revised;
-
-        // DEVIATION: the original injects forced plans on the next failed planning call. Use the cancelled plan as that failure so a queued redirect can run in the cooperative scheduler.
-        return ConsumeForcedNpcPlan(seat, actorRoom) is { } replacement ? DispatchNpcIntent(seat, replacement, draw) : null;
-    }
-
-    private NpcPlan? DispatchNpcIntent(int seat, NpcPlan plan, Func<int> draw)
-    {
         var eventId = ClassifyNpcPlan(plan);
         if (!HasListeners(eventId))
             return plan;
 
         var identity = _game.ModuleMemberAt(seat)?.CharacterId;
+        bool accepted = DispatchNpcIntent(eventId, seat, plan, draw);
+        if (_closed || _game.ModuleMemberAt(seat)?.CharacterId != identity)
+            return null;
+        if (accepted)
+            return plan;
+
+        // DEVIATION: the original injects forced plans on the next failed planning call. Use the cancelled plan as that failure so a queued redirect can run in the cooperative scheduler.
+        if (ConsumeForcedNpcPlan(seat, actorRoom) is not { } replacement)
+            return null;
+
+        var replacementEventId = ClassifyNpcPlan(replacement);
+        if (!HasListeners(replacementEventId))
+            return replacement;
+
+        return DispatchNpcIntent(replacementEventId, seat, replacement, draw) && !_closed && _game.ModuleMemberAt(seat)?.CharacterId == identity ? replacement : null;
+    }
+
+    private bool DispatchNpcIntent(AauEventId eventId, int seat, NpcPlan plan, Func<int> draw)
+    {
         var intent = new AauNpcIntentContext(plan);
         Dispatch(new(eventId, seat, intent, draw));
 
-        return intent.Cancelled || _closed || _game.ModuleMemberAt(seat)?.CharacterId != identity ? null : plan;
+        return !intent.Cancelled;
     }
 
     private static AauEventId ClassifyNpcPlan(NpcPlan plan)

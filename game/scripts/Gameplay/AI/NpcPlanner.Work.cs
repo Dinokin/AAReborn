@@ -15,7 +15,11 @@ internal sealed partial class NpcPlanner
         internal IReadOnlyList<NpcCandidate>? Subjects { get; init; }
     }
 
-    private sealed record TargetedAttempt(NpcCandidate[] Targets, IReadOnlyList<NpcCandidate> Subjects, int MoodAxis);
+    private sealed record TargetedAttempt(NpcCandidate[] Targets, IReadOnlyList<NpcCandidate> Subjects, int MoodAxis)
+    {
+        internal NpcCandidate[] TargetsWithoutPursuit { get; } = FilterPursuitTargets(Targets);
+        internal NpcCandidate[]? StalkTargets { get; set; }
+    }
     private readonly record struct RecipientEvaluation(int Action, NpcCandidate Target, int? Listener, int Column);
     private readonly record struct RecipientAffection(int Love, bool Lover, RelationshipAxes PrimaryAxes);
 
@@ -166,7 +170,7 @@ internal sealed partial class NpcPlanner
         var actor = inputs.Actor;
         var result = new Eligibility(CharacterAppearanceState.HasSkirt(inputs.Details.Roster[actor.Seat], schoolDay?.Outfit(actor.Seat) ?? 0));
         var targets = OrdinaryTargets(inputs);
-        var available = Array.FindAll(targets, candidate => !candidate.RequiresContactPursuit);
+        var available = FilterPursuitTargets(targets);
         uint subjects = 0;
         foreach (var subject in inputs.Subjects ?? inputs.Candidates)
             if (subject.Seat != actor.Seat && subject.Room is >= 0 and < PlannerPublicRoomCount && inputs.Details.Roster.ContainsKey(subject.Seat))
@@ -217,6 +221,13 @@ internal sealed partial class NpcPlanner
             return candidate.Seat != inputs.Actor.Seat && candidate.Room is >= 0 and < PlannerPublicRoomCount &&
                 MaySelectOrdinaryCandidate(inputs.Actor.Seat, candidate.Seat, inputs.Details) && inputs.Details.Roster.ContainsKey(candidate.Seat);
         }
+    }
+
+    private static NpcCandidate[] FilterPursuitTargets(NpcCandidate[] targets)
+    {
+        return Array.Exists(targets, candidate => candidate.RequiresContactPursuit)
+            ? Array.FindAll(targets, candidate => !candidate.RequiresContactPursuit)
+            : targets;
     }
 
     internal sealed class PlanningDraws(Func<int> next)

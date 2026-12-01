@@ -355,9 +355,25 @@ internal sealed partial class CampusSocialState
         int highestScore = UnknownPopularityTier;
         _highestPopularityTier = UnknownPopularityTier;
         _mostPopularSeats.Clear();
+
+        Span<long> scores = stackalloc long[ClassData.SeatCount];
+        scores.Clear();
+        uint signedContributions = 0;
+        foreach (var (pair, relation) in _relationships)
+        {
+            if (pair.OwnerSeat == pair.OtherSeat)
+                continue;
+
+            int contribution = PopularityContribution(relation);
+            scores[pair.OtherSeat] += contribution;
+            if (contribution < 0)
+                signedContributions |= 1u << pair.OtherSeat;
+        }
+
         foreach (int seat in _actors.Keys)
         {
-            int score = Popularity(seat);
+            // Signed counts from an imported save can make checked addition sensitive to owner order.
+            int score = (signedContributions & (1u << seat)) != 0 ? Popularity(seat) : checked((int)scores[seat]);
             if (score > highestScore)
             {
                 highestScore = score;

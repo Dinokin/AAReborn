@@ -200,9 +200,13 @@ internal sealed partial class CampusAutonomy
 
     private bool IsPublicContactIdlePending(int actorSeat)
     {
-        return _publicContactIdle.Contains(actorSeat) &&
-        !_routines.ContainsKey(actorSeat) && ActiveConversation(actorSeat) is null && !_manualInteractionSeats.Contains(actorSeat) &&
-        !_encounterParticipants.Contains(actorSeat) && !IsManualPlayer(actorSeat);
+        return _publicContactIdle.Contains(actorSeat) && CanApplyPublicContactIdle(actorSeat);
+    }
+
+    private bool CanApplyPublicContactIdle(int actorSeat)
+    {
+        return !_routines.ContainsKey(actorSeat) && ActiveConversation(actorSeat) is null && !_manualInteractionSeats.Contains(actorSeat) &&
+            !_encounterParticipants.Contains(actorSeat) && !IsManualPlayer(actorSeat);
     }
 
     //Called once in the shuffled actor pass, before its ordinary routine handler.
@@ -210,12 +214,7 @@ internal sealed partial class CampusAutonomy
     {
         //A later command/controller supersedes this deferred idle request.
         //Never stop its motion, replace its ready clock, or draw another idle.
-        if (_publicContactIdle.Contains(actorSeat) && !IsPublicContactIdlePending(actorSeat))
-        {
-            _publicContactIdle.Remove(actorSeat);
-        }
-
-        if (_publicContactIdle.Remove(actorSeat))
+        if (_publicContactIdle.Remove(actorSeat) && CanApplyPublicContactIdle(actorSeat))
         {
             if (_class.Roster.ContainsKey(actorSeat) && TryTargetLocation(actorSeat, out _))
             {

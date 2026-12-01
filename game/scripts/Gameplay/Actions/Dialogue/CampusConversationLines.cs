@@ -61,7 +61,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         Lover = 302,
         RepeatedRefusal = 303,
     }
-    private readonly OriginalDialogueCondition[] _conditions = OriginalConversationTables.ReadConditions(Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember).ToArray();
+    private readonly ILookup<(int Action, string Role), OriginalDialogueCondition> _conditions = DialogueConditions();
     private readonly Dictionary<int, OriginalCampusDialogue> _personalities = [];
     private CampusEncounterReplyFlags _openingEncounterFlags;
 
@@ -192,11 +192,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         CampusSocialOutcome? outcome = null,
         bool opening = false)
     {
-        foreach (var conditionRecord in _conditions)
+        foreach (var conditionRecord in _conditions[(actionId, role)])
         {
-            if (conditionRecord.Action != actionId || conditionRecord.Role != role)
-                continue;
-
             int dialogueRowIndex = conditionRecord.Row;
             if (conditionRecord.Conditions.All(
                 condition =>
@@ -230,6 +227,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         }
 
         return [];
+    }
+
+    private static ILookup<(int Action, string Role), OriginalDialogueCondition> DialogueConditions(string file = "TalkCondition.lst")
+    {
+        return OriginalConversationTables.ReadConditions(Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember, file).ToLookup(static condition => (condition.Action, condition.Role));
     }
 
     private static CampusEncounterReplyFlags EncounterFlags(int dialogueRowIndex)

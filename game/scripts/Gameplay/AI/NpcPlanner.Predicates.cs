@@ -655,9 +655,24 @@ internal sealed partial class NpcPlanner
         int loverStatusFactorRow = lover ? 32 : 33;
 
         AddCoefficientRowIf(coefficientRows, loverStatusFactorRow, true);
-        bool manyRecentPardonsForRecipient = social.History(actorSeat, 71)
-            .Any(
-                pardonEvent => pardonEvent.Class < 2 && pardonEvent.Payload > 3 && pardonEvent.Matches(recipient, -1, -1));
+        const int pardonHistoryType = 71;
+        const int recentPardonClassLimit = 2;
+        const int repeatedPardonThreshold = 2;
+        const int manyPardonsThreshold = 3;
+        bool repeatedRecentPardonsForRecipient = false;
+        bool manyRecentPardonsForRecipient = false;
+        foreach (var pardon in social.History(actorSeat, pardonHistoryType))
+        {
+            if (pardon.Class >= recentPardonClassLimit || pardon.Payload <= repeatedPardonThreshold || !pardon.Matches(recipient))
+                continue;
+
+            repeatedRecentPardonsForRecipient = true;
+            if (pardon.Payload > manyPardonsThreshold)
+            {
+                manyRecentPardonsForRecipient = true;
+                break;
+            }
+        }
 
         AddCoefficientRowIf(coefficientRows, 51, manyRecentPardonsForRecipient);
 
@@ -814,19 +829,7 @@ internal sealed partial class NpcPlanner
             matrixSeat => social.OrdinaryMatrixLevel(recipient, matrixSeat, 3) < 2);
 
         AddCoefficientRowIf(coefficientRows, 148, recipientMatrixHasHateLevelBelowNeutral);
-        bool recipientHasNoRecentContestOrFightResult = !new[]
-            {
-                30,
-                23,
-                25
-            }.Any(
-                historyType => social.HasHistoryEvent(
-                    recipient,
-                    historyType,
-                    null,
-                    2));
-
-        AddCoefficientRowIf(coefficientRows, 149, recipientHasNoRecentContestOrFightResult);
+        AddCoefficientRowIf(coefficientRows, 149, !needsAdvice);
         bool recipientWithoutStatusFlagsOrAcceptedAffection = !Enumerable.Range(0, GameSession.SeatCount).Any(
             flaggedSeat => social.HasStatusSeatFlag(recipient, flaggedSeat)) &&
             !Enumerable.Range((int)CampusAction.Hug, PlannerPredicateAbilityCount).Any(
@@ -855,9 +858,6 @@ internal sealed partial class NpcPlanner
             int lowerRecipientGradeRow = 143 + abilityKind * 2;
 
             AddCoefficientRowIf(coefficientRows, lowerRecipientGradeRow, lower);
-        }
-        for (int abilityKind = 0; abilityKind < PlannerPredicateAbilityCount; abilityKind++)
-        {
             int adviceFromRecipientRow = 172 + abilityKind;
             int adviceAction = (int)CampusAction.EncourageStudy + abilityKind;
             bool receivedAbilityAdviceFromRecipient = social.HasDailyReceived(actorSeat, adviceAction, recipient);
@@ -869,9 +869,8 @@ internal sealed partial class NpcPlanner
 
             AddCoefficientRowIf(coefficientRows, sharedTrainingHistoryRow, sharedTrainingAtDayClass);
             int recipientGradeNotLowerRow = 178 + abilityKind;
-            bool recipientGradeNotLower = social.AbilityGrade(actorSeat, abilityKind) <= social.AbilityGrade(recipient, abilityKind);
 
-            AddCoefficientRowIf(coefficientRows, recipientGradeNotLowerRow, recipientGradeNotLower);
+            AddCoefficientRowIf(coefficientRows, recipientGradeNotLowerRow, !lower);
         }
         bool sameClubForActivity = actor.Club == member.Club;
 
@@ -957,9 +956,7 @@ internal sealed partial class NpcPlanner
             UniformReady(recipient, period, details) && !HasVisitedClassroom(recipient, recipientCandidate.Room);
 
         AddCoefficientRowIf(coefficientRows, 304, recipientReadyBeforeClassWithoutVisit);
-        bool hasRepeatedPardonsOrUnresolvedContestsOverRecipient = social.History(actorSeat, 71).Any(
-            pardonEvent =>
-            pardonEvent.Class < 2 && pardonEvent.Payload > 2 && pardonEvent.Matches(recipient, -1, -1)) ||
+        bool hasRepeatedPardonsOrUnresolvedContestsOverRecipient = repeatedRecentPardonsForRecipient ||
             HasRepeatedUnresolvedContestsOverRecipient();
 
         AddCoefficientRowIf(coefficientRows, 307, hasRepeatedPardonsOrUnresolvedContestsOverRecipient);

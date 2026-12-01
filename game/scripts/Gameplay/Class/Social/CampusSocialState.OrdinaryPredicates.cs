@@ -1,3 +1,4 @@
+using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -12,6 +13,12 @@ internal sealed partial class CampusSocialState
     private const int OrdinaryRelationshipAxisCount = 4;
     private const int OrdinaryNeutralLevel = 2;
     private const int OrdinaryLoverThreshold = 2;
+    private const int TriadMaleGender = 0;
+    private const int TriadFemaleGender = 1;
+    private const int TriadRequiredWomanCount = 2;
+    private const int TriadDisallowedCycleRisk = 2;
+
+    private readonly record struct TriadOwnerFacts(int? Room, bool IsEligible);
 
     internal byte OrdinaryLoverFlag(int owner, int other)
     {
@@ -69,72 +76,72 @@ internal sealed partial class CampusSocialState
     internal bool IsTriadWithActiveRecipientEligible(int owner, int recipient, int cycleDay)
     {
         var candidate = AiActivity(recipient);
-        if (!candidate.IsEncounterActive || candidate.PartnerSeat is not { } partner || owner == recipient || owner == partner || recipient == partner || !_actors.ContainsKey(partner))
-        {
+        if (!candidate.IsEncounterActive || candidate.PartnerSeat is not { } partner || owner == recipient || owner == partner || recipient == partner || !_actors.TryGetValue(partner, out var partnerActor))
             return false;
-        }
 
-        return OrdinaryTriadEligible(owner, recipient, partner, cycleDay);
+        TriadOwnerFacts? ownerFacts = null;
+
+        return OrdinaryTriadEligible([_actors[owner], _actors[recipient], partnerActor], ref ownerFacts, cycleDay);
     }
 
     internal bool OrdinaryHasEligibleTriad(int owner, int cycleDay)
     {
-        int[] others = _actors.Keys.Where(seat => seat != owner).ToArray();
-        for (int firstCandidateIndex = 0; firstCandidateIndex < others.Length; firstCandidateIndex++)
+        Span<int> others = stackalloc int[GameSession.SeatCount];
+        int candidateCount = 0;
+        foreach (int seat in _actors.Keys)
+            if (seat != owner)
+                others[candidateCount++] = seat;
+
+        if (candidateCount < 2)
+            return false;
+
+        var ownerActor = _actors[owner];
+        TriadOwnerFacts? ownerFacts = null;
+        for (int firstCandidateIndex = 0; firstCandidateIndex < candidateCount - 1; firstCandidateIndex++)
         {
-            for (int secondCandidateIndex = firstCandidateIndex + 1; secondCandidateIndex < others.Length; secondCandidateIndex++)
-            {
-                if (OrdinaryTriadEligible(owner, others[firstCandidateIndex], others[secondCandidateIndex], cycleDay))
-                {
+            var recipient = _actors[others[firstCandidateIndex]];
+            for (int secondCandidateIndex = firstCandidateIndex + 1; secondCandidateIndex < candidateCount; secondCandidateIndex++)
+                if (OrdinaryTriadEligible([ownerActor, recipient, _actors[others[secondCandidateIndex]]], ref ownerFacts, cycleDay))
                     return true;
-                }
-            }
         }
 
         return false;
     }
 
-    private bool OrdinaryTriadEligible(int owner, int recipient, int partner, int cycleDay)
+    private bool OrdinaryTriadEligible(scoped ReadOnlySpan<Actor> members, ref TriadOwnerFacts? ownerFacts, int cycleDay)
     {
-        Actor[] members = [_actors[owner], _actors[recipient], _actors[partner]];
-        int men = 0;
-        int women = 0;
-        foreach (var member in members)
-        {
-            if (member.Gender == 0)
-                men++;
-            else if (member.Gender == 1)
-                women++;
-        }
-        if (men != 1 || women != 2)
-        {
+        var owner = members[0];
+        int recipientGender = members[1].Gender;
+        int partnerGender = members[2].Gender;
+        if ((uint)owner.Gender > TriadFemaleGender || (uint)recipientGender > TriadFemaleGender || (uint)partnerGender > TriadFemaleGender || owner.Gender + recipientGender + partnerGender != TriadRequiredWomanCount)
             return false;
-        }
 
-        int? actorRoom = AiActivity(owner).RoomId;
+        var facts = ownerFacts ??= new(AiActivity(owner.Seat).RoomId, HasEligibleTriadCycle(owner, cycleDay));
+        if (!facts.IsEligible)
+            return false;
+
         foreach (var member in members)
         {
-            if (member.Seat != owner && AiActivity(member.Seat).RoomId != actorRoom || member.Gender == 1 && (!member.HasEncounterExperience || member.CycleRisk(cycleDay) == 2))
-            {
+            if (member != owner && (AiActivity(member.Seat).RoomId != facts.Room || !HasEligibleTriadCycle(member, cycleDay)))
                 return false;
-            }
 
             foreach (var other in members)
             {
                 if (member == other)
-                {
                     continue;
-                }
 
                 int? loveCount = OrdinaryLoveCount(member.Seat, other.Seat);
                 if (loveCount is not null && OrdinaryMatrixLevel(member.Seat, other.Seat, 0) != 0 || member.OrdinaryLoverFlag(other.Seat) == 0 || member.Opinion(other.Seat, 6) || member.Status.EncounterAgreement(1, other.Seat) is not null)
-                {
                     return false;
-                }
             }
         }
 
         return true;
+    }
+
+    private static bool HasEligibleTriadCycle(Actor actor, int cycleDay)
+    {
+        return actor.Gender == TriadMaleGender || actor.HasEncounterExperience && actor.CycleRisk(cycleDay) != TriadDisallowedCycleRisk;
     }
 
     internal bool ChivalrousActorHasMaleRecipientLoverOrdinalMatch(int owner, int recipient)
@@ -178,6 +185,16 @@ internal sealed partial class CampusSocialState
     {
         private readonly Dictionary<int, CampusSocialRelation> _ordinarySavedRelationshipSlots = new();
 
+        internal int OrdinaryRosterLoverCount(Dictionary<int, RosterMember>.KeyCollection roster)
+        {
+            int count = 0;
+            foreach (var (seat, lover) in _lovers)
+                if (lover.Flag != 0 && roster.Contains(seat))
+                    count++;
+
+            return count;
+        }
+
         private void InitializeOrdinaryRelationshipSlots(MemberProgress? saved, Dictionary<Guid, int> seatsByCharacter)
         {
             if (saved is null)
@@ -198,11 +215,6 @@ internal sealed partial class CampusSocialState
         internal int? OrdinarySavedLoveCount(int other)
         {
             return !_clearedContacts.Contains(other) && _ordinarySavedRelationshipSlots.TryGetValue(other, out var relation) ? relation.Counts[0] : null;
-        }
-
-        internal int OrdinarySavedRelationshipCount(int other, int axis)
-        {
-            return !_clearedContacts.Contains(other) && _ordinarySavedRelationshipSlots.TryGetValue(other, out var relation) ? relation.Counts[axis] : 0;
         }
 
         internal CampusSocialRelation? OrdinarySavedRelationship(int other)

@@ -7,6 +7,10 @@ namespace AAReborn.Gameplay.AI;
 
 internal sealed partial class NpcPlanner
 {
+    private readonly record struct OrdinaryRosterPartners(bool HasMemberWithMultipleLovers, bool HasStronglyLovedUnpartneredMember, int PartneredMemberCount);
+
+    private OrdinaryRosterPartners? _ordinaryRosterPartners;
+
     private void EmitOrdinaryActionHistoryFlags(
         SortedSet<int> coefficientRows,
         int actorSeat,
@@ -37,7 +41,6 @@ internal sealed partial class NpcPlanner
         const int compatibilitySumThreshold = 299;
         const int firstLoverCountThreshold = 3;
         const int noLoverRosterCountThreshold = 9;
-        const int requestKissAction = 70;
         const int encounterInterruptionAction = 67;
         const int concernOpinionOffset = 7;
         var roster = details.Roster.Keys;
@@ -99,11 +102,9 @@ internal sealed partial class NpcPlanner
             entry => entry.Class == scheduleHistoryClass && entry.Matches(beforeClubsTupleSeat));
 
         AddCoefficientRowIf(coefficientRows, 148, beforeClubsHasPriorDayClassAbsenceWithSeatSevenFirst);
-        bool rosterHasActorWithMultipleLovers = roster.Any(
-            other => roster.Count(
-                loverSeat => social.HasLover(other, loverSeat)) > 1);
+        var rosterPartners = _ordinaryRosterPartners ??= CollectOrdinaryRosterPartners(actorSeat, details, social);
 
-        AddCoefficientRowIf(coefficientRows, 155, rosterHasActorWithMultipleLovers);
+        AddCoefficientRowIf(coefficientRows, 155, rosterPartners.HasMemberWithMultipleLovers);
         bool stronglyLikedPeerLostFightWithoutActor = roster.Any(
             other => other != actorSeat && social.RelationshipLevel(actorSeat, other, 1) == 0 && social.History(other, fightResultHistoryType).Any(
                 entry =>
@@ -117,19 +118,33 @@ internal sealed partial class NpcPlanner
             other => social.OrdinaryMatrixLevel(actorSeat, other, 0) == 2 && social.OrdinaryMatrixLevel(actorSeat, other, 1) == 2);
 
         AddCoefficientRowIf(coefficientRows, 163, loverHasNeutralLoveAndLike);
-        bool stronglyLovedRosterMemberHasNoRosterLover = roster.Any(
-            other => social.RelationshipLevel(actorSeat, other, 0) == 0 && !roster.Any(
-                loverSeat => social.HasLover(other, loverSeat)));
-
-        AddCoefficientRowIf(coefficientRows, 164, stronglyLovedRosterMemberHasNoRosterLover);
+        AddCoefficientRowIf(coefficientRows, 164, rosterPartners.HasStronglyLovedUnpartneredMember);
         // 577DA0: EAX is current room, ECX is seat, stack argument is gender.
         int gender = details.Roster[actorSeat].Gender;
         bool isInNativePublicActionRoomSet = actorRoom == (int)CampusRoom.Station || actorSeat < GameSession.TeacherSeat && (actorRoom is (int)CampusRoom.GymnasiumFront or (int)CampusRoom.AthleticField || actorRoom == (int)CampusRoom.MaleRestroom + gender || actorRoom == (int)CampusRoom.MaleShower + gender) || actorSeat == GameSession.TeacherSeat && actorRoom == (int)CampusRoom.JapaneseStyleRoom;
 
         AddCoefficientRowIf(coefficientRows, 169, isInNativePublicActionRoomSet);
-        bool dayClassEncounterWitnessIncludesLover = social.History(actorSeat, encounterWitnessHistoryType).Any(
-            entry => entry.Class < historyMaximumClassExclusive && entry.Seats.Take(pairSeatCount).Any(
-                other => social.HasLover(actorSeat, other)));
+        bool dayClassEncounterWitnessIncludesLover = false;
+        bool dayClassEncounterWitnessHasOtherSecondParticipantAndLover = false;
+        foreach (var witness in social.History(actorSeat, encounterWitnessHistoryType))
+        {
+            var seats = witness.Seats;
+            if (witness.Class >= historyMaximumClassExclusive || seats.Length == 0)
+                continue;
+
+            bool hasOtherSecondParticipant = witness.HistoryType == encounterWitnessHistoryType && seats.Length >= pairSeatCount && seats[1] != actorSeat;
+            if (dayClassEncounterWitnessIncludesLover && !hasOtherSecondParticipant)
+                continue;
+            if (!social.HasLover(actorSeat, seats[0]) && !(seats.Length >= pairSeatCount && social.HasLover(actorSeat, seats[1])))
+                continue;
+
+            dayClassEncounterWitnessIncludesLover = true;
+            if (hasOtherSecondParticipant)
+            {
+                dayClassEncounterWitnessHasOtherSecondParticipantAndLover = true;
+                break;
+            }
+        }
 
         AddCoefficientRowIf(coefficientRows, 174, dayClassEncounterWitnessIncludesLover);
         bool introductionPopularityTierIsBelowTwo = social.PopularityTier(actorSeat) < lowPopularityMaximumExclusive;
@@ -148,11 +163,6 @@ internal sealed partial class NpcPlanner
             entry => entry.HistoryType == soloEncounterWitnessHistoryType && entry.Class < shortHistoryMaximumClassExclusive && entry.Seats.Length > 0 && social.RelationshipLevel(actorSeat, entry.Seats[0], 0) == 0);
 
         AddCoefficientRowIf(coefficientRows, 178, recentSoloWitnessFirstParticipantIsStronglyLoved);
-        bool dayClassEncounterWitnessHasOtherSecondParticipantAndLover = social.History(actorSeat, encounterWitnessHistoryType).Any(
-            entry => entry.HistoryType == encounterWitnessHistoryType && entry.Class < historyMaximumClassExclusive && entry.Seats.Length >= pairSeatCount && entry.Seats[1] != actorSeat &&
-            entry.Seats.Take(pairSeatCount).Any(
-                other => social.HasLover(actorSeat, other)));
-
         AddCoefficientRowIf(coefficientRows, 179, dayClassEncounterWitnessHasOtherSecondParticipantAndLover);
         bool hasNoOutgoingRoomReservation = !hasOutgoingReservation;
 
@@ -160,8 +170,20 @@ internal sealed partial class NpcPlanner
         bool hasNpcReservationInCurrentRoom = social.HasNpcRoomReservation(actorSeat, actorRoom);
 
         AddCoefficientRowIf(coefficientRows, 182, hasNpcReservationInCurrentRoom);
-        bool newCompatibilityDeltaExceedsThreshold = social.History(actorSeat, compatibilityDeltaHistoryType).Any(
-            entry => entry.Class == 0 && entry.Payload > compatibilityValueThreshold);
+        int dayClassCompatibilityDeltaSum = 0;
+        bool newCompatibilityDeltaExceedsThreshold = false;
+        bool hasPeriodClassCompatibilityThresholdCrossing = false;
+        foreach (var delta in social.History(actorSeat, compatibilityDeltaHistoryType))
+        {
+            int ageClass = delta.Class;
+            if (ageClass >= historyMaximumClassExclusive)
+                continue;
+
+            int payload = delta.Payload;
+            dayClassCompatibilityDeltaSum = checked(dayClassCompatibilityDeltaSum + payload);
+            newCompatibilityDeltaExceedsThreshold |= ageClass == 0 && payload > compatibilityValueThreshold;
+            hasPeriodClassCompatibilityThresholdCrossing |= ageClass < shortHistoryMaximumClassExclusive && delta.RuntimeValue == 1;
+        }
 
         AddCoefficientRowIf(coefficientRows, 200, newCompatibilityDeltaExceedsThreshold);
         bool actorRecentlyReactedToEncounter = social.HasHistoryEvent(
@@ -171,13 +193,7 @@ internal sealed partial class NpcPlanner
             1);
 
         AddCoefficientRowIf(coefficientRows, 192, actorRecentlyReactedToEncounter);
-        bool dayClassCompatibilityDeltaSumExceedsThreshold = social.History(actorSeat, compatibilityDeltaHistoryType)
-                .Where(
-                    entry => entry.Class < historyMaximumClassExclusive)
-                .Sum(
-                    entry => entry.Payload) > compatibilitySumThreshold;
-
-        AddCoefficientRowIf(coefficientRows, 199, dayClassCompatibilityDeltaSumExceedsThreshold);
+        AddCoefficientRowIf(coefficientRows, 199, dayClassCompatibilityDeltaSum > compatibilitySumThreshold);
         bool isOutsideOrdinaryCampusTime = !OrdinaryCampusTime(period, details);
 
         AddCoefficientRowIf(coefficientRows, 202, isOutsideOrdinaryCampusTime);
@@ -211,9 +227,7 @@ internal sealed partial class NpcPlanner
         bool aboveNormalVirtueActorHasMultipleLovers = virtue >= 3 && lovers.Length >= 2;
 
         AddCoefficientRowIf(coefficientRows, 221, aboveNormalVirtueActorHasMultipleLovers);
-        bool actorHasNoLoverAmongManyPartneredRosterMembers = lovers.Length == 0 && roster.Count(
-            other => roster.Any(
-                loverSeat => social.HasLover(other, loverSeat))) > noLoverRosterCountThreshold;
+        bool actorHasNoLoverAmongManyPartneredRosterMembers = lovers.Length == 0 && rosterPartners.PartneredMemberCount > noLoverRosterCountThreshold;
 
         AddCoefficientRowIf(coefficientRows, 222, actorHasNoLoverAmongManyPartneredRosterMembers);
         bool loverHasNoKissHistory = lovers.Any(
@@ -232,14 +246,7 @@ internal sealed partial class NpcPlanner
             other => !DailyAccepted(other, (int)CampusAction.Hug));
 
         AddCoefficientRowIf(coefficientRows, 225, loverHasNoAcceptedHugToday);
-        bool loverHasNoAcceptedKissOrKissAliasToday = lovers.Any(
-            other => !DailyAccepted(other, (int)CampusAction.Kiss) && !DailyAccepted(other, requestKissAction) && !new[]
-                {
-                    PlannerGoodMorningKissAction,
-                    PlannerGoodbyeKissAction,
-                    PlannerUnpromptedKissAction
-                }.Any(
-                    kissAliasActionId => DailyPresent(other, kissAliasActionId)));
+        bool loverHasNoAcceptedKissOrKissAliasToday = Array.Exists(lovers, LacksDailyKiss);
 
         AddCoefficientRowIf(coefficientRows, 226, loverHasNoAcceptedKissOrKissAliasToday);
         bool loverHasNoAcceptedTouchToday = lovers.Any(
@@ -250,15 +257,7 @@ internal sealed partial class NpcPlanner
             other => social.EncounterTargetState(actorSeat, other).ContactCount == 0);
 
         AddCoefficientRowIf(coefficientRows, 228, loverHasNoContactCount);
-        bool loverHasNoAcceptedPeriodAffectionOrKissAlias = lovers.Any(
-            other => !PeriodAccepted(other, (int)CampusAction.Hug) && !PeriodAccepted(other, (int)CampusAction.Kiss) && !PeriodAccepted(other, (int)CampusAction.Touch) && !PeriodAccepted(other, requestKissAction) &&
-            !new[]
-            {
-                PlannerGoodMorningKissAction,
-                PlannerGoodbyeKissAction,
-                PlannerUnpromptedKissAction
-            }.Any(
-                kissAliasActionId => social.HasRecentAction(actorSeat, other, kissAliasActionId) || social.HasRecentAction(other, actorSeat, kissAliasActionId)));
+        bool loverHasNoAcceptedPeriodAffectionOrKissAlias = Array.Exists(lovers, LacksPeriodAffection);
 
         AddCoefficientRowIf(coefficientRows, 229, loverHasNoAcceptedPeriodAffectionOrKissAlias);
         bool eveningHasPairEncounterWithoutContactCount = period == CampusPeriod.Evening && roster.Any(
@@ -277,9 +276,6 @@ internal sealed partial class NpcPlanner
             other => social.OrdinaryMatrixLevel(actorSeat, other, 0) == 0);
 
         AddCoefficientRowIf(coefficientRows, 237, tsundereActorHasNoStrongMatrixLove);
-        bool hasPeriodClassCompatibilityThresholdCrossing = social.History(actorSeat, compatibilityDeltaHistoryType).Any(
-            entry => entry.Class < shortHistoryMaximumClassExclusive && entry.RuntimeValue == 1);
-
         AddCoefficientRowIf(coefficientRows, 250, hasPeriodClassCompatibilityThresholdCrossing);
         bool actorHasNoConcernOpinionOfRosterMember = !roster.Any(
             other => social.HasOpinionFlag(actorSeat, other, concernOpinionOffset));
@@ -291,9 +287,28 @@ internal sealed partial class NpcPlanner
             return social.DailyConversation(actorSeat, counterpartSeat, action).Acceptances != 0 || social.DailyConversation(counterpartSeat, actorSeat, action).Acceptances != 0;
         }
 
-        bool DailyPresent(int counterpartSeat, int action)
+        bool LacksDailyKiss(int other)
         {
-            return social.DailyConversation(actorSeat, counterpartSeat, action).Total != 0 || social.DailyConversation(counterpartSeat, actorSeat, action).Total != 0;
+            if (DailyAccepted(other, (int)CampusAction.Kiss) || DailyAccepted(other, OrdinaryRequestKissAction))
+                return false;
+
+            foreach (int actionId in OrdinaryKissAliases)
+                if (social.DailyConversation(actorSeat, other, actionId).Total != 0 || social.DailyConversation(other, actorSeat, actionId).Total != 0)
+                    return false;
+
+            return true;
+        }
+
+        bool LacksPeriodAffection(int other)
+        {
+            if (PeriodAccepted(other, (int)CampusAction.Hug) || PeriodAccepted(other, (int)CampusAction.Kiss) || PeriodAccepted(other, (int)CampusAction.Touch) || PeriodAccepted(other, OrdinaryRequestKissAction))
+                return false;
+
+            foreach (int actionId in OrdinaryKissAliases)
+                if (social.HasRecentAction(actorSeat, other, actionId) || social.HasRecentAction(other, actorSeat, actionId))
+                    return false;
+
+            return true;
         }
 
         bool PeriodAccepted(int counterpartSeat, int action)
@@ -301,5 +316,29 @@ internal sealed partial class NpcPlanner
             return social.RecentAcceptances(actorSeat, counterpartSeat, action) != 0 || social.RecentAcceptances(counterpartSeat, actorSeat, action) != 0;
         }
 
+    }
+
+    private static OrdinaryRosterPartners CollectOrdinaryRosterPartners(int actorSeat, ClassData details, CampusSocialState social)
+    {
+        const int minimumMultipleLoverCount = 2;
+        var roster = details.Roster.Keys;
+        int partneredMemberCount = 0;
+        bool hasMemberWithMultipleLovers = false;
+        bool hasStronglyLovedUnpartneredMember = false;
+        foreach (int seat in roster)
+        {
+            int loversInRoster = social.ActorAt(seat)?.OrdinaryRosterLoverCount(roster) ?? 0;
+            if (loversInRoster != 0)
+            {
+                partneredMemberCount++;
+                hasMemberWithMultipleLovers |= loversInRoster >= minimumMultipleLoverCount;
+            }
+            else if (!hasStronglyLovedUnpartneredMember)
+            {
+                hasStronglyLovedUnpartneredMember = social.RelationshipLevel(actorSeat, seat, 0) == 0;
+            }
+        }
+
+        return new(hasMemberWithMultipleLovers, hasStronglyLovedUnpartneredMember, partneredMemberCount);
     }
 }

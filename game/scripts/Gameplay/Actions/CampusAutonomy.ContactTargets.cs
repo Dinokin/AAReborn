@@ -5,6 +5,13 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
+    private enum OrdinaryTargetAvailability
+    {
+        Unavailable,
+        Ordinary,
+        PursuitOnly
+    }
+
     private bool HasReachedContactTarget(
         Routine routine,
         CampusActorLocation actor,
@@ -21,23 +28,26 @@ internal sealed partial class CampusAutonomy
         return reached || FlatDistance(actor.Pose.Origin, target.Pose.Origin) <= ConversationSpacing + tolerance;
     }
 
-    private bool IsAvailableOrdinaryTarget(int seat, HashSet<int> busy, bool allowPursuit = false)
+    private OrdinaryTargetAvailability ClassifyOrdinaryTarget(int seat, HashSet<int> busy, bool allowPursuit = false)
     {
         if (_social.ActorAt(seat)?.IsNpcInteractionLocked == true)
-            return false;
+            return OrdinaryTargetAvailability.Unavailable;
 
         if (!busy.Contains(seat))
-        {
-            return true;
-        }
+            return OrdinaryTargetAvailability.Ordinary;
         if (!_routines.ContainsKey(seat))
-            return false;
+            return OrdinaryTargetAvailability.Unavailable;
 
         var activity = ReadAiActivity(seat);
-        if (!(allowPursuit ? CanReceiveOrdinaryContact(seat, activity) : activity.CanBeContacted == true))
-            return false;
+        bool ordinary = activity.CanBeContacted == true;
+        if (!ordinary && (!allowPursuit || !CanReceiveOrdinaryContact(seat, activity)))
+            return OrdinaryTargetAvailability.Unavailable;
 
-        return !_routines.Values.Any(ReservesTarget);
+        foreach (var routine in _routines.Values)
+            if (ReservesTarget(routine))
+                return OrdinaryTargetAvailability.Unavailable;
+
+        return ordinary ? OrdinaryTargetAvailability.Ordinary : OrdinaryTargetAvailability.PursuitOnly;
 
         bool ReservesTarget(Routine routine)
         {

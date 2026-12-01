@@ -22,20 +22,48 @@ internal sealed partial class CampusSocialState
     private float[][]? _conversationResponseMoods;
     private bool _loadedConversationInterruptions;
 
+    private readonly record struct LoadedInterruptionEffect(float[][]? Rows);
+
+    private LoadedInterruptionEffect? _interruptionNoticeRelationships;
+    private LoadedInterruptionEffect? _interruptionContestRelationships;
+    private LoadedInterruptionEffect? _interruptionMoods;
+    private LoadedInterruptionEffect? _interruptionTraits;
+
+    private float[][]? ReadInterruptionNoticeRelationships()
+    {
+        const int rows = 13;
+        const int columns = 16;
+
+        return (_interruptionNoticeRelationships ??= new(ReadActivityTable("jg2_01_02_05.lst", rows, columns))).Rows;
+    }
+
+    private float[][]? ReadInterruptionContestRelationships()
+    {
+        const int rows = 34;
+        const int columns = 24;
+
+        return (_interruptionContestRelationships ??= new(ReadActivityTable("jg2_01_02_04.lst", rows, columns))).Rows;
+    }
+
+    private float[][]? ReadInterruptionMoods()
+    {
+        const int rows = 34;
+        const int columns = 9;
+
+        return (_interruptionMoods ??= new(ReadActivityTable("jg2_01_01_04.lst", rows, columns))).Rows;
+    }
+
+    private float[][]? ReadInterruptionTraits()
+    {
+        return (_interruptionTraits ??= new(ReadActivityTable("jg2_00_00_04.lst", ReactionMoodTraitRows, ReactionMoodTraitColumns))).Rows;
+    }
+
     internal bool CanResolveConversationInterruption(
         int actionId,
         int observer,
         int selected,
         int otherSeat)
     {
-        const int interruptRelationRows = 13;
-        const int interruptRelationColumns = 16;
-        const int contestRelationRows = 34;
-        const int contestRelationColumns = 24;
-        const int interruptMoodRows = 34;
-        const int interruptMoodColumns = 9;
-        const int interruptTraitRows = 40;
-        const int interruptTraitColumns = 2;
         const int responseMoodRows = 191;
         const int responseMoodColumns = 18;
         const int ignoreRequestHistoryType = 65;
@@ -56,10 +84,10 @@ internal sealed partial class CampusSocialState
                 ContestResponseColumns,
                 skipIndex: true);
             _conversationContestWeights = ReadActivityTable("jg2_01_00_14.lst", ContestWeightRows, ContestOutcomeCount);
-            _conversationInterruptRelations = ReadActivityTable("jg2_01_02_05.lst", interruptRelationRows, interruptRelationColumns);
-            _conversationContestRelations = ReadActivityTable("jg2_01_02_04.lst", contestRelationRows, contestRelationColumns);
-            _conversationInterruptMoods = ReadActivityTable("jg2_01_01_04.lst", interruptMoodRows, interruptMoodColumns);
-            _conversationInterruptTraits = ReadActivityTable("jg2_00_00_04.lst", interruptTraitRows, interruptTraitColumns);
+            _conversationInterruptRelations = ReadInterruptionNoticeRelationships();
+            _conversationContestRelations = ReadInterruptionContestRelationships();
+            _conversationInterruptMoods = ReadInterruptionMoods();
+            _conversationInterruptTraits = ReadInterruptionTraits();
             _conversationResponseMoods = ReadActivityTable("jg2_01_01_00.lst", responseMoodRows, responseMoodColumns);
         }
 

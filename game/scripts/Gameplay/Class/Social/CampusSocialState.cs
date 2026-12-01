@@ -816,17 +816,17 @@ internal sealed partial class CampusSocialState
         int historyType,
         int? historyValue,
         int? maxClass,
-        params int[] seats)
+        params ReadOnlySpan<int> seats)
     {
         foreach (var historyEvent in History(ownerSeat, historyType))
         {
-            if ((historyValue is null || historyEvent.Payload == historyValue) && (maxClass is null || historyEvent.Class <= maxClass) && MatchesSeats(historyEvent))
+            if ((historyValue is null || historyEvent.Payload == historyValue) && (maxClass is null || historyEvent.Class <= maxClass) && MatchesSeats(historyEvent, seats))
                 return true;
         }
 
         return false;
 
-        bool MatchesSeats(CampusSocialEvent historyEvent)
+        static bool MatchesSeats(CampusSocialEvent historyEvent, ReadOnlySpan<int> seats)
         {
             for (int index = 0; index < seats.Length; index++)
                 if (!historyEvent.MatchesSeat(index, seats[index]))
@@ -964,26 +964,20 @@ internal sealed partial class CampusSocialState
                 actor.ClearContact(removedSeat);
             }
 
-            foreach (var pair in _relationships.Keys.Where(
-                pair => pair.OwnerSeat == removedSeat || pair.OtherSeat == removedSeat).ToArray())
-            {
-                _relationships.Remove(pair);
-            }
+            foreach (var pair in _relationships.Keys)
+                if (pair.OwnerSeat == removedSeat || pair.OtherSeat == removedSeat)
+                    _relationships.Remove(pair);
 
-            foreach (var recentActionKey in _recent.Keys.Where(
-                recentActionKey => recentActionKey.Initiator == removedSeat || recentActionKey.Recipient == removedSeat).ToArray())
-            {
-                _recent.Remove(recentActionKey);
-            }
+            foreach (var recentActionKey in _recent.Keys)
+                if (recentActionKey.Initiator == removedSeat || recentActionKey.Recipient == removedSeat)
+                    _recent.Remove(recentActionKey);
 
-            foreach (var dailyActionKey in _daily.Keys.Where(
-                dailyActionKey => dailyActionKey.Initiator == removedSeat || dailyActionKey.Recipient == removedSeat).ToArray())
-            {
-                _daily.Remove(dailyActionKey);
-            }
+            foreach (var dailyActionKey in _daily.Keys)
+                if (dailyActionKey.Initiator == removedSeat || dailyActionKey.Recipient == removedSeat)
+                    _daily.Remove(dailyActionKey);
         }
 
-        var seatsByCharacter = classData.Roster.ToDictionary(entry => entry.Value.CharacterId, entry => entry.Key);
+        Dictionary<Guid, int>? seatsByCharacter = null;
         Dictionary<int, MemberProgress?>? originalBySeat = null;
         foreach (var (seat, member) in classData.Roster)
         {
@@ -994,6 +988,7 @@ internal sealed partial class CampusSocialState
                 continue;
             }
             var original = SavedProgress(seat);
+            seatsByCharacter ??= classData.Roster.ToDictionary(static entry => entry.Value.CharacterId, static entry => entry.Key);
             Actor newActor = new Actor(seat, member, original, seatsByCharacter)
             {
                 IsPlayer = seat == _playerSeat,
@@ -1080,11 +1075,15 @@ internal sealed partial class CampusSocialState
             if (ownerSeat == seat || !_relationships.TryGetValue((ownerSeat, seat), out var relation))
                 continue;
 
-            int contribution = relation.Counts[LoveRelationshipAxis] * SocialLovePopularityWeight + relation.Counts[LikeRelationshipAxis];
-            score = checked(score + contribution);
+            score = checked(score + PopularityContribution(relation));
         }
 
         return score;
+    }
+
+    private static int PopularityContribution(CampusSocialRelation relation)
+    {
+        return relation.Counts[LoveRelationshipAxis] * SocialLovePopularityWeight + relation.Counts[LikeRelationshipAxis];
     }
 
     private CampusSocialRules? GetRules()
