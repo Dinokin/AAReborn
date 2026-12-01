@@ -202,11 +202,21 @@ internal sealed partial class CampusAutonomy
 
         var partner = request.InitiatorSeat == playerSeat ? request.RecipientSeat : request.InitiatorSeat;
         var player = _world.PlayerLocation;
-        if (_world.Location(partner) is not { } location || location.Room != player.Room)
+        bool privateRoom = CampusRoomId.IsPrivateRoom(request.EncounterRoom);
+        if (_world.Location(partner) is not { } location || !privateRoom && location.Room != player.Room)
             return;
 
-        const float midpointWeight = 0.5f;
         _renderedEncounterPose = new RenderedEncounterPose(player, new SelectedPlayerIdentity(playerSeat, _class.Roster[playerSeat].CharacterId), location, new SelectedPlayerIdentity(partner, _class.Roster[partner].CharacterId));
+        if (privateRoom && (player.Room != request.EncounterRoom || location.Room != request.EncounterRoom))
+        {
+            // 5ABE90 transfers the pair without applying a new campus anchor.
+            PlaceRenderedEncounterPlayer(player with { Room = request.EncounterRoom });
+            _world.Move(partner, request.EncounterRoom, location.Pose);
+
+            return;
+        }
+
+        const float midpointWeight = 0.5f;
         var facing = request.RecipientSeat == playerSeat ? player.Pose.Basis : location.Pose.Basis;
         var midpoint = player.Pose.Origin.Lerp(location.Pose.Origin, midpointWeight);
         var pose = new Transform3D(facing, midpoint);
@@ -221,11 +231,21 @@ internal sealed partial class CampusAutonomy
 
         _renderedEncounterPose = null;
         if (_class.PlayerSeat == original.PlayerIdentity.Seat && _class.Roster.GetValueOrDefault(original.PlayerIdentity.Seat)?.CharacterId == original.PlayerIdentity.CharacterId)
-            _world.SetPlayerPose(original.Player.Pose);
+            PlaceRenderedEncounterPlayer(original.Player);
 
         var partner = original.PartnerIdentity.Seat;
         if (_class.Roster.GetValueOrDefault(partner)?.CharacterId == original.PartnerIdentity.CharacterId && _world.Location(partner) is not null)
             _world.Move(partner, original.Partner.Room, original.Partner.Pose);
+    }
+
+    private void PlaceRenderedEncounterPlayer(CampusActorLocation location)
+    {
+        if (location.Room == _world.PlayerLocation.Room)
+            _world.SetPlayerPose(location.Pose);
+        else if (_world.HasAutoPlayer)
+            _world.Move(_class.PlayerSeat, location.Room, location.Pose);
+        else
+            _world.EnterPlayerRoom(location.Room, location.Pose);
     }
 
     internal void ReserveEncounter(int firstReservedSeat, int secondReservedSeat)

@@ -150,16 +150,17 @@ public partial class CampusScreen
         var settings = GameSettings.Instance;
         float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool()
             ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
+        int playerRoom = _world.PlayerLocation.Room;
         Travel.SetRate(_world.PlayerAnimationRate(GameSession.Instance.Social));
         _world.TickMorning(
             delta,
             Period,
             _details.Weekday,
-            _currentRoom);
+            playerRoom);
         _autonomy?.Update(
             delta,
             Period,
             npcSpeed,
-            _currentRoom);
+            playerRoom);
     }
 }

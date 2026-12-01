@@ -166,6 +166,9 @@ public partial class CampusScreen
             return;
         }
 
+        if (request.EncounterRoom != _currentRoom)
+            StopNpcVoice();
+
         _worldEncounter = null;
         _autonomy?.ReleaseEncounter();
         if (_autonomy is not null)
