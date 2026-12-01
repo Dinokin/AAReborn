@@ -217,9 +217,14 @@ internal sealed partial class CampusAutonomy
         if (routine.Plan.Action == (int)CampusAction.FollowMe && routine.Gathering is null && !routine.FollowingPlayer)
         {
             if (!TryTargetLocation(leaderSeat, out _))
+            {
                 Finish(routine);
 
-            return true;
+                return true;
+            }
+
+            // 570170 processes the doorway transition before the Follow Me link.
+            return routine.Stage is not (RoutineStage.Door or RoutineStage.RoomEntry);
         }
 
         if (routine.FollowsActivityLeader && routine.Gathering is { } gathering && follower.Room == routine.Plan.Room &&
