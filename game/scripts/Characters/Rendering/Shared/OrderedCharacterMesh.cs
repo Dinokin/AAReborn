@@ -19,6 +19,8 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
     private MeshInstance3D? _shadowCaster;
     private ShaderMaterial?[] _shadowMaterials = [];
     private float[] _blendWeights = [];
+    private bool _hasHardwareCullMaterials;
+    private bool _mirrored;
 
     private sealed record SurfaceDraws(MeshInstance3D Color, MeshInstance3D? ScreenSource, MeshInstance3D? Outline);
 
@@ -42,6 +44,12 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
     internal bool CastsNativeShadow
     {
         get; init;
+    }
+
+    public override void _Notification(int what)
+    {
+        if (_hasHardwareCullMaterials && (long)what is NotificationTransformChanged or NotificationEnterTree)
+            _mirrored = GlobalBasis.Determinant() < 0;
     }
 
     internal static ShaderMaterial? Outline(Material? material)
@@ -78,7 +86,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         return eye.DistanceTo(boundsWorld * sorted.BoundsMin) + eye.DistanceTo(boundsWorld * sorted.BoundsMax);
     }
 
-    internal int SubmitDraws(float rendererDepth, int drawIndex, bool directionalShadows)
+    internal int SubmitDraws(float rendererDepth, int drawIndex, bool directionalShadows, bool detachedThumbnail = false)
     {
         var mesh = (ArrayMesh)Mesh;
         bool meshChanged = _submittedMesh != mesh;
@@ -90,11 +98,28 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         for (int shape = 0; shape < _blendWeights.Length; shape++)
             _blendWeights[shape] = GetBlendShapeValue(shape);
 
+        // Godot flips the hardware cull mode for mirrored instances, while FRONT_FACING retains the rasterized orientation.
+        bool useFragmentCulling = _hasHardwareCullMaterials && (detachedThumbnail || _mirrored);
         for (int surface = 0; surface < _draws.Count; surface++)
         {
             var draws = _draws[surface];
             var material = GetActiveMaterial(surface);
-            if (draws.Color.MaterialOverride != material)
+            bool materialChanged = draws.Color.MaterialOverride != material;
+            if (materialChanged && !_hasHardwareCullMaterials && CharacterStencil.HasHardwareToonCulling(material))
+            {
+                _hasHardwareCullMaterials = true;
+                if (!detachedThumbnail)
+                {
+                    _mirrored = GlobalBasis.Determinant() < 0;
+                    SetNotifyTransform(true);
+                }
+
+                useFragmentCulling = detachedThumbnail || _mirrored;
+            }
+
+            if (useFragmentCulling)
+                CharacterStencil.UseFragmentToonCulling(material);
+            if (materialChanged)
                 draws.Color.MaterialOverride = material;
 
             if (_shadowCaster is not null)
@@ -112,6 +137,9 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         if (_shadowCaster is { } caster)
             UpdateDeformation(caster, skin);
 
+        if (useFragmentCulling)
+            ClearHardwareCullBinding();
+
         return drawIndex;
     }
 
@@ -125,6 +153,8 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         }
 
         _draws.Clear();
+        if (_hasHardwareCullMaterials)
+            ClearHardwareCullBinding();
         for (int surface = 0, surfaceCount = source.GetSurfaceCount(); surface < surfaceCount; surface++)
         {
             var geometry = DrawGeometry(source, surface);
@@ -141,6 +171,12 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
 
         Layers = 0;
         _submittedMesh = source;
+    }
+
+    private void ClearHardwareCullBinding()
+    {
+        _hasHardwareCullMaterials = false;
+        SetNotifyTransform(false);
     }
 
     private static ArrayMesh DrawGeometry(ArrayMesh source, int surface)

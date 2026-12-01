@@ -243,9 +243,10 @@ public partial class CampusPopulation : Node3D
 
     internal bool PrepareNextAvatar(CampusAssetWorker worker, int? roomId = null)
     {
+        int playerSeat = _details.PlayerSeat;
         foreach (var (seat, location) in _world.Locations)
         {
-            if (seat == _details.PlayerSeat || _avatars.ContainsKey(seat) || (roomId is { } room && room != location.Room))
+            if (seat == playerSeat || _avatars.ContainsKey(seat) || (roomId is { } room && room != location.Room))
                 continue;
 
             var member = _details.Roster[seat];
@@ -261,16 +262,22 @@ public partial class CampusPopulation : Node3D
             if (worker.Busy)
                 return true;
 
-            var request = new AvatarRequest(member, appearance);
-            if (!worker.TryPrepare(() => CampusAvatar.Prepare(member, appearance, appearance.Style), prepared => CachePreparedAvatar(seat, request, prepared)))
-                return false;
-
-            _avatarRequests[seat] = request;
-
-            return true;
+            return RequestAvatar(worker, seat, new(member, appearance));
         }
 
         return false;
+    }
+
+    private bool RequestAvatar(CampusAssetWorker worker, int seat, AvatarRequest request)
+    {
+        if (!worker.TryPrepare(
+            () => CampusAvatar.Prepare(request.Member, request.Appearance, request.Appearance.Style),
+            prepared => CachePreparedAvatar(seat, request, prepared)))
+            return false;
+
+        _avatarRequests[seat] = request;
+
+        return true;
     }
 
     private void CachePreparedAvatar(int seat, AvatarRequest request, CampusAvatar.Prepared? prepared)

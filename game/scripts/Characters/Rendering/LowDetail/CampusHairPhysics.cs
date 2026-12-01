@@ -29,6 +29,7 @@ internal sealed class CampusHairPhysics
     private sealed class Bone(Node3D frame, BoneMotion motion)
     {
         internal Node3D Frame { get; } = frame;
+        internal Node3D Parent { get; private set; } = null!;
         internal Transform3D Rest { get; } = frame.Transform;
         internal BoneMotion Motion { get; } = motion;
         internal float RestLength;
@@ -41,6 +42,17 @@ internal sealed class CampusHairPhysics
         private readonly Vector3[] _samples = new Vector3[HistoryLength];
         private readonly uint[] _durations = new uint[HistoryLength];
         private int _latest;
+
+        internal void BindParent()
+        {
+            RefreshParent();
+            Frame.TreeEntered += RefreshParent;
+        }
+
+        private void RefreshParent()
+        {
+            Parent = Frame.GetParent<Node3D>();
+        }
 
         internal void Initialize()
         {
@@ -138,6 +150,10 @@ internal sealed class CampusHairPhysics
             var direction = chain.DirectionFrame.Length == 0 ? null : model.FindChild(chain.DirectionFrame, owned: false) as Node3D;
             chains[index] = new(bones, direction);
         }
+
+        foreach (var chain in chains)
+            for (int index = 0; index + 1 < chain.Bones.Length; index++)
+                chain.Bones[index].BindParent();
 
         return new(chains, decoded.Coupling);
     }
@@ -280,7 +296,7 @@ internal sealed class CampusHairPhysics
         {
             var bone = bones[index];
             var next = bones[index + 1];
-            var parent = bone.Frame.GetParent<Node3D>().GlobalTransform;
+            var parent = bone.Parent.GlobalTransform;
             var reference = parent * bone.Rest;
             var direction = (reference.Basis * next.Rest.Origin).Normalized();
             var target = (next.Position - bone.Position).Normalized();

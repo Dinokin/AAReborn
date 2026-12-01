@@ -75,7 +75,7 @@ internal sealed partial class CharacterDrawOrder : Node
     {
         List<DrawFrame> frames = [];
         CollectFrames(model, Transform3D.Identity, View(camera), frames);
-        Apply(frames);
+        Apply(frames, detachedThumbnail: true);
     }
 
     internal static void EncodeBackdrop(Camera3D camera)
@@ -180,12 +180,12 @@ internal sealed partial class CharacterDrawOrder : Node
         frames.Add(new(mesh, mesh.DistanceToBounds(world, view.Transform.Origin), rendererDepth, frames.Count));
     }
 
-    private static void Apply(List<DrawFrame> frames, bool directionalShadows = true)
+    private static void Apply(List<DrawFrame> frames, bool directionalShadows = true, bool detachedThumbnail = false)
     {
         frames.Sort(CompareFrames);
         int drawIndex = 0;
         foreach (var frame in frames)
-            drawIndex = frame.Mesh.SubmitDraws(frame.RendererDepth, drawIndex, directionalShadows);
+            drawIndex = frame.Mesh.SubmitDraws(frame.RendererDepth, drawIndex, directionalShadows, detachedThumbnail);
     }
 
     private static int CompareFrames(DrawFrame left, DrawFrame right)
