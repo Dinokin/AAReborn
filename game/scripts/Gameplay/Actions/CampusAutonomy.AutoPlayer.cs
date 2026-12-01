@@ -59,26 +59,34 @@ internal sealed partial class CampusAutonomy
             ClearIdleGreetingPose(_class.PlayerSeat);
 
         AutoPlayerActive = enabled && _class.Roster.ContainsKey(_class.PlayerSeat);
-        int player = _class.PlayerSeat;
-        bool inFlight = _routines.Values.Any(
-            routine => routine.Seat == player ||
-                !routine.FollowingPlayer && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == player ||
-                    routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == player)) ||
-            _gatherings.Any(
-                gathering => gathering.Includes(player)) || _encounterParticipants.Contains(player);
-        var location = _callbacks.PlayerLocation();
-        if (AutoPlayerActive || _world.HasAutoPlayer && inFlight)
+        if (_world.HasAutoPlayer)
         {
-            if (!_world.HasAutoPlayer)
-            {
-                _world.SetAutoPlayer(true, location);
-                _ready.TryAdd(player, _clock);
-            }
+            if (!AutoPlayerActive && !HasInFlightAutoPlayerAction(_class.PlayerSeat))
+                _world.SetAutoPlayer(false, _callbacks.PlayerLocation());
         }
-        else if (_world.HasAutoPlayer)
+        else if (AutoPlayerActive)
         {
-            _world.SetAutoPlayer(false, location);
+            _world.SetAutoPlayer(true, _callbacks.PlayerLocation());
+            _ready.TryAdd(_class.PlayerSeat, _clock);
         }
+    }
+
+    private bool HasInFlightAutoPlayerAction(int player)
+    {
+        foreach (var routine in _routines.Values)
+        {
+            if (routine.Seat == player || !routine.FollowingPlayer && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == player ||
+                routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == player))
+                return true;
+        }
+
+        foreach (var gathering in _gatherings)
+        {
+            if (gathering.Includes(player))
+                return true;
+        }
+
+        return _encounterParticipants.Contains(player);
     }
 
     internal void RefreshAutoPlayerPose()

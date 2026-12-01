@@ -1,5 +1,6 @@
 using AAReborn.Content.Original;
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Godot;
 using AAReborn.AssetLoading;
@@ -131,6 +132,10 @@ internal static partial class CharacterModel
         }
         private readonly record struct Pattern(ImageTexture Decal, ImageTexture? Ramp);
         private readonly record struct HairGlossProjection(ulong Material, ulong Skeleton, int Bone, XxHairGloss Settings);
+        private sealed record TextureAlpha(bool Cutout);
+        private static readonly TextureAlpha OpaqueTexture = new(false);
+        private static readonly TextureAlpha CutoutTexture = new(true);
+        private static readonly ConditionalWeakTable<ImageTexture, TextureAlpha> UploadedAlpha = new();
 
         private readonly Dictionary<string, ImageTexture?> _textures = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, (AssetFile? AssetSource, Color Tint, ImageTexture? Texture)> _garmentTextures =
@@ -684,8 +689,7 @@ internal static partial class CharacterModel
                 texture = ApplySkinLiquid(part, texture);
             }
 
-            using var image = texture?.GetImage();
-            bool cutout = image?.DetectAlpha() is Image.AlphaMode.Blend or Image.AlphaMode.Bit;
+            bool cutout = TextureHasCutout(texture);
             int surfaceBlend = surface.Flags & SurfaceBlendMask;
             bool materialAlpha = surfaceBlend == SurfaceDefaultBlend && native.Color.A != 1f;
             bool alphaBlend = materialAlpha || surfaceBlend == SurfaceAlphaBlend;
@@ -1491,7 +1495,7 @@ internal static partial class CharacterModel
                 Image.Format.Rgba8,
                 pixels);
 
-            return ImageTexture.CreateFromImage(image);
+            return UploadMaterialTexture(image);
 
             static byte Lighten(float channel, float shift)
             {
@@ -1618,7 +1622,7 @@ internal static partial class CharacterModel
 
             image.FixAlphaEdges();
             image.GenerateMipmaps();
-            var texture = ImageTexture.CreateFromImage(image);
+            var texture = UploadMaterialTexture(image);
             texture.ResourceName = name;
             _textures.Add(skinTextureCacheKey, texture);
 
@@ -1763,7 +1767,29 @@ internal static partial class CharacterModel
             image.FixAlphaEdges();
             image.GenerateMipmaps();
 
-            return ImageTexture.CreateFromImage(image);
+            return UploadMaterialTexture(image);
+        }
+
+        private static ImageTexture UploadMaterialTexture(Image image)
+        {
+            bool cutout = image.DetectAlpha() is Image.AlphaMode.Blend or Image.AlphaMode.Bit;
+            var texture = ImageTexture.CreateFromImage(image);
+            UploadedAlpha.Add(texture, cutout ? CutoutTexture : OpaqueTexture);
+
+            return texture;
+        }
+
+        private static bool TextureHasCutout(ImageTexture? texture)
+        {
+            if (texture is null)
+                return false;
+            if (UploadedAlpha.TryGetValue(texture, out var alpha))
+                return alpha.Cutout;
+
+            // Animated and composited textures can replace their pixels in place.
+            using var image = texture.GetImage();
+
+            return image?.DetectAlpha() is Image.AlphaMode.Blend or Image.AlphaMode.Bit;
         }
 
         private static void SoftenLowerLipShade(Image image)

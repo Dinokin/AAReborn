@@ -119,6 +119,8 @@ public partial class CampusAvatar : Node3D
     private bool _outdoorShoePalette;
     private Gait _gait;
     private CampusGesture? _gesture;
+    private int? _motionActivity;
+    private int? _motionPartner;
     private BoneAttachment3D _head = null!;
 
     internal CharacterAppearanceState Appearance { get; private init; }
@@ -143,8 +145,16 @@ public partial class CampusAvatar : Node3D
         }
 
         SetEyeExpression(motion.EyeExpression);
-        SetMeta("activity", motion.Action);
-        SetMeta("partner_seat", motion.Partner);
+        if (_motionActivity != motion.Action)
+        {
+            SetMeta("activity", motion.Action);
+            _motionActivity = motion.Action;
+        }
+        if (_motionPartner != motion.Partner)
+        {
+            SetMeta("partner_seat", motion.Partner);
+            _motionPartner = motion.Partner;
+        }
     }
 
     internal static CampusAvatar Build(RosterMember member, CharacterAppearanceState state, bool outdoorShoes = false, bool controlled = true)
