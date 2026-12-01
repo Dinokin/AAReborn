@@ -20,7 +20,7 @@ internal sealed class SubtitleCatalog
         _entries = entries;
     }
 
-    internal static SubtitleCatalog Load(IInstallationFiles installation)
+    internal static SubtitleCatalog Load(IInstallationFiles installation, Func<string, byte[]?> readFile)
     {
         string[] files;
         try
@@ -40,9 +40,12 @@ internal sealed class SubtitleCatalog
             string text;
             try
             {
-                text = SubtitleEncoding.GetString(installation.ReadAllBytes(file));
+                if (readFile(file) is not { } bytes)
+                    continue;
+
+                text = SubtitleEncoding.GetString(bytes);
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or DecoderFallbackException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or DecoderFallbackException)
             {
                 continue;
             }

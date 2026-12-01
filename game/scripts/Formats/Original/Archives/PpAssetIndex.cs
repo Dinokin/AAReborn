@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
-using AAReborn.Storage.Installation;
-using Microsoft.Win32.SafeHandles;
+using AAReborn.AssetLoading;
 
 namespace AAReborn.Formats.Original.Archives;
 
@@ -19,127 +18,113 @@ internal sealed class PpAssetIndex
 
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
-    private readonly IInstallationFiles _files;
-    private readonly Dictionary<string, Archive> archives = new(StringComparer.OrdinalIgnoreCase);
-
+    private readonly ArchiveFileCache _files;
+    private readonly AssetByteCache _cache;
+    private readonly Dictionary<string, Pack> _packs;
+    private readonly string[] _packNames;
+    private sealed record Archive(bool IsRetail, Dictionary<string, Member> Members);
     private readonly record struct Member(long ArchiveOffset, uint Size);
 
-    private sealed record Archive(
-        long Length,
-        DateTime Modified,
-        ArchiveFileVersion? Version,
-        bool IsRetail,
-        Dictionary<string, Member> Members);
+    private sealed class Pack(string path)
+    {
+        internal string Path { get; } = path;
+        private Archive? _directory;
+        private volatile bool _indexed;
 
-    internal PpAssetIndex(IInstallationFiles files)
+        internal Archive? Directory(ArchiveFileCache files)
+        {
+            if (!_indexed)
+            {
+                lock (this)
+                {
+                    if (!_indexed)
+                    {
+                        using var file = files.Open(Path);
+                        _directory = ReadDirectory(file);
+                        _indexed = true;
+                    }
+                }
+            }
+
+            return _directory;
+        }
+    }
+
+    internal PpAssetIndex(ArchiveFileCache files, AssetByteCache cache)
     {
         _files = files;
+        _cache = cache;
+        _packs = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        List<string> names = [];
+        foreach (var path in files.PpPaths)
+        {
+            _packs.Add(Path.GetFileName(path), new(path));
+            if (path.EndsWith(".pp", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                names.Add(Path.GetFileNameWithoutExtension(path));
+        }
+        names.Sort(StringComparer.Ordinal);
+        _packNames = [.. names];
     }
 
     internal IEnumerable<string> Packs(string prefix)
     {
-        return _files.FilesIn(_files.DataDirectory)
-            .Where(path => path.EndsWith(".pp", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            .Select(
-                path => Path.GetFileNameWithoutExtension(path))
-            .Where(
-                name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            .Order(StringComparer.Ordinal);
+        return _packNames.Where(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
 
-    internal byte[]? Read(string pack, string member, ArchiveFileCache? handles)
+    internal byte[]? Read(string pack, string member)
     {
-        if (string.IsNullOrWhiteSpace(pack) || pack.AsSpan().IndexOfAny('/', '\\', ':') >= 0)
-        {
-            return null;
-        }
-        var invalidFileNameCharacters = Path.GetInvalidFileNameChars();
-        if (pack.IndexOfAny(invalidFileNameCharacters) >= 0)
-        {
-            return null;
-        }
-
         if (!pack.EndsWith(".pp", StringComparison.OrdinalIgnoreCase))
-        {
             pack += ".pp";
-        }
+
+        if (!_packs.TryGetValue(pack, out var source))
+            return null;
 
         try
         {
-            string archivePath = Path.Combine(_files.DataDirectory, pack);
-            using var file = ArchiveFileCache.Open(_files, archivePath, handles);
-            Archive? archive;
-            lock (archives)
-            {
-                var modified = File.GetLastWriteTimeUtc(file.Handle);
-                if (!archives.TryGetValue(pack, out archive) || archive.Length != RandomAccess.GetLength(file.Handle) || archive.Modified != modified || archive.Version != file.Version)
-                {
-                    lock (file)
-                        archive = ReadDirectory(file, modified);
-
-                    if (archive is null)
-                    {
-                        archives.Remove(pack);
-
-                        return null;
-                    }
-
-                    archives[pack] = archive;
-                }
-            }
-
-            if (!archive.Members.TryGetValue(member, out var entry) || entry.Size > Array.MaxLength)
-            {
+            var archive = source.Directory(_files);
+            if (archive is null || !archive.Members.TryGetValue(member, out var entry) || entry.Size > Array.MaxLength)
                 return null;
-            }
 
-            var bytes = file.ReadBytes(entry.ArchiveOffset, (int)entry.Size);
-            if (archive.IsRetail)
-            {
-                DecodeRetailPayload(bytes);
-            }
-            else
-            {
-                DecodeSb3(bytes);
-            }
+            var key = new AssetByteCache.Key(AssetByteCache.Source.ArchiveMember, source.Path, entry.ArchiveOffset);
 
-            return bytes;
+            return _cache.Read(key, (int)entry.Size, ReadMember);
+
+            byte[] ReadMember()
+            {
+                using var file = _files.Open(source.Path);
+                var bytes = file.ReadBytes(entry.ArchiveOffset, (int)entry.Size);
+                if (archive.IsRetail)
+                    DecodeRetailPayload(bytes);
+                else
+                    DecodeSb3(bytes);
+
+                return bytes;
+            }
         }
-        catch (IOException)
-        {
-            return null;
-        }
-        catch (UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return null;
         }
     }
 
-    private static Archive? ReadDirectory(ArchiveFileCache.ArchiveFile file, DateTime modified)
+    private static Archive? ReadDirectory(ArchiveFileCache.ArchiveFile file)
     {
-        // The lease owns the descriptor. Only the directory scan needs a buffered stream.
-        using var stream = new FileStream(new SafeFileHandle(file.Handle.DangerousGetHandle(), ownsHandle: false), FileAccess.Read);
+        var stream = file.Stream;
         stream.Position = 0;
-        if (stream.Length < Sb3HeaderPrefixSize)
-        {
+        if (file.Length < Sb3HeaderPrefixSize)
             return null;
-        }
 
         Span<byte> prefix = stackalloc byte[Sb3HeaderPrefixSize];
         stream.ReadExactly(prefix);
         bool isRetail = prefix.SequenceEqual("[PPVER]\0"u8);
-        var members = isRetail ? ReadRetailDirectory(stream) : ReadSb3Directory(stream, prefix);
+        var members = isRetail ? ReadRetailDirectory(file) : ReadSb3Directory(file, prefix);
 
-        return members is null ? null : new Archive(
-            stream.Length,
-            modified,
-            file.Version,
-            isRetail,
-            members);
+        return members is null ? null : new(isRetail, members);
     }
 
-    private static Dictionary<string, Member>? ReadSb3Directory(FileStream stream, ReadOnlySpan<byte> prefix)
+    private static Dictionary<string, Member>? ReadSb3Directory(ArchiveFileCache.ArchiveFile file, ReadOnlySpan<byte> prefix)
     {
+        var stream = file.Stream;
         int memberCount = BinaryPrimitives.ReadInt32LittleEndian(prefix);
         var declaredSizeField = prefix[sizeof(int)..];
         uint declaredSize = BinaryPrimitives.ReadUInt32LittleEndian(declaredSizeField);
@@ -176,11 +161,17 @@ internal sealed class PpAssetIndex
             first += count;
         }
 
-        return payloadOffset == archiveLength ? members : null;
+        if (payloadOffset != archiveLength)
+            return null;
+
+        file.Source.RememberDirectory(sizeTable + (long)memberCount * sizeof(uint), archiveLength);
+
+        return members;
     }
 
-    private static Dictionary<string, Member>? ReadRetailDirectory(FileStream stream)
+    private static Dictionary<string, Member>? ReadRetailDirectory(ArchiveFileCache.ArchiveFile file)
     {
+        var stream = file.Stream;
         long archiveLength = stream.Length;
         if (archiveLength < RetailDirectoryOffset + sizeof(uint))
         {
@@ -232,6 +223,8 @@ internal sealed class PpAssetIndex
             var entry = new Member(memberArchiveOffset, memberByteCount);
             members.TryAdd(memberName, entry);
         }
+
+        file.Source.RememberDirectory(headerSize, archiveLength);
 
         return members;
     }

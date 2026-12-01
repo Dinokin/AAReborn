@@ -3,8 +3,6 @@ using Thread = System.Threading.Thread;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 
-using AAReborn.Storage.Installation;
-
 namespace AAReborn.Characters.Creator.Rendering;
 
 internal enum CatalogThumbnailKind
@@ -80,7 +78,7 @@ internal sealed class CreatorThumbnailWorker
     private readonly HashSet<string> _generationKeys = [];
     private readonly Thread _thread;
     private readonly Thread _cacheThread;
-    private readonly IInstallationFiles _installationFiles;
+    private readonly Assets _source;
     private readonly RenderingServer.ViewportMsaa _msaa;
     private int _revision;
     private int _assetRevision;
@@ -95,7 +93,7 @@ internal sealed class CreatorThumbnailWorker
             return _shared;
 
         var msaa = (RenderingServer.ViewportMsaa)ProjectSettings.GetSetting("rendering/anti_aliasing/quality/msaa_3d", (int)Viewport.Msaa.Msaa8X).AsInt32();
-        var worker = new CreatorThumbnailWorker(assets.OpenedFiles!, msaa);
+        var worker = new CreatorThumbnailWorker(assets, msaa);
         _shared = worker;
         assets.Closing += Release;
 
@@ -109,9 +107,9 @@ internal sealed class CreatorThumbnailWorker
         }
     }
 
-    internal CreatorThumbnailWorker(IInstallationFiles installationFiles, RenderingServer.ViewportMsaa msaa)
+    private CreatorThumbnailWorker(Assets source, RenderingServer.ViewportMsaa msaa)
     {
-        _installationFiles = installationFiles;
+        _source = source;
         _msaa = msaa;
         _thread = new Thread(
             Run)
@@ -320,7 +318,7 @@ internal sealed class CreatorThumbnailWorker
                             continue;
                         }
 
-                        assets ??= new Assets.BackgroundReadScope(_installationFiles);
+                        assets ??= new Assets.BackgroundReadScope(_source);
                         CreatorAssetDependency[] dependencies;
                         if (cache.ReadImage(request.Request.CacheKey, checksums) is { } cached)
                         {
@@ -443,7 +441,7 @@ internal sealed class CreatorThumbnailWorker
                         continue;
                     }
 
-                    assets ??= new Assets.BackgroundReadScope(_installationFiles);
+                    assets ??= new Assets.BackgroundReadScope(_source);
                     renderer ??= new CreatorThumbnailRenderer(
                         _msaa,
                         WaitForFrame);

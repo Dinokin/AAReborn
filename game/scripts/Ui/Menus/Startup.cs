@@ -15,12 +15,21 @@ public partial class Startup : ColorRect
     private Tween? _sequence;
     private bool _leaving;
 
-    public override void _Ready()
+    public override async void _Ready()
     {
         if (OS.HasFeature("android"))
             GetNode<Button>("ChooseAa2Folder").Pressed += ChooseAa2Folder;
 
         var assets = Assets.Instance;
+        Task<string?> mount;
+        do
+        {
+            mount = assets.MountTask;
+            await mount;
+            if (!IsInstanceValid(this) || !IsInsideTree())
+                return;
+        } while (mount != assets.MountTask);
+
         if (assets.InstallationPath is null)
         {
             if (assets.LastError.Length != 0)
@@ -55,14 +64,21 @@ public partial class Startup : ColorRect
         ShowMissingData("Could not open the Android folder picker.");
     }
 
-    private void OnFolderSelected(bool selected, string[] folders, int filterIndex)
+    private async void OnFolderSelected(bool selected, string[] folders, int filterIndex)
     {
         var button = GetNode<Button>("ChooseAa2Folder");
-        button.Disabled = false;
         if (!selected || folders.Length == 0)
+        {
+            button.Disabled = false;
+            return;
+        }
+
+        var error = await GameInstance.OpenAndroidFolderAsync(folders[0]);
+        if (!IsInstanceValid(this) || !IsInsideTree())
             return;
 
-        if (GameInstance.OpenAndroidFolder(folders[0]) is { } error)
+        button.Disabled = false;
+        if (error is not null)
         {
             ShowMissingData(error);
             return;

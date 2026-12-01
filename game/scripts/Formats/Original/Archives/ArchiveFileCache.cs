@@ -1,148 +1,336 @@
+using System.Security.Cryptography;
 using AAReborn.Storage.Installation;
 using Microsoft.Win32.SafeHandles;
 
 namespace AAReborn.Formats.Original.Archives;
 
-internal sealed class ArchiveFileCache(IInstallationFiles files) : IDisposable
+internal sealed class ArchiveFileCache : IDisposable
 {
-    private const int MaximumOpenArchives = 16;
-    private sealed record Entry(string Path, ArchiveFile File);
-
+    private const int ReservedDescriptors = 64;
+    private const int WindowsTooManyOpenFiles = 4;
+    private const int UnixSystemFileLimit = 23;
+    private const int UnixProcessFileLimit = 24;
     private readonly Lock _gate = new();
-    private readonly LinkedList<Entry> _recent = new();
-    private readonly Dictionary<string, LinkedListNode<Entry>> _paths = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-    private bool _closed;
+    private readonly IInstallationFiles _files;
+    private readonly Dictionary<string, ArchiveSource> _sources = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private readonly LinkedList<ArchiveFile> _resident = new();
+    private int _capacity;
+    private int _owners = 1;
+    private volatile bool _stopWarming;
+    private Task _warming = Task.CompletedTask;
 
-    internal static ArchiveFile Open(IInstallationFiles files, string path, ArchiveFileCache? cache)
+    internal string[] PpPaths { get; }
+    internal string[] PpxPaths { get; }
+
+    internal ArchiveFileCache(IInstallationFiles files)
     {
-        return cache?.Open(path) ?? new(files, path);
+        _files = files;
+        List<string> pp = [];
+        List<string> ppx = [];
+        foreach (var path in files.FilesIn(files.DataDirectory))
+        {
+            if (path.EndsWith(".pp", StringComparison.OrdinalIgnoreCase))
+                pp.Add(path);
+            else if (path.EndsWith(".ppx", StringComparison.OrdinalIgnoreCase))
+                ppx.Add(path);
+            else
+                continue;
+
+            _sources.Add(path, new(path));
+        }
+
+        if (_sources.Count == 0)
+            throw new InvalidDataException($"The configured AA2 data folder is missing or contains no .pp/.ppx archives:\n{files.DataDirectory}");
+
+        // DEVIATION: original Reborn cache followed replacement paths; now handles survive class changes. Reason: active readers must keep the same directory and bytes.
+        PpPaths = [.. pp];
+        PpxPaths = [.. ppx];
+        long available = AvailableDescriptors();
+        _capacity = _sources.Count > available ? (int)Math.Max(1, available) : int.MaxValue;
     }
 
-    private ArchiveFile Open(string path)
+    private static long AvailableDescriptors()
     {
-        if (Volatile.Read(ref _closed))
-            return new(files, path);
+        if (!OperatingSystem.IsAndroid() && !OperatingSystem.IsLinux())
+            return long.MaxValue;
 
-        var version = files.ArchiveVersion(path);
-        LinkedListNode<Entry>? node;
+        const string limitName = "Max open files";
+        try
+        {
+            foreach (var line in File.ReadLines("/proc/self/limits"))
+            {
+                if (!line.StartsWith(limitName, StringComparison.Ordinal))
+                    continue;
+
+                var limits = line.AsSpan(limitName.Length).TrimStart();
+                int separator = limits.IndexOf(' ');
+                if (separator >= 0 && long.TryParse(limits[..separator], out var softLimit))
+                    return softLimit - Directory.GetFileSystemEntries("/proc/self/fd").Length - ReservedDescriptors;
+
+                break;
+            }
+        }
+        catch (IOException error) when (IsDescriptorPressure(error))
+        {
+            return 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Providers without procfs can still report descriptor pressure on open.
+        }
+
+        return long.MaxValue;
+    }
+
+    internal void StartWarming(CancellationToken cancellation)
+    {
+        if (PpPaths.Length > 0 && _capacity == int.MaxValue)
+            _warming = Task.Run(() => WarmPpFiles(cancellation));
+    }
+
+    private void WarmPpFiles(CancellationToken cancellation)
+    {
+        foreach (var path in PpPaths)
+        {
+            if (_stopWarming || cancellation.IsCancellationRequested)
+                return;
+
+            try
+            {
+                using var file = Open(path);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // An optional PP can be retried when its member is requested.
+            }
+        }
+    }
+
+    internal void StopWarming()
+    {
+        _stopWarming = true;
+        _warming.GetAwaiter().GetResult();
+    }
+
+    internal void Retain()
+    {
         lock (_gate)
         {
-            if (_closed)
-                return new(files, path);
+            ObjectDisposedException.ThrowIf(_owners == 0, this);
+            _owners++;
+        }
+    }
 
-            node = _paths.GetValueOrDefault(path);
-            if (node is not null && node.Value.File.Version != version)
+    internal ArchiveFile Open(string path)
+    {
+        try
+        {
+            return Acquire(_sources[path]);
+        }
+        catch (IOException error) when (IsDescriptorPressure(error) || AvailableDescriptors() <= 0)
+        {
+            lock (_gate)
             {
-                Remove(node);
-                node = null;
+                _stopWarming = true;
+                _capacity = Math.Min(_capacity, Math.Max(1, _resident.Count / 2));
+                TrimIdle(_capacity - 1);
             }
 
-            if (version is null)
-                return new(files, path);
+            return Acquire(_sources[path]);
+        }
+    }
 
-            if (node is not null)
+    private static bool IsDescriptorPressure(IOException error)
+    {
+        const int nativeErrorMask = ushort.MaxValue;
+        int code = error.HResult & nativeErrorMask;
+
+        return OperatingSystem.IsWindows() ? code == WindowsTooManyOpenFiles : code is UnixProcessFileLimit or UnixSystemFileLimit;
+    }
+
+    private ArchiveFile Acquire(ArchiveSource source)
+    {
+        ArchiveFile file;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_owners == 0, this);
+            if (source.Resident is { } node)
             {
-                _recent.Remove(node);
-                _recent.AddFirst(node);
+                file = node.Value;
+                if (_capacity != int.MaxValue)
+                {
+                    _resident.Remove(node);
+                    _resident.AddFirst(node);
+                }
             }
             else
             {
-                if (_recent.Count == MaximumOpenArchives)
-                {
-                    var oldest = _recent.Last;
-                    while (oldest is not null && !oldest.Value.File.Idle)
-                        oldest = oldest.Previous;
-
-                    if (oldest is null)
-                        return new(files, path);
-
-                    Remove(oldest);
-                }
-
-                node = _recent.AddFirst(new Entry(path, new(files, path, version)));
-                _paths.Add(path, node);
+                TrimIdle(_capacity - 1);
+                file = new(this, source);
+                source.Resident = _resident.AddFirst(file);
             }
-
-            node.Value.File.Retain();
+            file.Readers++;
         }
 
         try
         {
-            // Readers opening the same file share one open. Other files can open and read concurrently.
-            node.Value.File.EnsureOpen();
+            // Lazy shares the physical open while other archives remain independently readable.
+            _ = file.Stream;
 
-            return node.Value.File;
+            return file;
         }
         catch
         {
             lock (_gate)
-                if (node.List is not null)
-                    Remove(node);
-
-            node.Value.File.Dispose();
+            {
+                file.Readers--;
+                if (source.Resident?.Value == file)
+                    Remove(source.Resident);
+            }
             throw;
         }
     }
 
-    private void Remove(LinkedListNode<Entry> node)
+    private void TrimIdle(int target)
     {
-        _recent.Remove(node);
-        _paths.Remove(node.Value.Path);
-        node.Value.File.Dispose();
+        var node = _resident.Last;
+        while (_resident.Count > target && node is not null)
+        {
+            var previous = node.Previous;
+            if (node.Value.Readers == 0)
+                Remove(node);
+            node = previous;
+        }
+    }
+
+    private void Remove(LinkedListNode<ArchiveFile> node)
+    {
+        _resident.Remove(node);
+        node.Value.Source.Resident = null;
+        node.Value.Close(keepIdentity: _owners > 0);
+    }
+
+    private void Release(ArchiveFile file)
+    {
+        lock (_gate)
+        {
+            file.Readers--;
+            if (file.Readers == 0 && (_owners == 0 || _resident.Count > _capacity))
+                Remove(file.Source.Resident!);
+        }
     }
 
     public void Dispose()
     {
         lock (_gate)
         {
-            _closed = true;
-            while (_recent.Last is { } oldest)
-                Remove(oldest);
+            if (--_owners == 0)
+                TrimIdle(0);
         }
     }
 
-    internal sealed class ArchiveFile : IDisposable
+    internal sealed class ArchiveSource(string path)
+    {
+        internal LinkedListNode<ArchiveFile>? Resident { get; set; }
+        internal long Length { get; private set; } = -1;
+        private sealed record DirectoryRange(long HeaderSize, long TableOffset);
+        private DirectoryRange? _directory;
+        private byte[]? _digest;
+        private DateTime? _modifiedUtc;
+        private bool _unreadableDirectory;
+
+        internal FileStream Open(IInstallationFiles files)
+        {
+            var stream = files.OpenArchiveRead(path);
+            try
+            {
+                long length = stream.Length;
+                if (Length >= 0 && (Length != length || _unreadableDirectory ||
+                    (_modifiedUtc.HasValue && File.GetLastWriteTimeUtc(stream.SafeFileHandle) != _modifiedUtc) ||
+                    (_digest is not null && !_digest.AsSpan().SequenceEqual(HashDirectory(stream, _directory!)))))
+                {
+                    throw new InvalidDataException($"Archive '{Path.GetFileName(path)}' changed. Reopen the AA2 installation.");
+                }
+
+                Length = length;
+
+                return stream;
+            }
+            catch
+            {
+                stream.Dispose();
+                throw;
+            }
+        }
+
+        internal void RememberDirectory(long headerSize, long tableOffset)
+        {
+            _directory = new(headerSize, tableOffset);
+        }
+
+        internal void CaptureIdentity(FileStream stream)
+        {
+            try
+            {
+                // Capture the old descriptor before eviction. An Android provider can cache metadata for the path.
+                if (!OperatingSystem.IsAndroid())
+                    _modifiedUtc ??= File.GetLastWriteTimeUtc(stream.SafeFileHandle);
+
+                if (_directory is not null)
+                    _digest ??= HashDirectory(stream, _directory);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                _unreadableDirectory = true;
+            }
+        }
+
+        private static byte[] HashDirectory(FileStream stream, DirectoryRange directory)
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            Append(0, directory.HeaderSize);
+            Append(directory.TableOffset, stream.Length - directory.TableOffset);
+
+            return hash.GetHashAndReset();
+
+            void Append(long offset, long length)
+            {
+                Span<byte> buffer = stackalloc byte[8192];
+                while (length > 0)
+                {
+                    int count = RandomAccess.Read(stream.SafeFileHandle, buffer[..(int)Math.Min(length, buffer.Length)], offset);
+                    if (count == 0)
+                        throw new EndOfStreamException();
+
+                    hash.AppendData(buffer[..count]);
+                    offset += count;
+                    length -= count;
+                }
+            }
+        }
+    }
+
+    internal sealed class ArchiveFile(ArchiveFileCache cache, ArchiveSource source) : IDisposable
     {
         private sealed record OpenFile(FileStream Stream)
         {
             internal SafeFileHandle Handle { get; } = Stream.SafeFileHandle;
         }
 
-        private readonly Lazy<OpenFile> _file;
-        // Each resident file has one cache reference plus one for each active reader.
-        private int _references = 1;
-        internal ArchiveFileVersion? Version { get; }
-        internal bool Idle => Volatile.Read(ref _references) == 1;
-        internal SafeFileHandle Handle => _file.Value.Handle;
-
-        internal ArchiveFile(IInstallationFiles files, string path, ArchiveFileVersion? version = null)
-        {
-            Version = version;
-            _file = new(Open);
-
-            OpenFile Open()
-            {
-                return new(version.HasValue ? files.OpenArchiveRead(path) : files.OpenRead(path));
-            }
-        }
-
-        internal void EnsureOpen()
-        {
-            _ = _file.Value;
-        }
-
-        internal void Retain()
-        {
-            Interlocked.Increment(ref _references);
-        }
+        private readonly Lazy<OpenFile> _opened = new(() => new(source.Open(cache._files)));
+        internal ArchiveSource Source { get; } = source;
+        internal FileStream Stream => _opened.Value.Stream;
+        internal long Length => Source.Length;
+        internal int Readers { get; set; }
 
         internal byte[] ReadBytes(long offset, int length)
         {
             var bytes = new byte[length];
+            var handle = _opened.Value.Handle;
             int completed = 0;
             while (completed < length)
             {
-                int read = RandomAccess.Read(Handle, bytes.AsSpan(completed), offset + completed);
+                int read = RandomAccess.Read(handle, bytes.AsSpan(completed), offset + completed);
                 if (read == 0)
                     throw new EndOfStreamException();
 
@@ -152,10 +340,19 @@ internal sealed class ArchiveFileCache(IInstallationFiles files) : IDisposable
             return bytes;
         }
 
+        internal void Close(bool keepIdentity)
+        {
+            if (!_opened.IsValueCreated)
+                return;
+
+            using var stream = _opened.Value.Stream;
+            if (keepIdentity)
+                Source.CaptureIdentity(stream);
+        }
+
         public void Dispose()
         {
-            if (Interlocked.Decrement(ref _references) == 0 && _file.IsValueCreated)
-                _file.Value.Stream.Dispose();
+            cache.Release(this);
         }
     }
 }

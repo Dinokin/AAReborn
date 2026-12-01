@@ -2,8 +2,11 @@ using System.Globalization;
 using Godot;
 using AAReborn.Audio;
 using AAReborn.Content.Original;
+using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Archives;
+using AAReborn.Settings;
 using AAReborn.Storage.Installation;
+using AAReborn.Storage.Settings;
 
 namespace AAReborn.AssetLoading;
 
@@ -44,6 +47,12 @@ public partial class Assets : Node
     private static string _installationConfigurationError = "";
 
     internal event Action? Closing;
+    internal event Action<OriginalSettingsFormat>? Mounted;
+    internal Task<string?> MountTask { get; private set; } = Task.FromResult<string?>(null);
+    private sealed record PreparedMount(Installation Reader, byte[]? TitleArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
+    private sealed record MountRequest(CancellationTokenSource Stop, Task<PreparedMount> Preparation, AssetByteCache Cache);
+    private MountRequest? _opening;
+    private readonly List<Task> _retiringMounts = [];
 
     public override void _EnterTree()
     {
@@ -60,21 +69,28 @@ public partial class Assets : Node
     {
         LastError = _installationConfigurationError;
         if (_configuredFiles is { } files)
-            Open(files);
+            _ = OpenAsync(files);
     }
 
     public override void _ExitTree()
     {
+        var cancelled = _opening;
+        _opening = null;
+        RetireMount(cancelled);
+        Task.WhenAll(_retiringMounts).GetAwaiter().GetResult();
+        _retiringMounts.Clear();
         Closing?.Invoke();
         ClassCacheGeneration++;
         CloseClassVoices();
         Task.WhenAll(_closingVoiceReaders).GetAwaiter().GetResult();
         _closingVoiceReaders.Clear();
+        Installation? previous;
         lock (_installationGate)
         {
-            _installation?.Dispose();
+            previous = _installation;
             _installation = null;
         }
+        previous?.Dispose();
 
         _configuredFiles = null;
         _textures.Clear();
@@ -106,9 +122,9 @@ public partial class Assets : Node
         });
     }
 
-    internal void ClearDecodedArchiveCache()
+    internal void SetAssetCacheSizeMiB(int sizeMiB)
     {
-        _installation?.ClearDecodedArchiveCache();
+        _installation?.Cache.SetSizeMiB(sizeMiB);
     }
 
     internal static void ResetClassCaches(bool classActive)
@@ -120,7 +136,6 @@ public partial class Assets : Node
         {
             assets.ClassCacheGeneration++;
             assets.CloseClassVoices();
-            assets._installation?.ResetArchiveFiles(classActive);
             assets._classVoices = classActive && assets._installation is { } installation ? new(installation) : null;
             assets._menuVoices.Clear();
         }
@@ -148,22 +163,9 @@ public partial class Assets : Node
         if (_installation is null)
             return null;
 
-        var files = _installation.Files;
-        var path = Path.Combine(files.DataDirectory, "aaface-items.txt");
-
         try
         {
-            if (!files.FileExists(path))
-                return null;
-
-            using var stream = files.OpenRead(path);
-            if (stream.Length > MaximumFaceNamesBytes)
-                return null;
-
-            var bytes = new byte[(int)stream.Length];
-            stream.ReadExactly(bytes);
-
-            return bytes;
+            return _installation.ReadLoose(Path.Combine(_installation.Files.DataDirectory, "aaface-items.txt"), MaximumFaceNamesBytes);
         }
         catch (Exception error) when (IsAssetError(error))
         {
@@ -288,33 +290,95 @@ public partial class Assets : Node
         }
     }
 
-    internal void Open(IInstallationFiles files)
+    internal Task<string?> OpenAsync(IInstallationFiles files)
     {
-        Installation? candidate = null;
+        var previous = _opening;
+        previous?.Cache.Close();
+        var stop = new CancellationTokenSource();
+        var cache = new AssetByteCache();
+        bool firstMount = _installation is null;
+        var request = new MountRequest(stop, Task.Run(() => PrepareMount(files, cache, firstMount, stop.Token), stop.Token), cache);
+        _opening = request;
+        MountTask = PublishMount(request);
+        // A cancelled waiter can resume immediately and must see the replacement task.
+        RetireMount(previous);
+
+        return MountTask;
+    }
+
+    private static PreparedMount PrepareMount(IInstallationFiles files, AssetByteCache cache, bool firstMount, CancellationToken cancellation)
+    {
+        var settings = SettingsFile.Read(files);
+        // A replacement starts caching only after the previous installation releases its budget.
+        if (firstMount)
+            cache.SetSizeMiB(GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
+        var reader = new Installation(files, cache, cancellation);
         try
         {
-            string dataDirectory = files.DataDirectory;
-            if (!files.FilesIn(dataDirectory).Any(static file => Path.GetExtension(file).ToLowerInvariant() is ".pp" or ".ppx"))
-            {
-                LastError = $"The configured AA2 data folder is missing or contains no .pp/.ppx archives:\n{dataDirectory}";
+            cancellation.ThrowIfCancellationRequested();
+            var art = reader.Read(UiPack, "sp_14_00_00.bmp");
+            var cue = reader.Read(AudioPack, "dse_00_00.wav");
+            if (art is not null && cue is not null)
+                _ = reader.Personalities.Value;
 
-                return;
-            }
+            return new(reader, art, cue, settings);
+        }
+        catch
+        {
+            reader.Dispose();
+            throw;
+        }
+    }
 
-            candidate = new Installation(files);
-            var titleBackgroundBytes = candidate.Read(UiPack, "sp_14_00_00.bmp");
-            var background = DecodeTexture(titleBackgroundBytes, "sp_14_00_00.bmp");
-            var candidateInstallation = candidate;
-            var menuCueBytes = candidate.Read(AudioPack, "dse_00_00.wav");
-            var cue = candidateInstallation.Decode(menuCueBytes, "dse_00_00.wav");
+    private void RetireMount(MountRequest? request)
+    {
+        if (request is null)
+            return;
+
+        request.Stop.Cancel();
+        _retiringMounts.RemoveAll(static task => task.IsCompletedSuccessfully);
+        _retiringMounts.Add(ReleasePreparedMount(request));
+    }
+
+    private static async Task ReleasePreparedMount(MountRequest request)
+    {
+        try
+        {
+            // Exit can wait for this worker without pumping the Godot synchronization context.
+            var prepared = await request.Preparation.ConfigureAwait(false);
+            prepared.Reader.Dispose();
+        }
+        catch (Exception error) when (error is OperationCanceledException || IsAssetError(error))
+        {
+            // A failed preparation already released its archive handles.
+        }
+        finally
+        {
+            request.Stop.Dispose();
+        }
+    }
+
+    private async Task<string?> PublishMount(MountRequest request)
+    {
+        const string superseded = "The installation selection changed.";
+        Installation? candidate = null;
+        OriginalSettingsFormat settings;
+        Texture2D? background = null;
+        AudioStream? cue = null;
+        try
+        {
+            var prepared = await request.Preparation.WaitAsync(request.Stop.Token);
+            if (_opening != request)
+                return superseded;
+
+            candidate = prepared.Reader;
+            settings = prepared.Settings;
+            background = DecodeTexture(prepared.TitleArt, "sp_14_00_00.bmp");
+            cue = candidate.Decode(prepared.MenuCue, "dse_00_00.wav");
             if (background is null || cue is null)
-            {
-                LastError = $"The configured AA2 data folder is missing the original title artwork or menu sounds.\n{dataDirectory}";
+                throw new InvalidDataException($"The configured AA2 data folder is missing the original title artwork or menu sounds.\n{candidate.Files.DataDirectory}");
 
-                return;
-            }
-
-            if (files is AndroidInstallationFiles android)
+            if (candidate.Files is AndroidInstallationFiles android)
                 android.CompleteMount();
 
             var previous = _installation;
@@ -332,24 +396,43 @@ public partial class Assets : Node
             {
                 _installation = candidate;
                 candidate = null;
-                if (previous is not null)
-                    ResetClassCaches(classActive: _classVoices is not null);
             }
-
-            previous?.Dispose();
-            var backgroundCacheKey = $"{UiPack}/{background.ResourceName}";
-            _textures.Add(backgroundCacheKey, background);
+            if (previous is not null)
+            {
+                ResetClassCaches(classActive: _classVoices is not null);
+                previous.Dispose();
+                SetAssetCacheSizeMiB(GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
+            }
+            _textures.Add($"{UiPack}/{background.ResourceName}", background);
             _sounds.Add(cue.ResourceName, cue);
+            background = null;
+            cue = null;
             LastError = "";
         }
-        catch (Exception error) when (IsAssetError(error))
+        catch (Exception error) when (error is OperationCanceledException || IsAssetError(error))
         {
+            if (_opening != request)
+                return superseded;
+
             LastError = error.Message;
+
+            return LastError;
         }
         finally
         {
+            if (_opening == request)
+            {
+                _opening = null;
+                request.Stop.Dispose();
+            }
             candidate?.Dispose();
+            background?.Dispose();
+            cue?.Dispose();
         }
+
+        Mounted?.Invoke(settings);
+
+        return null;
     }
 
     private Installation CopyInstallation()
@@ -445,27 +528,56 @@ public partial class Assets : Node
         private readonly PpxAssetIndex _packed;
         private readonly PpAssetIndex _retail;
         private readonly bool _ownsArchiveFiles;
-        private ArchiveFileCache? _archiveFiles;
+        private readonly ArchiveFileCache _archiveFiles;
+        internal AssetByteCache Cache { get; }
         internal Lazy<OriginalPersonalityCatalog> Personalities { get; }
         internal Lazy<SubtitleCatalog> Subtitles { get; }
 
-        public Installation(IInstallationFiles files) : this(files, new PpxAssetIndex(files))
+        public Installation(IInstallationFiles files, AssetByteCache cache, CancellationToken cancellation) : this(files, cache, null, cancellation)
         {
-            _ownsArchiveFiles = true;
         }
 
-        public Installation(Installation source) : this(source.Files, new PpxAssetIndex(source._packed))
+        public Installation(Installation source) : this(source.Files, source.Cache, source, default)
         {
-            _archiveFiles = Volatile.Read(ref source._archiveFiles);
         }
 
-        private Installation(IInstallationFiles files, PpxAssetIndex packed)
+        private Installation(IInstallationFiles files, AssetByteCache cache, Installation? source, CancellationToken cancellation)
         {
             Files = files;
-            _packed = packed;
-            _retail = new PpAssetIndex(files);
-            Personalities = new Lazy<OriginalPersonalityCatalog>(() => new OriginalPersonalityCatalog(MemberPacks, Read));
-            Subtitles = new Lazy<SubtitleCatalog>(() => SubtitleCatalog.Load(files));
+            Cache = cache;
+            if (source is null)
+            {
+                _ownsArchiveFiles = true;
+                _archiveFiles = new(files);
+                try
+                {
+                    _archiveFiles.StartWarming(cancellation);
+                    _packed = new(_archiveFiles, Cache, cancellation);
+                    _retail = new(_archiveFiles, Cache);
+                }
+                catch
+                {
+                    _archiveFiles.StopWarming();
+                    _archiveFiles.Dispose();
+                    throw;
+                }
+            }
+            else
+            {
+                // DEVIATION: Reborn gave each worker a private PPX cache; now workers share the mounted asset cache. Reason: one RAM budget covers all readers.
+                _archiveFiles = source._archiveFiles;
+                _packed = source._packed;
+                _retail = source._retail;
+                _archiveFiles.Retain();
+            }
+
+            Personalities = source?.Personalities ?? new Lazy<OriginalPersonalityCatalog>(() => new OriginalPersonalityCatalog(MemberPacks, Read));
+            Subtitles = source?.Subtitles ?? new Lazy<SubtitleCatalog>(() => SubtitleCatalog.Load(files, ReadSubtitleFile));
+        }
+
+        private byte[]? ReadSubtitleFile(string path)
+        {
+            return ReadLoose(path, Array.MaxLength);
         }
 
         public byte[]? Read(string pack, string member)
@@ -485,9 +597,7 @@ public partial class Assets : Node
                     return shadowed;
             }
 
-            var handles = Volatile.Read(ref _archiveFiles);
-
-            return _packed.Read(pack, member, handles) ?? _retail.Read(pack, member, handles);
+            return _packed.Read(pack, member) ?? _retail.Read(pack, member);
         }
 
         private static bool IsLeaf(string name)
@@ -588,22 +698,43 @@ public partial class Assets : Node
             return ids.ToArray();
         }
 
-        private byte[]? ReadLoose(string path)
+        internal byte[]? ReadLoose(string path, int maximumBytes = MaximumLooseBytes)
         {
             if (!Files.FileExists(path))
                 return null;
 
             using var stream = Files.OpenRead(path);
-            if (stream.Length > MaximumLooseBytes)
+            long length = stream.Length;
+            if (length > maximumBytes)
             {
                 var oversizedAssetMessage = $"Asset exceeds the supported size: {Path.GetFileName(path)}.";
                 throw new InvalidDataException(oversizedAssetMessage);
             }
 
-            var bytes = new byte[(int)stream.Length];
-            stream.ReadExactly(bytes);
+            DateTime modified;
+            try
+            {
+                modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                return ReadBytes();
+            }
+            if (modified <= DateTime.UnixEpoch)
+                return ReadBytes();
 
-            return bytes;
+            // Android document listings can keep an old timestamp. Use the opened file for revision checks.
+            var key = new AssetByteCache.Key(AssetByteCache.Source.LooseFile, OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path);
+
+            return Cache.Read(key, (int)length, ReadBytes, modified.Ticks);
+
+            byte[] ReadBytes()
+            {
+                var bytes = new byte[(int)length];
+                stream.ReadExactly(bytes);
+
+                return bytes;
+            }
         }
 
         public AudioStream? Decode(byte[]? bytes, string name)
@@ -637,19 +768,12 @@ public partial class Assets : Node
         public void Dispose()
         {
             if (_ownsArchiveFiles)
-                ResetArchiveFiles(classActive: false);
+            {
+                Cache.Close();
+                _archiveFiles.StopWarming();
+            }
 
-            _packed.Dispose();
-        }
-
-        public void ResetArchiveFiles(bool classActive)
-        {
-            Interlocked.Exchange(ref _archiveFiles, classActive ? new(Files) : null)?.Dispose();
-        }
-
-        public void ClearDecodedArchiveCache()
-        {
-            _packed.ClearDecodedCache();
+            _archiveFiles.Dispose();
         }
     }
 }

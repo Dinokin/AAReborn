@@ -1035,7 +1035,16 @@ public partial class SettingsScreen : Control
             }
         }
 
-        numberInput.TextChanged += ApplyNumber;
+        if (key == GameSettings.AssetCacheSizeKey)
+        {
+            numberInput.TooltipText = "Enter 0 to turn off asset caching.";
+            // Apply the complete size once. Typing the first digit could otherwise evict most of the cache.
+            numberInput.FocusExited += () => ApplyNumber(numberInput.Text);
+        }
+        else
+        {
+            numberInput.TextChanged += ApplyNumber;
+        }
         numberInput.FocusExited += Refresh;
         numberInput.TextSubmitted += _ => numberInput.ReleaseFocus();
     }

@@ -2,7 +2,6 @@ using System.Text.Json;
 using Godot;
 using File = System.IO.File;
 using AAReborn.AssetLoading;
-using AAReborn.Settings;
 using AAReborn.Storage.Installation;
 
 namespace AAReborn.Scenes;
@@ -35,18 +34,11 @@ public partial class GameInstance : Node
         Assets.ConfigureFiles(location.Directory is { } directory ? new DesktopInstallationFiles(directory) : null, location.Error);
     }
 
-    internal static string? OpenAndroidFolder(string treeUri)
+    internal static async Task<string?> OpenAndroidFolderAsync(string treeUri)
     {
         try
         {
-            var files = new AndroidInstallationFiles(treeUri);
-            Assets.Instance.Open(files);
-            if (Assets.Instance.OpenedFiles != files)
-                return Assets.Instance.LastError;
-
-            GameSettings.Instance.LoadInstallationSettings();
-
-            return null;
+            return await Assets.Instance.OpenAsync(new AndroidInstallationFiles(treeUri));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or JsonException)
         {

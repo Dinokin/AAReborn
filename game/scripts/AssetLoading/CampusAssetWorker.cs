@@ -6,6 +6,7 @@ internal sealed class CampusAssetWorker : IDisposable
 
     private readonly object _gate = new();
     private readonly Thread _worker;
+    private readonly Assets _source;
     private Action? _request;
     private PreparedAsset? _prepared;
     private bool _busy;
@@ -13,6 +14,8 @@ internal sealed class CampusAssetWorker : IDisposable
 
     internal CampusAssetWorker(Assets assets)
     {
+        _source = assets;
+        assets.Closing += Dispose;
         _worker = new Thread(() => Run(assets))
         {
             IsBackground = true,
@@ -66,8 +69,9 @@ internal sealed class CampusAssetWorker : IDisposable
 
     public void Dispose()
     {
+        _source.Closing -= Dispose;
         Close()?.Dispose();
-        // Only CPU preparation runs here, so teardown can release the private archive cache without waiting on rendering.
+        // CPU preparation can finish without waiting on rendering.
         _worker.Join();
     }
 
@@ -90,7 +94,6 @@ internal sealed class CampusAssetWorker : IDisposable
     {
         try
         {
-            // The shared PPX reader holds its cache lock through decompression.
             using var assets = new Assets.BackgroundReadScope(source);
             while (true)
             {
