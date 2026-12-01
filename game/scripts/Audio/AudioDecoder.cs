@@ -73,11 +73,6 @@ internal static class AudioDecoder
     private const int OggHeaderBytes = 27;
     private const int OggFullSegmentBytes = byte.MaxValue;
 
-    static AudioDecoder()
-    {
-        OpusCodecFactory.AttemptToUseNativeLibrary = false;
-    }
-
     internal static void LoopWaveToEnd(AudioStreamWav wave, int firstFrame)
     {
         // Godot's WAV mixer can read the loop's end frame.
