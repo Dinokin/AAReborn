@@ -886,11 +886,12 @@ internal sealed partial class CampusAutonomy
             {
                 routine.ContactTarget = targetSeat;
             }
-            else if (UsesPublicContactPursuit(routine))
+            else if (!routine.ObservingFight)
             {
                 var points = ApproachPath(location.Room, location.Pose.Origin, partner.Pose.Origin, ConversationSpacing);
                 routine.Points.Clear();
-                foreach (var point in points) routine.Points.Enqueue(point);
+                foreach (var point in points)
+                    routine.Points.Enqueue(point);
             }
         }
 
