@@ -200,9 +200,7 @@ internal sealed partial class CampusAutonomy
         if (linkState is null)
         {
             if (!PrepareOrdinaryLink(routine))
-            {
-                routine.Stage = RoutineStage.PendingRoute;
-            }
+                WaitForOrdinaryLinkRoute(routine);
 
             return true;
         }
@@ -228,9 +226,7 @@ internal sealed partial class CampusAutonomy
                      routine.Stage is RoutineStage.RoomEntry or RoutineStage.Approach && !routine.MotionPending)
             {
                 if (!PrepareOrdinaryLink(routine))
-                {
-                    routine.Stage = RoutineStage.PendingRoute;
-                }
+                    WaitForOrdinaryLinkRoute(routine);
             }
 
             return true;
@@ -335,7 +331,7 @@ internal sealed partial class CampusAutonomy
         }
         else if (!PrepareOrdinaryLink(routine))
         {
-            routine.Stage = RoutineStage.PendingRoute;
+            WaitForOrdinaryLinkRoute(routine);
         }
     }
 
@@ -343,7 +339,7 @@ internal sealed partial class CampusAutonomy
     {
         if (routine.ExitFrame is null || _world.Routes.Crossing(sourceRoom, routine.NextRoom, routine.ExitFrame) is not { } spawn)
         {
-            routine.Stage = RoutineStage.PendingRoute;
+            WaitForOrdinaryLinkRoute(routine);
 
             return;
         }
@@ -359,8 +355,15 @@ internal sealed partial class CampusAutonomy
         }
         else if (!PrepareOrdinaryLink(routine))
         {
-            routine.Stage = RoutineStage.PendingRoute;
+            WaitForOrdinaryLinkRoute(routine);
         }
+    }
+
+    private void WaitForOrdinaryLinkRoute(Routine routine)
+    {
+        routine.Stage = RoutineStage.PendingRoute;
+        routine.Points.Clear();
+        StopRouteMotion(routine);
     }
 
     private void BeginOrdinaryLinkFacing(Routine routine, Transform3D actor, Vector3 targetOrigin)
@@ -430,16 +433,19 @@ internal sealed partial class CampusAutonomy
         {
             if (!PrepareOrdinaryLink(routine))
             {
-                routine.Stage = RoutineStage.PendingRoute;
+                WaitForOrdinaryLinkRoute(routine);
 
                 return true;
             }
         }
+        if (routine.Stage == RoutineStage.PendingRoute)
+            return true;
+
         if (routine.Stage is RoutineStage.Approach or RoutineStage.Following)
         {
             if (!PrepareOrdinaryLink(routine, publishMovement: false))
             {
-                routine.Stage = RoutineStage.PendingRoute;
+                WaitForOrdinaryLinkRoute(routine);
 
                 return true;
             }

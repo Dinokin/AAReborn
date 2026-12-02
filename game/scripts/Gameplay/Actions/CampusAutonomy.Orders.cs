@@ -322,6 +322,8 @@ internal sealed partial class CampusAutonomy
             routine.Points.Clear();
             if (!PrepareLeg(routine))
             {
+                StopRouteMotion(routine);
+
                 return;
             }
         }
