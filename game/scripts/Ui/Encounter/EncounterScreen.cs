@@ -18,7 +18,10 @@ namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen : Control
 {
-    internal sealed record BuildContext(CampusEncounterSession Session, IReadOnlyList<EncounterStyle> Styles, CampusPeriod Period);
+    internal sealed record BuildContext(CampusEncounterSession Session, IReadOnlyList<EncounterStyle> Styles, CampusPeriod Period)
+    {
+        internal EncounterMotion.PreparedPair? PreparedModels { get; init; }
+    }
 
     internal Func<double, bool>? PublicReactionStopsEncounter
     {
@@ -96,7 +99,7 @@ public partial class EncounterScreen : Control
                     InitializeAppearance = recipientAppearance.Initialize,
                     AppearanceLoaded = recipientAppearance.Loaded
                 },
-                new(session.PlaybackRoles, request.Route));
+                new(session.PlaybackRoles, request.Route) { Models = context.PreparedModels });
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
             string member = FormattableString.Invariant(cameraName);

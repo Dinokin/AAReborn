@@ -79,6 +79,7 @@ public partial class Assets : Node
         RetireMount(cancelled);
         Task.WhenAll(_retiringMounts).GetAwaiter().GetResult();
         _retiringMounts.Clear();
+        StopBackgroundReads();
         Closing?.Invoke();
         ClassCacheGeneration++;
         CloseClassVoices();

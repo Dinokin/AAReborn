@@ -84,6 +84,7 @@ public partial class CampusScreen
         if (_worldEncounter is not null || _autonomy is null || !request.ModuleStarted && !request.Includes(_details.PlayerSeat))
             return null;
 
+        CancelConversationPartner();
         var appearances = new EncounterAppearances(_world.SchoolDay.Appearance(request.InitiatorSeat), _world.SchoolDay.Appearance(request.RecipientSeat));
         _worldEncounter = request;
         if (!request.ModuleStarted)

@@ -25,7 +25,7 @@ public partial class EncounterScreen
         internal readonly bool Initiator = initiator;
         internal readonly AudioStreamPlayer Player = player;
         internal readonly HashSet<int> Played = [];
-        internal readonly Queue<EncounterVoiceTable.Entry> Queued = [];
+        internal readonly Queue<QueuedEncounterVoice> Queued = [];
         internal EncounterVoiceTable.Entry? Current;
         internal VoiceMouth? Mouth;
         internal bool RepeatsPreClimaxVoice;
@@ -135,13 +135,15 @@ public partial class EncounterScreen
         }
     }
 
+    private readonly record struct QueuedEncounterVoice(EncounterVoiceTable.Entry Entry, QueuedDialogueVoice? Preparation);
+
     private void TickEncounterQueuedAudio()
     {
         // 4806D0 advances the phase before 49BAB0 starts queued speech.
         foreach (var speaker in _encounterSpeakers)
         {
             if (!speaker.Player.Playing && speaker.Queued.TryDequeue(out var queued))
-                PlayEncounterEntry(speaker, queued);
+                PlayEncounterEntry(speaker, queued.Entry, queued.Preparation?.TakeIfReady());
         }
     }
 
@@ -291,7 +293,7 @@ public partial class EncounterScreen
     {
         foreach (var speaker in _encounterSpeakers)
         {
-            speaker.Queued.Clear();
+            DiscardQueuedEncounterVoices(speaker);
             StopEncounterVoice(speaker);
         }
         foreach (var effect in _encounterEffects.Values)
@@ -302,6 +304,12 @@ public partial class EncounterScreen
     {
         speaker.Player.Stop();
         _subtitles.Clear(speaker.Player);
+    }
+
+    private static void DiscardQueuedEncounterVoices(EncounterSpeaker speaker)
+    {
+        while (speaker.Queued.TryDequeue(out var queued))
+            queued.Preparation?.Discard();
     }
 
     private bool PlayEncounterVoice(EncounterSpeaker speaker, int voiceKind, bool force = false)
@@ -331,17 +339,16 @@ public partial class EncounterScreen
     private void PlayDirectEncounterVoice(EncounterSpeaker speaker, EncounterVoiceTable.Entry entry)
     {
         // 49B260 clears the queue only for direct dispatch.
-        speaker.Queued.Clear();
+        DiscardQueuedEncounterVoices(speaker);
         PlayEncounterEntry(speaker, entry);
     }
 
-    private void PlayEncounterEntry(EncounterSpeaker speaker, EncounterVoiceTable.Entry voiceEntry)
+    private void PlayEncounterEntry(EncounterSpeaker speaker, EncounterVoiceTable.Entry voiceEntry, PreparedDialogueVoice? prepared = null)
     {
         // 49B260 keeps the selection even when the audio resource is unavailable.
         speaker.Current = voiceEntry;
         speaker.Played.Add(voiceEntry.SourceRecord);
-        string suffix = "_" + voiceEntry.Stem;
-        if (CharacterVoice.LoadLine(Assets.Instance, speaker.Member.Personality, suffix) is not { } stream)
+        if ((prepared?.Stream ?? CharacterVoice.LoadLine(Assets.Instance, speaker.Member.Personality, "_" + voiceEntry.Stem)) is not { } stream)
         {
             StopEncounterVoice(speaker);
             speaker.Mouth = null;
@@ -351,9 +358,12 @@ public partial class EncounterScreen
 
         string voiceMemberName = stream.ResourceName;
         if (voiceEntry.Loop)
+        {
             stream = LoopEncounterStream(stream, "Unsupported encounter voice stream.");
+            prepared?.Stream.Dispose();
+        }
 
-        speaker.Mouth = new VoiceMouth(stream);
+        speaker.Mouth = prepared?.Mouth ?? new VoiceMouth(stream);
         SelectEncounterVoiceFace(speaker, voiceEntry);
         speaker.Player.Stream = stream;
         var player = speaker.Player;
@@ -420,12 +430,19 @@ public partial class EncounterScreen
             () => Random.Shared.Next());
         if (interlude is not null)
         {
-            speaker.Queued.Enqueue(interlude);
+            QueueEncounterVoice(speaker, interlude);
         }
 
-        speaker.Queued.Enqueue(pair.Second.Voice);
+        QueueEncounterVoice(speaker, pair.Second.Voice);
 
         return true;
+    }
+
+    private static void QueueEncounterVoice(EncounterSpeaker speaker, EncounterVoiceTable.Entry entry)
+    {
+        var resource = CharacterVoice.ResolveLine(Assets.Instance, speaker.Member.Personality, "_" + entry.Stem);
+        var preparation = resource is null ? null : new QueuedDialogueVoice(resource, animateMouth: !entry.Loop);
+        speaker.Queued.Enqueue(new(entry, preparation));
     }
 
     private EncounterVoiceTable.Context EncounterVoiceContext(EncounterSpeaker speaker, EncounterVoiceCondition eventFlags)

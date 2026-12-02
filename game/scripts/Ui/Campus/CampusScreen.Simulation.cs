@@ -41,6 +41,7 @@ public partial class CampusScreen
 
     public override void _ExitTree()
     {
+        CancelConversationPartner();
         GameSession.Instance.DetachCampusClock(_periodClock);
         ClearAssetPreparation();
         _events.Cancel();
@@ -61,6 +62,7 @@ public partial class CampusScreen
             return;
 
         AdvanceCampusSimulation(delta);
+        CancelAbandonedConversationPreparation();
         // DEVIATION: original sampled campus music each render frame; now it samples each physics tick. Reason: its decisions read the updated NPC states.
         if (_periodTransition is null && !_encounterTerminalActive)
             UpdateCampusMusic(delta);

@@ -6,39 +6,6 @@ namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
-    private sealed class QueuedDialogueVoice
-    {
-        private readonly CancellationTokenSource _cancellation = new();
-        private readonly Task<PreparedDialogueVoice?> _preparation;
-        internal PersonalityResource Resource { get; }
-        internal bool Ready => _preparation.IsCompleted;
-
-        internal QueuedDialogueVoice(PersonalityResource resource, bool animateMouth)
-        {
-            Resource = resource;
-            _preparation = Assets.Instance.PrepareDialogueVoice(resource, animateMouth, _cancellation.Token);
-        }
-
-        internal PreparedDialogueVoice? Take()
-        {
-            _cancellation.Dispose();
-
-            return _preparation.GetAwaiter().GetResult();
-        }
-
-        internal void Discard()
-        {
-            _cancellation.Cancel();
-            _cancellation.Dispose();
-            _ = _preparation.ContinueWith(Release, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-
-            static void Release(Task<PreparedDialogueVoice?> finished)
-            {
-                finished.Result?.Stream.Dispose();
-            }
-        }
-    }
-
     private QueuedDialogueVoice? _currentLineVoice;
     private QueuedDialogueVoice? _nextLineVoice;
     private Action<PreparedDialogueVoice?>? _presentLineVoice;

@@ -394,7 +394,8 @@ public partial class CharacterPreview : TextureRect
         int? conversationClip = null,
         CharacterModel.EncounterOutfit? previewOutfit = null,
         CharacterModel.ConversationLiquid? conversationLiquid = null,
-        CharacterModel.ConversationClothing? conversationClothing = null)
+        CharacterModel.ConversationClothing? conversationClothing = null,
+        CharacterModel.PreparedEncounterModels? preparedModels = null)
     {
         var previousAnimation = EditorInput && !resetCamera ? _editorAnimation : null;
         var previousChest = EditorInput && !resetCamera ? _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics") : null;
@@ -433,7 +434,7 @@ public partial class CharacterPreview : TextureRect
                 bindPalette: update => _updatePalette = update,
                 previewOutfit: previewOutfit,
                 bindShape: EditorInput ? update => _updateShape = update : null,
-                bindAppearance: EditorInput ? update => _updateAppearance = update : null, conversation: presentation);
+                bindAppearance: EditorInput ? update => _updateAppearance = update : null, conversation: presentation, preparedModels: preparedModels);
             if (presentation.Appearance.HasValue)
                 _conversationWardrobe = new(selected, useCase, presentation);
             AttachModel(built);

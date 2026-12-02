@@ -6,6 +6,10 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
+    internal bool IsApproachingPlayerConversation(int seat)
+    {
+        return _routines.TryGetValue(seat, out var routine) && routine is { Stage: RoutineStage.Approach, Plan.TargetSeat: { } partner } && IsManualPlayer(partner);
+    }
 
     private bool PrepareLeg(Routine routine)
     {
@@ -70,7 +74,13 @@ internal sealed partial class CampusAutonomy
                 targetPoint,
                 clearance);
 
-            return QueueLeg(routine, RoutineStage.Approach, points);
+            bool queued = QueueLeg(routine, RoutineStage.Approach, points);
+            if (queued && points.Length != 0 && plan.TargetSeat is { } partner && IsManualPlayer(partner) &&
+                !routine.TracksLeader && !routine.ObservingFight && routine.Gathering is null && !IsPairedActivity(plan.Action) && !CampusGroupRules.Supports(plan.Action) &&
+                plan.Action is not (TogetherForeverAction or MurderAction or PregnancyRevealAction))
+                PlayerConversationApproaching?.Invoke(routine.Seat);
+
+            return queued;
         }
 
         if (routine.TravelOnly)

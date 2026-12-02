@@ -561,6 +561,8 @@ internal sealed partial class CampusConversation : Control
         BeginLines(Phase.Greeting, greeting);
     }
 
+    internal CharacterModel.PreparedEncounterModels? PreparedPartner { get; set; }
+
     private void DisplayParticipant(CharacterPreview preview, int seat, int clip, bool preserveSkinLiquid = false)
     {
         var member = _details.Roster[seat];
@@ -580,7 +582,12 @@ internal sealed partial class CampusConversation : Control
             appearance = game.BeginModuleHighDetail(seat, member.CharacterId, appearance);
         }
         var clothing = new CharacterModel.ConversationClothing(appearance.Clothing, footwear, previous?.HideSkirt, appearance.Skirt);
-        preview.Display(member, (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid, conversationClothing: clothing);
+        var prepared = seat == _session.Partner ? PreparedPartner : null;
+        if (seat == _session.Partner)
+            PreparedPartner = null;
+
+        preview.Display(member, (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid, conversationClothing: clothing,
+            preparedModels: prepared);
         if (game?.Modules is not null)
         {
             AauModuleSession.ModuleActorIdentity? actor = preview.PreviewAvailable ? new(seat, member.CharacterId) : null;

@@ -235,6 +235,7 @@ public partial class CampusScreen : Control
             _autonomy.PlayerGroupCall = PlayPlayerGroupCall;
             _autonomy.EncountersReady += RequestEncounters;
             _autonomy.PlayerPrompt = OpenIncomingConversation;
+            _autonomy.PlayerConversationApproaching = PrepareIncomingConversationPartner;
             _autonomy.ClubMembershipChanged += RefreshClubMember;
             _autonomy.PublicSlapPrompt = OpenPublicSlap;
             _autonomy.ManualInterventionPrompt = OpenManualIntervention;
@@ -713,7 +714,12 @@ public partial class CampusScreen : Control
         if (CampusPlayerTravel.WithinApproachDistance(PlayerPosition, targetPosition))
             FinishApproach(targetPosition);
         else
+        {
+            if (_playerGroupEncounterApproach is null && Travel.PursuitSeat is { } partner)
+                PrepareConversationPartner(partner);
+
             SetWaypoints(path);
+        }
     }
 
     private void RefreshPursuit(double delta)
@@ -850,6 +856,7 @@ public partial class CampusScreen : Control
             _autonomy!.BeginManualPromisedDateContact(partnerSeat);
         }
 
+        var preparedPartner = ordinaryGreeting || incoming is not null ? TakeConversationPartner(partnerSeat) : null;
         _population.MarkClassmate(null);
         StopWalking();
         var towardPartner = partner.Pose.Origin - PlayerPosition;
@@ -910,6 +917,7 @@ public partial class CampusScreen : Control
             DateInitiatorSeat = isPromisedDate ? dateInitiatorSeat ?? (manualPromisedDate ? _details.PlayerSeat : partnerSeat) : null,
             DateReturnOutcomeTier = dateReturnOutcome,
             GreetingContext = greetingContext,
+            PreparedPartner = preparedPartner,
         };
         _conversation.Configure(_details, social, partnerSeat);
         if (publicSlap)
@@ -1395,6 +1403,7 @@ public partial class CampusScreen : Control
 
     private void StopWalking()
     {
+        CancelConversationPartner();
         bool wasForced = ForcedTravel;
         FinishDismissal();
         CancelSpecialDoor();

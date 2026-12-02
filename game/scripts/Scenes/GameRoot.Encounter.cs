@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
@@ -86,8 +87,18 @@ public partial class GameRoot
             return;
         }
 
+        var assets = Assets.Instance;
+        int assetGeneration = assets.ClassCacheGeneration;
+        CancellationTokenSource? preparationCancellation = null;
+        EncounterMotion.PreparingPair? preparation = null;
+
         void LoadEncounter()
         {
+            var preparedModels = assets.ClassCacheGeneration == assetGeneration ? preparation?.ReadyModels() : null;
+            preparation = null;
+            preparationCancellation?.Cancel();
+            preparationCancellation?.Dispose();
+            preparationCancellation = null;
             if (!saves.Social.IsCurrentEncounter(session))
             {
                 saves.Modules?.EndRenderedEncounter(session);
@@ -106,7 +117,7 @@ public partial class GameRoot
                     actors,
                     appearances,
                     encounterBackdrop,
-                    new(session, styles, campus.Period));
+                    new(session, styles, campus.Period) { PreparedModels = preparedModels });
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
@@ -229,6 +240,15 @@ public partial class GameRoot
         }
         else
         {
+            if (!_fade.Visible)
+            {
+                preparationCancellation = new();
+                preparation = EncounterMotion.PreparePair(assets,
+                    new(actors.Initiator, actors.Initiator.ActiveAauAppearance, appearances.Initiator.Outfit, (int)appearances.Initiator.Clothing),
+                    new(actors.Recipient, actors.Recipient.ActiveAauAppearance, appearances.Recipient.Outfit, (int)appearances.Recipient.Clothing),
+                    preparationCancellation.Token);
+            }
+
             // DEVIATION: original 5ABE90 reveals the transferred pair in the private campus room before the encounter; now the same fade reveals the private backdrop in the encounter view. Reason: the private rooms are loaded by the shared encounter controller.
             bool incomingSpecialDoor = request.ActionId == (int)CampusAction.SpecialDoorEncounter && request.RecipientSeat == actors.PlayerSeat;
             FadeTo(
