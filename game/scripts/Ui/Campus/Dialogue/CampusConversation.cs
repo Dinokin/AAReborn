@@ -759,10 +759,8 @@ internal sealed partial class CampusConversation : Control
         }
 
         if (_meetingMap is not null || !IsVisibleInTree() ||
-            (!input.IsActionPressed("ui_cancel") && !input.IsActionPressed("menu_back")))
-        {
+            (!input.IsActionPressed("ui_cancel") && (_subjects is null || !input.IsActionPressed("menu_back"))))
             return;
-        }
 
         GetViewport().SetInputAsHandled();
         CueRequested?.Invoke(CampusCue.Back);
