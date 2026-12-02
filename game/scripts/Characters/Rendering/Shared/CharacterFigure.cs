@@ -9,20 +9,22 @@ internal static class CharacterFigure
     private const int ChestSizeMidpoint = 50;
     private const float ChestHalfReciprocal = 0.02f;
 
-    public static XxModel Apply(XxModel model, byte[]? carrier, CardModelOverrides? overrides)
+    internal readonly record struct ApplyResult(XxModel Model, bool AllSectionsMatched);
+
+    internal static ApplyResult Apply(XxModel model, byte[]? carrier, CardModelOverrides? overrides)
     {
         if (carrier is null)
-        {
-            return model;
-        }
+            return new(model, false);
 
         var frames = new Dictionary<string, XxFrame>(StringComparer.Ordinal);
         var bindings = new Dictionary<XxFrame, XxBone[]>(ReferenceEqualityComparer.Instance);
+        bool allSectionsMatched = true;
         Register(model.Root);
         foreach (var section in SviFigureFormat.ReadSections(carrier))
         {
             if (!frames.TryGetValue(section.Name, out var frame) || Vertices(frame, section) is not { } vertices)
             {
+                allSectionsMatched = false;
                 continue;
             }
 
@@ -45,13 +47,13 @@ internal static class CharacterFigure
             }
         }
 
-        if (bindings.Count == 0)
-            return model;
+        if (bindings.Count > 0)
+            model = model with
+            {
+                Root = Rebind(model.Root)
+            };
 
-        return model with
-        {
-            Root = Rebind(model.Root)
-        };
+        return new(model, allSectionsMatched);
 
         void Register(XxFrame frame)
         {

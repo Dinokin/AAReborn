@@ -33,6 +33,7 @@ uniform float opacity = 1.0;
 #endif
 uniform sampler2D reflection_map : hint_default_black, filter_linear, repeat_enable;
 uniform bool use_reflection_map = false;
+uniform bool camera_normal_coordinates = false;
 uniform sampler2D multiply_map : hint_default_white, filter_linear, repeat_enable;
 uniform bool use_multiply_map = false;
 varying vec2 reflection_uv;
@@ -86,9 +87,13 @@ void vertex() {
 	vec3 model_normal = MODEL_NORMAL_MATRIX * NORMAL;
 	vec3 n = normalize(model_normal);
 	if (use_reflection_map) {
-		vec4 view_position = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 		vec3 view_normal = mat3(VIEW_MATRIX) * n;
-		reflection_uv = reflect(view_position.xyz / length(view_position), view_normal).xy;
+		if (camera_normal_coordinates) {
+			reflection_uv = view_normal.xy;
+		} else {
+			vec4 view_position = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+			reflection_uv = reflect(view_position.xyz / length(view_position), view_normal).xy;
+		}
 	}
 	vec3 shadow_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	shadow_receiver = vec4(n, 0.0);

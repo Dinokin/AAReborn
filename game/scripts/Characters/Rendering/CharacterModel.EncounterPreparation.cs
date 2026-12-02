@@ -301,11 +301,7 @@ internal static partial class CharacterModel
             return model;
 
         if (fit.Figure < FigureCount)
-        {
-            var suffix = BodyFigureSuffix(fit.Figure);
-            var carriers = BodyFigureCarriers(key.Variant == 0 ? NakedFemaleOutfitSlot : key.Slot, key.Variant, suffix);
-            model = ApplyBodyFigures(model, carriers, fit.Chest, overrides);
-        }
+            model = ApplyBodyFigures(model, key, fit, overrides);
 
         if (key.Slot == 5 || key.Variant is 0 or 2 or 4)
             ApplyBodyDetailUv(model, fit.Areola);
@@ -317,7 +313,7 @@ internal static partial class CharacterModel
     {
         var carrier = ReadModelBytes("jg2e04_00_00", $"A01_00_O_body{suffix}.sviex", null, overrides);
 
-        return CharacterFigure.Apply(legs, carrier, overrides);
+        return CharacterFigure.Apply(legs, carrier, overrides).Model;
     }
 
     private static void AddBoneNames(XxFrame root, HashSet<string> bones)
