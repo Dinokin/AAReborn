@@ -2,7 +2,7 @@ namespace AAReborn.AssetLoading;
 
 internal sealed class AssetByteCache
 {
-    internal const int DefaultSizeMiB = 96;
+    internal const int DefaultSizeMiB = 128;
     private const long BytesPerMiB = 1024L * 1024;
 
     internal enum Source

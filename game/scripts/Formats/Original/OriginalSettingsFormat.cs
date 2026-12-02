@@ -16,6 +16,7 @@ internal sealed class OriginalSettingsFormat(Stream? source)
     private const string PersonalityMuteSection = "AARebornPersonalityMute";
     private const string ExtendedSaveSection = "AARebornExtendedSave";
     private const string EncounterAiSection = "AARebornEncounterAI";
+    private const string DisplaySection = "AARebornDisplay";
     internal sealed record EncodedSettings(string Contents, Encoding Encoding);
     private sealed record SettingsText(List<string> Lines, Encoding Encoding);
 
@@ -407,6 +408,9 @@ internal sealed class OriginalSettingsFormat(Stream? source)
             (EncounterAiOptions.MasterKey, "HAI"),
             (EncounterAiOptions.EvilLoversKey, "EvilLoversHAI"));
         Add("additional", "AARebornSubtitles", Scale.Boolean, (GameSettings.SubtitlesEnabledKey, "Enabled"));
+        Add("additional", DisplaySection, Scale.Integer, (GameSettings.ResolutionWidthKey, "Width"), (GameSettings.ResolutionHeightKey, "Height"),
+            (GameSettings.FramerateKey, "Framerate"), (GameSettings.AntialiasingKey, "Antialiasing"));
+        Add("additional", DisplaySection, Scale.Boolean, (GameSettings.FullscreenKey, "Fullscreen"), (GameSettings.VSyncKey, "VSync"));
         fields.Add(AssetCacheSizeField);
 
         return fields.ToArray();

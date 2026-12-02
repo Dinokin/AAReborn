@@ -84,6 +84,7 @@ public partial class SettingsScreen : Control
     private const int SettingsFooterY = 664;
     private const int SettingsFooterSize = 48;
     private const int NumberInputMaximumLength = 8;
+    private const int Int32InputMaximumLength = 10;
     private const int NumberInputCaretWidth = 3;
     private const float NumberSelectionOpacity = .18f;
     private static readonly Vector2 BoyOpacitySliderStart = new(896, 431);
@@ -761,7 +762,7 @@ public partial class SettingsScreen : Control
                 rateNumberPosition);
         }
 
-        BuildExtendedSave(_pages[(int)SettingsPage.ExtendedSave]);
+        BuildExtendedSave(_pages[(int)SettingsPage.ExtendedSave], GameSettings.HasDesktopResolution);
         SettingsPage[] additionalPages = [SettingsPage.AdditionalOne, SettingsPage.AdditionalTwo, SettingsPage.AdditionalThree, SettingsPage.ExtendedSave];
         for (int pageIndex = 0; pageIndex < additionalPages.Length; pageIndex++)
         {
@@ -978,7 +979,7 @@ public partial class SettingsScreen : Control
             Name = key,
             AccessibilityName = label,
             Alignment = HorizontalAlignment.Center,
-            MaxLength = NumberInputMaximumLength,
+            MaxLength = key == GameSettings.FramerateKey ? Int32InputMaximumLength : NumberInputMaximumLength,
         };
         numberInput.AddThemeFontSizeOverride("font_size", NumberFontSize);
         numberInput.AddThemeConstantOverride("caret_width", NumberInputCaretWidth);
@@ -1035,9 +1036,9 @@ public partial class SettingsScreen : Control
             }
         }
 
-        if (key == GameSettings.AssetCacheSizeKey)
+        if (key is GameSettings.AssetCacheSizeKey or GameSettings.ResolutionWidthKey or GameSettings.ResolutionHeightKey or GameSettings.FramerateKey)
         {
-            // Apply the complete size once. Typing the first digit could otherwise evict most of the cache.
+            // Applying partial input would repeatedly resize the window, change the frame cap, or evict cached assets.
             numberInput.FocusExited += () => ApplyNumber(numberInput.Text);
         }
         else

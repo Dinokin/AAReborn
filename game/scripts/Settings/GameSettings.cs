@@ -2,6 +2,7 @@ using Godot;
 using GodotDictionary = Godot.Collections.Dictionary;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Original;
+using AAReborn.Rendering;
 using AAReborn.Storage.Settings;
 
 namespace AAReborn.Settings;
@@ -114,6 +115,9 @@ public partial class GameSettings : Node
         {
             [AssetCacheSizeKey] = AssetCacheSizeSetting,
             [SubtitlesEnabledKey] = new(false),
+            [FramerateKey] = new(MinimumFramerate, MinimumFramerate, int.MaxValue),
+            [VSyncKey] = new(false),
+            [AntialiasingKey] = new((int)DefaultAntialiasing, (int)AntialiasingMode.Off, (int)AntialiasingMode.Fsr2),
             ["background_voices_enabled"] = new(false),
             ["background_voice_volume"] = new(DefaultBackgroundVoiceVolumePercent, 0, MaximumVolumePercent),
             ["custom_bgm_enabled"] = new(false),
@@ -175,12 +179,23 @@ public partial class GameSettings : Node
         foreach (var period in ExtendedSaveOptions.AutosavePeriods)
             _schema[ExtendedSaveOptions.Group][ExtendedSaveOptions.AutosavePeriodSetting(period)] = new(false);
 
+        if (HasDesktopResolution)
+        {
+            var additional = _schema["additional"];
+            additional[ResolutionWidthKey] = new(MinimumResolutionWidth, MinimumResolutionWidth, int.MaxValue);
+            additional[ResolutionHeightKey] = new(MinimumResolutionHeight, MinimumResolutionHeight, int.MaxValue);
+            additional[FullscreenKey] = new(false);
+        }
+
         Instance = this;
         Assets.Instance.Mounted += LoadInstallationSettings;
         if (Assets.Instance.OpenedFiles is { } files)
             LoadInstallationSettings(SettingsFile.Read(files));
         else
+        {
             ApplySettings([]);
+            ApplyDisplaySettings(applyWindow: false);
+        }
     }
 
     internal static int AssetCacheSizeMiB(Variant saved)
@@ -196,6 +211,10 @@ public partial class GameSettings : Node
             AddSoundPair(PersonalitySoundChannel(personality.Id));
 
         ApplySettings(saved.Read(Assets.Instance.Personalities.Entries.Select(personality => personality.Id)));
+        ApplyDisplaySettings(applyWindow: true);
+        if (HasDesktopResolution)
+            RememberStartupDisplay();
+
         if (SubtitlesEnabled)
             _ = Assets.Instance.Subtitles;
         ApplyCursorMode();
@@ -279,6 +298,18 @@ public partial class GameSettings : Node
             case ("additional", SubtitlesEnabledKey) when normalized.AsBool():
                 _ = Assets.Instance.Subtitles;
                 break;
+            case ("additional", ResolutionWidthKey or ResolutionHeightKey or FullscreenKey):
+                ScheduleWindowSettings();
+                break;
+            case ("additional", FramerateKey):
+                Engine.MaxFps = normalized.AsInt32();
+                break;
+            case ("additional", VSyncKey):
+                ApplyVSync();
+                break;
+            case ("additional", AntialiasingKey):
+                ViewportResolution.ApplyAntialiasing(GetTree().Root, ActiveAntialiasing);
+                break;
             default:
                 break;
         }
@@ -353,6 +384,10 @@ public partial class GameSettings : Node
         var result = SettingsFile.Write(_dirty, GetValue, Assets.Instance.Personalities.Entries.Select(personality => personality.Id));
         if (result == Error.Ok)
         {
+            if (HasDesktopResolution && (_dirty.Contains(("additional", ResolutionWidthKey)) ||
+                _dirty.Contains(("additional", ResolutionHeightKey)) || _dirty.Contains(("additional", FullscreenKey))))
+                RememberStartupDisplay();
+
             _dirty.Clear();
         }
 

@@ -14,6 +14,7 @@ config/name="AAReborn"
 run/main_scene="res://game/scenes/Startup.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="AAReborn Game"
+config/project_settings_override.pc="user://startup-display.cfg"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/show_image=false
@@ -32,8 +33,6 @@ GameInstance="*res://game/scripts/Scenes/GameInstance.cs"
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
-window/size/window_width_override=1920
-window/size/window_height_override=1080
 window/stretch/mode="canvas_items"
 
 [dotnet]
