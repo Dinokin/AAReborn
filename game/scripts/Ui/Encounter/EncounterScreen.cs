@@ -319,6 +319,12 @@ public partial class EncounterScreen : Control
 
     private void ApplyLiveSettings(string group, string settingKey)
     {
+        if (GameSettings.IsShadowSetting(group, settingKey))
+        {
+            ApplyShadowLight();
+            return;
+        }
+
         if (group == "additional" && settingKey == GameSettings.SubtitlesEnabledKey && !GameSettings.Instance.SubtitlesEnabled)
             _subtitles.Clear();
 
@@ -341,9 +347,6 @@ public partial class EncounterScreen : Control
             case "show_current_character":
             case "show_partner":
                 ApplyBodyVisibility();
-                break;
-            case "show_shadows":
-                ApplyShadowLight();
                 break;
             case "show_3d_objects":
                 RefreshProp();

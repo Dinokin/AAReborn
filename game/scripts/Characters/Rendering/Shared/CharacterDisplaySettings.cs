@@ -32,24 +32,22 @@ internal sealed partial class CharacterDisplaySettings : Node
 
     private void ApplySettings(string group, string settingKey)
     {
-        if (group != "system")
-        {
-            return;
-        }
-
-        var settings = GameSettings.Instance;
-        if (settingKey == "show_shadows")
+        if (GameSettings.IsShadowSetting(group, settingKey))
         {
             var model = (Node3D)GetParent();
             CharacterLighting.ForModel(model)?.Refresh();
             model.GetNodeOrNull<CharacterShadows>("CharacterShadows")?.RefreshSettings();
             return;
         }
+        if (group != "system")
+            return;
+
         bool updateOutlines = settingKey is "" or "show_outlines";
         bool updateBodyDetail = settingKey is "" or "show_body_detail";
         if (!updateOutlines && !updateBodyDetail)
             return;
 
+        var settings = GameSettings.Instance;
         bool outlines = updateOutlines && settings.GetValue("system", "show_outlines").AsBool();
         bool showGenitalAccessory = updateBodyDetail && settings.GetValue("system", "show_body_detail").AsBool();
         foreach (var mesh in CharacterModel.Meshes(GetParent()))

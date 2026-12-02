@@ -118,6 +118,7 @@ public partial class GameSettings : Node
             [FramerateKey] = new(MinimumFramerate, MinimumFramerate, int.MaxValue),
             [VSyncKey] = new(false),
             [AntialiasingKey] = new((int)DefaultAntialiasing, (int)AntialiasingMode.Off, (int)AntialiasingMode.Smaa),
+            [ShadowResolutionKey] = new((int)DefaultShadowResolution, (int)ShadowResolution.Off, (int)ShadowResolution.Pixels4096),
             ["background_voices_enabled"] = new(false),
             ["background_voice_volume"] = new(DefaultBackgroundVoiceVolumePercent, 0, MaximumVolumePercent),
             ["custom_bgm_enabled"] = new(false),
@@ -309,6 +310,9 @@ public partial class GameSettings : Node
                 break;
             case ("additional", AntialiasingKey):
                 ViewportResolution.ApplyAntialiasing(GetTree().Root, ActiveAntialiasing);
+                break;
+            case ("additional", ShadowResolutionKey):
+                ApplyDirectionalShadowResolution();
                 break;
             default:
                 break;

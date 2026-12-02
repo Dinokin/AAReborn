@@ -345,7 +345,7 @@ public partial class CharacterPreview : TextureRect
 
     private void ApplyDisplaySettings(string group, string settingKey)
     {
-        if (group == "system" && settingKey == "show_shadows")
+        if (GameSettings.IsShadowSetting(group, settingKey))
         {
             PrepareLighting(false);
         }
