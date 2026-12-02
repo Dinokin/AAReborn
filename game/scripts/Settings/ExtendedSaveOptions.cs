@@ -6,7 +6,7 @@ internal static class ExtendedSaveOptions
 {
     internal const string Group = "extsave";
     internal static readonly CampusPeriod[] AutosavePeriods =
-        [.. Enum.GetValues<CampusPeriod>().Where(CampusSchedule.IsFreeTime), CampusPeriod.Home];
+        [CampusPeriod.Lunch, CampusPeriod.BeforeClubs, CampusPeriod.Evening, CampusPeriod.Home];
 
     internal static string AutosavePeriodSetting(CampusPeriod period)
     {

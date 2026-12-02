@@ -1,0 +1,122 @@
+using AAReborn.Rendering;
+using AAReborn.Storage.Settings;
+using Godot;
+
+namespace AAReborn.Settings;
+
+internal enum AntialiasingMode
+{
+    Off = 0,
+    Msaa2X = 1,
+    Msaa4X = 2,
+    Msaa8X = 3,
+    Fxaa = 4,
+    Smaa = 5,
+    Ssaa = 6,
+    Taa = 7,
+    Fsr2 = 8,
+}
+
+public partial class GameSettings
+{
+    internal const string ResolutionWidthKey = "resolution_width";
+    internal const string ResolutionHeightKey = "resolution_height";
+    internal const string FullscreenKey = "fullscreen";
+    internal const string FramerateKey = "framerate";
+    internal const string VSyncKey = "vsync";
+    internal const string AntialiasingKey = "antialiasing";
+    private const int MinimumResolutionWidth = 1280;
+    private const int MinimumResolutionHeight = 720;
+    private const int MinimumFramerate = 30;
+    internal const AntialiasingMode DefaultAntialiasing = AntialiasingMode.Off;
+    internal static readonly Vector2I MinimumResolution = new(MinimumResolutionWidth, MinimumResolutionHeight);
+    internal static bool HasDesktopResolution => OS.HasFeature("pc");
+
+    internal event Action? WindowSettingsApplied;
+    private bool _windowSettingsPending;
+
+    internal Vector2I Resolution => new(
+        GetValue("additional", ResolutionWidthKey).AsInt32(), GetValue("additional", ResolutionHeightKey).AsInt32());
+
+    internal AntialiasingMode ActiveAntialiasing
+    {
+        get
+        {
+            var mode = (AntialiasingMode)GetValue("additional", AntialiasingKey).AsInt32();
+            return SupportsAntialiasing(mode) ? mode : DefaultAntialiasing;
+        }
+    }
+
+    internal static bool SupportsAntialiasing(AntialiasingMode mode)
+    {
+        return mode switch
+        {
+            AntialiasingMode.Off or AntialiasingMode.Msaa2X or AntialiasingMode.Msaa4X or AntialiasingMode.Msaa8X or AntialiasingMode.Ssaa => true,
+            AntialiasingMode.Fxaa or AntialiasingMode.Smaa => RenderingServer.GetCurrentRenderingMethod() is "forward_plus" or "mobile",
+            AntialiasingMode.Taa or AntialiasingMode.Fsr2 => RenderingServer.GetCurrentRenderingMethod() == "forward_plus",
+            _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
+        };
+    }
+
+    private void ApplyDisplaySettings(bool applyWindow)
+    {
+        Engine.MaxFps = GetValue("additional", FramerateKey).AsInt32();
+        ApplyVSync();
+        var window = GetTree().Root;
+        ViewportResolution.ApplyAntialiasing(window, ActiveAntialiasing);
+        if (HasDesktopResolution)
+        {
+            window.MinSize = MinimumResolution;
+            if (applyWindow)
+                ApplyWindowSettings();
+        }
+    }
+
+    private void ApplyVSync()
+    {
+        DisplayServer.WindowSetVsyncMode(GetValue("additional", VSyncKey).AsBool()
+            ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
+    }
+
+    private void ScheduleWindowSettings()
+    {
+        if (_windowSettingsPending)
+            return;
+
+        _windowSettingsPending = true;
+        Callable.From(ApplyWindowSettings).CallDeferred();
+    }
+
+    private void ApplyWindowSettings()
+    {
+        _windowSettingsPending = false;
+        var window = GetTree().Root;
+        var mode = ConfiguredWindowMode();
+        if (window.Mode != mode)
+            window.Mode = mode;
+
+        if (mode == Window.ModeEnum.Windowed)
+        {
+            var size = WindowedResolution();
+            if (window.Size != size)
+                window.Size = size;
+        }
+
+        WindowSettingsApplied?.Invoke();
+    }
+
+    private Window.ModeEnum ConfiguredWindowMode()
+    {
+        return GetValue("additional", FullscreenKey).AsBool() ? Window.ModeEnum.Fullscreen : Window.ModeEnum.Windowed;
+    }
+
+    private Vector2I WindowedResolution()
+    {
+        return Resolution.Min(DisplayServer.ScreenGetSize().Max(MinimumResolution));
+    }
+
+    private void RememberStartupDisplay()
+    {
+        SettingsFile.WriteStartupDisplay(WindowedResolution(), ConfiguredWindowMode());
+    }
+}

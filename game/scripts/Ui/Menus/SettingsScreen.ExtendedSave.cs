@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.Campus;
 using Godot;
 using AAReborn.Settings;
 
@@ -12,14 +13,27 @@ public partial class SettingsScreen
     private const int SavePeriodsTop = 212;
     private const int SaveLabelLeft = 110;
     private const int EncounterAiLabelLeft = 664;
-    private const int SubtitlesRowTop = SavePeriodsTop + 2 * AdditionalToggleRowStep;
-    private const int AssetCacheRowTop = SubtitlesRowTop + AdditionalToggleRowStep;
-    private const int SaveCheckboxOffset = 462;
-    private const int SaveDividerOffset = 34;
+    private const int SaveColumnWidth = 502;
+    private const int SaveHalfColumnWidth = SaveColumnWidth / 2;
+    private const int SaveRowHeight = 56;
+    private const int SaveOptionsHeadingHeight = 36;
+    private const int SaveCheckboxRightInset = 42;
+    private const int SaveDividerOffset = 40;
+    private const int SaveNumberLeft = 156;
+    private const int SaveTrailingNumberLeft = 426;
+    private const int SaveResolutionPickerLeft = 123;
+    private const int SaveResolutionPickerWidth = 180;
+    private const int SaveFramerateLeft = 318;
+    private const int SaveAntialiasingPickerLeft = 246;
+    private const int SaveAntialiasingPickerWidth = 218;
     private const int SavePanelBorder = 10;
     private const int SaveFocusWidth = 2;
     private const int SaveLabelOutline = 2;
     private const int SaveLabelTopOffset = 2;
+    private const int SavePickerFrameBorder = 4;
+    private const int SavePickerHorizontalPadding = 8;
+    private const int SavePickerVerticalPadding = 2;
+    private const int SavePickerMenuItemGap = 6;
     private const float SaveHeadingEmbolden = 0.45f;
     private const float SaveDisabledAlpha = 0.55f;
     private static readonly Rect2 SaveHeadingBackground = new(566, 98, 462, 40);
@@ -30,16 +44,25 @@ public partial class SettingsScreen
     private static readonly Rect2 SaveDividerSource = new(107, 225, 502, 3);
     private static readonly Rect2 SaveCheckboxSource = new(403, 201, 18, 18);
     private static readonly Rect2 SaveCheckboxOutline = new(3, 10, 18, 18);
-    private static readonly Vector2 SaveLabelSize = new(280, 32);
+    private static readonly Vector2 SaveLabelSize = new(250, 32);
     private static readonly Color SaveLabelColor = new("#f4fcff");
     private static readonly Color SaveLabelShadow = new("#17351f");
     private static readonly Color SaveFocusColor = new("#c4efff");
+    private static readonly Color SavePickerHover = new("#527b43");
+    private static readonly Color SavePickerDisabledText = new("#ced8cc");
+    private static readonly Vector2I[] CommonResolutions =
+    [
+        GameSettings.MinimumResolution, new(1366, 768), new(1600, 900), new(1920, 1080),
+        new(1920, 1200), new(2560, 1080), new(2560, 1440), new(2560, 1600),
+        new(3440, 1440), new(3840, 2160),
+    ];
 
-    private void BuildExtendedSave(Control page)
+    private void BuildExtendedSave(Control page, bool desktopResolution)
     {
         // Use the original settings frame and blank panel artwork without its baked-in controls.
         AddSprite(page, SaveHeadingCover, SaveArtRegion(AdditionalBoardArt, SaveHeadingBackground));
-        AddSavePanel(page, SaveArtRegion(SoundBoardArt, SavePanelArt));
+        var panelArt = SaveArtRegion(SoundBoardArt, SavePanelArt);
+        AddSavePanel(page, panelArt);
 
         var headingFont = new FontVariation
         {
@@ -52,33 +75,72 @@ public partial class SettingsScreen
         focusStyle.SetBorderWidthAll(SaveFocusWidth);
         var divider = SaveArtRegion(AdditionalBoardArt, SaveDividerSource);
         var checkboxFrame = SaveArtRegion(AdditionalBoardArt, SaveCheckboxSource);
+        var pickerTheme = BuildDisplayPickerTheme(panelArt, checkboxFrame, focusStyle);
 
-        for (int index = 0; index < ExtendedSaveOptions.AutosavePeriods.Length; index++)
+        var left = AddExtendedColumn(page, SaveLabelLeft);
+        var right = AddExtendedColumn(page, EncounterAiLabelLeft);
+        var resolutionRow = AddRow(left);
+        var resolutionCell = AddSettingsCell(resolutionRow, 0, SaveFramerateLeft);
+        resolutionCell.Theme = pickerTheme;
+        BuildResolutionPicker(resolutionCell, desktopResolution ? AddRow(left) : null);
+        var framerateCell = AddSettingsCell(resolutionRow, SaveFramerateLeft, SaveColumnWidth - SaveFramerateLeft);
+        AddSaveNumber(framerateCell, GameSettings.FramerateKey, "Framerate", SaveTrailingNumberLeft - SaveFramerateLeft);
+
+        var toggleRow = AddRow(left);
+        var fullscreenCell = AddSettingsCell(toggleRow, 0);
+        var fullscreen = AddOption(fullscreenCell, "additional", GameSettings.FullscreenKey, "Fullscreen");
+        AddOption(AddSettingsCell(toggleRow, SaveHalfColumnWidth), "additional", GameSettings.VSyncKey, "VSync");
+        if (!desktopResolution)
         {
-            var period = ExtendedSaveOptions.AutosavePeriods[index];
-            int top = SavePeriodsTop + index * AdditionalToggleRowStep;
-            AddOption(ExtendedSaveOptions.Group, ExtendedSaveOptions.AutosavePeriodSetting(period), $"Autosave: {period.ToString().Capitalize()}", new(SaveLabelLeft, top));
+            fullscreen.Disabled = true;
+            fullscreen.FocusMode = FocusModeEnum.None;
+            var disabledColor = new Color(1, 1, 1, SaveDisabledAlpha);
+            resolutionCell.Modulate = disabledColor;
+            fullscreenCell.Modulate = disabledColor;
         }
 
-        var master = AddOption(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, "H AI", new(EncounterAiLabelLeft, SavePeriodsTop));
-        var evilLovers = AddOption(EncounterAiOptions.Group, EncounterAiOptions.EvilLoversKey, "H AI: Evil lover", new(EncounterAiLabelLeft, SavePeriodsTop + AdditionalToggleRowStep));
-        AddOption("additional", GameSettings.SubtitlesEnabledKey, "Subtitles", new(EncounterAiLabelLeft, SubtitlesRowTop));
-        const string cacheLabel = "Asset cache size (MiB)";
-        var cacheNumberPosition = new Vector2(PeriodNumberPosition.X, AssetCacheRowTop);
-        AddSaveLabel(page, cacheLabel, new Rect2(EncounterAiLabelLeft, AssetCacheRowTop + SaveLabelTopOffset, SaveLabelSize.X, SaveLabelSize.Y), SaveSettingsFontSize);
-        AddSprite(page, new Rect2(cacheNumberPosition, SettingsNumberSize), SaveArtRegion(AdditionalBoardArt, new Rect2(PeriodNumberPosition, SettingsNumberSize)));
-        AddNumber(page, GameSettings.AssetCacheSizeKey, cacheLabel, cacheNumberPosition);
-        AddSprite(page, new Rect2(EncounterAiLabelLeft, AssetCacheRowTop + SaveDividerOffset, SaveDividerSource.Size.X, SaveDividerSource.Size.Y), divider);
+        var antialiasingRow = AddRow(left);
+        antialiasingRow.Theme = pickerTheme;
+        BuildAntialiasingPicker(antialiasingRow);
+
+        var autosaveHeading = AddRow(left, SaveOptionsHeadingHeight);
+        AddSaveLabel(autosaveHeading, "Autosave", new Rect2(Vector2.Zero, SaveLabelSize), SaveSettingsFontSize);
+        var firstAutosaveRow = AddRow(left);
+        AddAutosave(AddSettingsCell(firstAutosaveRow, 0), CampusPeriod.Lunch, "Lunch");
+        AddAutosave(AddSettingsCell(firstAutosaveRow, SaveHalfColumnWidth), CampusPeriod.BeforeClubs, "Before Clubs");
+        var secondAutosaveRow = AddRow(left);
+        AddAutosave(AddSettingsCell(secondAutosaveRow, 0), CampusPeriod.Evening, "Evening");
+        AddAutosave(AddSettingsCell(secondAutosaveRow, SaveHalfColumnWidth), CampusPeriod.Home, "Home");
+
+        var aiRow = AddRow(right);
+        var master = AddOption(AddSettingsCell(aiRow, 0), EncounterAiOptions.Group, EncounterAiOptions.MasterKey, "H AI");
+        var evilLovers = AddOption(AddSettingsCell(aiRow, SaveHalfColumnWidth), EncounterAiOptions.Group, EncounterAiOptions.EvilLoversKey, "Evil Lover");
+        AddOption(AddSettingsCell(AddRow(right), 0), "additional", GameSettings.SubtitlesEnabledKey, "Subtitles");
+        AddSaveNumber(AddRow(right), GameSettings.AssetCacheSizeKey, "Asset cache size (MiB)", SaveTrailingNumberLeft);
         Bind(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, UpdateEvilLoversAvailability);
 
-        Button AddOption(string group, string key, string label, Vector2 position)
+        Control AddRow(VBoxContainer column, int height = SaveRowHeight)
         {
-            AddSaveLabel(page, label, new Rect2(position + new Vector2(0, SaveLabelTopOffset), SaveLabelSize), SaveSettingsFontSize);
-            var button = AddCheckbox(page, group, key, label, position + new Vector2(SaveCheckboxOffset, 0));
+            var row = new Control { CustomMinimumSize = new Vector2(SaveColumnWidth, height), MouseFilter = MouseFilterEnum.Ignore };
+            column.AddChild(row);
+            if (height == SaveRowHeight)
+                AddSprite(row, new Rect2(new Vector2(0, SaveDividerOffset), SaveDividerSource.Size), divider);
+
+            return row;
+        }
+
+        void AddAutosave(Control row, CampusPeriod period, string label)
+        {
+            AddOption(row, ExtendedSaveOptions.Group, ExtendedSaveOptions.AutosavePeriodSetting(period), label);
+        }
+
+        Button AddOption(Control cell, string group, string key, string label)
+        {
+            AddSaveLabel(cell, label, new Rect2(0, SaveLabelTopOffset, cell.Size.X, SaveLabelSize.Y), SaveSettingsFontSize);
+            var button = AddCheckbox(cell, group, key, label, new Vector2(cell.Size.X - SaveCheckboxRightInset, 0));
             var box = AddSprite(button, SaveCheckboxOutline, checkboxFrame);
             button.MoveChild(box, 0);
             button.AddThemeStyleboxOverride("focus", focusStyle);
-            AddSprite(page, new Rect2(position + new Vector2(0, SaveDividerOffset), SaveDividerSource.Size), divider);
 
             return button;
         }
@@ -93,6 +155,191 @@ public partial class SettingsScreen
             evilLovers.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
             evilLovers.Modulate = enabled ? Colors.White : new Color(1, 1, 1, SaveDisabledAlpha);
         }
+    }
+
+    private static VBoxContainer AddExtendedColumn(Control page, int left)
+    {
+        var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        column.AddThemeConstantOverride("separation", 0);
+        Place(page, column, new Rect2(left, SavePeriodsTop, SaveColumnWidth, 0));
+
+        return column;
+    }
+
+    private static Control AddSettingsCell(Control row, int left, int width = SaveHalfColumnWidth)
+    {
+        var cell = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        Place(row, cell, new Rect2(left, 0, width, SaveRowHeight));
+
+        return cell;
+    }
+
+    private void BuildResolutionPicker(Control cell, Control? customRow)
+    {
+        const string resolutionLabel = "Resolution";
+        AddSaveLabel(cell, resolutionLabel, new Rect2(0, SaveLabelTopOffset, SaveResolutionPickerLeft, SaveLabelSize.Y), SaveSettingsFontSize);
+        var picker = AddDisplayPicker(cell, "resolution", resolutionLabel, new Rect2(SaveResolutionPickerLeft, 0, SaveResolutionPickerWidth, SettingsCheckboxSize.Y));
+        if (customRow is null)
+        {
+            picker.AddItem("Automatic");
+            picker.Select(0);
+            picker.Disabled = true;
+            picker.FocusMode = FocusModeEnum.None;
+
+            return;
+        }
+
+        var screen = DisplayServer.ScreenGetSize().Max(GameSettings.MinimumResolution);
+        List<Vector2I> resolutions = new(CommonResolutions.Length + 1);
+        foreach (var size in CommonResolutions)
+        {
+            if (size.X <= screen.X && size.Y <= screen.Y)
+                resolutions.Add(size);
+        }
+        if (!resolutions.Contains(screen))
+            resolutions.Add(screen);
+        foreach (var size in resolutions)
+            picker.AddItem(FormattableString.Invariant($"{size.X} × {size.Y}"));
+
+        int customIndex = picker.ItemCount;
+        picker.AddItem("Custom");
+        bool editingCustom = false;
+        AddSaveNumber(AddSettingsCell(customRow, 0), GameSettings.ResolutionWidthKey, "Width", SaveNumberLeft);
+        AddSaveNumber(AddSettingsCell(customRow, SaveHalfColumnWidth), GameSettings.ResolutionHeightKey, "Height", SaveNumberLeft);
+        Bind("additional", GameSettings.ResolutionWidthKey, RefreshResolution);
+        Bind("additional", GameSettings.ResolutionHeightKey, RefreshResolution);
+        picker.ItemSelected += SelectResolution;
+
+        void RefreshResolution()
+        {
+            int index = resolutions.IndexOf(_settings.Resolution);
+            bool custom = editingCustom || index < 0;
+            picker.Select(custom ? customIndex : index);
+            customRow.Visible = custom;
+        }
+
+        void SelectResolution(long index)
+        {
+            editingCustom = index == customIndex;
+            if (!editingCustom)
+            {
+                var size = resolutions[(int)index];
+                _settings.SetValue("additional", GameSettings.ResolutionWidthKey, size.X);
+                _settings.SetValue("additional", GameSettings.ResolutionHeightKey, size.Y);
+            }
+            RefreshResolution();
+            PlayCue();
+        }
+    }
+
+    private void BuildAntialiasingPicker(Control row)
+    {
+        const string label = "Antialiasing";
+        AddSaveLabel(row, label, new Rect2(0, SaveLabelTopOffset, SaveAntialiasingPickerLeft, SaveLabelSize.Y), SaveSettingsFontSize);
+        var picker = AddDisplayPicker(row, GameSettings.AntialiasingKey, label, new Rect2(SaveAntialiasingPickerLeft, 0, SaveAntialiasingPickerWidth, SettingsCheckboxSize.Y));
+        foreach (var mode in Enum.GetValues<AntialiasingMode>())
+        {
+            if (!GameSettings.SupportsAntialiasing(mode))
+                continue;
+
+            string option = mode switch
+            {
+                AntialiasingMode.Off => "Off",
+                AntialiasingMode.Msaa2X => "2× MSAA",
+                AntialiasingMode.Msaa4X => "4× MSAA",
+                AntialiasingMode.Msaa8X => "8× MSAA",
+                AntialiasingMode.Fxaa => "FXAA",
+                AntialiasingMode.Smaa => "SMAA",
+                AntialiasingMode.Ssaa => "SSAA",
+                AntialiasingMode.Taa => "TAA",
+                AntialiasingMode.Fsr2 => "FSR2",
+                _ => throw new InvalidOperationException("Unknown antialiasing option."),
+            };
+            picker.AddItem(option, (int)mode);
+        }
+        Bind("additional", GameSettings.AntialiasingKey, RefreshAntialiasing);
+        picker.ItemSelected += SelectAntialiasing;
+
+        void RefreshAntialiasing()
+        {
+            picker.Select(picker.GetItemIndex((int)_settings.ActiveAntialiasing));
+        }
+
+        void SelectAntialiasing(long index)
+        {
+            _settings.SetValue("additional", GameSettings.AntialiasingKey, picker.GetItemId((int)index));
+            PlayCue();
+        }
+    }
+
+    private static OptionButton AddDisplayPicker(Control row, string name, string label, Rect2 bounds)
+    {
+        var picker = new OptionButton { Name = name, AccessibilityName = label, FitToLongestItem = false };
+        Place(row, picker, bounds);
+
+        return picker;
+    }
+
+    private Theme BuildDisplayPickerTheme(Texture2D panelArt, Texture2D checkboxFrame, StyleBox focus)
+    {
+        const string option = "OptionButton";
+        const string menu = "PopupMenu";
+        var fieldArt = SaveArtRegion(AdditionalBoardArt, new Rect2(PeriodNumberPosition, SettingsNumberSize));
+        var theme = new Theme();
+        theme.SetStylebox("normal", option, FieldStyle(Colors.White));
+        theme.SetStylebox("hover", option, FieldStyle(new Color(1.12f, 1.12f, 1.12f)));
+        theme.SetStylebox("pressed", option, FieldStyle(new Color("#d6e7d2")));
+        theme.SetStylebox("disabled", option, FieldStyle(new Color("#aab7a6")));
+        theme.SetStylebox("focus", option, focus);
+        theme.SetColor("font_color", option, SaveLabelColor);
+        theme.SetColor("font_hover_color", option, SaveLabelColor);
+        theme.SetColor("font_pressed_color", option, SaveLabelColor);
+        theme.SetColor("font_focus_color", option, SaveLabelColor);
+        theme.SetColor("font_disabled_color", option, SavePickerDisabledText);
+        theme.SetConstant("arrow_margin", option, SavePickerHorizontalPadding);
+        theme.SetConstant("modulate_arrow", option, 1);
+
+        var panel = new StyleBoxTexture { Texture = panelArt };
+        panel.SetTextureMarginAll(SavePanelBorder);
+        theme.SetStylebox("panel", menu, panel);
+        theme.SetStylebox("hover", menu, new StyleBoxFlat { BgColor = SavePickerHover });
+        theme.SetColor("font_color", menu, SaveLabelColor);
+        theme.SetColor("font_hover_color", menu, SaveLabelColor);
+        theme.SetConstant("v_separation", menu, SavePickerMenuItemGap);
+        theme.SetIcon("radio_checked", menu, _textures["sp_16_00_04.tga"]);
+        theme.SetIcon("radio_unchecked", menu, checkboxFrame);
+        foreach (string controlType in new[] { option, menu })
+        {
+            theme.SetFontSize("font_size", controlType, SaveSettingsFontSize);
+            theme.SetColor("font_outline_color", controlType, SaveLabelShadow);
+            theme.SetConstant("outline_size", controlType, SaveLabelOutline);
+        }
+
+        return theme;
+
+        StyleBoxTexture FieldStyle(Color tint)
+        {
+            var style = new StyleBoxTexture
+            {
+                Texture = fieldArt,
+                ModulateColor = tint,
+                ContentMarginLeft = SavePickerHorizontalPadding,
+                ContentMarginRight = SavePickerHorizontalPadding,
+                ContentMarginTop = SavePickerVerticalPadding,
+                ContentMarginBottom = SavePickerVerticalPadding,
+            };
+            style.SetTextureMarginAll(SavePickerFrameBorder);
+
+            return style;
+        }
+    }
+
+    private void AddSaveNumber(Control row, string key, string label, int numberLeft)
+    {
+        AddSaveLabel(row, label, new Rect2(new Vector2(0, SaveLabelTopOffset), SaveLabelSize), SaveSettingsFontSize);
+        var position = new Vector2(numberLeft, 0);
+        AddSprite(row, new Rect2(position, SettingsNumberSize), SaveArtRegion(AdditionalBoardArt, new Rect2(PeriodNumberPosition, SettingsNumberSize)));
+        AddNumber(row, key, label, position);
     }
 
     private static void AddSavePanel(Control page, Texture2D artwork)
