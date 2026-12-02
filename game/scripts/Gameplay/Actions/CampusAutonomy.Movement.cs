@@ -270,6 +270,14 @@ internal sealed partial class CampusAutonomy
         });
     }
 
+    private void StopRouteMotion(Routine routine)
+    {
+        routine.MotionPending = false;
+        var motion = _world.Motion(routine.Seat);
+        if (motion.Walking || motion.Running)
+            _world.SetMotion(routine.Seat, motion with { Walking = false, Running = false });
+    }
+
     private void UpdateActionMotion(double delta)
     {
         UpdatePairedRoutines();
