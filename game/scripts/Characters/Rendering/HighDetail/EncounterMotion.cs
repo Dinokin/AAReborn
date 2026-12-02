@@ -20,7 +20,28 @@ internal sealed class EncounterMotion
         internal Action? AppearanceLoaded { get; init; }
     }
 
-    internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, CampusEncounterRoute Route);
+    internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, CampusEncounterRoute Route)
+    {
+        internal PreparedPair? Models { get; init; }
+    }
+
+    internal sealed record PreparedPair(CharacterModel.PreparedEncounterModels? Initiator, CharacterModel.PreparedEncounterModels? Recipient);
+
+    internal sealed record PreparingPair(CharacterModel.PreparingCharacter Initiator, CharacterModel.PreparingCharacter Recipient)
+    {
+        internal PreparedPair? ReadyModels()
+        {
+            var first = Initiator.ReadyModels;
+            var second = Recipient.ReadyModels;
+
+            return first is null && second is null ? null : new(first, second);
+        }
+    }
+
+    internal static PreparingPair PreparePair(Assets assets, CharacterModel.EncounterModelRequest initiator, CharacterModel.EncounterModelRequest recipient, CancellationToken cancellation)
+    {
+        return new(new(assets, initiator, cancellation), new(assets, recipient, cancellation));
+    }
 
     internal readonly record struct PositionPlayback(EncounterPlaybackRoles Roles, float FadeSeconds = 0, bool InitiatorExperienced = true, bool RecipientExperienced = true)
     {
@@ -174,7 +195,8 @@ internal sealed class EncounterMotion
             if (participant.InitializeAppearance?.Invoke(participant.Appearance) is { } appearance)
                 participant = participant with { Appearance = appearance };
 
-            var role = new Role(participant, motion, InitialOutfit(participant, intro.Selection, secondary));
+            var prepared = secondary == initiatorPrimary ? setup.Models?.Recipient : setup.Models?.Initiator;
+            var role = new Role(participant, motion, InitialOutfit(participant, intro.Selection, secondary), prepared);
             participant.AppearanceLoaded?.Invoke();
 
             return role;
@@ -286,9 +308,9 @@ internal sealed class EncounterMotion
             if (role.ActiveLoop?.RestartAt(archive, member, motionSlot) is { } loaded)
                 return loaded;
 
-            var motionBytes = Motion.ReadMember(archive, member);
+            var animation = new MotionFile(Motion.ReadMember(archive, member), member);
             var primaryKeyframeWindow = style.Category >= (int)EncounterStyleCategory.CaressClimax ? primaryTiming?.Main : null;
-            var main = Motion.Read(motionBytes, member, motionSlot, primaryKeyframeWindow);
+            var main = animation.Read(motionSlot, primaryKeyframeWindow);
             if (style.Category >= (int)EncounterStyleCategory.CaressClimax)
             {
                 var endingSlots = OriginalEncounterCatalog.LoadMotionSlots("【絶頂】", Assets.Instance.ReadMember);
@@ -304,8 +326,8 @@ internal sealed class EncounterMotion
 
                 var firstSlot = endingSlots[endingIndex + FirstEndingVariationOffset];
                 var secondSlot = endingSlots[endingIndex + SecondEndingVariationOffset];
-                var firstEndingVariation = primaryTiming is not null && primaryTiming.FirstVariation is null ? null : Motion.ReadVariation(motionBytes, member, firstSlot);
-                var secondEndingVariation = primaryTiming is not null && primaryTiming.SecondVariation is null ? null : Motion.ReadVariation(motionBytes, member, secondSlot);
+                var firstEndingVariation = primaryTiming is not null && primaryTiming.FirstVariation is null ? null : animation.ReadVariation(firstSlot);
+                var secondEndingVariation = primaryTiming is not null && primaryTiming.SecondVariation is null ? null : animation.ReadVariation(secondSlot);
 
                 return new MotionSet(main, firstEndingVariation, secondEndingVariation);
             }
@@ -314,7 +336,7 @@ internal sealed class EncounterMotion
             var currentClipSlot = motionSlot;
             while (!sequence.Clips.ContainsKey(currentClipSlot))
             {
-                var clip = currentClipSlot == motionSlot ? main : Motion.Read(motionBytes, member, currentClipSlot);
+                var clip = currentClipSlot == motionSlot ? main : animation.Read(currentClipSlot);
                 var actSlotIndex = Array.IndexOf(actSlots, currentClipSlot);
                 var variations = actSlotIndex is 0 or 1 && actSlots.Length == LoopMotionSlotCount;
                 var sequenceClipSets = sequence.Clips;
@@ -323,14 +345,14 @@ internal sealed class EncounterMotion
                 if (variations)
                 {
                     var firstVariationSlot = actSlots[actSlotIndex + FirstVariationSlotOffset];
-                    firstVariationMotion = Motion.ReadVariation(motionBytes, member, firstVariationSlot);
+                    firstVariationMotion = animation.ReadVariation(firstVariationSlot);
                 }
 
                 Motion? secondVariationMotion = null;
                 if (variations)
                 {
                     var secondVariationSlot = actSlots[actSlotIndex + SecondVariationSlotOffset];
-                    secondVariationMotion = Motion.ReadVariation(motionBytes, member, secondVariationSlot);
+                    secondVariationMotion = animation.ReadVariation(secondVariationSlot);
                 }
 
                 MotionSet sequenceMotionSet = new(clip, firstVariationMotion, secondVariationMotion, sequence);
@@ -727,7 +749,7 @@ internal sealed class EncounterMotion
             _visual.AnimateFace(expression, eyes, mouth, delta);
         }
 
-        internal Role(ParticipantModel participant, Motion motion, CharacterModel.EncounterOutfit outfit)
+        internal Role(ParticipantModel participant, Motion motion, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared)
         {
             _participant = participant;
             _footwearMode = (int)(outfit.BodyVariant == (int)BodyVariant.Naked ? FootwearMode.RemoveSocks : participant.Footwear switch
@@ -751,7 +773,7 @@ internal sealed class EncounterMotion
             try
             {
                 var motions = new MotionSet(motion);
-                var initialPreparedMotion = Prepare(motions, outfit);
+                var initialPreparedMotion = Prepare(motions, outfit, prepared);
                 Commit(initialPreparedMotion);
             }
             catch
@@ -878,7 +900,7 @@ internal sealed class EncounterMotion
             }
         }
 
-        internal Prepared Prepare(MotionSet motions, CharacterModel.EncounterOutfit outfit)
+        internal Prepared Prepare(MotionSet motions, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared = null)
         {
             // Rebuilding clothing midway through a chained cycle must retain
             // the position's original fitting anchor, rather than refitting the
@@ -904,7 +926,7 @@ internal sealed class EncounterMotion
                 }
             }
 
-            var visual = new Visual(_participant, fitting, outfit);
+            var visual = new Visual(_participant, fitting, outfit, prepared);
             try
             {
                 return Bind(visual, null);
@@ -1237,7 +1259,7 @@ internal sealed class EncounterMotion
         private int _neck;
         private Transform3D _neckInverse;
 
-        internal Visual(ParticipantModel participant, Motion motion, CharacterModel.EncounterOutfit outfit)
+        internal Visual(ParticipantModel participant, Motion motion, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared)
         {
             Member = participant.Member;
             Outfit = outfit;
@@ -1247,7 +1269,7 @@ internal sealed class EncounterMotion
             var pose = motion.Tracks.ToDictionary(static track => track.Name, track => track.At(motion.InitialFrame), StringComparer.Ordinal);
             _binding = new CharacterModel.EncounterBinding(pose, BindRig, outfit, () => RelativeMotionFrame);
             var built = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor,
-                CharacterModel.WardrobePreviewMode.ReadOnly, null, _binding, lighting: participant.Lighting, bindFaceAnimation: BindFace);
+                CharacterModel.WardrobePreviewMode.ReadOnly, null, _binding, lighting: participant.Lighting, bindFaceAnimation: BindFace, preparedModels: prepared);
             Model = built.Model;
             _clothing = built.Clothing!;
             Physics = Model.GetNode<CharacterPhysics>("CharacterPhysics");
@@ -1567,20 +1589,24 @@ internal sealed class EncounterMotion
 
         internal static Motion Read(string archive, string member, int slot)
         {
-            var motionBytes = ReadMember(archive, member);
-
-            return Read(motionBytes, member, slot);
+            return new MotionFile(ReadMember(archive, member), member, indexTracks: false).Read(slot);
         }
+    }
 
-        internal static Motion? ReadVariation(byte[] motionBytes, string member, int slot)
+    private sealed class MotionFile(byte[] motionBytes, string member, bool indexTracks = true)
+    {
+        private readonly record struct IndexedTrack(CharacterPose.Track Track, bool Ordered);
+        private IndexedTrack[]? _tracks;
+
+        internal Motion? ReadVariation(int slot)
         {
             var clip = CharacterPose.ReadClip(motionBytes, slot);
             var (duration, startFrame, endFrame) = clip;
 
-            return duration == 0 && startFrame == 0 && endFrame == 0 ? null : Read(motionBytes, member, slot);
+            return duration == 0 && startFrame == 0 && endFrame == 0 ? null : Read(slot);
         }
 
-        internal static Motion Read(byte[] motionBytes, string member, int slot, Motion? sampleWindow = null)
+        internal Motion Read(int slot, Motion? sampleWindow = null)
         {
             if (!CharacterPose.IsAnimationOnly(motionBytes) || !CharacterPose.IsClipIndex(slot))
             {
@@ -1604,46 +1630,28 @@ internal sealed class EncounterMotion
                 throw new InvalidDataException(invalidSuccessorMessage);
             }
 
-            var tracks = new List<Track>();
             var sampleStart = sampleWindow?.StartFrame ?? startFrame;
             var sampleEnd = sampleWindow?.EndFrame ?? endFrame;
-            foreach (var track in CharacterPose.ReadTracks(motionBytes, 1, $"Original encounter animation '{member}' has an invalid track count."))
+            Track[] motionTracks;
+            if (indexTracks)
             {
-                var retained = new List<TransformKeyframe>();
-                int precedingOffset = -1;
-                for (var keyIndex = 0; keyIndex < track.KeyCount; keyIndex++)
+                var tracks = _tracks ??= ReadDirectory();
+                motionTracks = new Track[tracks.Length];
+                for (int index = 0; index < tracks.Length; index++)
                 {
-                    int keyOffset = track.KeyOffset(keyIndex);
-                    int frame = CharacterPose.ReadKeyFrame(motionBytes.AsSpan(keyOffset));
-                    if (frame < sampleStart)
-                    {
-                        precedingOffset = keyOffset;
-                        continue;
-                    }
-
-                    if (precedingOffset >= 0)
-                    {
-                        retained.Add(ReadTransform(precedingOffset));
-                        precedingOffset = -1;
-                    }
-
-                    retained.Add(ReadTransform(keyOffset));
-                    if (frame >= sampleEnd)
-                        break;
-                }
-
-                if (precedingOffset >= 0)
-                    retained.Add(ReadTransform(precedingOffset));
-
-                if (retained.Count > 0)
-                {
-                    var retainedKeys = retained.ToArray();
-                    var retainedTrack = new Track(track.Name, retainedKeys);
-                    tracks.Add(retainedTrack);
+                    var (track, ordered) = tracks[index];
+                    var keys = ordered ? ReadOrdered(track, sampleStart, sampleEnd) : ReadAuthored(track, sampleStart, sampleEnd);
+                    motionTracks[index] = new(track.Name, keys);
                 }
             }
+            else
+            {
+                var tracks = new List<Track>();
+                foreach (var track in ReadTracks())
+                    tracks.Add(new(track.Name, ReadAuthored(track, sampleStart, sampleEnd)));
 
-            var motionTracks = tracks.ToArray();
+                motionTracks = tracks.ToArray();
+            }
 
             // 0x50D100 uses the first clip's start frame for each 1/2, 3/4, ... pair.
             var mouthOriginSlot = slot > 0 && (slot & 1) == 0 ? slot - 1 : slot;
@@ -1656,12 +1664,106 @@ internal sealed class EncounterMotion
                 MouthMotionOrigin = mouthOrigin
             };
 
-            TransformKeyframe ReadTransform(int offset)
-            {
-                var key = CharacterPose.ReadQuaternionKey(motionBytes.AsSpan(offset));
+        }
 
-                return new(key.Frame, key.Rotation.Normalized(), key.Position, key.Scale);
+        private IEnumerable<CharacterPose.Track> ReadTracks()
+        {
+            return CharacterPose.ReadTracks(motionBytes, 1, $"Original encounter animation '{member}' has an invalid track count.");
+        }
+
+        private IndexedTrack[] ReadDirectory()
+        {
+            var tracks = new List<IndexedTrack>();
+            foreach (var track in ReadTracks())
+            {
+                bool ordered = true;
+                int previousFrame = Frame(track, 0);
+                for (int index = 1; index < track.KeyCount; index++)
+                {
+                    int frame = Frame(track, index);
+                    if (frame < previousFrame)
+                    {
+                        ordered = false;
+                        break;
+                    }
+
+                    previousFrame = frame;
+                }
+
+                tracks.Add(new(track, ordered));
             }
+
+            return tracks.ToArray();
+        }
+
+        private TransformKeyframe[] ReadOrdered(CharacterPose.Track track, float start, float end)
+        {
+            int first = Math.Max(0, LowerBound(track, start) - 1);
+            int last = Math.Min(track.KeyCount - 1, LowerBound(track, end));
+            var keys = new TransformKeyframe[last - first + 1];
+            for (int index = first; index <= last; index++)
+                keys[index - first] = ReadTransform(track.KeyOffset(index));
+
+            return keys;
+        }
+
+        private int LowerBound(CharacterPose.Track track, float target)
+        {
+            int first = 0;
+            int end = track.KeyCount;
+            while (first < end)
+            {
+                int middle = first + (end - first) / 2;
+                if (Frame(track, middle) < target)
+                    first = middle + 1;
+                else
+                    end = middle;
+            }
+
+            return first;
+        }
+
+        private TransformKeyframe[] ReadAuthored(CharacterPose.Track track, float start, float end)
+        {
+            var retained = new List<TransformKeyframe>();
+            int precedingOffset = -1;
+            for (int index = 0; index < track.KeyCount; index++)
+            {
+                int offset = track.KeyOffset(index);
+                int frame = CharacterPose.ReadKeyFrame(motionBytes.AsSpan(offset));
+                if (frame < start)
+                {
+                    precedingOffset = offset;
+                    continue;
+                }
+
+                if (precedingOffset >= 0)
+                {
+                    retained.Add(ReadTransform(precedingOffset));
+                    precedingOffset = -1;
+                }
+
+                retained.Add(ReadTransform(offset));
+                if (frame >= end)
+                    break;
+            }
+
+            if (precedingOffset >= 0)
+                retained.Add(ReadTransform(precedingOffset));
+
+            return retained.ToArray();
+        }
+
+        private int Frame(CharacterPose.Track track, int index)
+        {
+            return CharacterPose.ReadKeyFrame(motionBytes.AsSpan(track.KeyOffset(index)));
+        }
+
+        private TransformKeyframe ReadTransform(int offset)
+        {
+            var key = CharacterPose.ReadQuaternionKey(motionBytes.AsSpan(offset));
+
+            return new(key.Frame, key.Rotation.Normalized(), key.Position, key.Scale);
         }
     }
 

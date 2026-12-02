@@ -25,6 +25,9 @@ public partial class EncounterScreen
 
     public override void _ExitTree()
     {
+        foreach (var speaker in _encounterSpeakers)
+            DiscardQueuedEncounterVoices(speaker);
+
         GameSettings.Instance.ValueChanged -= ApplyLiveSettings;
         // 483F70 unloads the actor rigs through 514810, which clears their hit effects.
         _liquidMember.Liquid.Clear();

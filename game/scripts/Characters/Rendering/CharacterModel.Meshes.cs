@@ -209,6 +209,10 @@ internal static partial class CharacterModel
 
     // AA2Play 0x52DBC0: adjust only this global frame, leaving descendant globals intact.
 
+    internal readonly record struct SurfaceArrays(Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, int[] SkinIndices, float[] SkinWeights, Vector3[] ClosedPositions, Vector3[] ClosedNormals);
+    private readonly record struct SurfacePose(Dictionary<int, Transform3D>? Bones, Transform3D Frame, XxVertex[]? Vertices = null);
+    private readonly record struct SkinPalette(Dictionary<int, int>? Slots, int Fallback);
+
     internal static void AddSurface(
         ArrayMesh mesh,
         XxSurface surface,
@@ -226,19 +230,28 @@ internal static partial class CharacterModel
             return;
         }
 
+        SurfacePose? blink = mesh.GetBlendShapeCount() != 0 ? new(closedBones, closedFrame, closed) : null;
+        var arrays = PrepareSurface(surface, new(bones, frame), new(slots, fallback), blink);
+        InstallSurface(mesh, surface.Indices, material, arrays);
+    }
+
+    private static SurfaceArrays PrepareSurface(XxSurface surface, SurfacePose pose, SkinPalette palette, SurfacePose? blink = null)
+    {
+        var slots = palette.Slots;
+        bool animateBlink = blink.HasValue;
+        var closed = blink.GetValueOrDefault();
         var positions = new Vector3[surface.Vertices.Length];
         var normals = new Vector3[positions.Length];
         var uvs = new Vector2[positions.Length];
         var skinIndices = slots is null ? [] : new int[positions.Length * MaximumBoneInfluences];
         var skinWeights = slots is null ? [] : new float[positions.Length * MaximumBoneInfluences];
-        bool animateBlink = mesh.GetBlendShapeCount() != 0;
         var closedPositions = animateBlink ? new Vector3[positions.Length] : [];
         var closedNormals = animateBlink ? new Vector3[positions.Length] : [];
-        int influenceCount = slots is null && bones.Count == 0 ? 0 : MaximumBoneInfluences;
+        int influenceCount = slots is null && pose.Bones?.Count is not > 0 ? 0 : MaximumBoneInfluences;
         for (int vertexIndex = 0; vertexIndex < positions.Length; vertexIndex++)
         {
             var vertex = surface.Vertices[vertexIndex];
-            var closedVertex = closed?[vertexIndex] ?? vertex;
+            var closedVertex = closed.Vertices?[vertexIndex] ?? vertex;
             float total = 0;
             for (int influenceIndex = 0; influenceIndex < influenceCount; influenceIndex++)
             {
@@ -261,7 +274,7 @@ internal static partial class CharacterModel
                 }
                 else
                 {
-                    if (!bones.TryGetValue(bone, out var transform))
+                    if (!pose.Bones!.TryGetValue(bone, out var transform))
                     {
                         continue;
                     }
@@ -270,7 +283,7 @@ internal static partial class CharacterModel
                     normals[vertexIndex] += (transform.Basis * vertex.Normal) * influenceWeight;
                     if (animateBlink)
                     {
-                        var blinkTransform = closedBones?.GetValueOrDefault(bone, transform) ?? transform;
+                        var blinkTransform = closed.Bones?.GetValueOrDefault(bone, transform) ?? transform;
                         closedPositions[vertexIndex] += (blinkTransform * closedVertex.Position) * influenceWeight;
                         closedNormals[vertexIndex] += (blinkTransform.Basis * closedVertex.Normal) * influenceWeight;
                     }
@@ -288,7 +301,7 @@ internal static partial class CharacterModel
                 }
                 if (total == 0)
                 {
-                    skinIndices[vertexIndex * MaximumBoneInfluences] = fallback;
+                    skinIndices[vertexIndex * MaximumBoneInfluences] = palette.Fallback;
                     skinWeights[vertexIndex * MaximumBoneInfluences] = 1;
                 }
                 else
@@ -301,38 +314,59 @@ internal static partial class CharacterModel
             }
             else
             {
-                positions[vertexIndex] = total > 0 ? positions[vertexIndex] / total : frame * vertex.Position;
-                normals[vertexIndex] = (total > 0 ? normals[vertexIndex] : frame.Basis * vertex.Normal).Normalized();
+                positions[vertexIndex] = total > 0 ? positions[vertexIndex] / total : pose.Frame * vertex.Position;
+                normals[vertexIndex] = (total > 0 ? normals[vertexIndex] : pose.Frame.Basis * vertex.Normal).Normalized();
                 if (animateBlink)
                 {
-                    closedPositions[vertexIndex] = total > 0 ? closedPositions[vertexIndex] / total : closedFrame * closedVertex.Position;
-                    closedNormals[vertexIndex] = (total > 0 ? closedNormals[vertexIndex] : closedFrame.Basis * closedVertex.Normal).Normalized();
+                    closedPositions[vertexIndex] = total > 0 ? closedPositions[vertexIndex] / total : closed.Frame * closedVertex.Position;
+                    closedNormals[vertexIndex] = (total > 0 ? closedNormals[vertexIndex] : closed.Frame.Basis * closedVertex.Normal).Normalized();
                 }
             }
             uvs[vertexIndex] = vertex.Uv;
         }
+        return new(positions, normals, uvs, skinIndices, skinWeights, closedPositions, closedNormals);
+    }
+
+    private static void InstallSurface(ArrayMesh mesh, int[] indices, Material material, SurfaceArrays surface)
+    {
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = positions;
-        arrays[(int)Mesh.ArrayType.Normal] = normals;
-        arrays[(int)Mesh.ArrayType.TexUV] = uvs;
-        arrays[(int)Mesh.ArrayType.Index] = surface.Indices;
-        if (slots is not null)
+        arrays[(int)Mesh.ArrayType.Vertex] = surface.Positions;
+        arrays[(int)Mesh.ArrayType.Normal] = surface.Normals;
+        arrays[(int)Mesh.ArrayType.TexUV] = surface.Uvs;
+        arrays[(int)Mesh.ArrayType.Index] = indices;
+        if (surface.SkinIndices.Length != 0)
         {
-            arrays[(int)Mesh.ArrayType.Bones] = skinIndices;
-            arrays[(int)Mesh.ArrayType.Weights] = skinWeights;
+            arrays[(int)Mesh.ArrayType.Bones] = surface.SkinIndices;
+            arrays[(int)Mesh.ArrayType.Weights] = surface.SkinWeights;
         }
         var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
-        if (animateBlink)
+        if (surface.ClosedPositions.Length != 0)
         {
             using var shape = new Godot.Collections.Array();
             shape.Resize((int)Mesh.ArrayType.Max);
-            shape[(int)Mesh.ArrayType.Vertex] = closedPositions;
-            shape[(int)Mesh.ArrayType.Normal] = closedNormals;
+            shape[(int)Mesh.ArrayType.Vertex] = surface.ClosedPositions;
+            shape[(int)Mesh.ArrayType.Normal] = surface.ClosedNormals;
             shapes.Add(shape);
         }
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
         int surfaceIndex = mesh.GetSurfaceCount() - 1;
         mesh.SurfaceSetMaterial(surfaceIndex, material);
+    }
+
+    private static SurfaceArrays PrepareSkinnedBlink(SurfaceArrays surface, XxVertex[]? vertices)
+    {
+        if (vertices is null)
+            return surface with { ClosedPositions = surface.Positions, ClosedNormals = surface.Normals };
+
+        var positions = new Vector3[surface.Positions.Length];
+        var normals = new Vector3[positions.Length];
+        for (int index = 0; index < positions.Length; index++)
+        {
+            positions[index] = vertices[index].Position;
+            normals[index] = vertices[index].Normal.Normalized();
+        }
+
+        return surface with { ClosedPositions = positions, ClosedNormals = normals };
     }
 }

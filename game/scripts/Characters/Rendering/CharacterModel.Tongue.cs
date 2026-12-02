@@ -32,22 +32,20 @@ internal static partial class CharacterModel
         Transform3D head,
         Appearance colors,
         CardModelOverrides? overrides,
-        CharacterFaceExpression faceExpression)
+        CharacterFaceExpression faceExpression,
+        PreparedEncounterModels? prepared = null)
     {
-        int variant = prefix == "S00" ? faceSlot : 0;
-        FormattableString member = $"{prefix}_11_{variant:D2}_00.xx";
-        string name = FormattableString.Invariant(member);
-        var tongueModelFile = ReadModelAsset(
-            Maker,
-            name,
-            "jg2e01_",
-            overrides);
-        if (tongueModelFile is null)
+        var name = TongueModelName(prefix, faceSlot);
+        var tongueModel = prepared?.Tongue;
+        if (tongueModel is null)
         {
-            return null;
+            var source = ReadModelAsset(Maker, name, "jg2e01_", overrides);
+            if (source is null)
+                return null;
+
+            tongueModel = ParseModelAsset(name, source, overrides);
         }
 
-        var tongueModel = ParseModelAsset(name, tongueModelFile, overrides);
         string rootName = prefix + "_N_sita";
         var root = Attachment(tongueModel, rootName);
         string motionName = Path.ChangeExtension(name, ".xa");
@@ -76,7 +74,7 @@ internal static partial class CharacterModel
             head,
             colors,
             visibility,
-            skinRig: rig);
+            skinRig: rig, preparedMeshes: prepared?.Meshes(tongueModel));
         var locals = Frames(root).ToDictionary(
             frame => frame.Name,
             frame => frame.Transform,
@@ -99,6 +97,13 @@ internal static partial class CharacterModel
         {
             return frame != TongueLiquidFrame || colors.KeepMouthLiquid;
         }
+    }
+
+    private static string TongueModelName(string prefix, int faceSlot)
+    {
+        int variant = prefix == "S00" ? faceSlot : 0;
+
+        return FormattableString.Invariant($"{prefix}_11_{variant:D2}_00.xx");
     }
 }
 

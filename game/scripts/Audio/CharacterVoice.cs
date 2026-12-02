@@ -57,7 +57,12 @@ internal static class CharacterVoice
 
     internal static AudioStream? LoadLine(Assets assets, int personality, string suffix)
     {
-        return LoadClip(assets, new(personality, new(suffix, CharacterVoiceSource.Suffix)));
+        return ResolveLine(assets, personality, suffix) is { } resource ? assets.VoiceAsset(resource.Pack, resource.Member) : null;
+    }
+
+    internal static PersonalityResource? ResolveLine(Assets assets, int personality, string suffix)
+    {
+        return ResolveAddress(assets, personality, new(suffix, CharacterVoiceSource.Suffix));
     }
 
     private static PersonalityResource? ResolveAddress(Assets assets, int personality, CharacterVoiceAddress address, string? archivedVoiceCode = null)

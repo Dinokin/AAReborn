@@ -2,6 +2,58 @@ namespace AAReborn.AssetLoading;
 
 public partial class Assets
 {
+    private List<Task>? _backgroundReads;
+    private CancellationTokenSource? _stopBackgroundReads;
+
+    internal Task<T?> PrepareInBackground<T>(Func<CancellationToken, T?> prepare, CancellationToken cancellation) where T : class
+    {
+        _stopBackgroundReads ??= new();
+        _backgroundReads ??= [];
+        _backgroundReads.RemoveAll(static read => read.IsCompleted);
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _stopBackgroundReads.Token);
+        var read = Task.Run(Read);
+        _backgroundReads.Add(read.ContinueWith(Observe, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default));
+
+        return read;
+
+        T? Read()
+        {
+            using (stop)
+            {
+                if (stop.IsCancellationRequested)
+                    return null;
+
+                try
+                {
+                    using var scope = new BackgroundReadScope(this);
+
+                    return prepare(stop.Token);
+                }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested)
+                {
+                    return null;
+                }
+            }
+        }
+
+        static void Observe(Task<T?> completed)
+        {
+            _ = completed.Exception;
+        }
+    }
+
+    private void StopBackgroundReads()
+    {
+        if (_stopBackgroundReads is not { } stop)
+            return;
+
+        stop.Cancel();
+        Task.WhenAll(_backgroundReads!).GetAwaiter().GetResult();
+        stop.Dispose();
+        _stopBackgroundReads = null;
+        _backgroundReads = null;
+    }
+
     internal sealed class BackgroundReadScope : IDisposable
     {
         private readonly Assets _assets;

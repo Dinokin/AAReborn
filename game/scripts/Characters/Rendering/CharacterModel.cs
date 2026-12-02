@@ -203,13 +203,14 @@ internal static partial class CharacterModel
     public static BuildResult Build(RosterMember member, int useCase, bool outdoorShoes, WardrobePreviewMode wardrobeMode, int? conversationClip, EncounterBinding? encounter = null,
         Action<Action<float, float, double>>? bindFaceAnimation = null, Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null,
         Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, Action<Action<byte[]>>? bindShape = null, CardRenderPose? cardPose = null,
-        Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null, ConversationPresentation conversation = default)
+        Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null, ConversationPresentation conversation = default, PreparedEncounterModels? preparedModels = null)
     {
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
         var wardrobe = encounter is null && wardrobeMode != WardrobePreviewMode.ReadOnly ? member.Wardrobe : null;
         var appearanceState = conversation.Appearance ?? new CharacterAppearanceState((WardrobeSlot)useCase, ClothingPreviewState.Dressed);
         var style = appearanceState.ResolveStyle(member);
+        var prepared = preparedModels is { } candidate && candidate.Matches(member, style) ? candidate : null;
         var card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         var cardFieldsOffset = RosterCard.PreviewLength(card);
         var appearance = card.AsSpan(cardFieldsOffset);
@@ -238,7 +239,7 @@ internal static partial class CharacterModel
         int faceSlot = appearance[CardFaceSlotOffset];
         FormattableString skeletonNameFormat = $"{prefix}_00_{height:D2}_00h.xx";
         var skeletonName = FormattableString.Invariant(skeletonNameFormat);
-        var skeleton = ReadModel(skeletonName, overrides);
+        var skeleton = prepared?.Skeleton ?? ReadModel(skeletonName, overrides);
         Dictionary<string, Transform3D>? restPose = null;
 
         Dictionary<string, Transform3D> RestPose()
@@ -329,22 +330,16 @@ internal static partial class CharacterModel
                 slot = 0;
             }
 
-            var bodyArchive = bodyVariant == 0 ? Maker : Clothing;
-            FormattableString bodyNameFormat = $"{prefix}_{slot:D2}_{height:D2}_{bodyVariant:D2}.xx";
-            var bodyName = FormattableString.Invariant(bodyNameFormat);
-            var body = ReadModelAsset(bodyArchive, bodyName, "jg2p01_", overrides);
-            if (body is null)
-            {
-                slot = 0;
-                FormattableString fallbackBodyNameFormat = $"{prefix}_00_{height:D2}_{bodyVariant:D2}.xx";
-                bodyName = FormattableString.Invariant(fallbackBodyNameFormat);
-                body = ReadModelAsset(bodyArchive, bodyName, "jg2p01_", overrides);
-            }
-
-            var bodyModel = ParseModelAsset(bodyName, body, overrides);
+            var bodyKey = new BodyModelKey(prefix, height, slot, bodyVariant);
+            var preparedBody = prepared?.Body is { } detachedBody && detachedBody.Key == bodyKey ? detachedBody : null;
+            var bodyAsset = preparedBody?.Source ?? ReadBodyAsset(bodyKey, overrides);
+            slot = bodyAsset.Slot;
+            var bodyName = bodyAsset.Name;
+            var body = bodyAsset.File;
+            var bodyModel = preparedBody?.Model ?? ParseModelAsset(bodyName, body, overrides);
             FormattableString legsNameFormat = $"{sex}01_00_{height:D2}_00.xx";
             var legsModelName = FormattableString.Invariant(legsNameFormat);
-            var legs = ReadModel(legsModelName, overrides);
+            var legs = prepared?.Legs ?? ReadModel(legsModelName, overrides);
             CharacterChestPhysics? chestPhysics = null;
             CharacterGlutePhysics? glutePhysics = null;
             if (male || figure < FigureCount)
@@ -376,17 +371,12 @@ internal static partial class CharacterModel
                         model.AddChild(glutePhysics);
                 }
 
-                var suffix = BodyFigureSuffix(figure);
-                var carriers = BodyFigureCarriers(bodyVariant == 0 ? NakedFemaleOutfitSlot : slot, bodyVariant, suffix);
-                bodyModel = ApplyBodyFigures(bodyModel, carriers, chest, overrides);
-                var baseLegsModel = legs;
-                var legsFigureCarrierName = $"A01_00_O_body{suffix}.sviex";
-                var legsFigureCarrierBytes = ReadModelBytes("jg2e04_00_00", legsFigureCarrierName, null, overrides);
-                legs = CharacterFigure.Apply(baseLegsModel, legsFigureCarrierBytes, overrides);
+                if (prepared is null)
+                    legs = FitLegs(legs, BodyFigureSuffix(figure), overrides);
             }
 
-            if (!male && (slot == 5 || bodyVariant is 0 or 2 or 4))
-                ApplyBodyDetailUv(bodyModel, appearance[OriginalCardFields.AreolaSize]);
+            if (preparedBody is null)
+                bodyModel = FitBodyModel(bodyModel, bodyKey with { Slot = slot }, new(figure, chest, appearance[OriginalCardFields.AreolaSize]), overrides);
 
             var bodyParts = CharacterMeshVisibility.Describe(bodyModel);
             var legParts = CharacterMeshVisibility.Describe(legs);
@@ -420,6 +410,7 @@ internal static partial class CharacterModel
                 {
                     UseCase = (WardrobeSlot)useCase,
                     MosaicAnimation = mosaic,
+                    PredecodedTextures = prepared?.Textures,
                     KeepHiddenMeshes = bindShape is not null,
                     KeepMouthLiquid = !male && (encounter is not null || conversationClip.HasValue || showMouthLiquid),
                     KeepLip = bindShape is not null || cardPose is not null
@@ -480,7 +471,7 @@ internal static partial class CharacterModel
             IReadOnlyDictionary<string, Transform3D> sharedBodyFrames = rig;
             IReadOnlySet<string>? hiddenBodyMaterials = encounter is null ? OriginalBodyVisibility.TransparentMaterials(male) : null;
             AddMeshes(model, bodyMeshSource, bodyFrameRoot, bodyOriginTransform, bodyColors, name => IsConversationAccessory(name) || isBodyFrameVisible(name), sharedBodyFrames,
-                skinRig: bodyRig, created: bodyMeshes, hiddenMaterials: hiddenBodyMaterials, editableMeshes: bodyParts, skinRigidFrames: liveSliders);
+                skinRig: bodyRig, created: bodyMeshes, hiddenMaterials: hiddenBodyMaterials, editableMeshes: bodyParts, skinRigidFrames: liveSliders, preparedMeshes: prepared?.Meshes(bodyModel));
             var conversationAccessoryMeshes = bodyMeshes?.Where(mesh => IsConversationAccessory(mesh.GetMeta(CreatorSourceFrameMetadata).AsString())).ToArray();
             if (conversationAccessoryMeshes is { Length: > 0 })
             {
@@ -496,10 +487,10 @@ internal static partial class CharacterModel
             {
                 FormattableString bloodModelName = $"A00_00_{height:D2}_00.xx";
                 var bloodMember = FormattableString.Invariant(bloodModelName);
-                var bloodModel = ReadModel(bloodMember, overrides);
+                var bloodModel = prepared?.Blood ?? ReadModel(bloodMember, overrides);
                 var bloodFrames = CharacterBodyVisibility.BloodFrames(bloodModel.Root);
                 var bloodMeshes = new List<MeshInstance3D>();
-                AddMeshes(model, bloodModel, bloodModel.Root, Transform3D.Identity, bodyColors, ModelVisibility(bloodModel, bloodFrames.Contains, bloodFrames.Contains), rig, skinRig: bodyRig, created: bloodMeshes);
+                AddMeshes(model, bloodModel, bloodModel.Root, Transform3D.Identity, bodyColors, ModelVisibility(bloodModel, bloodFrames.Contains, bloodFrames.Contains), rig, skinRig: bodyRig, created: bloodMeshes, preparedMeshes: prepared?.Meshes(bloodModel));
                 CharacterBodyVisibility.InitializeBlood(bloodMeshes);
             }
 
@@ -567,7 +558,7 @@ internal static partial class CharacterModel
 
             if (encounter is null && skirtFile is not null && displayOutfit?.HideSkirt != true)
             {
-                var skirt = ParseModelAsset(skirtName, skirtFile, overrides);
+                var skirt = (preparedBody is null ? null : prepared?.Skirt) ?? ParseModelAsset(skirtName, skirtFile, overrides);
                 var skirtParts = CharacterMeshVisibility.Describe(skirt);
                 meshParts.AddRange(skirtParts);
                 var branches = SkirtBranches(skirt.Root);
@@ -584,7 +575,7 @@ internal static partial class CharacterModel
 
                 var meshes = new List<MeshInstance3D>();
                 AddMeshes(model, skirt, skirt.Root, Transform3D.Identity, bodyColors, buildVisibility, rig,
-                    skinRig: bodyRig, created: meshes, editableMeshes: skirtParts, skinRigidFrames: liveSliders);
+                    skinRig: bodyRig, created: meshes, editableMeshes: skirtParts, skinRigidFrames: liveSliders, preparedMeshes: prepared?.Meshes(skirt));
                 if (meshes.Count > 0)
                 {
                     FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
@@ -682,8 +673,8 @@ internal static partial class CharacterModel
             head *= new Transform3D(headBasis, Vector3.Zero);
             FormattableString faceNameFormat = $"{prefix}_10_{faceSlot:D2}_00.xx";
             var faceName = FormattableString.Invariant(faceNameFormat);
-            var faceFile = ReadModelAsset(Maker, faceName, "jg2e01_", overrides);
-            var face = ParseModelAsset(faceName, faceFile, overrides);
+            var faceFile = prepared is null ? ReadModelAsset(Maker, faceName, "jg2e01_", overrides) : null;
+            var face = prepared?.Face ?? ParseModelAsset(faceName, faceFile, overrides);
             var faceVisibility = FaceVisibility(face, false);
             var faceMotionName = Path.ChangeExtension(faceName, ".xa");
             var faceMotion = ReadModelBytes(Maker, faceMotionName, "jg2e01_", overrides);
@@ -700,7 +691,7 @@ internal static partial class CharacterModel
             float editorEyes = MaximumOpenness;
             float editorMouth = 0;
             var initialTongueState = cardPose?.Face ?? new CharacterFaceExpression(0, MaximumOpenness, 0, MaximumOpenness, false);
-            var tongue = BuildTongue(model, prefix, faceSlot, head, colors, overrides, initialTongueState);
+            var tongue = BuildTongue(model, prefix, faceSlot, head, colors, overrides, initialTongueState, prepared);
 
             if (colors.KeepMouthLiquid)
                 SetMouthLiquidVisible(model, showMouthLiquid);
@@ -1158,9 +1149,12 @@ internal static partial class CharacterModel
 
                 FormattableString glassesNameFormat = $"AS00_3{slot - 1}_00_00.xx";
                 var glassesName = FormattableString.Invariant(glassesNameFormat);
-                if (ReadModelAsset(Maker, glassesName, "jg2e01_", overrides) is { } glassesFile)
+                var glasses = prepared?.Glasses;
+                if (glasses is null && ReadModelAsset(Maker, glassesName, "jg2e01_", overrides) is { } glassesFile)
+                    glasses = ParseModelAsset(glassesName, glassesFile, overrides);
+
+                if (glasses is not null)
                 {
-                    var glasses = ParseModelAsset(glassesName, glassesFile, overrides);
                     var glassesFrameRoot = Attachment(glasses, GlassesAnchorName);
                     var meshes = new List<MeshInstance3D>();
                     var glassesVisibility = ModelVisibility(glasses, static name => name.Contains("_O_", StringComparison.Ordinal));
@@ -1192,7 +1186,9 @@ internal static partial class CharacterModel
 
             CreatorHairPart? BuildHair(int hairPartIndex, byte slot, byte flip, byte adjustment, string rigName)
             {
-                if (ReadHair(hairPartIndex, slot, flip, overrides) is not { } hair) return null;
+                var hairPart = prepared?.Hair.TryGetValue(new(hairPartIndex, slot, flip), out var loaded) == true ? loaded : ReadHair(hairPartIndex, slot, flip, overrides);
+                if (hairPart is not { } hair)
+                    return null;
 
                 var hairRoot = Attachment(hair.Model, "AS00_N_kami");
                 var frames = Frames(hairRoot);
@@ -1205,7 +1201,7 @@ internal static partial class CharacterModel
                     : null;
                 var hairMeshes = new List<MeshInstance3D>();
                 var hairVisibility = ModelVisibility(hair.Model, static name => name.StartsWith("A00_O_kami", StringComparison.Ordinal));
-                AddMeshes(model, hair.Model, hairRoot, head, colors, hairVisibility, pose: hairPose, skinRig: hairRig, created: hairMeshes, skinRigidFrames: liveSliders);
+                AddMeshes(model, hair.Model, hairRoot, head, colors, hairVisibility, pose: hairPose, skinRig: hairRig, created: hairMeshes, skinRigidFrames: liveSliders, preparedMeshes: prepared?.Meshes(hair.Model));
 
                 var part = new CreatorHairPart(hairMeshes, hairRig, hair.Physics, UpdateHairPose);
                 foreach (var mesh in part.Meshes) mesh.Show();
@@ -1299,13 +1295,13 @@ internal static partial class CharacterModel
 
             EncounterClothing.Garment BuildEncounterSkirt(EncounterClothing.Target target, int branch)
             {
-                var skirt = ParseModelAsset(skirtName, skirtFile, overrides);
+                var skirt = (prepared is null || preparedBody is null ? null : prepared.Skirt) ?? ParseModelAsset(skirtName, skirtFile, overrides);
                 var parts = CharacterMeshVisibility.Describe(skirt);
                 var branches = SkirtBranches(skirt.Root);
                 var selected = branches[branch];
                 var controlled = branches.SelectMany(static frames => frames).ToHashSet(StringComparer.Ordinal);
                 var meshes = new List<MeshInstance3D>();
-                AddMeshes(target.Model, skirt, skirt.Root, Transform3D.Identity, bodyColors, ModelVisibility(skirt, selected.Contains, SelectedReplacement), rig, skinRig: target.Rig, created: meshes, editableMeshes: parts);
+                AddMeshes(target.Model, skirt, skirt.Root, Transform3D.Identity, bodyColors, ModelVisibility(skirt, selected.Contains, SelectedReplacement), rig, skinRig: target.Rig, created: meshes, editableMeshes: parts, preparedMeshes: prepared?.Meshes(skirt));
                 var physicsName = FormattableString.Invariant($"A02_{slot:D2}_00_01.bps");
                 var carrier = meshes.Count == 0 ? null : ReadPhysics(skirtArchive, physicsName, "jg2p01_", overrides);
 
@@ -1322,7 +1318,7 @@ internal static partial class CharacterModel
                 var names = legSelection.Frames(choice.Socks, choice.Shoes) ?? legSelection.Frames(0, 0);
 
                 var legVisibility = ModelVisibility(legs, IsSelected, ShowReplacement);
-                AddMeshes(target.Model, legs, legs.Root, Transform3D.Identity, legColors, legVisibility, rig, skinRig: target.Rig, created: meshes, editableMeshes: legParts, skinRigidFrames: liveSliders);
+                AddMeshes(target.Model, legs, legs.Root, Transform3D.Identity, legColors, legVisibility, rig, skinRig: target.Rig, created: meshes, editableMeshes: legParts, skinRigidFrames: liveSliders, preparedMeshes: prepared?.Meshes(legs));
 
                 bool IsSelected(string name)
                 {
@@ -1429,8 +1425,8 @@ internal static partial class CharacterModel
                     };
                 }
 
-                var appearanceFrames = Frames(root);
-                var facePose = CharacterAppearanceMotion.ApplyFace(appearanceFrames, faceMotion, faceEdit, cardFields, expression);
+                var preparedFace = expression is null && ReferenceEquals(faceModel, prepared?.Face) ? prepared?.MorphedFace : null;
+                var facePose = preparedFace?.Pose ?? CharacterAppearanceMotion.ApplyFace(Frames(root), faceMotion, faceEdit, cardFields, expression);
                 var blink = facePose.Blink;
                 var brow = facePose.ClosedBrow;
                 var closedPose = brow is { } closedBrow
@@ -1440,8 +1436,8 @@ internal static partial class CharacterModel
                 var isFaceFrameVisible = FaceVisibility(faceModel, bindShape is not null);
                 IReadOnlyDictionary<string, Transform3D> faceLocalPose = facePose.Pose;
                 var faceSkinRig = temporaryRig ?? faceRenderRig;
-                var rig = AddMeshes(meshParent, faceModel, root, head, colors, isFaceFrameVisible, pose: faceLocalPose, skinRig: faceSkinRig,
-                    blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: bindShape is not null || cardPose is not null);
+                var rig = AddMeshes(meshParent, faceModel, preparedFace?.Root ?? root, head, colors, isFaceFrameVisible, pose: faceLocalPose, skinRig: faceSkinRig,
+                    blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: bindShape is not null || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel));
 
                 if (bindShape is not null)
                     foreach (var mesh in meshParent.GetChildren().OfType<MeshInstance3D>())
@@ -1457,6 +1453,11 @@ internal static partial class CharacterModel
         {
             model.Free();
             throw;
+        }
+        finally
+        {
+            prepared?.Textures.Clear();
+            prepared = null;
         }
     }
 
@@ -1830,7 +1831,8 @@ internal static partial class CharacterModel
     private static Dictionary<string, Transform3D> AddMeshes(Node3D model, XxModel sourceModel, XxFrame rootFrame, Transform3D origin, Appearance appearance, Func<string, bool> visible,
         IReadOnlyDictionary<string, Transform3D>? shared = null, IReadOnlyDictionary<string, Transform3D>? pose = null, CharacterRig? skinRig = null, IReadOnlyDictionary<string, XxVertex[]>? blink = null,
         IReadOnlyDictionary<string, Transform3D>? closedPose = null, List<MeshInstance3D>? created = null, CharacterFaceAnimation? faceAnimation = null, IReadOnlyDictionary<string, MeshInstance3D>? materialSources = null,
-        IReadOnlySet<string>? hiddenMaterials = null, IReadOnlyList<CharacterMeshPart>? editableMeshes = null, bool skinRigidFrames = false)
+        IReadOnlySet<string>? hiddenMaterials = null, IReadOnlyList<CharacterMeshPart>? editableMeshes = null, bool skinRigidFrames = false,
+        Dictionary<XxFrame, PreparedFrame>? preparedMeshes = null)
     {
         var frames = FrameTransforms(rootFrame, origin, shared, pose);
         var closedFrames = closedPose is null ? null : FrameTransforms(rootFrame, origin, shared, closedPose);
@@ -1897,10 +1899,18 @@ internal static partial class CharacterModel
                 skin.AddBind(frameBoneIndex, Transform3D.Identity);
             }
 
-            if (closed is not null || closedBones is not null || closedFrame != openFrame)
+            Dictionary<XxVertex[], SurfaceArrays>? preparedSurfaces = null;
+            bool animateBlink = closed is not null || closedBones is not null || closedFrame != openFrame;
+            if (animateBlink)
             {
                 mesh.BlendShapeMode = Mesh.BlendShapeMode.Normalized;
                 mesh.AddBlendShape("Blink");
+            }
+            if (skin is not null && preparedMeshes?.TryGetValue(frame, out var preparedFrame) == true &&
+                preparedFrame.Slots.Count == slots.Count && skin.GetBindCount() == preparedFrame.Slots.Count + 1 &&
+                preparedFrame.Slots.All(pair => slots.TryGetValue(pair.Key, out int slot) && slot == pair.Value))
+            {
+                preparedSurfaces = preparedFrame.Surfaces;
             }
 
             var hiddenSurfaces = new List<int>();
@@ -1966,7 +1976,15 @@ internal static partial class CharacterModel
                 var surfaceMaterial = material;
                 var skinBindSlots = skin is null ? null : slots;
                 var fallbackBindSlot = skin is null ? 0 : skin.GetBindCount() - 1;
-                AddSurface(mesh, sourceSurface, bones, openFrame, surfaceMaterial, skinBindSlots, fallbackBindSlot, closed, closedBones, closedFrame);
+                if (preparedSurfaces?.TryGetValue(sourceSurface.Vertices, out var arrays) == true)
+                {
+                    if (animateBlink && arrays.ClosedPositions.Length == 0)
+                        arrays = PrepareSkinnedBlink(arrays, closed);
+
+                    InstallSurface(mesh, sourceSurface.Indices, surfaceMaterial, arrays);
+                }
+                else
+                    AddSurface(mesh, sourceSurface, bones, openFrame, surfaceMaterial, skinBindSlots, fallbackBindSlot, closed, closedBones, closedFrame);
             }
 
             if (mesh.GetSurfaceCount() > 0)

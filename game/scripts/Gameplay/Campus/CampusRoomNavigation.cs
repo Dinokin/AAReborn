@@ -24,9 +24,20 @@ internal sealed class CampusRoomNavigation
     private const float BarycentricMaximumSum = 1.00001f;
 
     private readonly record struct Edge(Vector2 A, Vector2 B);
+    private readonly record struct HeightTriangle(Vector3 Origin, Vector3 AB, Vector3 AC, float Determinant)
+    {
+        internal static HeightTriangle From(CampusRoomTriangle triangle)
+        {
+            var ab = triangle.B - triangle.A;
+            var ac = triangle.C - triangle.A;
+
+            return new(triangle.A, ab, ac, Plane(ab).Cross(Plane(ac)));
+        }
+    }
 
     private readonly CampusRoomTriangle[] _floor;
-    private readonly CampusRoomTriangle[] _forbidden;
+    private readonly HeightTriangle[] _floorHeights;
+    private readonly HeightTriangle[] _forbidden;
     private readonly Edge[] _walls;
     private readonly CampusRoomAnchor[] _anchors;
     private readonly CampusRoomAnchor[] _seats;
@@ -38,7 +49,8 @@ internal sealed class CampusRoomNavigation
     {
         _framePoses = layout.FramePoses;
         _floor = layout.Floor;
-        _forbidden = layout.Forbidden;
+        _floorHeights = Array.ConvertAll(_floor, HeightTriangle.From);
+        _forbidden = Array.ConvertAll(layout.Forbidden, HeightTriangle.From);
         _walls = layout.Walls.SelectMany(WallEdges).ToArray();
         _wanderCount = layout.Wander.Length;
         _anchors = layout.Wander.Concat(layout.Exits).ToArray();
@@ -121,9 +133,10 @@ internal sealed class CampusRoomNavigation
 
     internal bool TryFloorHeight(Vector3 position, out float height)
     {
-        foreach (var triangle in _floor)
+        float ceiling = position.Y + FloorProbeHeight;
+        foreach (ref readonly var triangle in _floorHeights.AsSpan())
         {
-            if (TryHeight(triangle, position, out height) && height <= position.Y + FloorProbeHeight)
+            if (TryHeight(triangle, position, out height) && height <= ceiling)
             {
                 return true;
             }
@@ -258,27 +271,23 @@ internal sealed class CampusRoomNavigation
             anchorIndex => _anchors[anchorIndex].Pose.Origin.DistanceSquaredTo(position));
     }
 
-    private static bool TryHeight(CampusRoomTriangle triangle, Vector3 position, out float height)
+    private static bool TryHeight(in HeightTriangle triangle, Vector3 position, out float height)
     {
-        var firstVertexXZ = Plane(triangle.A);
-        var ab = Plane(triangle.B) - firstVertexXZ;
-        var ac = Plane(triangle.C) - firstVertexXZ;
-        var point = Plane(position) - firstVertexXZ;
-        float determinant = ab.Cross(ac);
         height = position.Y;
-        if (determinant == 0)
+        if (triangle.Determinant == 0)
         {
             return false;
         }
 
-        float barycentricB = point.Cross(ac) / determinant;
-        float barycentricC = ab.Cross(point) / determinant;
+        var point = Plane(position) - Plane(triangle.Origin);
+        float barycentricB = point.Cross(Plane(triangle.AC)) / triangle.Determinant;
+        float barycentricC = Plane(triangle.AB).Cross(point) / triangle.Determinant;
         if (barycentricB < BarycentricMinimum || barycentricC < BarycentricMinimum || barycentricB + barycentricC > BarycentricMaximumSum)
         {
             return false;
         }
 
-        height = triangle.A.Y + barycentricB * (triangle.B.Y - triangle.A.Y) + barycentricC * (triangle.C.Y - triangle.A.Y);
+        height = triangle.Origin.Y + barycentricB * triangle.AB.Y + barycentricC * triangle.AC.Y;
 
         return true;
     }

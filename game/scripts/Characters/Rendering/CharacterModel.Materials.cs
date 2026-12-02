@@ -1739,12 +1739,18 @@ internal static partial class CharacterModel
                 pixels);
         }
 
-        private static ImageTexture? Decode(
+        internal PreparedTextures? PredecodedTextures { get; init; }
+
+        private ImageTexture? Decode(
             string name,
             byte[] textureBytes,
             Palette palette = Palette.None,
             Color tint = default)
         {
+            using var prepared = palette == Palette.None ? PredecodedTextures?.Open(name, textureBytes) : null;
+            if (prepared is not null)
+                return UploadMaterialTexture(prepared);
+
             var file = new AssetFile(name, textureBytes);
             using var image = CharacterTextureFormat.DecodeImage(file);
             if (image is null)

@@ -252,6 +252,7 @@ internal sealed partial class CampusAutonomy
     internal event Action<IReadOnlyList<CampusEncounterRequest>>? EncountersReady;
 
     internal Func<int, NpcPlan, bool>? PlayerPrompt { get; set; }
+    internal Action<int>? PlayerConversationApproaching { get; set; }
 
     internal bool CanStartPlayerActivity(int partner)
     {
