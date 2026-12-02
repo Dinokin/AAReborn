@@ -12,9 +12,6 @@ internal enum AntialiasingMode
     Msaa8X = 3,
     Fxaa = 4,
     Smaa = 5,
-    Ssaa = 6,
-    Taa = 7,
-    Fsr2 = 8,
 }
 
 public partial class GameSettings
@@ -51,9 +48,8 @@ public partial class GameSettings
     {
         return mode switch
         {
-            AntialiasingMode.Off or AntialiasingMode.Msaa2X or AntialiasingMode.Msaa4X or AntialiasingMode.Msaa8X or AntialiasingMode.Ssaa => true,
+            AntialiasingMode.Off or AntialiasingMode.Msaa2X or AntialiasingMode.Msaa4X or AntialiasingMode.Msaa8X => true,
             AntialiasingMode.Fxaa or AntialiasingMode.Smaa => RenderingServer.GetCurrentRenderingMethod() is "forward_plus" or "mobile",
-            AntialiasingMode.Taa or AntialiasingMode.Fsr2 => RenderingServer.GetCurrentRenderingMethod() == "forward_plus",
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
         };
     }

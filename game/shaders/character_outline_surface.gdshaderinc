@@ -12,6 +12,7 @@ uniform bool outline_enabled = true;
 
 const float OUTLINE_WIDTH_SCALE = 1.6;
 const float CHARACTER_OUTLINE_NATIVE_RATE_SCALE = 2.0;
+const float MIN_OUTLINE_WIDTH_PIXELS = 1.0;
 
 void vertex() {
 	vec4 p = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
@@ -28,12 +29,19 @@ void vertex() {
 	float requested_width = depth * edge_rate;
 	float width = clamp(requested_width, edge_limits.x, edge_limits.y);
 #endif
+	float extrusion = width * OUTLINE_WIDTH_SCALE;
+	if (extrusion > 0.0) {
+		// DEVIATION: original stopped at the model's width limits; now applies a screen-space minimum. Reason: thin outlines break up at a distance.
+		float clip_w = PROJECTION_MATRIX[2].w * p.z + PROJECTION_MATRIX[3].w;
+		float pixel_width = 2.0 * clip_w / (abs(PROJECTION_MATRIX[1].y) * VIEWPORT_SIZE.y);
+		extrusion = max(extrusion, MIN_OUTLINE_WIDTH_PIXELS * pixel_width);
+	}
 	POSITION = (IN_SHADOW_PASS || !outline_enabled) ? vec4(
 		0.0,
 		0.0,
 		0.0,
 		1.0)
-		: PROJECTION_MATRIX * (p + width * OUTLINE_WIDTH_SCALE * n);
+		: PROJECTION_MATRIX * (p + extrusion * n);
 }
 
 void fragment() {

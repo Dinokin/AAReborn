@@ -237,7 +237,8 @@ public partial class SettingsScreen
         const string label = "Antialiasing";
         AddSaveLabel(row, label, new Rect2(0, SaveLabelTopOffset, SaveAntialiasingPickerLeft, SaveLabelSize.Y), SaveSettingsFontSize);
         var picker = AddDisplayPicker(row, GameSettings.AntialiasingKey, label, new Rect2(SaveAntialiasingPickerLeft, 0, SaveAntialiasingPickerWidth, SettingsCheckboxSize.Y));
-        foreach (var mode in Enum.GetValues<AntialiasingMode>())
+        ReadOnlySpan<AntialiasingMode> modes = [AntialiasingMode.Off, AntialiasingMode.Fxaa, AntialiasingMode.Smaa, AntialiasingMode.Msaa2X, AntialiasingMode.Msaa4X, AntialiasingMode.Msaa8X];
+        foreach (var mode in modes)
         {
             if (!GameSettings.SupportsAntialiasing(mode))
                 continue;
@@ -245,14 +246,11 @@ public partial class SettingsScreen
             string option = mode switch
             {
                 AntialiasingMode.Off => "Off",
+                AntialiasingMode.Fxaa => "FXAA",
+                AntialiasingMode.Smaa => "SMAA",
                 AntialiasingMode.Msaa2X => "2× MSAA",
                 AntialiasingMode.Msaa4X => "4× MSAA",
                 AntialiasingMode.Msaa8X => "8× MSAA",
-                AntialiasingMode.Fxaa => "FXAA",
-                AntialiasingMode.Smaa => "SMAA",
-                AntialiasingMode.Ssaa => "SSAA",
-                AntialiasingMode.Taa => "TAA",
-                AntialiasingMode.Fsr2 => "FSR2",
                 _ => throw new InvalidOperationException("Unknown antialiasing option."),
             };
             picker.AddItem(option, (int)mode);
