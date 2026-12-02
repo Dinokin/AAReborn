@@ -18,7 +18,7 @@ public partial class EncounterScreen
     private void ApplyShadowLight()
     {
         var shadowTransform = CharacterShadows.DirectionalTransform(_lighting.Source.ShadowDirection);
-        _lightingPass.ShadowEnabled = shadowTransform is not null && GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
+        _lightingPass.ShadowEnabled = shadowTransform is not null && GameSettings.ShadowsEnabled;
         if (shadowTransform is { } transform)
             _lightingPass.Transform = transform;
     }

@@ -53,14 +53,14 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         {
             CharacterLighting.ForModel(model)?.Refresh();
             camera = CreateCatalogCamera(model, kind);
-            bool shadowsEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
+            int shadowMapPixels = GameSettings.EnabledShadowMapSize;
             var shadows = model.GetNodeOrNull<CharacterShadows>("CharacterShadows");
             var direction = lighting.ShadowDirection;
             shadows?.Attach(
                 model,
                 camera,
                 direction,
-                shadowsEnabled);
+                shadowMapPixels);
 
             RenderingServer.ViewportSetSize(_viewport, request.RenderSize.X, request.RenderSize.Y);
             AttachCamera(_viewport, camera);
@@ -68,7 +68,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             AttachModel(model, Transform3D.Identity);
             light = CharacterShadows.CreateLight();
             var shadowTransform = CharacterShadows.DirectionalTransform(direction);
-            light.ShadowEnabled = shadowsEnabled && shadowTransform is not null;
+            light.ShadowEnabled = shadowMapPixels > 0 && shadowTransform is not null;
             if (shadowTransform is { } transform)
                 light.Transform = transform;
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using AAReborn.Gameplay.Campus;
 using Godot;
 using AAReborn.Settings;
@@ -24,8 +25,10 @@ public partial class SettingsScreen
     private const int SaveResolutionPickerLeft = 123;
     private const int SaveResolutionPickerWidth = 180;
     private const int SaveFramerateLeft = 318;
-    private const int SaveAntialiasingPickerLeft = 246;
-    private const int SaveAntialiasingPickerWidth = 218;
+    private const int SaveAntialiasingPickerLeft = 120;
+    private const int SaveAntialiasingPickerWidth = 123;
+    private const int SaveShadowPickerLeft = 169;
+    private const int SaveShadowLabelFontSize = 18;
     private const int SavePanelBorder = 10;
     private const int SaveFocusWidth = 2;
     private const int SaveLabelOutline = 2;
@@ -99,9 +102,10 @@ public partial class SettingsScreen
             fullscreenCell.Modulate = disabledColor;
         }
 
-        var antialiasingRow = AddRow(left);
-        antialiasingRow.Theme = pickerTheme;
-        BuildAntialiasingPicker(antialiasingRow);
+        var qualityRow = AddRow(left);
+        qualityRow.Theme = pickerTheme;
+        BuildAntialiasingPicker(AddSettingsCell(qualityRow, 0));
+        BuildShadowResolutionPicker(AddSettingsCell(qualityRow, SaveHalfColumnWidth));
 
         var autosaveHeading = AddRow(left, SaveOptionsHeadingHeight);
         AddSaveLabel(autosaveHeading, "Autosave", new Rect2(Vector2.Zero, SaveLabelSize), SaveSettingsFontSize);
@@ -266,6 +270,32 @@ public partial class SettingsScreen
         void SelectAntialiasing(long index)
         {
             _settings.SetValue("additional", GameSettings.AntialiasingKey, picker.GetItemId((int)index));
+            PlayCue();
+        }
+    }
+
+    private void BuildShadowResolutionPicker(Control cell)
+    {
+        const string label = "Shadow Resolution";
+        AddSaveLabel(cell, label, new Rect2(0, SaveLabelTopOffset, SaveShadowPickerLeft, SaveLabelSize.Y), SaveShadowLabelFontSize);
+        var picker = AddDisplayPicker(cell, GameSettings.ShadowResolutionKey, label, new Rect2(SaveShadowPickerLeft, 0, SaveHalfColumnWidth - SaveShadowPickerLeft, SettingsCheckboxSize.Y));
+        foreach (var resolution in Enum.GetValues<ShadowResolution>())
+        {
+            string option = resolution == ShadowResolution.Off ? "Off" : GameSettings.ShadowPixels(resolution).ToString(CultureInfo.InvariantCulture);
+            picker.AddItem(option, (int)resolution);
+        }
+        Bind("additional", GameSettings.ShadowResolutionKey, RefreshShadowResolution);
+        picker.ItemSelected += SelectShadowResolution;
+
+        void RefreshShadowResolution()
+        {
+            int id = _settings.GetValue("additional", GameSettings.ShadowResolutionKey).AsInt32();
+            picker.Select(picker.GetItemIndex(id));
+        }
+
+        void SelectShadowResolution(long index)
+        {
+            _settings.SetValue("additional", GameSettings.ShadowResolutionKey, picker.GetItemId((int)index));
             PlayCue();
         }
     }

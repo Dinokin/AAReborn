@@ -16,7 +16,7 @@ internal sealed partial class CharacterShadows : Node
     private const float MaximumShadowDistance = 100;
     private const float ShadowDepthBias = 0.03f;
     private const float ShadowNormalDepthBias = 0.08f;
-    private const int ShadowMapSize = 1024;
+    private const int InactiveShadowMapSize = 2;
     private const float ShadowNearPlane = 0.1f;
     private const float MinimumDirectionSquared = 0.5f;
     private const float ShadowTargetHeight = 15;
@@ -47,7 +47,8 @@ internal sealed partial class CharacterShadows : Node
 
     internal void RefreshSettings()
     {
-        bool enabled = GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
+        int shadowMapPixels = GameSettings.EnabledShadowMapSize;
+        bool enabled = shadowMapPixels > 0;
         if (enabled && _lightCamera is null)
             Initialize();
 
@@ -57,7 +58,7 @@ internal sealed partial class CharacterShadows : Node
         if (enabled)
             SynchronizeCasters(GetParent<Node3D>());
 
-        _lightCamera.GetParent<SubViewport>().RenderTargetUpdateMode = enabled ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Disabled;
+        ConfigureShadowMap(_lightCamera.GetParent<SubViewport>(), shadowMapPixels);
         SetProcess(enabled && _casters.Count > 0);
 
         foreach (var material in _receivers)
@@ -101,7 +102,7 @@ internal sealed partial class CharacterShadows : Node
         return new()
         {
             Name = "CharacterKeyLight",
-            ShadowEnabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true,
+            ShadowEnabled = GameSettings.ShadowsEnabled,
             DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal,
             DirectionalShadowMaxDistance = MaximumShadowDistance,
             ShadowBias = ShadowDepthBias,
@@ -143,14 +144,13 @@ internal sealed partial class CharacterShadows : Node
         }
 
         var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
-        bool showCharacterShadows = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
+        int shadowMapPixels = GameSettings.EnabledShadowMapSize;
         Attach(
             model,
             camera,
             direction,
-            showCharacterShadows);
-        bool hasShadowCasters = _casters.Count > 0;
-        SetProcess(hasShadowCasters);
+            shadowMapPixels);
+        SetProcess(shadowMapPixels > 0 && _casters.Count > 0);
     }
 
     internal void RefreshClothing()
@@ -161,9 +161,9 @@ internal sealed partial class CharacterShadows : Node
         _receivers.Clear();
         _appearanceCopies.Clear();
         var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
-        var enabled = GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true;
-        Attach(model, camera, direction, enabled);
-        SetProcess(enabled && _casters.Count > 0);
+        int shadowMapPixels = GameSettings.EnabledShadowMapSize;
+        Attach(model, camera, direction, shadowMapPixels);
+        SetProcess(shadowMapPixels > 0 && _casters.Count > 0);
     }
 
     public override void _Process(double delta)
@@ -199,8 +199,9 @@ internal sealed partial class CharacterShadows : Node
         Node3D model,
         Camera3D viewCamera,
         Vector3 lightDirection,
-        bool shadowsEnabled)
+        int shadowMapPixels)
     {
+        bool shadowsEnabled = shadowMapPixels > 0;
         var meshes = CharacterModel.Meshes(model).ToArray();
         var receivers = new Dictionary<ShaderMaterial, Texture2D?>();
         var bindShadowMap = shadowsEnabled || _lightCamera is not null;
@@ -283,7 +284,7 @@ internal sealed partial class CharacterShadows : Node
 
         Node mapOwner = viewCamera.IsInGroup(SharedShadowCameraGroup) ? viewCamera : model;
         var shadowMapViewport = mapOwner.GetNodeOrNull<SubViewport>(ShadowMapName) ?? CreateShadowMap(mapOwner);
-        shadowMapViewport.RenderTargetUpdateMode = shadowsEnabled ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Disabled;
+        ConfigureShadowMap(shadowMapViewport, shadowMapPixels);
         var lightCamera = shadowMapViewport.GetChild<Camera3D>(0);
         _lightCamera = lightCamera;
         UpdateProjection(lightDirection);
@@ -308,12 +309,21 @@ internal sealed partial class CharacterShadows : Node
         }
     }
 
+    private static void ConfigureShadowMap(SubViewport viewport, int shadowMapPixels)
+    {
+        viewport.RenderTargetUpdateMode = shadowMapPixels > 0 ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Disabled;
+        int pixels = Math.Max(shadowMapPixels, InactiveShadowMapSize);
+        var size = new Vector2I(pixels, pixels);
+        if (viewport.Size != size)
+            viewport.Size = size;
+    }
+
     private static SubViewport CreateShadowMap(Node owner)
     {
         var viewport = new SubViewport
         {
             Name = ShadowMapName,
-            Size = new Vector2I(ShadowMapSize, ShadowMapSize),
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
         };
         viewport.AddChild(new Camera3D
         {

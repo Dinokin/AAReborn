@@ -125,8 +125,7 @@ internal sealed partial class CharacterLighting : Node
             shaderLightCount++;
         }
         var shadowDirection = binding.ShadowSource.ShadowDirection;
-        bool shadowsEnabled = shadowDirection.LengthSquared() > MinimumShadowDirectionSquared &&
-            (GameSettings.Instance?.GetValue("system", "show_shadows").AsBool() ?? true);
+        bool shadowsEnabled = shadowDirection.LengthSquared() > MinimumShadowDirectionSquared && GameSettings.ShadowsEnabled;
         using Variant lightDirections = directions;
         using Variant lightDiffuse = diffuse;
         using Variant lightSpecular = specular;
