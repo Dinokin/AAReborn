@@ -630,6 +630,9 @@ internal static partial class CharacterModel
 
             // An encounter can retire the entire body's animated textures while the head stays live.
             var colors = encounter is null ? bodyColors : BuildAppearance(appearance);
+            if (skeleton.Materials.Length != 0)
+                AddMeshes(model, skeleton, skeleton.Root, Transform3D.Identity, colors, ModelVisibility(skeleton, static _ => true), rig, skinRig: bodyRig, skinRigidFrames: true);
+
             bindPalette?.Invoke(updatedCardFields =>
             {
                 colors.RefreshPalette(updatedCardFields);
