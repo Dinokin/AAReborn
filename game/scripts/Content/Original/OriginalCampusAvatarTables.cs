@@ -15,6 +15,11 @@ internal enum CampusFootwearMode
 internal static class OriginalCampusAvatarTables
 {
     private const int LowSkinColumns = 3;
+    private const int WardrobeMaterialRow = 4;
+    private const int WardrobeTextureRow = 5;
+    private const int HosieryColumn = 5;
+    private const int SecondaryHosieryColumn = 7;
+    private const int HosieryUnderwearColumn = 9;
     // Native 0x4E0DC0 maps rooms to indoor, outdoor, sock-only or barefoot footwear.
     private static readonly byte[] RoomFootwear =
     [
@@ -24,8 +29,15 @@ internal static class OriginalCampusAvatarTables
         0, 0, 0, 2, 1,
     ];
 
+    internal enum WardrobeCompositeMode
+    {
+        Hosiery,
+        UnderwearWithHosiery
+    }
+
     internal sealed record SkinPart(string Material, string Texture);
-    internal sealed record PartsTable(SkinPart[] Skins, Dictionary<int, string[]> FrameGroups);
+    internal sealed record WardrobeCompositePart(string Material, string Texture, WardrobeCompositeMode Mode);
+    internal sealed record PartsTable(SkinPart[] Skins, WardrobeCompositePart[] WardrobeComposites, Dictionary<int, string[]> FrameGroups);
 
     internal static CampusFootwearMode FootwearInRoom(int room)
     {
@@ -55,6 +67,7 @@ internal static class OriginalCampusAvatarTables
         for (int column = 0; column < skins.Length; column++)
             skins[column] = new(rows[0][column + 1], rows[1][column + 1]);
 
+        var wardrobeComposites = ReadWardrobeComposites(lines);
         string frameTable = FormattableString.Invariant($"jg2pl_00_{gender:D2}_00_03.lst");
         if (frameTable != name)
         {
@@ -77,6 +90,24 @@ internal static class OriginalCampusAvatarTables
             }
         }
 
-        return new(skins, groups);
+        return new(skins, wardrobeComposites, groups);
+    }
+
+    private static WardrobeCompositePart[] ReadWardrobeComposites(string[] lines)
+    {
+        if (lines.Length <= WardrobeTextureRow)
+            return [];
+
+        var materials = lines[WardrobeMaterialRow].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var textures = lines[WardrobeTextureRow].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (materials.Length <= HosieryUnderwearColumn || textures.Length <= HosieryUnderwearColumn)
+            return [];
+
+        return
+        [
+            new(materials[HosieryColumn], textures[HosieryColumn], WardrobeCompositeMode.Hosiery),
+            new(materials[SecondaryHosieryColumn], textures[SecondaryHosieryColumn], WardrobeCompositeMode.Hosiery),
+            new(materials[HosieryUnderwearColumn], textures[HosieryUnderwearColumn], WardrobeCompositeMode.UnderwearWithHosiery),
+        ];
     }
 }

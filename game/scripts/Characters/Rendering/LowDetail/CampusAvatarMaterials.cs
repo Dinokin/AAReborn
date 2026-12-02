@@ -11,8 +11,6 @@ namespace AAReborn.Characters.Rendering.LowDetail;
 
 internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette colors, bool outdoorShoes, string? armSkinTexture) : IDisposable
 {
-    private const int IndoorShoeChannel = 8;
-    private const int OutdoorShoeChannel = 9;
     private const int MaterialSeparatorLength = 3;
     private const int BlendModeShift = 2;
     private const int BlendModeMask = 7;
@@ -20,19 +18,24 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
     private const byte AlphaTestFlag = 0x40;
     private const int LowSkinColumns = 3;
     private const int ArmSkinColumn = 1;
+    private const int HosierySkinSize = 16;
+    private const int RgbaBytes = 4;
+    private const int RgbChannels = 3;
     private const string LowTextureArchive = "jg2p03_00_00";
     private readonly record struct Palette(Color Tint, Vector3 Fill, bool Flat = false);
     private readonly record struct MaterialKey(string Model, string Material, bool TwoSided, byte SurfaceFlags, byte Cutoff, XxMeshStencil Stencil);
+    private readonly record struct TextureSource(string Name, byte[]? Bytes);
     private sealed record PreparedMaterial(string TextureName, Image? TextureImage, Color AlbedoColor, bool EyeHighlight);
 
     internal sealed class CardPalette
     {
         internal readonly Color Skin, Hair, Brow, LeftEye, RightEye, Glasses;
-        internal readonly Color[] Outfit = new Color[WardrobeOutfit.PaletteColorCount];
+        private readonly Color[] _outfit = new Color[WardrobeOutfit.PaletteColorCount];
         internal readonly string IrisTexture, HighlightTexture;
         internal readonly CardModelOverrides? Overrides;
         internal readonly CharacterExternalTextures ExternalTextures;
         internal readonly float TanOpacity;
+        internal readonly bool UsesIntegratedHosiery;
         internal readonly OriginalCampusAvatarTables.PartsTable Parts;
 
         internal CardPalette(ReadOnlySpan<byte> card, WardrobeOutfit outfit, int gender, CardModelOverrides? overrides)
@@ -50,11 +53,16 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             Overrides = overrides;
             ExternalTextures = CharacterExternalTextures.Resolve(RosterCard.ReadEyeTexturePaths(card), overrides);
             TanOpacity = card[OriginalCardFields.TanOpacity] / 100f;
-            for (int outfitColorIndex = 0; outfitColorIndex < Outfit.Length; outfitColorIndex++)
-            {
-                Outfit[outfitColorIndex] = CharacterModel.ReadAppearanceColor(outfit.Palette[outfitColorIndex]);
-            }
+            UsesIntegratedHosiery = outfit.Socks == OriginalLegSelection.IntegratedSockSelection;
+            for (int outfitColorIndex = 0; outfitColorIndex < _outfit.Length; outfitColorIndex++)
+                _outfit[outfitColorIndex] = CharacterModel.ReadWardrobeColor(outfit.Palette[outfitColorIndex]);
+
             Parts = OriginalCampusAvatarTables.ReadParts(gender, overrides);
+        }
+
+        internal Color WardrobeColor(GarmentPart part)
+        {
+            return _outfit[(int)part];
         }
 
         internal string? ArmSkinTexture(XxModel body)
@@ -72,7 +80,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         }
     }
 
-    private readonly int _shoeChannel = outdoorShoes ? OutdoorShoeChannel : IndoorShoeChannel;
+    private readonly GarmentPart _shoePart = outdoorShoes ? GarmentPart.OutdoorShoes : GarmentPart.IndoorShoes;
     private string _faceModel = "";
     private readonly Dictionary<MaterialKey, PreparedMaterial> _prepared = [];
     private readonly Dictionary<MaterialKey, Material> _materials = [];
@@ -98,6 +106,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         int skinColumn = SkinColumn(sourceModel.Name, native.Name);
         if (skinColumn >= 0)
             palette = null;
+        var composite = skinColumn >= 0 ? null : FindWardrobeComposite(native.Name);
 
         string textureName = native.Texture;
         var meshOverride = colors.Overrides?.FindTexture(textureName);
@@ -106,6 +115,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         string? selectedTexture = part switch
         {
             _ when skinColumn >= 0 => colors.Parts.Skins[skinColumn].Texture,
+            _ when composite is not null => composite.Texture,
             "meL" or "meR" => colors.IrisTexture,
             "mehi" or "mehi_00" => colors.HighlightTexture,
             _ => null,
@@ -122,15 +132,18 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             textureName = external.Name;
             raw = external.Bytes;
         }
-        else if (selectedTexture is not null && meshOverride is null)
+        else if (selectedTexture is not null && (meshOverride is null || composite is not null))
         {
-            string archive = skinColumn >= 0 ? LowTextureArchive : "jg2e03_00_00";
-            var replacement = colors.Overrides?.FindTexture(selectedTexture) ?? colors.Overrides?.ReadArchive(archive, selectedTexture);
-            byte[]? selected = replacement?.Bytes ?? (colors.Overrides is null ? Assets.Instance.ReadGlobalTexture(selectedTexture) ?? Assets.Instance.ReadMember(archive, selectedTexture) : null);
-            if (selected is not null || skinColumn >= 0)
+            string archive = skinColumn >= 0 || composite is not null ? LowTextureArchive : "jg2e03_00_00";
+            var selected = ReadTexture(archive, selectedTexture);
+            if (selected.Bytes is not null || skinColumn >= 0)
             {
-                textureName = replacement?.Name ?? selectedTexture;
-                raw = selected;
+                textureName = selected.Name;
+                raw = selected.Bytes;
+            }
+            else
+            {
+                composite = null;
             }
         }
 
@@ -142,7 +155,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
                 float tanStrength = SkinTanStrength(skinColumn, meshOverride is null ? selectedTexture : null);
                 CharacterModel.ComposeLowSkin(image, colors.Skin, tanStrength);
             }
-            else if (image is not null && palette is { } tint)
+            else if (image is not null && (composite is null || !ComposeWardrobe(image, composite.Mode)) && palette is { } tint)
             {
                 Modulate(image, tint);
                 if (part is "meL" or "meR")
@@ -238,6 +251,82 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         _faceModel = name;
     }
 
+    private OriginalCampusAvatarTables.WardrobeCompositePart? FindWardrobeComposite(string material)
+    {
+        foreach (var part in colors.Parts.WardrobeComposites)
+        {
+            if (part.Material == material && part.Texture != "0" && (part.Mode == OriginalCampusAvatarTables.WardrobeCompositeMode.Hosiery || colors.UsesIntegratedHosiery))
+                return part;
+        }
+
+        return null;
+    }
+
+    private TextureSource ReadTexture(string archive, string name)
+    {
+        if (colors.Overrides is { } overrides)
+        {
+            var replacement = overrides.FindTexture(name) ?? overrides.ReadArchive(archive, name);
+
+            return new(replacement?.Name ?? name, replacement?.Bytes);
+        }
+
+        return new(name, Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(archive, name));
+    }
+
+    private Image? CreateHosierySkin(Vector2I size)
+    {
+        var source = ReadTexture(LowTextureArchive, colors.Parts.Skins[0].Texture);
+        if (source.Bytes is null || CharacterTextureFormat.DecodeImage(source.Name, source.Bytes) is not { } skin)
+            return null;
+
+        // TechLowpolyPanst samples a 16×16 render of the body skin and tan, independently of the arm pass.
+        skin.ClearMipmaps();
+        if (skin.GetWidth() != HosierySkinSize || skin.GetHeight() != HosierySkinSize)
+            skin.Resize(HosierySkinSize, HosierySkinSize, Image.Interpolation.Bilinear);
+        CharacterModel.ComposeLowSkin(skin, colors.Skin, colors.TanOpacity);
+        if (skin.GetSize() != size)
+            skin.Resize(size.X, size.Y, Image.Interpolation.Bilinear);
+
+        return skin;
+    }
+
+    private bool ComposeWardrobe(Image image, OriginalCampusAvatarTables.WardrobeCompositeMode mode)
+    {
+        var size = image.GetSize();
+        bool usesSkin = mode == OriginalCampusAvatarTables.WardrobeCompositeMode.Hosiery;
+        using var skin = usesSkin ? CreateHosierySkin(size) : null;
+        if (usesSkin && skin is null)
+            return false;
+
+        var hosiery = colors.WardrobeColor(GarmentPart.Socks);
+        var hosieryShade = Colors.White - CharacterModel.LowPaletteShadow(hosiery);
+        var underwear = colors.WardrobeColor(GarmentPart.Underwear);
+        var underwearShade = usesSkin ? default : Colors.White - CharacterModel.LowPaletteShadow(underwear);
+        var skinPixels = skin?.GetData();
+        image.ClearMipmaps();
+        image.Convert(Image.Format.Rgba8);
+        var pixels = image.GetData();
+        for (int pixel = 0; pixel < pixels.Length; pixel += RgbaBytes)
+        {
+            float shade = 1 - pixels[pixel + RgbChannels] / (float)byte.MaxValue;
+            for (int channel = 0; channel < RgbChannels; channel++)
+            {
+                int index = pixel + channel;
+                float detail = pixels[index] / (float)byte.MaxValue;
+                float stockingColor = Mathf.Clamp(detail + hosiery[channel] - hosieryShade[channel] * shade, 0, 1);
+                float background = skinPixels is null
+                    ? Mathf.Clamp(detail + underwear[channel] - underwearShade[channel] * shade, 0, 1)
+                    : skinPixels[index] / (float)byte.MaxValue;
+                pixels[index] = (byte)Mathf.RoundToInt(Mathf.Lerp(background, stockingColor, hosiery.A) * byte.MaxValue);
+            }
+            pixels[pixel + RgbChannels] = byte.MaxValue;
+        }
+        image.SetData(size.X, size.Y, false, Image.Format.Rgba8, pixels);
+
+        return true;
+    }
+
     private Palette? SelectPalette(string part)
     {
         var clothFill = new Vector3(18, 23, 25);
@@ -254,16 +343,16 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             "megane_00" => new(colors.Glasses, Vector3.Zero),
             "meL" => new(colors.LeftEye, Vector3.Zero),
             "meR" => new(colors.RightEye, Vector3.Zero),
-            "huku_00" => new(colors.Outfit[0], primaryClothFill),
-            "huku_01" => new(colors.Outfit[1], clothFill),
-            "huku_02" => new(colors.Outfit[2], clothFill),
-            "huku_03" => new(colors.Outfit[3], clothFill),
-            "Lo_00" => new(colors.Outfit[4], clothFill),
-            "Lo_01" => new(colors.Outfit[5], clothFill),
-            "sitagi_00" or "sitagi_01" or "sitagi_02" => new(colors.Outfit[6], clothFill),
+            "huku_00" => new(colors.WardrobeColor(GarmentPart.Primary), primaryClothFill),
+            "huku_01" => new(colors.WardrobeColor(GarmentPart.Secondary), clothFill),
+            "huku_02" => new(colors.WardrobeColor(GarmentPart.Tertiary), clothFill),
+            "huku_03" => new(colors.WardrobeColor(GarmentPart.Quaternary), clothFill),
+            "Lo_00" => new(colors.WardrobeColor(GarmentPart.Skirt), clothFill),
+            "Lo_01" => new(colors.WardrobeColor(GarmentPart.SecondarySkirt), clothFill),
+            "sitagi_00" or "sitagi_01" or "sitagi_02" => new(colors.WardrobeColor(GarmentPart.Underwear), clothFill),
             "ko_00" or "kh_00" or "kr_00" or "kc_00" or "kp_00" or "kp_01" or "kutusita_00"
-                => new(colors.Outfit[7], sockFill),
-            "kutuU_00" or "kutuK_00" or "kutuS_00" or "kutuP_00" => new(colors.Outfit[_shoeChannel], clothFill),
+                => new(colors.WardrobeColor(GarmentPart.Socks), sockFill),
+            "kutuU_00" or "kutuK_00" or "kutuS_00" or "kutuP_00" => new(colors.WardrobeColor(_shoePart), clothFill),
             _ => null,
         };
     }
