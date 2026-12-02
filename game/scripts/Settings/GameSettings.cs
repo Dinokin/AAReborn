@@ -117,7 +117,7 @@ public partial class GameSettings : Node
             [SubtitlesEnabledKey] = new(false),
             [FramerateKey] = new(MinimumFramerate, MinimumFramerate, int.MaxValue),
             [VSyncKey] = new(false),
-            [AntialiasingKey] = new((int)DefaultAntialiasing, (int)AntialiasingMode.Off, (int)AntialiasingMode.Fsr2),
+            [AntialiasingKey] = new((int)DefaultAntialiasing, (int)AntialiasingMode.Off, (int)AntialiasingMode.Smaa),
             ["background_voices_enabled"] = new(false),
             ["background_voice_volume"] = new(DefaultBackgroundVoiceVolumePercent, 0, MaximumVolumePercent),
             ["custom_bgm_enabled"] = new(false),

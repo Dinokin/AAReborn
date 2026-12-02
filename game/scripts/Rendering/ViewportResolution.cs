@@ -6,7 +6,6 @@ namespace AAReborn.Rendering;
 internal static class ViewportResolution
 {
     private const int MinimumDimension = 2;
-    private const float SupersamplingScale = 2f;
 
     internal static void ApplyAntialiasing(Viewport viewport, AntialiasingMode mode)
     {
@@ -23,9 +22,6 @@ internal static class ViewportResolution
             AntialiasingMode.Smaa => Viewport.ScreenSpaceAAEnum.Smaa,
             _ => Viewport.ScreenSpaceAAEnum.Disabled,
         };
-        viewport.UseTaa = mode == AntialiasingMode.Taa;
-        viewport.Scaling3DScale = mode == AntialiasingMode.Ssaa ? SupersamplingScale : 1f;
-        viewport.Scaling3DMode = mode == AntialiasingMode.Fsr2 ? Viewport.Scaling3DModeEnum.Fsr2 : Viewport.Scaling3DModeEnum.Bilinear;
     }
 
     internal static void FitWindow(SubViewport viewport, Vector2I logicalSize)
