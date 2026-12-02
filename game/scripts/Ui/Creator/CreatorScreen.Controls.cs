@@ -750,7 +750,7 @@ public partial class CreatorScreen
                 PalettePartNames[palettePartIndex],
                 outfit.Palette[part],
                 rgb => Change(
-                    d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase].WithColor(part, rgb)));
+                    d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase].WithRgb(part, rgb)));
         }
         if (Section != CreatorSection.Outfit)
         {

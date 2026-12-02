@@ -510,14 +510,11 @@ public partial class WardrobeScreen
         _paletteHsv = hsv;
         var color = Color.FromHsv(hsv.X, hsv.Y, hsv.Z);
         uint rgb = ((uint)color.R8 << 16) | ((uint)color.G8 << 8) | (uint)color.B8;
-        uint currentColor = ReadPartColor();
-        if ((currentColor & 0xffffff) != rgb)
+        var updatedOutfit = CurrentOutfit.WithRgb((int)_part, rgb);
+        if (!ReferenceEquals(updatedOutfit, CurrentOutfit))
         {
-            uint updatedColor = (currentColor & 0xff000000) | rgb;
-            WritePartColor(updatedColor);
-            global::AAReborn.Characters.Rendering.HighDetail.CharacterPreview characterPreview = _preview;
-            int partIndex = (int)_part;
-            characterPreview.OutfitPartChanged(partIndex);
+            CurrentOutfit = updatedOutfit;
+            _preview.OutfitPartChanged((int)_part);
         }
         RefreshColor();
     }

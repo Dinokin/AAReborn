@@ -37,9 +37,19 @@ internal static partial class CharacterModel
         return new Color((packedColor << 8) | byte.MaxValue);
     }
 
+    internal static Color ReadWardrobeColor(uint packedColor)
+    {
+        return new Color((packedColor << 8) | (packedColor >> 24));
+    }
+
     internal static void ComposeLowSkin(Image image, Color skin, float tanStrength)
     {
         Appearance.ComposeLowSkin(image, skin, tanStrength);
+    }
+
+    internal static Color LowPaletteShadow(Color tint)
+    {
+        return Appearance.LowPaletteShadow(tint);
     }
 
     private sealed class Appearance
@@ -47,20 +57,6 @@ internal static partial class CharacterModel
         private static readonly string[] MoleNames = ["hokuroLU", "hokuroRU", "hokuroLS", "hokuroRS"];
         private static readonly string[] HairUniforms = ["hair_mask", "sharp_hair_mask", "use_sharp_hair_mask", "card_tint", "two_sided"];
         private static readonly string[] DecalUniforms = ["decal", "tint"];
-        private enum GarmentPart
-        {
-            None = -1,
-            Primary = 0,
-            Secondary = 1,
-            Tertiary = 2,
-            Quaternary = 3,
-            Skirt = 4,
-            SecondarySkirt = 5,
-            Underwear = 6,
-            Socks = 7,
-            IndoorShoes = 8,
-            OutdoorShoes = 9
-        }
 
         private enum ShaderGlossMode
         {
@@ -336,7 +332,7 @@ internal static partial class CharacterModel
             RefreshFaceLayers(card);
             for (int garmentPartIndex = 0; garmentPartIndex < _outfit.Length; garmentPartIndex++)
             {
-                _outfit[garmentPartIndex] = OutfitTint(outfit, garmentPartIndex);
+                _outfit[garmentPartIndex] = ReadWardrobeColor(outfit.Palette[garmentPartIndex]);
             }
         }
 
@@ -506,7 +502,7 @@ internal static partial class CharacterModel
                 return;
             }
 
-            var tint = OutfitTint(outfit, part);
+            var tint = ReadWardrobeColor(outfit.Palette[part]);
             var skirt = (GarmentPart)part == GarmentPart.Skirt ? outfit.SkirtPattern : _skirt;
             var underwear = (GarmentPart)part == GarmentPart.Underwear ? outfit.UnderwearPattern : _underwear;
             if (tint == _outfit[part] && skirt == _skirt && underwear == _underwear)
@@ -521,15 +517,6 @@ internal static partial class CharacterModel
             {
                 update();
             }
-        }
-
-        private static Color OutfitTint(WardrobeOutfit outfit, int part)
-        {
-            uint packedColor = outfit.Palette[part];
-            if ((GarmentPart)part == GarmentPart.Socks && outfit.Socks == OriginalLegSelection.IntegratedSockSelection)
-                return new Color((packedColor << 8) | (packedColor >> 24));
-
-            return ReadAppearanceColor(packedColor);
         }
 
         public Material Material(XxMaterial native, MaterialSource source, MaterialOptions options)
@@ -654,7 +641,8 @@ internal static partial class CharacterModel
             Color tint = texture is null || part == "mayu" ? layer.Tint : Colors.White;
             int garment = OutfitColor(part);
             bool tights = part == "kp_00" && _sock == OriginalLegSelection.IntegratedSockSelection;
-            float tightsOpacity = tights ? _outfit[(int)GarmentPart.Socks].A : 1f;
+            bool generatedGarmentDecal = false;
+            float garmentOpacity = 1f;
             if ((GarmentPart)garment == GarmentPart.IndoorShoes && _outdoorShoes)
             {
                 garment = (int)GarmentPart.OutdoorShoes;
@@ -663,6 +651,7 @@ internal static partial class CharacterModel
             if (garment >= 0)
             {
                 tint = _outfit[garment];
+                garmentOpacity = tint.A;
                 string decal = GarmentDecal(garment);
                 if (decal.Length > 0)
                 {
@@ -670,10 +659,9 @@ internal static partial class CharacterModel
                     texture = ArchiveTexture(
                         "jg2p03_00_00",
                         garmentDecalName,
-                        tights ? Palette.Tights : Palette.Garment,
+                        Palette.Garment,
                         tint);
-                    if (texture is not null)
-                        tightsOpacity = 1f;
+                    generatedGarmentDecal = texture is not null;
                 }
 
                 if (texture is not null)
@@ -684,8 +672,10 @@ internal static partial class CharacterModel
             var pattern = _prefix == "a00" && part is "Lo_00" or "sitagi_00" ? ClothingPattern(garment) : null;
             if (pattern is { } patterned)
             {
+                // The native HSV pattern pass emits an opaque decal.
                 texture = patterned.Decal;
                 tint = Colors.White;
+                generatedGarmentDecal = true;
             }
             if (texture is null && part != "mayu" && textures.TryGetValue(native.Texture, out var raw))
             {
@@ -709,23 +699,32 @@ internal static partial class CharacterModel
                 texture = ApplySkinLiquid(part, texture);
             }
 
-            bool cutout = TextureHasCutout(texture);
+            // AA2's generated garment alpha comes from the palette. The mesh still selects alpha testing and blending.
+            bool cutout = !generatedGarmentDecal && TextureHasCutout(texture);
             int surfaceBlend = surface.Flags & SurfaceBlendMask;
             bool materialAlpha = surfaceBlend == SurfaceDefaultBlend && native.Color.A != 1f;
             bool alphaBlend = tights || materialAlpha || surfaceBlend == SurfaceAlphaBlend;
             float cutoff = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / (float)byte.MaxValue : cutout && !alphaBlend ? DefaultCutoutThreshold : 0f;
-            if (tights)
-            {
-                tint.A = tightsOpacity;
-                cutoff = tightsOpacity == 0 ? FullyTransparentCutoff : MinimumVisibleTightsOpacity;
-            }
+            if (tights && cutoff == 0)
+                cutoff = MinimumVisibleTightsOpacity;
+
+            if (generatedGarmentDecal)
+                garmentOpacity = 1f;
+
+            if (garment >= 0)
+                tint.A = garmentOpacity;
+
+            float textureCutoff = cutoff;
+            if (cutoff > 0 && garmentOpacity != 1f)
+                textureCutoff = garmentOpacity == 0 ? FullyTransparentCutoff : cutoff / garmentOpacity;
+
             bool cardShadowReceiver = surface.HasShadowOverride && surface.ShadowReceiver;
             bool additive = part == "mehi" || surfaceBlend == SurfaceAdditiveBlend;
             Material? layered = (part == "meref" && additive) || surfaceBlend == SurfaceScreenBlend ? ReflectionMaterial(native, surface, texture, textures) : null;
             layered ??= LayeredAdditiveMaterial(native, surface, texture, textures);
             var albedo = (tint == Colors.White && texture is null ? native.Color : tint) with
             {
-                A = native.Color.A * tightsOpacity
+                A = native.Color.A * garmentOpacity
             };
             Material material = layered ?? (toon && part != "kutibil" && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver || native.ToonRamp is { Length: > 0 })
                 ? ToonMaterial(
@@ -735,7 +734,7 @@ internal static partial class CharacterModel
                     tights ? Palette.Tights : layer.Palette,
                     garment,
                     surface,
-                    cutoff,
+                    textureCutoff,
                     pattern,
                     textures,
                     glossFrame,
@@ -752,12 +751,12 @@ internal static partial class CharacterModel
                 {
                     Shader = GD.Load<Shader>("res://game/shaders/character_outline.gdshader")
                 };
-                if (texture is not null && cutoff > 0)
+                if (texture is not null && textureCutoff > 0)
                 {
                     pass.SetShaderParameter("decal", texture);
                 }
 
-                pass.SetShaderParameter("alpha_cutoff", cutoff);
+                pass.SetShaderParameter("alpha_cutoff", textureCutoff);
                 bool outlinesEnabled = GameSettings.Instance?.GetValue("system", "show_outlines").AsBool() ?? true;
                 pass.SetShaderParameter("outline_enabled", outlinesEnabled);
                 pass.SetShaderParameter("edge_color", new Vector4(edge.Color.R, edge.Color.G, edge.Color.B, edge.Color.A));
@@ -872,7 +871,9 @@ internal static partial class CharacterModel
                 bool sharp = part is "meL" or "meR" or "mehi" or "meref" || (GarmentPart)garment == GarmentPart.Socks;
                 var color = part == "kutibil" ? new Color(1, 1, 1, _lipOpacity) : albedo;
 
-                return OrderedUnlitMaterial(native.Name, texture, color, new(mode, sharp, surface.TwoSided, tights || (!useAlpha && !additive && cutout) ? cutoff : 0f));
+                float unlitCutoff = tights || (garment >= 0 && surface.AlphaCutoff > 0) || (!useAlpha && !additive && cutout) ? cutoff : 0f;
+
+                return OrderedUnlitMaterial(native.Name, texture, color, new(mode, sharp, surface.TwoSided, unlitCutoff));
             }
         }
 
@@ -1112,7 +1113,7 @@ internal static partial class CharacterModel
                 Shader = GD.Load<Shader>(shaderPath),
             };
             if (shaderPath != CharacterLighting.ToonShader)
-                material.SetShaderParameter("opacity", palette == Palette.Tights ? native.Color.A * tint.A : native.Color.A);
+                material.SetShaderParameter("opacity", garment >= 0 ? native.Color.A * tint.A : native.Color.A);
 
             if (native.SecondaryLayer is { Blend: XxTextureBlend.Add, Coordinates: XxTextureCoordinates.CameraReflection } layer &&
                 ModelTexture(layer.Name, textures) is { } reflection)
@@ -1696,29 +1697,28 @@ internal static partial class CharacterModel
 
         internal static void ComposeLowSkin(Image image, Color skin, float tanStrength)
         {
+            var tan = new Color(140 / 255f, 75 / 255f, 42 / 255f);
+            ComposeSkin(image, null, skin, LowPaletteShadow(skin), tan, tanStrength);
+        }
+
+        internal static Color LowPaletteShadow(Color tint)
+        {
             float shadowBrightnessByte;
-            if (skin.S <= ChromaticSaturationThreshold)
+            if (tint.S <= ChromaticSaturationThreshold)
             {
                 shadowBrightnessByte = NeutralGarmentShade;
             }
-            else if (skin.S >= SaturatedGarmentThreshold)
+            else if (tint.S >= SaturatedGarmentThreshold)
             {
                 shadowBrightnessByte = SaturatedGarmentShade;
             }
             else
             {
-                float shade = (skin.V * byte.MaxValue - GarmentShadowInputMinimum) / GarmentShadowInputRange * GarmentShadowRange;
+                float shade = (tint.V * byte.MaxValue - GarmentShadowInputMinimum) / GarmentShadowInputRange * GarmentShadowRange;
                 shadowBrightnessByte = Mathf.Clamp((int)shade, 0, GarmentShadowRange);
             }
-            var shadow = Color.FromHsv(skin.H, skin.S, shadowBrightnessByte / byte.MaxValue);
-            var tan = new Color(140 / 255f, 75 / 255f, 42 / 255f);
-            ComposeSkin(
-                image,
-                null,
-                skin,
-                shadow,
-                tan,
-                tanStrength);
+
+            return Color.FromHsv(tint.H, tint.S, shadowBrightnessByte / byte.MaxValue);
         }
 
         private static void ComposeSkin(
@@ -1858,7 +1858,7 @@ internal static partial class CharacterModel
 
             const float minimumShadow = MinimumShadowByte / byte.MaxValue;
             var shadow = color.S > ChromaticSaturationThreshold ? Color.FromHsv(color.H, 1, color.V) : new Color(minimumShadow, minimumShadow, minimumShadow);
-            if (palette is Palette.Garment or Palette.Tights)
+            if (palette == Palette.Garment)
             {
                 float shadowBrightnessByte;
                 if (color.S <= ChromaticSaturationThreshold)
@@ -1890,8 +1890,7 @@ internal static partial class CharacterModel
                         tint[alpha * RgbChannels + channel] = (byte)Mathf.RoundToInt(tintByte);
                     }
                 }
-                // AA2 bakes the saved tights opacity into the overlay over the skin mesh.
-                byte opacity = palette == Palette.Tights ? (byte)color.A8 : byte.MaxValue;
+                byte opacity = (byte)color.A8;
                 for (int pixelByteOffset = 0; pixelByteOffset < pixels.Length; pixelByteOffset += RgbaBytes)
                 {
                     int tintLookupOffset = pixels[pixelByteOffset + 3] * 3;

@@ -3,6 +3,21 @@ using AAReborn.Content.Original;
 
 namespace AAReborn.Characters.Appearance;
 
+internal enum GarmentPart
+{
+    None = -1,
+    Primary = 0,
+    Secondary = 1,
+    Tertiary = 2,
+    Quaternary = 3,
+    Skirt = 4,
+    SecondarySkirt = 5,
+    Underwear = 6,
+    Socks = 7,
+    IndoorShoes = 8,
+    OutdoorShoes = 9
+}
+
 internal sealed record WardrobeOutfit
 {
     internal const int PaletteColorCount = 10;
@@ -108,6 +123,13 @@ internal sealed record WardrobeOutfit
         {
             Palette = Palette.SetItem(part, color)
         };
+    }
+
+    internal WardrobeOutfit WithRgb(int part, uint color)
+    {
+        const uint rgbMask = 0x00ffffff;
+
+        return WithColor(part, (Palette[part] & ~rgbMask) | (color & rgbMask));
     }
 
     internal WardrobePattern Pattern(bool skirt)
