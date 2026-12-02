@@ -720,7 +720,7 @@ internal static partial class CharacterModel
 
             bool cardShadowReceiver = surface.HasShadowOverride && surface.ShadowReceiver;
             bool additive = part == "mehi" || surfaceBlend == SurfaceAdditiveBlend;
-            Material? layered = (part == "meref" && additive) || surfaceBlend == SurfaceScreenBlend ? ReflectionMaterial(native, surface, texture, textures) : null;
+            Material? layered = surfaceBlend is SurfaceAdditiveBlend or SurfaceScreenBlend ? ReflectionMaterial(native, surface, texture, textures) : null;
             layered ??= LayeredAdditiveMaterial(native, surface, texture, textures);
             var albedo = (tint == Colors.White && texture is null ? native.Color : tint) with
             {
@@ -1037,7 +1037,7 @@ internal static partial class CharacterModel
 
         private ShaderMaterial? ReflectionMaterial(XxMaterial native, XxSurface surface, ImageTexture? mask, Dictionary<string, byte[]> textures)
         {
-            if (native.SecondaryLayer is not { Blend: XxTextureBlend.ReverseSubtract, Coordinates: XxTextureCoordinates.CameraReflection } reflection)
+            if (native.SecondaryLayer is not { Blend: XxTextureBlend.ReverseSubtract, Coordinates: XxTextureCoordinates.CameraNormal or XxTextureCoordinates.CameraReflection } reflection)
                 return null;
 
             var texture = ModelTexture(reflection.Name, textures);
@@ -1050,6 +1050,9 @@ internal static partial class CharacterModel
                 material.SetShaderParameter("reflection_mask", mask);
             if (texture is not null)
                 material.SetShaderParameter("reflection_map", texture);
+
+            if (reflection.Coordinates == XxTextureCoordinates.CameraNormal)
+                material.SetShaderParameter("camera_normal_coordinates", true);
 
             material.SetShaderParameter("diffuse", Rgb(native.Color));
             material.SetShaderParameter("opacity", native.Color.A);
@@ -1115,11 +1118,13 @@ internal static partial class CharacterModel
             if (shaderPath != CharacterLighting.ToonShader)
                 material.SetShaderParameter("opacity", garment >= 0 ? native.Color.A * tint.A : native.Color.A);
 
-            if (native.SecondaryLayer is { Blend: XxTextureBlend.Add, Coordinates: XxTextureCoordinates.CameraReflection } layer &&
+            if (native.SecondaryLayer is { Blend: XxTextureBlend.Add, Coordinates: XxTextureCoordinates.CameraNormal or XxTextureCoordinates.CameraReflection } layer &&
                 ModelTexture(layer.Name, textures) is { } reflection)
             {
                 material.SetShaderParameter("reflection_map", reflection);
                 material.SetShaderParameter("use_reflection_map", true);
+                if (layer.Coordinates == XxTextureCoordinates.CameraNormal)
+                    material.SetShaderParameter("camera_normal_coordinates", true);
             }
             else if (native.SecondaryLayer is { Blend: XxTextureBlend.Multiply, Coordinates: XxTextureCoordinates.Uv } multiplier &&
                 ModelTexture(multiplier.Name, textures) is { } multiplyTexture)

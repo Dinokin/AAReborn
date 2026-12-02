@@ -561,15 +561,15 @@ internal static partial class CharacterModel
                 var skirt = (preparedBody is null ? null : prepared?.Skirt) ?? ParseModelAsset(skirtName, skirtFile, overrides);
                 var skirtParts = CharacterMeshVisibility.Describe(skirt);
                 meshParts.AddRange(skirtParts);
-                var branches = SkirtBranches(skirt.Root);
+                var skirtFrames = GetSkirtFrames(skirt.Root);
+                var branches = skirtFrames.ByLength;
                 var skirtLengthIndex = displayOutfit?.LiftSkirt == true ? MaximumSkirtLength : Math.Clamp(displayOutfit?.SkirtBranch ?? outfit.SkirtLength, 0, MaximumSkirtLength);
-                var controlled = branches.SelectMany(static branch => branch).ToHashSet(StringComparer.Ordinal);
                 var selectedBranch = branches[skirtLengthIndex];
-                var skirtVisibility = ModelVisibility(skirt, name => selectedBranch.Contains(name), SelectedReplacement);
+                var skirtVisibility = ModelVisibility(skirt, SelectedSkirtFrame, SelectedReplacement);
                 var conversationSkirt = wardrobe is null && conversationClip.HasValue && branches[MaximumSkirtLength].Count > 0;
                 var buildVisibility = skirtVisibility;
                 if (wardrobe is not null)
-                    buildVisibility = ModelVisibility(skirt, controlled.Contains);
+                    buildVisibility = ModelVisibility(skirt, EditableSkirtFrame);
                 else if (conversationSkirt)
                     buildVisibility = ModelVisibility(skirt, ConversationSkirtFrame);
 
@@ -601,14 +601,24 @@ internal static partial class CharacterModel
                     }
                 }
 
+                bool SelectedSkirtFrame(string name)
+                {
+                    return skirtFrames.VisibleAtLength(name, selectedBranch);
+                }
+
+                bool EditableSkirtFrame(string name)
+                {
+                    return skirtFrames.LengthControlled.Contains(name) || skirtFrames.Shared.Contains(name);
+                }
+
                 bool ConversationSkirtFrame(string name)
                 {
-                    return selectedBranch.Contains(name) || branches[MaximumSkirtLength].Contains(name);
+                    return SelectedSkirtFrame(name) || branches[MaximumSkirtLength].Contains(name);
                 }
 
                 bool SelectedReplacement(string name)
                 {
-                    return !controlled.Contains(name) || selectedBranch.Contains(name);
+                    return !skirtFrames.LengthControlled.Contains(name) || selectedBranch.Contains(name);
                 }
 
                 void SelectWardrobeSkirt()
@@ -936,13 +946,7 @@ internal static partial class CharacterModel
                     if (!male && (changes.ChestSize || changes.BodyDetailSize))
                     {
                         var updated = ParseModelAsset(bodyName, body, overrides);
-                        if (figure < FigureCount)
-                        {
-                            var carriers = BodyFigureCarriers(bodyVariant == 0 ? NakedFemaleOutfitSlot : slot, bodyVariant, BodyFigureSuffix(figure));
-                            updated = ApplyBodyFigures(updated, carriers, updatedCardFields[OriginalCardFields.ChestSize], overrides);
-                        }
-
-                        if (slot == 5 || bodyVariant is 0 or 2 or 4) ApplyBodyDetailUv(updated, updatedCardFields[OriginalCardFields.AreolaSize]);
+                        updated = FitBodyModel(updated, bodyKey with { Slot = slot }, new(figure, updatedCardFields[OriginalCardFields.ChestSize], updatedCardFields[OriginalCardFields.AreolaSize]), overrides);
 
                         using var temporary = new Node3D();
                         AddMeshes(temporary, updated, updated.Root, Transform3D.Identity, colors, bodyTargets.ContainsKey, rig, skinRig: bodyRig, materialSources: bodyTargets, skinRigidFrames: liveSliders);
@@ -1300,19 +1304,23 @@ internal static partial class CharacterModel
             {
                 var skirt = (prepared is null || preparedBody is null ? null : prepared.Skirt) ?? ParseModelAsset(skirtName, skirtFile, overrides);
                 var parts = CharacterMeshVisibility.Describe(skirt);
-                var branches = SkirtBranches(skirt.Root);
-                var selected = branches[branch];
-                var controlled = branches.SelectMany(static frames => frames).ToHashSet(StringComparer.Ordinal);
+                var skirtFrames = GetSkirtFrames(skirt.Root);
+                var selected = skirtFrames.ByLength[branch];
                 var meshes = new List<MeshInstance3D>();
-                AddMeshes(target.Model, skirt, skirt.Root, Transform3D.Identity, bodyColors, ModelVisibility(skirt, selected.Contains, SelectedReplacement), rig, skinRig: target.Rig, created: meshes, editableMeshes: parts, preparedMeshes: prepared?.Meshes(skirt));
+                AddMeshes(target.Model, skirt, skirt.Root, Transform3D.Identity, bodyColors, ModelVisibility(skirt, SelectedSkirtFrame, SelectedReplacement), rig, skinRig: target.Rig, created: meshes, editableMeshes: parts, preparedMeshes: prepared?.Meshes(skirt));
                 var physicsName = FormattableString.Invariant($"A02_{slot:D2}_00_01.bps");
                 var carrier = meshes.Count == 0 ? null : ReadPhysics(skirtArchive, physicsName, "jg2p01_", overrides);
 
                 return new(meshes.ToArray(), carrier);
 
+                bool SelectedSkirtFrame(string name)
+                {
+                    return skirtFrames.VisibleAtLength(name, selected);
+                }
+
                 bool SelectedReplacement(string name)
                 {
-                    return !controlled.Contains(name) || selected.Contains(name);
+                    return !skirtFrames.LengthControlled.Contains(name) || selected.Contains(name);
                 }
             }
 
@@ -1539,41 +1547,58 @@ internal static partial class CharacterModel
 
     private readonly record struct FigureCarrier(string Pack, string Stem);
 
-    private static XxModel ApplyBodyFigures(XxModel model, IEnumerable<FigureCarrier> carriers, int chestSize, CardModelOverrides? overrides)
+    private static XxModel ApplyBodyFigures(XxModel model, BodyModelKey key, BodyFit fit, CardModelOverrides? overrides)
     {
+        var carriers = BodyFigureCarriers(key.Variant == 0 ? NakedFemaleOutfitSlot : key.Slot, key.Variant);
+        string suffix = BodyFigureSuffix(fit.Figure);
         byte[]? body = null;
         byte[]? smallChest = null;
         byte[]? largeChest = null;
-        bool needsSmallChest = chestSize <= SizeMidpoint;
+        bool needsSmallChest = fit.Chest <= SizeMidpoint;
         foreach (var carrier in carriers)
         {
             // A mod can supply each surface from a different pack. Keep the first match for each.
-            body ??= ReadModelBytes(carrier.Pack, carrier.Stem + ".sviex", null, overrides);
+            string stem = carrier.Stem + suffix;
+            body ??= ReadModelBytes(carrier.Pack, stem + ".sviex", null, overrides);
             if (needsSmallChest)
-                smallChest ??= ReadModelBytes(carrier.Pack, carrier.Stem + "_S.sviex", null, overrides);
+                smallChest ??= ReadModelBytes(carrier.Pack, stem + "_S.sviex", null, overrides);
 
-            largeChest ??= ReadModelBytes(carrier.Pack, carrier.Stem + "_D.sviex", null, overrides);
+            largeChest ??= ReadModelBytes(carrier.Pack, stem + "_D.sviex", null, overrides);
             if (body is not null && largeChest is not null && (!needsSmallChest || smallChest is not null))
                 break;
         }
 
-        var fitted = CharacterFigure.Apply(model, body, overrides);
-        CharacterFigure.ApplyChestSurface(fitted, smallChest, largeChest, chestSize);
+        var application = CharacterFigure.Apply(model, body, overrides);
+        var fitted = application.Model;
+        // 0x52C8C0 retries the standard fit when any section of the selected fit fails to match.
+        if (!application.AllSectionsMatched && suffix.Length > 0)
+        {
+            foreach (var carrier in carriers)
+            {
+                if (ReadModelBytes(carrier.Pack, carrier.Stem + ".sviex", null, overrides) is not { } standardBody)
+                    continue;
+
+                fitted = CharacterFigure.Apply(fitted, standardBody, overrides).Model;
+                break;
+            }
+        }
+
+        CharacterFigure.ApplyChestSurface(fitted, smallChest, largeChest, fit.Chest);
 
         return fitted;
     }
 
-    private static IEnumerable<FigureCarrier> BodyFigureCarriers(int slot, int bodyVariant, string suffix)
+    private static IEnumerable<FigureCarrier> BodyFigureCarriers(int slot, int bodyVariant)
     {
         if (slot == NakedFemaleOutfitSlot)
         {
-            yield return new("jg2e04_00_00", $"A00_00_O_body{suffix}");
+            yield return new("jg2e04_00_00", "A00_00_O_body");
             yield break;
         }
 
         if (slot is >= 0 and <= 3)
         {
-            yield return new("jg2p04_00_00", FormattableString.Invariant($"A00_{bodyVariant:00}_O_{ClothingStems[slot]}{suffix}"));
+            yield return new("jg2p04_00_00", FormattableString.Invariant($"A00_{bodyVariant:00}_O_{ClothingStems[slot]}"));
             yield break;
         }
 
@@ -1585,7 +1610,7 @@ internal static partial class CharacterModel
                 continue;
 
             foreach (var model in OriginalWardrobeCatalog.CarrierModels(registryBytes, slot))
-                yield return new(pack, FormattableString.Invariant($"A00_{bodyVariant:00}_O_{model}{suffix}"));
+                yield return new(pack, FormattableString.Invariant($"A00_{bodyVariant:00}_O_{model}"));
         }
     }
 
@@ -2139,7 +2164,8 @@ internal static partial class CharacterModel
         return BodyFrame(name, prefix, male, slot) || IsNudeDetailFrame(part, male) || part is "bura00" or "bura00U" or "pantu00U" or "KP00" ||
                part.StartsWith("body", StringComparison.Ordinal) || part.StartsWith("vest", StringComparison.Ordinal) ||
                part.StartsWith("blazer", StringComparison.Ordinal) || part.StartsWith("shirt", StringComparison.Ordinal) ||
-               part.StartsWith("necktie", StringComparison.Ordinal) || part.StartsWith("suit", StringComparison.Ordinal);
+               part.StartsWith("necktie", StringComparison.Ordinal) || part.StartsWith("suit", StringComparison.Ordinal) ||
+               part.StartsWith("mizugi", StringComparison.Ordinal);
     }
 
     private static bool IsNudeDetailFrame(ReadOnlySpan<char> part, bool male)
@@ -2165,17 +2191,35 @@ internal static partial class CharacterModel
         return material.Name == "A00_M_Smoza_00" && material.Texture.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static HashSet<string>[] SkirtBranches(XxFrame root)
+    private readonly record struct SkirtFrames(HashSet<string>[] ByLength, HashSet<string> LengthControlled, HashSet<string> Shared)
+    {
+        internal bool VisibleAtLength(string name, HashSet<string> selected)
+        {
+            return selected.Contains(name) || Shared.Contains(name);
+        }
+    }
+
+    private static SkirtFrames GetSkirtFrames(XxFrame root)
     {
         var frames = CharacterBodyVisibility.FirstFramesByName(root);
-
         var branches = new HashSet<string>[SkirtBranchNames.Length];
+        var controlled = new HashSet<string>(StringComparer.Ordinal);
         for (int index = 0; index < SkirtBranchNames.Length; index++)
-            branches[index] = frames.TryGetValue(SkirtBranchNames[index], out var branch)
+        {
+            var branchFrames = frames.TryGetValue(SkirtBranchNames[index], out var branch)
                 ? Frames(branch).Select(frame => frame.Name).ToHashSet(StringComparer.Ordinal)
                 : new HashSet<string>(StringComparer.Ordinal);
+            branches[index] = branchFrames;
+            controlled.UnionWith(branchFrames);
+        }
 
-        return branches;
+        // 0x541780 switches the three length branches. Other skirt meshes keep their authored visibility.
+        var shared = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var frame in frames.Values)
+            if (frame.Surfaces.Length != 0 && !frame.Hidden && !controlled.Contains(frame.Name))
+                shared.Add(frame.Name);
+
+        return new(branches, controlled, shared);
     }
 
     private static bool FaceFrame(string name, string prefix, Appearance appearance)

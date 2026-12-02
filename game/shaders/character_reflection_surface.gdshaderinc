@@ -7,15 +7,20 @@ uniform float opacity = 1.0;
 uniform bool two_sided = false;
 uniform float alpha_cutoff = 0.0;
 uniform bool screen_blend = false;
+uniform bool camera_normal_coordinates = false;
 
 varying vec2 reflection_uv;
 
 void vertex() {
-	vec4 view_position = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	vec3 view_normal = mat3(VIEW_MATRIX) * normalize(MODEL_NORMAL_MATRIX * NORMAL);
-	// The native vertex shader normalizes the full float4 before reflection.
-	vec3 view_direction = view_position.xyz / length(view_position);
-	reflection_uv = reflect(view_direction, view_normal).xy;
+	if (camera_normal_coordinates) {
+		reflection_uv = view_normal.xy;
+	} else {
+		vec4 view_position = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+		// The native vertex shader normalizes the full float4 before reflection.
+		vec3 view_direction = view_position.xyz / length(view_position);
+		reflection_uv = reflect(view_direction, view_normal).xy;
+	}
 }
 
 void fragment() {
