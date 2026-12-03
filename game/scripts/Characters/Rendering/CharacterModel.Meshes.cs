@@ -91,34 +91,37 @@ internal static partial class CharacterModel
         }
     }
 
-    internal static HairPart? ReadHair(
-        int hairPartIndex,
-        byte slot,
-        byte flip,
-        CardModelOverrides? overrides,
-        bool lowDetail = false)
+    internal static HairPart? ReadHair(HairKey key, CardModelOverrides? overrides, bool lowDetail = false)
     {
-        if (OriginalHairCatalog.ReadStock(hairPartIndex) is not { } stock)
+        return ReadSlot(key.Slot) ?? (key.Slot > byte.MaxValue ? ReadSlot(key.Fallback) : null);
+
+        HairPart? ReadSlot(int slot)
+        {
+            if (slot <= byte.MaxValue)
+            {
+                if (OriginalHairCatalog.ReadStock(key.Part) is not { } stock)
+                    return null;
+
+                foreach (var row in OriginalHairCatalog.Stock(stock))
+                    if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion) is { } part)
+                        return part;
+            }
+
+            if (slot == 0)
+                return null;
+
+            foreach (var row in OriginalHairCatalog.Extensions(key.Part))
+                if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion) is { } part)
+                    return part;
+
             return null;
-
-        foreach (var row in OriginalHairCatalog.Stock(stock))
-            if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion) is { } part)
-                return part;
-
-        if (slot == 0)
-            return null;
-
-        foreach (var row in OriginalHairCatalog.Extensions(hairPartIndex))
-            if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion) is { } part)
-                return part;
-
-        return null;
+        }
 
         HairPart? ReadPart(string archive, string template, string motionTemplate)
         {
             string archiveDetailSuffix = lowDetail ? "l" : "";
             string pack = archive.Replace("%s", archiveDetailSuffix, StringComparison.Ordinal);
-            FormattableString flipSuffixFormat = $"{flip:D2}";
+            FormattableString flipSuffixFormat = $"{key.Flip:D2}";
             string flipSuffix = FormattableString.Invariant(flipSuffixFormat);
             string modelPrefix = lowDetail ? "L" : "AS";
             string name = template.Replace("%s", modelPrefix, StringComparison.Ordinal)
