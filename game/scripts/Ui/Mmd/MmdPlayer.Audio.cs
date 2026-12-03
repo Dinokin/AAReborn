@@ -34,7 +34,7 @@ public sealed partial class MmdPlayer
 
         AudioStream? stream;
         if (bytes.AsSpan().StartsWith("RIFF"u8) || bytes.AsSpan().StartsWith("OggS"u8))
-            stream = AudioDecoder.Decode(bytes, name);
+            stream = AudioDecoder.Decode(bytes, name, externalSoundtrack: true);
         else if (SupportsMp3 && (bytes.AsSpan().StartsWith("ID3"u8) || bytes is [0xff, >= 0xe0, ..]))
             stream = AudioStreamMP3.LoadFromBuffer(bytes);
         else

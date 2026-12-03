@@ -16,7 +16,9 @@
   <ItemGroup>
     <Compile Include="game/scripts/**/*.cs" />
     <PackageReference Include="Concentus" Version="2.2.2" />
+    <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
     <None Include="licenses/Concentus-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Link="Concentus-LICENSE.txt" />
+    <None Include="licenses/Concentus.Oggfile-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" Link="Concentus.Oggfile-LICENSE.txt" />
     <None Include="licenses/MPLUS1p-OFL.txt" CopyToPublishDirectory="PreserveNewest" Link="MPLUS1p-OFL.txt" />
   </ItemGroup>
 </Project>
