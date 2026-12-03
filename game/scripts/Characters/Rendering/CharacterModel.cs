@@ -329,8 +329,7 @@ internal static partial class CharacterModel
             var physics = new CharacterPhysics
             {
                 Name = "CharacterPhysics",
-                IsCreatorPreview = liveSliders,
-                IsMmdPlayer = motionPalette is not null
+                IsCreatorPreview = liveSliders
             };
             model.AddChild(physics);
 
@@ -607,15 +606,9 @@ internal static partial class CharacterModel
                         mmdSkirt = MmdSkirtCloth.Create(bodyRig, meshes, carrier, bodyCarrier);
 
                     if (mmdSkirt is not null)
-                    {
                         model.AddChild(mmdSkirt);
-                    }
-                    else
-                    {
+                    else if (motionPalette is null)
                         physics.AddAccessoryCarrier(bodyRig, carrier, true, true);
-                        if (motionPalette is not null && carrier is not null)
-                            MmdSkirtWeights.Apply(meshes, bodyRig, carrier);
-                    }
 
                     if (dialoguePoses is not null)
                     {

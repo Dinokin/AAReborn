@@ -1,147 +1,420 @@
+using System.Runtime.InteropServices;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.Mmd;
 
 internal sealed partial class MmdSkirtCloth
 {
-    private static bool FitPanels(Skeleton3D rig, List<MeshInstance3D> meshes, HashSet<int> moving, Panel[] panels)
+    private const int Directions = 96;
+    private const int LegSlices = 64;
+    private const int MaximumSlices = LegSlices * 4;
+    private const float MaximumContactThighFraction = 0.25f;
+    private const float AttachmentBlendSlices = 6f;
+    private static readonly Vector2[] Rays = MakeRays();
+
+    private sealed class Palette(Skin skin)
     {
-        var center = Vector3.Zero;
-        foreach (var panel in panels)
-            center += panel.Rest.Origin;
-        center /= panels.Length;
-        float seamCosine = Mathf.Cos(Mathf.Tau / panels.Length);
-        var samples = Array.ConvertAll(panels, static _ => new List<Vector3>());
+        internal readonly int[] Bones = new int[skin.GetBindCount()];
+        internal readonly Transform3D[] Offsets = new Transform3D[skin.GetBindCount()];
+        internal readonly Transform3D[] Poses = new Transform3D[skin.GetBindCount()];
+    }
 
-        foreach (var mesh in meshes)
+    private sealed record Surface(Palette Palette, Vector3[] Original, int[] Bones, float[] Weights, int[] Triangles)
+    {
+        internal readonly int Stride = Bones.Length / Original.Length;
+        internal readonly Vector3[] Posed = new Vector3[Original.Length];
+    }
+
+    private sealed record Fabric(ArrayMesh Mesh, int Index, Surface Surface, float[] Mobility)
+    {
+        internal readonly Vector3[] Corrected = (Vector3[])Surface.Original.Clone();
+        internal readonly float[] RestOverlap = new float[Surface.Original.Length + Surface.Triangles.Length / 3];
+        internal readonly float[] Displacement = new float[Surface.Original.Length];
+        internal bool Changed;
+    }
+
+    private readonly List<Palette> _palettes = [];
+    private readonly List<Surface> _legs = [];
+    private readonly List<Fabric> _cloth = [];
+    private float[] _depth = [];
+    private float[] _angularDepth = [];
+    private readonly float[] _outerRadiusSquared = new float[MaximumSlices + 3];
+    private float _rowHeight, _sliceHeight, _bottom;
+    private int _rows;
+
+    private static Vector2[] MakeRays()
+    {
+        var rays = new Vector2[Directions];
+        for (int i = 0; i < rays.Length; i++)
+            rays[i] = Vector2.FromAngle(i * Mathf.Tau / Directions);
+
+        return rays;
+    }
+
+    private void BindFabric(List<MeshInstance3D> garments)
+    {
+        float top = float.NegativeInfinity;
+        foreach (var chain in _chains)
+            top = Mathf.Max(top, _springs.GetBoneGlobalRest(chain.Root).Origin.Y);
+        var moving = new HashSet<int>();
+        foreach (var joint in _joints)
+            moving.Add(joint.Source);
+        var garmentSet = new HashSet<MeshInstance3D>(garments);
+        var palettes = new Dictionary<Skin, Palette>();
+        foreach (var node in _rig.GetParent().FindChildren("*", "MeshInstance3D", true, false))
         {
-            if (!mesh.Visible || mesh.Skin is not { } skin || mesh.Mesh is not ArrayMesh source)
+            var mesh = (MeshInstance3D)node;
+            if (!mesh.Visible || mesh.Skin is not { } skin || mesh.Mesh is not ArrayMesh source || mesh.GetNodeOrNull<Skeleton3D>(mesh.Skeleton) != _rig)
                 continue;
-            var rest = new Transform3D[skin.GetBindCount()];
-            var loose = new bool[rest.Length];
-            bool hasFabric = false;
-            for (int bind = 0; bind < rest.Length; bind++)
+            bool garment = garmentSet.Contains(mesh);
+            var active = new bool[skin.GetBindCount()];
+            bool hasActive = false;
+            for (int i = 0; i < active.Length; i++)
             {
-                int bone = skin.GetBindBone(bind);
-                rest[bind] = rig.GetBoneGlobalRest(bone) * skin.GetBindPose(bind);
-                loose[bind] = moving.Contains(bone);
-                hasFabric |= loose[bind];
+                int bone = skin.GetBindBone(i);
+                while (bone >= 0 && !(garment ? moving.Contains(bone) : bone == _left.Hip || bone == _right.Hip))
+                    bone = _rig.GetBoneParent(bone);
+                active[i] = bone >= 0;
+                hasActive |= active[i];
             }
-            if (!hasFabric)
+            if (!hasActive)
                 continue;
-
+            if (!palettes.TryGetValue(skin, out var palette))
+            {
+                palette = new(skin);
+                for (int i = 0; i < active.Length; i++)
+                {
+                    palette.Bones[i] = skin.GetBindBone(i);
+                    palette.Offsets[i] = skin.GetBindPose(i);
+                    palette.Poses[i] = _rig.GetBoneGlobalPose(palette.Bones[i]) * palette.Offsets[i];
+                }
+                _palettes.Add(palette);
+                palettes.Add(skin, palette);
+            }
+            ArrayMesh? copy = null;
             for (int surface = 0; surface < source.GetSurfaceCount(); surface++)
             {
+                if (source.SurfaceGetPrimitiveType(surface) != Mesh.PrimitiveType.Triangles)
+                    continue;
                 using var arrays = source.SurfaceGetArrays(surface);
-                var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                var original = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
                 var bones = arrays[(int)Mesh.ArrayType.Bones].AsInt32Array();
                 var weights = arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array();
-                int stride = bones.Length / vertices.Length;
-                for (int index = 0; index < vertices.Length; index++)
+                var triangles = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                if (original.Length == 0 || bones.Length == 0 || triangles.Length == 0)
+                    continue;
+                var mobility = new float[original.Length];
+                int stride = bones.Length / original.Length;
+                for (int i = 0; i < original.Length; i++)
+                    for (int w = i * stride, end = w + stride; w < end; w++)
+                        if (active[bones[w]])
+                            mobility[i] += weights[w];
+                if (!mobility.Any(static w => w > 0f))
+                    continue;
+                if (garment)
                 {
-                    var position = Vector3.Zero;
-                    bool fabric = false;
-                    for (int slot = index * stride, end = slot + stride; slot < end; slot++)
+                    copy ??= (ArrayMesh)source.Duplicate();
+                    _cloth.Add(new(copy, surface, new(palette, original, bones, weights, triangles), mobility));
+                }
+                else
+                {
+                    var leg = new Surface(palette, original, bones, weights, triangles);
+                    PoseVertices(leg);
+                    var lowerBody = new List<int>(triangles.Length);
+                    for (int t = 0; t < triangles.Length; t += 3)
                     {
-                        if (weights[slot] <= 0f)
+                        int a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
+                        // The continuous hip surface crosses the seam between pelvis and thigh weights.
+                        if (Mathf.Min(mobility[a], Mathf.Min(mobility[b], mobility[c])) <= 0f && Mathf.Min(leg.Posed[a].Y, Mathf.Min(leg.Posed[b].Y, leg.Posed[c].Y)) > top)
                             continue;
-                        int bind = bones[slot];
-                        position += (rest[bind] * vertices[index]) * weights[slot];
-                        fabric |= loose[bind];
+                        lowerBody.Add(a);
+                        lowerBody.Add(b);
+                        lowerBody.Add(c);
                     }
-                    if (!fabric)
-                        continue;
-                    var direction = (position - center) * new Vector3(1, 0, 1);
-                    direction = direction.Normalized();
-                    for (int panel = 0; panel < panels.Length; panel++)
-                        if (position.Y < panels[panel].Rest.Origin.Y && direction.Dot(panels[panel].Radial) >= seamCosine)
-                            samples[panel].Add(position);
+                    if (lowerBody.Count > 0)
+                        _legs.Add(leg with { Triangles = lowerBody.ToArray() });
                 }
             }
+            if (copy is not null)
+                mesh.Mesh = copy;
         }
+        _rowHeight = _rig.GetBoneGlobalPose(_left.Hip).Origin.DistanceTo(_rig.GetBoneGlobalPose(_left.Knee).Origin) / LegSlices;
+        UpdateSurfaceContact(true);
+    }
 
-        for (int index = 0; index < panels.Length; index++)
+    private void UpdateSurfaceContact(bool binding)
+    {
+        if (_legs.Count == 0 || _cloth.Count == 0)
+            return;
+        var leftHip = _rig.GetBoneGlobalPose(_left.Hip).Origin;
+        var rightHip = _rig.GetBoneGlobalPose(_right.Hip).Origin;
+        var center = (leftHip + rightHip) * 0.5f;
+        var leftAxis = (_rig.GetBoneGlobalPose(_left.Knee).Origin - leftHip).Normalized();
+        var rightAxis = (_rig.GetBoneGlobalPose(_right.Knee).Origin - rightHip).Normalized();
+        var legAxis = (leftAxis + rightAxis).Normalized();
+        var contactBasis = new Basis(legAxis.IsZeroApprox() ? Quaternion.Identity : Quaternion.Identity.Slerp(new Quaternion(legAxis, Vector3.Down), Mathf.Clamp(leftAxis.Dot(rightAxis), 0f, 1f)));
+        foreach (var palette in _palettes)
+            for (int i = 0; i < palette.Poses.Length; i++)
+            {
+                var pose = _rig.GetBoneGlobalPose(palette.Bones[i]) * palette.Offsets[i];
+                palette.Poses[i] = new(contactBasis * pose.Basis, contactBasis * (pose.Origin - center));
+            }
+        BuildLegSurface();
+        float pinHeight = float.NegativeInfinity;
+        if (binding)
         {
-            var panel = panels[index];
-            var points = samples[index];
-            if (points.Count < 3)
-                return false;
-            var side = Vector3.Up.Cross(panel.Radial);
-            float top = panel.Rest.Origin.Y;
-            float bottom = points.Min(static point => point.Y);
-            float length = top - bottom;
-            if (length <= Mathf.Epsilon)
-                return false;
-            var endpoints = new Vector3[8];
-            for (int row = 0; row < 2; row++)
+            foreach (var chain in _chains)
+                pinHeight = Mathf.Max(pinHeight, _springs.GetBoneGlobalRest(chain.Root).Origin.Y - center.Y);
+            _floorHeight = float.PositiveInfinity;
+            foreach (var leg in _legs)
+                foreach (int index in leg.Triangles)
+                    _floorHeight = Mathf.Min(_floorHeight, center.Y + (contactBasis.Transposed() * leg.Posed[index]).Y);
+            _floor = new SpringBoneCollisionPlane3D { Position = Vector3.Up * _floorHeight };
+            _simulator.AddChild(_floor);
+        }
+        foreach (var garment in _cloth)
+        {
+            var surface = garment.Surface;
+            PoseVertices(surface);
+            if (binding)
             {
-                float sum = 0f, left = float.PositiveInfinity, right = float.NegativeInfinity;
-                int count = 0;
-                foreach (var point in points)
+                // A continuous skirt panel may be skinned to the pelvis all the way down to the thighs.
+                // Keep its sewn edge fixed and let contact move the fabric below that edge.
+                var upright = contactBasis.Transposed();
+                for (int i = 0; i < garment.Mobility.Length; i++)
                 {
-                    float fraction = (top - point.Y) / length;
-                    if ((row == 0 && fraction > 0.25f) || (row == 1 && fraction < 0.75f))
-                        continue;
-                    float lateral = side.Dot(point);
-                    left = Mathf.Min(left, lateral);
-                    right = Mathf.Max(right, lateral);
-                    sum += panel.Radial.Dot(point);
-                    count++;
+                    float below = pinHeight - (upright * surface.Posed[i]).Y;
+                    garment.Mobility[i] = Mathf.Max(Mathf.Min(1f, garment.Mobility[i] * 2f), Mathf.SmoothStep(0f, _rowHeight * AttachmentBlendSlices, below));
                 }
-                if (count == 0 || right <= left)
-                    return false;
-                var midline = panel.Radial * (sum / count) + Vector3.Up * (row == 0 ? top : bottom);
-                for (int corner = 0; corner < 4; corner++)
-                    endpoints[4 * row + corner] = (midline + side * (corner < 2 ? left : right)) * MetresPerUnit + panel.Radial * (corner % 2 == 0 ? -HalfThickness : HalfThickness);
             }
-            var midpoint = (endpoints[0] + endpoints[7]) * 0.5f;
-            for (int i = 0; i < endpoints.Length; i++)
-                endpoints[i] -= midpoint;
-            panel.SurfaceCenter = midpoint;
-            var bands = new List<Band>();
-            for (int joint = panel.Bone; ;)
+            for (int i = 0; i < surface.Posed.Length; i++)
+                garment.Displacement[i] = SampleContact(surface.Posed[i], garment.RestOverlap, i, binding);
+            int sample = surface.Posed.Length;
+            for (int t = 0; t < surface.Triangles.Length; t += 3)
             {
-                var jointRest = rig.GetBoneGlobalRest(joint);
-                float depth = Mathf.Clamp((top - jointRest.Origin.Y) / length, 0f, MaximumBandDepth);
-                var remaining = (Vector3[])endpoints.Clone();
-                var whole = (Vector3[])endpoints.Clone();
-                // Adjacent bands share the sewn edge. Contact too close to the pivot cannot be resolved by rotating this band.
-                float halfWidth = endpoints[0].DistanceTo(endpoints[2]) * 0.5f;
-                float start = depth + Mathf.Min((1f - depth) * 0.5f, halfWidth / (length * MetresPerUnit));
-                for (int corner = 0; corner < 4; corner++)
-                {
-                    remaining[corner] = remaining[corner].Lerp(remaining[corner + 4], start);
-                    whole[corner] = whole[corner].Lerp(whole[corner + 4], depth);
-                }
-                var offset = (remaining[0] + remaining[7]) * 0.5f;
-                for (int i = 0; i < remaining.Length; i++)
-                {
-                    remaining[i] -= offset;
-                    whole[i] -= offset;
-                }
-                var shape = new ConvexPolygonShape3D { Margin = HalfThickness, Points = remaining };
-                bands.Add(new(joint, rig.GetBoneParent(joint), jointRest, shape, midpoint + offset) { SeamShape = new ConvexPolygonShape3D { Margin = HalfThickness, Points = whole } });
-                if (depth >= LooseHemDepth)
-                    break;
+                int a = surface.Triangles[t], b = surface.Triangles[t + 1], c = surface.Triangles[t + 2];
+                float overlap = Slice(surface.Posed[a], surface.Posed[b], surface.Posed[c], true);
+                float face = ContactGap(overlap, garment.RestOverlap, sample++, binding);
+                garment.Displacement[a] = Mathf.Max(garment.Displacement[a], face);
+                garment.Displacement[b] = Mathf.Max(garment.Displacement[b], face);
+                garment.Displacement[c] = Mathf.Max(garment.Displacement[c], face);
+            }
+            if (binding)
+                continue;
+            bool changed = false;
+            for (int i = 0; i < garment.Corrected.Length; i++)
+            {
+                garment.Corrected[i] = surface.Original[i];
+                float gap = garment.Displacement[i] * garment.Mobility[i];
+                if (gap <= 0f)
+                    continue;
+                var point = surface.Posed[i];
+                var radial = new Vector2(point.X, point.Z);
+                float radius = radial.Length();
+                if (radius <= Mathf.Epsilon)
+                    continue;
 
-                int next = -1;
-                foreach (int child in rig.GetBoneChildren(joint))
+                var basis = new Basis(Vector3.Zero, Vector3.Zero, Vector3.Zero);
+                for (int w = i * surface.Stride, end = w + surface.Stride; w < end; w++)
                 {
-                    if (!moving.Contains(child))
+                    float weight = surface.Weights[w];
+                    if (weight <= 0f)
                         continue;
-                    if (next >= 0)
-                        return false;
-                    next = child;
+                    var influence = surface.Palette.Poses[surface.Bones[w]].Basis;
+                    basis.X += influence.X * weight;
+                    basis.Y += influence.Y * weight;
+                    basis.Z += influence.Z * weight;
                 }
-                if (next < 0)
-                    break;
-                joint = next;
+                if (Mathf.IsZeroApprox(basis.Determinant()))
+                    continue;
+                // Undo only the blended skin basis so the renderer can apply the original weights, materials and pose once.
+                garment.Corrected[i] += basis.Inverse() * (new Vector3(radial.X, 0f, radial.Y) * (gap / radius));
+                changed = true;
             }
-            if (bands.Count < 2)
-                return false;
-            panel.Bands = bands.ToArray();
+            if (changed || garment.Changed)
+                garment.Mesh.SurfaceUpdateVertexRegion(garment.Index, 0, MemoryMarshal.AsBytes(garment.Corrected.AsSpan()));
+            garment.Changed = changed;
+        }
+    }
+
+    private float SampleContact(Vector3 point, float[] rest, int sample, bool binding)
+    {
+        var radial = new Vector2(point.X, point.Z);
+        float skin = RadiusAt(radial, point.Y);
+        float overlap = skin > 0f ? Mathf.Max(0f, skin + _rowHeight - radial.Length()) : 0f;
+        return ContactGap(overlap, rest, sample, binding);
+    }
+
+    private float ContactGap(float overlap, float[] rest, int sample, bool binding)
+    {
+        if (binding)
+            rest[sample] = overlap;
+
+        // A foot can leave the open hem during a kick. Do not stretch a strip to cover a remote limb at the same height.
+        return Mathf.Clamp(overlap - rest[sample], 0f, _rowHeight * LegSlices * MaximumContactThighFraction);
+    }
+
+    private static void PoseVertices(Surface surface)
+    {
+        for (int i = 0; i < surface.Posed.Length; i++)
+        {
+            var point = Vector3.Zero;
+            for (int w = i * surface.Stride, end = w + surface.Stride; w < end; w++)
+                if (surface.Weights[w] > 0f)
+                    point += (surface.Palette.Poses[surface.Bones[w]] * surface.Original[i]) * surface.Weights[w];
+            surface.Posed[i] = point;
+        }
+    }
+
+    private void BuildLegSurface()
+    {
+        float bottom = float.PositiveInfinity, top = float.NegativeInfinity;
+        foreach (var leg in _legs)
+        {
+            PoseVertices(leg);
+            foreach (int index in leg.Triangles)
+            {
+                float y = leg.Posed[index].Y;
+                bottom = Mathf.Min(bottom, y);
+                top = Mathf.Max(top, y);
+            }
+        }
+        _sliceHeight = Mathf.Max(_rowHeight, (top - bottom) / MaximumSlices);
+        _bottom = Mathf.Floor(bottom / _sliceHeight) * _sliceHeight;
+        _rows = Math.Min(MaximumSlices + 2, Mathf.CeilToInt((top - _bottom) / _sliceHeight) + 1);
+        int cells = _rows * Directions;
+        if (_depth.Length < cells)
+        {
+            _depth = new float[cells + Directions];
+            _angularDepth = new float[_depth.Length];
+        }
+        else
+        {
+            Array.Clear(_depth, 0, cells);
         }
 
-        return true;
+        foreach (var leg in _legs)
+            for (int i = 0; i < leg.Triangles.Length; i += 3)
+                Slice(leg.Posed[leg.Triangles[i]], leg.Posed[leg.Triangles[i + 1]], leg.Posed[leg.Triangles[i + 2]], false);
+
+        // A ray grazing a knee can miss it while its neighbour hits the far side. Cover the intervening cell before interpolating.
+        for (int start = 0; start < cells; start += Directions)
+        {
+            int last = start + Directions - 1;
+            _angularDepth[start] = Mathf.Max(_depth[last], Mathf.Max(_depth[start], _depth[start + 1]));
+            for (int i = start + 1; i < last; i++)
+                _angularDepth[i] = Mathf.Max(_depth[i - 1], Mathf.Max(_depth[i], _depth[i + 1]));
+            _angularDepth[last] = Mathf.Max(_depth[last - 1], Mathf.Max(_depth[last], _depth[start]));
+        }
+        float adjacent = 0f;
+        for (int row = _rows - 1; row >= 0; row--)
+        {
+            int lower = row == 0 ? 0 : -Directions;
+            int upper = row == _rows - 1 ? 0 : Directions;
+            float maximum = 0f;
+            for (int i = row * Directions, end = i + Directions; i < end; i++)
+            {
+                _depth[i] = Mathf.Max(_angularDepth[i + lower], Mathf.Max(_angularDepth[i], _angularDepth[i + upper]));
+                maximum = Mathf.Max(maximum, _depth[i]);
+            }
+            float outer = Mathf.Max(maximum, adjacent) + _rowHeight;
+            _outerRadiusSquared[row] = outer * outer;
+            adjacent = maximum;
+        }
+    }
+
+    private float Slice(Vector3 low, Vector3 middle, Vector3 high, bool cloth)
+    {
+        if (low.Y > middle.Y)
+            (low, middle) = (middle, low);
+        if (middle.Y > high.Y)
+            (middle, high) = (high, middle);
+        if (low.Y > middle.Y)
+            (low, middle) = (middle, low);
+        if (high.Y <= low.Y)
+            return 0f;
+        float overlap = 0f;
+        int first = Mathf.Max(0, Mathf.CeilToInt((low.Y - _bottom) / _sliceHeight));
+        int last = Mathf.Min(_rows - 1, Mathf.FloorToInt((high.Y - _bottom) / _sliceHeight));
+        if (first > last)
+            return 0f;
+        float nearestSquared = -1f;
+        if (cloth)
+        {
+            var minimum = low.Min(middle).Min(high);
+            var maximum = low.Max(middle).Max(high);
+            float x = Mathf.Clamp(0f, minimum.X, maximum.X);
+            float z = Mathf.Clamp(0f, minimum.Z, maximum.Z);
+            nearestSquared = x * x + z * z;
+        }
+        var slope = (high - low) / (high.Y - low.Y);
+        for (int row = first; row <= last; row++)
+        {
+            if (cloth && nearestSquared > _outerRadiusSquared[row])
+                continue;
+            float y = _bottom + row * _sliceHeight;
+            var start = low + (y - low.Y) * slope;
+            var a = y < middle.Y ? low : middle;
+            var b = y < middle.Y ? middle : high;
+            if (b.Y <= a.Y)
+                continue;
+            var end = a.Lerp(b, (y - a.Y) / (b.Y - a.Y));
+            overlap = Mathf.Max(overlap, FillArc(row * Directions, new(start.X, start.Z), new(end.X, end.Z), cloth));
+        }
+
+        return overlap;
+    }
+
+    private float FillArc(int row, Vector2 a, Vector2 b, bool cloth)
+    {
+        float cross = a.Cross(b);
+        if (cross < 0f)
+        {
+            (a, b) = (b, a);
+            cross = -cross;
+        }
+        if (cross == 0f)
+            return 0f;
+        float overlap = 0f;
+        float scale = Directions / Mathf.Tau;
+        float angleA = a.Angle(), angleB = b.Angle();
+        int first = Mathf.CeilToInt(angleA * scale);
+        int last = Mathf.FloorToInt(angleB * scale);
+        if (angleB < angleA)
+            last += Directions;
+        var segment = b - a;
+        for (int i = first; i <= last; i++)
+        {
+            int ray = (i + Directions) % Directions;
+            float divisor = Rays[ray].Cross(segment);
+            if (divisor <= Mathf.Epsilon)
+                continue;
+            float radius = cross / divisor;
+            if (!cloth)
+                _depth[row + ray] = Mathf.Max(_depth[row + ray], radius);
+            else if (_depth[row + ray] > 0f)
+                overlap = Mathf.Max(overlap, _depth[row + ray] + _rowHeight - radius);
+        }
+
+        return overlap;
+    }
+
+    private float RadiusAt(Vector2 radial, float y)
+    {
+        float height = (y - _bottom) / _sliceHeight;
+        int row = Mathf.FloorToInt(height);
+        if (row < 0 || row >= _rows - 1 || radial.LengthSquared() > _outerRadiusSquared[row])
+            return 0f;
+        float azimuth = radial.Angle() * (Directions / Mathf.Tau);
+        int column = Mathf.FloorToInt(azimuth);
+        float weight = azimuth - column;
+        int first = (column + Directions) % Directions;
+        int second = (first + 1) % Directions;
+        int offset = row * Directions;
+        float bottom = Mathf.Lerp(_depth[offset + first], _depth[offset + second], weight);
+        offset += Directions;
+        float top = Mathf.Lerp(_depth[offset + first], _depth[offset + second], weight);
+
+        return Mathf.Lerp(bottom, top, height - row);
     }
 }

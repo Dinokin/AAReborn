@@ -64,9 +64,6 @@ internal partial class CharacterPhysics : Node3D
             get;
             init;
         }
-
-        internal float LocalGravityForce { get; init; }
-        internal MmdSkirtLink? MmdSkirt { get; set; }
     }
     private sealed record Joint(
         Rid Rid,
@@ -96,8 +93,6 @@ internal partial class CharacterPhysics : Node3D
     {
         get; init;
     }
-
-    internal bool IsMmdPlayer { get; init; }
 
     internal bool? ConversationSkirtFrontWriteback
     {
@@ -306,8 +301,6 @@ internal partial class CharacterPhysics : Node3D
                 body => body.Bone)
             .ToArray();
         CaptureSkirtAnimationPose();
-        if (IsMmdPlayer)
-            BindMmdSkirt();
         SetMeta("dynamic_bodies", _writeback.Length);
         SetMeta("constraints", _joints.Count);
         bool hasBodies = _bodies.Count != 0;
@@ -431,7 +424,7 @@ internal partial class CharacterPhysics : Node3D
                         ? skeleton.GetBoneGlobalPose(reference.RootBone).Basis * reference.BoneUpInRootSpace
                         : skeleton.GetBoneGlobalPose(body.Bone).Basis.Y;
                 RigidBody3D rigidBody = body.RigidBody;
-                Vector3 worldGravityForce = (GlobalBasis * boneUp).Normalized() * body.LocalGravityForce;
+                Vector3 worldGravityForce = (GlobalBasis * boneUp).Normalized() * (body.Definition.Gravity * body.RigidBody.Mass);
                 rigidBody.ApplyCentralForce(worldGravityForce);
             }
         }
@@ -442,8 +435,6 @@ internal partial class CharacterPhysics : Node3D
         // The new bodies receive their inertia tensors at the first physics synchronization.
         _synchronizedJoints = _joints.Count;
 
-        if (_mmdPanels.Length != 0)
-            UpdateMmdSkirt();
         foreach (var body in _writeback)
         {
             WriteBone(body);
@@ -515,7 +506,6 @@ internal partial class CharacterPhysics : Node3D
 
         var initial = RigidTransform(pose, bodyDefinition.Local);
         int collisionLayerOffset = UseUpperCollisionLayers ? BpsCollisionLayerCount : 0;
-        float gravity = isSkirt && IsMmdPlayer ? bodyDefinition.Gravity * MmdSkirtGravityScale : bodyDefinition.Gravity;
         // AA2 moves both types with their bone, but only mode 1 contributes kinematic contact velocity (0x62B929).
         bool kinematic = bodyDefinition.MotionState == BpsMotionState.Kinematic;
         var rigidBody = new RigidBody3D
@@ -525,7 +515,7 @@ internal partial class CharacterPhysics : Node3D
             Freeze = bodyDefinition.Mass <= 0 || kinematic,
             FreezeMode = kinematic ? RigidBody3D.FreezeModeEnum.Kinematic : RigidBody3D.FreezeModeEnum.Static,
             Mass = Mathf.Clamp(bodyDefinition.Mass, MinimumBodyMass, MaximumBodyMass),
-            GravityScale = bodyDefinition.LocalGravity ? 0 : -gravity / StandardGravity,
+            GravityScale = bodyDefinition.LocalGravity ? 0 : -bodyDefinition.Gravity / StandardGravity,
             LinearDampMode = RigidBody3D.DampMode.Replace,
             AngularDampMode = RigidBody3D.DampMode.Replace,
             LinearDamp = DampingRate(bodyDefinition.LinearDamping),
@@ -570,8 +560,7 @@ internal partial class CharacterPhysics : Node3D
             parentBoneIndex,
             parentOrigin)
         {
-            IsSkirt = isSkirt,
-            LocalGravityForce = gravity * rigidBody.Mass
+            IsSkirt = isSkirt
         };
 
         if (bodyDefinition.LocalGravity && rig.UseAnimatedGravity)
@@ -961,8 +950,6 @@ internal partial class CharacterPhysics : Node3D
         }
 
         var pose = rigid * body.Definition.Local.AffineInverse();
-        if (body.MmdSkirt is { } link)
-            pose.Basis = link.Panel.Guide(link, pose.Basis);
         if (!IsConformal(parentPose.Basis))
         {
             // DEVIATION: original writes a scaled world matrix; now write local rotation and retain local scale. Reason: decomposing the sheared transform would accumulate scale down the chain.

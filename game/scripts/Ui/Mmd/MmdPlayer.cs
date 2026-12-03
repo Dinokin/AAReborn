@@ -249,7 +249,7 @@ public sealed partial class MmdPlayer : PanelContainer
 
         if (_body is not null && _rig?.Skirt is { } skirt)
         {
-            skirt.ResetPose(!_dragging);
+            skirt.ResetPose();
             skirt.SetRunning(!_dragging && _playing);
         }
         if (!_dragging)
