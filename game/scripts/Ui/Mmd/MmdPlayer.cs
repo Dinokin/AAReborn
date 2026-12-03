@@ -10,14 +10,15 @@ namespace AAReborn.Ui.Mmd;
 
 public sealed partial class MmdPlayer : Window
 {
-    public enum Layer { Body, Camera, Lips, Expression, Gaze }
+    public enum Layer { Body, Camera, Lips, Expression, Gaze, Audio }
 
     private static readonly Vector2I PreferredSize = new(1000, 680);
     private readonly CharacterPreview _preview = new() { LightingProfile = 0, EditorInput = true, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
     private readonly HSlider _timeline = new() { Step = 0, MaxValue = 0, Editable = false, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
     private readonly Button _play = new() { Text = "Play", Disabled = true };
     private readonly CheckButton _useCamera = new() { Text = "VMD camera", Disabled = true };
-    private readonly FileDialog _files = new() { Access = FileDialog.AccessEnum.Filesystem, FileMode = FileDialog.FileModeEnum.OpenFile, Filters = ["*.vmd;MMD motion"], Exclusive = true, UseNativeDialog = OS.HasFeature("android") };
+    private static readonly string[] MotionFilters = ["*.vmd;MMD motion"];
+    private readonly FileDialog _files = new() { Access = FileDialog.AccessEnum.Filesystem, FileMode = FileDialog.FileModeEnum.OpenFile, Exclusive = true, UseNativeDialog = OS.HasFeature("android") };
     private readonly Label _status = new() { TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
     private readonly Label _time = new();
     private readonly Dictionary<Layer, Button> _loadButtons = [];
@@ -47,6 +48,7 @@ public sealed partial class MmdPlayer : Window
         // Pose the character before its secondary-physics nodes run.
         ProcessPhysicsPriority = -20;
         SetPhysicsProcess(false);
+        AddChild(_soundtrack);
         var panel = new PanelContainer();
         AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -77,7 +79,7 @@ public sealed partial class MmdPlayer : Window
         transport.AddChild(_timeline);
         _timeline.AccessibilityName = "Motion timeline";
         _timeline.ValueChanged += SeekFrame;
-        _timeline.DragStarted += () => _dragging = true;
+        _timeline.DragStarted += BeginDrag;
         _timeline.DragEnded += FinishDrag;
         transport.AddChild(_time);
         layout.AddChild(_status);
@@ -116,7 +118,8 @@ public sealed partial class MmdPlayer : Window
     private void PickFile(Layer layer)
     {
         _requestedLayer = layer;
-        _files.Title = $"Load {layer.ToString().ToLowerInvariant()} VMD";
+        _files.Filters = layer == Layer.Audio ? AudioFilters : MotionFilters;
+        _files.Title = layer == Layer.Audio ? "Load audio" : $"Load {layer.ToString().ToLowerInvariant()} VMD";
         _files.PopupCenteredRatio();
     }
 
@@ -133,41 +136,18 @@ public sealed partial class MmdPlayer : Window
         try
         {
             using var stream = OS.HasFeature("android") && path.StartsWith("content://", StringComparison.Ordinal) ? AndroidDocuments.OpenSelectedFile(path) : File.OpenRead(path);
-            var motion = VmdMotion.Read(stream);
-            switch (layer)
-            {
-                case Layer.Body:
-                    var body = new MmdBodyMotion(_rig.Body, motion);
-                    if (body.BoundTrackCount == 0)
-                        throw new InvalidDataException("No supported body tracks.");
-                    _body = body;
-                    break;
-                case Layer.Camera:
-                    _cameraTrack = motion.Camera ?? throw new InvalidDataException("No camera keys.");
-                    _useCamera.Disabled = false;
-                    _useCamera.ButtonPressed = true;
-                    break;
-                case Layer.Lips:
-                    if (!_face.BindLip(motion))
-                        throw new InvalidDataException("No supported lip tracks for this face.");
-                    break;
-                case Layer.Expression:
-                    if (!_face.BindExpression(motion))
-                        throw new InvalidDataException("No supported expression tracks for this face.");
-                    break;
-                case Layer.Gaze:
-                    if (!_face.BindGaze(motion))
-                        throw new InvalidDataException("No supported eye tracks for this face.");
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(layer));
-            }
+            string fileName = Path.GetFileName(path);
+            if (layer == Layer.Audio)
+                LoadSoundtrack(stream, fileName);
+            else
+                BindMotion(layer, VmdMotion.Read(stream));
+
             int faceEnd = Math.Max(_face.LipLastFrame, Math.Max(_face.ExpressionLastFrame, _face.GazeLastFrame));
-            _timeline.MaxValue = Math.Max(faceEnd, Math.Max(_body?.LastFrame ?? 0, _cameraTrack?.LastFrame ?? 0));
+            _timeline.MaxValue = Math.Max(Math.Max(_audioEndFrame, faceEnd), Math.Max(_body?.LastFrame ?? 0, _cameraTrack?.LastFrame ?? 0));
             _timeline.Editable = _timeline.MaxValue > 0;
             _play.Disabled = !_timeline.Editable;
             _loadButtons[layer].TooltipText = path;
-            _status.Text = $"{layer} · {Path.GetFileName(path)}";
+            _status.Text = $"{layer} · {fileName}";
             SeekFrame(_frame);
 
             return true;
@@ -176,6 +156,38 @@ public sealed partial class MmdPlayer : Window
         {
             _status.Text = $"Could not load {layer.ToString().ToLowerInvariant()}. {error.Message}";
             return false;
+        }
+    }
+
+    private void BindMotion(Layer layer, VmdMotion motion)
+    {
+        switch (layer)
+        {
+            case Layer.Body:
+                var body = new MmdBodyMotion(_rig!.Body, motion);
+                if (body.BoundTrackCount == 0)
+                    throw new InvalidDataException("No supported body tracks.");
+                _body = body;
+                break;
+            case Layer.Camera:
+                _cameraTrack = motion.Camera ?? throw new InvalidDataException("No camera keys.");
+                _useCamera.Disabled = false;
+                _useCamera.ButtonPressed = true;
+                break;
+            case Layer.Lips:
+                if (!_face!.BindLip(motion))
+                    throw new InvalidDataException("No supported lip tracks for this face.");
+                break;
+            case Layer.Expression:
+                if (!_face!.BindExpression(motion))
+                    throw new InvalidDataException("No supported expression tracks for this face.");
+                break;
+            case Layer.Gaze:
+                if (!_face!.BindGaze(motion))
+                    throw new InvalidDataException("No supported eye tracks for this face.");
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(layer));
         }
     }
 
@@ -204,6 +216,13 @@ public sealed partial class MmdPlayer : Window
         _playing = playing;
         _play.Text = playing ? "Pause" : "Play";
         SetPhysicsProcess(playing);
+        SyncSoundtrack();
+    }
+
+    private void BeginDrag()
+    {
+        _dragging = true;
+        _soundtrack.Stop();
     }
 
     private void FinishDrag(bool changed)
@@ -211,6 +230,8 @@ public sealed partial class MmdPlayer : Window
         _dragging = false;
         if (changed)
             SeekFrame(_timeline.Value);
+        else
+            SyncSoundtrack();
     }
 
     public void SeekFrame(double frame)
@@ -221,6 +242,8 @@ public sealed partial class MmdPlayer : Window
         else
             ApplySeekPose();
 
+        if (!_dragging)
+            SyncSoundtrack();
         RefreshFrameDisplay();
     }
 
@@ -249,7 +272,8 @@ public sealed partial class MmdPlayer : Window
         if (_dragging)
             return;
 
-        _frame = Math.Min(_frame + delta * VmdMotion.FramesPerSecond, _timeline.MaxValue);
+        double nextFrame = _frame < _audioEndFrame && _soundtrack.Playing ? SoundtrackFrame() : _frame + delta * VmdMotion.FramesPerSecond;
+        _frame = Math.Min(nextFrame, _timeline.MaxValue);
         ApplyPose(false);
         RefreshFrameDisplay();
         if (_frame >= _timeline.MaxValue)
