@@ -502,6 +502,7 @@ public partial class Assets : Node
                 ".bmp" => image.LoadBmpFromBuffer(bytes),
                 ".tga" => image.LoadTgaFromBuffer(bytes),
                 ".png" => image.LoadPngFromBuffer(bytes),
+                ".dds" => image.LoadDdsFromBuffer(bytes),
                 _ => Error.FileUnrecognized
             };
             if (error != Error.Ok)
