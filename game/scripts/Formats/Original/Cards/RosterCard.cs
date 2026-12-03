@@ -29,7 +29,7 @@ public static partial class RosterCard
     private const int NeutralVoicePitchSelector = 2;
     internal const int NativePortraitLengthOffset = 0xbc3;
     private const int NativeLengthBytes = sizeof(uint);
-    internal const int MaximumPortraitDimension = 512;
+    internal const int MaximumPortraitDimension = 1024;
     internal const int MaximumClub = 7;
     private const int ShiftJisCodePage = 932;
     private const int PngSignatureBytes = 8;
