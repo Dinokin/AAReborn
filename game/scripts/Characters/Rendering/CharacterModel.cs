@@ -94,6 +94,7 @@ internal static partial class CharacterModel
         internal required Action<bool> MoveHead { get; init; }
         internal CharacterChestPhysics? Chest { get; init; }
         internal CharacterGlutePhysics? Glutes { get; init; }
+        internal MmdSkirtCloth? Skirt { get; init; }
 
         internal void ResetSprings()
         {
@@ -362,10 +363,13 @@ internal static partial class CharacterModel
             var legs = prepared?.Legs ?? ReadModel(legsModelName, overrides);
             CharacterChestPhysics? chestPhysics = null;
             CharacterGlutePhysics? glutePhysics = null;
+            BpsModel? bodyCarrier = null;
+            MmdSkirtCloth? mmdSkirt = null;
             if (male || figure < FigureCount)
             {
                 FormattableString bodyPhysicsName = $"{prefix}_00_{(male ? height : figure):D2}_00.bps";
-                physics.AddBodyCarrier(bodyRig, ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides), male);
+                bodyCarrier = ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides);
+                physics.AddBodyCarrier(bodyRig, bodyCarrier, male);
             }
 
             if (!male && figure < FigureCount)
@@ -599,9 +603,19 @@ internal static partial class CharacterModel
                 {
                     FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
                     var carrier = ReadPhysics(slot == 0 ? Maker : Clothing, FormattableString.Invariant(skirtPhysicsName), "jg2p01_", overrides);
-                    physics.AddAccessoryCarrier(bodyRig, carrier, true, true);
-                    if (motionPalette is not null && carrier is not null)
-                        MmdSkirtWeights.Apply(meshes, bodyRig, carrier);
+                    if (motionPalette is not null && bodyCarrier is not null && carrier is not null)
+                        mmdSkirt = MmdSkirtCloth.Create(bodyRig, meshes, carrier, bodyCarrier);
+
+                    if (mmdSkirt is not null)
+                    {
+                        model.AddChild(mmdSkirt);
+                    }
+                    else
+                    {
+                        physics.AddAccessoryCarrier(bodyRig, carrier, true, true);
+                        if (motionPalette is not null && carrier is not null)
+                            MmdSkirtWeights.Apply(meshes, bodyRig, carrier);
+                    }
 
                     if (dialoguePoses is not null)
                     {
@@ -824,6 +838,7 @@ internal static partial class CharacterModel
                 {
                     Chest = chestPhysics,
                     Glutes = glutePhysics,
+                    Skirt = mmdSkirt,
                     MoveHead = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"])
                 };
             }

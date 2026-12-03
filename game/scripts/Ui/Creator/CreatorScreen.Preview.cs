@@ -37,6 +37,18 @@ public partial class CreatorScreen
         var player = new MmdPlayer { Name = "MmdPlayer" };
         player.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = Surface });
         var focus = GetViewport().GuiGetFocusOwner();
+        var viewport = _preview.GetNode<SubViewport>("ModelViewport");
+        var space = viewport.FindWorld3D().Space;
+        bool spaceActive = PhysicsServer3D.SpaceIsActive(space);
+        var suspended = new Dictionary<CollisionObject3D, CollisionObject3D.DisableModeEnum>();
+        foreach (var descendant in viewport.FindChildren("*", "CollisionObject3D", true, false))
+        {
+            var collider = (CollisionObject3D)descendant;
+            suspended.Add(collider, collider.DisableMode);
+            collider.DisableMode = CollisionObject3D.DisableModeEnum.KeepActive;
+        }
+        // Keep native contacts and velocities registered while the original Creator preview is paused.
+        PhysicsServer3D.SpaceSetActive(space, false);
         SetEditing(false);
         AddChild(player);
         player.Closed += ReturnToCreator;
@@ -47,6 +59,9 @@ public partial class CreatorScreen
             RemoveChild(player);
             player.QueueFree();
             SetEditing(true);
+            foreach (var (collider, disableMode) in suspended)
+                collider.DisableMode = disableMode;
+            PhysicsServer3D.SpaceSetActive(space, spaceActive);
             if (IsInstanceValid(focus) && focus!.IsVisibleInTree())
                 focus.GrabFocus();
         }

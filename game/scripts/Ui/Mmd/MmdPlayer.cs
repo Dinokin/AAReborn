@@ -142,7 +142,15 @@ public sealed partial class MmdPlayer : PanelContainer
             _play.Disabled = !_timeline.Editable;
             _loadButtons[layer].TooltipText = path;
             _status.Text = $"{layer} · {fileName}";
-            SeekFrame(_frame);
+            if (layer == Layer.Body || _frame > _timeline.MaxValue)
+                SeekFrame(_frame);
+            else
+            {
+                ApplyPose(false);
+                if (layer == Layer.Audio)
+                    SyncSoundtrack();
+                RefreshFrameDisplay();
+            }
 
             return true;
         }
@@ -210,18 +218,21 @@ public sealed partial class MmdPlayer : PanelContainer
         _playing = playing;
         _play.Text = playing ? "Pause" : "Play";
         SetPhysicsProcess(playing);
+        _rig?.Skirt?.SetRunning(playing && !_dragging && _body is not null);
         SyncSoundtrack();
     }
 
     private void BeginDrag()
     {
         _dragging = true;
+        _rig?.Skirt?.SetRunning(false);
         _soundtrack.Stop();
     }
 
     private void FinishDrag(bool changed)
     {
         _dragging = false;
+        _rig?.Skirt?.SetRunning(_playing && _body is not null);
         if (changed)
             SeekFrame(_timeline.Value);
         else
@@ -236,6 +247,11 @@ public sealed partial class MmdPlayer : PanelContainer
         else
             ApplySeekPose();
 
+        if (_body is not null && _rig?.Skirt is { } skirt)
+        {
+            skirt.ResetPose(!_dragging);
+            skirt.SetRunning(!_dragging && _playing);
+        }
         if (!_dragging)
             SyncSoundtrack();
         RefreshFrameDisplay();
@@ -271,7 +287,11 @@ public sealed partial class MmdPlayer : PanelContainer
         ApplyPose(false);
         RefreshFrameDisplay();
         if (_frame >= _timeline.MaxValue)
+        {
+            if (_body is not null)
+                _rig?.Skirt?.FinishPlayback();
             SetPlaying(false);
+        }
     }
 
     private void RefreshFrameDisplay()
