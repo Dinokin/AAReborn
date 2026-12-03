@@ -81,7 +81,7 @@ internal static partial class CharacterModel
         private const byte SurfaceBlendMask = 0x1c;
         private const byte SurfaceDefaultBlend = 0;
         private const byte SurfaceAdditiveBlend = 0x04;
-        private const byte SurfaceScreenBlend = 0x08;
+        private const byte SurfaceMultiplyBlend = 0x08;
         private const byte SurfaceAlphaBlend = 0x0c;
         private const byte SurfaceDisableDepthWrites = 0x80;
 
@@ -720,7 +720,7 @@ internal static partial class CharacterModel
 
             bool cardShadowReceiver = surface.HasShadowOverride && surface.ShadowReceiver;
             bool additive = part == "mehi" || surfaceBlend == SurfaceAdditiveBlend;
-            Material? layered = surfaceBlend is SurfaceAdditiveBlend or SurfaceScreenBlend ? ReflectionMaterial(native, surface, texture, textures) : null;
+            Material? layered = surfaceBlend is SurfaceAdditiveBlend or SurfaceMultiplyBlend ? ReflectionMaterial(native, surface, texture, textures) : null;
             layered ??= LayeredAdditiveMaterial(native, surface, texture, textures);
             var albedo = (tint == Colors.White && texture is null ? native.Color : tint) with
             {
@@ -742,8 +742,6 @@ internal static partial class CharacterModel
                 : UnlitMaterial());
 
             CharacterStencil.ApplyCharacterPass(material, surface.Stencil, drawPass);
-            if (OrderedCharacterMesh.ScreenSource(material) is { } screenSource)
-                CharacterStencil.ApplyCharacterPass(screenSource, surface.Stencil, drawPass);
 
             if (outline is { } edge && native.Color.A == 1f && (edge.Rate > 0 || edge.Limits.X > 0))
             {
@@ -1041,10 +1039,12 @@ internal static partial class CharacterModel
                 return null;
 
             var texture = ModelTexture(reflection.Name, textures);
+            // AA2 blend mode 2 uses ZERO / INVSRCCOLOR (0x60b27c, 0x5ddbc5).
+            bool multiply = (surface.Flags & SurfaceBlendMask) == SurfaceMultiplyBlend;
             var material = new ShaderMaterial
             {
                 ResourceName = native.Name,
-                Shader = GD.Load<Shader>("res://game/shaders/character_reflection.gdshader")
+                Shader = GD.Load<Shader>(multiply ? "res://game/shaders/character_reflection_multiply.gdshader" : "res://game/shaders/character_reflection.gdshader")
             };
             if (mask is not null)
                 material.SetShaderParameter("reflection_mask", mask);
@@ -1058,14 +1058,6 @@ internal static partial class CharacterModel
             material.SetShaderParameter("opacity", native.Color.A);
             material.SetShaderParameter("two_sided", surface.TwoSided);
             material.SetShaderParameter("alpha_cutoff", surface.AlphaCutoff / (float)byte.MaxValue);
-            if ((surface.Flags & SurfaceBlendMask) == SurfaceScreenBlend)
-            {
-                // ONE / INVSRCCOLOR in the native pass is destination multiplication followed by source addition.
-                material.SetShaderParameter("screen_blend", true);
-                var blendSource = (ShaderMaterial)material.Duplicate();
-                material.Shader = GD.Load<Shader>("res://game/shaders/character_reflection_multiply.gdshader");
-                OrderedCharacterMesh.SetScreenSource(material, blendSource);
-            }
 
             return material;
         }

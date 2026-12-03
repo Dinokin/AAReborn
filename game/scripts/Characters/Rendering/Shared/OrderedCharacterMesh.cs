@@ -6,7 +6,6 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed partial class OrderedCharacterMesh : MeshInstance3D
 {
     private static readonly StringName OrderedOutline = "ordered_outline";
-    private static readonly StringName ScreenSourcePass = "screen_source_pass";
     private static readonly StringName SkipSurface = "skip_surface";
     private static readonly StringName AlphaBlend = "alpha_blend";
     private static readonly StringName TwoSided = "two_sided";
@@ -22,7 +21,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
     private bool _hasHardwareCullMaterials;
     private bool _mirrored;
 
-    private sealed record SurfaceDraws(MeshInstance3D Color, MeshInstance3D? ScreenSource, MeshInstance3D? Outline);
+    private sealed record SurfaceDraws(MeshInstance3D Color, MeshInstance3D? Outline);
 
     internal XxSortedDraw? SortedDraw
     {
@@ -63,16 +62,6 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
             material.RemoveMeta(OrderedOutline);
         else
             material.SetMeta(OrderedOutline, outline);
-    }
-
-    internal static ShaderMaterial? ScreenSource(Material? material)
-    {
-        return material?.HasMeta(ScreenSourcePass) == true ? material.GetMeta(ScreenSourcePass).As<ShaderMaterial>() : null;
-    }
-
-    internal static void SetScreenSource(ShaderMaterial material, ShaderMaterial source)
-    {
-        material.SetMeta(ScreenSourcePass, source);
     }
 
     internal float DistanceToBounds(Transform3D world, Vector3 eye)
@@ -127,9 +116,6 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
 
             // Godot sorts alpha instances by decreasing distance minus the sorting offset.
             PositionDraw(draws.Color, rendererDepth + drawIndex++, skin);
-            if (draws.ScreenSource is { } screenSource)
-                SubmitPass(screenSource, ScreenSource(material), rendererDepth + drawIndex++, skin);
-
             if (draws.Outline is { } outline)
                 SubmitPass(outline, Outline(material), rendererDepth + drawIndex++, skin);
         }
@@ -148,7 +134,6 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         foreach (var draws in _draws)
         {
             RemoveDraw(draws.Color);
-            RemoveDraw(draws.ScreenSource);
             RemoveDraw(draws.Outline);
         }
 
@@ -160,9 +145,8 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
             var geometry = DrawGeometry(source, surface);
             var material = source.SurfaceGetMaterial(surface);
             var color = CreateDraw(geometry);
-            var screenSource = ScreenSource(material) is null ? null : CreateDraw(geometry);
             var outline = Outline(material) is null ? null : CreateDraw(geometry);
-            _draws.Add(new(color, screenSource, outline));
+            _draws.Add(new(color, outline));
         }
 
         int blendShapeCount = source.GetBlendShapeCount();

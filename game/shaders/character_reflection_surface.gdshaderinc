@@ -6,7 +6,6 @@ uniform vec3 diffuse = vec3(1.0);
 uniform float opacity = 1.0;
 uniform bool two_sided = false;
 uniform float alpha_cutoff = 0.0;
-uniform bool screen_blend = false;
 uniform bool camera_normal_coordinates = false;
 
 varying vec2 reflection_uv;
@@ -25,10 +24,15 @@ void vertex() {
 
 void fragment() {
 	vec4 mask = texture(reflection_mask, UV);
-	float alpha = mask.a * opacity;
-	if ((!two_sided && FRONT_FACING) || opacity <= 0.0 || (!screen_blend && alpha <= 0.0) || mask.a < alpha_cutoff) {
+	if ((!two_sided && FRONT_FACING) || opacity <= 0.0 || mask.a < alpha_cutoff) {
 		discard;
 	}
+#ifndef CHARACTER_REFLECTION_MULTIPLY
+	float alpha = mask.a * opacity;
+	if (alpha <= 0.0) {
+		discard;
+	}
+#endif
 	vec3 shine = texture(reflection_map, reflection_uv).rgb;
 	vec3 reflected = clamp((shine - mask.rgb) * diffuse, vec3(0.0), vec3(1.0));
 #ifdef CHARACTER_REFLECTION_MULTIPLY
@@ -36,6 +40,6 @@ void fragment() {
 	ALPHA = 1.0;
 #else
 	ALBEDO = reflected;
-	ALPHA = screen_blend ? 1.0 : alpha;
+	ALPHA = alpha;
 #endif
 }
