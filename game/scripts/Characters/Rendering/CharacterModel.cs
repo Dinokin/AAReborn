@@ -235,7 +235,6 @@ internal static partial class CharacterModel
         var conversationLiquid = conversation.Liquid;
         var slot = outfit.Style;
         var originalOutfitSlot = slot;
-        var originalSkirtFlag = outfit.SkirtFlag;
         int faceSlot = appearance[CardFaceSlotOffset];
         FormattableString skeletonNameFormat = $"{prefix}_00_{height:D2}_00h.xx";
         var skeletonName = FormattableString.Invariant(skeletonNameFormat);
@@ -503,11 +502,11 @@ internal static partial class CharacterModel
             var selectSkirt = static () => { };
             Action? selectConversationSkirt = null;
             byte[]? conversationSkirtMotion = null;
-            var skirtEligible = !male && bodyVariant != 0 && (slot is 0 or 3 || (slot >= 4 && outfit.SkirtFlag != 0));
-            var skirtName = FormattableString.Invariant($"A02_{slot:D2}_00_{figure:D2}.xx");
-            var skirtArchive = slot == 0 ? Maker : Clothing;
-            var skirtFile = skirtEligible ? ReadModelAsset(skirtArchive, skirtName, "jg2p01_", overrides) : null;
-            model.SetMeta("encounter_skirt_available", skirtFile is not null);
+            XxModel? skirtModel = null;
+            if (!male && bodyVariant != 0)
+                skirtModel = preparedBody is null ? ReadSkirtModel(slot, figure, overrides) : prepared!.Skirt;
+
+            model.SetMeta("encounter_skirt_available", skirtModel is not null);
             EncounterClothing? encounterClothing = null;
             if (encounter is not null)
             {
@@ -519,7 +518,7 @@ internal static partial class CharacterModel
                     BodyNodes = model.GetChildren().Where(IsReplaceableBodyNode).ToArray(),
                     Defaults = new(outfit.Socks, defaultShoes),
                     SkirtLength = outfit.SkirtLength,
-                    HasSkirt = skirtFile is not null,
+                    HasSkirt = skirtModel is not null,
                     BuildLegs = BuildEncounterLegs,
                     BuildSkirt = BuildEncounterSkirt,
                     ReleaseBodyAssets = encounter.BodyOnly ? null : ReleaseOriginalBodyAssets
@@ -542,7 +541,7 @@ internal static partial class CharacterModel
                     legs = null!;
                     legSelection = null!;
                     legParts.Clear();
-                    skirtFile = null;
+                    skirtModel = null;
                 }
             }
             else if (wardrobe is null)
@@ -556,9 +555,8 @@ internal static partial class CharacterModel
                 SelectLegs(outdoorShoes);
             }
 
-            if (encounter is null && skirtFile is not null && displayOutfit?.HideSkirt != true)
+            if (encounter is null && skirtModel is { } skirt && displayOutfit?.HideSkirt != true)
             {
-                var skirt = (preparedBody is null ? null : prepared?.Skirt) ?? ParseModelAsset(skirtName, skirtFile, overrides);
                 var skirtParts = CharacterMeshVisibility.Describe(skirt);
                 meshParts.AddRange(skirtParts);
                 var skirtFrames = GetSkirtFrames(skirt.Root);
@@ -579,7 +577,7 @@ internal static partial class CharacterModel
                 if (meshes.Count > 0)
                 {
                     FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
-                    var carrier = ReadPhysics(skirtArchive, FormattableString.Invariant(skirtPhysicsName), "jg2p01_", overrides);
+                    var carrier = ReadPhysics(slot == 0 ? Maker : Clothing, FormattableString.Invariant(skirtPhysicsName), "jg2p01_", overrides);
                     physics.AddAccessoryCarrier(bodyRig, carrier, true, true);
 
                     if (dialoguePoses is not null)
@@ -1302,14 +1300,13 @@ internal static partial class CharacterModel
 
             EncounterClothing.Garment BuildEncounterSkirt(EncounterClothing.Target target, int branch)
             {
-                var skirt = (prepared is null || preparedBody is null ? null : prepared.Skirt) ?? ParseModelAsset(skirtName, skirtFile, overrides);
-                var parts = CharacterMeshVisibility.Describe(skirt);
-                var skirtFrames = GetSkirtFrames(skirt.Root);
+                var parts = CharacterMeshVisibility.Describe(skirtModel!);
+                var skirtFrames = GetSkirtFrames(skirtModel!.Root);
                 var selected = skirtFrames.ByLength[branch];
                 var meshes = new List<MeshInstance3D>();
-                AddMeshes(target.Model, skirt, skirt.Root, Transform3D.Identity, bodyColors, ModelVisibility(skirt, SelectedSkirtFrame, SelectedReplacement), rig, skinRig: target.Rig, created: meshes, editableMeshes: parts, preparedMeshes: prepared?.Meshes(skirt));
+                AddMeshes(target.Model, skirtModel, skirtModel.Root, Transform3D.Identity, bodyColors, ModelVisibility(skirtModel, SelectedSkirtFrame, SelectedReplacement), rig, skinRig: target.Rig, created: meshes, editableMeshes: parts, preparedMeshes: prepared?.Meshes(skirtModel));
                 var physicsName = FormattableString.Invariant($"A02_{slot:D2}_00_01.bps");
-                var carrier = meshes.Count == 0 ? null : ReadPhysics(skirtArchive, physicsName, "jg2p01_", overrides);
+                var carrier = meshes.Count == 0 ? null : ReadPhysics(slot == 0 ? Maker : Clothing, physicsName, "jg2p01_", overrides);
 
                 return new(meshes.ToArray(), carrier);
 
@@ -1373,7 +1370,8 @@ internal static partial class CharacterModel
             bool ChangeUseCase(int requestedUseCase)
             {
                 var requested = wardrobe![requestedUseCase];
-                if (requested.Style != originalOutfitSlot || requested.SkirtFlag != originalSkirtFlag) return false;
+                if (requested.Style != originalOutfitSlot)
+                    return false;
 
                 activeUseCase = requestedUseCase;
                 colors.UseCase = (WardrobeSlot)requestedUseCase;

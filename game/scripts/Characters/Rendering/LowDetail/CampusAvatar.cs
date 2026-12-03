@@ -182,15 +182,13 @@ public partial class CampusAvatar : Node3D
         var bodyVariantIndex = male ? height : appearance[OriginalCardFields.Figure];
         var outfit = (state with { Style = style, UseStoredStyle = true }).ReadOutfit(member);
         var clothingState = state.Clothing;
-        var slot = outfit.Style;
         var undressed = clothingState is ClothingPreviewState.Naked or ClothingPreviewState.Underwear;
-        var bodySlot = undressed ? 0 : slot;
+        var bodySlot = undressed ? 0 : outfit.Style;
         FormattableString bodyAssetFormat = $"{meshPrefix}_{bodySlot:D2}_{bodyVariantIndex:D2}_{(int)clothingState:D2}.xx";
         var bodyName = FormattableString.Invariant(bodyAssetFormat);
         var bodyBytes = CharacterModel.ReadModelBytes(PlayPack, bodyName, "jg2p01_", overrides);
         if (bodyBytes is null)
         {
-            slot = 0;
             FormattableString fallbackBodyAssetFormat = $"{meshPrefix}_00_{bodyVariantIndex:D2}_{(int)clothingState:D2}.xx";
             bodyName = FormattableString.Invariant(fallbackBodyAssetFormat);
             bodyBytes = CharacterModel.ReadModelBytes(PlayPack, bodyName, null, overrides);
@@ -204,7 +202,8 @@ public partial class CampusAvatar : Node3D
         var outdoorPalette = new CampusAvatarMaterials(cardPalette, true, armTexture);
         try
         {
-            var skirt = state.Skirt != -1 && !undressed && !male && (slot is 0 or 3 || (slot >= 4 && outfit.SkirtFlag != 0));
+            // Native low-detail dressing selects the length on skirt frames supplied by the body model.
+            var skirt = state.Skirt != -1 && !undressed && !male;
             var naked = clothingState == ClothingPreviewState.Naked;
             var socks = naked ? 0 : outfit.Socks;
             var indoorShoes = naked ? 0 : outfit.IndoorShoes;

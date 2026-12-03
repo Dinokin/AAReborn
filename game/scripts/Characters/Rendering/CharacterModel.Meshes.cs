@@ -15,30 +15,29 @@ internal static partial class CharacterModel
         return ParseModelAsset(name, file, overrides);
     }
 
-    internal static byte[]? ReadModelBytes(
-        string pack,
-        string name,
-        string? registry,
-        CardModelOverrides? overrides)
+    private static XxModel? ReadSkirtModel(int style, int figure, CardModelOverrides? overrides)
     {
-        return ReadModelAsset(
-            pack,
-            name,
-            registry,
-            overrides)?.Bytes;
+        var name = FormattableString.Invariant($"A02_{style:D2}_00_{figure:D2}.xx");
+        if (ReadModelAsset(style == 0 ? Maker : Clothing, name, "jg2p01_", overrides) is not { } file)
+            return null;
+
+        // Native clothing loads resolve A02 by style and figure. Skirtless outfits can supply an empty model.
+        var model = ParseModelAsset(name, file, overrides);
+
+        return Frames(model.Root).Any(static frame => frame.Surfaces.Length != 0) ? model : null;
     }
 
-    private static AssetFile? ReadModelAsset(
-        string pack,
-        string name,
-        string? registry,
-        CardModelOverrides? overrides)
+    internal static byte[]? ReadModelBytes(string pack, string name, string? registry, CardModelOverrides? overrides)
+    {
+        return ReadModelAsset(pack, name, registry, overrides)?.Bytes;
+    }
+
+    private static AssetFile? ReadModelAsset(string pack, string name, string? registry, CardModelOverrides? overrides)
     {
         var file = ReadMember(pack);
         if (file is not null || registry is null)
-        {
             return file;
-        }
+
         if (overrides is not null)
         {
             var resolved = overrides.ResolveArchive(pack, name);
@@ -49,9 +48,7 @@ internal static partial class CharacterModel
         foreach (string candidate in Assets.Instance.MemberPacks(registry, name))
         {
             if (ReadMember(candidate) is { } member)
-            {
                 return member;
-            }
         }
 
         return null;
@@ -59,9 +56,7 @@ internal static partial class CharacterModel
         AssetFile? ReadMember(string archive)
         {
             if (overrides is not null)
-            {
                 return overrides.ReadArchive(archive, name);
-            }
 
             return Assets.Instance.ReadMember(archive, name) is { } registeredMemberBytes ? new AssetFile(name, registeredMemberBytes) : null;
         }
