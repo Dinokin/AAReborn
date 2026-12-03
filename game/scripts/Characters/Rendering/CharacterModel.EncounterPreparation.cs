@@ -71,14 +71,10 @@ internal static partial class CharacterModel
             }
 
             result.PrepareModel(legs, bodyBones, cancellation);
-            if (!male && bodyVariant != 0)
+            if (!male && bodyVariant != 0 && ReadSkirtModel(source.Slot, fit.Figure, overrides) is { } skirt)
             {
-                var skirtName = FormattableString.Invariant($"A02_{source.Slot:D2}_00_{fit.Figure:D2}.xx");
-                if (ReadModelAsset(source.Slot == 0 ? Maker : Clothing, skirtName, "jg2p01_", overrides) is { } skirtFile)
-                {
-                    result.Skirt = ParseModelAsset(skirtName, skirtFile, overrides);
-                    result.PrepareModel(result.Skirt, bodyBones, cancellation);
-                }
+                result.Skirt = skirt;
+                result.PrepareModel(skirt, bodyBones, cancellation);
             }
 
             var faceRoot = CloneFace(Attachment(face, prefix + "_N_kao"));
