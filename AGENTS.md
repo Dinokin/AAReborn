@@ -29,27 +29,27 @@ Default: match the original's observable behavior. Style rules apply to how the 
 
 # Repository layout and ownership
 
-AAReborn is a Godot .NET recreation of Artificial Academy 2 that runs against an original AA2 installation. The repository contains the game code and Godot resources.
+AAReborn is a Godot .NET recreation of Artificial Academy 2 that uses the original AA2 game data. The repository contains the game code and Godot resources.
 
 ## Project layout
 
 | Path | Responsibility |
 | --- | --- |
-| `AAReborn.sln` and `AAReborn.csproj` | The game project targets .NET 10 and uses Godot.NET.Sdk 4.7.2. The project compiles `game/scripts/**/*.cs` and copies the Concentus license for the appropriate build or export. |
+| `AAReborn.sln` and `AAReborn.csproj` | The game targets .NET 10 and uses Godot.NET.Sdk 4.7.2. The project compiles `game/scripts/**/*.cs` and includes the Concentus and M PLUS 1p notices when publishing. |
 | `project.godot` | Godot entry scene, autoload order, viewport, input actions, and rendering defaults. The entry point is `game/scenes/Startup.tscn`. |
-| `export_presets.cfg` | Standard and compact Windows and Linux desktop export presets. Outputs go under `build/`. |
+| `export_presets.cfg` | Windows x64, Linux x64, and Android ARM64 presets. Outputs go under `build/`. The presets use custom templates under `export_templates/4.7.2/`. Android uses a Gradle build under `android/custom-4.7.2/`. |
 | `game/scenes` | Godot scene resources for startup, title, class setup, roster, bedroom, campus, save selection, and settings. Scene scripts resolve through `game/scripts`. |
 | `game/shaders` | Character materials and effects, encounter props, room blending, and shared lighting and color includes. |
-| `game/themes` and `game/icon.ico` | Shared UI font and form input themes, and the Windows application icon. |
-| `LICENSE` and `licenses` | Project license and the Concentus third-party notice. |
+| `game/themes`, `game/icon.png`, and `game/icon.ico` | Shared UI themes, the Godot project icon, and the native Windows icon. |
+| `LICENSE` and `licenses` | Project license and third-party notices for Concentus and M PLUS 1p. |
 | `README.md` and `AGENTS.md` | Player and contributor introduction, and repository-specific engineering guidance. |
 | `.editorconfig` and `.gitignore` | Source formatting and local workspace exclusions. |
 
-`docs/` and `tools/` hold local research, prototypes, plans, or tools. `.superpowers/` can hold working plans and verification fixtures. `.godot/` holds Godot's imports, generated .NET outputs, and any local probes kept there. Git also excludes `.idea/`, `build/`, `export_templates/`, `feature_profiles/`, `script_templates/`, and `text_editor_themes/`.
+Build from the repository root with `dotnet build AAReborn.sln`. Open `project.godot` in the .NET-enabled Godot editor to import resources and run scenes.
 
-Build from the repository root with `dotnet build AAReborn.sln`. Open `project.godot` in the .NET-enabled Godot editor to import resources and run scenes. At runtime, `GameInstance` resolves the original AA2 `data` folder beside the executable or reads `dataPath` from a neighboring `config.json`. Relative paths in that configuration resolve from the executable directory.
+Godot loads `Assets`, `GameSettings`, `GameSession`, and `GameInstance` in that order. `GameInstance` configures access to the AA2 installation. On desktop it reads `dataPath` from `config.json` beside the executable, or uses the `data` folder beside the executable when there is no config file. Relative `dataPath` values resolve from the executable directory. On Android, the startup screen lets the player select the AA2 folder containing `data`. The installation layer persists the granted access for later launches.
 
-Godot initializes `GameInstance`, `Assets`, `GameSettings`, and `GameSession` in that order. The startup screen checks the installation and opens `Title.tscn`, which attaches `GameRoot`.
+The startup screen checks the installation and opens `Title.tscn`, which attaches `GameRoot`.
 
 ## Script organization
 
@@ -59,7 +59,7 @@ Godot initializes `GameInstance`, `Assets`, `GameSettings`, and `GameSession` in
 
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
-| `Scenes` | `GameInstance` owns startup configuration. `GameRoot` composes screens, handles scene transitions and global shortcuts, and coordinates music, save prompts, and encounter presentation. |
+| `Scenes` | `GameInstance` configures installation access. `GameRoot` composes screens, handles scene transitions and global shortcuts, and coordinates music, save prompts, and encounter presentation. |
 | `Ui` | Shared menu controls and input helpers, sounds, modal handling, and the notification queue. |
 | `Ui/Menus` | Startup and title menus, class setup, club and roster screens, load and settings screens, and the bedroom interface. |
 | `Ui/Campus` | Campus input, HUD, map, room and population views, and presentation of travel, scheduled periods, and activities. |
@@ -82,6 +82,8 @@ Godot initializes `GameInstance`, `Assets`, `GameSettings`, and `GameSession` in
 | `Gameplay/Class/Social` | Live actor stats, relationships, memories, opinions, activity state, and the rules for conversations, conflicts, romance, group actions, aftermath, and day and period settlement. |
 | `Gameplay/Encounters` | Encounter requests, routes and positions, the live session, AI sequencing, phase and role changes, observer reactions, and interruption and hit outcomes. |
 | `Gameplay/Events` | Campus period events, scheduled results and announcements, and calendar and terminal outcome coordination. |
+| `Gameplay/Modules` | `AauModuleSession` runs AA2Unlimited module programs, dispatches events, and owns live module state. |
+| `Gameplay/Modules/Compatibility` | Compatibility procedures for module calls involving encounter and relationship snapshots, investigations, and roster returns. |
 
 ### Characters
 
@@ -101,7 +103,7 @@ Godot initializes `GameInstance`, `Assets`, `GameSettings`, and `GameSession` in
 
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
-| `AssetLoading` | `Assets` locates the installed archives and loose files, resolves and caches asset reads, and coordinates model overrides and background preparation. |
+| `AssetLoading` | `Assets` uses the installation file layer to locate archives and loose files, resolve and cache asset reads, and coordinate model overrides and background preparation. |
 | `Audio` | Decodes audio, resolves character voices, selects karaoke tracks, and supplies mouth animation and music transition helpers. |
 | `Audio/Encounter` | Selects encounter voice and preference cues from authored data and live playback context. |
 | `Settings` | Preference schema and live values for display, sound, controls, encounter AI, and extended saves. |
@@ -111,28 +113,31 @@ Godot initializes `GameInstance`, `Assets`, `GameSettings`, and `GameSession` in
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
 | `Content/Original` | Gives names and meaning to original resource rows and catalogs. It supplies campus layouts, paths and anchors, dialogue and activity results, social and planner tables, personalities, hair, wardrobe, and encounter content. |
+| `Formats` | Shared binary format helpers and subtitle file parsing. |
 | `Formats/Original` | Common AA2 settings, table, wardrobe, pose, gaze, and camera formats. |
 | `Formats/Original/Archives` | PP and PPX archive indexes and entry decoding. |
 | `Formats/Original/Cards` | Original PNG card envelope, native fields, recorded abilities and appearance, and Creator presets. |
-| `Formats/Original/ClassSaves` | Native class-save records and progress, including status, relationship data, and removed-member records. |
+| `Formats/Original/ClassSaves` | Native class-save records and progress, including status, relationship data, and removed-member records. `ClassSaveFile` also reads and writes the trailer that carries Reborn state. |
 | `Formats/Original/Models` | XX meshes and rigs, XL lighting, XA animation, BPS physics, SVI figure data, KYS hair descriptors, and TTY chest presets. |
 | `Formats/Original/Textures` | Native BMP and DDS decoding and texture normalization. |
-| `Formats/AA2U` | AA2Unlimited card appearance metadata, bundled assets, and saved card styles. |
-| `Formats/Reborn` | AAReborn-specific file formats such as clothing presets. |
+| `Formats/AA2U` | AA2Unlimited card appearance metadata, bundled assets, saved card styles, and module program encoding and decoding. |
+| `Formats/Reborn` | Reborn clothing presets and binary class-save payloads for campus snapshots and AA2Unlimited module state. |
 
 ### Storage
 
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
 | `Storage/Cards` | Lists, imports, transfers, and publishes cards. It installs loose character assets and owns Creator thumbnail files and manifests. |
+| `Storage/Installation` | File access to the AA2 installation on desktop and through Android's document provider, including persisted folder permissions. |
+| `Storage/Modules` | Finds loose AA2Unlimited modules under `data/override/module` and loads them through the format reader. |
 | `Storage/Presets` | Locates and writes clothing preset files. |
 | `Storage/Saves` | Lists, reads, writes, and deletes class saves. It handles original AA2 and AA2Unlimited saves and Reborn resume data through the format layer. |
-| `Storage/Screenshots` | Chooses screenshot output paths under `user://screenshots` and writes PNG files. |
+| `Storage/Screenshots` | Writes PNG screenshots to `user://screenshots` on desktop and to `AAReborn/screenshots` inside the selected AA2 folder on Android. |
 | `Storage/Settings` | Reads and writes the installation's `setting.ini`. |
 
 ## Ownership across features
 
 - `GameRoot` connects the active screens to `GameSession`. UI sends commands from input and reports fade, asset, animation, and playback milestones. Gameplay validates and commits player handoffs, room changes, dialogue results, period settlement, and encounter outcomes.
-- `AssetLoading` supplies bytes from the installation. `Formats` handles physical encoding and decoding. `Content/Original` turns authored values into typed data. Gameplay, character rendering, and Audio apply that data in their own contexts. For example, Gameplay chooses the campus music context and timing, while the audio and scene code handle stream playback.
+- `Storage/Installation` handles platform-specific file access. `AssetLoading` supplies bytes from the installation. `Formats` handles physical encoding and decoding. `Content/Original` turns authored values into typed data. Gameplay, character rendering, and Audio apply that data in their own contexts. For example, Gameplay chooses the campus music context and timing, while the audio and scene code handle stream playback.
 - Character or class state is captured by its runtime owner. The format and storage layers encode and publish it. `GameSession` adopts the returned native save state after a successful write. `CreatorDocument` composes a card and its loose assets for Storage to publish together.
-- Legacy class-save loading belongs to `Storage/Saves` and the format readers. Creator publication uses the destination card to preserve opaque AA2Unlimited data during an in-place update.
+- `Gameplay/Modules` runs decoded AA2Unlimited programs. Module runtime state is stored as generic nested key-value data in the Reborn binary class save.
