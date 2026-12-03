@@ -9,7 +9,7 @@ using AAReborn.Formats.Original.Textures;
 
 namespace AAReborn.Characters.Rendering.LowDetail;
 
-internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette colors, bool outdoorShoes, string? armSkinTexture) : IDisposable
+internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette colors, WardrobeOutfit outfit, bool outdoorShoes, string? armSkinTexture) : IDisposable
 {
     private const int MaterialSeparatorLength = 3;
     private const int BlendModeShift = 2;
@@ -30,15 +30,13 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
     internal sealed class CardPalette
     {
         internal readonly Color Skin, Hair, Brow, LeftEye, RightEye, Glasses;
-        private readonly Color[] _outfit = new Color[WardrobeOutfit.PaletteColorCount];
         internal readonly string IrisTexture, HighlightTexture;
         internal readonly CardModelOverrides? Overrides;
         internal readonly CharacterExternalTextures ExternalTextures;
         internal readonly float TanOpacity;
-        internal readonly bool UsesIntegratedHosiery;
         internal readonly OriginalCampusAvatarTables.PartsTable Parts;
 
-        internal CardPalette(ReadOnlySpan<byte> card, WardrobeOutfit outfit, int gender, CardModelOverrides? overrides)
+        internal CardPalette(ReadOnlySpan<byte> card, int gender, CardModelOverrides? overrides, OriginalCampusAvatarTables.PartsTable parts)
         {
             Skin = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.SkinColor);
             Hair = CharacterModel.ReadAppearanceColor(card, OriginalCardFields.HairColor);
@@ -53,16 +51,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             Overrides = overrides;
             ExternalTextures = CharacterExternalTextures.Resolve(RosterCard.ReadEyeTexturePaths(card), overrides);
             TanOpacity = card[OriginalCardFields.TanOpacity] / 100f;
-            UsesIntegratedHosiery = outfit.Socks == OriginalLegSelection.IntegratedSockSelection;
-            for (int outfitColorIndex = 0; outfitColorIndex < _outfit.Length; outfitColorIndex++)
-                _outfit[outfitColorIndex] = CharacterModel.ReadWardrobeColor(outfit.Palette[outfitColorIndex]);
-
-            Parts = OriginalCampusAvatarTables.ReadParts(gender, overrides);
-        }
-
-        internal Color WardrobeColor(GarmentPart part)
-        {
-            return _outfit[(int)part];
+            Parts = parts;
         }
 
         internal string? ArmSkinTexture(XxModel body)
@@ -255,7 +244,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
     {
         foreach (var part in colors.Parts.WardrobeComposites)
         {
-            if (part.Material == material && part.Texture != "0" && (part.Mode == OriginalCampusAvatarTables.WardrobeCompositeMode.Hosiery || colors.UsesIntegratedHosiery))
+            if (part.Material == material && part.Texture != "0" && (part.Mode == OriginalCampusAvatarTables.WardrobeCompositeMode.Hosiery || outfit.Socks == OriginalLegSelection.IntegratedSockSelection))
                 return part;
         }
 
@@ -299,9 +288,9 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         if (usesSkin && skin is null)
             return false;
 
-        var hosiery = colors.WardrobeColor(GarmentPart.Socks);
+        var hosiery = WardrobeColor(GarmentPart.Socks);
         var hosieryShade = Colors.White - CharacterModel.LowPaletteShadow(hosiery);
-        var underwear = colors.WardrobeColor(GarmentPart.Underwear);
+        var underwear = WardrobeColor(GarmentPart.Underwear);
         var underwearShade = usesSkin ? default : Colors.White - CharacterModel.LowPaletteShadow(underwear);
         var skinPixels = skin?.GetData();
         image.ClearMipmaps();
@@ -327,6 +316,11 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         return true;
     }
 
+    private Color WardrobeColor(GarmentPart part)
+    {
+        return CharacterModel.ReadWardrobeColor(outfit.Palette[(int)part]);
+    }
+
     private Palette? SelectPalette(string part)
     {
         var clothFill = new Vector3(18, 23, 25);
@@ -343,16 +337,16 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             "megane_00" => new(colors.Glasses, Vector3.Zero),
             "meL" => new(colors.LeftEye, Vector3.Zero),
             "meR" => new(colors.RightEye, Vector3.Zero),
-            "huku_00" => new(colors.WardrobeColor(GarmentPart.Primary), primaryClothFill),
-            "huku_01" => new(colors.WardrobeColor(GarmentPart.Secondary), clothFill),
-            "huku_02" => new(colors.WardrobeColor(GarmentPart.Tertiary), clothFill),
-            "huku_03" => new(colors.WardrobeColor(GarmentPart.Quaternary), clothFill),
-            "Lo_00" => new(colors.WardrobeColor(GarmentPart.Skirt), clothFill),
-            "Lo_01" => new(colors.WardrobeColor(GarmentPart.SecondarySkirt), clothFill),
-            "sitagi_00" or "sitagi_01" or "sitagi_02" => new(colors.WardrobeColor(GarmentPart.Underwear), clothFill),
+            "huku_00" => new(WardrobeColor(GarmentPart.Primary), primaryClothFill),
+            "huku_01" => new(WardrobeColor(GarmentPart.Secondary), clothFill),
+            "huku_02" => new(WardrobeColor(GarmentPart.Tertiary), clothFill),
+            "huku_03" => new(WardrobeColor(GarmentPart.Quaternary), clothFill),
+            "Lo_00" => new(WardrobeColor(GarmentPart.Skirt), clothFill),
+            "Lo_01" => new(WardrobeColor(GarmentPart.SecondarySkirt), clothFill),
+            "sitagi_00" or "sitagi_01" or "sitagi_02" => new(WardrobeColor(GarmentPart.Underwear), clothFill),
             "ko_00" or "kh_00" or "kr_00" or "kc_00" or "kp_00" or "kp_01" or "kutusita_00"
-                => new(colors.WardrobeColor(GarmentPart.Socks), sockFill),
-            "kutuU_00" or "kutuK_00" or "kutuS_00" or "kutuP_00" => new(colors.WardrobeColor(_shoePart), clothFill),
+                => new(WardrobeColor(GarmentPart.Socks), sockFill),
+            "kutuU_00" or "kutuK_00" or "kutuS_00" or "kutuP_00" => new(WardrobeColor(_shoePart), clothFill),
             _ => null,
         };
     }

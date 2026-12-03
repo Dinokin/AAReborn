@@ -132,12 +132,18 @@ public partial class CharacterPreview : TextureRect
     {
         get
         {
-            return _model is null ? _meshParts : CharacterMeshVisibility.Capture(_meshParts, _model);
+            return _model is null ? _meshParts : CharacterMeshVisibility.Capture(_meshParts, _model, includeHiddenOutfits: EditorInput);
         }
         private set
         {
             _meshParts = value;
         }
+    }
+
+    internal void SetOutfitPreviewVisible(int outfitIndex, bool visible)
+    {
+        if (_model?.GetNodeOrNull<CharacterModel.EditorOutfitMeshes>(CharacterModel.EditorOutfitMeshes.NodeName(outfitIndex)) is { } outfit)
+            outfit.Visible = visible;
     }
 
     internal Vector2I RenderSize

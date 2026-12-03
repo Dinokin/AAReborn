@@ -1,3 +1,4 @@
+using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Creator;
@@ -43,5 +44,40 @@ internal sealed partial class CreatorDocument
         {
             return previous.Get(key) != Get(key);
         }
+    }
+
+    internal enum OutfitSourceChange
+    {
+        None,
+        Garments,
+        Rebuild
+    }
+
+    internal OutfitSourceChange CompareOutfitSources(CreatorDocument previous, WardrobeSlot slot, WardrobeSlot previousSlot)
+    {
+        var before = previous.Appearance?.OutfitsFor(previousSlot) ?? [];
+        var after = Appearance?.OutfitsFor(slot) ?? [];
+        if (before.Length != after.Length)
+            return OutfitSourceChange.Rebuild;
+
+        if (after.IsEmpty)
+            return OutfitSourceChange.None;
+
+        if (slot != previousSlot || Get("chestSize") != previous.Get("chestSize") || Get("areolaSize") != previous.Get("areolaSize"))
+            return OutfitSourceChange.Rebuild;
+
+        var change = OutfitSourceChange.None;
+        if (before != after)
+        {
+            for (int outfit = 0; outfit < after.Length; outfit++)
+            {
+                if (before[outfit].Style != after[outfit].Style)
+                    return OutfitSourceChange.Rebuild;
+                if (before[outfit].Garments != after[outfit].Garments)
+                    change = OutfitSourceChange.Garments;
+            }
+        }
+
+        return change;
     }
 }

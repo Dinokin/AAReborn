@@ -180,9 +180,9 @@ internal static partial class CharacterModel
             {
                 yield return mesh;
             }
-            else if (modelChild is CharacterTongue tongue)
+            else if (modelChild is CharacterTongue or EditorOutfitMeshes)
             {
-                foreach (var nested in tongue.GetChildren().OfType<MeshInstance3D>())
+                foreach (var nested in modelChild.GetChildren().OfType<MeshInstance3D>())
                 {
                     yield return nested;
                 }

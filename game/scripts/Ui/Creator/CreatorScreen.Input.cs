@@ -1,3 +1,4 @@
+using AAReborn.Characters.Appearance;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
@@ -6,15 +7,32 @@ public partial class CreatorScreen
 {
     private void Undo()
     {
-        _commitFocusedAauSliderAmount?.Invoke();
-        _history.Undo();
-        ReloadControls();
+        ApplyHistory(_history.Undo);
     }
 
     private void Redo()
     {
+        ApplyHistory(_history.Redo);
+    }
+
+    private void ApplyHistory(Action step)
+    {
         _commitFocusedAauSliderAmount?.Invoke();
-        _history.Redo();
+        var slot = (WardrobeSlot)_useCase;
+        var previous = Document.Appearance?.OutfitsFor(slot) ?? [];
+        step();
+        var current = Document.Appearance?.OutfitsFor(slot) ?? [];
+        if (current.Length != previous.Length && _outfitGroups.Count > 1)
+        {
+            var states = new Dictionary<AdditionalOutfit, OutfitGroupState>(ReferenceEqualityComparer.Instance);
+            for (int index = 0; index < previous.Length && index + 1 < _outfitGroups.Count; index++)
+                states.Add(previous[index], _outfitGroups[index + 1]);
+            _outfitGroups.RemoveRange(1, _outfitGroups.Count - 1);
+            foreach (var outfit in current)
+                _outfitGroups.Add(states.TryGetValue(outfit, out var state) ? state : new());
+            _outfitVisibilityNeedsSync = true;
+        }
+
         ReloadControls();
     }
 
