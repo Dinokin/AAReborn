@@ -2,6 +2,7 @@ using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
@@ -39,8 +40,6 @@ internal static partial class CharacterModel
     private const int CardFaceSlotOffset = OriginalCardFields.Face;
     private const int ChestFieldBytes = 8;
     internal const int MaximumSkirtLength = 2;
-    // DEVIATION: AA2 uses the skirt's authored gravity; the MMD player scales it so the hem settles between dance movements.
-    private const float MmdSkirtGravityScale = 10f;
     private const int FirstSkirtLiftConversationClip = 45;
     private const int LastSkirtLiftConversationClip = 47;
     private const int ShowThatConversationClip = 50;
@@ -67,6 +66,8 @@ internal static partial class CharacterModel
     private const char LastFaceLayerFrameSuffix = '7';
     private const int CardMoleOffset = OriginalCardFields.Mole0;
     private const int EditingClipOffset = 4;
+    // The raw XX skeleton can place the upper spine below the waist. XA's reference pose supplies the joint spacing for retargeting.
+    private const int CreatorReferenceClip = 0;
     private const int MaleCreatorStandingClip = 1;
     private const int FemaleCreatorDignifiedStandingClip = 7;
     private const string CreatorSourceFrameMetadata = "creator_source_frame";
@@ -280,7 +281,7 @@ internal static partial class CharacterModel
 
         FormattableString previewMotionNameFormat = $"H{sex}E00_00_{height:D2}_00.xa";
         var poseName = FormattableString.Invariant(previewMotionNameFormat);
-        var poseBytes = motionPalette is null && encounter is null && (dialoguePoses is null || wardrobe is not null || liveSliders) ? ReadModelBytes(Maker, poseName, null, overrides) : null;
+        var poseBytes = encounter is null && (dialoguePoses is null || wardrobe is not null || liveSliders) ? ReadModelBytes(Maker, poseName, null, overrides) : null;
         var personality = Assets.Instance.ReadCreatorPersonality(member.Personality);
         int chest = appearance[OriginalCardFields.ChestSize];
         int waist = appearance[OriginalCardFields.Waist];
@@ -290,6 +291,7 @@ internal static partial class CharacterModel
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         var initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip
             : dialoguePoses is not null ? PreviewClip(personality, conversation: true)
+            : motionPalette is not null ? CreatorReferenceClip
             : liveSliders ? (male ? MaleCreatorStandingClip : FemaleCreatorDignifiedStandingClip)
             : wardrobeMode == WardrobePreviewMode.KeepEditPose && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
         var rig = ReadPreviewRig(initialClip);
@@ -327,7 +329,7 @@ internal static partial class CharacterModel
             {
                 Name = "CharacterPhysics",
                 IsCreatorPreview = liveSliders,
-                SkirtGravityScale = motionPalette is null ? 1f : MmdSkirtGravityScale
+                IsMmdPlayer = motionPalette is not null
             };
             model.AddChild(physics);
 
@@ -598,6 +600,8 @@ internal static partial class CharacterModel
                     FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
                     var carrier = ReadPhysics(slot == 0 ? Maker : Clothing, FormattableString.Invariant(skirtPhysicsName), "jg2p01_", overrides);
                     physics.AddAccessoryCarrier(bodyRig, carrier, true, true);
+                    if (motionPalette is not null && carrier is not null)
+                        MmdSkirtWeights.Apply(meshes, bodyRig, carrier);
 
                     if (dialoguePoses is not null)
                     {
