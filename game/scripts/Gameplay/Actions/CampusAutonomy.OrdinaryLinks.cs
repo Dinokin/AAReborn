@@ -222,9 +222,9 @@ internal sealed partial class CampusAutonomy
             {
                 CrossOrdinaryLinkDoor(routine, actor.Room);
             }
-            else if (routine.Stage is RoutineStage.PendingRoute or RoutineStage.Following ||
-                     routine.Stage is RoutineStage.RoomEntry or RoutineStage.Approach && !routine.MotionPending)
+            else if (routine.Stage == RoutineStage.PendingRoute || routine.Stage == RoutineStage.RoomEntry && !routine.MotionPending)
             {
+                // The motion pass refreshes same-room pursuit. Refreshing again here can replace a completed step's gait with idle.
                 if (!PrepareOrdinaryLink(routine))
                     WaitForOrdinaryLinkRoute(routine);
             }
