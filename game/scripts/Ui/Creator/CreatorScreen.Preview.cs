@@ -5,6 +5,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
 using AAReborn.Settings;
+using AAReborn.Ui.Mmd;
 
 namespace AAReborn.Ui.Creator;
 
@@ -22,6 +23,15 @@ public partial class CreatorScreen
             "Look at camera",
             false,
             _preview.SetEditorLookAtCamera);
+        var player = new Button { Text = "MMD player", SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        player.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
+        footer.AddChild(player);
+        player.Pressed += OpenMmdPlayer;
+    }
+
+    private void OpenMmdPlayer()
+    {
+        MmdPlayer.Open(this, Document.ToMember(), _useCase, PreviewOutfit());
     }
 
     private static void AddPreviewToggle(

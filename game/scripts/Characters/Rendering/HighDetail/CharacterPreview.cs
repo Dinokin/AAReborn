@@ -479,6 +479,18 @@ public partial class CharacterPreview : TextureRect
         UpdateConversationViewport();
     }
 
+    internal CharacterModel.MotionRig DisplayMotionRig(RosterMember member, int useCase, CharacterModel.EncounterOutfit? outfit, CharacterFaceAnimation.Shape[] facePalette)
+    {
+        var built = CharacterModel.Build(member, useCase, false, CharacterModel.WardrobePreviewMode.ReadOnly, null,
+            lighting: PrepareLighting(true), previewOutfit: outfit, motionPalette: facePalette);
+        AttachModel(built);
+        FrameCreator();
+        Show();
+        _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible;
+
+        return built.MotionRig!;
+    }
+
     private void AttachModel(CharacterModel.BuildResult built)
     {
         SetGazeTargetModel(null);

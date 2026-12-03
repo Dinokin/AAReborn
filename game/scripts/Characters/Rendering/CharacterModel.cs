@@ -83,6 +83,20 @@ internal static partial class CharacterModel
         internal Action<AauSliderValue[]>? UpdateAauSliders { get; init; }
         internal Action<RosterMember>? UpdateEyeTextures { get; init; }
         internal EncounterClothing? Clothing { get; init; }
+        internal MotionRig? MotionRig { get; init; }
+    }
+
+    internal sealed record MotionRig(Skeleton3D Body, Skeleton3D Face, CharacterFaceAnimation? FaceAnimation, CharacterPhysics Physics)
+    {
+        internal required Action<bool> MoveHead { get; init; }
+        internal CharacterChestPhysics? Chest { get; init; }
+        internal CharacterGlutePhysics? Glutes { get; init; }
+
+        internal void ResetSprings()
+        {
+            Chest?.ResetForPose();
+            Glutes?.ResetForPose();
+        }
     }
 
     internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics)
@@ -203,7 +217,8 @@ internal static partial class CharacterModel
     public static BuildResult Build(RosterMember member, int useCase, bool outdoorShoes, WardrobePreviewMode wardrobeMode, int? conversationClip, EncounterBinding? encounter = null,
         Action<Action<float, float, double>>? bindFaceAnimation = null, Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null,
         Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, Action<Action<byte[]>>? bindShape = null, CardRenderPose? cardPose = null,
-        Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null, ConversationPresentation conversation = default, PreparedEncounterModels? preparedModels = null)
+        Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null, ConversationPresentation conversation = default, PreparedEncounterModels? preparedModels = null,
+        CharacterFaceAnimation.Shape[]? motionPalette = null)
     {
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
@@ -219,6 +234,7 @@ internal static partial class CharacterModel
             overrides ??= new CardModelOverrides();
 
         var liveSliders = bindShape is not null;
+        bool skinBodyFrames = liveSliders || motionPalette is not null;
         if (liveSliders)
         {
             overrides ??= new CardModelOverrides();
@@ -262,7 +278,7 @@ internal static partial class CharacterModel
 
         FormattableString previewMotionNameFormat = $"H{sex}E00_00_{height:D2}_00.xa";
         var poseName = FormattableString.Invariant(previewMotionNameFormat);
-        var poseBytes = encounter is null && (dialoguePoses is null || wardrobe is not null || liveSliders) ? ReadModelBytes(Maker, poseName, null, overrides) : null;
+        var poseBytes = motionPalette is null && encounter is null && (dialoguePoses is null || wardrobe is not null || liveSliders) ? ReadModelBytes(Maker, poseName, null, overrides) : null;
         var personality = Assets.Instance.ReadCreatorPersonality(member.Personality);
         int chest = appearance[OriginalCardFields.ChestSize];
         int waist = appearance[OriginalCardFields.Waist];
@@ -470,7 +486,7 @@ internal static partial class CharacterModel
             IReadOnlyDictionary<string, Transform3D> sharedBodyFrames = rig;
             IReadOnlySet<string>? hiddenBodyMaterials = encounter is null ? OriginalBodyVisibility.TransparentMaterials(male) : null;
             AddMeshes(model, bodyMeshSource, bodyFrameRoot, bodyOriginTransform, bodyColors, name => IsConversationAccessory(name) || isBodyFrameVisible(name), sharedBodyFrames,
-                skinRig: bodyRig, created: bodyMeshes, hiddenMaterials: hiddenBodyMaterials, editableMeshes: bodyParts, skinRigidFrames: liveSliders, preparedMeshes: prepared?.Meshes(bodyModel));
+                skinRig: bodyRig, created: bodyMeshes, hiddenMaterials: hiddenBodyMaterials, editableMeshes: bodyParts, skinRigidFrames: skinBodyFrames, preparedMeshes: prepared?.Meshes(bodyModel));
             var conversationAccessoryMeshes = bodyMeshes?.Where(mesh => IsConversationAccessory(mesh.GetMeta(CreatorSourceFrameMetadata).AsString())).ToArray();
             if (conversationAccessoryMeshes is { Length: > 0 })
             {
@@ -573,7 +589,7 @@ internal static partial class CharacterModel
 
                 var meshes = new List<MeshInstance3D>();
                 AddMeshes(model, skirt, skirt.Root, Transform3D.Identity, bodyColors, buildVisibility, rig,
-                    skinRig: bodyRig, created: meshes, editableMeshes: skirtParts, skinRigidFrames: liveSliders, preparedMeshes: prepared?.Meshes(skirt));
+                    skinRig: bodyRig, created: meshes, editableMeshes: skirtParts, skinRigidFrames: skinBodyFrames, preparedMeshes: prepared?.Meshes(skirt));
                 if (meshes.Count > 0)
                 {
                     FormattableString skirtPhysicsName = $"A02_{slot:D2}_00_01.bps";
@@ -689,11 +705,11 @@ internal static partial class CharacterModel
             var faceVisibility = FaceVisibility(face, false);
             var faceMotionName = Path.ChangeExtension(faceName, ".xa");
             var faceMotion = ReadModelBytes(Maker, faceMotionName, "jg2e01_", overrides);
-            var faceAnimationMotion = conversationClip.HasValue || encounter is not null || bindShape is not null ? CharacterAppearanceMotion.ReadFaceMotion(faceMotion) : null;
+            var faceAnimationMotion = conversationClip.HasValue || encounter is not null || bindShape is not null || motionPalette is not null ? CharacterAppearanceMotion.ReadFaceMotion(faceMotion) : null;
             var faceAssets = Assets.Instance;
             var faceEditMotionName = male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa";
             var faceEdit = faceAssets.ReadMember(Maker, faceEditMotionName);
-            var faceMeshes = conversationClip.HasValue || encounter is not null || bindShape is not null || cardPose is not null ? new List<MeshInstance3D>() : null;
+            var faceMeshes = conversationClip.HasValue || encounter is not null || bindShape is not null || cardPose is not null || motionPalette is not null ? new List<MeshInstance3D>() : null;
             var faceRenderRig = faceMeshes is not null ? new CharacterRig(model, "FaceRig") : null;
             var creatorFaceMeshes = bindShape is null ? null : faceMeshes;
             var builtFace = BuildFace(model, face, appearance, cardPose?.Face, faceMeshes);
@@ -708,7 +724,7 @@ internal static partial class CharacterModel
                 SetMouthLiquidVisible(model, showMouthLiquid);
 
             CharacterConversationFace? faceController = null;
-            if (faceRenderRig is not null && faceMeshes is not null)
+            if (faceRenderRig is not null && faceMeshes is not null && motionPalette is null)
             {
                 var eyeDescriptorName = Path.ChangeExtension(faceName, ".eyes");
                 var eyeData = ReadModelBytes(Maker, eyeDescriptorName, "jg2e01_", overrides);
@@ -794,6 +810,16 @@ internal static partial class CharacterModel
             }
 
             CharacterConversationAnimation? editorAnimation = null;
+            MotionRig? motionRig = null;
+            if (motionPalette is not null)
+            {
+                motionRig = new(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics)
+                {
+                    Chest = chestPhysics,
+                    Glutes = glutePhysics,
+                    MoveHead = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"])
+                };
+            }
             if (bindShape is not null && poseBytes is not null)
             {
                 var headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
@@ -1116,6 +1142,7 @@ internal static partial class CharacterModel
             {
                 MeshParts = meshParts,
                 Clothing = encounterClothing,
+                MotionRig = motionRig,
                 ChangeUseCase = bindShape is null || wardrobe is null ? null : ChangeUseCase,
                 EditorAnimation = editorAnimation,
                 SetEditorLookAtCamera = editorAnimation is null || faceController is null ? null : faceController.SetEditorCameraTracking,
@@ -1326,7 +1353,7 @@ internal static partial class CharacterModel
                 var names = legSelection.Frames(choice.Socks, choice.Shoes) ?? legSelection.Frames(0, 0);
 
                 var legVisibility = ModelVisibility(legs, IsSelected, ShowReplacement);
-                AddMeshes(target.Model, legs, legs.Root, Transform3D.Identity, legColors, legVisibility, rig, skinRig: target.Rig, created: meshes, editableMeshes: legParts, skinRigidFrames: liveSliders, preparedMeshes: prepared?.Meshes(legs));
+                AddMeshes(target.Model, legs, legs.Root, Transform3D.Identity, legColors, legVisibility, rig, skinRig: target.Rig, created: meshes, editableMeshes: legParts, skinRigidFrames: skinBodyFrames, preparedMeshes: prepared?.Meshes(legs));
 
                 bool IsSelected(string name)
                 {
@@ -1430,7 +1457,8 @@ internal static partial class CharacterModel
                     var initialExpression = expression ?? new CharacterFaceExpression(0, MaximumOpenness, 0, bindShape is null ? 0 : MaximumOpenness, false);
                     animation = new CharacterFaceAnimation(animationFrames, faceAnimationMotion, browStyle, initialExpression)
                     {
-                        ExpressionMotion = bindShape is null ? faceMotion : null
+                        Palette = motionPalette,
+                        ExpressionMotion = bindShape is null && motionPalette is null ? faceMotion : null
                     };
                 }
 
@@ -1446,7 +1474,7 @@ internal static partial class CharacterModel
                 IReadOnlyDictionary<string, Transform3D> faceLocalPose = facePose.Pose;
                 var faceSkinRig = temporaryRig ?? faceRenderRig;
                 var rig = AddMeshes(meshParent, faceModel, preparedFace?.Root ?? root, head, colors, isFaceFrameVisible, pose: faceLocalPose, skinRig: faceSkinRig,
-                    blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: bindShape is not null || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel));
+                    blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: bindShape is not null || cardPose is not null || motionPalette is not null, preparedMeshes: prepared?.Meshes(faceModel));
 
                 if (bindShape is not null)
                     foreach (var mesh in meshParent.GetChildren().OfType<MeshInstance3D>())
@@ -1467,6 +1495,50 @@ internal static partial class CharacterModel
         {
             prepared?.Textures.Clear();
             prepared = null;
+        }
+    }
+
+    private readonly record struct HeadRoot(Skeleton3D Skeleton, int Bone, Transform3D Rest);
+    private readonly record struct RigidHeadAttachment(Node3D Node, Transform3D Rest);
+
+    private static Action<bool> BindMotionHead(CharacterRig body, Node3D model, int firstAttachment, Transform3D neckRest)
+    {
+        int neck = body.Find("a01_J_Neck_03");
+        var inverseNeck = neckRest.AffineInverse();
+        List<Skeleton3D> skeletons = [];
+        List<HeadRoot> roots = [];
+        List<RigidHeadAttachment> rigid = [];
+        for (int child = firstAttachment, end = model.GetChildCount(); child < end; child++)
+        {
+            var attachment = model.GetChild(child);
+            if (attachment is Skeleton3D skeleton)
+            {
+                skeletons.Add(skeleton);
+                for (int bone = 0, count = skeleton.GetBoneCount(); bone < count; bone++)
+                    if (skeleton.GetBoneParent(bone) < 0)
+                        roots.Add(new(skeleton, bone, skeleton.GetBoneRest(bone)));
+            }
+            else if (attachment is MeshInstance3D { Skin: null } or CharacterTongue)
+            {
+                var rest = attachment.HasMeta(CreatorGlassesOffsetMetadata) ? attachment.GetMeta(CreatorGlassesOffsetMetadata).AsTransform3D() : Transform3D.Identity;
+                rigid.Add(new((Node3D)attachment, rest));
+            }
+        }
+
+        return Apply;
+
+        void Apply(bool reset)
+        {
+            var delta = body.Skeleton.GetBoneGlobalPose(neck) * inverseNeck;
+            if (reset)
+                foreach (var skeleton in skeletons)
+                    skeleton.ResetBonePoses();
+
+            foreach (var root in roots)
+                root.Skeleton.SetBonePose(root.Bone, delta * root.Rest);
+
+            foreach (var piece in rigid)
+                piece.Node.Transform = delta * piece.Rest;
         }
     }
 

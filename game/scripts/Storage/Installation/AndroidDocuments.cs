@@ -97,10 +97,27 @@ internal sealed class AndroidDocuments
     internal FileStream OpenRead(AndroidDocument document)
     {
         using var parcel = OpenParcel(document.Id, "r");
-        var handle = GetHandle(parcel.Call("detachFd"), document.Name, ownsHandle: true);
+        return RequireSeekable(DetachReadStream(parcel, document.Name), document.Name);
+    }
+
+    internal static FileStream OpenSelectedFile(string uriText)
+    {
+        var runtime = Engine.GetSingleton("AndroidRuntime");
+        using var activity = RequireObject(runtime.Call("getActivity"));
+        using var resolver = RequireObject(activity.Call("getContentResolver"));
+        using var uriClass = JavaClassWrapper.Wrap("android.net.Uri");
+        using var uri = RequireObject(uriClass.Call("parse", uriText));
+        using var parcel = resolver.Call("openFileDescriptor", uri, "r").AsGodotObject() ?? throw new IOException("Android could not open the selected file.");
+
+        return DetachReadStream(parcel, uriText);
+    }
+
+    private static FileStream DetachReadStream(GodotObject parcel, string name)
+    {
+        var handle = GetHandle(parcel.Call("detachFd"), name, ownsHandle: true);
         try
         {
-            return RequireSeekable(new FileStream(handle, FileAccess.Read), document.Name);
+            return new FileStream(handle, FileAccess.Read);
         }
         catch
         {

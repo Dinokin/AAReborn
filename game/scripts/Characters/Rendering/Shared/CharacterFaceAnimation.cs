@@ -260,6 +260,13 @@ internal sealed partial class CharacterFaceAnimation
             if (tracks.Length > 0)
             {
                 var surface = new SkinnedSurface(instance, original, surfaces[0], tracks);
+                if (Palette is { } palette)
+                {
+                    AttachPalette(surface, palette);
+
+                    return;
+                }
+
                 if (ExpressionMotion is not null)
                 {
                     surface.Keyframes = KeyframeMesh.Create(surface, _browStyle);
@@ -602,6 +609,7 @@ internal sealed partial class CharacterFaceAnimation
         var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
         var positions = new Vector3[surface.Positions.Length];
         var normals = new Vector3[surface.Normals.Length];
+        var target = new MorphTarget(positions, normals, layout.VertexOwners, surface.Source.MorphNormals);
         for (int endpoint = 0; endpoint < TransitionEndpointCount; endpoint++)
         {
             for (int knot = 0; knot < ChannelSampleCount; knot++)
@@ -614,17 +622,7 @@ internal sealed partial class CharacterFaceAnimation
                     if (TransitionKeys(track, coordinate, endpoint == 0) is not { } interval)
                         continue;
 
-                    for (int mapping = 0; mapping < track.MeshIndices.Length; mapping++)
-                    {
-                        int vertex = track.MeshIndices[mapping];
-                        int morph = track.MorphIndices[mapping];
-                        if (vertex >= positions.Length || layout.VertexOwners[vertex] != group.Channel || morph >= interval.First.Positions.Length || morph >= interval.Last.Positions.Length)
-                            continue;
-
-                        positions[vertex] = interval.First.Positions[morph].Lerp(interval.Last.Positions[morph], interval.Blend);
-                        if (surface.Source.MorphNormals)
-                            normals[vertex] = interval.First.Normals[morph].Lerp(interval.Last.Normals[morph], interval.Blend).Normalized();
-                    }
+                    WriteInterval(track, interval, target);
                 }
 
                 using var shape = new Godot.Collections.Array();
@@ -636,6 +634,24 @@ internal sealed partial class CharacterFaceAnimation
         }
 
         return shapes;
+    }
+
+    private readonly record struct MorphTarget(Vector3[] Positions, Vector3[] Normals, CharacterMorphChannel[] VertexOwners, bool MorphNormals);
+
+    private static void WriteInterval(MorphTrack track, MorphInterval interval, MorphTarget target)
+    {
+        var channel = Channel(track.MorphMode);
+        for (int mapping = 0; mapping < track.MeshIndices.Length; mapping++)
+        {
+            int vertex = track.MeshIndices[mapping];
+            int morph = track.MorphIndices[mapping];
+            if (vertex >= target.Positions.Length || target.VertexOwners[vertex] != channel || morph >= interval.First.Positions.Length || morph >= interval.Last.Positions.Length)
+                continue;
+
+            target.Positions[vertex] = interval.First.Positions[morph].Lerp(interval.Last.Positions[morph], interval.Blend);
+            if (target.MorphNormals)
+                target.Normals[vertex] = interval.First.Normals[morph].Lerp(interval.Last.Normals[morph], interval.Blend).Normalized();
+        }
     }
 
     internal XxVertex[] Sample(string mesh, float eyeOpenness, float mouthOpenness)
