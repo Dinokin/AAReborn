@@ -13,7 +13,10 @@ public partial class CreatorScreen
     private static readonly string[] HairPartNames = ["Front", "Sides", "Back", "Extra"];
     private static readonly string[] PalettePartNames = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
     private static readonly List<CreatorCatalog.Choice> MaleSocks = [new(0, "None"), new(1, "Socks")];
-    private static readonly List<CreatorCatalog.Choice> FemaleSocks = [new(0, "None"), new(1, "Knee socks"), new(2, "Short socks"), new(3, "Loose socks"), new(4, "Ankle socks")];
+    private static readonly List<CreatorCatalog.Choice> FemaleSocks = [new(0, "None"), new(1, "Knee socks"), new(2, "Short socks"), new(3, "Loose socks"), new(4, "Ankle socks"), new(OriginalLegSelection.IntegratedSockSelection, "Integrated tights")];
+    private static readonly List<CreatorCatalog.Choice> FemaleShoes = [new(0, "None"), new(1, "Shoes 1"), new(2, "Shoes 2"), new(3, "Shoes 3"), new(4, "Shoes 4")];
+    private static readonly List<CreatorCatalog.Choice> MaleShoes = FemaleShoes.GetRange(0, 4);
+    private static readonly List<CreatorCatalog.Choice> SkirtLengths = [new(0, "Long"), new(1, "Short")];
     private const int GroupTitleFontSize = 12;
     private const int IrisShapeChoiceCount = 4;
     private const int EyeHighlightChoiceCount = 7;
@@ -39,8 +42,6 @@ public partial class CreatorScreen
     private const int HairPartSeparation = 6;
     private const int HairPartButtonHeight = 24;
     private const int HairSearchHeight = 24;
-    private const int MaleShoeChoiceCount = 4;
-    private const int FemaleShoeChoiceCount = 5;
     private const int MinimumSelectablePatternCount = 2;
     private const int SliderLabelWidth = 80;
     private const int SliderWidth = 72;
@@ -177,7 +178,11 @@ public partial class CreatorScreen
         _history.EndGesture();
         _commitFocusedAauSliderAmount = null;
         _continuousControls.Clear();
-        _meshToggles.Clear();
+        _clothingOptionsRevision++;
+        _detailedMeshRows.Clear();
+        _meshRegions.Clear();
+        _campusMeshDefaults = null;
+        _detailedMeshParts = null;
         ClearCatalogThumbnails();
         foreach (Node child in _properties.GetChildren())
         {
@@ -531,6 +536,8 @@ public partial class CreatorScreen
                 return;
             }
             _useCase = slotId;
+            _outfitGroups.Clear();
+            _outfitVisibilityNeedsSync = true;
             RefreshDestination();
             RefreshClothingContent();
             RefreshClothingStates();
@@ -554,7 +561,7 @@ public partial class CreatorScreen
         var copy = new Button
         {
             Text = "Copy",
-            TooltipText = "Copy this use case’s outfit, colors, patterns and mesh visibility",
+            TooltipText = "Copy all outfits, colors, patterns and mesh visibility in this use case",
             CustomMinimumSize = new(0, CreatorControlHeight)
         };
         copyRow.AddChild(copy);
@@ -591,38 +598,6 @@ public partial class CreatorScreen
 
     private void BuildClothingContent()
     {
-        List<OriginalWardrobeCatalog.Style>? styles = null;
-        if (Section == CreatorSection.Outfit)
-        {
-            styles = OriginalWardrobeCatalog.Styles(Document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
-            styles.Sort(static (left, right) => left.Id.CompareTo(right.Id));
-            int selected = Document.Wardrobe[_useCase].Style;
-            List<CreatorCatalog.Choice> outfitChoices = styles.Select(
-                style =>
-                    {
-                        int outfitId = style.Id;
-                        string outfitLabel = $"Outfit {style.Id:00}";
-
-                        return new CreatorCatalog.Choice(outfitId, outfitLabel);
-                    }).ToList();
-            CatalogChoices(
-                "Outfit",
-                "outfit",
-                outfitChoices,
-                selected,
-                outfitId =>
-            {
-                Change(
-                    d =>
-                    {
-                        var selectedStyle = styles.First(
-                            style => style.Id == outfitId);
-                        d.Wardrobe[_useCase] = d.Wardrobe[_useCase].SelectStyle(selectedStyle);
-                    });
-                RefreshClothingOptions();
-            });
-        }
-
         _clothingOptions = new VBoxContainer
         {
             Name = "ClothingOptions",
@@ -630,10 +605,10 @@ public partial class CreatorScreen
         };
         _clothingOptions.AddThemeConstantOverride("separation", PropertiesSeparation);
         _properties.AddChild(_clothingOptions);
-        RefreshClothingOptions(styles);
+        RefreshClothingOptions();
     }
 
-    private void RefreshClothingOptions(List<OriginalWardrobeCatalog.Style>? styles = null)
+    private void RefreshClothingOptions()
     {
         if (_clothingOptions is null || !IsInstanceValid(_clothingOptions))
         {
@@ -645,6 +620,8 @@ public partial class CreatorScreen
         }
 
         _continuousControls.RemoveAll(_clothingOptions.IsAncestorOf);
+        _clothingOptionsRevision++;
+        _detailedMeshRows.Clear();
 
         foreach (Node child in _clothingOptions.GetChildren())
         {
@@ -655,7 +632,7 @@ public partial class CreatorScreen
         try
         {
             _properties = _clothingOptions;
-            BuildClothingOptions(styles);
+            BuildClothingOptions();
         }
         finally
         {
@@ -663,7 +640,7 @@ public partial class CreatorScreen
         }
     }
 
-    private void BuildClothingOptions(List<OriginalWardrobeCatalog.Style>? styles)
+    private void BuildClothingOptions()
     {
         if (Section == CreatorSection.Meshes)
         {
@@ -671,91 +648,20 @@ public partial class CreatorScreen
 
             return;
         }
-        styles ??= OriginalWardrobeCatalog.Styles(Document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
-        int selected = Document.Wardrobe[_useCase].Style;
-        var style = styles.FirstOrDefault(
-            candidateStyle => candidateStyle.Id == selected);
-        if (style is null)
+        var styles = OriginalWardrobeCatalog.Styles(Document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
+        if (Section == CreatorSection.Colors)
         {
-            Hint("This outfit is not installed. Its saved settings are preserved.");
+            BuildOutfitColors(styles);
 
             return;
         }
-        var useCase = (WardrobeSlot)_useCase;
+        BuildOutfitManagement(styles);
+    }
+
+    private void BuildOutfitPatterns(OriginalWardrobeCatalog.Style style, WardrobeSlot useCase)
+    {
+        int selected = style.Id;
         var outfit = Document.Wardrobe[(int)useCase];
-        if (Section == CreatorSection.Outfit)
-        {
-            if (style.SelectableSocks)
-            {
-                int selectedSocksId = outfit.Socks;
-                Choice(
-                    "Socks",
-                    Document.Gender == 0 ? MaleSocks : FemaleSocks,
-                    selectedSocksId,
-                    socksId => Change(
-                        d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { Socks = (byte)socksId }));
-            }
-            else
-            {
-                Hint("Socks are fixed by this outfit. Choose another outfit to change them.");
-            }
-            // The native wardrobe stores indoor and outdoor shoe
-            // choices independently. Unknown imported IDs remain visible via Choice.
-            int shoeChoiceCount = Document.Gender == 0 ? MaleShoeChoiceCount : FemaleShoeChoiceCount;
-            var shoes = Enumerable.Range(0, shoeChoiceCount)
-                .Select(
-                    shoeId =>
-                    {
-                        string shoeLabel = shoeId == 0 ? "None" : $"Shoes {shoeId}";
-
-                        return new CreatorCatalog.Choice(shoeId, shoeLabel);
-                    })
-                .ToList();
-            int selectedIndoorShoesId = outfit.IndoorShoes;
-            Choice(
-                "Indoor shoes",
-                shoes,
-                selectedIndoorShoesId,
-                indoorShoesId => Change(
-                    d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { IndoorShoes = (byte)indoorShoesId }));
-            int selectedOutdoorShoesId = outfit.OutdoorShoes;
-            Choice(
-                "Outdoor shoes",
-                shoes,
-                selectedOutdoorShoesId,
-                outdoorShoesId => Change(
-                    d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { OutdoorShoes = (byte)outdoorShoesId }));
-        }
-        if (Section == CreatorSection.Outfit && style.Skirt && selected != WardrobeOutfit.SkirtFlagExemptStyle)
-        {
-            List<CreatorCatalog.Choice> skirtLengthChoices = [new(0, "Long"), new(1, "Short")];
-            int selectedSkirtLength = outfit.SkirtLength;
-            Choice(
-                "Skirt length",
-                skirtLengthChoices,
-                selectedSkirtLength,
-                skirtLength => Change(
-                    d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase] with { SkirtLength = (byte)skirtLength }));
-        }
-
-        for (int palettePartIndex = 0; Section == CreatorSection.Colors && palettePartIndex < PalettePartNames.Length; palettePartIndex++)
-        {
-            if ((style.EditableParts & (1 << palettePartIndex)) == 0)
-            {
-                continue;
-            }
-
-            int part = palettePartIndex;
-            ColorControl(
-                PalettePartNames[palettePartIndex],
-                outfit.Palette[part],
-                rgb => Change(
-                    d => d.Wardrobe[(int)useCase] = d.Wardrobe[(int)useCase].WithRgb(part, rgb)));
-        }
-        if (Section != CreatorSection.Outfit)
-        {
-            return;
-        }
 
         foreach (bool skirt in new[]
         {
@@ -792,6 +698,201 @@ public partial class CreatorScreen
                         d.Wardrobe[(int)useCase] = selectedOutfit.WithPattern(skirt, patternSettings);
                     }),
                 selected);
+        }
+    }
+
+    private static List<CreatorCatalog.Choice> OutfitStyleChoices(List<OriginalWardrobeCatalog.Style> styles)
+    {
+        return styles.ConvertAll(static style => new CreatorCatalog.Choice(style.Id, $"Outfit {style.Id:00}"));
+    }
+
+    private void BuildOutfitManagement(List<OriginalWardrobeCatalog.Style> styles)
+    {
+        styles.Sort(static (left, right) => left.Id.CompareTo(right.Id));
+        var styleChoices = OutfitStyleChoices(styles);
+        var slot = (WardrobeSlot)_useCase;
+        int revision = _clothingOptionsRevision;
+        var add = new Button
+        {
+            Text = "Add outfit",
+            Disabled = styles.Count == 0,
+            CustomMinimumSize = new(0, CreatorControlHeight)
+        };
+        _properties.AddChild(add);
+        var groups = new VBoxContainer();
+        groups.AddThemeConstantOverride("separation", PropertiesSeparation);
+        _properties.AddChild(groups);
+        add.Pressed += OpenStylePicker;
+        BuildOutfitGroup(groups, 0, Document.Wardrobe[(int)slot].Style, BuildControls);
+        var additions = Document.Appearance?.OutfitsFor(slot) ?? [];
+        foreach (var outfit in additions)
+            BuildOutfitGroup(groups, groups.GetChildCount(), outfit.Style, BuildControls);
+
+        void OpenStylePicker()
+        {
+            if (revision == _clothingOptionsRevision)
+                OpenCatalog(add, "Add outfit", "outfit", styleChoices, Document.Wardrobe[(int)slot].Style, AddOutfit, 0);
+        }
+
+        void AddOutfit(int styleId)
+        {
+            if (revision != _clothingOptionsRevision || _popoverTrigger != add)
+                return;
+
+            var selected = styles.First(style => style.Id == styleId);
+            CloseCreatorPopover();
+            Change(document => document.AddOutfit(slot, selected));
+            BuildOutfitGroup(groups, groups.GetChildCount(), styleId, BuildControls);
+        }
+
+        void BuildControls(int outfitIndex, int styleId)
+        {
+            if (outfitIndex == 0)
+            {
+                BuildBaseStyle(slot, styles, styleChoices);
+
+                return;
+            }
+
+            var style = styles.Find(candidate => candidate.Id == styleId);
+
+            Text(_properties, $"Style {styleId:00}", ChromeControlFontSize);
+            var garments = Document.Appearance!.OutfitsFor(slot)[outfitIndex - 1].Garments;
+            if (style is null)
+                Hint("This outfit is not installed. Its saved settings are preserved.");
+            else
+                garments ??= OutfitGarments.ForStyle(style);
+            if (garments is { } selections)
+                BuildGarmentChoices(slot, outfitIndex, selections);
+
+            var remove = new Button
+            {
+                Text = "Remove",
+                AccessibilityName = $"Remove outfit {outfitIndex + 1} (style {styleId:00})",
+                CustomMinimumSize = new(0, CreatorControlHeight)
+            };
+            _properties.AddChild(remove);
+            remove.Pressed += RemoveOutfit;
+
+            void RemoveOutfit()
+            {
+                if (revision != _clothingOptionsRevision || !remove.IsInsideTree())
+                    return;
+
+                Change(document => document.RemoveOutfit(slot, outfitIndex));
+                _outfitGroups.RemoveAt(outfitIndex);
+                _outfitVisibilityNeedsSync = true;
+                for (int index = groups.GetChildCount() - 1; index >= outfitIndex; index--)
+                {
+                    var removed = groups.GetChild(index);
+                    groups.RemoveChild(removed);
+                    removed.QueueFree();
+                }
+
+                var remaining = Document.Appearance!.OutfitsFor(slot);
+                for (int index = outfitIndex - 1; index < remaining.Length; index++)
+                    BuildOutfitGroup(groups, index + 1, remaining[index].Style, BuildControls);
+            }
+        }
+    }
+
+    private void BuildBaseStyle(WardrobeSlot slot, List<OriginalWardrobeCatalog.Style> styles, List<CreatorCatalog.Choice> choices)
+    {
+        int styleId = Document.Wardrobe[(int)slot].Style;
+        var panel = _properties;
+        var options = new VBoxContainer();
+        CatalogChoices("Style", "outfit", choices, styleId, SelectBaseStyle);
+        panel.AddChild(options);
+        BuildBaseChoices(styles.Find(candidate => candidate.Id == styleId));
+
+        void SelectBaseStyle(int selectedId)
+        {
+            if (!panel.IsInsideTree())
+                return;
+
+            var selected = styles.First(candidate => candidate.Id == selectedId);
+            Change(document => document.Wardrobe[(int)slot] = document.Wardrobe[(int)slot].SelectStyle(selected));
+            panel.GetParent<FoldableContainer>().TooltipText = $"Style {selectedId:00}";
+            panel.RemoveChild(options);
+            options.QueueFree();
+            options = new VBoxContainer();
+            panel.AddChild(options);
+            BuildBaseChoices(selected);
+        }
+
+        void BuildBaseChoices(OriginalWardrobeCatalog.Style? selected)
+        {
+            var parent = _properties;
+            _properties = options;
+            try
+            {
+                BuildGarmentChoices(slot, 0, Document.Wardrobe[(int)slot].Garments);
+                if (selected is null)
+                    Hint("This outfit is not installed. Its saved settings are preserved.");
+                else
+                    BuildOutfitPatterns(selected, slot);
+            }
+            finally
+            {
+                _properties = parent;
+            }
+        }
+    }
+
+    private void BuildGarmentChoices(WardrobeSlot slot, int outfitIndex, OutfitGarments selections)
+    {
+        // DEVIATION: the original picker gates socks and skirt length by catalog flags; every Creator outfit exposes both. Reason: replacement meshes can respond to either selection.
+        var panel = _properties;
+        bool male = Document.Gender == 0;
+        var shoes = male ? MaleShoes : FemaleShoes;
+        Choice("Socks", male ? MaleSocks : FemaleSocks, selections.Socks, id => Select(selections with { Socks = (byte)id }));
+        Choice("Indoor shoes", shoes, selections.IndoorShoes, id => Select(selections with { IndoorShoes = (byte)id }, false));
+        Choice("Outdoor shoes", shoes, selections.OutdoorShoes, id => Select(selections with { OutdoorShoes = (byte)id }, true));
+        Choice("Skirt length", SkirtLengths, selections.SkirtLength, id => Select(selections with { SkirtLength = (byte)id }));
+
+        void Select(OutfitGarments updated, bool? outdoor = null)
+        {
+            if (!panel.IsInsideTree())
+                return;
+
+            if (outdoor.HasValue)
+                _previewOutdoorShoes = outdoor.Value;
+            selections = updated;
+            Change(document => document.SetOutfitGarments(slot, outfitIndex, updated));
+        }
+    }
+
+    private void BuildOutfitColors(List<OriginalWardrobeCatalog.Style> styles)
+    {
+        var useCase = (WardrobeSlot)_useCase;
+        var additions = Document.Appearance?.OutfitsFor(useCase) ?? [];
+        int revision = _clothingOptionsRevision;
+        BuildOutfitGroups(BuildColors);
+
+        void BuildColors(int outfitIndex, int styleId)
+        {
+            var style = styles.Find(candidate => candidate.Id == styleId);
+            if (style is null)
+            {
+                Hint("This outfit is not installed. Its saved colors are preserved.");
+
+                return;
+            }
+            var palette = outfitIndex == 0 ? Document.Wardrobe[(int)useCase].Palette : additions[outfitIndex - 1].Palette;
+            for (int part = 0; part < PalettePartNames.Length; part++)
+            {
+                if ((style.EditableParts & (1 << part)) == 0)
+                    continue;
+
+                int garmentPart = part;
+                ColorControl(PalettePartNames[part], palette[part], SelectColor);
+
+                void SelectColor(uint rgb)
+                {
+                    if (revision == _clothingOptionsRevision)
+                        Change(document => document.SetOutfitColor(useCase, outfitIndex, garmentPart, rgb));
+                }
+            }
         }
     }
 

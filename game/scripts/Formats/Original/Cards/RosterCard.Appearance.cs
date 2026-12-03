@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Text;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
@@ -11,7 +12,9 @@ public static partial class RosterCard
 {
     private const int MaximumAppearanceBytes = 64 * 1024 * 1024;
     private const int MaximumAppearanceRows = 65_536;
-    private const int AppearanceVersion = 1;
+    private const int BaseAppearanceVersion = 1;
+    private const int LayeredAppearanceVersion = 2;
+    private const int OutfitGarmentsVersion = 3;
     private const int ChecksumTableEntries = 256;
     private const int ChecksumByteMask = ChecksumTableEntries - 1;
     private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
@@ -23,6 +26,7 @@ public static partial class RosterCard
         Version = 0x73726556,
         FileOverrides = 0x7372764F,
         MeshVisibility = 0x7369564D,
+        AdditionalOutfits = 0x7374664F,
         ExtendedPersonality = 0x73726550
     }
 
@@ -63,11 +67,16 @@ public static partial class RosterCard
     {
         using var stream = BinaryFormat.Open(payload);
         using var reader = new BinaryReader(stream, AppearanceEncoding);
-        if ((AppearanceRecord)reader.ReadUInt32() != AppearanceRecord.Version || reader.ReadInt32() != AppearanceVersion)
+        if ((AppearanceRecord)reader.ReadUInt32() != AppearanceRecord.Version)
+            throw new InvalidDataException("Unsupported character appearance version.");
+
+        int version = reader.ReadInt32();
+        if (version is not (BaseAppearanceVersion or LayeredAppearanceVersion or OutfitGarmentsVersion))
             throw new InvalidDataException("Unsupported character appearance version.");
 
         CharacterFileOverride[]? fileOverrides = null;
         CharacterMeshVisibilityOverride[]? meshVisibility = null;
+        var outfits = ImmutableDictionary<WardrobeSlot, ImmutableArray<AdditionalOutfit>>.Empty;
         int? extendedPersonality = null;
         while (stream.Position < stream.Length)
         {
@@ -78,6 +87,9 @@ public static partial class RosterCard
                     break;
                 case AppearanceRecord.MeshVisibility:
                     meshVisibility = ReadMeshVisibility(reader);
+                    break;
+                case AppearanceRecord.AdditionalOutfits when version >= LayeredAppearanceVersion && outfits.IsEmpty:
+                    outfits = ReadAdditionalOutfits(reader, version);
                     break;
                 case AppearanceRecord.ExtendedPersonality:
                     int personality = reader.ReadInt32();
@@ -91,12 +103,13 @@ public static partial class RosterCard
             }
         }
 
-        CharacterAppearanceSettings? settings = fileOverrides is null && meshVisibility is null
+        CharacterAppearanceSettings? settings = fileOverrides is null && meshVisibility is null && outfits.IsEmpty
             ? null
             : new()
             {
                 FileOverrides = fileOverrides,
-                MeshVisibility = meshVisibility
+                MeshVisibility = meshVisibility,
+                AdditionalOutfits = outfits
             };
         CharacterMeshVisibility.Validate(settings);
         AauCardMetadata.ValidateCardAssets(settings, []);
@@ -120,6 +133,72 @@ public static partial class RosterCard
             rules[index] = new(reader.ReadString(), reader.ReadString());
 
         return rules;
+    }
+
+    private static ImmutableDictionary<WardrobeSlot, ImmutableArray<AdditionalOutfit>> ReadAdditionalOutfits(BinaryReader reader, int version)
+    {
+        int slotCount = ReadAppearanceCount(reader);
+        if (slotCount is 0 or > CharacterAppearanceState.OutfitSlotCount)
+            throw new InvalidDataException("Invalid number of layered wardrobe slots.");
+
+        var slots = ImmutableDictionary.CreateBuilder<WardrobeSlot, ImmutableArray<AdditionalOutfit>>();
+        Span<byte> palette = stackalloc byte[WardrobeFile.PaletteSize];
+        int minimumEntryBytes = WardrobeFile.PaletteSize + 2 * sizeof(int) + (version >= OutfitGarmentsVersion ? sizeof(byte) : 0);
+        for (int slotIndex = 0; slotIndex < slotCount; slotIndex++)
+        {
+            var slot = (WardrobeSlot)reader.ReadByte();
+            if (!Enum.IsDefined(slot) || slots.ContainsKey(slot))
+                throw new InvalidDataException("Invalid layered wardrobe slot.");
+
+            int count = ReadAppearanceCount(reader);
+            if (count == 0 || count > (reader.BaseStream.Length - reader.BaseStream.Position) / minimumEntryBytes)
+                throw new InvalidDataException("Invalid number of outfits in wardrobe slot.");
+
+            var entries = ImmutableArray.CreateBuilder<AdditionalOutfit>(count);
+            for (int entry = 0; entry < count; entry++)
+            {
+                int style = reader.ReadInt32();
+                if (style < 0)
+                    throw new InvalidDataException("Invalid added clothing style.");
+                OutfitGarments? garments = version == LayeredAppearanceVersion ? null : reader.ReadByte() switch
+                {
+                    0 => null,
+                    1 => new(reader.ReadByte(), reader.ReadByte(), reader.ReadByte(), reader.ReadByte()),
+                    _ => throw new InvalidDataException("Invalid outfit garment selection.")
+                };
+                reader.BaseStream.ReadExactly(palette);
+                entries.Add(new(style, WardrobeFile.ReadPalette(palette), ReadOutfitMeshes(reader)) { Garments = garments });
+            }
+            slots.Add(slot, entries.MoveToImmutable());
+        }
+
+        return slots.ToImmutable();
+    }
+
+    private static ImmutableArray<CharacterMeshVisibilityOverride> ReadOutfitMeshes(BinaryReader reader)
+    {
+        int models = ReadAppearanceCount(reader);
+        if (models == 0)
+            return [];
+
+        var overrides = ImmutableArray.CreateBuilder<CharacterMeshVisibilityOverride>();
+        for (int modelIndex = 0; modelIndex < models; modelIndex++)
+        {
+            string model = reader.ReadString();
+            int frames = ReadAppearanceCount(reader);
+            if (string.IsNullOrWhiteSpace(model) || frames == 0 || frames > MaximumAppearanceRows - overrides.Count)
+                throw new InvalidDataException("Invalid outfit mesh group.");
+
+            for (int frameIndex = 0; frameIndex < frames; frameIndex++)
+            {
+                string path = reader.ReadString();
+                if (string.IsNullOrWhiteSpace(path))
+                    throw new InvalidDataException("Invalid outfit mesh path.");
+                overrides.Add(new(model, path, reader.ReadBoolean()));
+            }
+        }
+
+        return overrides.DrainToImmutable();
     }
 
     private static CharacterMeshVisibilityOverride[] ReadMeshVisibility(BinaryReader reader)
@@ -190,7 +269,7 @@ public static partial class RosterCard
             chunkOffset += chunkBytes;
         }
 
-        if (member.Appearance is { FileOverrides: not null } or { MeshVisibility: not null } || member.Personality > byte.MaxValue)
+        if (member.Appearance is { FileOverrides: not null } or { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } || member.Personality > byte.MaxValue)
             WriteAppearance(writer, member);
 
         writer.Write(aauChunk);
@@ -202,7 +281,8 @@ public static partial class RosterCard
         using var stream = new MemoryStream();
         using var payload = new BinaryWriter(stream, AppearanceEncoding);
         payload.Write((uint)AppearanceRecord.Version);
-        payload.Write(AppearanceVersion);
+        bool hasOutfits = member.Appearance is { AdditionalOutfits.IsEmpty: false };
+        payload.Write(hasOutfits ? OutfitGarmentsVersion : BaseAppearanceVersion);
         if (member.Appearance?.FileOverrides is { } fileOverrides)
         {
             WriteAppearanceHeader(payload, AppearanceRecord.FileOverrides, fileOverrides.Length);
@@ -228,6 +308,9 @@ public static partial class RosterCard
             payload.Write((uint)AppearanceRecord.ExtendedPersonality);
             payload.Write(member.Personality);
         }
+        if (hasOutfits)
+            WriteAdditionalOutfits(payload, member.Appearance!);
+
         if (stream.Length > MaximumAppearanceBytes)
             throw new InvalidDataException("Character appearance data is too large.");
 
@@ -236,11 +319,63 @@ public static partial class RosterCard
 
     private static void WriteAppearanceHeader(BinaryWriter writer, AppearanceRecord record, int count)
     {
+        writer.Write((uint)record);
+        WriteAppearanceCount(writer, count);
+    }
+
+    private static void WriteAppearanceCount(BinaryWriter writer, int count)
+    {
         if (count > MaximumAppearanceRows)
             throw new InvalidDataException("Too many character appearance records.");
-
-        writer.Write((uint)record);
         writer.Write(count);
+    }
+
+    private static void WriteAdditionalOutfits(BinaryWriter writer, CharacterAppearanceSettings settings)
+    {
+        WriteAppearanceHeader(writer, AppearanceRecord.AdditionalOutfits, settings.AdditionalOutfits.Count);
+        for (int index = 0; index < CharacterAppearanceState.OutfitSlotCount; index++)
+        {
+            var entries = settings.OutfitsFor((WardrobeSlot)index);
+            if (entries.IsEmpty)
+                continue;
+
+            writer.Write((byte)index);
+            WriteAppearanceCount(writer, entries.Length);
+            foreach (var entry in entries)
+            {
+                writer.Write(entry.Style);
+                writer.Write(entry.Garments.HasValue);
+                if (entry.Garments is { } garments)
+                {
+                    writer.Write(garments.Socks);
+                    writer.Write(garments.IndoorShoes);
+                    writer.Write(garments.OutdoorShoes);
+                    writer.Write(garments.SkirtLength);
+                }
+                foreach (uint color in entry.Palette)
+                    writer.Write(color);
+                if (entry.MeshVisibility.IsEmpty)
+                {
+                    writer.Write(0);
+                    continue;
+                }
+
+                if (entry.MeshVisibility.Length > MaximumAppearanceRows)
+                    throw new InvalidDataException("Too many outfit mesh overrides.");
+                var models = entry.MeshVisibility.ToLookup(static rule => rule.Model, StringComparer.OrdinalIgnoreCase);
+                writer.Write(models.Count);
+                foreach (var group in models)
+                {
+                    writer.Write(group.Key);
+                    writer.Write(group.Count());
+                    foreach (var rule in group)
+                    {
+                        writer.Write(rule.Frame);
+                        writer.Write(rule.Visible);
+                    }
+                }
+            }
+        }
     }
 
     private static void WriteAppearanceChunk(BinaryWriter writer, ReadOnlySpan<byte> payload)

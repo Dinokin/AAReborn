@@ -18,6 +18,14 @@ internal enum GarmentPart
     OutdoorShoes = 9
 }
 
+internal readonly record struct OutfitGarments(byte Socks, byte IndoorShoes, byte OutdoorShoes, byte SkirtLength)
+{
+    internal static OutfitGarments ForStyle(OriginalWardrobeCatalog.Style style)
+    {
+        return new(style.Socks, style.IndoorShoes, style.OutdoorShoes, 0);
+    }
+}
+
 internal sealed record WardrobeOutfit
 {
     internal const int PaletteColorCount = 10;
@@ -44,6 +52,17 @@ internal sealed record WardrobeOutfit
     internal byte OutdoorShoes
     {
         get; init;
+    }
+    internal OutfitGarments Garments
+    {
+        get => new(Socks, IndoorShoes, OutdoorShoes, SkirtLength);
+        init
+        {
+            Socks = value.Socks;
+            IndoorShoes = value.IndoorShoes;
+            OutdoorShoes = value.OutdoorShoes;
+            SkirtLength = value.SkirtLength;
+        }
     }
     internal byte OnePieceFlag
     {
@@ -89,16 +108,14 @@ internal sealed record WardrobeOutfit
         return this;
     }
 
-    internal WardrobeOutfit SelectStyle(OriginalWardrobeCatalog.Style style)
+    internal WardrobeOutfit SelectStyle(OriginalWardrobeCatalog.Style style, ImmutableArray<uint> palette = default, OutfitGarments? garments = null)
     {
         // The native style picker keeps the color palette and resets garment-specific selections.
         return this with
         {
             Style = style.Id,
-            SkirtLength = 0,
-            Socks = style.Socks,
-            IndoorShoes = style.IndoorShoes,
-            OutdoorShoes = style.OutdoorShoes,
+            Palette = palette.IsDefault ? Palette : palette,
+            Garments = garments ?? OutfitGarments.ForStyle(style),
             OnePieceFlag = style.OnePiece ? (byte)1 : (byte)0,
             UnderwearFlag = style.Underwear ? (byte)1 : (byte)0,
             SkirtFlag = style.Skirt && style.Id != SkirtFlagExemptStyle ? (byte)1 : (byte)0,
@@ -127,9 +144,14 @@ internal sealed record WardrobeOutfit
 
     internal WardrobeOutfit WithRgb(int part, uint color)
     {
+        return WithColor(part, ReplaceRgb(Palette[part], color));
+    }
+
+    internal static uint ReplaceRgb(uint packed, uint rgb)
+    {
         const uint rgbMask = 0x00ffffff;
 
-        return WithColor(part, (Palette[part] & ~rgbMask) | (color & rgbMask));
+        return (packed & ~rgbMask) | (rgb & rgbMask);
     }
 
     internal WardrobePattern Pattern(bool skirt)
