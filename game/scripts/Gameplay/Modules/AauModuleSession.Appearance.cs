@@ -151,7 +151,7 @@ internal sealed partial class AauModuleSession
             var style = styles[index];
             byte[] presentation = style.ProjectNative(card);
             // DEVIATION: original copies the style into live native character data; now keep a separate presentation card. Reason: save the canonical card and authored styles intact.
-            member.SetAauAppearance(new(index, presentation));
+            member.SetAauAppearance(new(index, presentation, InheritsNativeFields: style.NativeData.Length == 0));
 
             return true;
         }

@@ -138,7 +138,13 @@ public static partial class RosterCard
 
     internal static NativeCardLayout ReadLayout(ReadOnlyMemory<byte> card)
     {
-        var bytes = card.Span;
+        var layout = ReadNativeLayout(card.Span);
+
+        return layout with { Appearance = ReadAppearance(card[..layout.PreviewBytes]) };
+    }
+
+    private static NativeCardLayout ReadNativeLayout(ReadOnlySpan<byte> bytes)
+    {
         int header = PreviewLength(bytes);
         var nativeFields = bytes[header..];
         bool invalidVersion = nativeFields.Length < V103HeaderSize + NativeLengthBytes || !nativeFields.StartsWith(NativeMarker);
@@ -171,7 +177,7 @@ public static partial class RosterCard
             throw new InvalidDataException("Invalid character card length.");
         }
 
-        return new(header, nativeSize, gender, ReadAppearance(card[..header]));
+        return new(header, nativeSize, gender, null);
     }
 
     internal static RosterMember ReadNative(ReadOnlyMemory<byte> bytes, string filename)
@@ -231,6 +237,7 @@ public static partial class RosterCard
             NativeCard = bytes[..consumedBytes].ToArray(),
             ImportedCardData = imported,
             Appearance = layout.Appearance?.Settings,
+            ExtendedHair = layout.Appearance?.ExtendedHair,
             Personality = layout.Appearance?.ExtendedPersonalityId ?? nativeFields[NativePersonalityOffset],
         };
     }

@@ -169,7 +169,7 @@ internal static partial class CharacterModel
             var faceEdit = Assets.Instance.ReadMember(Maker, faceEditName);
             var facePose = CharacterAppearanceMotion.ApplyFace(faceFrames, faceMotion, faceEdit, cardFields, null).Pose;
             AddMeshes(model, face, faceRoot, head, colors, name => FaceFrame(name, prefix, colors), pose: facePose);
-            if (hairPart is { } part && ReadHair(part, cardFields[OriginalCardFields.Hair0 + part], 0, null) is { } hair)
+            if (hairPart is { } part && ReadHair(HairKey.FromCard(cardFields, member.ModelHair, part) with { Flip = 0 }, null) is { } hair)
             {
                 var root = Attachment(hair.Model, "AS00_N_kami");
                 var hairFrames = Frames(root);
@@ -202,7 +202,7 @@ internal static partial class CharacterModel
 
     public static BuildResult Build(RosterMember member, int useCase, bool outdoorShoes, WardrobePreviewMode wardrobeMode, int? conversationClip, EncounterBinding? encounter = null,
         Action<Action<float, float, double>>? bindFaceAnimation = null, Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null,
-        Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, Action<Action<byte[]>>? bindShape = null, CardRenderPose? cardPose = null,
+        Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, Action<Action<byte[], ExtendedHairSlots>>? bindShape = null, CardRenderPose? cardPose = null,
         Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null, ConversationPresentation conversation = default, PreparedEncounterModels? preparedModels = null)
     {
         WardrobeActions? wardrobeActions = null;
@@ -210,6 +210,7 @@ internal static partial class CharacterModel
         var wardrobe = encounter is null && wardrobeMode != WardrobePreviewMode.ReadOnly ? member.Wardrobe : null;
         var appearanceState = conversation.Appearance ?? new CharacterAppearanceState((WardrobeSlot)useCase, ClothingPreviewState.Dressed);
         var style = appearanceState.ResolveStyle(member);
+        var hairSlots = member.HairForStyle(style);
         var prepared = preparedModels is { } candidate && candidate.Matches(member, style) ? candidate : null;
         var card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         var cardFieldsOffset = RosterCard.PreviewLength(card);
@@ -756,7 +757,7 @@ internal static partial class CharacterModel
                 {
                     var extra = extras[index];
                     var rigName = $"HairRig{hairPartIndex}_{extra.Slot}_{extra.Flip}_Extra{index}";
-                    var part = BuildHair(hairPartIndex, extra.Slot, extra.Flip, extra.Adjustment, rigName);
+                    var part = BuildHair(new(hairPartIndex, extra.Slot, extra.Flip), extra.Adjustment, rigName);
                     if (part is not null)
                         extraHairUpdates.Add(delta => part.Update(extra.Adjustment, delta));
                 }
@@ -922,9 +923,12 @@ internal static partial class CharacterModel
                 var headBase = head;
                 var creatorHeadDelta = Transform3D.Identity;
                 updateAauSliders = UpdateAauSliders;
-                bindShape(updatedCardFields =>
+                bindShape((updatedCardFields, updatedHairSlots) =>
                 {
                     var changes = new OriginalCardFields.Changes(currentShape, updatedCardFields);
+                    var previousHairSlots = hairSlots;
+                    hairSlots = updatedHairSlots;
+                    bool hairPartsChanged = changes.HairParts || previousHairSlots != hairSlots;
                     if (changes.FaceLayers)
                     {
                         colors.RefreshFaceLayers(updatedCardFields);
@@ -952,7 +956,7 @@ internal static partial class CharacterModel
                         temporary.Free();
                     }
 
-                    var rigChanged = changes.Head || changes.Waist || changes.ChestSize || changes.Hair || changes.HairParts;
+                    var rigChanged = changes.Head || changes.Waist || changes.ChestSize || changes.Hair || hairPartsChanged;
                     if (rigChanged)
                     {
                         chest = updatedCardFields[OriginalCardFields.ChestSize];
@@ -979,9 +983,9 @@ internal static partial class CharacterModel
                             foreach (var mesh in model.GetChildren().Skip(headAttachmentStart).OfType<MeshInstance3D>().Where(static attachmentMesh => attachmentMesh.Skin is null))
                                 mesh.Transform = delta;
 
-                            if (changes.HairParts)
+                            if (hairPartsChanged)
                                 for (var hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
-                                    if (changes.HairPart(hairPartIndex))
+                                    if (changes.HairPart(hairPartIndex) || previousHairSlots.At(hairPartIndex) != hairSlots.At(hairPartIndex))
                                         SelectHair(hairPartIndex, updatedCardFields);
 
                             if (changes.Glasses) SelectGlasses(updatedCardFields[OriginalCardFields.Glasses], delta);
@@ -1189,9 +1193,9 @@ internal static partial class CharacterModel
                     faceController?.RefreshVisuals();
             }
 
-            CreatorHairPart? BuildHair(int hairPartIndex, byte slot, byte flip, byte adjustment, string rigName)
+            CreatorHairPart? BuildHair(HairKey key, byte adjustment, string rigName)
             {
-                var hairPart = prepared?.Hair.TryGetValue(new(hairPartIndex, slot, flip), out var loaded) == true ? loaded : ReadHair(hairPartIndex, slot, flip, overrides);
+                var hairPart = prepared?.Hair.TryGetValue(key, out var loaded) == true ? loaded : ReadHair(key, overrides);
                 if (hairPart is not { } hair)
                     return null;
 
@@ -1211,7 +1215,7 @@ internal static partial class CharacterModel
                 var part = new CreatorHairPart(hairMeshes, hairRig, hair.Physics, UpdateHairPose);
                 foreach (var mesh in part.Meshes) mesh.Show();
                 if (part.Rig is not null)
-                    physics.AddAccessoryCarrier(part.Rig, part.Physics, male || hairPartIndex == FrontHairPartIndex);
+                    physics.AddAccessoryCarrier(part.Rig, part.Physics, male || key.Part == FrontHairPartIndex);
 
                 return part;
 
@@ -1246,11 +1250,10 @@ internal static partial class CharacterModel
                     }
                 }
 
-                var hairSlot = cardFields[OriginalCardFields.Hair0 + hairPartIndex];
-                var hairFlip = cardFields[OriginalCardFields.HairFlip0 + hairPartIndex];
+                var key = HairKey.FromCard(cardFields, hairSlots, hairPartIndex);
                 var adjustment = cardFields[OriginalCardFields.HairAdjust0 + hairPartIndex];
-                var rigName = $"HairRig{hairPartIndex}_{hairSlot}_{hairFlip}";
-                var part = BuildHair(hairPartIndex, hairSlot, hairFlip, adjustment, rigName);
+                var rigName = $"HairRig{hairPartIndex}_{key.Slot}_{key.Flip}";
+                var part = BuildHair(key, adjustment, rigName);
                 if (part is not null)
                     creatorHairParts[hairPartIndex] = part;
             }

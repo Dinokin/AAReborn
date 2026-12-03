@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
@@ -30,7 +31,24 @@ public sealed record RosterMember(string Family, string Given, int Gender, int C
     internal byte[]? ImportedCardData { get; init; }
     internal CharacterEmbeddedAsset[] EmbeddedAssets { get; init; } = [];
     internal CharacterAppearanceSettings? Appearance { get; init; }
+    internal ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair { get; init; }
+    internal ExtendedHairSlots ModelHair => HairForStyle(ActiveAauAppearance);
     internal AauEyeEdits? EditedAauEyes { get; init; }
     internal WardrobeOutfit[]? Wardrobe { get; init; }
     internal int Personality { get; init; } = UnassignedPersonality;
+
+    internal ExtendedHairSlots HairForStyle(AauMemberAppearance? style)
+    {
+        return HairForLook(style?.Index ?? 0, style?.InheritsNativeFields == true);
+    }
+
+    internal ExtendedHairSlots HairForLook(int look, bool inheritsNativeFields = false)
+    {
+        if (ExtendedHair is not { } hair)
+            return default;
+
+        var selected = hair.GetValueOrDefault(look);
+
+        return inheritsNativeFields ? selected.WithInheritedSlots(hair.GetValueOrDefault(0)) : selected;
+    }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.AA2U;
 using AAReborn.Characters.Appearance;
@@ -29,15 +30,15 @@ internal sealed partial class CreatorDocument
             Cover = snapshot.Cover,
             Portrait = snapshot.Portrait,
             Description = snapshot.Description,
-            _defaultLook = ReadLook(snapshot, imported),
+            _defaultLook = ReadLook(snapshot, imported, snapshot.Member.HairForLook(0)),
             _alternateStyles = styles.Skip(1).Select(ImportStyle).ToArray(),
             _importedAssets = new(ReadEmbeddedAssets),
             _importedPrograms = new(ReadPrograms)
         };
 
-        CreatorStyle ImportStyle(AauCardStyle style)
+        CreatorStyle ImportStyle(AauCardStyle style, int index)
         {
-            return ReadStyle(imported, projectionBase, style);
+            return ReadStyle(imported, projectionBase, style, snapshot.Member.HairForLook(index + 1, style.NativeData.Length == 0));
         }
 
         CharacterEmbeddedAsset[] ReadEmbeddedAssets()
@@ -124,7 +125,7 @@ internal sealed partial class CreatorDocument
             EyeEdits = new(look.EyeEdits?.LeftIris, look.EyeEdits?.Highlight)
         };
 
-        return RosterCard.WriteCreator(snapshot, Fields, look.Card);
+        return RosterCard.WriteCreator(snapshot, Fields, look.Card, look.ImportedHair);
     }
 
     internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris, byte[]? existingCard)
@@ -138,11 +139,18 @@ internal sealed partial class CreatorDocument
         var references = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         AddReferences(baseChunk, native);
         var alternates = new List<AauStyleWrite>(_alternateStyles.Length);
+        var extendedHair = member.ExtendedHair;
+        int lookIndex = 1;
         bool editedAssetReferences = _defaultLook.EyeEdits is not null || _defaultLook.FileRulesEdited;
         foreach (var alternate in _alternateStyles)
         {
             var appearanceChunk = AppearanceChunk(alternate.Look);
-            var styleCard = ToMember(alternate.Look).NativeCard!;
+            var style = ToMember(alternate.Look);
+            var styleCard = style.NativeCard!;
+            if (style.ExtendedHair is not null)
+                extendedHair = (extendedHair ?? ImmutableDictionary<int, ExtendedHairSlots>.Empty).Add(lookIndex, style.HairForLook(0));
+
+            lookIndex++;
             AddReferences(appearanceChunk, styleCard);
             alternates.Add(new(alternate.Name, AauCardStyle.CaptureNative(styleCard, alternate.PackedNative), appearanceChunk));
             editedAssetReferences |= alternate.Look.EyeEdits is not null || alternate.Look.FileRulesEdited;
@@ -211,6 +219,9 @@ internal sealed partial class CreatorDocument
         }
 
         var finalChunk = AauCardMetadata.CreatorSaveChunk(aauChunk, existingCard) ?? aauChunk;
+
+        if (!ReferenceEquals(extendedHair, member.ExtendedHair))
+            member = member with { ExtendedHair = extendedHair };
 
         return new(RosterCard.WriteStandalone(member, native.AsSpan(0, preview), finalChunk, blob), looseAssets);
 

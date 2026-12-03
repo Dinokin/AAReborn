@@ -172,6 +172,7 @@ public partial class CampusAvatar : Node3D
         var card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         var cardStart = RosterCard.PreviewLength(card);
         var appearance = card.AsSpan(cardStart);
+        var hairSlots = member.HairForStyle(style);
         var overrides = CardModelOverrides.FromMember(member, style);
 
         var gender = style is null ? member.Gender : RosterCard.CardGender(card);
@@ -266,17 +267,15 @@ public partial class CampusAvatar : Node3D
             var hairParts = new HeadPart?[HairKindCount];
             for (var hairKindIndex = 0; hairKindIndex < HairKindCount; hairKindIndex++)
             {
-                var hairSlot = appearance[OriginalCardFields.Hair0 + hairKindIndex];
-                var hairFlip = appearance[OriginalCardFields.HairFlip0 + hairKindIndex];
+                var hairKey = CharacterModel.HairKey.FromCard(appearance, hairSlots, hairKindIndex);
                 if (overrides?.ExtraHair(hairKindIndex) is { Count: > 0 } extras)
                 {
                     // AA2Play replaces its single low-poly mesh for this kind on each load.
                     var extra = extras[^1];
-                    hairSlot = extra.Slot;
-                    hairFlip = extra.Flip;
+                    hairKey = new(hairKindIndex, extra.Slot, extra.Flip);
                 }
 
-                if (CharacterModel.ReadHair(hairKindIndex, hairSlot, hairFlip, overrides, true) is not { Model: var hair } hairPart)
+                if (CharacterModel.ReadHair(hairKey, overrides, true) is not { Model: var hair } hairPart)
                     continue;
 
                 hairParts[hairKindIndex] = PrepareHeadPart(hair, "LP_NP_kami", palette, hairPart.Kys);
