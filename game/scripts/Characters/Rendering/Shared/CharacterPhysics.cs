@@ -64,6 +64,8 @@ internal partial class CharacterPhysics : Node3D
             get;
             init;
         }
+
+        internal float LocalGravityForce { get; init; }
     }
     private sealed record Joint(
         Rid Rid,
@@ -93,6 +95,8 @@ internal partial class CharacterPhysics : Node3D
     {
         get; init;
     }
+
+    internal float SkirtGravityScale { get; init; } = 1f;
 
     internal bool? ConversationSkirtFrontWriteback
     {
@@ -424,7 +428,7 @@ internal partial class CharacterPhysics : Node3D
                         ? skeleton.GetBoneGlobalPose(reference.RootBone).Basis * reference.BoneUpInRootSpace
                         : skeleton.GetBoneGlobalPose(body.Bone).Basis.Y;
                 RigidBody3D rigidBody = body.RigidBody;
-                Vector3 worldGravityForce = (GlobalBasis * boneUp).Normalized() * (body.Definition.Gravity * body.RigidBody.Mass);
+                Vector3 worldGravityForce = (GlobalBasis * boneUp).Normalized() * body.LocalGravityForce;
                 rigidBody.ApplyCentralForce(worldGravityForce);
             }
         }
@@ -506,6 +510,7 @@ internal partial class CharacterPhysics : Node3D
 
         var initial = RigidTransform(pose, bodyDefinition.Local);
         int collisionLayerOffset = UseUpperCollisionLayers ? BpsCollisionLayerCount : 0;
+        float gravity = isSkirt ? bodyDefinition.Gravity * SkirtGravityScale : bodyDefinition.Gravity;
         // AA2 moves both types with their bone, but only mode 1 contributes kinematic contact velocity (0x62B929).
         bool kinematic = bodyDefinition.MotionState == BpsMotionState.Kinematic;
         var rigidBody = new RigidBody3D
@@ -515,7 +520,7 @@ internal partial class CharacterPhysics : Node3D
             Freeze = bodyDefinition.Mass <= 0 || kinematic,
             FreezeMode = kinematic ? RigidBody3D.FreezeModeEnum.Kinematic : RigidBody3D.FreezeModeEnum.Static,
             Mass = Mathf.Clamp(bodyDefinition.Mass, MinimumBodyMass, MaximumBodyMass),
-            GravityScale = bodyDefinition.LocalGravity ? 0 : -bodyDefinition.Gravity / StandardGravity,
+            GravityScale = bodyDefinition.LocalGravity ? 0 : -gravity / StandardGravity,
             LinearDampMode = RigidBody3D.DampMode.Replace,
             AngularDampMode = RigidBody3D.DampMode.Replace,
             LinearDamp = DampingRate(bodyDefinition.LinearDamping),
@@ -560,7 +565,8 @@ internal partial class CharacterPhysics : Node3D
             parentBoneIndex,
             parentOrigin)
         {
-            IsSkirt = isSkirt
+            IsSkirt = isSkirt,
+            LocalGravityForce = gravity * rigidBody.Mass
         };
 
         if (bodyDefinition.LocalGravity && rig.UseAnimatedGravity)

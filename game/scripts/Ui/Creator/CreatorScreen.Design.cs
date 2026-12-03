@@ -109,12 +109,14 @@ public partial class CreatorScreen
     private void BuildChrome()
     {
         Theme = MakeTheme();
+        AddChild(_editorView);
+        _editorView.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var background = new ColorRect
         {
             Color = Surface,
             MouseFilter = MouseFilterEnum.Ignore
         };
-        AddChild(background);
+        _editorView.AddChild(background);
         background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _previewBackdropFallback = new GradientTexture2D
         {
@@ -135,7 +137,7 @@ public partial class CreatorScreen
             StretchMode = TextureRect.StretchModeEnum.Scale,
             Texture = _previewBackdropFallback
         };
-        AddChild(_previewBackdrop);
+        _editorView.AddChild(_previewBackdrop);
         _preview = new CharacterPreview
         {
             Name = "CreatorPreview",
@@ -146,7 +148,7 @@ public partial class CreatorScreen
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale
         };
-        AddChild(_preview);
+        _editorView.AddChild(_preview);
         _top = PanelAt();
         _nav = PanelAt();
         _inspectorPanel = PanelAt();
@@ -250,7 +252,7 @@ public partial class CreatorScreen
         {
             Name = "CreatorVoicePreview"
         };
-        AddChild(_voicePreview);
+        _editorView.AddChild(_voicePreview);
         _sectionTabs = new HBoxContainer
         {
             Position = SectionTabsPosition,
@@ -281,7 +283,7 @@ public partial class CreatorScreen
         {
             MouseFilter = MouseFilterEnum.Ignore
         };
-        AddChild(_cameraTools);
+        _editorView.AddChild(_cameraTools);
         ToolbarButton(
             _cameraTools,
             "Full body",

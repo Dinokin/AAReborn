@@ -31,7 +31,34 @@ public partial class CreatorScreen
 
     private void OpenMmdPlayer()
     {
-        MmdPlayer.Open(this, Document.ToMember(), _useCase, PreviewOutfit());
+        CloseCreatorPopover(false);
+        _voicePreview.Stop();
+        var member = Document.ToMember();
+        var player = new MmdPlayer { Name = "MmdPlayer" };
+        player.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = Surface });
+        var focus = GetViewport().GuiGetFocusOwner();
+        SetEditing(false);
+        AddChild(player);
+        player.Closed += ReturnToCreator;
+        player.ShowCharacter(member, _useCase, PreviewOutfit());
+
+        void ReturnToCreator()
+        {
+            RemoveChild(player);
+            player.QueueFree();
+            SetEditing(true);
+            if (IsInstanceValid(focus) && focus!.IsVisibleInTree())
+                focus.GrabFocus();
+        }
+    }
+
+    private void SetEditing(bool editing)
+    {
+        _editorView.Visible = editing;
+        _editorView.ProcessMode = editing ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+        SetProcess(editing);
+        SetProcessInput(editing);
+        SetProcessUnhandledKeyInput(editing);
     }
 
     private static void AddPreviewToggle(

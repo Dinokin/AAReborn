@@ -149,6 +149,7 @@ public partial class CharacterPreview : TextureRect
     {
         get; init;
     }
+    internal bool FitViewportToControl { get; init; }
     internal Rect2? CameraInputArea
     {
         get; init;
@@ -302,7 +303,7 @@ public partial class CharacterPreview : TextureRect
         }
         else
         {
-            ViewportResolution.FitWindow(_viewport, RenderSize);
+            ViewportResolution.FitWindow(_viewport, RenderSize, FitViewportToControl ? this : null);
         }
 
         _viewport.AddChild(new WorldEnvironment { Environment = _displayEnvironment });

@@ -68,6 +68,7 @@ public partial class CreatorScreen : Control
     }
 
     private CharacterPreview _preview = null!;
+    private readonly Control _editorView = new() { Name = "EditorView" };
     private Panel _top = null!, _nav = null!, _inspectorPanel = null!, _bottom = null!;
     private VBoxContainer _properties = null!;
     private TextureRect _previewBackdrop = null!;
@@ -389,7 +390,7 @@ public partial class CreatorScreen : Control
     private Panel PanelAt()
     {
         var panel = new Panel();
-        AddChild(panel);
+        _editorView.AddChild(panel);
 
         return panel;
     }

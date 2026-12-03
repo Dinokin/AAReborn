@@ -39,6 +39,8 @@ internal static partial class CharacterModel
     private const int CardFaceSlotOffset = OriginalCardFields.Face;
     private const int ChestFieldBytes = 8;
     internal const int MaximumSkirtLength = 2;
+    // DEVIATION: AA2 uses the skirt's authored gravity; the MMD player scales it so the hem settles between dance movements.
+    private const float MmdSkirtGravityScale = 10f;
     private const int FirstSkirtLiftConversationClip = 45;
     private const int LastSkirtLiftConversationClip = 47;
     private const int ShowThatConversationClip = 50;
@@ -324,7 +326,8 @@ internal static partial class CharacterModel
             var physics = new CharacterPhysics
             {
                 Name = "CharacterPhysics",
-                IsCreatorPreview = liveSliders
+                IsCreatorPreview = liveSliders,
+                SkirtGravityScale = motionPalette is null ? 1f : MmdSkirtGravityScale
             };
             model.AddChild(physics);
 

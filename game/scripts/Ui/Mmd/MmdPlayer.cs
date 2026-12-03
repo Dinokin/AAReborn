@@ -8,12 +8,12 @@ using Godot;
 
 namespace AAReborn.Ui.Mmd;
 
-public sealed partial class MmdPlayer : Window
+public sealed partial class MmdPlayer : PanelContainer
 {
     public enum Layer { Body, Camera, Lips, Expression, Gaze, Audio }
 
-    private static readonly Vector2I PreferredSize = new(1000, 680);
-    private readonly CharacterPreview _preview = new() { LightingProfile = 0, EditorInput = true, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+    internal event Action? Closed;
+    private readonly CharacterPreview _preview = new() { LightingProfile = 0, EditorInput = true, FitViewportToControl = true, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
     private readonly HSlider _timeline = new() { Step = 0, MaxValue = 0, Editable = false, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
     private readonly Button _play = new() { Text = "Play", Disabled = true };
     private readonly CheckButton _useCamera = new() { Text = "VMD camera", Disabled = true };
@@ -35,27 +35,20 @@ public sealed partial class MmdPlayer : Window
     private bool _playing;
     private bool _dragging;
 
-    internal static void Open(Control parent, RosterMember member, int useCase, CharacterModel.EncounterOutfit? outfit)
-    {
-        var window = new MmdPlayer { Name = "MmdPlayer", Title = "MMD player", Transient = true, Exclusive = true, Visible = false, Theme = parent.Theme };
-        parent.AddChild(window);
-        ModalDialogInput.PopupCentered(window, PreferredSize.Min(parent.GetWindow().Size));
-        window.ShowCharacter(member, useCase, outfit);
-    }
-
     public override void _Ready()
     {
         // Pose the character before its secondary-physics nodes run.
         ProcessPhysicsPriority = -20;
         SetPhysicsProcess(false);
         AddChild(_soundtrack);
-        var panel = new PanelContainer();
-        AddChild(panel);
-        panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var layout = new VBoxContainer();
-        panel.AddChild(layout);
+        AddChild(layout);
         var files = new HFlowContainer();
         layout.AddChild(files);
+        var back = new Button { Text = "Back to Creator" };
+        files.AddChild(back);
+        back.Pressed += () => Closed?.Invoke();
         foreach (Layer layer in Enum.GetValues<Layer>())
         {
             var button = new Button { Text = $"Load {layer.ToString().ToLowerInvariant()}" };
@@ -68,7 +61,6 @@ public sealed partial class MmdPlayer : Window
         _preview.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
         _preview.StretchMode = TextureRect.StretchModeEnum.Scale;
         layout.AddChild(_preview);
-        _preview.Resized += ResizePreview;
         var transport = new HBoxContainer();
         layout.AddChild(transport);
         transport.AddChild(_play);
@@ -85,11 +77,10 @@ public sealed partial class MmdPlayer : Window
         layout.AddChild(_status);
         AddChild(_files);
         _files.FileSelected += LoadSelected;
-        CloseRequested += QueueFree;
         RefreshFrameDisplay();
     }
 
-    private void ShowCharacter(RosterMember member, int useCase, CharacterModel.EncounterOutfit? outfit)
+    internal void ShowCharacter(RosterMember member, int useCase, CharacterModel.EncounterOutfit? outfit)
     {
         try
         {
@@ -100,7 +91,6 @@ public sealed partial class MmdPlayer : Window
             _authoredCamera = new Camera3D { Name = "MmdCamera", Near = _manualCamera.Near, Far = _manualCamera.Far };
             viewport.AddChild(_authoredCamera);
             _cameraMotion = new(_authoredCamera, MmdBodyMotion.TranslationScale(_rig.Body));
-            ResizePreview();
         }
         catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
         {
@@ -110,9 +100,13 @@ public sealed partial class MmdPlayer : Window
         }
     }
 
-    private void ResizePreview()
+    public override void _Input(InputEvent input)
     {
-        _preview.ResizeEditorViewport((Vector2I)_preview.Size);
+        if (!_files.Visible && input is InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false })
+        {
+            GetViewport().SetInputAsHandled();
+            Closed?.Invoke();
+        }
     }
 
     private void PickFile(Layer layer)
