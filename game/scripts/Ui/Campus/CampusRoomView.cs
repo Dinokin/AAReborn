@@ -725,8 +725,17 @@ public partial class CampusRoomView : Control
         viewportImage.AddChild(viewport);
         ViewportResolution.FitWindow(viewport, FrameSize);
         viewportImage.Texture = viewport.GetTexture();
+        viewportImage.VisibilityChanged += RefreshViewportUpdateMode;
 
         return viewport;
+
+        void RefreshViewportUpdateMode()
+        {
+            // WhenVisible waits until the texture has been sampled, leaving the first room frame undrawn.
+            viewport.RenderTargetUpdateMode = viewportImage.IsVisibleInTree()
+                ? SubViewport.UpdateMode.WhenParentVisible
+                : SubViewport.UpdateMode.WhenVisible;
+        }
     }
 
     private static Camera3D MakeCamera(float[] cameraValues)
