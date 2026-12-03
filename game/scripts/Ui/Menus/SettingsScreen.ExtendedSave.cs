@@ -9,7 +9,7 @@ public partial class SettingsScreen
 {
     private const string AdditionalBoardArt = "sp_16_03_00.bmp";
     private const string SoundBoardArt = "sp_16_01_00.bmp";
-    private const int SaveSettingsTitleFontSize = 28;
+    private const int SaveSettingsTitleFontSize = 30;
     private const int SaveSettingsFontSize = 20;
     private const int SavePeriodsTop = 212;
     private const int SaveLabelLeft = 110;
@@ -31,25 +31,28 @@ public partial class SettingsScreen
     private const int SaveShadowLabelFontSize = 18;
     private const int SavePanelBorder = 10;
     private const int SaveFocusWidth = 2;
-    private const int SaveLabelOutline = 2;
+    private const int SaveLabelOutline = 1;
+    private const int SaveLabelShadowOffset = 1;
     private const int SaveLabelTopOffset = 2;
     private const int SavePickerFrameBorder = 4;
     private const int SavePickerHorizontalPadding = 8;
     private const int SavePickerVerticalPadding = 2;
     private const int SavePickerMenuItemGap = 6;
-    private const float SaveHeadingEmbolden = 0.45f;
     private const float SaveDisabledAlpha = 0.55f;
     private static readonly Rect2 SaveHeadingBackground = new(566, 98, 462, 40);
     private static readonly Rect2 SaveHeadingCover = new(97, 98, 462, 40);
-    private static readonly Rect2 SaveHeadingBounds = new(110, 101, 400, 40);
-    private static readonly Rect2 SavePanelArt = new(63, 265, 1155, 343);
-    private static readonly Rect2 SavePeriodsBounds = new(63, 140, 1155, 468);
+    private static readonly Rect2 SaveHeadingBounds = new(111, 100, 400, 40);
+    private static readonly Rect2 SaveUpperPanelBounds = new(78, 180, 1124, 96);
+    private static readonly Rect2 SaveUpperPanelStrip = new(614, 180, 40, 96);
+    private static readonly Rect2 SaveLowerPanelBounds = new(78, 276, 1124, 324);
+    private static readonly Rect2 SavePickerPanelArt = new(63, 265, 1155, 343);
     private static readonly Rect2 SaveDividerSource = new(107, 225, 502, 3);
     private static readonly Rect2 SaveCheckboxSource = new(403, 201, 18, 18);
     private static readonly Rect2 SaveCheckboxOutline = new(3, 10, 18, 18);
     private static readonly Vector2 SaveLabelSize = new(250, 32);
-    private static readonly Color SaveLabelColor = new("#f4fcff");
-    private static readonly Color SaveLabelShadow = new("#17351f");
+    private static readonly Color SaveLabelOutlineColor = new(0, 0, 0, 0.15f);
+    private static readonly Color SaveLabelShadow = new(0, 0, 0, 0.78f);
+    private static readonly Color SaveFieldOutlineColor = new(0, 0, 0, 0.55f);
     private static readonly Color SaveFocusColor = new("#c4efff");
     private static readonly Color SavePickerHover = new("#527b43");
     private static readonly Color SavePickerDisabledText = new("#ced8cc");
@@ -62,29 +65,31 @@ public partial class SettingsScreen
 
     private void BuildExtendedSave(Control page, bool desktopResolution)
     {
-        // Use the original settings frame and blank panel artwork without its baked-in controls.
         AddSprite(page, SaveHeadingCover, SaveArtRegion(AdditionalBoardArt, SaveHeadingBackground));
-        var panelArt = SaveArtRegion(SoundBoardArt, SavePanelArt);
-        AddSavePanel(page, panelArt);
-
-        var headingFont = new FontVariation
-        {
-            BaseFont = page.GetThemeFont("font"),
-            VariationEmbolden = SaveHeadingEmbolden,
-        };
-        AddSaveLabel(page, "Additional Functions 4", SaveHeadingBounds, SaveSettingsTitleFontSize).AddThemeFontOverride("font", headingFont);
+        AddSavePanel(page);
 
         var focusStyle = new StyleBoxFlat { DrawCenter = false, BorderColor = SaveFocusColor };
         focusStyle.SetBorderWidthAll(SaveFocusWidth);
         var divider = SaveArtRegion(AdditionalBoardArt, SaveDividerSource);
         var checkboxFrame = SaveArtRegion(AdditionalBoardArt, SaveCheckboxSource);
-        var pickerTheme = BuildDisplayPickerTheme(panelArt, checkboxFrame, focusStyle);
+        var pageTheme = BuildExtendedSaveTheme(SaveArtRegion(SoundBoardArt, SavePickerPanelArt), checkboxFrame, focusStyle);
+        const string settingsFontFamily = "Gill Sans MT";
+        var settingsFont = new SystemFont { FontNames = [settingsFontFamily] };
+        if (settingsFont.GetFontName() == settingsFontFamily)
+        {
+            settingsFont.Fallbacks = [page.GetThemeFont("font")];
+            pageTheme.DefaultFont = settingsFont;
+        }
+        page.Theme = pageTheme;
+        AddSaveLabel(page, "ADDITIONAL FUNCTIONS 4", SaveHeadingBounds, SaveSettingsTitleFontSize).Material = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/settings_heading.gdshader"),
+        };
 
         var left = AddExtendedColumn(page, SaveLabelLeft);
         var right = AddExtendedColumn(page, EncounterAiLabelLeft);
         var resolutionRow = AddRow(left);
         var resolutionCell = AddSettingsCell(resolutionRow, 0, SaveFramerateLeft);
-        resolutionCell.Theme = pickerTheme;
         BuildResolutionPicker(resolutionCell, desktopResolution ? AddRow(left) : null);
         var framerateCell = AddSettingsCell(resolutionRow, SaveFramerateLeft, SaveColumnWidth - SaveFramerateLeft);
         AddSaveNumber(framerateCell, GameSettings.FramerateKey, "Framerate", SaveTrailingNumberLeft - SaveFramerateLeft);
@@ -103,7 +108,6 @@ public partial class SettingsScreen
         }
 
         var qualityRow = AddRow(left);
-        qualityRow.Theme = pickerTheme;
         BuildAntialiasingPicker(AddSettingsCell(qualityRow, 0));
         BuildShadowResolutionPicker(AddSettingsCell(qualityRow, SaveHalfColumnWidth));
 
@@ -308,21 +312,33 @@ public partial class SettingsScreen
         return picker;
     }
 
-    private Theme BuildDisplayPickerTheme(Texture2D panelArt, Texture2D checkboxFrame, StyleBox focus)
+    private Theme BuildExtendedSaveTheme(Texture2D panelArt, Texture2D checkboxFrame, StyleBox focus)
     {
+        const string label = "Label";
+        const string field = "LineEdit";
         const string option = "OptionButton";
         const string menu = "PopupMenu";
         var fieldArt = SaveArtRegion(AdditionalBoardArt, new Rect2(PeriodNumberPosition, SettingsNumberSize));
         var theme = new Theme();
+        theme.SetColor("font_color", label, Colors.White);
+        theme.SetColor("font_outline_color", label, SaveLabelOutlineColor);
+        theme.SetColor("font_shadow_color", label, SaveLabelShadow);
+        theme.SetConstant("outline_size", label, SaveLabelOutline);
+        theme.SetConstant("shadow_offset_x", label, SaveLabelShadowOffset);
+        theme.SetConstant("shadow_offset_y", label, SaveLabelShadowOffset);
+        theme.SetConstant("shadow_outline_size", label, 0);
+        theme.SetColor("font_outline_color", field, SaveFieldOutlineColor);
+        theme.SetConstant("outline_size", field, SaveLabelOutline);
+
         theme.SetStylebox("normal", option, FieldStyle(Colors.White));
         theme.SetStylebox("hover", option, FieldStyle(new Color(1.12f, 1.12f, 1.12f)));
         theme.SetStylebox("pressed", option, FieldStyle(new Color("#d6e7d2")));
         theme.SetStylebox("disabled", option, FieldStyle(new Color("#aab7a6")));
         theme.SetStylebox("focus", option, focus);
-        theme.SetColor("font_color", option, SaveLabelColor);
-        theme.SetColor("font_hover_color", option, SaveLabelColor);
-        theme.SetColor("font_pressed_color", option, SaveLabelColor);
-        theme.SetColor("font_focus_color", option, SaveLabelColor);
+        theme.SetColor("font_color", option, Colors.White);
+        theme.SetColor("font_hover_color", option, Colors.White);
+        theme.SetColor("font_pressed_color", option, Colors.White);
+        theme.SetColor("font_focus_color", option, Colors.White);
         theme.SetColor("font_disabled_color", option, SavePickerDisabledText);
         theme.SetConstant("arrow_margin", option, SavePickerHorizontalPadding);
         theme.SetConstant("modulate_arrow", option, 1);
@@ -331,15 +347,15 @@ public partial class SettingsScreen
         panel.SetTextureMarginAll(SavePanelBorder);
         theme.SetStylebox("panel", menu, panel);
         theme.SetStylebox("hover", menu, new StyleBoxFlat { BgColor = SavePickerHover });
-        theme.SetColor("font_color", menu, SaveLabelColor);
-        theme.SetColor("font_hover_color", menu, SaveLabelColor);
+        theme.SetColor("font_color", menu, Colors.White);
+        theme.SetColor("font_hover_color", menu, Colors.White);
         theme.SetConstant("v_separation", menu, SavePickerMenuItemGap);
         theme.SetIcon("radio_checked", menu, _textures["sp_16_00_04.tga"]);
         theme.SetIcon("radio_unchecked", menu, checkboxFrame);
         foreach (string controlType in new[] { option, menu })
         {
             theme.SetFontSize("font_size", controlType, SaveSettingsFontSize);
-            theme.SetColor("font_outline_color", controlType, SaveLabelShadow);
+            theme.SetColor("font_outline_color", controlType, SaveFieldOutlineColor);
             theme.SetConstant("outline_size", controlType, SaveLabelOutline);
         }
 
@@ -370,18 +386,17 @@ public partial class SettingsScreen
         AddNumber(row, key, label, position);
     }
 
-    private static void AddSavePanel(Control page, Texture2D artwork)
+    private void AddSavePanel(Control page)
     {
-        var panel = new NinePatchRect
+        // Keep each source at its original Y coordinate so the panel retains AA2's gradient.
+        var upperPanel = new NinePatchRect
         {
-            Texture = artwork,
-            PatchMarginLeft = SavePanelBorder,
-            PatchMarginTop = SavePanelBorder,
-            PatchMarginRight = SavePanelBorder,
-            PatchMarginBottom = SavePanelBorder,
+            Texture = SaveArtRegion(AdditionalBoardArt, SaveUpperPanelStrip),
+            AxisStretchHorizontal = NinePatchRect.AxisStretchMode.Tile,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        Place(page, panel, SavePeriodsBounds);
+        Place(page, upperPanel, SaveUpperPanelBounds);
+        AddSprite(page, SaveLowerPanelBounds, SaveArtRegion(SoundBoardArt, SaveLowerPanelBounds));
     }
 
     private AtlasTexture SaveArtRegion(string file, Rect2 region)
@@ -406,9 +421,6 @@ public partial class SettingsScreen
             VerticalAlignment = VerticalAlignment.Center,
         };
         label.AddThemeFontSizeOverride("font_size", fontSize);
-        label.AddThemeColorOverride("font_color", SaveLabelColor);
-        label.AddThemeColorOverride("font_outline_color", SaveLabelShadow);
-        label.AddThemeConstantOverride("outline_size", SaveLabelOutline);
         Place(page, label, bounds);
 
         return label;
