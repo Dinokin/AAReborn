@@ -113,13 +113,6 @@ internal sealed partial class AauModuleSession
 
     private static string ModifierKey(string stat, string name)
     {
-        // AAU narrows each UTF-16 code unit to a byte for its JSON object key.
-        return stat + "/" + string.Create(name.Length, name, Narrow);
-
-        static void Narrow(Span<char> destination, string source)
-        {
-            for (int index = 0; index < source.Length; index++)
-                destination[index] = (char)(byte)source[index];
-        }
+        return stat + "/" + (NeedsNarrowStorageKey(name) ? NarrowStorageKey(name) : name);
     }
 }

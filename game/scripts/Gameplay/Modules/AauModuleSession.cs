@@ -62,6 +62,7 @@ internal sealed partial class AauModuleSession
     private AauEncounterResume? _restoringEncounter;
     private readonly Dictionary<int, Guid> _openingRoster = [];
     private readonly Dictionary<string, AauStoredValue> _classStorage;
+    private readonly bool _usesImportedStorageKeys;
     private AauExecutionBudget? _eventBudget;
     private int _dispatchDepth;
     private bool _limitAttributed;
@@ -75,6 +76,7 @@ internal sealed partial class AauModuleSession
         _restoringWorld = loaded?.World;
         _restoringEncounter = loaded?.Encounter;
         _classStorage = loaded is null ? new(StringComparer.Ordinal) : new(loaded.ClassStorage, StringComparer.Ordinal);
+        _usesImportedStorageKeys = _classStorage.ContainsKey(AauModuleSave.ImportedStorageKey);
         _compatibility = new(game, _members, _classStorage, CurrentRoom);
         if (_restoringWorld is { } world)
             RestoreWorld(world);

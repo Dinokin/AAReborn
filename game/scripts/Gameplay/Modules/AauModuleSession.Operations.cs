@@ -142,17 +142,18 @@ internal sealed partial class AauModuleSession
             if (!Session._members.TryGetValue(operands[0].Integer, out var member))
                 return;
 
-            member.Store(operands[1].String, operands[2]);
+            member.Store(ResolveStorageKey(member.Storage, operands[1].String), operands[2]);
         }
 
         internal void RemoveCard(AauValue[] operands, AauValueKind kind)
         {
             if (!Session._members.TryGetValue(operands[0].Integer, out var member))
                 return;
-            if (!member.Storage.TryGetValue(operands[1].String, out var existing) || existing.Type != kind)
+            string key = ResolveStorageKey(member.Storage, operands[1].String);
+            if (!member.Storage.TryGetValue(key, out var existing) || existing.Type != kind)
                 return;
 
-            member.Storage.Remove(operands[1].String);
+            member.Storage.Remove(key);
             member.StorageChanged = true;
         }
 
@@ -163,12 +164,13 @@ internal sealed partial class AauModuleSession
 
         internal void WriteClass(AauValue[] operands)
         {
-            Session._classStorage[operands[0].String] = operands[1];
+            var storage = Session._classStorage;
+            storage[ResolveStorageKey(storage, operands[0].String)] = operands[1];
         }
 
-        private static AauValue ReadStoredValue(Dictionary<string, AauStoredValue> storage, string key, AauValue fallback)
+        private AauValue ReadStoredValue(Dictionary<string, AauStoredValue> storage, string key, AauValue fallback)
         {
-            if (!storage.TryGetValue(key, out var stored))
+            if (!storage.TryGetValue(key, out var stored) && (!NeedsImportedStorageKey(key) || !storage.TryGetValue(NarrowStorageKey(key), out stored)))
                 return fallback;
 
             return (stored.Type, fallback.Type) switch
@@ -177,6 +179,37 @@ internal sealed partial class AauModuleSession
                 (AauValueKind.Float, AauValueKind.Integer) => new(unchecked((int)stored.Float)),
                 _ => stored.Type == fallback.Type ? stored.Scalar : fallback
             };
+        }
+
+        private string ResolveStorageKey(Dictionary<string, AauStoredValue> storage, string key)
+        {
+            if (!NeedsImportedStorageKey(key) || storage.ContainsKey(key))
+                return key;
+
+            string narrowed = NarrowStorageKey(key);
+            return storage.ContainsKey(narrowed) ? narrowed : key;
+        }
+
+        private bool NeedsImportedStorageKey(string key)
+        {
+            return Session._usesImportedStorageKeys && NeedsNarrowStorageKey(key);
+        }
+    }
+
+    private static bool NeedsNarrowStorageKey(string key)
+    {
+        return key.AsSpan().IndexOfAnyInRange('\u0100', char.MaxValue) >= 0;
+    }
+
+    private static string NarrowStorageKey(string key)
+    {
+        // AAU narrows each UTF-16 code unit to a byte for its JSON object key.
+        return string.Create(key.Length, key, Narrow);
+
+        static void Narrow(Span<char> destination, string source)
+        {
+            for (int index = 0; index < source.Length; index++)
+                destination[index] = (char)(byte)source[index];
         }
     }
 
