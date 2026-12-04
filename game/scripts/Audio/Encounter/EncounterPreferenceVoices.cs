@@ -39,7 +39,10 @@ internal sealed class EncounterPreferenceVoices
     {
         var entries = OriginalPreferenceVoiceCatalog.Read(tableBytes);
         _leaders = entries.Where(static entry => entry.Key.StartsWith('A')).ToArray();
-        _byKey = entries.ToDictionary(static preferenceEntry => preferenceEntry.Key, StringComparer.OrdinalIgnoreCase);
+        _byKey = new(entries.Length, StringComparer.OrdinalIgnoreCase);
+        // 0x498AD0 assigns each row to its key in order, so links resolve to the last matching row.
+        foreach (var entry in entries)
+            _byKey[entry.Key] = entry;
     }
 
     // 498E20 selects an eligible A entry, then one of its eligible linked B entries.
