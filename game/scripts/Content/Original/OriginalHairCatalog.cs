@@ -16,7 +16,6 @@ internal static class OriginalHairCatalog
     private const int RegistryIdColumn = 1;
     private const int HairRegistryArchiveColumn = 5;
     private const int RegistryModelColumn = 6;
-    private const int MaximumHairId = 255;
     private const int HairRowCount = 256;
 
     internal static byte[]? ReadStock(int kind)
@@ -48,7 +47,7 @@ internal static class OriginalHairCatalog
             foreach (string line in ShiftJis.GetString(bytes).Split('\n'))
             {
                 var columns = line.TrimEnd('\r').Split('\t');
-                if (columns.Length >= HairRegistryMinimumColumnCount && int.TryParse(columns[RegistryIdColumn], out int id) && id is > 0 and <= MaximumHairId && columns[RegistryModelColumn].EndsWith(".xx", StringComparison.OrdinalIgnoreCase))
+                if (columns.Length >= HairRegistryMinimumColumnCount && int.TryParse(columns[RegistryIdColumn], out int id) && id > 0 && columns[RegistryModelColumn].EndsWith(".xx", StringComparison.OrdinalIgnoreCase))
                     yield return new(id, columns[HairRegistryArchiveColumn], columns[RegistryModelColumn], columns[9]);
             }
         }

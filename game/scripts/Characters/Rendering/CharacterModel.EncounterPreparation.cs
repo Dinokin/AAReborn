@@ -37,6 +37,7 @@ internal static partial class CharacterModel
             var (member, style, wardrobe, bodyVariant) = request;
             var card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
             var fields = RosterCard.NativeFields(card);
+            var hairSlots = member.HairForStyle(style);
             bool male = (style is null ? member.Gender : RosterCard.CardGender(card)) == 0;
             string sex = male ? "S" : "A";
             string prefix = sex + "00";
@@ -92,7 +93,7 @@ internal static partial class CharacterModel
 
             for (int part = 0; part < HairPartCount; part++)
             {
-                result.ReadHairPart(new(part, fields[OriginalCardFields.Hair0 + part], fields[OriginalCardFields.HairFlip0 + part]), overrides, cancellation);
+                result.ReadHairPart(HairKey.FromCard(fields, hairSlots, part), overrides, cancellation);
                 if (overrides is not null)
                     foreach (var extra in overrides.ExtraHair(part))
                         result.ReadHairPart(new(part, extra.Slot, extra.Flip), overrides, cancellation);
@@ -130,7 +131,7 @@ internal static partial class CharacterModel
                 return;
 
             cancellation.ThrowIfCancellationRequested();
-            var loaded = ReadHair(key.Part, key.Slot, key.Flip, overrides);
+            var loaded = ReadHair(key, overrides);
             Hair.Add(key, loaded);
             if (loaded is not { } hair)
                 return;
@@ -201,7 +202,16 @@ internal static partial class CharacterModel
         internal bool Conversation { get; init; }
     }
 
-    internal readonly record struct HairKey(int Part, byte Slot, byte Flip);
+    internal readonly record struct HairKey(int Part, int Slot, byte Flip, byte Fallback = ExtendedHairSlots.LegacyFallback)
+    {
+        internal static HairKey FromCard(ReadOnlySpan<byte> fields, ExtendedHairSlots hair, int part)
+        {
+            byte nativeSlot = fields[OriginalCardFields.Hair0 + part];
+            int slot = hair.Resolve(part, nativeSlot);
+
+            return new(part, slot, fields[OriginalCardFields.HairFlip0 + part], slot > byte.MaxValue ? nativeSlot : ExtendedHairSlots.LegacyFallback);
+        }
+    }
     internal readonly record struct BodyModelKey(string Prefix, int Height, int Slot, int Variant)
     {
         internal bool Male => Prefix == "S00";
