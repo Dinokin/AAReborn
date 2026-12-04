@@ -1,6 +1,5 @@
 using AAReborn.Content.Original;
 using System.Buffers.Binary;
-using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Godot;
 using AAReborn.AssetLoading;
@@ -77,7 +76,6 @@ internal static partial class CharacterModel
         private readonly record struct UnlitOptions(UnlitDrawMode DrawMode, bool SharpDecal, bool TwoSided, float AlphaCutoff);
 
         private const int MaximumPatternId = 999;
-        private const float DefaultCutoutThreshold = 0.5f;
         private const byte SurfaceBlendMask = 0x1c;
         private const byte SurfaceDefaultBlend = 0;
         private const byte SurfaceAdditiveBlend = 0x04;
@@ -135,10 +133,6 @@ internal static partial class CharacterModel
         }
         private readonly record struct Pattern(ImageTexture Decal, ImageTexture? Ramp);
         private readonly record struct HairGlossProjection(ulong Material, ulong Skeleton, int Bone, XxHairGloss Settings);
-        private sealed record TextureAlpha(bool Cutout);
-        private static readonly TextureAlpha OpaqueTexture = new(false);
-        private static readonly TextureAlpha CutoutTexture = new(true);
-        private static readonly ConditionalWeakTable<ImageTexture, TextureAlpha> UploadedAlpha = new();
 
         private readonly Dictionary<string, ImageTexture?> _textures = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, (AssetFile? AssetSource, Color Tint, ImageTexture? Texture)> _garmentTextures =
@@ -720,12 +714,11 @@ internal static partial class CharacterModel
                 texture = ApplySkinLiquid(part, texture);
             }
 
-            // AA2's generated garment alpha comes from the palette. The mesh still selects alpha testing and blending.
-            bool cutout = !generatedGarmentDecal && TextureHasCutout(texture);
             int surfaceBlend = surface.Flags & SurfaceBlendMask;
             bool materialAlpha = surfaceBlend == SurfaceDefaultBlend && native.Color.A != 1f;
             bool alphaBlend = tights || materialAlpha || surfaceBlend == SurfaceAlphaBlend;
-            float cutoff = surface.AlphaCutoff > 0 ? surface.AlphaCutoff / (float)byte.MaxValue : cutout && !alphaBlend ? DefaultCutoutThreshold : 0f;
+            // AA2 selects alpha testing per submesh, including when opaque and blended draws share a decal.
+            float cutoff = surface.AlphaCutoff / (float)byte.MaxValue;
             if (tights && cutoff == 0)
                 cutoff = MinimumVisibleTightsOpacity;
 
@@ -890,9 +883,7 @@ internal static partial class CharacterModel
                 bool sharp = part is "meL" or "meR" or "mehi" or "meref" || (GarmentPart)garment == GarmentPart.Socks;
                 var color = part == "kutibil" ? new Color(1, 1, 1, _lipOpacity) : albedo;
 
-                float unlitCutoff = tights || (garment >= 0 && surface.AlphaCutoff > 0) || (!useAlpha && !additive && cutout) ? cutoff : 0f;
-
-                return OrderedUnlitMaterial(native.Name, texture, color, new(mode, sharp, surface.TwoSided, unlitCutoff));
+                return OrderedUnlitMaterial(native.Name, texture, color, new(mode, sharp, surface.TwoSided, cutoff));
             }
         }
 
@@ -1541,7 +1532,7 @@ internal static partial class CharacterModel
                 Image.Format.Rgba8,
                 pixels);
 
-            return UploadMaterialTexture(image);
+            return ImageTexture.CreateFromImage(image);
 
             static byte Lighten(float channel, float shift)
             {
@@ -1668,7 +1659,7 @@ internal static partial class CharacterModel
 
             image.FixAlphaEdges();
             image.GenerateMipmaps();
-            var texture = UploadMaterialTexture(image);
+            var texture = ImageTexture.CreateFromImage(image);
             texture.ResourceName = name;
             _textures.Add(skinTextureCacheKey, texture);
 
@@ -1794,7 +1785,7 @@ internal static partial class CharacterModel
         {
             using var prepared = palette == Palette.None ? PredecodedTextures?.Open(name, textureBytes) : null;
             if (prepared is not null)
-                return UploadMaterialTexture(prepared);
+                return ImageTexture.CreateFromImage(prepared);
 
             var file = new AssetFile(name, textureBytes);
             using var image = CharacterTextureFormat.DecodeImage(file);
@@ -1818,29 +1809,7 @@ internal static partial class CharacterModel
             image.FixAlphaEdges();
             image.GenerateMipmaps();
 
-            return UploadMaterialTexture(image);
-        }
-
-        private static ImageTexture UploadMaterialTexture(Image image)
-        {
-            bool cutout = image.DetectAlpha() is Image.AlphaMode.Blend or Image.AlphaMode.Bit;
-            var texture = ImageTexture.CreateFromImage(image);
-            UploadedAlpha.Add(texture, cutout ? CutoutTexture : OpaqueTexture);
-
-            return texture;
-        }
-
-        private static bool TextureHasCutout(ImageTexture? texture)
-        {
-            if (texture is null)
-                return false;
-            if (UploadedAlpha.TryGetValue(texture, out var alpha))
-                return alpha.Cutout;
-
-            // Animated and composited textures can replace their pixels in place.
-            using var image = texture.GetImage();
-
-            return image?.DetectAlpha() is Image.AlphaMode.Blend or Image.AlphaMode.Bit;
+            return ImageTexture.CreateFromImage(image);
         }
 
         private static void SoftenLowerLipShade(Image image)
