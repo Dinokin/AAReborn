@@ -10,6 +10,11 @@ internal sealed partial class MmdSkirtCloth
     private const int MaximumSlices = LegSlices * 4;
     private const float MaximumContactThighFraction = 0.25f;
     private const float AttachmentBlendSlices = 6f;
+    private const float MinimumContactDisplacement = 0.001f;
+    private const float RefinementMarginSlices = 0.6f;
+    private const int ContactPasses = 2;
+    private const int ClearanceSteps = 6;
+    private const int ClearanceBisections = 3;
     private static readonly Vector2[] Rays = MakeRays();
 
     private sealed class Palette(Skin skin)
@@ -30,6 +35,10 @@ internal sealed partial class MmdSkirtCloth
         internal readonly Vector3[] Corrected = (Vector3[])Surface.Original.Clone();
         internal readonly float[] RestOverlap = new float[Surface.Original.Length + Surface.Triangles.Length / 3];
         internal readonly float[] Displacement = new float[Surface.Original.Length];
+        internal readonly Vector3[] BindOutward = new Vector3[Surface.Original.Length];
+        internal readonly Vector3[] Direction = new Vector3[Surface.Original.Length];
+        internal readonly Vector3[] Offset = new Vector3[Surface.Original.Length];
+        internal readonly float[] Clearance = new float[Surface.Original.Length];
         internal bool Changed;
     }
 
@@ -152,7 +161,9 @@ internal sealed partial class MmdSkirtCloth
         var leftAxis = (_rig.GetBoneGlobalPose(_left.Knee).Origin - leftHip).Normalized();
         var rightAxis = (_rig.GetBoneGlobalPose(_right.Knee).Origin - rightHip).Normalized();
         var legAxis = (leftAxis + rightAxis).Normalized();
-        var contactBasis = new Basis(legAxis.IsZeroApprox() ? Quaternion.Identity : Quaternion.Identity.Slerp(new Quaternion(legAxis, Vector3.Down), Mathf.Clamp(leftAxis.Dot(rightAxis), 0f, 1f)));
+        var waistDown = _rig.GetBoneGlobalPose(_waist).Basis.Orthonormalized() * (_waistRest.Inverse() * Vector3.Down);
+        var contactAxis = (waistDown + legAxis).Normalized();
+        var contactBasis = new Basis(new Quaternion(contactAxis.IsZeroApprox() ? waistDown : contactAxis, Vector3.Down));
         foreach (var palette in _palettes)
             for (int i = 0; i < palette.Poses.Length; i++)
             {
@@ -183,8 +194,12 @@ internal sealed partial class MmdSkirtCloth
                 var upright = contactBasis.Transposed();
                 for (int i = 0; i < garment.Mobility.Length; i++)
                 {
-                    float below = pinHeight - (upright * surface.Posed[i]).Y;
+                    var point = surface.Posed[i];
+                    float below = pinHeight - (upright * point).Y;
                     garment.Mobility[i] = Mathf.Max(Mathf.Min(1f, garment.Mobility[i] * 2f), Mathf.SmoothStep(0f, _rowHeight * AttachmentBlendSlices, below));
+                    var basis = SkinBasis(surface, i);
+                    if (!Mathf.IsZeroApprox(basis.Determinant()))
+                        garment.BindOutward[i] = basis.Inverse() * new Vector3(point.X, 0f, point.Z).Normalized();
                 }
             }
             for (int i = 0; i < surface.Posed.Length; i++)
@@ -201,40 +216,162 @@ internal sealed partial class MmdSkirtCloth
             }
             if (binding)
                 continue;
-            bool changed = false;
-            for (int i = 0; i < garment.Corrected.Length; i++)
-            {
-                garment.Corrected[i] = surface.Original[i];
-                float gap = garment.Displacement[i] * garment.Mobility[i];
-                if (gap <= 0f)
-                    continue;
-                var point = surface.Posed[i];
-                var radial = new Vector2(point.X, point.Z);
-                float radius = radial.Length();
-                if (radius <= Mathf.Epsilon)
-                    continue;
-
-                var basis = new Basis(Vector3.Zero, Vector3.Zero, Vector3.Zero);
-                for (int w = i * surface.Stride, end = w + surface.Stride; w < end; w++)
-                {
-                    float weight = surface.Weights[w];
-                    if (weight <= 0f)
-                        continue;
-                    var influence = surface.Palette.Poses[surface.Bones[w]].Basis;
-                    basis.X += influence.X * weight;
-                    basis.Y += influence.Y * weight;
-                    basis.Z += influence.Z * weight;
-                }
-                if (Mathf.IsZeroApprox(basis.Determinant()))
-                    continue;
-                // Undo only the blended skin basis so the renderer can apply the original weights, materials and pose once.
-                garment.Corrected[i] += basis.Inverse() * (new Vector3(radial.X, 0f, radial.Y) * (gap / radius));
-                changed = true;
-            }
-            if (changed || garment.Changed)
-                garment.Mesh.SurfaceUpdateVertexRegion(garment.Index, 0, MemoryMarshal.AsBytes(garment.Corrected.AsSpan()));
-            garment.Changed = changed;
+            ApplyFabricContact(garment);
         }
+    }
+
+    private void ApplyFabricContact(Fabric garment)
+    {
+        var surface = garment.Surface;
+        bool refine = false;
+        Array.Clear(garment.Direction);
+        for (int i = 0; i < surface.Posed.Length; i++)
+        {
+            float displacement = garment.Displacement[i];
+            refine |= displacement > MinimumContactDisplacement;
+            float gap = displacement * garment.Mobility[i];
+            if (gap <= 0f)
+            {
+                garment.Offset[i] = Vector3.Zero;
+                continue;
+            }
+            var point = surface.Posed[i];
+            var radial = new Vector3(point.X, 0f, point.Z).Normalized();
+            garment.Offset[i] = radial * gap;
+            surface.Posed[i] += garment.Offset[i];
+        }
+        if (refine)
+            RefineFabricContact(garment);
+
+        bool changed = false;
+        for (int i = 0; i < garment.Corrected.Length; i++)
+        {
+            garment.Corrected[i] = surface.Original[i];
+            if (garment.Offset[i].IsZeroApprox())
+                continue;
+            var basis = SkinBasis(surface, i);
+            if (Mathf.IsZeroApprox(basis.Determinant()))
+                continue;
+            // Undo only the blended skin basis so the renderer can apply the original weights, materials and pose once.
+            garment.Corrected[i] += basis.Inverse() * garment.Offset[i];
+            changed = true;
+        }
+        if (changed || garment.Changed)
+            garment.Mesh.SurfaceUpdateVertexRegion(garment.Index, 0, MemoryMarshal.AsBytes(garment.Corrected.AsSpan()));
+        garment.Changed = changed;
+    }
+
+    private void RefineFabricContact(Fabric garment)
+    {
+        var surface = garment.Surface;
+        var posed = surface.Posed;
+        for (int pass = 0; pass < ContactPasses; pass++)
+        {
+            for (int i = 0; i < posed.Length; i++)
+                garment.Clearance[i] = garment.Displacement[i] >= MinimumContactDisplacement ? ClearanceAlong(posed[i], ContactDirection(garment, i), garment.RestOverlap[i]) : 0f;
+
+            // A folded knee can pass through a large triangle even when all three corners clear it.
+            for (int t = 0; t < surface.Triangles.Length; t += 3)
+            {
+                int a = surface.Triangles[t], b = surface.Triangles[t + 1], c = surface.Triangles[t + 2];
+                if (Mathf.Max(garment.Displacement[a], Mathf.Max(garment.Displacement[b], garment.Displacement[c])) < MinimumContactDisplacement)
+                    continue;
+                float rest = garment.RestOverlap[posed.Length + t / 3];
+                var direction = (ContactDirection(garment, a) + ContactDirection(garment, b) + ContactDirection(garment, c)).Normalized();
+                float face = ClearanceAlong((posed[a] + posed[b] + posed[c]) / 3f, direction, rest);
+                float ab = EdgeClearance(garment, a, b, rest);
+                float bc = EdgeClearance(garment, b, c, rest);
+                float ca = EdgeClearance(garment, c, a, rest);
+                garment.Clearance[a] = Mathf.Max(garment.Clearance[a], Mathf.Max(face, Mathf.Max(ca, ab)));
+                garment.Clearance[b] = Mathf.Max(garment.Clearance[b], Mathf.Max(face, Mathf.Max(ab, bc)));
+                garment.Clearance[c] = Mathf.Max(garment.Clearance[c], Mathf.Max(face, Mathf.Max(bc, ca)));
+            }
+            bool moved = false;
+            for (int i = 0; i < posed.Length; i++)
+            {
+                float distance = garment.Clearance[i] * garment.Mobility[i];
+                if (distance <= 0f)
+                    continue;
+                var offset = garment.Direction[i] * distance;
+                garment.Offset[i] += offset;
+                posed[i] += offset;
+                moved = true;
+            }
+            if (!moved)
+                break;
+        }
+    }
+
+    private static Vector3 ContactDirection(Fabric garment, int vertex)
+    {
+        ref var direction = ref garment.Direction[vertex];
+        if (direction == Vector3.Zero)
+        {
+            var point = garment.Surface.Posed[vertex];
+            var radial = new Vector3(point.X, 0f, point.Z).Normalized();
+            var outward = (SkinBasis(garment.Surface, vertex) * garment.BindOutward[vertex]).Normalized();
+            direction = (radial + outward).Normalized();
+        }
+
+        return direction;
+    }
+
+    private float EdgeClearance(Fabric garment, int a, int b, float rest)
+    {
+        var posed = garment.Surface.Posed;
+        return ClearanceAlong((posed[a] + posed[b]) * 0.5f, (garment.Direction[a] + garment.Direction[b]).Normalized(), rest);
+    }
+
+    private float ClearanceAlong(Vector3 point, Vector3 direction, float rest)
+    {
+        if (!InsideLeg(point, rest))
+            return 0f;
+        float limit = _rowHeight * LegSlices * MaximumContactThighFraction;
+        float lower = 0f;
+        for (int step = 1; step <= ClearanceSteps; step++)
+        {
+            float upper = limit * step / ClearanceSteps;
+            if (!InsideLeg(point + direction * upper, rest))
+            {
+                for (int i = 0; i < ClearanceBisections; i++)
+                {
+                    float middle = (lower + upper) * 0.5f;
+                    if (InsideLeg(point + direction * middle, rest))
+                        lower = middle;
+                    else
+                        upper = middle;
+                }
+
+                return upper;
+            }
+            lower = upper;
+        }
+
+        return limit;
+    }
+
+    private bool InsideLeg(Vector3 point, float rest)
+    {
+        var radial = new Vector2(point.X, point.Z);
+        float skin = RadiusAt(radial, point.Y);
+        return skin > 0f && skin - radial.Length() + _rowHeight * RefinementMarginSlices > rest;
+    }
+
+    private static Basis SkinBasis(Surface surface, int vertex)
+    {
+        var basis = new Basis(Vector3.Zero, Vector3.Zero, Vector3.Zero);
+        for (int w = vertex * surface.Stride, end = w + surface.Stride; w < end; w++)
+        {
+            float weight = surface.Weights[w];
+            if (weight <= 0f)
+                continue;
+            var influence = surface.Palette.Poses[surface.Bones[w]].Basis;
+            basis.X += influence.X * weight;
+            basis.Y += influence.Y * weight;
+            basis.Z += influence.Z * weight;
+        }
+
+        return basis;
     }
 
     private float SampleContact(Vector3 point, float[] rest, int sample, bool binding)
