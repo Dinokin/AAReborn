@@ -130,13 +130,22 @@ internal static class XaAppearance
         return reader;
     }
 
-    internal static Dictionary<string, Dictionary<int, BoneKey>> ReadTracks(BinaryReader reader, Func<string, bool> includesName)
+    internal static int? ReadVersion3ClipTableOffset(byte[] bytes)
     {
-        var tracks = new Dictionary<string, Dictionary<int, BoneKey>>(StringComparer.Ordinal);
-        long resumeOffset = reader.BaseStream.Position;
-        reader.BaseStream.Position = 0;
-        int version = reader.ReadByte();
-        reader.BaseStream.Position = resumeOffset;
+        using var reader = Open(bytes);
+        if (reader is null || bytes[0] != 3)
+            return null;
+
+        // The reader advances over the morph section as the tracks are enumerated.
+        foreach (var _ in ReadMorphTracks(reader))
+        {
+        }
+
+        return ReadAnimationHeader(reader, 3) ? (int)reader.BaseStream.Position : null;
+    }
+
+    private static bool ReadAnimationHeader(BinaryReader reader, int version)
+    {
         if (version >= 2 && reader.ReadByte() != 0)
         {
             for (int remainingExtensionBlocks = ReadCount(reader, 4); remainingExtensionBlocks > 0; remainingExtensionBlocks--)
@@ -146,7 +155,17 @@ internal static class XaAppearance
             }
         }
 
-        if (reader.ReadByte() == 0)
+        return reader.ReadByte() != 0;
+    }
+
+    internal static Dictionary<string, Dictionary<int, BoneKey>> ReadTracks(BinaryReader reader, Func<string, bool> includesName)
+    {
+        var tracks = new Dictionary<string, Dictionary<int, BoneKey>>(StringComparer.Ordinal);
+        long resumeOffset = reader.BaseStream.Position;
+        reader.BaseStream.Position = 0;
+        int version = reader.ReadByte();
+        reader.BaseStream.Position = resumeOffset;
+        if (!ReadAnimationHeader(reader, version))
         {
             return tracks;
         }

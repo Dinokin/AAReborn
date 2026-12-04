@@ -33,7 +33,8 @@ public partial class EncounterScreen
     private const int PositionRowsPerColumn = (2 * MenuHalfHeight + PositionGap) / PositionRowStep;
     private const int PositionRightInset = CategoryInset + PositionCategoryGap;
     private const int ClimaxTripletSize = 3;
-    private const int ClimaxVariantWidth = 15;
+    private const float ClimaxSoloWidth = PositionWidth * 0.33f;
+    private const float ClimaxSharedWidth = PositionWidth - 2 * ClimaxSoloWidth;
 
     private static readonly string[] PositionCategories =
         ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
@@ -330,10 +331,9 @@ public partial class EncounterScreen
             var choices = categoryStyles[openCategoryIndex];
             bool grouped = HasClimaxTriplets((EncounterStyleCategory)openCategoryIndex, choices);
             int choicesPerRow = grouped ? ClimaxTripletSize : 1;
-            int rowWidth = PositionWidth + (grouped ? 2 * ClimaxVariantWidth : 0);
             int rightEdge = FrameSize.X - PositionRightInset;
             int leftEdge = touchSpeed is null ? EndButtonInset : (int)TouchSpeedButtonSize.X + 2 * EndButtonInset;
-            int columnStep = rowWidth + PositionGap;
+            int columnStep = PositionWidth + PositionGap;
             int rowsPerPage = (rightEdge - leftEdge + PositionGap) / columnStep * PositionRowsPerColumn;
             int rowCount = choices.Count / choicesPerRow;
             int firstRow = positionPage * rowsPerPage;
@@ -346,25 +346,19 @@ public partial class EncounterScreen
             float maximumTop = FrameSize.Y / 2 + MenuHalfHeight - height;
             float centeredSubmenuTop = categoryButton.Position.Y + CategoryControlHalfHeight - height * 0.5f;
             float top = Mathf.Clamp(centeredSubmenuTop, minimumTop, maximumTop);
-            var leftGlow = grouped && positionGlow is not null ? CropClimaxVariant(positionGlow, rightEdge: false) : null;
-            var rightGlow = grouped && positionGlow is not null ? CropClimaxVariant(positionGlow, rightEdge: true) : null;
+            var leftGlow = grouped ? CropPositionGlow(positionGlow, 0, ClimaxSoloWidth) : null;
+            var sharedGlow = grouped ? CropPositionGlow(positionGlow, ClimaxSoloWidth, ClimaxSharedWidth) : null;
+            var rightGlow = grouped ? CropPositionGlow(positionGlow, PositionWidth - ClimaxSoloWidth, ClimaxSoloWidth) : null;
 
             for (int row = firstRow; row < endRow; row++)
             {
                 int pageRow = row - firstRow;
                 int choiceIndex = row * choicesPerRow;
-                int x = rightEdge - rowWidth - pageRow / PositionRowsPerColumn * columnStep;
-                float y = top + pageRow % PositionRowsPerColumn * PositionRowStep;
+                var position = new Vector2(rightEdge - PositionWidth - pageRow / PositionRowsPerColumn * columnStep, top + pageRow % PositionRowsPerColumn * PositionRowStep);
                 if (grouped)
-                {
-                    AddPositionChoice(choices[choiceIndex], new Vector2(x, y), leftGlow, cropRightEdge: false);
-                    AddPositionChoice(choices[choiceIndex + 1], new Vector2(x + ClimaxVariantWidth + PositionWidth, y), rightGlow, cropRightEdge: true);
-                    AddPositionChoice(choices[choiceIndex + 2], new Vector2(x + ClimaxVariantWidth, y), positionGlow);
-                }
+                    AddClimaxRow(choiceIndex, position);
                 else
-                {
-                    AddPositionChoice(choices[choiceIndex], new Vector2(x, y), positionGlow);
-                }
+                    AddPositionChoice(choices[choiceIndex], position);
             }
 
             // DEVIATION: original AA2Unlimited can extend columns past the frame. Now larger menus add pages. Reason: every position needs a reachable button.
@@ -373,24 +367,81 @@ public partial class EncounterScreen
                 AddPositionPageButton(next: false, available: firstRow > 0);
                 AddPositionPageButton(next: true, available: endRow < rowCount);
             }
+
+            void AddClimaxRow(int choiceIndex, Vector2 position)
+            {
+                var shared = choices[choiceIndex + 2];
+                if (Assets.Instance.Texture($"sp{shared.Stem}_00.tga") is not { } art)
+                    return;
+
+                // DEVIATION: JMCP layers three textures; now one texture covers three hit zones. Reason: the color bands identify each choice without extra artwork.
+                var row = new TextureRect
+                {
+                    Position = position,
+                    Size = PositionControlSize,
+                    Texture = art,
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                };
+                positions.AddChild(row);
+                AddClimaxZone(choices[choiceIndex], row, new Rect2(0, 0, ClimaxSoloWidth, PositionHeight), leftGlow);
+                AddClimaxZone(shared, row, new Rect2(ClimaxSoloWidth, 0, ClimaxSharedWidth, PositionHeight), sharedGlow);
+                AddClimaxZone(choices[choiceIndex + 1], row, new Rect2(PositionWidth - ClimaxSoloWidth, 0, ClimaxSoloWidth, PositionHeight), rightGlow);
+            }
         }
 
-        void AddPositionChoice(EncounterStyle style, Vector2 position, Texture2D? glow, bool? cropRightEdge = null)
+        void AddPositionChoice(EncounterStyle style, Vector2 position)
         {
-            var size = cropRightEdge.HasValue ? new Vector2(ClimaxVariantWidth, PositionHeight) : PositionControlSize;
-            var button = AddEncounterButton(positions, $"Position{style.NativeOrder}", style.Name, $"sp{style.Stem}_00.tga", size, () => SelectPosition(style));
+            var button = AddEncounterButton(positions, $"Position{style.NativeOrder}", style.Name, $"sp{style.Stem}_00.tga", PositionControlSize, () => SelectPosition(style));
             if (button is null)
                 return;
 
             button.Position = position;
-            if (cropRightEdge is { } rightEdge)
+            RefreshPositionButton(style, button, positionGlow);
+        }
+
+        void AddClimaxZone(EncounterStyle style, TextureRect row, Rect2 bounds, Texture2D? glow)
+        {
+            string role = style.ClimaxRoles[0] switch
             {
-                var art = CropClimaxVariant(button.TextureNormal, rightEdge);
-                button.TextureNormal = art;
-                button.TextureDisabled = art;
-                button.TooltipText = style.Name;
+                '責' => "Primary only",
+                '受' => "Secondary only",
+                '両' => "Both",
+                _ => throw new InvalidOperationException("Unknown grouped climax role.")
+            };
+            var button = new TextureButton
+            {
+                Name = $"Position{style.NativeOrder}",
+                AccessibilityName = $"{style.Name} ({role})",
+                Position = bounds.Position,
+                Size = bounds.Size,
+            };
+            row.AddChild(button);
+            RefreshPositionButton(style, button, glow);
+            if (button.Disabled)
+            {
+                row.AddChild(new ColorRect
+                {
+                    Position = bounds.Position,
+                    Size = bounds.Size,
+                    Color = new Color(0, 0, 0, 1 - DisabledControlAlpha),
+                    MouseFilter = MouseFilterEnum.Ignore,
+                });
+            }
+            else
+            {
+                button.Pressed += Press;
             }
 
+            void Press()
+            {
+                if (!UsesEncounterAi)
+                    SelectPosition(style);
+            }
+        }
+
+        void RefreshPositionButton(EncounterStyle style, TextureButton button, Texture2D? glow)
+        {
             SetEncounterButtonEnabled(button, !UsesEncounterAi && Session.CanSelectPosition(style));
             if (button.Disabled)
                 return;
@@ -487,15 +538,17 @@ public partial class EncounterScreen
         return true;
     }
 
-    private static AtlasTexture CropClimaxVariant(Texture2D art, bool rightEdge)
+    private static AtlasTexture? CropPositionGlow(Texture2D? art, float left, float width)
     {
-        int width = art.GetWidth();
-        float edgeWidth = width * (ClimaxVariantWidth / (float)PositionWidth);
+        if (art is null)
+            return null;
+
+        float scale = art.GetWidth() / (float)PositionWidth;
 
         return new AtlasTexture
         {
             Atlas = art,
-            Region = new Rect2(rightEdge ? width - edgeWidth : 0, 0, edgeWidth, art.GetHeight()),
+            Region = new Rect2(left * scale, 0, width * scale, art.GetHeight()),
             FilterClip = true,
         };
     }

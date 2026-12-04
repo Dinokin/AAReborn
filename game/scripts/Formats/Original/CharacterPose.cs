@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using AAReborn.Formats.Original.Models;
 using Godot;
 
 namespace AAReborn.Formats.Original;
@@ -26,11 +27,11 @@ internal static class CharacterPose
     }
 
 
-    internal static IEnumerable<Track> ReadTracks(byte[] animationBytes, int minimumCount, string invalidCount)
+    internal static IEnumerable<Track> ReadTracks(byte[] animationBytes, int minimumCount, string invalidCount, int clipTableOffset = AnimationHeaderBytes)
     {
         using var stream = new MemoryStream(animationBytes, writable: false);
         using var reader = new BinaryReader(stream);
-        int trackCount = ReadTrackCount(reader, minimumCount, invalidCount);
+        int trackCount = ReadTrackCount(reader, minimumCount, invalidCount, clipTableOffset);
 
         for (int trackIndex = 0; trackIndex < trackCount; trackIndex++)
         {
@@ -106,9 +107,9 @@ internal static class CharacterPose
         return clip is >= 0 and < ClipCount;
     }
 
-    internal static ClipFields ReadClip(ReadOnlySpan<byte> animation, int slot)
+    internal static ClipFields ReadClip(ReadOnlySpan<byte> animation, int slot, int clipTableOffset = AnimationHeaderBytes)
     {
-        var clip = animation.Slice(AnimationHeaderBytes + slot * ClipSize, ClipSize);
+        var clip = animation.Slice(clipTableOffset + slot * ClipSize, ClipSize);
 
         return new(Float(clip, ClipDurationOffset), Float(clip, ClipStartOffset), Float(clip, ClipEndOffset))
         {
@@ -122,9 +123,9 @@ internal static class CharacterPose
         };
     }
 
-    internal static int ReadTrackCount(BinaryReader reader, int minimum, string failure)
+    private static int ReadTrackCount(BinaryReader reader, int minimum, string failure, int clipTableOffset)
     {
-        reader.BaseStream.Position = AnimationHeaderBytes + ClipCount * ClipSize;
+        reader.BaseStream.Position = clipTableOffset + ClipCount * ClipSize;
         int count = reader.ReadInt32();
         if (count < minimum || count > MaximumTrackCount)
             throw new InvalidDataException(failure);
@@ -191,6 +192,16 @@ internal static class CharacterPose
     {
         return animationBytes.Length >= MinimumAnimationBytes + ClipCount * ClipSize &&
         animationBytes.AsSpan().StartsWith("\x03\0\0\0\0\0\0\0\0\x01"u8);
+    }
+
+    internal static int? ReadClipTableOffset(byte[] animationBytes)
+    {
+        if (IsAnimationOnly(animationBytes))
+            return AnimationHeaderBytes;
+
+        int? clipTableOffset = XaAppearance.ReadVersion3ClipTableOffset(animationBytes);
+
+        return clipTableOffset <= animationBytes.Length - ClipCount * ClipSize - sizeof(int) ? clipTableOffset : null;
     }
 
     internal static Track ReadTrack(BinaryReader reader)
