@@ -1,5 +1,7 @@
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Content.Original;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 
@@ -40,6 +42,8 @@ internal sealed partial class CreatorDocument
     internal void CopyOutfit(WardrobeSlot sourceSlot, WardrobeSlot destination)
     {
         Wardrobe[(int)destination] = Wardrobe[(int)sourceSlot];
+        if (Appearance is { AdditionalOutfits.IsEmpty: false } appearance)
+            Appearance = appearance.WithOutfits(destination, appearance.OutfitsFor(sourceSlot));
         if (Appearance?.MeshVisibility is not { } rules)
         {
             return;
@@ -59,10 +63,51 @@ internal sealed partial class CreatorDocument
 
     internal bool? GetMeshVisibility(CharacterMeshPart part, WardrobeSlot useCase)
     {
-        var rule = Appearance?.MeshVisibility?.LastOrDefault(
-            rule => rule.UseCase == useCase && rule.Model.Equals(part.Model, StringComparison.OrdinalIgnoreCase) && rule.Frame == part.Path);
+        return Appearance?.MeshOverride(useCase, part);
+    }
 
-        return rule?.Visible;
+    internal void AddOutfit(WardrobeSlot slot, OriginalWardrobeCatalog.Style style)
+    {
+        var appearance = Appearance ?? new CharacterAppearanceSettings();
+        var palette = OriginalWardrobeCatalog.DefaultPalette(Gender == 0, style.Id, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) ?? Wardrobe[(int)slot].Palette;
+        Appearance = appearance.WithOutfits(slot, appearance.OutfitsFor(slot).Add(new(style.Id, palette, []) { Garments = OutfitGarments.ForStyle(style) }));
+    }
+
+    internal void RemoveOutfit(WardrobeSlot slot, int outfitIndex)
+    {
+        Appearance = Appearance!.WithOutfits(slot, Appearance.OutfitsFor(slot).RemoveAt(outfitIndex - 1));
+    }
+
+    internal void SetOutfitGarments(WardrobeSlot slot, int outfitIndex, OutfitGarments garments)
+    {
+        if (outfitIndex == 0)
+        {
+            var outfit = Wardrobe[(int)slot];
+            if (outfit.Garments != garments)
+                Wardrobe[(int)slot] = outfit with { Garments = garments };
+
+            return;
+        }
+
+        var outfits = Appearance!.OutfitsFor(slot);
+        var added = outfits[outfitIndex - 1];
+        if (added.Garments != garments)
+            Appearance = Appearance.WithOutfits(slot, outfits.SetItem(outfitIndex - 1, added with { Garments = garments }));
+    }
+
+    internal void SetOutfitColor(WardrobeSlot slot, int outfitIndex, int part, uint rgb)
+    {
+        if (outfitIndex == 0)
+        {
+            Wardrobe[(int)slot] = Wardrobe[(int)slot].WithRgb(part, rgb);
+            return;
+        }
+
+        var outfits = Appearance!.OutfitsFor(slot);
+        var outfit = outfits[outfitIndex - 1];
+        uint packed = WardrobeOutfit.ReplaceRgb(outfit.Palette[part], rgb);
+        if (packed != outfit.Palette[part])
+            Appearance = Appearance.WithOutfits(slot, outfits.SetItem(outfitIndex - 1, outfit with { Palette = outfit.Palette.SetItem(part, packed) }));
     }
 
     internal void SetMeshVisibility(CharacterMeshPart part, WardrobeSlot useCase, bool visible)
@@ -72,17 +117,41 @@ internal sealed partial class CreatorDocument
             return;
         }
         var currentAppearance = Appearance ?? new CharacterAppearanceSettings();
-        var rules = currentAppearance.MeshVisibility?.Where(
+        if (part.OutfitIndex != 0)
+        {
+            var outfits = currentAppearance.OutfitsFor(useCase);
+            var outfit = outfits[part.OutfitIndex - 1];
+            var updated = new CharacterMeshVisibilityOverride(part.Model, part.Path, visible);
+            var rules = outfit.MeshVisibility;
+            int index = rules.Length - 1;
+            while (index >= 0 && !rules[index].Matches(part.Model, part.Path))
+                index--;
+            var selection = index < 0 ? rules.Add(updated) : rules.SetItem(index, updated);
+            Appearance = currentAppearance.WithOutfits(useCase, outfits.SetItem(part.OutfitIndex - 1, outfit with { MeshVisibility = selection }));
+            return;
+        }
+
+        var baseRules = currentAppearance.MeshVisibility?.Where(
             rule => rule.UseCase != useCase || !rule.Model.Equals(part.Model, StringComparison.OrdinalIgnoreCase) || rule.Frame != part.Path).ToList() ?? [];
-        rules.Add(new CharacterMeshVisibilityOverride(part.Model, part.Path, visible) { UseCase = useCase });
+        baseRules.Add(new CharacterMeshVisibilityOverride(part.Model, part.Path, visible) { UseCase = useCase });
         Appearance = currentAppearance with
         {
-            MeshVisibility = rules.ToArray()
+            MeshVisibility = baseRules.ToArray()
         };
     }
 
-    internal void ResetMeshVisibility(string model, WardrobeSlot useCase)
+    internal void ResetMeshVisibility(string model, WardrobeSlot useCase, int outfitIndex = 0)
     {
+        if (outfitIndex != 0)
+        {
+            var outfits = Appearance!.OutfitsFor(useCase);
+            var outfit = outfits[outfitIndex - 1];
+            var selection = outfit.MeshVisibility.RemoveAll(rule => rule.Model.Equals(model, StringComparison.OrdinalIgnoreCase));
+            if (selection != outfit.MeshVisibility)
+                Appearance = Appearance.WithOutfits(useCase, outfits.SetItem(outfitIndex - 1, outfit with { MeshVisibility = selection }));
+            return;
+        }
+
         if (Appearance?.MeshVisibility is not { } currentVisibility)
         {
             return;

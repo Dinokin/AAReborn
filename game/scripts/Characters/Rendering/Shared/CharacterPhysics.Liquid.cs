@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Characters.Rendering.HighDetail;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
@@ -24,11 +25,12 @@ internal partial class CharacterPhysics
         AddCarrier(rig, ignoresLiquidProjectiles ? WithoutLiquidProjectiles(model) : model, isSkirt);
     }
 
-    internal void ReplaceEncounterSkirt(CharacterRig rig, BpsModel? skirt)
+    internal void ReplaceEncounterSkirts(CharacterRig rig, EncounterClothing.SkirtCarrier[] skirts)
     {
         _carriers.RemoveAll(static carrier => carrier.IsSkirt);
-        if (WithoutLiquidProjectiles(skirt) is { } carrier)
-            _carriers.Insert(_bodyCollisionAsset is null ? 0 : 1, new(rig, carrier, true));
+        var insertion = _bodyCollisionAsset is null ? 0 : 1;
+        foreach (var skirt in skirts)
+            _carriers.Insert(insertion++, new(rig.ForOutfit(skirt.OutfitIndex), WithoutLiquidProjectiles(skirt.Physics)!, true));
     }
 
     private static BpsModel? WithoutLiquidProjectiles(BpsModel? model)

@@ -468,6 +468,7 @@ internal sealed class EncounterMotion
                 var displayOutfit = bodyRole.Outfit with
                 {
                     BodyVariant = nextBodyVariant,
+                    CampusBarefoot = false,
                     Socks = nextDisplayMode == BodyRoleDisplayMode.Dressed ? null : 0,
                     Shoes = nextDisplayMode == BodyRoleDisplayMode.Dressed ? null : 0,
                 };
@@ -1047,30 +1048,29 @@ internal sealed class EncounterMotion
 
         internal void CycleFootwear()
         {
-            var wardrobeOutfit = MemberOutfit();
-            int defaultSocks = wardrobeOutfit.Socks;
-            var socks = Outfit.Socks ?? defaultSocks;
-            var shoes = Outfit.Shoes ?? (_participant.Footwear == CampusFootwearMode.Outdoor ? wardrobeOutfit.OutdoorShoes : wardrobeOutfit.IndoorShoes);
+            var current = _visual.Footwear;
             var nextFootwearMode = _footwearMode;
             while ((nextFootwearMode = (nextFootwearMode + 1) % FootwearModeCount) != (int)FootwearMode.Default)
             {
                 var changesFootwear = (FootwearMode)nextFootwearMode switch
                 {
-                    FootwearMode.Default => socks != defaultSocks || shoes > 0,
-                    FootwearMode.KeepSocks => shoes > 0,
-                    FootwearMode.RemoveSocks => socks > 0 || shoes > 0,
-                    FootwearMode.RestoreSocks => socks != defaultSocks || shoes > 0,
-                    _ => socks != defaultSocks || shoes > 0,
+                    FootwearMode.Default => current.SocksChanged || current.Shoes,
+                    FootwearMode.KeepSocks => current.Shoes,
+                    FootwearMode.RemoveSocks => current.Socks || current.Shoes,
+                    FootwearMode.RestoreSocks => current.SocksChanged || current.Shoes,
+                    _ => throw new ArgumentOutOfRangeException(nameof(nextFootwearMode)),
                 };
-                if (changesFootwear) break;
+                if (changesFootwear)
+                    break;
             }
 
             var footwearOutfit = Outfit with
             {
+                CampusBarefoot = (FootwearMode)nextFootwearMode == FootwearMode.KeepSocks && Outfit.CampusBarefoot,
                 Socks = (FootwearMode)nextFootwearMode switch
                 {
                     FootwearMode.Default => null,
-                    FootwearMode.KeepSocks => socks,
+                    FootwearMode.KeepSocks => Outfit.Socks,
                     FootwearMode.RemoveSocks => 0,
                     FootwearMode.RestoreSocks => null,
                     _ => null,
@@ -1104,6 +1104,7 @@ internal sealed class EncounterMotion
                     _ => usesReducedBodyVariant ? (int)BodyVariant.ReducedUnderwear : (int)BodyVariant.Underwear
                 },
                 HideSkirt = nextOuterwearMode != (int)OuterwearMode.Dressed,
+                CampusBarefoot = false,
                 Socks = nextOuterwearMode == (int)OuterwearMode.Naked ? 0 : null,
                 Shoes = nextOuterwearMode != (int)OuterwearMode.Dressed ? 0 : null,
             };
@@ -1206,7 +1207,7 @@ internal sealed class EncounterMotion
 
     private sealed record ClothingChange(CharacterModel.EncounterOutfit Outfit, CharacterModel.BuildResult? Body, EncounterClothing.Change? Parts)
     {
-        internal Skeleton3D? StagedRig => Body?.Clothing?.Rig.Skeleton ?? Parts?.Staging?.Rig.Skeleton;
+        internal CharacterRig? StagedRig => Body?.Clothing?.Rig ?? Parts?.Staging?.Rig;
 
         internal void Discard()
         {
@@ -1305,6 +1306,7 @@ internal sealed class EncounterMotion
         internal RosterMember Member { get; }
         internal Node3D Model { get; }
         internal CharacterPhysics Physics { get; }
+        internal EncounterClothing.FootwearState Footwear => _clothing.CurrentFootwear;
         internal float RelativeMotionFrame { get; set; }
 
         internal void AnimateFace(CharacterFaceExpression expression, float eyes, float mouth, double delta)
@@ -1410,7 +1412,7 @@ internal sealed class EncounterMotion
 
         internal bool AddsBones(ClothingChange clothing)
         {
-            return clothing.StagedRig is { } rig && rig.GetBoneCount() != _baseline.Length;
+            return clothing.StagedRig is { } rig && rig.Skeleton.GetBoneCount() != _baseline.Length;
         }
 
         internal Prepared KeepTracks(MotionSet motions, ClothingChange clothing)
@@ -1447,20 +1449,24 @@ internal sealed class EncounterMotion
             return null;
         }
 
-        internal BoundTrack[] Bind(Motion motion, Skeleton3D? stagedRig)
+        internal BoundTrack[] Bind(Motion motion, CharacterRig? stagedRig)
         {
-            var rig = stagedRig ?? _rig;
+            var rig = stagedRig ?? _clothing.Rig;
             var bound = new List<BoundTrack>();
             foreach (var track in motion.Tracks)
             {
-                var bone = rig.FindBone(track.Name);
+                var bone = rig.Find(track.Name);
                 if (bone >= 0)
                 {
-                    Transform3D? fittingCorrection = stagedRig is not null ? FittingCorrection(track.Name, stagedRig, bone) : _fit.TryGetValue(bone, out var fit) ? fit : null;
+                    Transform3D? fittingCorrection = stagedRig is not null ? FittingCorrection(track.Name, stagedRig.Skeleton, bone) : _fit.TryGetValue(bone, out var fit) ? fit : null;
                     BoundTrack boundTrack = new(bone, track, fittingCorrection);
                     bound.Add(boundTrack);
                 }
             }
+            foreach (var outfit in rig.OutfitRigs)
+                foreach (var track in motion.Tracks)
+                    if (outfit.LocalBones.TryGetValue(track.Name, out var garmentBone))
+                        bound.Add(new(garmentBone, track, null));
 
             if (_neck < 0 || bound.Count == 0)
             {

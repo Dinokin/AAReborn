@@ -87,6 +87,8 @@ public partial class CreatorScreen : Control
     private AudioStreamPlayer _voicePreview = null!;
     private OptionButton _clothingStatePicker = null!;
     private int _renderedUseCase;
+    private bool _previewOutdoorShoes;
+    private bool _renderedOutdoorShoes;
     private CreatorDocument? _renderedDocument;
     private RosterMember? _previewMember;
     private int _hairPartIndex;
@@ -115,6 +117,9 @@ public partial class CreatorScreen : Control
     private void LoadDocument(CreatorDocument document, string? path)
     {
         ResetPropertyScroll();
+        _previewMember = null;
+        _previewOutdoorShoes = false;
+        _outfitGroups.Clear();
         _history.Load(document);
         _savePath = path;
         foreach (var button in _documentButtons)
@@ -136,9 +141,9 @@ public partial class CreatorScreen : Control
 
     private void ReloadControls()
     {
+        QueuePreview();
         BuildProperties();
         RefreshHistory();
-        QueuePreview();
     }
 
     private void Change(Action<CreatorDocument> change, bool rebuild = false)
@@ -201,6 +206,14 @@ public partial class CreatorScreen : Control
     {
         if (!reset && TryRefreshPreview())
         {
+            if (_outfitVisibilityNeedsSync)
+            {
+                int count = (Document.Appearance?.OutfitsFor((WardrobeSlot)_useCase).Length ?? 0) + 1;
+                for (int index = 0; index < count; index++)
+                    _preview.SetOutfitPreviewVisible(index, index >= _outfitGroups.Count || _outfitGroups[index].ShowInPreview);
+                _outfitVisibilityNeedsSync = false;
+            }
+
             return;
         }
 
@@ -224,16 +237,21 @@ public partial class CreatorScreen : Control
             _previewMember,
             previewUseCase,
             reset,
+            outdoorShoes: _previewOutdoorShoes,
             previewOutfit: previewOutfit);
+        _meshRegions.Clear();
+        _campusMeshDefaults = null;
+        _detailedMeshParts = null;
+        _renderedOutdoorShoes = _previewOutdoorShoes;
+        _outfitVisibilityNeedsSync = false;
+        for (int index = 0; index < _outfitGroups.Count; index++)
+            if (!_outfitGroups[index].ShowInPreview)
+                _preview.SetOutfitPreviewVisible(index, false);
         _renderedDocument = Document.Clone();
         _renderedUseCase = _useCase;
         _renderedClothingState = _clothingState;
         if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
-        {
-            int scroll = _propertyScroll.ScrollVertical;
-            RefreshClothingOptions();
-            _propertyScroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, scroll);
-        }
+            RebuildPreviewMeshList();
         if (reset && _headView)
         {
             _preview.FrameHead();
@@ -243,11 +261,29 @@ public partial class CreatorScreen : Control
             _preview.FrameCreator();
         }
     }
+
+    private void RebuildPreviewMeshList(bool sourcesChanged = true)
+    {
+        _detailedMeshParts = null;
+        if (sourcesChanged)
+        {
+            _campusMeshDefaults = null;
+            _meshRegions.Clear();
+        }
+
+        int scroll = _propertyScroll.ScrollVertical;
+        RefreshClothingOptions();
+        _propertyScroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, scroll);
+    }
+
     private bool TryRefreshPreview()
     {
-
         if (_renderedDocument is not { } previous || _previewMember is null || !_preview.PreviewAvailable ||
-            _renderedClothingState != _clothingState || Document.PreviewChangesFrom(previous) is not { } changes)
+            _renderedClothingState != _clothingState || _renderedOutdoorShoes != _previewOutdoorShoes)
+            return false;
+
+        var outfitChange = Document.CompareOutfitSources(previous, (WardrobeSlot)_useCase, (WardrobeSlot)_renderedUseCase);
+        if (outfitChange == CreatorDocument.OutfitSourceChange.Rebuild || Document.PreviewChangesFrom(previous) is not { } changes)
             return false;
 
         var previousOutfit = previous.Wardrobe[_renderedUseCase];
@@ -264,13 +300,20 @@ public partial class CreatorScreen : Control
         }
         if (!ReferenceEquals(previous.EditedAauSliders, Document.EditedAauSliders) && Document.AauSliderValues() is { } sliders)
             _preview.UpdateAauSliders(sliders);
-        if (previous.Appearance != Document.Appearance)
+        bool appearanceChanged = previous.Appearance != Document.Appearance;
+        if (appearanceChanged)
         {
             _preview.UpdateAppearance(Document.Appearance);
-            RefreshMeshToggles();
+            _previewMember = _previewMember with { Appearance = Document.Appearance };
         }
+        bool campusDetailChanged = changes.Palette && previous.Get("tanType") != Document.Get("tanType");
         if (changes.Palette || changes.Shape || changes.EyeTextures)
-            _preview.ApplyCreatorPreviewChanges(Document.PreparePreviewUpdate(changes));
+        {
+            var update = Document.PreparePreviewUpdate(changes);
+            _preview.ApplyCreatorPreviewChanges(update);
+            if (campusDetailChanged)
+                _previewMember = _previewMember with { NativeCard = update.Member.NativeCard };
+        }
 
         if (useCaseChanged)
         {
@@ -278,7 +321,7 @@ public partial class CreatorScreen : Control
             _renderedDocument = Document.Clone();
             if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
             {
-                RefreshClothingOptions();
+                RebuildPreviewMeshList();
             }
 
             return true;
@@ -295,8 +338,9 @@ public partial class CreatorScreen : Control
         if (previousOutfit.UnderwearPattern != currentOutfit.UnderwearPattern)
             _preview.OutfitPartChanged(PreviewUnderwearPart);
 
-        if (previousOutfit.Socks != currentOutfit.Socks || previousOutfit.IndoorShoes != currentOutfit.IndoorShoes || previousOutfit.OutdoorShoes != currentOutfit.OutdoorShoes)
-            _preview.ChangeLegwear(outdoorShoes: false);
+        bool legwearChanged = previousOutfit.Socks != currentOutfit.Socks || previousOutfit.IndoorShoes != currentOutfit.IndoorShoes || previousOutfit.OutdoorShoes != currentOutfit.OutdoorShoes;
+        if (legwearChanged)
+            _preview.ChangeLegwear(_previewOutdoorShoes);
 
         if (previousOutfit.SkirtLength != currentOutfit.SkirtLength)
         {
@@ -304,6 +348,19 @@ public partial class CreatorScreen : Control
         }
 
         _renderedDocument = Document.Clone();
+        bool sourcesChanged = outfitChange == CreatorDocument.OutfitSourceChange.Garments || legwearChanged || campusDetailChanged || previousOutfit.SkirtLength != currentOutfit.SkirtLength;
+        if (sourcesChanged)
+        {
+            _campusMeshDefaults = null;
+            _detailedMeshParts = null;
+        }
+        if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
+        {
+            if (_meshListPending || sourcesChanged)
+                RebuildPreviewMeshList(sourcesChanged);
+            else if (appearanceChanged)
+                RefreshDetailedMeshRows();
+        }
 
         return true;
     }

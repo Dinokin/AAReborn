@@ -11,6 +11,8 @@ internal sealed record ComposedCreatorCard(byte[] Bytes, CharacterEmbeddedAsset[
 
 internal sealed partial class CreatorDocument
 {
+    private bool _hadFileOverridesOnImport;
+
     internal bool HasSaveName => !string.IsNullOrWhiteSpace(Family) || !string.IsNullOrWhiteSpace(Given);
 
     internal static CreatorDocument Import(byte[] cardBytes, string name)
@@ -26,6 +28,7 @@ internal sealed partial class CreatorDocument
             Family = snapshot.Member.Family,
             Given = snapshot.Member.Given,
             Appearance = snapshot.Member.Appearance,
+            _hadFileOverridesOnImport = snapshot.Member.Appearance?.FileOverrides is { Length: > 0 },
             EmbedCharacterAssets = RosterCard.HasEmbeddedAssets(imported),
             Cover = snapshot.Cover,
             Portrait = snapshot.Portrait,
@@ -164,7 +167,7 @@ internal sealed partial class CreatorDocument
 
         var blob = RosterCard.CompressedAssets(ImportedCard, sourcePreview);
         bool unchangedBlob = EmbedCharacterAssets && !blob.IsEmpty && EmbeddedAssets.Length == 0 &&
-            Appearance is null && !editedAssetReferences;
+            !_hadFileOverridesOnImport && Appearance?.FileOverrides is not { Length: > 0 } && !editedAssetReferences;
         CharacterEmbeddedAsset[] looseAssets = [];
         if (!unchangedBlob)
         {

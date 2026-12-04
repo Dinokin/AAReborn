@@ -60,11 +60,31 @@ public partial class CampusAvatar : Node3D
 
     private sealed record BodyVisibility(HashSet<string> HiddenBody, HashSet<string> HiddenShoes, bool RequestedShoesAvailable);
 
-    internal readonly record struct FootwearVisibility(int RoomModes, int ShoeModes, bool? OutdoorShoePalette = null);
+    internal readonly record struct FootwearVisibility(int RoomModes, int ShoeModes, bool? OutdoorShoePalette = null)
+    {
+        internal bool Visible(FootwearMode room, FootwearMode shoes, bool outdoorPalette)
+        {
+            return (RoomModes & (1 << (int)room)) != 0 && (ShoeModes & (1 << (int)shoes)) != 0 && (OutdoorShoePalette is null || OutdoorShoePalette == outdoorPalette);
+        }
+    }
 
     private readonly record struct FootwearMesh(Node3D MeshRoot, FootwearVisibility Visibility);
+    internal readonly record struct BodyMesh(XxFrame Frame, CharacterMeshPart? Part, FootwearVisibility Visibility, bool? VisibilityOverride);
 
-    internal readonly record struct BodyMesh(XxFrame Frame, int BoneIndex, FootwearVisibility Visibility, bool? VisibilityOverride);
+    internal sealed record OutfitBody(XxModel Model, WardrobeOutfit Outfit, List<BodyMesh> Meshes, int SupportedShoeModes)
+    {
+        internal required int OutfitIndex { get; init; }
+        internal required HashSet<string> FrameNames { get; init; }
+    }
+
+    internal sealed record PreparedBody(OutfitBody Source, CampusAvatarMaterials Palette, CampusAvatarMaterials OutdoorPalette) : IDisposable
+    {
+        public void Dispose()
+        {
+            Palette.Dispose();
+            OutdoorPalette.Dispose();
+        }
+    }
 
     internal sealed record HeadPart(XxModel Model, XxFrame Frame, byte[]? Kys);
 
@@ -74,28 +94,39 @@ public partial class CampusAvatar : Node3D
         internal required int Gender { get; init; }
         internal required string RigPrefix { get; init; }
         internal required float HeightScale { get; init; }
-        internal required XxModel Body { get; init; }
-        internal required IReadOnlyList<BodyMesh> BodyMeshes { get; init; }
-        internal required int SupportedShoeModes { get; init; }
+        internal required List<PreparedBody> Bodies { get; init; }
         internal required HeadPart Face { get; init; }
         internal required Dictionary<string, FaceShapes> FaceMorphs { get; init; }
         internal required HeadPart?[] Hair { get; init; }
         internal HeadPart? Glasses { get; init; }
         internal required CharacterModuleVisuals ModuleVisuals { get; init; }
-        internal required CampusAvatarMaterials Palette { get; init; }
-        internal required CampusAvatarMaterials OutdoorPalette { get; init; }
+        internal CampusAvatarMaterials Palette => Bodies[0].Palette;
         internal required CampusMotion? Motion { get; set; }
 
         public void Dispose()
         {
-            Palette.Dispose();
-            OutdoorPalette.Dispose();
+            foreach (var body in Bodies)
+                body.Dispose();
+
             Motion = null;
         }
     }
 
+    private sealed class OutfitFootwear(int supportedModes)
+    {
+        internal readonly List<FootwearMesh> Meshes = [];
+        internal FootwearMode Shoes { get; private set; } = FootwearMode.Indoor;
+
+        internal void Select(FootwearMode room)
+        {
+            // Native 0x549ba0 keeps the current shoe pair when the requested pair is missing.
+            if ((supportedModes & (1 << (int)room)) != 0)
+                Shoes = room;
+        }
+    }
+
     private CampusMotion _motion = null!;
-    private readonly List<FootwearMesh> _footwearMeshes = [];
+    private readonly List<OutfitFootwear> _outfitFootwear = [];
     private readonly Dictionary<CampusRing, Node3D> _rings = [];
     private readonly List<Node3D> _bagMeshes = [];
     private readonly List<CampusHairPhysics> _hairPhysics = [];
@@ -114,8 +145,6 @@ public partial class CampusAvatar : Node3D
     }
 
     private FootwearMode _footwear;
-    private FootwearMode _shoeMode = FootwearMode.Indoor;
-    private int _supportedShoeModes;
     private bool _outdoorShoePalette;
     private Gait _gait;
     private CampusGesture? _gesture;
@@ -169,72 +198,33 @@ public partial class CampusAvatar : Node3D
 
     internal static Prepared Prepare(RosterMember member, CharacterAppearanceState state, AauMemberAppearance? style)
     {
-        var card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
-        var cardStart = RosterCard.PreviewLength(card);
-        var appearance = card.AsSpan(cardStart);
+        var selection = new OutfitSelection(member, state, style);
+        var appearance = selection.Fields;
         var hairSlots = member.HairForStyle(style);
-        var overrides = CardModelOverrides.FromMember(member, style);
-
-        var gender = style is null ? member.Gender : RosterCard.CardGender(card);
-        var male = gender == 0;
-        var meshPrefix = male ? "LS00" : "LA00";
-        var rigPrefix = male ? "LPS" : "LPA";
-        var height = RosterCard.ReadCampusBodyVariantField(appearance, !male);
-        var bodyVariantIndex = male ? height : appearance[OriginalCardFields.Figure];
-        var outfit = (state with { Style = style, UseStoredStyle = true }).ReadOutfit(member);
-        var clothingState = state.Clothing;
-        var undressed = clothingState is ClothingPreviewState.Naked or ClothingPreviewState.Underwear;
-        var bodySlot = undressed ? 0 : outfit.Style;
-        FormattableString bodyAssetFormat = $"{meshPrefix}_{bodySlot:D2}_{bodyVariantIndex:D2}_{(int)clothingState:D2}.xx";
-        var bodyName = FormattableString.Invariant(bodyAssetFormat);
-        var bodyBytes = CharacterModel.ReadModelBytes(PlayPack, bodyName, "jg2p01_", overrides);
-        if (bodyBytes is null)
-        {
-            FormattableString fallbackBodyAssetFormat = $"{meshPrefix}_00_{bodyVariantIndex:D2}_{(int)clothingState:D2}.xx";
-            bodyName = FormattableString.Invariant(fallbackBodyAssetFormat);
-            bodyBytes = CharacterModel.ReadModelBytes(PlayPack, bodyName, null, overrides);
-        }
-
-        var body = CharacterModel.ParseModel(bodyName, bodyBytes, overrides);
-        var visibility = CharacterMeshVisibility.Resolve(body, overrides?.Appearance, state.Outfit);
-        var cardPalette = new CampusAvatarMaterials.CardPalette(appearance, outfit, gender, overrides);
-        var armTexture = cardPalette.ArmSkinTexture(body);
-        var palette = new CampusAvatarMaterials(cardPalette, false, armTexture);
-        var outdoorPalette = new CampusAvatarMaterials(cardPalette, true, armTexture);
+        var overrides = selection.Overrides;
+        var gender = selection.Gender;
+        bool male = gender == 0;
+        var rigPrefix = selection.RigPrefix;
+        var meshPrefix = selection.MeshPrefix;
+        var bodies = selection.ReadBodies();
+        var preparedBodies = new List<PreparedBody>(bodies.Count);
+        var cardPalette = new CampusAvatarMaterials.CardPalette(appearance, gender, overrides, selection.Parts);
         try
         {
-            // Native low-detail dressing selects the length on skirt frames supplied by the body model.
-            var skirt = state.Skirt != -1 && !undressed && !male;
-            var naked = clothingState == ClothingPreviewState.Naked;
-            var socks = naked ? 0 : outfit.Socks;
-            var indoorShoes = naked ? 0 : outfit.IndoorShoes;
-            var outdoorShoeSelection = naked ? 0 : outfit.OutdoorShoes;
-            var socksOnlyShoes = naked ? 0 : SocksOnlyShoeSelection;
-            var frames = CharacterModel.Frames(body.Root).ToArray();
-            var bodySelection = new BodyFrameSelection(frames.Select(frame => frame.Name).ToHashSet(StringComparer.Ordinal), cardPalette.Parts.FrameGroups, rigPrefix + "_O_", gender)
+            foreach (var body in bodies)
             {
-                SkirtLength = skirt ? outfit.SkirtLength : null,
-                Detail = appearance[OriginalCardFields.TanType]
-            };
-            var hidden = new[]
-            {
-                HiddenBodyFrames(bodySelection, socks, indoorShoes),
-                HiddenBodyFrames(bodySelection, socks, outdoorShoeSelection),
-                HiddenBodyFrames(bodySelection, socks, socksOnlyShoes),
-                HiddenBodyFrames(bodySelection, 0, 0),
-            };
-            var supportedShoeModes = 0;
-            for (var modeIndex = 0; modeIndex < hidden.Length; modeIndex++)
-                if (hidden[modeIndex].RequestedShoesAvailable)
-                    supportedShoeModes |= 1 << modeIndex;
-
-            var bodyMeshes = VisibleBodyMeshes(frames, hidden, visibility, rigPrefix + "_O_foot_");
-            foreach (var mesh in bodyMeshes)
-            {
-                var colors = mesh.Visibility.OutdoorShoePalette == true ? outdoorPalette : palette;
-                colors.Prepare(body, mesh.Frame);
+                var armTexture = cardPalette.ArmSkinTexture(body.Model);
+                var indoor = new CampusAvatarMaterials(cardPalette, body.Outfit, false, armTexture);
+                var outdoor = new CampusAvatarMaterials(cardPalette, body.Outfit, true, armTexture);
+                preparedBodies.Add(new(body, indoor, outdoor));
+                foreach (var mesh in body.Meshes)
+                {
+                    var colors = mesh.Visibility.OutdoorShoePalette == true ? outdoor : indoor;
+                    colors.Prepare(body.Model, mesh.Frame);
+                }
             }
 
+            var palette = preparedBodies[0].Palette;
             var headName = rigPrefix + "_N_kao";
             FormattableString faceAssetFormat = $"{meshPrefix}_10_{(male ? appearance[OriginalCardFields.Face] : 0):D2}_00.xx";
             var faceName = FormattableString.Invariant(faceAssetFormat);
@@ -250,17 +240,19 @@ public partial class CampusAvatar : Node3D
 
             var face = CharacterModel.ParseModel(faceName, faceBytes, overrides);
             palette.SetFaceModel(faceName);
-            var boneNames = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var frame in frames)
-                // Skeleton3D rejects empty names and NodePath separators.
-                if (frame.Name.Length != 0 && frame.Name.AsSpan().IndexOfAny(':', '/') < 0)
-                    boneNames.Add(frame.Name);
-
+            var boneNames = bodies[0].FrameNames;
             if (!boneNames.Contains(headName))
             {
                 var missingHeadAttachmentMessage = $"Missing campus avatar attachment '{headName}'.";
                 throw new InvalidDataException(missingHeadAttachmentMessage);
             }
+
+            for (int index = 1; index < bodies.Count; index++)
+                if (bodies[index].Meshes.Count > 0)
+                    boneNames.UnionWith(bodies[index].FrameNames);
+
+            // Skeleton3D rejects empty names and NodePath separators.
+            boneNames.RemoveWhere(InvalidBoneName);
 
             var facePart = PrepareHeadPart(face, headName, palette);
             var faceAnimation = CharacterModel.ReadModelBytes(PlayPack, Path.ChangeExtension(faceName, ".xa"), faceArchivePrefix, overrides);
@@ -293,7 +285,7 @@ public partial class CampusAvatar : Node3D
                 }
             }
 
-            var motionName = MotionAssetName(male, bodyVariantIndex);
+            var motionName = MotionAssetName(male, selection.Variant);
             var motion = CharacterModel.ReadModelBytes(PlayPack, motionName, null, overrides);
             if (motion is null)
             {
@@ -306,30 +298,32 @@ public partial class CampusAvatar : Node3D
                 Appearance = state,
                 Gender = gender,
                 RigPrefix = rigPrefix,
-                HeightScale = !male && height == 0 ? ShortFemaleScale : !male && height == 2 ? TallFemaleScale : 1f,
-                Body = body,
-                BodyMeshes = bodyMeshes,
-                SupportedShoeModes = supportedShoeModes,
+                HeightScale = !male && selection.Height == 0 ? ShortFemaleScale : !male && selection.Height == 2 ? TallFemaleScale : 1f,
+                Bodies = preparedBodies,
                 Face = facePart,
                 FaceMorphs = ReadFaceShapes(facePart, faceAnimation),
                 Hair = hairParts,
                 Glasses = glassesPart,
                 ModuleVisuals = member.ModuleVisuals,
-                Palette = palette,
-                OutdoorPalette = outdoorPalette,
-                Motion = CampusMotion.Read(motion, boneNames, member, height),
+                Motion = CampusMotion.Read(motion, boneNames, member, selection.Height),
             };
         }
         catch
         {
-            palette.Dispose();
-            outdoorPalette.Dispose();
+            foreach (var body in preparedBodies)
+                body.Dispose();
+
             throw;
         }
 
         static bool IsGlassesMount(XxFrame frame)
         {
             return frame.Name == "LP_N_megane";
+        }
+
+        static bool InvalidBoneName(string name)
+        {
+            return name.Length == 0 || name.AsSpan().IndexOfAny(':', '/') >= 0;
         }
     }
 
@@ -342,22 +336,21 @@ public partial class CampusAvatar : Node3D
             {
                 Name = "CampusAvatar",
                 _gender = prepared.Gender,
-                _supportedShoeModes = prepared.SupportedShoeModes,
                 Appearance = prepared.Appearance,
             };
-            avatar.SetMeta("body_asset", prepared.Body.Name);
+            avatar.SetMeta("body_asset", prepared.Bodies[0].Source.Model.Name);
             avatar.SetMeta("outfit_index", (int)prepared.Appearance.Outfit);
             avatar.SetMeta("clothing_state", (int)prepared.Appearance.Clothing);
-            avatar.ApplyFootwear(outdoorShoes ? FootwearMode.Outdoor : FootwearMode.Indoor);
 
             var rig = new Skeleton3D
             {
                 Name = "Rig",
             };
             avatar.AddChild(rig);
-            avatar.AddBody(rig, prepared);
+            var outfitBones = avatar.AddBodies(rig, prepared);
+            avatar.ApplyFootwear(outdoorShoes ? FootwearMode.Outdoor : FootwearMode.Indoor);
             avatar._motion = prepared.Motion!;
-            avatar._motion.Bind(rig, prepared.RigPrefix);
+            avatar._motion.Bind(rig, prepared.RigPrefix, outfitBones);
             avatar.SetRing(controlled ? CampusRing.Player : CampusRing.None);
 
             var head = new BoneAttachment3D
@@ -659,21 +652,15 @@ public partial class CampusAvatar : Node3D
     private void ApplyFootwear(FootwearMode footwear)
     {
         _footwear = footwear;
-        // Native 0x549ba0 keeps the current shoe pair when the requested pair is missing.
-        if ((_supportedShoeModes & (1 << (int)footwear)) != 0)
-            _shoeMode = footwear;
         if (footwear <= FootwearMode.Outdoor)
             _outdoorShoePalette = footwear == FootwearMode.Outdoor;
 
-        foreach (var mesh in _footwearMeshes)
-            mesh.MeshRoot.Visible = IsFootwearVisible(mesh.Visibility);
-    }
-
-    private bool IsFootwearVisible(FootwearVisibility visibility)
-    {
-        return (visibility.RoomModes & (1 << (int)_footwear)) != 0 &&
-               (visibility.ShoeModes & (1 << (int)_shoeMode)) != 0 &&
-               (visibility.OutdoorShoePalette is null || visibility.OutdoorShoePalette == _outdoorShoePalette);
+        foreach (var outfit in _outfitFootwear)
+        {
+            outfit.Select(footwear);
+            foreach (var mesh in outfit.Meshes)
+                mesh.MeshRoot.Visible = mesh.Visibility.Visible(footwear, outfit.Shoes, _outdoorShoePalette);
+        }
     }
 
     internal void SetCarryingBag(bool carrying)
@@ -716,149 +703,6 @@ public partial class CampusAvatar : Node3D
         return frame;
     }
 
-    private static IReadOnlyList<BodyMesh> VisibleBodyMeshes(XxFrame[] frames, BodyVisibility[] hidden, IReadOnlyDictionary<XxFrame, bool> visibility, string footPrefix)
-    {
-        var meshes = new List<BodyMesh>();
-        for (var skeletonBoneIndex = 0; skeletonBoneIndex < frames.Length; skeletonBoneIndex++)
-        {
-            var frame = frames[skeletonBoneIndex];
-            if (frame.Surfaces.Length == 0) continue;
-
-            var roomVisibilityMask = 0;
-            var shoeVisibilityMask = 0;
-            for (var footwearModeIndex = 0; footwearModeIndex < hidden.Length; footwearModeIndex++)
-            {
-                var modeMask = 1 << footwearModeIndex;
-                if (!hidden[footwearModeIndex].HiddenBody.Contains(frame.Name))
-                    roomVisibilityMask |= modeMask;
-                if (!hidden[footwearModeIndex].HiddenShoes.Contains(frame.Name))
-                    shoeVisibilityMask |= modeMask;
-            }
-
-            bool? visibilityOverride = null;
-            if (visibility.TryGetValue(frame, out var editedVisibility))
-            {
-                visibilityOverride = editedVisibility;
-                roomVisibilityMask = editedVisibility ? AllFootwearModesMask : 0;
-                shoeVisibilityMask = AllFootwearModesMask;
-            }
-
-            if (roomVisibilityMask == 0 || shoeVisibilityMask == 0)
-                continue;
-
-            // The same shoe geometry can have distinct indoor and outdoor card colors.
-            var usesShoePalette = frame.Name.StartsWith(footPrefix, StringComparison.Ordinal);
-            if (usesShoePalette)
-                meshes.Add(new BodyMesh(frame, skeletonBoneIndex, new FootwearVisibility(roomVisibilityMask, shoeVisibilityMask, true), visibilityOverride));
-
-            meshes.Add(new BodyMesh(frame, skeletonBoneIndex, new FootwearVisibility(roomVisibilityMask, shoeVisibilityMask, usesShoePalette ? false : null), visibilityOverride));
-        }
-
-        return meshes;
-    }
-
-    private void AddBody(Skeleton3D rig, Prepared prepared)
-    {
-        var heightRoot = prepared.RigPrefix + "_N_zentai";
-        var nextBoneIndex = 0;
-        AddBones(prepared.Body.Root, -1, true);
-        foreach (var mesh in prepared.BodyMeshes)
-            AddBodyFrame(mesh);
-
-        void AddBodyFrame(BodyMesh bodyMesh)
-        {
-            var (frame, frameBoneIndex, meshVisibility, visibilityOverride) = bodyMesh;
-            var colors = meshVisibility.OutdoorShoePalette == true ? prepared.OutdoorPalette : prepared.Palette;
-            var suffix = meshVisibility.OutdoorShoePalette == true ? "Outdoor" : "";
-            Node3D instance;
-            if (frame.Bones.Length == 0)
-            {
-                var mount = new BoneAttachment3D
-                {
-                    Name = frame.Name + suffix + "Mount",
-                    BoneName = frame.Name
-                };
-                rig.AddChild(mount);
-                mount.AddChild(Mesh(prepared.Body, frame, colors));
-                instance = mount;
-            }
-            else
-            {
-                var skin = new Skin();
-                var slots = new Dictionary<int, int>();
-                foreach (var bone in frame.Bones)
-                {
-                    var skeletonBoneIndex = rig.FindBone(bone.Name);
-                    if (skeletonBoneIndex >= 0)
-                    {
-                        slots[bone.VertexBoneIndex] = skin.GetBindCount();
-                        skin.AddBind(skeletonBoneIndex, bone.Bind);
-                    }
-                }
-
-                var fallback = skin.GetBindCount();
-                skin.AddBind(frameBoneIndex, Transform3D.Identity);
-                var mesh = Mesh(prepared.Body, frame, colors, new MeshBones(slots, fallback));
-                mesh.Name = frame.Name + suffix;
-                mesh.Skin = skin;
-                mesh.Skeleton = new NodePath("..");
-                rig.AddChild(mesh);
-                instance = mesh;
-            }
-
-            var ring = frame.Name switch
-            {
-                "LP_O_circle_ao" => CampusRing.Player,
-                "LP_O_circle_midori" => CampusRing.Available,
-                "LP_O_circle_kiiro" => CampusRing.Busy,
-                "LP_O_circle_aka" => CampusRing.Unavailable,
-                _ => CampusRing.None,
-            };
-            if (visibilityOverride is { } editedVisibility)
-                CharacterMeshVisibility.SetOverride(instance, editedVisibility);
-            if (frame.Name == "LP_O_bag00")
-            {
-                _bagMeshes.Add(instance);
-                instance.Visible = CharacterMeshVisibility.Visible(instance, false);
-
-                return;
-            }
-
-            if (ring != CampusRing.None)
-            {
-                _rings[ring] = instance;
-
-                return;
-            }
-
-            if (meshVisibility.RoomModes == AllFootwearModesMask && meshVisibility.ShoeModes == AllFootwearModesMask && meshVisibility.OutdoorShoePalette is null)
-                return;
-
-            _footwearMeshes.Add(new FootwearMesh(instance, meshVisibility));
-            instance.Visible = IsFootwearVisible(meshVisibility);
-        }
-
-        void AddBones(XxFrame frame, int parentBoneIndex, bool modelRoot)
-        {
-            var boneIndex = nextBoneIndex++;
-            rig.AddBone(frame.Name);
-            rig.SetBoneParent(boneIndex, parentBoneIndex);
-            var rest = modelRoot && !frame.AauTransformParent ? Transform3D.Identity : frame.Transform;
-            if (frame.Name == heightRoot)
-            {
-                var scale = Vector3.One * prepared.HeightScale;
-                rest.Basis = Basis.FromScale(scale);
-            }
-
-            rig.SetBoneRest(boneIndex, rest);
-            rig.SetBonePose(boneIndex, rest);
-            foreach (var childFrame in frame.Children)
-            {
-                var originalRoot = modelRoot && frame.AauTransformParent;
-                AddBones(childFrame, boneIndex, originalRoot);
-            }
-        }
-    }
 
     private static Node3D StaticBranch(HeadPart part, CampusAvatarMaterials palette, Func<XxFrame, MeshInstance3D>? buildMesh = null)
     {

@@ -1,7 +1,38 @@
+using System.Collections.Immutable;
+using AAReborn.Content.Original;
+
 namespace AAReborn.Characters.Appearance;
+
+internal sealed record AdditionalOutfit(int Style, ImmutableArray<uint> Palette, ImmutableArray<CharacterMeshVisibilityOverride> MeshVisibility)
+{
+    internal OutfitGarments? Garments { get; init; }
+
+    internal WardrobeOutfit Resolve(WardrobeOutfit baseOutfit, OriginalWardrobeCatalog.Style style)
+    {
+        return baseOutfit.SelectStyle(style, Palette, Garments);
+    }
+}
 
 public sealed record CharacterAppearanceSettings
 {
+    // DEVIATION: original AA2 equips one style per wardrobe slot; Reborn layers additional styles. Reason: allow players to mix individual garments.
+    internal ImmutableDictionary<WardrobeSlot, ImmutableArray<AdditionalOutfit>> AdditionalOutfits { get; init; } = ImmutableDictionary<WardrobeSlot, ImmutableArray<AdditionalOutfit>>.Empty;
+
+    internal ImmutableArray<AdditionalOutfit> OutfitsFor(WardrobeSlot slot)
+    {
+        return AdditionalOutfits.TryGetValue(slot, out var outfits) ? outfits : [];
+    }
+
+    internal CharacterAppearanceSettings WithOutfits(WardrobeSlot slot, ImmutableArray<AdditionalOutfit> outfits)
+    {
+        return this with { AdditionalOutfits = outfits.IsEmpty ? AdditionalOutfits.Remove(slot) : AdditionalOutfits.SetItem(slot, outfits) };
+    }
+
+    internal ReadOnlySpan<CharacterMeshVisibilityOverride> VisibilityFor(WardrobeSlot slot, int outfitIndex)
+    {
+        return outfitIndex == 0 ? MeshVisibility : OutfitsFor(slot)[outfitIndex - 1].MeshVisibility.AsSpan();
+    }
+
     public CharacterFileOverride[]? FileOverrides
     {
         get; init;
@@ -16,6 +47,11 @@ public sealed record CharacterFileOverride(string InputPath, string OutputPath);
 
 public sealed record CharacterMeshVisibilityOverride(string Model, string Frame, bool Visible)
 {
+    internal bool Matches(string model, string frame)
+    {
+        return Frame == frame && Model.Equals(model, StringComparison.OrdinalIgnoreCase);
+    }
+
     public WardrobeSlot UseCase
     {
         get; init;
