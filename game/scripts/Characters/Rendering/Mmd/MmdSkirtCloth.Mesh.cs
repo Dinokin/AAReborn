@@ -16,6 +16,7 @@ internal sealed partial class MmdSkirtCloth
     private const int ClearanceSteps = 6;
     private const int ClearanceBisections = 3;
     private const float ContactSettleTime = 0.1f;
+    private const float MovingLegThighLengthsPerSecond = 1.2f;
     private static readonly Vector2[] Rays = MakeRays();
 
     private sealed class Palette(Skin skin)
@@ -61,6 +62,7 @@ internal sealed partial class MmdSkirtCloth
     private Basis _contactBasis;
     private Basis _waistToContact, _previousWaistToContact;
     private float _contactStep;
+    private float _restingLegWeight;
     private int _rows;
 
     private static Vector2[] MakeRays()
@@ -478,17 +480,23 @@ internal sealed partial class MmdSkirtCloth
         float bottom = float.PositiveInfinity, top = float.NegativeInfinity;
         float lowest = float.PositiveInfinity;
         var up = _contactBasis.Y;
+        float movingStep = MovingLegThighLengthsPerSecond * (_rowHeight * LegSlices) * _contactStep;
+        float movingStepSquared = movingStep * movingStep;
+        float legStepSquared = 0f;
         foreach (var leg in _legs)
         {
             foreach (int index in leg.LegVertices)
             {
                 var point = PoseVertex(leg, index);
+                if (legStepSquared < movingStepSquared)
+                    legStepSquared = Mathf.Max(legStepSquared, leg.Posed[index].DistanceSquaredTo(point));
                 leg.Posed[index] = point;
                 bottom = Mathf.Min(bottom, point.Y);
                 top = Mathf.Max(top, point.Y);
                 lowest = Mathf.Min(lowest, up.Dot(point));
             }
         }
+        _restingLegWeight = movingStep > 0f ? 1f - Mathf.SmoothStep(0f, movingStep, Mathf.Sqrt(legStepSquared)) : 0f;
         _sliceHeight = Mathf.Max(_rowHeight, (top - bottom) / MaximumSlices);
         _bottom = Mathf.Floor(bottom / _sliceHeight) * _sliceHeight;
         _rows = Math.Min(MaximumSlices + 2, Mathf.CeilToInt((top - _bottom) / _sliceHeight) + 1);

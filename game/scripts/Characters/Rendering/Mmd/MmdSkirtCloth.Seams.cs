@@ -217,6 +217,8 @@ internal sealed partial class MmdSkirtCloth
 
         private void SettleContact(MmdSkirtCloth cloth, Basis transport, float retention)
         {
+            // At rest, double the hem's settling time and ease grazing contacts instead of snapping to each sampled depth.
+            float hemRetention = Mathf.Lerp(retention, Mathf.Sqrt(retention), cloth._restingLegWeight);
             _hasContact = false;
             for (int i = 0; i < _settled.Length; i++)
             {
@@ -227,8 +229,8 @@ internal sealed partial class MmdSkirtCloth
                     continue;
                 }
                 // Grazing triangles can switch clearance depths every tick. Carry the hem's last correction with the waist.
-                var shift = target + (transport * _settled[i] - target) * (retention * _belowKnee[i]);
-                float missingSupport = (target - shift).Dot(target);
+                var shift = target + (transport * _settled[i] - target) * (hemRetention * _belowKnee[i]);
+                float missingSupport = (target - shift).Dot(target) * (1f - cloth._restingLegWeight * _belowKnee[i]);
                 if (missingSupport > 0f && cloth.InsideLeg(_posed[i] + shift, 0f))
                     shift += target * (missingSupport / target.LengthSquared());
                 if (target == Vector3.Zero && shift.LengthSquared() < _releaseThresholdSquared)
