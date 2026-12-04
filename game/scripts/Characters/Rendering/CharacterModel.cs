@@ -65,8 +65,6 @@ internal static partial class CharacterModel
     private const char LastFaceLayerFrameSuffix = '7';
     private const int CardMoleOffset = OriginalCardFields.Mole0;
     private const int EditingClipOffset = 4;
-    private const int MaleCreatorStandingClip = 1;
-    private const int FemaleCreatorDignifiedStandingClip = 7;
     private const string CreatorSourceFrameMetadata = "creator_source_frame";
     private const string CreatorGlassesOffsetMetadata = "creator_glasses_offset";
     private const string GlassesAnchorName = "AS00_N_megane";
@@ -78,12 +76,15 @@ internal static partial class CharacterModel
         internal IReadOnlyList<CharacterMeshPart> MeshParts { get; init; } = [];
         internal Func<int, bool>? ChangeUseCase { get; init; }
         internal CharacterConversationAnimation? EditorAnimation { get; init; }
+        internal int LastEditorPoseNumber { get; init; }
         internal Action<bool>? SetEditorLookAtCamera { get; init; }
         internal Action<double>? UpdateCardGaze { get; init; }
         internal Action<AauSliderValue[]>? UpdateAauSliders { get; init; }
         internal Action<RosterMember>? UpdateEyeTextures { get; init; }
         internal EncounterClothing? Clothing { get; init; }
     }
+
+    internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], ExtendedHairSlots>> BindShape, Action<Action<CharacterAppearanceSettings?>> BindAppearance, int PoseNumber);
 
     internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics)
     {
@@ -204,8 +205,8 @@ internal static partial class CharacterModel
 
     public static BuildResult Build(RosterMember member, int useCase, bool outdoorShoes, WardrobePreviewMode wardrobeMode, int? conversationClip, EncounterBinding? encounter = null,
         Action<Action<float, float, double>>? bindFaceAnimation = null, Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null,
-        Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, Action<Action<byte[], ExtendedHairSlots>>? bindShape = null, CardRenderPose? cardPose = null,
-        Action<Action<CharacterAppearanceSettings?>>? bindAppearance = null, ConversationPresentation conversation = default, PreparedEncounterModels? preparedModels = null)
+        Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, CreatorPreviewBinding? creatorPreview = null, CardRenderPose? cardPose = null,
+        ConversationPresentation conversation = default, PreparedEncounterModels? preparedModels = null)
     {
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
@@ -218,9 +219,11 @@ internal static partial class CharacterModel
         var cardFieldsOffset = RosterCard.PreviewLength(card);
         var appearance = card.AsSpan(cardFieldsOffset);
         var overrides = CardModelOverrides.FromMember(member, style);
+        var bindAppearance = creatorPreview?.BindAppearance;
         if (bindAppearance is not null)
             overrides ??= new CardModelOverrides();
 
+        var bindShape = creatorPreview?.BindShape;
         var liveSliders = bindShape is not null;
         if (liveSliders)
         {
@@ -266,6 +269,9 @@ internal static partial class CharacterModel
         FormattableString previewMotionNameFormat = $"H{sex}E00_00_{height:D2}_00.xa";
         var poseName = FormattableString.Invariant(previewMotionNameFormat);
         var poseBytes = encounter is null && (dialoguePoses is null || wardrobe is not null || liveSliders) ? ReadModelBytes(Maker, poseName, null, overrides) : null;
+        int lastEditorPoseNumber = liveSliders && poseBytes is not null ? CharacterPose.LastAuthoredClip(poseBytes) : 0;
+        int editorClip = creatorPreview is { PoseNumber: var poseNumber } && poseNumber <= lastEditorPoseNumber ? poseNumber : 0;
+
         var personality = Assets.Instance.ReadCreatorPersonality(member.Personality);
         int chest = appearance[OriginalCardFields.ChestSize];
         int waist = appearance[OriginalCardFields.Waist];
@@ -275,7 +281,7 @@ internal static partial class CharacterModel
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         var initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip
             : dialoguePoses is not null ? PreviewClip(personality, conversation: true)
-            : liveSliders ? (male ? MaleCreatorStandingClip : FemaleCreatorDignifiedStandingClip)
+            : liveSliders ? editorClip
             : wardrobeMode == WardrobePreviewMode.KeepEditPose && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
         var rig = ReadPreviewRig(initialClip);
         var model = new Node3D
@@ -1049,6 +1055,7 @@ internal static partial class CharacterModel
                 Clothing = encounterClothing,
                 ChangeUseCase = bindShape is null || wardrobe is null ? null : ChangeUseCase,
                 EditorAnimation = editorAnimation,
+                LastEditorPoseNumber = lastEditorPoseNumber,
                 SetEditorLookAtCamera = editorAnimation is null || faceController is null ? null : faceController.SetEditorCameraTracking,
                 UpdateCardGaze = cardPose is null || faceController is null ? null : faceController.ApplyEyeGaze,
                 UpdateAauSliders = updateAauSliders,
