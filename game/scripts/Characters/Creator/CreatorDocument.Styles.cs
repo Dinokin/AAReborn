@@ -18,6 +18,7 @@ internal sealed partial class CreatorDocument
         internal AauEyeEdits? EyeEdits { get; set; }
         internal AauSliderEdit? Sliders { get; set; }
         internal bool FileRulesEdited { get; set; }
+        internal ExtendedHairSlots ImportedHair { get; init; }
 
         internal CreatorLook Clone()
         {
@@ -30,7 +31,8 @@ internal sealed partial class CreatorDocument
                 ImportedEyes = ImportedEyes,
                 EyeEdits = EyeEdits,
                 Sliders = Sliders,
-                FileRulesEdited = FileRulesEdited
+                FileRulesEdited = FileRulesEdited,
+                ImportedHair = ImportedHair
             };
         }
 
@@ -120,7 +122,7 @@ internal sealed partial class CreatorDocument
         return name;
     }
 
-    private static CreatorLook ReadLook(RosterCard.CreatorCardSnapshot snapshot, byte[] card)
+    private static CreatorLook ReadLook(RosterCard.CreatorCardSnapshot snapshot, byte[] card, ExtendedHairSlots hair)
     {
         return new()
         {
@@ -128,14 +130,15 @@ internal sealed partial class CreatorDocument
             Card = card,
             Wardrobe = snapshot.Member.Wardrobe!,
             Fields = snapshot.Values,
-            ImportedEyes = snapshot.NativeEyes
+            ImportedEyes = snapshot.NativeEyes,
+            ImportedHair = hair
         };
     }
 
-    private static CreatorStyle ReadStyle(byte[] original, byte[] projectionBase, AauCardStyle style)
+    private static CreatorStyle ReadStyle(byte[] original, byte[] projectionBase, AauCardStyle style, ExtendedHairSlots hair)
     {
         byte[] projection = AauCardMetadata.ProjectStyleCard(original, projectionBase, style);
-        var look = ReadLook(RosterCard.ReadCreator(projection, "", Fields), projection);
+        var look = ReadLook(RosterCard.ReadCreator(projection, "", Fields, hair), projection, hair);
         if (look.Gender == 0)
         {
             // DEVIATION: AAU leaves the native male body-type selector shared; derive the editor selector from the applied style's figure. Reason: the control describes the selected style.

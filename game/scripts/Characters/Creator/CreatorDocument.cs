@@ -232,20 +232,20 @@ internal sealed partial class CreatorDocument
             "hair0",
             "Front",
             OriginalCardFields.Hair0,
-            255), new(
+            int.MaxValue), new(
                 "hair1",
                 "Sides",
                 OriginalCardFields.Hair1,
-                255),
+                int.MaxValue),
         new(
             "hair2",
             "Back",
             OriginalCardFields.Hair2,
-            255), new(
+            int.MaxValue), new(
                 "hair3",
                 "Extensions",
                 OriginalCardFields.Hair3,
-                255),
+                int.MaxValue),
         new("hairAdjust0", "Adjustment", OriginalCardFields.HairAdjust0), new("hairAdjust1", "Adjustment", OriginalCardFields.HairAdjust1),
         new("hairAdjust2", "Adjustment", OriginalCardFields.HairAdjust2), new("hairAdjust3", "Adjustment", OriginalCardFields.HairAdjust3),
         new(

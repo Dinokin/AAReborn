@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Text;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
@@ -16,14 +17,23 @@ public static partial class RosterCard
     private const int ChecksumByteMask = ChecksumTableEntries - 1;
     private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
     private static readonly Encoding AppearanceEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    internal sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId);
+    internal sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId, ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair);
 
     private enum AppearanceRecord : uint
     {
         Version = 0x73726556,
         FileOverrides = 0x7372764F,
         MeshVisibility = 0x7369564D,
-        ExtendedPersonality = 0x73726550
+        ExtendedPersonality = 0x73726550,
+        ExtendedHair = 0x72696148
+    }
+
+    private enum HairPart : byte
+    {
+        Front = 1,
+        Sides = 2,
+        Back = 3,
+        Extra = 4
     }
 
     private static SavedAppearance? ReadAppearance(ReadOnlyMemory<byte> source)
@@ -69,6 +79,7 @@ public static partial class RosterCard
         CharacterFileOverride[]? fileOverrides = null;
         CharacterMeshVisibilityOverride[]? meshVisibility = null;
         int? extendedPersonality = null;
+        ImmutableDictionary<int, ExtendedHairSlots>? extendedHair = null;
         while (stream.Position < stream.Length)
         {
             switch ((AppearanceRecord)reader.ReadUInt32())
@@ -84,6 +95,9 @@ public static partial class RosterCard
                     if (personality <= byte.MaxValue)
                         throw new InvalidDataException("Invalid extended personality.");
                     extendedPersonality = personality;
+                    break;
+                case AppearanceRecord.ExtendedHair when extendedHair is null:
+                    extendedHair = ReadExtendedHair(reader);
                     break;
                 case AppearanceRecord.Version:
                 default:
@@ -101,7 +115,32 @@ public static partial class RosterCard
         CharacterMeshVisibility.Validate(settings);
         AauCardMetadata.ValidateCardAssets(settings, []);
 
-        return new(settings, extendedPersonality);
+        return new(settings, extendedPersonality, extendedHair);
+    }
+
+    private static ImmutableDictionary<int, ExtendedHairSlots> ReadExtendedHair(BinaryReader reader)
+    {
+        int count = ReadAppearanceCount(reader);
+        if (count == 0)
+            throw new InvalidDataException("Empty extended hair record.");
+
+        var hair = ImmutableDictionary.CreateBuilder<int, ExtendedHairSlots>();
+        for (int index = 0; index < count; index++)
+        {
+            int look = reader.ReadInt32();
+            int part = reader.ReadByte() - (int)HairPart.Front;
+            int slot = reader.ReadInt32();
+            if ((uint)look > MaximumAppearanceRows || (uint)part >= ExtendedHairSlots.Count || slot <= byte.MaxValue)
+                throw new InvalidDataException("Invalid extended hair selection.");
+
+            hair.TryGetValue(look, out var slots);
+            if (slots.At(part) != 0)
+                throw new InvalidDataException("Duplicate extended hair selection.");
+
+            hair[look] = slots.With(part, slot);
+        }
+
+        return hair.ToImmutable();
     }
 
     private static int ReadAppearanceCount(BinaryReader reader)
@@ -190,7 +229,7 @@ public static partial class RosterCard
             chunkOffset += chunkBytes;
         }
 
-        if (member.Appearance is { FileOverrides: not null } or { MeshVisibility: not null } || member.Personality > byte.MaxValue)
+        if (member.Appearance is { FileOverrides: not null } or { MeshVisibility: not null } || member.Personality > byte.MaxValue || member.ExtendedHair is not null)
             WriteAppearance(writer, member);
 
         writer.Write(aauChunk);
@@ -228,10 +267,37 @@ public static partial class RosterCard
             payload.Write((uint)AppearanceRecord.ExtendedPersonality);
             payload.Write(member.Personality);
         }
+        if (member.ExtendedHair is { } hair)
+            WriteExtendedHair(payload, hair);
+
         if (stream.Length > MaximumAppearanceBytes)
             throw new InvalidDataException("Character appearance data is too large.");
 
         WriteAppearanceChunk(writer, stream.GetBuffer().AsSpan(0, (int)stream.Length));
+    }
+
+    private static void WriteExtendedHair(BinaryWriter writer, ImmutableDictionary<int, ExtendedHairSlots> hair)
+    {
+        int count = 0;
+        foreach (var slots in hair.Values)
+            for (int part = 0; part < ExtendedHairSlots.Count; part++)
+                if (slots.At(part) != 0)
+                    count++;
+
+        WriteAppearanceHeader(writer, AppearanceRecord.ExtendedHair, count);
+        foreach (var (look, slots) in hair)
+        {
+            for (int part = 0; part < ExtendedHairSlots.Count; part++)
+            {
+                int slot = slots.At(part);
+                if (slot == 0)
+                    continue;
+
+                writer.Write(look);
+                writer.Write((byte)((int)HairPart.Front + part));
+                writer.Write(slot);
+            }
+        }
     }
 
     private static void WriteAppearanceHeader(BinaryWriter writer, AppearanceRecord record, int count)
