@@ -652,7 +652,8 @@ internal sealed class CampusEncounterSession
         EncounterEndingPhase? next = previous switch
         {
             EncounterEndingPhase.Initial when voicesFinished => EncounterEndingPhase.Climax,
-            EncounterEndingPhase.Climax when voicesFinished => EncounterEndingPhase.Recovery,
+            // DEVIATION: original can advance when speech ends during the climax clip; now the clip finishes first. Reason: missing or short speech can make the motion nearly invisible.
+            EncounterEndingPhase.Climax when motionFinished && voicesFinished => EncounterEndingPhase.Recovery,
             EncounterEndingPhase.Climax when motionFinished => EncounterEndingPhase.Completion,
             EncounterEndingPhase.Completion when voicesFinished => EncounterEndingPhase.Recovery,
             EncounterEndingPhase.Initial or EncounterEndingPhase.Climax or EncounterEndingPhase.Completion or EncounterEndingPhase.Recovery => null,
