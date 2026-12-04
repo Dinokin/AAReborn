@@ -18,6 +18,7 @@ internal static partial class CharacterModel
         internal XxModel Face { get; } = face;
         internal PreparedBody? Body { get; private set; }
         internal XxModel? Skirt { get; private set; }
+        internal Dictionary<BodyModelKey, OutfitModels?>? AdditionalModels { get; private set; }
         internal XxModel? Glasses { get; private set; }
         internal XxModel? Blood { get; private set; }
         internal XxModel? Tongue { get; private set; }
@@ -76,6 +77,29 @@ internal static partial class CharacterModel
             {
                 result.Skirt = skirt;
                 result.PrepareModel(skirt, bodyBones, cancellation);
+            }
+
+            if (bodyVariant != (int)ClothingPreviewState.Naked && member.Appearance?.OutfitsFor(wardrobe) is { Length: > 0 } entries)
+            {
+                result.AdditionalModels = [];
+                foreach (var entry in entries)
+                {
+                    var key = bodyKey with { Slot = entry.Style };
+                    if (result.AdditionalModels.ContainsKey(key))
+                        continue;
+
+                    cancellation.ThrowIfCancellationRequested();
+                    var additional = key == bodyKey && source.Slot == key.Slot
+                        ? new OutfitModels(source.Slot, model, result.Skirt)
+                        : ReadAdditionalModels(key, fit, overrides);
+                    result.AdditionalModels.Add(key, additional);
+                    if (additional is null || ReferenceEquals(additional.Body, model))
+                        continue;
+
+                    result.PrepareModel(additional.Body, bodyBones, cancellation);
+                    if (additional.Skirt is not null)
+                        result.PrepareModel(additional.Skirt, bodyBones, cancellation);
+                }
             }
 
             var faceRoot = CloneFace(Attachment(face, prefix + "_N_kao"));
@@ -299,6 +323,20 @@ internal static partial class CharacterModel
         name = FormattableString.Invariant($"{prefix}_00_{height:D2}_{variant:D2}.xx");
 
         return new(0, name, ReadModelAsset(archive, name, "jg2p01_", overrides));
+    }
+
+    internal sealed record OutfitModels(int Slot, XxModel Body, XxModel? Skirt);
+
+    private static OutfitModels? ReadAdditionalModels(BodyModelKey key, BodyFit fit, CardModelOverrides? overrides)
+    {
+        var source = ReadBodyAsset(key, overrides);
+        if (source.File is null || source.Slot != key.Slot && ReadBodyAsset(key with { Variant = (int)ClothingPreviewState.Dressed }, overrides).Slot != key.Slot)
+            return null;
+
+        var model = FitBodyModel(ParseModelAsset(source.Name, source.File, overrides), key with { Slot = source.Slot }, fit, overrides);
+        var skirt = key.Male ? null : ReadSkirtModel(source.Slot, fit.Figure, overrides);
+
+        return new(source.Slot, model, skirt);
     }
 
     private static XxModel FitBodyModel(XxModel model, BodyModelKey key, BodyFit fit, CardModelOverrides? overrides)

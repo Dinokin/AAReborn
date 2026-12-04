@@ -44,6 +44,8 @@ internal partial class CharacterConversationAnimation : Node
     private Timeline? _skirtTimeline;
     private Node3D _model = null!;
     private Skeleton3D _rig = null!;
+    private CharacterRig _bodyRig = null!;
+    private readonly List<KeyValuePair<string, int>> _outfitSkirtBones = [];
     private Node3D[] _attachments = [];
     private string[] _boneNames = [];
     private ulong _boneNamesVersion = ulong.MaxValue;
@@ -60,7 +62,7 @@ internal partial class CharacterConversationAnimation : Node
     private int _breathingPeriodMilliseconds = EditorBreathingPeriodMilliseconds;
     private double _breathingClockMilliseconds;
 
-    internal sealed record PoseRig(Skeleton3D Skeleton, Node3D[] Attachments, Transform3D InitialNeck, CharacterPhysics Physics);
+    internal sealed record PoseRig(CharacterRig Body, Node3D[] Attachments, Transform3D InitialNeck, CharacterPhysics Physics);
     internal sealed record Playback(byte[] Motion, int Clip, CharacterModel.ConversationPose Pose, bool Editor = false)
     {
         internal CharacterConversationAnimation? Previous { get; init; }
@@ -77,7 +79,8 @@ internal partial class CharacterConversationAnimation : Node
             ProcessPhysicsPriority = PhysicsPriority,
             _timeline = playback.Previous?._timeline ?? new Timeline(playback.Motion, playback.Clip),
             _model = model,
-            _rig = rig.Skeleton,
+            _rig = rig.Body.Skeleton,
+            _bodyRig = rig.Body,
             _attachments = rig.Attachments,
             _initialNeckInverse = rig.InitialNeck.AffineInverse(),
             _pose = playback.Pose,
@@ -108,6 +111,12 @@ internal partial class CharacterConversationAnimation : Node
     internal void BindSkirtAnimation(byte[] xa, CharacterConversationAnimation? previous)
     {
         _skirtTimeline = previous?._skirtTimeline ?? new Timeline(xa, _timeline.CurrentClip, previous?._timeline);
+        _skirtTimeline.Sample(_skirtLocals);
+        foreach (var outfit in _bodyRig.OutfitRigs)
+            foreach (var pair in outfit.LocalBones)
+                if (_skirtLocals.ContainsKey(pair.Key))
+                    _outfitSkirtBones.Add(pair);
+
         ApplySkirtFrames(resetPoses: true);
     }
 
@@ -258,6 +267,10 @@ internal partial class CharacterConversationAnimation : Node
             for (int bone = 0; bone < _boneNames.Length; bone++)
                 _boneNames[bone] = _rig.GetBoneName(bone);
 
+            foreach (var outfit in _bodyRig.OutfitRigs)
+                foreach (var (name, bone) in outfit.LocalBones)
+                    _boneNames[bone] = name;
+
             _boneNamesVersion = rigVersion;
         }
 
@@ -276,6 +289,9 @@ internal partial class CharacterConversationAnimation : Node
             if (bone >= 0)
                 _physics.SetAnimationBonePose(_rig, bone, pose, writePhysicsBone: resetPoses);
         }
+        foreach (var (name, bone) in _outfitSkirtBones)
+            if (_skirtLocals.TryGetValue(name, out var pose))
+                _physics.SetAnimationBonePose(_rig, bone, pose, writePhysicsBone: resetPoses);
     }
 
     private static bool WritesFrontSkirt(int clip)

@@ -165,8 +165,8 @@ internal static partial class CharacterModel
         private int _iris;
         private int _highlight;
         private readonly int _slot;
-        private readonly int _sock;
-        private readonly int _shoe;
+        private int _sock;
+        private int _shoe;
         private WardrobePattern _skirt;
         private WardrobePattern _underwear;
         private readonly CardModelOverrides? _overrides;
@@ -186,6 +186,8 @@ internal static partial class CharacterModel
         }
         internal OriginalSkinTextures SkinTextures => _skinTextures;
         internal CharacterAppearanceSettings? AppearanceSettings => _overrides?.Appearance;
+        internal int Style => _slot;
+        internal EncounterOutfit? DisplayOutfit { get; init; }
         internal WardrobeSlot UseCase
         {
             get; set;
@@ -238,20 +240,19 @@ internal static partial class CharacterModel
 
         private void ApplyMeshVisibility(MeshInstance3D mesh, EditableMesh binding)
         {
-            var rule = AppearanceSettings?.MeshVisibility?.LastOrDefault(
-                rule => rule.UseCase == UseCase && rule.Model.Equals(binding.Part.Model, StringComparison.OrdinalIgnoreCase) && rule.Frame == binding.Part.Path);
-            if (rule is not null)
+            var rule = AppearanceSettings?.MeshOverride(UseCase, binding.Part);
+            if (rule is { } visible)
             {
-                CharacterMeshVisibility.SetOverride(mesh, rule.Visible);
+                CharacterMeshVisibility.SetOverride(mesh, visible);
             }
             else if (mesh.HasMeta("character_mesh_visibility_override"))
             {
                 mesh.RemoveMeta("character_mesh_visibility_override");
             }
-            mesh.Visible = rule?.Visible ?? binding.Original;
+            mesh.Visible = rule ?? binding.Original;
             foreach (int surface in binding.HiddenSurfaces)
             {
-                if (rule?.Visible == true)
+                if (rule == true)
                 {
                     mesh.SetSurfaceOverrideMaterial(surface, null);
                 }
@@ -493,6 +494,26 @@ internal static partial class CharacterModel
             for (int paletteIndex = 0; paletteIndex < PaletteOffsets.Length; paletteIndex++)
                 if (previousColors[paletteIndex] != currentColors[paletteIndex])
                     RefreshPaletteChannel(PaletteOffsets[paletteIndex]);
+        }
+
+        public void RefreshFootwearMaterials(WardrobeOutfit outfit)
+        {
+            if (_sock != outfit.Socks)
+            {
+                _sock = outfit.Socks;
+                if (_garmentUpdates?.TryGetValue((int)GarmentPart.Socks, out var updates) == true)
+                    foreach (var update in updates)
+                        update();
+            }
+            int shoe = _outdoorShoes ? outfit.OutdoorShoes : outfit.IndoorShoes;
+            if (_shoe != shoe)
+            {
+                _shoe = shoe;
+                var part = _outdoorShoes ? GarmentPart.OutdoorShoes : GarmentPart.IndoorShoes;
+                if (_garmentUpdates?.TryGetValue((int)part, out var updates) == true)
+                    foreach (var update in updates)
+                        update();
+            }
         }
 
         public void RefreshPart(WardrobeOutfit outfit, int part)
