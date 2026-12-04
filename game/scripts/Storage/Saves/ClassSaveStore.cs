@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
 using AAReborn.Storage.Installation;
@@ -51,7 +53,27 @@ internal static class ClassSaveStore
         if (!ValidName(id))
             return null;
 
-        return ReadPath(SavePath(id), id);
+        string path = SavePath(id);
+        var record = ReadPath(path, id);
+        if (record is null || record.ModuleState is { HasStoredModuleValues: true })
+            return record;
+
+        string sidecar = Path.ChangeExtension(path, ".json");
+        try
+        {
+            if (!Assets.Files.FileExists(sidecar) || Assets.Files.IsLink(sidecar))
+                return record;
+
+            using var stream = Assets.Files.OpenRead(sidecar);
+            if (stream.Length == 0 || stream.Length > MaxSaveBytes || AauClassStorageJson.Read(stream, record.SavedClass) is not { } imported)
+                return record;
+
+            return record with { Trailer = new(record.Resume, AauClassStorageJson.Merge(record.ModuleState, imported)) };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            return record;
+        }
     }
 
     internal static Error Preflight(string id, bool overwrite)
@@ -127,12 +149,16 @@ internal static class ClassSaveStore
 
     internal static Error Erase(string id)
     {
-        if (Read(id) is null)
+        if (!ValidName(id))
             return Error.FileNotFound;
 
         try
         {
-            Assets.Files.DeleteFile(SavePath(id));
+            string path = SavePath(id);
+            if (ReadPath(path, id) is null)
+                return Error.FileNotFound;
+
+            Assets.Files.DeleteFile(path);
 
             return Error.Ok;
         }

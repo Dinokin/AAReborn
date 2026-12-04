@@ -75,8 +75,12 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
     private const int MinimumMemberBytes = 5 * sizeof(int);
     private const int MinimumMapEntryBytes = sizeof(int) + sizeof(byte);
     private const int MinimumSnapshotEntryBytes = 5 * sizeof(int);
-    private const int MaximumStorageDepth = 32;
-    private const int MaximumListEntries = 65536;
+    internal const int MaximumStorageDepth = 32;
+    internal const int MaximumListEntries = 65536;
+    internal const string ClassNameStorageKey = "class_name";
+    internal const string CardStyleStorageKey = "m_currCardStyle";
+    private const string RebornStoragePrefix = "\0AAReborn.";
+    internal const string ImportedStorageKey = RebornStoragePrefix + "ImportedClassStorage";
     private const int NoEncounterSeat = -1;
 
     private enum CompoundStorageKind : byte
@@ -89,6 +93,28 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
 
     internal AauEncounterResume? Encounter { get; init; }
     internal AauModuleWorldSave? World { get; init; }
+
+    internal bool HasStoredModuleValues
+    {
+        get
+        {
+            foreach (string key in ClassStorage.Keys)
+                if (key != ClassNameStorageKey && !IsRebornStorageKey(key))
+                    return true;
+
+            foreach (var member in Members.Values)
+                foreach (string key in member.CardStorage.Keys)
+                    if (key != CardStyleStorageKey && !IsRebornStorageKey(key))
+                        return true;
+
+            return false;
+        }
+    }
+
+    internal static bool IsRebornStorageKey(string key)
+    {
+        return key.StartsWith(RebornStoragePrefix, StringComparison.Ordinal);
+    }
 
     internal static bool SupportsVersion(byte version)
     {
