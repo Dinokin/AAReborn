@@ -12,9 +12,10 @@ internal sealed partial class MmdSkirtCloth
     private const float AttachmentBlendSlices = 6f;
     private const float MinimumContactDisplacement = 0.001f;
     private const float RefinementMarginSlices = 0.6f;
-    private const int ContactPasses = 2;
+    private const int ContactPasses = 3;
     private const int ClearanceSteps = 6;
     private const int ClearanceBisections = 3;
+    private const float ContactSettleTime = 0.1f;
     private static readonly Vector2[] Rays = MakeRays();
 
     private sealed class Palette(Skin skin)
@@ -28,6 +29,7 @@ internal sealed partial class MmdSkirtCloth
     {
         internal readonly int Stride = Bones.Length / Original.Length;
         internal readonly Vector3[] Posed = new Vector3[Original.Length];
+        internal int[] LegVertices { get; init; } = [];
     }
 
     private sealed record Fabric(ArrayMesh Mesh, int Index, Surface Surface, float[] Mobility)
@@ -39,16 +41,26 @@ internal sealed partial class MmdSkirtCloth
         internal readonly Vector3[] Direction = new Vector3[Surface.Original.Length];
         internal readonly Vector3[] Offset = new Vector3[Surface.Original.Length];
         internal readonly float[] Clearance = new float[Surface.Original.Length];
+        internal readonly SlidingContact[] Contacts = new SlidingContact[Surface.Triangles.Length / 3];
+        internal int[] ContactNodes = [];
         internal bool Changed;
     }
 
-    private readonly List<Palette> _palettes = [];
+    private readonly List<Palette> _legPalettes = [];
+    private readonly List<Palette> _fabricPalettes = [];
     private readonly List<Surface> _legs = [];
     private readonly List<Fabric> _cloth = [];
     private float[] _depth = [];
-    private float[] _angularDepth = [];
+    private int[] _angularSource = [], _depthSource = [];
+    private LegFace[] _legFaces = [];
+    private int[] _facesAtRays = [];
+    private float[] _rawDepth = [];
     private readonly float[] _outerRadiusSquared = new float[MaximumSlices + 3];
     private float _rowHeight, _sliceHeight, _bottom;
+    private Vector3 _contactCenter;
+    private Basis _contactBasis;
+    private Basis _waistToContact, _previousWaistToContact;
+    private float _contactStep;
     private int _rows;
 
     private static Vector2[] MakeRays()
@@ -97,7 +109,6 @@ internal sealed partial class MmdSkirtCloth
                     palette.Offsets[i] = skin.GetBindPose(i);
                     palette.Poses[i] = _rig.GetBoneGlobalPose(palette.Bones[i]) * palette.Offsets[i];
                 }
-                _palettes.Add(palette);
                 palettes.Add(skin, palette);
             }
             ArrayMesh? copy = null;
@@ -141,47 +152,77 @@ internal sealed partial class MmdSkirtCloth
                         lowerBody.Add(c);
                     }
                     if (lowerBody.Count > 0)
-                        _legs.Add(leg with { Triangles = lowerBody.ToArray() });
+                    {
+                        var vertices = lowerBody.Distinct().ToArray();
+                        Array.Sort(vertices);
+                        _legs.Add(leg with { Triangles = lowerBody.ToArray(), LegVertices = vertices });
+                    }
                 }
             }
             if (copy is not null)
+            {
+                if (!_fabricPalettes.Contains(palette))
+                    _fabricPalettes.Add(palette);
                 mesh.Mesh = copy;
+            }
+            else if (!garment && !_legPalettes.Contains(palette))
+                _legPalettes.Add(palette);
         }
+        if (_legs.Count == 0 || _cloth.Count == 0)
+            return;
+        _legFaces = new LegFace[1 + _legs.Sum(static leg => leg.Triangles.Length / 3)];
+        int face = 1;
+        foreach (var leg in _legs)
+            for (int i = 0; i < leg.Triangles.Length; i += 3)
+                _legFaces[face++] = new(leg, i);
         _rowHeight = _rig.GetBoneGlobalPose(_left.Hip).Origin.DistanceTo(_rig.GetBoneGlobalPose(_left.Knee).Origin) / LegSlices;
+        _standingFloorHeight = PoseLegSurface();
+        _floor = new SpringBoneCollisionPlane3D { Position = Vector3.Up * _standingFloorHeight };
+        _simulator.AddChild(_floor);
         UpdateSurfaceContact(true);
+        float kneeHeight = (_rig.GetBoneGlobalPose(_left.Knee).Origin.Y + _rig.GetBoneGlobalPose(_right.Knee).Origin.Y) * 0.5f - _contactCenter.Y;
+        foreach (var surfaces in _cloth.GroupBy(static garment => garment.Mesh))
+            _panels.Add(new(surfaces.ToArray(), _rowHeight, kneeHeight, _contactBasis.Y));
+    }
+
+    private float PoseLegSurface()
+    {
+        var leftHip = _rig.GetBoneGlobalPose(_left.Hip).Origin;
+        var rightHip = _rig.GetBoneGlobalPose(_right.Hip).Origin;
+        _contactCenter = (leftHip + rightHip) * 0.5f;
+        var leftAxis = (_rig.GetBoneGlobalPose(_left.Knee).Origin - leftHip).Normalized();
+        var rightAxis = (_rig.GetBoneGlobalPose(_right.Knee).Origin - rightHip).Normalized();
+        var legAxis = (leftAxis + rightAxis).Normalized();
+        var waist = _rig.GetBoneGlobalPose(_waist).Basis.Orthonormalized();
+        var waistDown = waist * (_waistRest.Inverse() * Vector3.Down);
+        var contactAxis = (waistDown + legAxis).Normalized();
+        _contactBasis = new Basis(new Quaternion(contactAxis.IsZeroApprox() ? waistDown : contactAxis, Vector3.Down));
+        _waistToContact = _contactBasis * waist;
+        PosePalettes(_legPalettes);
+
+        return BuildLegSurface();
+    }
+
+    private void PosePalettes(List<Palette> palettes)
+    {
+        foreach (var palette in palettes)
+            for (int i = 0; i < palette.Poses.Length; i++)
+            {
+                var pose = _rig.GetBoneGlobalPose(palette.Bones[i]) * palette.Offsets[i];
+                palette.Poses[i] = new(_contactBasis * pose.Basis, _contactBasis * (pose.Origin - _contactCenter));
+            }
     }
 
     private void UpdateSurfaceContact(bool binding)
     {
-        if (_legs.Count == 0 || _cloth.Count == 0)
+        if (_floor is null)
             return;
-        var leftHip = _rig.GetBoneGlobalPose(_left.Hip).Origin;
-        var rightHip = _rig.GetBoneGlobalPose(_right.Hip).Origin;
-        var center = (leftHip + rightHip) * 0.5f;
-        var leftAxis = (_rig.GetBoneGlobalPose(_left.Knee).Origin - leftHip).Normalized();
-        var rightAxis = (_rig.GetBoneGlobalPose(_right.Knee).Origin - rightHip).Normalized();
-        var legAxis = (leftAxis + rightAxis).Normalized();
-        var waistDown = _rig.GetBoneGlobalPose(_waist).Basis.Orthonormalized() * (_waistRest.Inverse() * Vector3.Down);
-        var contactAxis = (waistDown + legAxis).Normalized();
-        var contactBasis = new Basis(new Quaternion(contactAxis.IsZeroApprox() ? waistDown : contactAxis, Vector3.Down));
-        foreach (var palette in _palettes)
-            for (int i = 0; i < palette.Poses.Length; i++)
-            {
-                var pose = _rig.GetBoneGlobalPose(palette.Bones[i]) * palette.Offsets[i];
-                palette.Poses[i] = new(contactBasis * pose.Basis, contactBasis * (pose.Origin - center));
-            }
-        BuildLegSurface();
+        PosePalettes(_fabricPalettes);
         float pinHeight = float.NegativeInfinity;
         if (binding)
         {
             foreach (var chain in _chains)
-                pinHeight = Mathf.Max(pinHeight, _springs.GetBoneGlobalRest(chain.Root).Origin.Y - center.Y);
-            _floorHeight = float.PositiveInfinity;
-            foreach (var leg in _legs)
-                foreach (int index in leg.Triangles)
-                    _floorHeight = Mathf.Min(_floorHeight, center.Y + (contactBasis.Transposed() * leg.Posed[index]).Y);
-            _floor = new SpringBoneCollisionPlane3D { Position = Vector3.Up * _floorHeight };
-            _simulator.AddChild(_floor);
+                pinHeight = Mathf.Max(pinHeight, _springs.GetBoneGlobalRest(chain.Root).Origin.Y - _contactCenter.Y);
         }
         foreach (var garment in _cloth)
         {
@@ -191,7 +232,7 @@ internal sealed partial class MmdSkirtCloth
             {
                 // A continuous skirt panel may be skinned to the pelvis all the way down to the thighs.
                 // Keep its sewn edge fixed and let contact move the fabric below that edge.
-                var upright = contactBasis.Transposed();
+                var upright = _contactBasis.Transposed();
                 for (int i = 0; i < garment.Mobility.Length; i++)
                 {
                     var point = surface.Posed[i];
@@ -204,11 +245,17 @@ internal sealed partial class MmdSkirtCloth
             }
             for (int i = 0; i < surface.Posed.Length; i++)
                 garment.Displacement[i] = SampleContact(surface.Posed[i], garment.RestOverlap, i, binding);
+            bool sliding = !binding && _contactStep > 0f;
+            if (!sliding && !binding)
+                Array.Clear(garment.Contacts);
             int sample = surface.Posed.Length;
             for (int t = 0; t < surface.Triangles.Length; t += 3)
             {
                 int a = surface.Triangles[t], b = surface.Triangles[t + 1], c = surface.Triangles[t + 2];
-                float overlap = Slice(surface.Posed[a], surface.Posed[b], surface.Posed[c], true);
+                var hit = Slice(surface.Posed[a], surface.Posed[b], surface.Posed[c], 0);
+                float overlap = hit.Overlap;
+                if (sliding && (hit.Overlap > garment.RestOverlap[sample] || garment.Contacts[t / 3].Face != 0))
+                    overlap = SlideContact(garment, t, hit, garment.RestOverlap[sample]);
                 float face = ContactGap(overlap, garment.RestOverlap, sample++, binding);
                 garment.Displacement[a] = Mathf.Max(garment.Displacement[a], face);
                 garment.Displacement[b] = Mathf.Max(garment.Displacement[b], face);
@@ -217,6 +264,16 @@ internal sealed partial class MmdSkirtCloth
             if (binding)
                 continue;
             ApplyFabricContact(garment);
+        }
+        if (!binding)
+        {
+            float retention = _contactStep > 0f ? Mathf.Exp(-_contactStep / ContactSettleTime) : 0f;
+            var transport = _waistToContact * _previousWaistToContact.Transposed();
+            foreach (var panel in _panels)
+                panel.Resolve(this, transport, retention);
+            _previousWaistToContact = _waistToContact;
+            foreach (var garment in _cloth)
+                UploadFabric(garment);
         }
     }
 
@@ -242,7 +299,11 @@ internal sealed partial class MmdSkirtCloth
         }
         if (refine)
             RefineFabricContact(garment);
+    }
 
+    private static void UploadFabric(Fabric garment)
+    {
+        var surface = garment.Surface;
         bool changed = false;
         for (int i = 0; i < garment.Corrected.Length; i++)
         {
@@ -354,7 +415,12 @@ internal sealed partial class MmdSkirtCloth
     {
         var radial = new Vector2(point.X, point.Z);
         float skin = RadiusAt(radial, point.Y);
-        return skin > 0f && skin - radial.Length() + _rowHeight * RefinementMarginSlices > rest;
+        if (skin <= 0f)
+            return false;
+        // An extended thigh spans wider angular cells as it moves away from the hips.
+        float margin = Mathf.Max(_rowHeight * RefinementMarginSlices, skin * (Mathf.Tau / Directions));
+
+        return skin - radial.Length() + margin > rest;
     }
 
     private static Basis SkinBasis(Surface surface, int vertex)
@@ -394,26 +460,33 @@ internal sealed partial class MmdSkirtCloth
     private static void PoseVertices(Surface surface)
     {
         for (int i = 0; i < surface.Posed.Length; i++)
-        {
-            var point = Vector3.Zero;
-            for (int w = i * surface.Stride, end = w + surface.Stride; w < end; w++)
-                if (surface.Weights[w] > 0f)
-                    point += (surface.Palette.Poses[surface.Bones[w]] * surface.Original[i]) * surface.Weights[w];
-            surface.Posed[i] = point;
-        }
+            surface.Posed[i] = PoseVertex(surface, i);
     }
 
-    private void BuildLegSurface()
+    private static Vector3 PoseVertex(Surface surface, int vertex)
+    {
+        var point = Vector3.Zero;
+        for (int w = vertex * surface.Stride, end = w + surface.Stride; w < end; w++)
+            if (surface.Weights[w] > 0f)
+                point += (surface.Palette.Poses[surface.Bones[w]] * surface.Original[vertex]) * surface.Weights[w];
+
+        return point;
+    }
+
+    private float BuildLegSurface()
     {
         float bottom = float.PositiveInfinity, top = float.NegativeInfinity;
+        float lowest = float.PositiveInfinity;
+        var up = _contactBasis.Y;
         foreach (var leg in _legs)
         {
-            PoseVertices(leg);
-            foreach (int index in leg.Triangles)
+            foreach (int index in leg.LegVertices)
             {
-                float y = leg.Posed[index].Y;
-                bottom = Mathf.Min(bottom, y);
-                top = Mathf.Max(top, y);
+                var point = PoseVertex(leg, index);
+                leg.Posed[index] = point;
+                bottom = Mathf.Min(bottom, point.Y);
+                top = Mathf.Max(top, point.Y);
+                lowest = Mathf.Min(lowest, up.Dot(point));
             }
         }
         _sliceHeight = Mathf.Max(_rowHeight, (top - bottom) / MaximumSlices);
@@ -423,25 +496,29 @@ internal sealed partial class MmdSkirtCloth
         if (_depth.Length < cells)
         {
             _depth = new float[cells + Directions];
-            _angularDepth = new float[_depth.Length];
+            _angularSource = new int[_depth.Length];
+            _depthSource = new int[_depth.Length];
+            _rawDepth = new float[_depth.Length];
+            _facesAtRays = new int[_depth.Length];
         }
         else
         {
-            Array.Clear(_depth, 0, cells);
+            Array.Clear(_rawDepth, 0, cells);
         }
 
+        int face = 1;
         foreach (var leg in _legs)
-            for (int i = 0; i < leg.Triangles.Length; i += 3)
-                Slice(leg.Posed[leg.Triangles[i]], leg.Posed[leg.Triangles[i + 1]], leg.Posed[leg.Triangles[i + 2]], false);
+            for (int t = 0; t < leg.Triangles.Length; t += 3)
+                Slice(leg.Posed[leg.Triangles[t]], leg.Posed[leg.Triangles[t + 1]], leg.Posed[leg.Triangles[t + 2]], face++);
 
         // A ray grazing a knee can miss it while its neighbour hits the far side. Cover the intervening cell before interpolating.
         for (int start = 0; start < cells; start += Directions)
         {
             int last = start + Directions - 1;
-            _angularDepth[start] = Mathf.Max(_depth[last], Mathf.Max(_depth[start], _depth[start + 1]));
+            _angularSource[start] = OutermostCell(last, start, start + 1);
             for (int i = start + 1; i < last; i++)
-                _angularDepth[i] = Mathf.Max(_depth[i - 1], Mathf.Max(_depth[i], _depth[i + 1]));
-            _angularDepth[last] = Mathf.Max(_depth[last - 1], Mathf.Max(_depth[last], _depth[start]));
+                _angularSource[i] = OutermostCell(i - 1, i, i + 1);
+            _angularSource[last] = OutermostCell(last - 1, last, start);
         }
         float adjacent = 0f;
         for (int row = _rows - 1; row >= 0; row--)
@@ -451,16 +528,26 @@ internal sealed partial class MmdSkirtCloth
             float maximum = 0f;
             for (int i = row * Directions, end = i + Directions; i < end; i++)
             {
-                _depth[i] = Mathf.Max(_angularDepth[i + lower], Mathf.Max(_angularDepth[i], _angularDepth[i + upper]));
+                int source = OutermostCell(_angularSource[i + lower], _angularSource[i], _angularSource[i + upper]);
+                _depthSource[i] = source;
+                _depth[i] = _rawDepth[source];
                 maximum = Mathf.Max(maximum, _depth[i]);
             }
             float outer = Mathf.Max(maximum, adjacent) + _rowHeight;
             _outerRadiusSquared[row] = outer * outer;
             adjacent = maximum;
         }
+
+        return _contactCenter.Y + lowest;
     }
 
-    private float Slice(Vector3 low, Vector3 middle, Vector3 high, bool cloth)
+    private int OutermostCell(int a, int b, int c)
+    {
+        int first = _rawDepth[a] >= _rawDepth[b] ? a : b;
+        return _rawDepth[first] >= _rawDepth[c] ? first : c;
+    }
+
+    private SliceHit Slice(Vector3 low, Vector3 middle, Vector3 high, int legFace)
     {
         if (low.Y > middle.Y)
             (low, middle) = (middle, low);
@@ -469,14 +556,14 @@ internal sealed partial class MmdSkirtCloth
         if (low.Y > middle.Y)
             (low, middle) = (middle, low);
         if (high.Y <= low.Y)
-            return 0f;
-        float overlap = 0f;
+            return default;
+        SliceHit hit = default;
         int first = Mathf.Max(0, Mathf.CeilToInt((low.Y - _bottom) / _sliceHeight));
         int last = Mathf.Min(_rows - 1, Mathf.FloorToInt((high.Y - _bottom) / _sliceHeight));
         if (first > last)
-            return 0f;
+            return default;
         float nearestSquared = -1f;
-        if (cloth)
+        if (legFace == 0)
         {
             var minimum = low.Min(middle).Min(high);
             var maximum = low.Max(middle).Max(high);
@@ -487,7 +574,7 @@ internal sealed partial class MmdSkirtCloth
         var slope = (high - low) / (high.Y - low.Y);
         for (int row = first; row <= last; row++)
         {
-            if (cloth && nearestSquared > _outerRadiusSquared[row])
+            if (legFace == 0 && nearestSquared > _outerRadiusSquared[row])
                 continue;
             float y = _bottom + row * _sliceHeight;
             var start = low + (y - low.Y) * slope;
@@ -496,13 +583,15 @@ internal sealed partial class MmdSkirtCloth
             if (b.Y <= a.Y)
                 continue;
             var end = a.Lerp(b, (y - a.Y) / (b.Y - a.Y));
-            overlap = Mathf.Max(overlap, FillArc(row * Directions, new(start.X, start.Z), new(end.X, end.Z), cloth));
+            var arc = FillArc(row * Directions, new(start.X, start.Z), new(end.X, end.Z), legFace);
+            if (arc.Overlap > hit.Overlap)
+                hit = arc;
         }
 
-        return overlap;
+        return hit;
     }
 
-    private float FillArc(int row, Vector2 a, Vector2 b, bool cloth)
+    private SliceHit FillArc(int row, Vector2 a, Vector2 b, int legFace)
     {
         float cross = a.Cross(b);
         if (cross < 0f)
@@ -511,8 +600,8 @@ internal sealed partial class MmdSkirtCloth
             cross = -cross;
         }
         if (cross == 0f)
-            return 0f;
-        float overlap = 0f;
+            return default;
+        SliceHit hit = default;
         float scale = Directions / Mathf.Tau;
         float angleA = a.Angle(), angleB = b.Angle();
         int first = Mathf.CeilToInt(angleA * scale);
@@ -527,13 +616,24 @@ internal sealed partial class MmdSkirtCloth
             if (divisor <= Mathf.Epsilon)
                 continue;
             float radius = cross / divisor;
-            if (!cloth)
-                _depth[row + ray] = Mathf.Max(_depth[row + ray], radius);
-            else if (_depth[row + ray] > 0f)
-                overlap = Mathf.Max(overlap, _depth[row + ray] + _rowHeight - radius);
+            int cell = row + ray;
+            if (legFace != 0)
+            {
+                if (radius > _rawDepth[cell])
+                {
+                    _rawDepth[cell] = radius;
+                    _facesAtRays[cell] = legFace;
+                }
+            }
+            else if (_depth[cell] > 0f)
+            {
+                float overlap = _depth[cell] + _rowHeight - radius;
+                if (overlap > hit.Overlap)
+                    hit = new(overlap, cell);
+            }
         }
 
-        return overlap;
+        return hit;
     }
 
     private float RadiusAt(Vector2 radial, float y)

@@ -26,7 +26,7 @@ internal sealed partial class MmdSkirtCloth : Node
     private readonly Dictionary<int, float> _tipRadii = [];
     private Skeleton3D _rig = null!;
     private SpringBoneCollisionPlane3D? _floor;
-    private float _floorHeight;
+    private float _standingFloorHeight;
     private int _waist;
     private Thigh _left, _right;
     private Quaternion _waistRest;
@@ -247,6 +247,7 @@ internal sealed partial class MmdSkirtCloth : Node
 
     internal void ResetPose()
     {
+        _contactStep = 0f;
         UpdateAttachments();
         ApplyRotations();
         _simulator.Reset();
@@ -260,6 +261,7 @@ internal sealed partial class MmdSkirtCloth : Node
 
     public override void _PhysicsProcess(double delta)
     {
+        _contactStep = (float)delta;
         UpdateAttachments();
         _springs.Advance(delta);
     }
@@ -305,7 +307,11 @@ internal sealed partial class MmdSkirtCloth : Node
             contact.Collider.Transform = pose;
         }
         if (_floor is not null)
-            _floor.Position = new(0f, _floorHeight - waist.Origin.Y, 0f);
+        {
+            // Retargeted seated poses can put the hips below the standing floor.
+            float floorHeight = Mathf.Min(_standingFloorHeight, PoseLegSurface());
+            _floor.Position = Vector3.Up * (floorHeight - waist.Origin.Y);
+        }
     }
 
     private void ApplyRotations()
