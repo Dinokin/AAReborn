@@ -107,6 +107,26 @@ internal static class CharacterPose
         return clip is >= 0 and < ClipCount;
     }
 
+    internal static int LastAuthoredClip(byte[] animation)
+    {
+        if (!IsAnimationOnly(animation))
+            return 0;
+
+        for (int clip = ClipCount - 1; clip > 0; clip--)
+        {
+            int offset = AnimationHeaderBytes + clip * ClipSize;
+            // The clip name is XOR-encoded, so 0xff marks an empty name.
+            if (animation[offset] != byte.MaxValue)
+                return clip;
+
+            var fields = ReadClip(animation, clip);
+            if (fields.StartFrame > 0 || fields.EndFrame > 0 || fields.Duration > 0)
+                return clip;
+        }
+
+        return 0;
+    }
+
     internal static ClipFields ReadClip(ReadOnlySpan<byte> animation, int slot, int clipTableOffset = AnimationHeaderBytes)
     {
         var clip = animation.Slice(clipTableOffset + slot * ClipSize, ClipSize);

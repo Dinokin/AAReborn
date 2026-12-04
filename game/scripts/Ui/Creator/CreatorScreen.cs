@@ -239,6 +239,7 @@ public partial class CreatorScreen : Control
             reset,
             outdoorShoes: _previewOutdoorShoes,
             previewOutfit: previewOutfit);
+        RefreshPreviewPoseControls();
         _meshRegions.Clear();
         _campusMeshDefaults = null;
         _detailedMeshParts = null;

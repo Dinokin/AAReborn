@@ -1,3 +1,4 @@
+using System.Globalization;
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
@@ -10,8 +11,30 @@ namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
+    private const int PoseArrowWidth = 26;
+    private const int PoseNumberWidth = 36;
+    private const int PoseControlGap = 2;
+    private Button _previousPose = null!;
+    private Label _poseNumber = null!;
+    private Button _nextPose = null!;
+
     private void BuildPreviewMotionControls(HBoxContainer footer)
     {
+        var poseLabel = Text(footer, "Pose", ChromeLabelFontSize);
+        poseLabel.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        poseLabel.Modulate = Muted;
+        var poseControls = new HBoxContainer();
+        poseControls.AddThemeConstantOverride("separation", PoseControlGap);
+        footer.AddChild(poseControls);
+        _previousPose = AddPoseArrow(next: false);
+        _poseNumber = Text(poseControls, "", ChromeControlFontSize);
+        _poseNumber.Name = "PreviewPoseNumber";
+        _poseNumber.CustomMinimumSize = new(PoseNumberWidth, 0);
+        _poseNumber.HorizontalAlignment = HorizontalAlignment.Center;
+        _poseNumber.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        _nextPose = AddPoseArrow(next: true);
+        RefreshPreviewPoseControls();
+
         AddPreviewToggle(
             footer,
             "Breathing",
@@ -22,6 +45,40 @@ public partial class CreatorScreen
             "Look at camera",
             false,
             _preview.SetEditorLookAtCamera);
+
+        Button AddPoseArrow(bool next)
+        {
+            var button = new Button
+            {
+                Name = next ? "NextPreviewPose" : "PreviousPreviewPose",
+                Text = next ? ">" : "<",
+                CustomMinimumSize = new(PoseArrowWidth, CreatorControlHeight),
+                SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                AccessibilityName = next ? "Next preview pose" : "Previous preview pose"
+            };
+            button.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
+            poseControls.AddChild(button);
+            button.Pressed += ChangePose;
+
+            return button;
+
+            void ChangePose()
+            {
+                bool focused = button.HasFocus();
+                _preview.SetEditorPoseNumber(_preview.EditorPoseNumber + (next ? 1 : -1));
+                RefreshPreviewPoseControls();
+                if (focused && button.Disabled)
+                    (next ? _previousPose : _nextPose).GrabFocus();
+            }
+        }
+    }
+
+    private void RefreshPreviewPoseControls()
+    {
+        int number = _preview.EditorPoseNumber;
+        _poseNumber.Text = number.ToString(CultureInfo.InvariantCulture);
+        _previousPose.Disabled = number == 0;
+        _nextPose.Disabled = number == _preview.LastEditorPoseNumber;
     }
 
     private static void AddPreviewToggle(
