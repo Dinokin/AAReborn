@@ -29,7 +29,11 @@ public partial class EncounterScreen
     private const int PositionWidth = 136;
     private const int PositionHeight = 24;
     private const int PositionGap = 5;
-    private const int PositionLeft = CategoryInset + PositionWidth + PositionCategoryGap;
+    private const int PositionRowStep = PositionHeight + PositionGap;
+    private const int PositionRowsPerColumn = (2 * MenuHalfHeight + PositionGap) / PositionRowStep;
+    private const int PositionRightInset = CategoryInset + PositionCategoryGap;
+    private const int ClimaxTripletSize = 3;
+    private const int ClimaxVariantWidth = 15;
 
     private static readonly string[] PositionCategories =
         ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
@@ -81,9 +85,13 @@ public partial class EncounterScreen
         var wardrobe = AddControlLayer(layer, "Wardrobe");
         var touchSpeed = OS.HasFeature("android") ? AddTouchSpeedControls(layer) : null;
         VisibilityChanged += _cameraTouch.Reset;
-        var categoryRows = styles.Where(
-            style => style.IsAvailableForPair(Session.PairMode)).ToLookup(
-                style => style.Category);
+        var categoryStyles = new List<EncounterStyle>[PositionCategories.Length];
+        for (int categoryIndex = 0; categoryIndex < categoryStyles.Length; categoryIndex++)
+            categoryStyles[categoryIndex] = [];
+        foreach (var style in styles)
+            if (style.IsAvailableForPair(Session.PairMode))
+                categoryStyles[style.Category].Add(style);
+
         var icons = new (TextureButton? Button, TextureRect? Highlight)[PositionCategories.Length];
         var wardrobeButtons = new TextureButton?[WardrobeLabels.Length];
         var categoryGlow = Assets.Instance.Texture("sp_03_00_10.bmp");
@@ -98,6 +106,7 @@ public partial class EncounterScreen
         TextureButton? drawer = null;
         TextureRect? drawerGlow = null;
         int openCategoryIndex = -1;
+        int positionPage = 0;
         bool drawerOpen = false;
 
         for (int categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
@@ -121,6 +130,7 @@ public partial class EncounterScreen
 
                     SelectCueRequested?.Invoke();
                     openCategoryIndex = openCategoryIndex == capturedCategoryIndex ? -1 : capturedCategoryIndex;
+                    positionPage = 0;
                     RefreshPositions();
                 });
             if (icon is null)
@@ -260,7 +270,7 @@ public partial class EncounterScreen
                 }
 
                 button.Visible = !Session.ControlsLocked && categoryIndex < categoryLimit &&
-                    categoryRows[categoryIndex].Any(
+                    categoryStyles[categoryIndex].Any(
                         Session.CanSelectPosition);
                 SetEncounterButtonEnabled(button, !UsesEncounterAi);
                 if (button.Visible)
@@ -317,52 +327,106 @@ public partial class EncounterScreen
                 return;
             }
 
+            var choices = categoryStyles[openCategoryIndex];
+            bool grouped = HasClimaxTriplets((EncounterStyleCategory)openCategoryIndex, choices);
+            int choicesPerRow = grouped ? ClimaxTripletSize : 1;
+            int rowWidth = PositionWidth + (grouped ? 2 * ClimaxVariantWidth : 0);
+            int rightEdge = FrameSize.X - PositionRightInset;
+            int leftEdge = touchSpeed is null ? EndButtonInset : (int)TouchSpeedButtonSize.X + 2 * EndButtonInset;
+            int columnStep = rowWidth + PositionGap;
+            int rowsPerPage = (rightEdge - leftEdge + PositionGap) / columnStep * PositionRowsPerColumn;
+            int rowCount = choices.Count / choicesPerRow;
+            int firstRow = positionPage * rowsPerPage;
+            int endRow = Math.Min(firstRow + rowsPerPage, rowCount);
+            int visibleRows = Math.Min(endRow - firstRow, PositionRowsPerColumn);
+
             // 0x47E5F0 centers the compact submenu on the category and constrains it to the category strip.
-            var rows = categoryRows[openCategoryIndex].ToArray();
-            int height = rows.Length * PositionHeight + (rows.Length - 1) * PositionGap;
+            int height = visibleRows * PositionRowStep - PositionGap;
             float minimumTop = FrameSize.Y / 2 - MenuHalfHeight;
-            float lowerStripTopLimit = FrameSize.Y / 2 + MenuHalfHeight - height;
-            float maximumTop = Mathf.Max(minimumTop, lowerStripTopLimit);
+            float maximumTop = FrameSize.Y / 2 + MenuHalfHeight - height;
             float centeredSubmenuTop = categoryButton.Position.Y + CategoryControlHalfHeight - height * 0.5f;
             float top = Mathf.Clamp(centeredSubmenuTop, minimumTop, maximumTop);
+            var leftGlow = grouped && positionGlow is not null ? CropClimaxVariant(positionGlow, rightEdge: false) : null;
+            var rightGlow = grouped && positionGlow is not null ? CropClimaxVariant(positionGlow, rightEdge: true) : null;
 
-            for (int positionIndex = 0; positionIndex < rows.Length; positionIndex++)
+            for (int row = firstRow; row < endRow; row++)
             {
-                var style = rows[positionIndex];
-                string positionNodeName = $"Position{style.NativeOrder}";
-                string positionLabel = style.Name;
-                string positionTextureMember = $"sp{style.Stem}_00.tga";
-                var positionButton = AddEncounterButton(
-                    positions,
-                    positionNodeName,
-                    positionLabel,
-                    positionTextureMember,
-                    PositionControlSize,
-                    () => SelectPosition(style));
-                if (positionButton is null)
+                int pageRow = row - firstRow;
+                int choiceIndex = row * choicesPerRow;
+                int x = rightEdge - rowWidth - pageRow / PositionRowsPerColumn * columnStep;
+                float y = top + pageRow % PositionRowsPerColumn * PositionRowStep;
+                if (grouped)
                 {
-                    continue;
-                }
-
-                float positionX = FrameSize.X - PositionLeft;
-                float positionY = top + positionIndex * (PositionHeight + PositionGap);
-                positionButton.Position = new Vector2(positionX, positionY);
-                SetEncounterButtonEnabled(positionButton, !UsesEncounterAi && Session.CanSelectPosition(style));
-                if (positionButton.Disabled)
-                    continue;
-
-                if (ReferenceEquals(style, _style))
-                {
-                    var highlight = AddHighlight(positionButton, positionGlow);
-                    if (highlight is not null)
-                    {
-                        highlight.Show();
-                    }
+                    AddPositionChoice(choices[choiceIndex], new Vector2(x, y), leftGlow, cropRightEdge: false);
+                    AddPositionChoice(choices[choiceIndex + 1], new Vector2(x + ClimaxVariantWidth + PositionWidth, y), rightGlow, cropRightEdge: true);
+                    AddPositionChoice(choices[choiceIndex + 2], new Vector2(x + ClimaxVariantWidth, y), positionGlow);
                 }
                 else
                 {
-                    AttachHover(positionButton, positionGlow);
+                    AddPositionChoice(choices[choiceIndex], new Vector2(x, y), positionGlow);
                 }
+            }
+
+            // DEVIATION: original AA2Unlimited can extend columns past the frame. Now larger menus add pages. Reason: every position needs a reachable button.
+            if (rowCount > rowsPerPage)
+            {
+                AddPositionPageButton(next: false, available: firstRow > 0);
+                AddPositionPageButton(next: true, available: endRow < rowCount);
+            }
+        }
+
+        void AddPositionChoice(EncounterStyle style, Vector2 position, Texture2D? glow, bool? cropRightEdge = null)
+        {
+            var size = cropRightEdge.HasValue ? new Vector2(ClimaxVariantWidth, PositionHeight) : PositionControlSize;
+            var button = AddEncounterButton(positions, $"Position{style.NativeOrder}", style.Name, $"sp{style.Stem}_00.tga", size, () => SelectPosition(style));
+            if (button is null)
+                return;
+
+            button.Position = position;
+            if (cropRightEdge is { } rightEdge)
+            {
+                var art = CropClimaxVariant(button.TextureNormal, rightEdge);
+                button.TextureNormal = art;
+                button.TextureDisabled = art;
+                button.TooltipText = style.Name;
+            }
+
+            SetEncounterButtonEnabled(button, !UsesEncounterAi && Session.CanSelectPosition(style));
+            if (button.Disabled)
+                return;
+
+            if (ReferenceEquals(style, _style))
+                AddHighlight(button, glow)?.Show();
+            else
+                AttachHover(button, glow);
+        }
+
+        void AddPositionPageButton(bool next, bool available)
+        {
+            string name = next ? "NextPage" : "PreviousPage";
+            int inset = next ? PositionHeight : 2 * PositionHeight + PositionGap;
+            var button = new Button
+            {
+                Name = name,
+                Text = next ? "›" : "‹",
+                AccessibilityName = next ? "Next position page" : "Previous position page",
+                Position = new Vector2(FrameSize.X - PositionRightInset - inset, FrameSize.Y / 2 + MenuHalfHeight + PositionGap),
+                Size = new Vector2(PositionHeight, PositionHeight),
+                Disabled = !available || UsesEncounterAi,
+            };
+            positions.AddChild(button);
+            if (!button.Disabled)
+                button.Pressed += ChangePage;
+
+            void ChangePage()
+            {
+                positionPage += next ? 1 : -1;
+                RefreshPositions();
+                var focus = positions.GetNode<Button>(name);
+                if (focus.Disabled)
+                    focus = positions.GetNode<Button>(next ? "PreviousPage" : "NextPage");
+
+                focus.GrabFocus();
             }
         }
 
@@ -402,6 +466,38 @@ public partial class EncounterScreen
                 }
             }
         }
+    }
+
+    private static bool HasClimaxTriplets(EncounterStyleCategory category, IReadOnlyList<EncounterStyle> choices)
+    {
+        if (category is not (EncounterStyleCategory.VaginalClimax or EncounterStyleCategory.AnalClimax) ||
+            choices.Count <= PositionRowsPerColumn || choices.Count % ClimaxTripletSize != 0)
+            return false;
+
+        // Check the full sequence so an expanded table with unrelated solo options can still use individual rows.
+        for (int index = 0; index < choices.Count; index += ClimaxTripletSize)
+        {
+            string first = choices[index].ClimaxRoles;
+            string second = choices[index + 1].ClimaxRoles;
+            bool soloPair = first.StartsWith('責') && second.StartsWith('受') || first.StartsWith('受') && second.StartsWith('責');
+            if (!soloPair || !choices[index + 2].ClimaxRoles.StartsWith('両'))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static AtlasTexture CropClimaxVariant(Texture2D art, bool rightEdge)
+    {
+        int width = art.GetWidth();
+        float edgeWidth = width * (ClimaxVariantWidth / (float)PositionWidth);
+
+        return new AtlasTexture
+        {
+            Atlas = art,
+            Region = new Rect2(rightEdge ? width - edgeWidth : 0, 0, edgeWidth, art.GetHeight()),
+            FilterClip = true,
+        };
     }
 
     private void SetEncounterControlPhase(bool looping)
