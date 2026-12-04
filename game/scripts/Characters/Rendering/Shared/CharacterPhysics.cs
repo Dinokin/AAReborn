@@ -539,7 +539,11 @@ internal partial class CharacterPhysics : Node3D
             },
         };
         if (!rigidBody.Freeze)
+        {
             rigidBody.Inertia = ScaledBodyInertia(shape, rigidBody.Mass, bodyDefinition.AngularFactor);
+            if (rig.DynamicContactSolverBias > 0f)
+                shape.CustomSolverBias = rig.DynamicContactSolverBias;
+        }
 
         var collisionShape = new CollisionShape3D
         {

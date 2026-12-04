@@ -95,11 +95,14 @@ internal static partial class CharacterModel
         internal CharacterChestPhysics? Chest { get; init; }
         internal CharacterGlutePhysics? Glutes { get; init; }
         internal MmdSkirtCloth? Skirt { get; init; }
+        internal required List<MmdHairDamping> HairDamping { get; init; }
 
         internal void ResetSprings()
         {
             Chest?.ResetForPose();
             Glutes?.ResetForPose();
+            foreach (var hair in HairDamping)
+                hair.ResetForPose();
         }
     }
 
@@ -773,6 +776,8 @@ internal static partial class CharacterModel
             if (cardPose != null)
                 faceController?.SelectCardEyes(cardPose.Face);
 
+            var torsoContact = motionPalette is not null && bodyCarrier is not null ? MmdHairTorsoContact.Create(bodyRig, bodyCarrier) : null;
+            List<MmdHairDamping>? hairDamping = motionPalette is null ? null : [];
             var creatorHairParts = new Dictionary<int, CreatorHairPart>();
             var extraHairUpdates = new List<Action<Transform3D>>();
             for (var hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
@@ -832,6 +837,7 @@ internal static partial class CharacterModel
                     Chest = chestPhysics,
                     Glutes = glutePhysics,
                     Skirt = mmdSkirt,
+                    HairDamping = hairDamping!,
                     MoveHead = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"])
                 };
             }
@@ -1243,7 +1249,8 @@ internal static partial class CharacterModel
                 var hairRig = hair.Physics is not null || liveSliders
                     ? new CharacterRig(model, rigName)
                     {
-                        UseAnimatedGravity = true
+                        UseAnimatedGravity = true,
+                        DynamicContactSolverBias = motionPalette is not null ? MmdHairDamping.ContactSolverBias : 0f
                     }
                     : null;
                 var hairMeshes = new List<MeshInstance3D>();
@@ -1253,7 +1260,11 @@ internal static partial class CharacterModel
                 var part = new CreatorHairPart(hairMeshes, hairRig, hair.Physics, UpdateHairPose);
                 foreach (var mesh in part.Meshes) mesh.Show();
                 if (part.Rig is not null)
+                {
                     physics.AddAccessoryCarrier(part.Rig, part.Physics, male || hairPartIndex == FrontHairPartIndex);
+                    if (hairDamping is not null && part.Physics is not null)
+                        MmdHairDamping.Attach(part.Rig, part.Physics, hairDamping, torsoContact?.Bind(part.Rig.Skeleton, hairMeshes));
+                }
 
                 return part;
 

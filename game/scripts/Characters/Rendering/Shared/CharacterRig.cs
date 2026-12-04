@@ -19,6 +19,7 @@ internal sealed class CharacterRig(Node3D model, string name)
         get;
         init;
     }
+    internal float DynamicContactSolverBias { get; init; }
 
     public int Find(string bone)
     {
