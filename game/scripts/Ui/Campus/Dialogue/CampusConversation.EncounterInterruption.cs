@@ -32,7 +32,7 @@ internal sealed partial class CampusConversation
     private const int EncounterLikeAxis = 1;
     private const int StrongestEncounterRelationshipLevel = 0;
     private const int FightInterruptionChoiceSpriteIndex = 8;
-    private const int PartnerInterruptionChoiceSpriteIndex = 4;
+    private const int PartnerInterruptionChoiceSpriteIndex = 2;
     private const int PardonInterruptionChoiceSpriteIndex = 0;
 
     private enum EncounterContestStep
