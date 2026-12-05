@@ -12,6 +12,7 @@ namespace AAReborn.Characters.Creator;
 internal static partial class CreatorCatalog
 {
     internal const string BodyTextureArchive = "jg2e03_00_00";
+    internal const string SkinDecalField = "skinDecal";
     internal readonly record struct TanMask(string Path, CharacterEmbeddedAsset? Embedded);
     internal readonly record struct Choice(int Id, string Name)
     {

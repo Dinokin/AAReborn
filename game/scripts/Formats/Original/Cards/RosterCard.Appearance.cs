@@ -32,6 +32,7 @@ public static partial class RosterCard
         ExtendedPersonality = 0x73726550,
         ExtendedHair = 0x72696148,
         HairDyes = 0x73657944,
+        SkinDecals = 0x6C636544,
         FaceThroughHair = 0x6B734D46,
         Accessories = 0x73636341,
         AuthorName = 0x68747541
@@ -91,6 +92,7 @@ public static partial class RosterCard
         CharacterMeshVisibilityOverride[]? meshVisibility = null;
         var outfits = ImmutableDictionary<WardrobeSlot, ImmutableArray<AdditionalOutfit>>.Empty;
         var dyes = ImmutableDictionary<int, HairDye>.Empty;
+        ImmutableArray<SkinDecal> decals = [];
         var visibleThroughHair = FaceThroughHair.None;
         int? extendedPersonality = null;
         string? authorName = null;
@@ -124,6 +126,9 @@ public static partial class RosterCard
                 case AppearanceRecord.HairDyes when dyes.IsEmpty:
                     dyes = ReadHairDyes(reader);
                     break;
+                case AppearanceRecord.SkinDecals when decals.IsEmpty:
+                    decals = ReadSkinDecals(reader);
+                    break;
                 case AppearanceRecord.FaceThroughHair when visibleThroughHair == FaceThroughHair.None:
                     visibleThroughHair = (FaceThroughHair)reader.ReadByte();
                     if (visibleThroughHair == FaceThroughHair.None || (visibleThroughHair & ~(FaceThroughHair.Eyes | FaceThroughHair.Eyebrows)) != 0)
@@ -135,18 +140,62 @@ public static partial class RosterCard
             }
         }
 
-        CharacterAppearanceSettings? settings = meshVisibility is null && outfits.IsEmpty && dyes.IsEmpty && visibleThroughHair == FaceThroughHair.None
+        CharacterAppearanceSettings? settings = meshVisibility is null && outfits.IsEmpty && dyes.IsEmpty && decals.IsEmpty && visibleThroughHair == FaceThroughHair.None
             ? null
             : new()
             {
                 MeshVisibility = meshVisibility,
                 HairDyes = dyes,
+                Decals = decals,
                 VisibleThroughHair = visibleThroughHair,
                 AdditionalOutfits = outfits
             };
         CharacterMeshVisibility.Validate(settings);
 
         return new(settings, extendedPersonality, extendedHair) { AccessoriesByLook = accessories, AuthorName = authorName ?? "" };
+    }
+
+    private static ImmutableArray<SkinDecal> ReadSkinDecals(BinaryReader reader)
+    {
+        int count = ReadAppearanceCount(reader);
+        const int minimumDecalBytes = sizeof(byte) * 3 + 8 * sizeof(float);
+        if (count == 0 || count > (reader.BaseStream.Length - reader.BaseStream.Position) / minimumDecalBytes)
+            throw new InvalidDataException("Invalid skin decal count.");
+
+        var decals = ImmutableArray.CreateBuilder<SkinDecal>(count);
+        for (int index = 0; index < count; index++)
+        {
+            string source = reader.ReadString();
+            var region = (SkinDecalRegion)reader.ReadByte();
+            var center = new Godot.Vector2(reader.ReadSingle(), reader.ReadSingle());
+            float size = reader.ReadSingle();
+            float rotation = reader.ReadSingle();
+            var tint = new Godot.Color(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+            bool useTint = reader.ReadByte() switch
+            {
+                0 => false,
+                1 => true,
+                _ => throw new InvalidDataException("Invalid skin decal tint flag.")
+            };
+            var decal = new SkinDecal(source, region, center, size, rotation, tint) { UseTint = useTint };
+            ValidateSkinDecal(decal);
+            decals.Add(decal);
+        }
+
+        return decals.MoveToImmutable();
+    }
+
+    private static void ValidateSkinDecal(SkinDecal decal)
+    {
+        if (!SkinDecal.IsSource(decal.Source) || !Enum.IsDefined(decal.Region) ||
+            !IsNormalized(decal.Center.X) || !IsNormalized(decal.Center.Y) || !float.IsFinite(decal.Size) || decal.Size <= 0 || !float.IsFinite(decal.Rotation) ||
+            !IsNormalized(decal.Tint.R) || !IsNormalized(decal.Tint.G) || !IsNormalized(decal.Tint.B) || !IsNormalized(decal.Tint.A))
+            throw new InvalidDataException("Invalid skin decal.");
+
+        static bool IsNormalized(float channel)
+        {
+            return channel is >= 0 and <= 1;
+        }
     }
 
     private static ImmutableDictionary<int, HairDye> ReadHairDyes(BinaryReader reader)
@@ -395,7 +444,7 @@ public static partial class RosterCard
     {
         WritePreviewArtwork(writer, preview);
 
-        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } or { VisibleThroughHair: not FaceThroughHair.None } || member.Personality > byte.MaxValue || member.ExtendedHair is not null || member.AccessoriesByLook is not null || member.AuthorName.Length > 0)
+        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } or { Decals.IsEmpty: false } or { VisibleThroughHair: not FaceThroughHair.None } || member.Personality > byte.MaxValue || member.ExtendedHair is not null || member.AccessoriesByLook is not null || member.AuthorName.Length > 0)
             WriteAppearance(writer, member);
 
         writer.Write(aauChunk);
@@ -461,6 +510,25 @@ public static partial class RosterCard
             WriteExtendedHair(payload, hair);
         if (hasOutfits)
             WriteAdditionalOutfits(payload, member.Appearance!);
+        if (member.Appearance?.Decals is { IsEmpty: false } decals)
+        {
+            WriteAppearanceHeader(payload, AppearanceRecord.SkinDecals, decals.Length);
+            foreach (var decal in decals)
+            {
+                ValidateSkinDecal(decal);
+                payload.Write(decal.Source);
+                payload.Write((byte)decal.Region);
+                payload.Write(decal.Center.X);
+                payload.Write(decal.Center.Y);
+                payload.Write(decal.Size);
+                payload.Write(decal.Rotation);
+                payload.Write(decal.Tint.R);
+                payload.Write(decal.Tint.G);
+                payload.Write(decal.Tint.B);
+                payload.Write(decal.Tint.A);
+                payload.Write(decal.UseTint);
+            }
+        }
         if (hasDyes)
         {
             var dyes = member.Appearance!.HairDyes;

@@ -13,7 +13,37 @@ namespace AAReborn.Characters.Creator;
 
 internal sealed partial class CreatorDocument
 {
+    private ImmutableArray<SkinDecal> _importedDecals = [];
+
     internal ImmutableArray<CharacterAccessory> Accessories => CurrentLook.Accessories;
+
+    internal ImmutableArray<SkinDecal> Decals
+    {
+        get => Appearance?.Decals ?? [];
+        set
+        {
+            Appearance = (Appearance ?? new CharacterAppearanceSettings()) with { Decals = value };
+        }
+    }
+
+    internal CharacterEmbeddedAsset? EmbeddedDecal(string source)
+    {
+        if (EmbeddedAssets.Length == 0 && !RosterCard.HasEmbeddedAssets(ImportedCard))
+            return null;
+
+        string path = "override/" + source;
+        if (SkinDecalCatalog.InstallationPath(path) is { } installed && Assets.Files.FileExists(installed))
+            return null;
+
+        foreach (var asset in EmbeddedAssets)
+            if (asset.Path.Equals(path, StringComparison.OrdinalIgnoreCase))
+                return asset;
+        foreach (var asset in _importedAssets?.Value ?? [])
+            if (asset.Path.Equals(path, StringComparison.OrdinalIgnoreCase))
+                return asset;
+
+        return null;
+    }
 
     internal void AddAccessory(CharacterAccessory accessory, int? index = null)
     {

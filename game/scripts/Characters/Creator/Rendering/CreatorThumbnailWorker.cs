@@ -333,7 +333,11 @@ internal sealed class CreatorThumbnailWorker
                             image = cached.Image;
                             dependencies = cached.Dependencies;
                         }
-                        else if (CreatorCatalog.IsPattern(request.Request.CatalogField) || CreatorCatalog.IsBodyTexture(request.Request.CatalogField))
+                        else if (request.Request.CatalogField == CreatorCatalog.SkinDecalField && !request.Request.GenerateIfMissing)
+                        {
+                            continue;
+                        }
+                        else if (request.Request.CatalogField == CreatorCatalog.SkinDecalField || CreatorCatalog.IsPattern(request.Request.CatalogField) || CreatorCatalog.IsBodyTexture(request.Request.CatalogField))
                         {
                             using (var capture = Assets.Instance.CaptureCreatorDependencies())
                             {
