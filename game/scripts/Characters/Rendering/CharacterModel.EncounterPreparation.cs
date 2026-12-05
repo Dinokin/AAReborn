@@ -48,7 +48,7 @@ internal static partial class CharacterModel
             cancellation.ThrowIfCancellationRequested();
             var legs = ReadModel(FormattableString.Invariant($"{sex}01_00_{height:D2}_00.xx"), overrides);
             var faceName = FormattableString.Invariant($"{prefix}_10_{fields[CardFaceSlotOffset]:D2}_00.xx");
-            var face = ParseModelAsset(faceName, ReadModelAsset(Maker, faceName, "jg2e01_", overrides), overrides);
+            var face = ParseFaceModelAsset(faceName, ReadModelAsset(Maker, faceName, "jg2e01_", overrides), overrides);
             cancellation.ThrowIfCancellationRequested();
 
             // The actual intro can change the second actor's clothing. Unmatched variants use the live build.

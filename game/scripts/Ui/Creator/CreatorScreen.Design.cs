@@ -181,6 +181,7 @@ public partial class CreatorScreen
         var previewPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
         previewTools.AddChild(previewPanel);
         var footer = ToolbarRow(previewPanel);
+        footer.AddThemeConstantOverride("separation", InspectorPadding);
         footer.Name = "CreatorPreviewToolbar";
         BuildPreviewStylePicker(footer);
         _clothingStatePicker = new OptionButton

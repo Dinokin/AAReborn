@@ -24,6 +24,7 @@ internal static partial class CharacterModel
     private readonly record struct MaterialOptions(bool Toon, XxOutline? Outline, Transform3D GlossFrame, CharacterDrawPass DrawPass)
     {
         internal bool Track { get; init; } = true;
+        internal FaceThroughHair FaceHairFeature { get; init; }
     }
 
     internal static Color ReadAppearanceColor(ReadOnlySpan<byte> card, int offset)
@@ -55,6 +56,45 @@ internal static partial class CharacterModel
     {
         internal HashSet<string>? CreatorTextureNames { get; init; }
         internal List<Lazy<CreatorModelTargets>>? RuleTargets { get; init; }
+        private List<(FaceThroughHair Feature, ShaderMaterial Material)>? _faceHairMaterials;
+        private List<(FaceThroughHair Feature, OrderedCharacterMesh Mesh)>? _faceHairMeshes;
+
+        internal void TrackFaceHairMaterial(FaceThroughHair feature, ShaderMaterial material)
+        {
+            (_faceHairMaterials ??= []).Add((feature, material));
+        }
+
+        internal void TrackFaceHairMesh(FaceThroughHair feature, OrderedCharacterMesh mesh)
+        {
+            (_faceHairMeshes ??= []).Add((feature, mesh));
+            mesh.Stencil = FaceHairStencil(feature);
+        }
+
+        private XxMeshStencil FaceHairStencil(FaceThroughHair feature)
+        {
+            return ((AppearanceSettings?.VisibleThroughHair ?? FaceThroughHair.None) & feature) != 0 ? XxMeshStencil.FaceHairWriter : default;
+        }
+
+        internal void RefreshFaceHairMask(FaceThroughHair changed)
+        {
+            if (_faceHairMaterials is not null)
+            {
+                foreach (var (feature, material) in _faceHairMaterials)
+                {
+                    if ((changed & feature) == 0)
+                        continue;
+
+                    var stencil = FaceHairStencil(feature);
+                    CharacterStencil.SetFaceHairStencil(material, stencil);
+                    if (OrderedCharacterMesh.Outline(material) is { } outline)
+                        CharacterStencil.SetFaceHairStencil(outline, stencil);
+                }
+            }
+            if (_faceHairMeshes is not null)
+                foreach (var (feature, mesh) in _faceHairMeshes)
+                    if ((changed & feature) != 0)
+                        mesh.Stencil = FaceHairStencil(feature);
+        }
 
         private static readonly string[] MoleNames = ["hokuroLU", "hokuroRU", "hokuroLS", "hokuroRS"];
         private static readonly string[] HairUniforms = ["hair_mask", "sharp_hair_mask", "use_sharp_hair_mask", "card_tint", "two_sided"];
@@ -564,6 +604,7 @@ internal static partial class CharacterModel
         {
             var (textures, surface) = source;
             var (toon, outline, glossFrame, drawPass) = options;
+            var stencil = options.FaceHairFeature == FaceThroughHair.None ? surface.Stencil : FaceHairStencil(options.FaceHairFeature);
             bool track = options.Track;
             var dye = surface.DyePart < 0 ? null : AppearanceSettings?.HairDyes.GetValueOrDefault(surface.DyePart);
             if (CharacterFaceEffects.IsEffectMaterial(native.Name))
@@ -578,7 +619,7 @@ internal static partial class CharacterModel
                 }
 
                 var effect = CharacterFaceEffects.CreateMaterial(native, effectTexture, surface);
-                CharacterStencil.ApplyCharacterPass(effect, surface.Stencil, drawPass);
+                CharacterStencil.ApplyCharacterPass(effect, stencil, drawPass);
 
                 return effect;
             }
@@ -600,7 +641,7 @@ internal static partial class CharacterModel
                     detailTextureName,
                     selectedDetailTint,
                     hair);
-                CharacterStencil.ApplyCharacterPass(detail, surface.Stencil, drawPass);
+                CharacterStencil.ApplyCharacterPass(detail, stencil, drawPass);
                 if (track)
                 {
                     var properties = surface with
@@ -782,7 +823,7 @@ internal static partial class CharacterModel
                     track)
                 : UnlitMaterial());
 
-            CharacterStencil.ApplyCharacterPass(material, surface.Stencil, drawPass);
+            CharacterStencil.ApplyCharacterPass(material, stencil, drawPass);
             if (dye is { Stops.Length: > 1 } && material is ShaderMaterial dyed && layered is null)
             {
                 dyed.SetShaderParameter("use_hair_dye", true);
@@ -806,7 +847,7 @@ internal static partial class CharacterModel
                 pass.SetShaderParameter("edge_color", new Vector4(edge.Color.R, edge.Color.G, edge.Color.B, edge.Color.A));
                 pass.SetShaderParameter("edge_rate", edge.Rate);
                 pass.SetShaderParameter("edge_limits", edge.Limits);
-                CharacterStencil.ApplyCharacterPass(pass, surface.Stencil, drawPass, outline: true);
+                CharacterStencil.ApplyCharacterPass(pass, stencil, drawPass, outline: true);
                 OrderedCharacterMesh.SetOutline(material, pass);
             }
             if (track && garment >= 0 && _garmentUpdates is not null)

@@ -5,6 +5,14 @@ namespace AAReborn.Characters.Appearance;
 
 internal readonly record struct HairColorStop(byte Position, uint Color);
 
+[Flags]
+internal enum FaceThroughHair : byte
+{
+    None = 0,
+    Eyes = 1,
+    Eyebrows = 2
+}
+
 internal sealed record HairDye(bool Horizontal, ImmutableArray<HairColorStop> Stops)
 {
     internal const byte End = 100;
@@ -22,6 +30,9 @@ internal sealed record AdditionalOutfit(int Style, ImmutableArray<uint> Palette,
 
 public sealed record CharacterAppearanceSettings
 {
+    // DEVIATION: original AA2 takes these stencil markings from the face model. Reborn also allows per-card selection.
+    internal FaceThroughHair VisibleThroughHair { get; init; }
+
     // DEVIATION: original AA2 shares one hair color; Reborn can dye each part separately for multicolor hairstyles.
     internal ImmutableDictionary<int, HairDye> HairDyes { get; init; } = ImmutableDictionary<int, HairDye>.Empty;
     // DEVIATION: original AA2 equips one style per wardrobe slot; Reborn layers additional styles. Reason: allow players to mix individual garments.

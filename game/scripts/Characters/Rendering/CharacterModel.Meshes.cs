@@ -72,6 +72,60 @@ internal static partial class CharacterModel
         } : model;
     }
 
+    private static XxModel ParseFaceModelAsset(string name, AssetFile? file, CardModelOverrides? overrides)
+    {
+        var face = ParseModelAsset(name, file, overrides);
+        ApplyFaceHairMask(face.Root, overrides?.Appearance?.VisibleThroughHair ?? FaceThroughHair.None);
+        return face;
+    }
+
+    internal static void ApplyFaceHairMask(XxFrame root, FaceThroughHair features)
+    {
+        if (features == FaceThroughHair.None)
+            return;
+
+        bool useBrowOutline = (features & FaceThroughHair.Eyebrows) != 0 && Frames(root).Any(HasBrowOutline);
+        foreach (var frame in Frames(root))
+        {
+            if ((features & FaceHairFeature(frame, useBrowOutline)) == 0)
+                continue;
+
+            for (int index = 0; index < frame.Surfaces.Length; index++)
+            {
+                var surface = frame.Surfaces[index];
+                if (surface.Stencil == default)
+                    frame.Surfaces[index] = surface with { Stencil = XxMeshStencil.FaceHairWriter };
+            }
+        }
+    }
+
+    private static FaceThroughHair FaceHairFeature(XxFrame frame, bool useBrowOutline)
+    {
+        if (frame.Surfaces.Length == 0 || frame.Name.Length <= FramePartNameOffset || frame.Name.AsSpan(0, FramePartNameOffset) is not ("A00_O_" or "S00_O_" or "LPA_O_" or "LPS_O_"))
+            return FaceThroughHair.None;
+
+        var part = frame.Name.AsSpan(FramePartNameOffset);
+        return part switch
+        {
+            "mayuline" => FaceThroughHair.Eyebrows,
+            "mayu" when !useBrowOutline => FaceThroughHair.Eyebrows,
+            "sirome" or "siromeL" or "siromeR" or "meL" or "meR" or "me_hi00L" or "me_hi00R" or "matugeL" or "matugeR" or "hutaeL" or "hutaeR" => FaceThroughHair.Eyes,
+            _ => NumberedFaceLayer(part) is null ? FaceThroughHair.None : FaceThroughHair.Eyes
+        };
+    }
+
+    private static bool HasBrowOutline(XxFrame frame)
+    {
+        if (frame.Name is not ("A00_O_mayuline" or "S00_O_mayuline" or "LPA_O_mayuline" or "LPS_O_mayuline") || frame.Hidden)
+            return false;
+
+        foreach (var surface in frame.Surfaces)
+            if (!surface.Disabled && surface.MaterialIndex >= 0 && surface.Indices.Length > 0)
+                return true;
+
+        return false;
+    }
+
     internal static XxModel ParseModel(string name, byte[]? modelBytes, CardModelOverrides? overrides = null)
     {
         if (modelBytes is null)

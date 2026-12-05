@@ -15,7 +15,6 @@ internal sealed class CharacterConversationFace
     private const float MinimumMouthWidthOpenness = 2;
     private const int NoBone = -1;
     private const char MaximumNumberedFrame = '3';
-    private const int CameraTrackingSlot = 2;
     private bool _gazeEnabled = true;
     private readonly Node3D _model;
     private readonly Skeleton3D _rig;
@@ -110,22 +109,15 @@ internal sealed class CharacterConversationFace
                 mesh.Visible = ModuleVisuals?.Override(ModuleFacePart.Highlights) ?? _expressionState.EyeHighlights;
     }
 
-    internal void SetEditorCameraTracking(bool enabled)
+    internal void DisableEditorCameraTracking()
     {
-        _gazeEnabled = enabled;
+        _gazeEnabled = false;
         _route = default;
-        if (enabled)
+        if (_gaze is not null)
         {
-            _gaze?.SelectSlot(CameraTrackingSlot);
-        }
-        else
-        {
-            if (_gaze is not null)
-            {
-                BindEyes(_gaze);
-                ResetEye(_rightEye);
-                ResetEye(_leftEye);
-            }
+            BindEyes(_gaze);
+            ResetEye(_rightEye);
+            ResetEye(_leftEye);
         }
 
         void ResetEye(EyeBinding eye)

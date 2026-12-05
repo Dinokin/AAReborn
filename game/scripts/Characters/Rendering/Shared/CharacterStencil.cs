@@ -12,7 +12,7 @@ internal static class CharacterStencil
     private static readonly StringName TwoSided = "two_sided";
     private const string DirectToonSource = "direct_toon_source";
     private static readonly Dictionary<StencilShaderKey, Shader> Shaders = [];
-    private static readonly Dictionary<Shader, StencilShaderKey> HardwareCullKeys = [];
+    private static readonly Dictionary<Shader, StencilShaderKey> VariantKeys = [];
     private static readonly Dictionary<Shader, Shader> DirectToonShaders = [];
     private static readonly bool UseHardwareToonCulling = OperatingSystem.IsWindows() && RenderingServer.GetCurrentRenderingDriverName() == "vulkan";
 
@@ -83,6 +83,21 @@ internal static class CharacterStencil
         return UseHardwareToonCulling && material is ShaderMaterial { Shader: { } shader } && HardwareCullKey(shader, shader.HasMeta(DirectToonSource)).HasValue;
     }
 
+    internal static void SetFaceHairStencil(ShaderMaterial material, XxMeshStencil stencil)
+    {
+        var shader = material.Shader;
+        bool direct = shader.HasMeta(DirectToonSource);
+        var variant = direct ? shader.GetMeta(DirectToonSource).As<Shader>() : shader;
+        StencilShaderKey key;
+        lock (Shaders)
+            key = VariantKeys[variant];
+
+        var operation = stencil.Operation(outline: false);
+        material.Shader = ShaderVariant(key with { Operation = operation, Reference = operation == XxStencilOperation.None ? 0 : stencil.Reference });
+        if (direct)
+            SetDirectToonLighting(material, true);
+    }
+
     internal static void UseFragmentToonCulling(Material? material)
     {
         if (material is not ShaderMaterial { Shader: { } shader } custom)
@@ -101,7 +116,7 @@ internal static class CharacterStencil
     {
         var source = direct ? shader.GetMeta(DirectToonSource).As<Shader>() : shader;
         lock (Shaders)
-            return HardwareCullKeys.TryGetValue(source, out var key) ? key : null;
+            return VariantKeys.TryGetValue(source, out var key) && key.CullFront ? key : null;
     }
 
     internal static void SetDirectToonLighting(ShaderMaterial material, bool direct)
@@ -150,8 +165,7 @@ internal static class CharacterStencil
             var variant = new Shader { Code = key.Shader.Code.Replace(SpatialDeclaration, header, StringComparison.Ordinal) };
             variant.SetMeta(SourcePathMetadata, key.Shader.ResourcePath);
             Shaders.Add(key, variant);
-            if (key.CullFront)
-                HardwareCullKeys.Add(variant, key);
+            VariantKeys.Add(variant, key);
 
             return variant;
         }

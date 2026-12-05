@@ -239,6 +239,7 @@ public partial class CampusAvatar : Node3D
             }
 
             var face = CharacterModel.ParseModel(faceName, faceBytes, overrides);
+            CharacterModel.ApplyFaceHairMask(face.Root, overrides?.Appearance?.VisibleThroughHair ?? FaceThroughHair.None);
             palette.SetFaceModel(faceName);
             var boneNames = bodies[0].FrameNames;
             if (!boneNames.Contains(headName))
