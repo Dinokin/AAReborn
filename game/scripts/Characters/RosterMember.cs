@@ -32,6 +32,7 @@ public sealed record RosterMember(string Family, string Given, int Gender, int C
     internal CharacterEmbeddedAsset[] EmbeddedAssets { get; init; } = [];
     internal CharacterAppearanceSettings? Appearance { get; init; }
     internal ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair { get; init; }
+    internal ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>? AccessoriesByLook { get; init; }
     internal ExtendedHairSlots ModelHair => HairForStyle(ActiveAauAppearance);
     internal AauTanEdits EditedTan { get; init; }
     internal AauEyeEdits? EditedAauEyes { get; init; }
@@ -41,6 +42,11 @@ public sealed record RosterMember(string Family, string Given, int Gender, int C
     internal ExtendedHairSlots HairForStyle(AauMemberAppearance? style)
     {
         return HairForLook(style?.Index ?? 0, style?.InheritsNativeFields == true);
+    }
+
+    internal ImmutableArray<CharacterAccessory> AccessoriesForLook(int look)
+    {
+        return AccessoriesByLook is { } looks && looks.TryGetValue(look, out var accessories) ? accessories : [];
     }
 
     internal ExtendedHairSlots HairForLook(int look, bool inheritsNativeFields = false)

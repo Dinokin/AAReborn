@@ -5,6 +5,7 @@ using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.AA2U;
+using Vector3 = Godot.Vector3;
 
 namespace AAReborn.Formats.Original.Cards;
 
@@ -17,11 +18,16 @@ public static partial class RosterCard
     private const int OutfitGarmentsVersion = 3;
     private const int HairDyeVersion = 4;
     private const int FaceThroughHairVersion = 5;
+    private const int AccessoryVersion = 6;
+    private const int AccessoryColorVersion = 7;
     private const int ChecksumTableEntries = 256;
     private const int ChecksumByteMask = ChecksumTableEntries - 1;
     private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
     private static readonly Encoding AppearanceEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    internal sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId, ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair, List<AauFileOverride>? LegacyFileRules);
+    internal sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId, ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair, List<AauFileOverride>? LegacyFileRules)
+    {
+        internal ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>? AccessoriesByLook { get; init; }
+    }
 
     private enum AppearanceRecord : uint
     {
@@ -32,7 +38,8 @@ public static partial class RosterCard
         ExtendedPersonality = 0x73726550,
         ExtendedHair = 0x72696148,
         HairDyes = 0x73657944,
-        FaceThroughHair = 0x6B734D46
+        FaceThroughHair = 0x6B734D46,
+        Accessories = 0x73636341
     }
 
     private enum HairPart : byte
@@ -84,7 +91,7 @@ public static partial class RosterCard
             throw new InvalidDataException("Unsupported character appearance version.");
 
         int version = reader.ReadInt32();
-        if (version is < BaseAppearanceVersion or > FaceThroughHairVersion)
+        if (version is < BaseAppearanceVersion or > AccessoryColorVersion)
             throw new InvalidDataException("Unsupported character appearance version.");
 
         List<AauFileOverride>? legacyRules = null;
@@ -94,6 +101,7 @@ public static partial class RosterCard
         var visibleThroughHair = FaceThroughHair.None;
         int? extendedPersonality = null;
         ImmutableDictionary<int, ExtendedHairSlots>? extendedHair = null;
+        ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>? accessories = null;
         while (stream.Position < stream.Length)
         {
             switch ((AppearanceRecord)reader.ReadUInt32())
@@ -115,6 +123,9 @@ public static partial class RosterCard
                     break;
                 case AppearanceRecord.ExtendedHair when extendedHair is null:
                     extendedHair = ReadExtendedHair(reader);
+                    break;
+                case AppearanceRecord.Accessories when version >= AccessoryVersion && accessories is null:
+                    accessories = ReadAccessories(reader, version);
                     break;
                 case AppearanceRecord.HairDyes when version >= HairDyeVersion && dyes.IsEmpty:
                     dyes = ReadHairDyes(reader);
@@ -141,7 +152,7 @@ public static partial class RosterCard
             };
         CharacterMeshVisibility.Validate(settings);
 
-        return new(settings, extendedPersonality, extendedHair, legacyRules);
+        return new(settings, extendedPersonality, extendedHair, legacyRules) { AccessoriesByLook = accessories };
     }
 
     private static ImmutableDictionary<int, HairDye> ReadHairDyes(BinaryReader reader)
@@ -171,6 +182,71 @@ public static partial class RosterCard
         }
 
         return dyes.ToImmutable();
+    }
+
+    private static ImmutableDictionary<int, ImmutableArray<CharacterAccessory>> ReadAccessories(BinaryReader reader, int version)
+    {
+        int lookCount = ReadAppearanceCount(reader);
+        if (lookCount == 0)
+            throw new InvalidDataException("Empty accessory record.");
+
+        var looks = ImmutableDictionary.CreateBuilder<int, ImmutableArray<CharacterAccessory>>();
+        const int minimumAccessoryBytes = 2 + 9 * sizeof(float) + sizeof(bool);
+        for (int index = 0; index < lookCount; index++)
+        {
+            int look = ReadAppearanceCount(reader);
+            int count = ReadAppearanceCount(reader);
+            if (looks.ContainsKey(look) || count == 0 || count > (reader.BaseStream.Length - reader.BaseStream.Position) / minimumAccessoryBytes)
+                throw new InvalidDataException("Invalid accessory list.");
+
+            var accessories = ImmutableArray.CreateBuilder<CharacterAccessory>(count);
+            for (int entry = 0; entry < count; entry++)
+            {
+                string source = reader.ReadString();
+                string bone = reader.ReadString();
+                var position = ReadAccessoryVector(reader);
+                var rotation = ReadAccessoryVector(reader);
+                var scale = ReadAccessoryVector(reader);
+                byte physics = reader.ReadByte();
+                if (physics > 1)
+                    throw new InvalidDataException("Invalid accessory physics flag.");
+
+                var accessory = new CharacterAccessory(source, bone, position, rotation, scale, physics != 0);
+                if (version >= AccessoryColorVersion)
+                {
+                    int colorCount = reader.ReadByte();
+                    var colors = accessory.Colors;
+                    for (int color = 0; color < colorCount; color++)
+                    {
+                        var slot = (AccessoryDyeSlot)reader.ReadByte();
+                        if (!Enum.IsDefined(slot) || colors.ContainsKey(slot))
+                            throw new InvalidDataException("Invalid accessory dye slot.");
+                        colors = colors.Add(slot, reader.ReadUInt32());
+                    }
+                    accessory = accessory with { Colors = colors };
+                }
+                ValidateAccessory(accessory);
+                accessories.Add(accessory);
+            }
+            looks.Add(look, accessories.MoveToImmutable());
+        }
+
+        return looks.ToImmutable();
+    }
+
+    private static void ValidateAccessory(CharacterAccessory accessory)
+    {
+        if (accessory.Source.Length > AauCardMetadata.MaximumTextCharacters || string.IsNullOrWhiteSpace(accessory.Bone) ||
+            accessory.Bone.Length > AauCardMetadata.MaximumTextCharacters || accessory.Bone.Any(char.IsControl) ||
+            !accessory.Position.IsFinite() || !accessory.Rotation.IsFinite() || !accessory.Scale.IsFinite())
+            throw new InvalidDataException("Invalid accessory attachment.");
+
+        AauCardMetadata.NormalizeAssetPath(accessory.Source);
+    }
+
+    private static Vector3 ReadAccessoryVector(BinaryReader reader)
+    {
+        return new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
     }
 
     private static ImmutableDictionary<int, ExtendedHairSlots> ReadExtendedHair(BinaryReader reader)
@@ -368,7 +444,7 @@ public static partial class RosterCard
             chunkOffset += chunkBytes;
         }
 
-        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } or { VisibleThroughHair: not FaceThroughHair.None } || member.Personality > byte.MaxValue || member.ExtendedHair is not null)
+        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } or { VisibleThroughHair: not FaceThroughHair.None } || member.Personality > byte.MaxValue || member.ExtendedHair is not null || member.AccessoriesByLook is not null)
             WriteAppearance(writer, member);
 
         writer.Write(aauChunk);
@@ -383,7 +459,10 @@ public static partial class RosterCard
         bool hasOutfits = member.Appearance is { AdditionalOutfits.IsEmpty: false };
         bool hasDyes = member.Appearance is { HairDyes.IsEmpty: false };
         var visibleThroughHair = member.Appearance?.VisibleThroughHair ?? FaceThroughHair.None;
-        payload.Write(visibleThroughHair != FaceThroughHair.None ? FaceThroughHairVersion : hasDyes ? HairDyeVersion : hasOutfits ? OutfitGarmentsVersion : BaseAppearanceVersion);
+        bool accessoryColors = member.AccessoriesByLook?.Values.Any(static items => items.Any(HasAccessoryColor)) == true;
+        payload.Write(accessoryColors ? AccessoryColorVersion : member.AccessoriesByLook is not null ? AccessoryVersion : visibleThroughHair != FaceThroughHair.None ? FaceThroughHairVersion : hasDyes ? HairDyeVersion : hasOutfits ? OutfitGarmentsVersion : BaseAppearanceVersion);
+        if (member.AccessoriesByLook is { } accessories)
+            WriteAccessories(payload, accessories, accessoryColors);
         if (visibleThroughHair != FaceThroughHair.None)
         {
             payload.Write((uint)AppearanceRecord.FaceThroughHair);
@@ -454,6 +533,47 @@ public static partial class RosterCard
                 writer.Write(slot);
             }
         }
+    }
+
+    private static bool HasAccessoryColor(CharacterAccessory accessory)
+    {
+        return !accessory.Colors.IsEmpty;
+    }
+
+    private static void WriteAccessories(BinaryWriter writer, ImmutableDictionary<int, ImmutableArray<CharacterAccessory>> looks, bool withColors)
+    {
+        WriteAppearanceHeader(writer, AppearanceRecord.Accessories, looks.Count);
+        foreach (var (look, accessories) in looks)
+        {
+            WriteAppearanceCount(writer, look);
+            WriteAppearanceCount(writer, accessories.Length);
+            foreach (var accessory in accessories)
+            {
+                ValidateAccessory(accessory);
+                writer.Write(accessory.Source);
+                writer.Write(accessory.Bone);
+                WriteAccessoryVector(writer, accessory.Position);
+                WriteAccessoryVector(writer, accessory.Rotation);
+                WriteAccessoryVector(writer, accessory.Scale);
+                writer.Write(accessory.Physics);
+                if (withColors)
+                {
+                    writer.Write(checked((byte)accessory.Colors.Count));
+                    foreach (var (slot, color) in accessory.Colors)
+                    {
+                        writer.Write((byte)slot);
+                        writer.Write(color);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void WriteAccessoryVector(BinaryWriter writer, Vector3 vector)
+    {
+        writer.Write(vector.X);
+        writer.Write(vector.Y);
+        writer.Write(vector.Z);
     }
 
     private static void WriteAppearanceHeader(BinaryWriter writer, AppearanceRecord record, int count)

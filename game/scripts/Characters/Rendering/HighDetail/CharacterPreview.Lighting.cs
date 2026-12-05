@@ -6,6 +6,28 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {
+    private const float AccessoryAmbientEnergy = 0.65f;
+
+    internal static void ConfigureAccessoryLighting(Godot.Environment environment)
+    {
+        environment.AmbientLightSource = Godot.Environment.AmbientSource.Color;
+        environment.AmbientLightColor = Colors.White;
+        environment.AmbientLightEnergy = AccessoryAmbientEnergy;
+        environment.AmbientLightSkyContribution = 0;
+        environment.ReflectedLightSource = Godot.Environment.ReflectionSource.Sky;
+        environment.Sky = new Sky
+        {
+            RadianceSize = Sky.RadianceSizeEnum.Size64,
+            SkyMaterial = new ProceduralSkyMaterial
+            {
+                SkyTopColor = Colors.White,
+                SkyHorizonColor = Colors.LightGray,
+                GroundHorizonColor = Colors.LightGray,
+                GroundBottomColor = Colors.DimGray
+            }
+        };
+    }
+
     // Owners select their native profile explicitly. Null keeps the previous
     // material defaults and 20-degree shadow pass, including for L00 rollback.
     internal int? LightingProfile

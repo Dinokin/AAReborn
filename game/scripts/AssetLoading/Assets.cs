@@ -186,9 +186,9 @@ public partial class Assets : Node
         return TrackCreatorRead("packedMember", pack, name, _installation?.ReadPackedMember(pack, name));
     }
 
-    internal IEnumerable<string> PackedMemberNames(string pack)
+    internal IEnumerable<string> PackedMemberNames(string pack, bool exact = true)
     {
-        return _installation?.PackedMemberNames(pack, exact: true) ?? [];
+        return _installation?.PackedMemberNames(pack, exact) ?? [];
     }
 
     internal byte[]? ReadPersonalityResource(int personality, PersonalityResourceKind kind)

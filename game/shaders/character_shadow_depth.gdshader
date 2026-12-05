@@ -7,6 +7,7 @@ uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enabl
 uniform sampler2D sharp_decal : hint_default_white, filter_linear, repeat_enable;
 uniform bool use_sharp_decal = false;
 uniform bool two_sided = false;
+uniform bool discard_front_faces = true;
 uniform bool skip_surface = false;
 uniform float alpha_cutoff = 0.0;
 uniform int caster_region = 0;
@@ -18,7 +19,7 @@ const float SHADOW_DEPTH_PACK_SCALE = 255.0;
 const float SHADOW_DEPTH_REGION_SCALE = 0.5;
 
 void fragment() {
-	if (skip_surface || (!two_sided && FRONT_FACING)) {
+	if (skip_surface || (!two_sided && FRONT_FACING == discard_front_faces)) {
 		discard;
 	}
 	if (alpha_cutoff > 0.0) {

@@ -217,7 +217,7 @@ internal static partial class CharacterModel
         }
     }
 
-    private static XxFrame Attachment(XxModel model, string name)
+    internal static XxFrame Attachment(XxModel model, string name)
     {
         var attachment = Frames(model.Root).FirstOrDefault(
             frame => frame.Name == name || (frame.AauTransformParent && frame.Children[0].Name == name));

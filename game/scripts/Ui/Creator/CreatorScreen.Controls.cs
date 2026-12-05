@@ -663,6 +663,12 @@ public partial class CreatorScreen
 
     private void BuildClothing()
     {
+        if (Section == CreatorSection.Accessories)
+        {
+            BuildAccessories();
+            return;
+        }
+
         List<CreatorCatalog.Choice> wardrobeSlots =
         [
             new((int)WardrobeSlot.Uniform, "Uniform"),

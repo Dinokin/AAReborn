@@ -2071,21 +2071,22 @@ internal static partial class CharacterModel
             return Color.FromHsv(skinHueDegrees / (float)DegreesPerRevolution, skinSaturation, skinBrightness);
         }
 
-        private static int OutfitColor(string name)
+    }
+
+    internal static int OutfitColor(string name)
+    {
+        return name switch
         {
-            return name switch
-            {
-                "huku_00" => (int)GarmentPart.Primary,
-                "huku_01" => (int)GarmentPart.Secondary,
-                "huku_02" => (int)GarmentPart.Tertiary,
-                "huku_03" => (int)GarmentPart.Quaternary,
-                "Lo_00" or "zubon_00" => (int)GarmentPart.Skirt,
-                "Lo_01" => (int)GarmentPart.SecondarySkirt,
-                "sitagi_00" => (int)GarmentPart.Underwear,
-                "kh_00" or "ko_00" or "kr_00" or "kc_00" or "kp_00" or "kutusita_00" => (int)GarmentPart.Socks,
-                "kutuU_00" or "kutuS_00" or "kutuK_00" or "kutuP_00" => (int)GarmentPart.IndoorShoes,
-                _ => (int)GarmentPart.None,
-            };
-        }
+            "huku_00" => (int)GarmentPart.Primary,
+            "huku_01" => (int)GarmentPart.Secondary,
+            "huku_02" => (int)GarmentPart.Tertiary,
+            "huku_03" => (int)GarmentPart.Quaternary,
+            "Lo_00" or "zubon_00" => (int)GarmentPart.Skirt,
+            "Lo_01" => (int)GarmentPart.SecondarySkirt,
+            "sitagi_00" => (int)GarmentPart.Underwear,
+            "kh_00" or "ko_00" or "kr_00" or "kc_00" or "kp_00" or "kutusita_00" => (int)GarmentPart.Socks,
+            "kutuU_00" or "kutuS_00" or "kutuK_00" or "kutuP_00" => (int)GarmentPart.IndoorShoes,
+            _ => (int)GarmentPart.None,
+        };
     }
 }

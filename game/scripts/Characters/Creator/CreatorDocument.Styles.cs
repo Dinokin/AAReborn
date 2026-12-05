@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
@@ -20,6 +21,7 @@ internal sealed partial class CreatorDocument
         internal AauTanEdits TanEdits { get; set; }
         internal bool FileRulesEdited { get; set; }
         internal ExtendedHairSlots ImportedHair { get; init; }
+        internal ImmutableArray<CharacterAccessory> Accessories { get; set; } = [];
 
         internal CreatorLook Clone()
         {
@@ -34,14 +36,16 @@ internal sealed partial class CreatorDocument
                 TanEdits = TanEdits,
                 Sliders = Sliders,
                 FileRulesEdited = FileRulesEdited,
-                ImportedHair = ImportedHair
+                ImportedHair = ImportedHair,
+                Accessories = Accessories
             };
         }
 
         internal bool SameAs(CreatorLook other)
         {
             if (Gender != other.Gender || TanEdits != other.TanEdits || EyeEdits != other.EyeEdits || !Card.AsSpan().SequenceEqual(other.Card) ||
-                !SameSliders(Sliders, other.Sliders) || Wardrobe.Length != other.Wardrobe.Length || Fields.Count != other.Fields.Count)
+                !SameSliders(Sliders, other.Sliders) || Wardrobe.Length != other.Wardrobe.Length || Fields.Count != other.Fields.Count ||
+                (Accessories != other.Accessories && !Accessories.AsSpan().SequenceEqual(other.Accessories.AsSpan())))
                 return false;
 
             for (int slot = 0; slot < Wardrobe.Length; slot++)
@@ -134,7 +138,8 @@ internal sealed partial class CreatorDocument
             Wardrobe = snapshot.Member.Wardrobe!,
             Fields = snapshot.Values,
             ImportedEyes = snapshot.NativeEyes,
-            ImportedHair = hair
+            ImportedHair = hair,
+            Accessories = snapshot.Member.AccessoriesForLook(0)
         };
     }
 
