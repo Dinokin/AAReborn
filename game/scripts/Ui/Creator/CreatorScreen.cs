@@ -58,7 +58,7 @@ public partial class CreatorScreen : Control
     private const int PanelVerticalMargin = 4;
     private const int PanelBorderWidth = 1;
     private static readonly Vector2I UnsavedDialogSize = new(300, 90);
-    private static readonly Vector2I CreatorErrorDialogSize = new(460, 160);
+    private static readonly Vector2I CreatorErrorDialogSize = new(400, 0);
     private const double PreviewRefreshDelaySeconds = 0.08;
     internal event Action? Closed;
     private readonly CreatorHistory _history = new();
@@ -406,36 +406,19 @@ public partial class CreatorScreen : Control
 
             return;
         }
-        var dialog = new ConfirmationDialog
-        {
-            Title = "Unsaved character",
-            Theme = Theme,
-            DialogText = "Discard your unsaved changes?",
-            OkButtonText = "Discard changes",
-            CancelButtonText = "Keep editing"
-        };
-        AddChild(dialog);
-        dialog.Confirmed += () =>
-        {
-            dialog.QueueFree();
-            action();
-        };
-        dialog.Canceled += dialog.QueueFree;
-        ModalDialogInput.PopupCentered(dialog, UnsavedDialogSize);
+        var sheet = OpenCardSheet("Unsaved character", UnsavedDialogSize, "Keep editing");
+        Confirm(sheet, "Discard your unsaved changes?", "Discard changes", action);
     }
 
-    private void ShowError(string message, Window? parentDialog = null)
+    private void ShowError(string message)
     {
-        var dialog = new AcceptDialog
+        if (_cardSheet is { } open)
         {
-            Title = "Character Creator",
-            DialogText = message
-        };
-        Node parent = parentDialog is { Visible: true } ? parentDialog : this;
-        parent.AddChild(dialog);
-        dialog.Confirmed += dialog.QueueFree;
-        dialog.Canceled += dialog.QueueFree;
-        ModalDialogInput.PopupCentered(dialog, CreatorErrorDialogSize);
+            open.ShowError(message);
+            return;
+        }
+        var sheet = OpenCardSheet("Character Creator", CreatorErrorDialogSize, "OK");
+        Text(sheet.Content, message).AutowrapMode = TextServer.AutowrapMode.WordSmart;
     }
 
     public override void _UnhandledKeyInput(InputEvent input)

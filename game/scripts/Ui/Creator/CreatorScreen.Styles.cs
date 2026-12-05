@@ -6,7 +6,7 @@ namespace AAReborn.Ui.Creator;
 public partial class CreatorScreen
 {
     private const int StylePickerWidth = 130;
-    private static readonly Vector2I AddStyleDialogSize = new(340, 130);
+    private static readonly Vector2I AddStyleDialogSize = new(300, 0);
     private OptionButton _stylePicker = null!;
 
     private void BuildPreviewStylePicker(HBoxContainer footer)
@@ -87,17 +87,7 @@ public partial class CreatorScreen
 
     private void OpenAddStyle()
     {
-        var dialog = new ConfirmationDialog
-        {
-            Title = "Add style",
-            OkButtonText = "Add style",
-            DialogHideOnOk = false,
-            Theme = Theme
-        };
-        AddChild(dialog);
-        var fields = new VBoxContainer();
-        fields.AddThemeConstantOverride("separation", PropertiesSeparation);
-        dialog.AddChild(fields);
+        var sheet = OpenCardSheet("Add style", AddStyleDialogSize);
         var name = new LineEdit
         {
             PlaceholderText = "New style name",
@@ -105,23 +95,18 @@ public partial class CreatorScreen
             MaxLength = AauCardMetadata.MaximumStyleNameLength,
             CustomMinimumSize = new(0, CreatorControlHeight)
         };
-        fields.AddChild(name);
-        var errorLabel = Text(fields, "");
-        errorLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        errorLabel.Hide();
-        var add = dialog.GetOkButton();
+        sheet.Content.AddChild(name);
+        var add = DialogAction(sheet, "Add style");
         add.Disabled = true;
-        dialog.Confirmed += AddStyle;
-        dialog.RegisterTextEnter(name);
-        dialog.Canceled += dialog.QueueFree;
+        add.Pressed += AddStyle;
+        name.TextSubmitted += _ => AddStyle();
         name.TextChanged += UpdateName;
-        ModalDialogInput.PopupCentered(dialog, AddStyleDialogSize);
         name.GrabFocus();
 
         void UpdateName(string text)
         {
             add.Disabled = string.IsNullOrWhiteSpace(text);
-            errorLabel.Hide();
+            sheet.Error.Hide();
         }
 
         void AddStyle()
@@ -132,13 +117,11 @@ public partial class CreatorScreen
             try
             {
                 Change(document => document.DuplicateStyle(name.Text), rebuild: true);
-                dialog.Hide();
-                dialog.QueueFree();
+                sheet.Close();
             }
             catch (InvalidDataException error)
             {
-                errorLabel.Text = error.Message;
-                errorLabel.Show();
+                sheet.ShowError(error.Message);
                 name.GrabFocus();
             }
         }
