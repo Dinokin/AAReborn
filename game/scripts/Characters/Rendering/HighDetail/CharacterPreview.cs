@@ -928,6 +928,7 @@ public partial class CharacterPreview : TextureRect
             SamplePendingSkinDecal();
             _editorEyeOpenness = _photoActive ? _photoEyes : _nativeBlink.Update(delta);
             _animateFace?.Invoke(_editorEyeOpenness, _photoActive ? _photoMouth : 0, delta);
+            UpdateSkinDecalGizmo();
 
             return;
         }
@@ -963,7 +964,7 @@ public partial class CharacterPreview : TextureRect
     public override void _Input(InputEvent inputEvent)
     {
         if (_decalDrag is not null && !_decalTouch.HasValue && inputEvent is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left } decalRelease)
-            ReleaseSkinDecal(MakeCanvasPositionLocal(decalRelease.Position));
+            ReleaseSkinDecal(MakeCanvasPositionLocal(decalRelease.Position), decalRelease.ShiftPressed);
 
         if (_mouseModeBeforeDrag.HasValue && inputEvent is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left or MouseButton.Right } release && (release.ButtonMask & CameraDragButtons) == 0)
             EndCursorCapture();

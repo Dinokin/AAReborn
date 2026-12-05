@@ -92,7 +92,7 @@ public partial class CreatorScreen
             StretchMode = TextureRect.StretchModeEnum.Scale
         };
         AddChild(_preview);
-        _preview.SkinDecalPicked += PlaceSkinDecal;
+        _preview.SkinDecalEdited += PlaceSkinDecal;
         _preview.SkinDecalDragEnded += EndContinuousEdit;
         _previewBackdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var filePanel = new PanelContainer { Position = new(FloatingInset, FloatingInset) };

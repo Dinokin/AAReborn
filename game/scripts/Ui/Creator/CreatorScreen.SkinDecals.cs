@@ -21,11 +21,13 @@ public partial class CreatorScreen
     private readonly ConditionalWeakTable<SkinDecal, DecalGroup> _decalGroups = new();
     private Label _decalPlacementHint = null!;
     private Button? _decalPlacement;
+    private Action<SkinDecal>? _syncDecalTransform;
     private int _placingDecal = -1;
 
     private void StopDecalPlacement()
     {
-        _preview.PickSkinDecal = false;
+        _preview.EditSkinDecal(null);
+        _syncDecalTransform = null;
         _placingDecal = -1;
         _preview.MouseDefaultCursorShape = CursorShape.Arrow;
         _decalPlacementHint.Hide();
@@ -37,17 +39,16 @@ public partial class CreatorScreen
         }
     }
 
-    private void PlaceSkinDecal(SkinDecalRegion region, Vector2 center)
+    private void PlaceSkinDecal(SkinDecal decal)
     {
         if (_placingDecal < 0)
             return;
 
         var current = Document.Decals[_placingDecal];
-        if (current.Region == region && current.Center == center)
-            return;
-
         _history.BeginGesture();
-        SetSkinDecal(Document, _placingDecal, current with { Region = region, Center = center });
+        SetSkinDecal(Document, _placingDecal, decal);
+        if (decal.Size != current.Size || decal.Rotation != current.Rotation)
+            _syncDecalTransform?.Invoke(decal);
         if (_refreshDelay >= 0)
         {
             _refreshDelay = 0;
@@ -90,6 +91,8 @@ public partial class CreatorScreen
             return;
 
         Change(document => SetSkinDecal(document, index, decal), rebuild);
+        if (_placingDecal == index)
+            _preview.EditSkinDecal(decal);
     }
 
     private void SetSkinDecal(CreatorDocument document, int index, SkinDecal decal)
@@ -157,7 +160,7 @@ public partial class CreatorScreen
             Name = "Place",
             Text = "Place on skin",
             ToggleMode = true,
-            TooltipText = "Click or drag on exposed skin to position this decal.",
+            TooltipText = "Click skin to place. Drag the center or arrows to move, the ring to rotate, or the square to resize. Hold Shift for finer control.",
             CustomMinimumSize = new(0, CreatorControlHeight)
         };
         fields.AddChild(place);
@@ -166,12 +169,12 @@ public partial class CreatorScreen
         place.AddThemeStyleboxOverride("hover_pressed", activeStyle);
         place.AddThemeColorOverride("font_pressed_color", Surface);
         place.AddThemeColorOverride("font_hover_pressed_color", Surface);
-        place.Toggled += TogglePlacement;
         place.Disabled = !state.Visible;
         visible.Toggled += SetPreviewVisible;
         group.FoldingChanged += Fold;
-        AddSlider("Size", new(1, FullPercent), decal.Size * FullPercent, Resize);
-        AddSlider("Rotation", new(-HalfTurnDegrees, HalfTurnDegrees), decal.Rotation, Rotate);
+        var syncSize = AddSlider("Size", new(1, FullPercent), decal.Size * FullPercent, Resize);
+        var syncRotation = AddSlider("Rotation", new(-HalfTurnDegrees, HalfTurnDegrees), decal.Rotation, Rotate);
+        place.Toggled += TogglePlacement;
         var original = new CheckButton { Text = "Use image colors", ButtonPressed = !decal.UseTint };
         fields.AddChild(original);
         original.Toggled += OriginalColors;
@@ -207,10 +210,19 @@ public partial class CreatorScreen
             _placingDecal = index;
             place.Text = "Finish placement";
             place.SetPressedNoSignal(true);
-            _preview.PickSkinDecal = true;
+            _syncDecalTransform = SyncTransform;
+            _preview.EditSkinDecal(Document.Decals[index]);
             _preview.MouseDefaultCursorShape = CursorShape.Cross;
-            _decalPlacementHint.Text = $"Placing decal {index + 1} · Drag on skin";
+            _decalPlacementHint.Text = OS.HasFeature("android")
+                ? $"Placing decal {index + 1} · Drag on skin"
+                : $"Placing decal {index + 1} · Drag on skin · Shift for precision";
             _decalPlacementHint.Show();
+        }
+
+        void SyncTransform(SkinDecal edited)
+        {
+            syncSize(edited.Size * FullPercent);
+            syncRotation(edited.Rotation);
         }
 
         void Fold(bool folded)
@@ -267,7 +279,7 @@ public partial class CreatorScreen
             Change(document => document.Decals = document.Decals.RemoveAt(index), true);
         }
 
-        void AddSlider(string label, Vector2I limits, float initial, Action<float> update)
+        Action<double> AddSlider(string label, Vector2I limits, float initial, Action<float> update)
         {
             var row = new HBoxContainer();
             fields.AddChild(row);
@@ -286,9 +298,17 @@ public partial class CreatorScreen
             slider.DragEnded += _ => EndContinuousEdit();
             slider.ValueChanged += Changed;
 
+            return Sync;
+
+            void Sync(double amount)
+            {
+                slider.SetValueNoSignal(amount);
+                Display(amount);
+            }
+
             void Display(double amount)
             {
-                reading.Text = amount.ToString("0") + (label == "Rotation" ? "°" : "%");
+                reading.Text = amount.ToString("0.#") + (label == "Rotation" ? "°" : "%");
             }
 
             void Changed(double amount)
