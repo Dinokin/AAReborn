@@ -5,6 +5,7 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Storage.Cards;
+using AAReborn.Storage.Installation;
 using System.Buffers.Binary;
 
 namespace AAReborn.Characters.Creator;
@@ -25,6 +26,91 @@ internal sealed partial class CreatorDocument
     {
         get;
         set;
+    }
+
+    internal AauTanEdits EditedTan => CurrentLook.TanEdits;
+
+    internal readonly record struct TanSelection(string Name, uint Color);
+
+    internal TanSelection CurrentTan()
+    {
+        var metadata = AppearanceCard.Length == 0 ? null : AauCardMetadata.Read(AppearanceCard, RosterCard.PreviewLength(AppearanceCard), loadAssets: false);
+
+        return new(CurrentLook.TanEdits.Name ?? metadata?.Tan ?? "", CurrentLook.TanEdits.Color ?? (metadata is { HasTanColor: true } ? metadata.TanColor : CardModelOverrides.DefaultTanColor));
+    }
+
+    internal void SetTanPattern(string name, int nativeSlot)
+    {
+        CurrentLook.TanEdits = CurrentLook.TanEdits with { Name = name };
+        Set("tanType", (uint)nativeSlot);
+    }
+
+    internal void SetTanColor(uint color)
+    {
+        CurrentLook.TanEdits = CurrentLook.TanEdits with { Color = color };
+    }
+
+    internal void AddCustomTans(List<CreatorCatalog.Choice> choices, string selectedName)
+    {
+        const string folder = "override/tan";
+        var sets = new SortedDictionary<string, SortedDictionary<int, CreatorCatalog.TanMask>>(StringComparer.OrdinalIgnoreCase);
+        string directory = CharacterCardAssets.AssetPath(Assets.DataDirectory, folder);
+        foreach (string path in Assets.Files.DirectoriesIn(directory))
+        {
+            string name = Path.GetFileName(path);
+            foreach (string file in Assets.Files.FilesIn(path))
+                AddMask($"{folder}/{name}/{Path.GetFileName(file)}", null);
+        }
+
+        if (RosterCard.HasEmbeddedAssets(ImportedCard))
+        {
+            var metadata = AauCardMetadata.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard), loadAssets: false);
+            if (metadata is not null && metadata.Blobs.Keys.Any(MissingTanMask))
+            {
+                var packed = CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard));
+                if (packed is not null)
+                    foreach (var asset in packed.EmbeddedAssets(folder))
+                        if (MissingTanMask(asset.Path))
+                            AddMask(asset.Path, asset);
+            }
+        }
+        foreach (var asset in EmbeddedAssets)
+            AddMask(asset.Path, asset);
+
+        if (selectedName.Length > 0)
+            sets.TryAdd(selectedName, []);
+        int id = byte.MaxValue + 1;
+        foreach (var (name, components) in sets)
+            choices.Add(new(id++, name) { FileName = $"{folder}/{name}", TanMasks = [.. components.Values], IsEmpty = components.Count == 0 });
+
+        bool MissingTanMask(string path)
+        {
+            if (!path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            string name = Path.GetFileName(Path.GetDirectoryName(path)) ?? "";
+            return !sets.TryGetValue(name, out var components) || !components.Values.Any(mask => mask.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+        }
+
+        void AddMask(string path, CharacterEmbeddedAsset? asset)
+        {
+            if (!path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            var relative = path.AsSpan(folder.Length + 1);
+            int slash = relative.IndexOf('/');
+            if (slash <= 0)
+                return;
+
+            var file = relative[(slash + 1)..];
+            if (file.Length != 6 || file[0] != '0' || file[1] < '0' || file[1] >= '0' + AauCardMetadata.TanComponentCount || !file[2..].Equals(".bmp", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            string name = relative[..slash].ToString();
+            if (!sets.TryGetValue(name, out var components))
+                sets.Add(name, components = []);
+            components[file[1] - '0'] = new(path, asset);
+        }
     }
 
     internal IReadOnlyList<AauFileOverride> AauFileRules()

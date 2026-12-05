@@ -33,6 +33,12 @@ internal sealed partial class CardModelOverrides
             overrides.ApplySliderValues(sliders);
         }
 
+        if (member.EditedTan != default)
+        {
+            overrides ??= new CardModelOverrides();
+            overrides.TanEdits = member.EditedTan;
+        }
+
         if (member.EditedAauEyes is { } eyeEdits)
         {
             overrides ??= new CardModelOverrides();

@@ -52,14 +52,14 @@ internal sealed partial class AauCardMetadata
         }
 
         writer.Write(metadata.Span.Slice(copied, parsed._parsedEnd - copied));
-        WriteEyeTexture(writer, "NLtE"u8, edits.LeftIris);
-        WriteEyeTexture(writer, "NRtE"u8, edits.RightIris);
-        WriteEyeTexture(writer, "NXhE"u8, edits.Highlight);
+        WriteNamedTexture(writer, "NLtE"u8, edits.LeftIris);
+        WriteNamedTexture(writer, "NRtE"u8, edits.RightIris);
+        WriteNamedTexture(writer, "NXhE"u8, edits.Highlight);
         writer.Write(metadata.Span.Slice(parsed._parsedEnd));
         return CreateMetadataChunk(stream.GetBuffer().AsSpan(0, (int)stream.Length));
     }
 
-    internal static void AddReferencedAssetPaths(ReadOnlyMemory<byte> chunk, IReadOnlyList<string> nativeEyes, HashSet<string> references)
+    internal static void AddReferencedAssetPaths(ReadOnlyMemory<byte> chunk, IReadOnlyList<string> nativeEyes, HashSet<string> references, HashSet<string> tanComponents)
     {
         if (chunk.IsEmpty)
         {
@@ -67,7 +67,7 @@ internal sealed partial class AauCardMetadata
             return;
         }
 
-        var parsed = new AauCardMetadata();
+        var parsed = new AauCardMetadata { _optionalTanComponents = tanComponents };
         using var reader = new BinaryReader(BinaryFormat.Open(chunk[TagPrefixBytes..^TagBytes]));
         try
         {
@@ -100,7 +100,7 @@ internal sealed partial class AauCardMetadata
             throw new InvalidDataException("Could not read this card's AA2U appearance metadata.");
     }
 
-    private static void WriteEyeTexture(BinaryWriter writer, ReadOnlySpan<byte> tag, string? name)
+    private static void WriteNamedTexture(BinaryWriter writer, ReadOnlySpan<byte> tag, string? name)
     {
         if (string.IsNullOrEmpty(name))
             return;

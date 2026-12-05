@@ -4,6 +4,8 @@ using AAReborn.Formats.AA2U;
 
 namespace AAReborn.Characters.Appearance;
 
+internal readonly record struct AauTanEdits(string? Name, uint? Color);
+
 internal sealed record ArchiveMember(string Pack, string Member);
 
 internal sealed partial class CardModelOverrides
@@ -15,7 +17,10 @@ internal sealed partial class CardModelOverrides
     {
         get; private set;
     }
-    internal uint? CustomTanColor => _metadata.HasTanColor ? _metadata.TanColor : null;
+    internal const uint DefaultTanColor = 0xff8c4b2a;
+    internal AauTanEdits TanEdits { get; set; }
+    private string TanName => TanEdits.Name ?? _metadata.Tan;
+    internal uint CustomTanColor => TanEdits.Color ?? (_metadata.HasTanColor ? _metadata.TanColor : DefaultTanColor);
 
     internal void SetAppearance(CharacterAppearanceSettings? appearance)
     {
@@ -52,7 +57,7 @@ internal sealed partial class CardModelOverrides
         if (resolved.Pack.Length == 0 || resolved.Member.Length == 0)
             return null;
 
-        if (resolved.Pack.Equals(SkinTextureArchive, StringComparison.OrdinalIgnoreCase) && _metadata.Tan.Length > 0 && TryTanComponent(resolved.Member) is { } component)
+        if (resolved.Pack.Equals(SkinTextureArchive, StringComparison.OrdinalIgnoreCase) && TanName.Length > 0 && TryTanComponent(resolved.Member) is { } component)
         {
             return ReadTan(component);
         }
@@ -74,12 +79,12 @@ internal sealed partial class CardModelOverrides
 
     internal AssetFile? ReadTan(int component)
     {
-        if (_metadata.Tan.Length == 0)
+        if (TanName.Length == 0)
         {
             return null;
         }
         string filename = component.ToString("D2", CultureInfo.InvariantCulture) + ".bmp";
-        string path = $"tan/{_metadata.Tan}/{filename}";
+        string path = $"tan/{TanName}/{filename}";
         byte[] bytes = ReadOverride(path) ?? EmptyTan;
 
         return new AssetFile(path, bytes);
@@ -111,7 +116,7 @@ internal sealed partial class CardModelOverrides
             return null;
         }
         string extension = Path.GetExtension(member);
-        if (extension != ".bmp")
+        if (!extension.Equals(".bmp", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }

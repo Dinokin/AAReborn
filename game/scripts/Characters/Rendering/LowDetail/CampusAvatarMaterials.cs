@@ -29,7 +29,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
     internal sealed class CardPalette
     {
-        internal readonly Color Skin, Hair, Brow, LeftEye, RightEye, Glasses;
+        internal readonly Color Skin, Tan, Hair, Brow, LeftEye, RightEye, Glasses;
         internal readonly string IrisTexture, HighlightTexture;
         internal readonly CardModelOverrides? Overrides;
         internal readonly CharacterExternalTextures ExternalTextures;
@@ -50,6 +50,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             HighlightTexture = FormattableString.Invariant(highlightName);
             Overrides = overrides;
             ExternalTextures = CharacterExternalTextures.Resolve(RosterCard.ReadEyeTexturePaths(card), overrides);
+            Tan = CharacterModel.ReadAppearanceColor(overrides?.CustomTanColor ?? CardModelOverrides.DefaultTanColor);
             TanOpacity = card[OriginalCardFields.TanOpacity] / 100f;
             Parts = parts;
         }
@@ -144,7 +145,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             if (image is not null && skinColumn >= 0)
             {
                 float tanStrength = SkinTanStrength(skinColumn, meshOverride is null ? selectedTexture : null);
-                CharacterModel.ComposeLowSkin(image, colors.Skin, tanStrength);
+                CharacterModel.ComposeLowSkin(image, colors.Skin, colors.Tan, tanStrength);
             }
             else if (image is not null && (composite is null || !ComposeWardrobe(image, composite.Mode)) && palette is { } tint)
             {
@@ -282,7 +283,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         skin.ClearMipmaps();
         if (skin.GetWidth() != HosierySkinSize || skin.GetHeight() != HosierySkinSize)
             skin.Resize(HosierySkinSize, HosierySkinSize, Image.Interpolation.Bilinear);
-        CharacterModel.ComposeLowSkin(skin, colors.Skin, colors.TanOpacity);
+        CharacterModel.ComposeLowSkin(skin, colors.Skin, colors.Tan, colors.TanOpacity);
         if (skin.GetSize() != size)
             skin.Resize(size.X, size.Y, Image.Interpolation.Bilinear);
 

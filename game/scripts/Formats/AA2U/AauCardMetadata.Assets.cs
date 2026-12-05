@@ -171,6 +171,8 @@ internal sealed partial class AauCardMetadata
         }
     }
 
+    private HashSet<string>? _optionalTanComponents;
+
     private void ReferenceTan(string tan)
     {
         if (tan.Length == 0)
@@ -180,7 +182,7 @@ internal sealed partial class AauCardMetadata
         for (int component = 0; component < TanComponentCount; component++)
         {
             string name = $"tan/{tan}/{component:D2}.bmp";
-            ReferenceAsset(BlobKind.Override, name);
+            (_optionalTanComponents ?? _assetReferences).Add(AssetPath(BlobKind.Override, name));
         }
     }
 }

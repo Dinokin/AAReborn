@@ -337,13 +337,13 @@ public partial class CreatorScreen : Control
             _preview.UpdateAppearance(Document.Appearance);
             _previewMember = _previewMember with { Appearance = Document.Appearance };
         }
-        bool campusDetailChanged = changes.Palette && previous.Get("tanType") != Document.Get("tanType");
+        bool campusDetailChanged = changes.Palette && (previous.EditedTan != Document.EditedTan || previous.Get("tanType") != Document.Get("tanType") || previous.Get("tanOpacity") != Document.Get("tanOpacity"));
         if (changes.Palette || changes.Shape || changes.EyeTextures)
         {
             var update = Document.PreparePreviewUpdate(changes);
             _preview.ApplyCreatorPreviewChanges(update);
             if (campusDetailChanged)
-                _previewMember = _previewMember with { NativeCard = update.Member.NativeCard };
+                _previewMember = _previewMember with { NativeCard = update.Member.NativeCard, EditedTan = update.Member.EditedTan };
         }
 
         if (useCaseChanged)

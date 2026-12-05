@@ -41,9 +41,9 @@ internal static partial class CharacterModel
         return new Color((packedColor << 8) | (packedColor >> 24));
     }
 
-    internal static void ComposeLowSkin(Image image, Color skin, float tanStrength)
+    internal static void ComposeLowSkin(Image image, Color skin, Color tan, float tanStrength)
     {
-        Appearance.ComposeLowSkin(image, skin, tanStrength);
+        Appearance.ComposeLowSkin(image, skin, tan, tanStrength);
     }
 
     internal static Color LowPaletteShadow(Color tint)
@@ -115,7 +115,6 @@ internal static partial class CharacterModel
         private const int ByteValues = 256;
         private const int AlphaLookupStride = ByteValues * RgbChannels;
         private const int PaletteLookupLimit = 16;
-        private const uint DefaultTanColor = 0xff8c4b2a;
         private const float TanShadowRed = 140 / 255f;
         private const float TanShadowGreen = 47 / 255f;
         private static readonly byte[] PngSignature = Convert.FromHexString("89504E470D0A1A0A");
@@ -447,11 +446,11 @@ internal static partial class CharacterModel
             RefreshPaletteChannel(CardSkinColorOffset);
         }
 
-        public void RefreshPalette(ReadOnlySpan<byte> cardFields)
+        public void RefreshPalette(ReadOnlySpan<byte> cardFields, bool tanChanged)
         {
             byte tanSlot = cardFields[OriginalCardFields.TanType];
             float tanOpacity = cardFields[OriginalCardFields.TanOpacity] * PercentReciprocal;
-            if (_tanSlot != tanSlot || _tanOpacity != tanOpacity)
+            if (tanChanged || _tanSlot != tanSlot || _tanOpacity != tanOpacity)
             {
                 _tanSlot = tanSlot;
                 _tanOpacity = tanOpacity;
@@ -1698,7 +1697,7 @@ internal static partial class CharacterModel
             }
             else
             {
-                uint tanColor = _overrides?.CustomTanColor ?? DefaultTanColor;
+                uint tanColor = _overrides?.CustomTanColor ?? CardModelOverrides.DefaultTanColor;
                 var tan = ReadAppearanceColor(tanColor);
                 ComposeTan(image, mask, tan);
             }
@@ -1752,9 +1751,8 @@ internal static partial class CharacterModel
                 _tanOpacity);
         }
 
-        internal static void ComposeLowSkin(Image image, Color skin, float tanStrength)
+        internal static void ComposeLowSkin(Image image, Color skin, Color tan, float tanStrength)
         {
-            var tan = new Color(140 / 255f, 75 / 255f, 42 / 255f);
             ComposeSkin(image, null, skin, LowPaletteShadow(skin), tan, tanStrength);
         }
 

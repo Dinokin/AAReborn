@@ -151,6 +151,7 @@ public partial class CreatorScreen
                 PatternSlot = thumbnail.PatternSlot,
                 FaceSlot = thumbnail.Choice.FaceSlot,
                 EmbeddedTexture = thumbnail.Choice.EmbeddedTexture,
+                TanMasks = thumbnail.Choice.TanMasks,
                 GenerateIfMissing = priority.Nearby,
                 ButtonInstanceId = buttonInstanceId
             };

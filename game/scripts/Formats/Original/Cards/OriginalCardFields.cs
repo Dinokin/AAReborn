@@ -87,7 +87,6 @@ internal static class OriginalCardFields
     internal const int Preferences = 0x6c9;
 
     internal const int DefaultMosaicSlot = 0;
-    internal const int LastStockMosaicSlot = 4;
 
     internal enum BodyField
     {

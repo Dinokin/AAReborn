@@ -20,10 +20,6 @@ public partial class CreatorScreen
     private const int GroupTitleFontSize = 12;
     private const int EyeHighlightChoiceCount = 7;
     private const int MoleFieldCount = 4;
-    private const int NippleTypeChoiceCount = 4;
-    private const int NippleColorChoiceCount = 8;
-    private const int PubicShapeChoiceCount = 4;
-    private const int MosaicChoiceCount = OriginalCardFields.LastStockMosaicSlot + 1;
     private const int ChestShapeChoiceCount = 4;
     private const int DescriptionEditHeight = 170;
     private const int CreatorDescriptionMaximumCharacters = 4096;
@@ -1302,26 +1298,25 @@ public partial class CreatorScreen
 
     private void BuildBodyDetails()
     {
-        GroupTitle("Body details");
+        var skin = OriginalSkinTextures.Read(Document.Gender == 0, null);
         if (Document.Gender == 1)
         {
-            NumberedChoice("nippleType", NippleTypeChoiceCount);
+            BodyTextureField("nippleType", skin);
             FieldSlider("areolaSize");
         }
 
-        NumberedChoice("nippleColor", NippleColorChoiceCount);
+        BodyTextureField("nippleColor", skin);
         FieldSlider("nippleOpacity");
         GroupTitle("Body hair");
-        NumberedChoice("pubicShape", PubicShapeChoiceCount);
+        BodyTextureField("pubicShape", skin);
         FieldSlider("pubicOpacity");
         ColorField("pubicColor");
         GroupTitle("Body texture");
-        NumberedChoice("mosaic", MosaicChoiceCount);
+        BodyTextureField("mosaic", skin);
     }
 
     private void BuildBodyChest()
     {
-        GroupTitle("Shape and proportions");
         FieldSlider("chestSize");
         NumberedChoice("chestShape", ChestShapeChoiceCount);
         foreach (string key in new[]

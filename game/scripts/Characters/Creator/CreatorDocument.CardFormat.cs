@@ -97,6 +97,7 @@ internal sealed partial class CreatorDocument
             EditedAauSliders = look.Sliders?.Updated,
             Personality = Personality,
             EditedAauEyes = look.EyeEdits,
+            EditedTan = look.TanEdits,
             Appearance = Appearance,
             EmbeddedAssets = assets
         };
@@ -137,11 +138,12 @@ internal sealed partial class CreatorDocument
         int sourcePreview = ImportedCard.Length == 0 ? 0 : RosterCard.PreviewLength(ImportedCard);
         var baseChunk = AppearanceChunk(_defaultLook);
         var references = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var tanComponents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         AddReferences(baseChunk, native);
         var alternates = new List<AauStyleWrite>(_alternateStyles.Length);
         var extendedHair = member.ExtendedHair;
         int lookIndex = 1;
-        bool editedAssetReferences = _defaultLook.EyeEdits is not null || _defaultLook.FileRulesEdited;
+        bool editedAssetReferences = _defaultLook.EyeEdits is not null || _defaultLook.TanEdits.Name is not null || _defaultLook.FileRulesEdited;
         foreach (var alternate in _alternateStyles)
         {
             var appearanceChunk = AppearanceChunk(alternate.Look);
@@ -153,7 +155,7 @@ internal sealed partial class CreatorDocument
             lookIndex++;
             AddReferences(appearanceChunk, styleCard);
             alternates.Add(new(alternate.Name, AauCardStyle.CaptureNative(styleCard, alternate.PackedNative), appearanceChunk));
-            editedAssetReferences |= alternate.Look.EyeEdits is not null || alternate.Look.FileRulesEdited;
+            editedAssetReferences |= alternate.Look.EyeEdits is not null || alternate.Look.TanEdits.Name is not null || alternate.Look.FileRulesEdited;
         }
 
         var aauChunk = AauCardMetadata.WriteStyles(baseChunk, native, alternates);
@@ -182,6 +184,8 @@ internal sealed partial class CreatorDocument
             if (EmbedCharacterAssets)
             {
                 int originalAssetCount = assets.Count;
+                tanComponents.ExceptWith(references);
+                references.UnionWith(tanComponents);
                 foreach (string path in references)
                 {
                     if (!assets.ContainsKey(path))
@@ -191,7 +195,7 @@ internal sealed partial class CreatorDocument
                         {
                             assets.Add(path, new(path, asset));
                         }
-                        else if (blob.IsEmpty || !originalReferences.Contains(path))
+                        else if (!tanComponents.Contains(path) && (blob.IsEmpty || !originalReferences.Contains(path)))
                         {
                             throw new InvalidDataException($"Character asset is missing: {path}");
                         }
@@ -226,7 +230,7 @@ internal sealed partial class CreatorDocument
         void AddReferences(ReadOnlyMemory<byte> chunk, byte[] card)
         {
             var eyes = RosterCard.ReadEyeTexturePaths(RosterCard.NativeFields(card));
-            AauCardMetadata.AddReferencedAssetPaths(chunk, CharacterExternalTextures.ReferencedPaths(eyes), references);
+            AauCardMetadata.AddReferencedAssetPaths(chunk, CharacterExternalTextures.ReferencedPaths(eyes), references, tanComponents);
         }
     }
 
@@ -237,6 +241,9 @@ internal sealed partial class CreatorDocument
 
         if (look.Sliders is { } sliders)
             chunk = AauCardMetadata.WriteSliders(chunk, sliders.Updated);
+
+        if (look.TanEdits != default)
+            chunk = AauCardMetadata.WriteTan(chunk, look.TanEdits);
 
         return look.EyeEdits is { } eyes ? AauCardMetadata.WriteEyeTextures(chunk, eyes) : chunk.ToArray();
     }
