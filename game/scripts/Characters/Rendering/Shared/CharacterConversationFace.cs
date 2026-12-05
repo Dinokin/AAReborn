@@ -143,11 +143,26 @@ internal sealed class CharacterConversationFace
         if (_browBone >= 0 && animation is not null)
         {
             var rest = _rig.GetBoneRest(_browBone);
-            var pose = animation.GetBrowPose(eyes, rest);
+            var pose = animation.GetBrowPose(animation.PhotoRightEye.HasValue ? CharacterFaceAnimation.OpennessCap : eyes, rest);
             _rig.SetBonePose(_browBone, pose);
         }
 
         ApplyEyeGaze(delta);
+        bool shimmer = CharacterFaceEffects.HighlightShimmer(_expressionState.TearMode);
+        if (shimmer || _highlightOffset != 0)
+        {
+            _highlightOffset = shimmer ? _highlight.Update(delta) : 0;
+            foreach (var bone in _expressionBones)
+                if (bone.Kind == ExpressionBoneKind.Highlight)
+                    ApplyHighlightOffset(bone.Index, _highlightOffset);
+        }
+    }
+
+    private void ApplyHighlightOffset(int bone, float offset)
+    {
+        var pose = _rig.GetBoneRest(bone);
+        pose.Origin.X += offset;
+        _rig.SetBonePose(bone, pose);
     }
 
     internal void ConstrainNeck(CharacterModel.ConversationPose pose, double delta)
@@ -214,9 +229,7 @@ internal sealed class CharacterConversationFace
             }
             else
             {
-                var pose = _rig.GetBoneRest(bone);
-                pose.Origin.X += shimmer;
-                _rig.SetBonePose(bone, pose);
+                ApplyHighlightOffset(bone, shimmer);
             }
         }
     }

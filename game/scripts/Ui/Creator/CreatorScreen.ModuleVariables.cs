@@ -260,7 +260,7 @@ public partial class CreatorScreen
         if (_moduleVariables is not { } editor)
             return false;
 
-        if (input is InputEventKey { Keycode: Key.Escape, Pressed: true })
+        if (IsDialogDismiss(input))
         {
             CloseModuleVariables(true);
             GetViewport().SetInputAsHandled();
@@ -268,7 +268,7 @@ public partial class CreatorScreen
             return true;
         }
 
-        if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle } &&
+        if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Middle } &&
             !editor.Panel.GetGlobalRect().HasPoint(GetGlobalMousePosition()) && !_inspectorPanel.GetGlobalRect().HasPoint(GetGlobalMousePosition()))
             CloseModuleVariables();
 

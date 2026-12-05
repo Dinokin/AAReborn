@@ -89,6 +89,14 @@ internal partial class CharacterPhysics : Node3D
     {
         get; set;
     }
+    private bool _simulationPaused;
+
+    internal void SetSimulationPaused(bool paused)
+    {
+        _simulationPaused = paused;
+        SetPhysicsProcess(!paused && _bodies.Count > 0);
+    }
+
     internal bool IsCreatorPreview
     {
         get; init;
@@ -303,8 +311,7 @@ internal partial class CharacterPhysics : Node3D
         CaptureSkirtAnimationPose();
         SetMeta("dynamic_bodies", _writeback.Length);
         SetMeta("constraints", _joints.Count);
-        bool hasBodies = _bodies.Count != 0;
-        SetPhysicsProcess(hasBodies);
+        SetPhysicsProcess(!_simulationPaused && _bodies.Count > 0);
     }
 
     private bool HasBoneWriteback(Body body)

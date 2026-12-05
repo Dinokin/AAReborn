@@ -59,6 +59,7 @@ public partial class CharacterPreview : TextureRect
     private readonly CharacterPreview? _conversationView;
     private CharacterPreview? _secondParticipant;
     private TextureRect? _backdrop;
+    private MeshInstance3D? _encodedBackdrop;
     private Sprite3D? _creatorPivot;
     private readonly Label _unavailable = new()
     {
@@ -246,11 +247,16 @@ public partial class CharacterPreview : TextureRect
 
     internal void SetEditorPoseNumber(int number)
     {
+        ApplyEditorPose(number, restorePhotoPose: false);
+    }
+
+    internal void ApplyEditorPose(int number, bool restorePhotoPose, float? frame = null)
+    {
         if (_editorAnimation is null || (uint)number > (uint)LastEditorPoseNumber)
             return;
 
         EditorPoseNumber = number;
-        _editorAnimation.SelectClip(number);
+        _editorAnimation.SelectClip(number, restorePhotoPose, frame);
     }
 
     internal void FrameHead()
@@ -267,7 +273,7 @@ public partial class CharacterPreview : TextureRect
         _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
-    internal void SetBackdrop(Texture2D texture)
+    internal void SetBackdrop(Texture2D? texture, bool cover = false)
     {
         if (_backdrop is null)
         {
@@ -281,14 +287,16 @@ public partial class CharacterPreview : TextureRect
                 MouseFilter = MouseFilterEnum.Ignore
             };
             canvas.AddChild(_backdrop);
-            _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            _displayEnvironment.BackgroundMode = Godot.Environment.BGMode.Canvas;
             _displayEnvironment.BackgroundCanvasMaxLayer = backdropLayer;
-            _viewport.TransparentBg = false;
-            CharacterDrawOrder.EncodeBackdrop(_camera);
+            _encodedBackdrop = CharacterDrawOrder.EncodeBackdrop(_camera);
         }
 
+        _viewport.TransparentBg = texture is null;
+        _displayEnvironment.BackgroundMode = texture is null ? Godot.Environment.BGMode.ClearColor : Godot.Environment.BGMode.Canvas;
+        _encodedBackdrop!.Visible = _backdrop.Visible = texture is not null;
+        _backdrop.StretchMode = cover ? StretchModeEnum.KeepAspectCovered : StretchModeEnum.Scale;
         _backdrop.Texture = texture;
+        _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
     internal Image Capture()
@@ -488,6 +496,7 @@ public partial class CharacterPreview : TextureRect
                     update => _updateAppearance = update,
                     editorPoseNumber,
                     _creatorTextureNames ??= new(StringComparer.Ordinal))
+                { BindPhotoFace = setter => _setPhotoFace = setter }
                 : null;
             var built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip,
                 bindFaceAnimation: animate => _animateFace = animate,
@@ -502,7 +511,10 @@ public partial class CharacterPreview : TextureRect
 
             if (EditorInput)
             {
+                if (PhotoPhysicsPaused)
+                    SetModelPhysicsPaused(true);
                 SetAccessories(selected.AccessoriesForLook(0));
+                ApplyPhotoSettings();
                 _editorAnimation?.RefreshPose();
                 built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.ApplyPose();
                 built.Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics")?.ApplyPose();
@@ -591,6 +603,7 @@ public partial class CharacterPreview : TextureRect
         _conversationWardrobe = null;
         _conversationFace = null;
         _animateFace = null;
+        _setPhotoFace = null;
         _setGazeTarget = null;
         _updateCardGaze = null;
         _editorAnimation = null;
@@ -911,8 +924,8 @@ public partial class CharacterPreview : TextureRect
         }
         if (EditorInput)
         {
-            _editorEyeOpenness = _nativeBlink.Update(delta);
-            _animateFace?.Invoke(_editorEyeOpenness, 0, delta);
+            _editorEyeOpenness = _photoActive ? _photoEyes : _nativeBlink.Update(delta);
+            _animateFace?.Invoke(_editorEyeOpenness, _photoActive ? _photoMouth : 0, delta);
 
             return;
         }
@@ -965,7 +978,7 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        if (EditorInput && HandleRuleGizmo(inputEvent))
+        if (EditorInput && (PickPhotoBone(inputEvent) || HandleRuleGizmo(inputEvent)))
         {
             AcceptEvent();
             return;
@@ -1123,6 +1136,8 @@ public partial class CharacterPreview : TextureRect
 
     private void UpdateCamera()
     {
+        if (_photoActive)
+            PhotoCameraMoved?.Invoke();
         var angles = new Vector3(_pitch, _yaw, _roll);
         var orbit = Basis.FromEuler(angles);
         var cameraPosition = _focus + orbit.Z * _distance;

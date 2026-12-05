@@ -117,6 +117,15 @@ public partial class CharacterPreview
 
     internal void UpdateRuleGizmo()
     {
+        if (_photoActive && PhotoBone is { } bone && PhotoSkeleton is { } rig && rig.FindBone(bone) is >= 0 and var index)
+        {
+            FlushRuleDrag();
+            var current = PhotoJoints.GetValueOrDefault(bone, Transform3D.Identity).Basis.Orthonormalized();
+            var anchor = rig.GlobalTransform * rig.GetBoneGlobalPose(index);
+            anchor.Basis = anchor.Basis.Orthonormalized() * current.Inverse();
+            PresentTransformGizmo(anchor, current.GetEuler());
+            return;
+        }
         if (_accessoryGizmoIndex >= 0)
         {
             if (AccessoryAt(_accessoryGizmoIndex) is { } mount)
@@ -227,7 +236,7 @@ public partial class CharacterPreview
         var pixel = position * (Vector2)_viewport.Size / Size;
         if (pressed)
         {
-            if ((_gizmoTarget is null && _accessoryGizmoIndex < 0) || !_ruleGizmo!.BeginDrag(pixel))
+            if ((_gizmoTarget is null && _accessoryGizmoIndex < 0 && PhotoBone is null) || !_ruleGizmo!.BeginDrag(pixel))
                 return false;
 
             _dragDelta = Vector3.Zero;
@@ -235,7 +244,10 @@ public partial class CharacterPreview
             _hasPoseDelta = false;
             _previewedJoint = false;
             GetWindow().FocusExited += FinishRuleDrag;
-            RuleDragStarted?.Invoke();
+            if (PhotoBone is { } bone)
+                _photoDragStart = PhotoJoints.GetValueOrDefault(bone, Transform3D.Identity).Basis.GetEuler();
+            else
+                RuleDragStarted?.Invoke();
         }
         else
         {
@@ -264,6 +276,11 @@ public partial class CharacterPreview
             return;
 
         _dragDeltaPending = false;
+        if (PhotoBone is not null)
+        {
+            RotatePhotoBone(_photoDragStart + _dragDelta);
+            return;
+        }
         _poseDelta = _gizmoTool switch
         {
             ModelRuleTool.Move => new(default, default, _dragDelta),
@@ -322,6 +339,7 @@ public partial class CharacterPreview
         _wildcardSources = null;
         _wildcardOpposites = null;
         _renderMirroredPair = null;
-        RuleDragEnded?.Invoke();
+        if (PhotoBone is null)
+            RuleDragEnded?.Invoke();
     }
 }

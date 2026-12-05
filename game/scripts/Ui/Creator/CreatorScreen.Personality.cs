@@ -15,9 +15,14 @@ public partial class CreatorScreen
 
     private void AddPropertyDivider()
     {
+        AddPropertyDivider(_properties);
+    }
+
+    private static void AddPropertyDivider(Container parent)
+    {
         var divider = new HSeparator();
         divider.AddThemeConstantOverride("separation", PanelBorderWidth);
-        _properties.AddChild(divider);
+        parent.AddChild(divider);
     }
 
     private void BuildPreferences()

@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.Characters.Creator.Rendering;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Personalities;
@@ -70,11 +71,8 @@ internal sealed partial class CreatorDocument
     } = "";
     public int Gender => CurrentLook.Gender;
     public byte[] ImportedCard => _defaultLook.Card;
-    public byte[] Cover
-    {
-        get;
-        set;
-    } = [];
+    internal CoverStyle CoverStyle { get; set; } = CoverStyle.Default;
+    public byte[] Cover { get; set; } = [];
     public byte[] Portrait
     {
         get;
@@ -496,6 +494,7 @@ internal sealed partial class CreatorDocument
             _importedAssets = _importedAssets,
             _importedPrograms = _importedPrograms,
             _editedPrograms = _editedPrograms,
+            CoverStyle = CoverStyle,
             Cover = Cover,
             Portrait = Portrait
         };
@@ -525,6 +524,7 @@ internal sealed partial class CreatorDocument
             throw new InvalidDataException(presetGenderMismatchMessage);
         }
 
+        document.CoverStyle = CoverStyle.Default;
         document.Cover = [];
         document.Portrait = [];
         // 0x41caf0 clears garment patterns and installs the native garment flags.

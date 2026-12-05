@@ -7,12 +7,18 @@ public partial class CreatorScreen
 {
     private void Undo()
     {
-        ApplyHistory(_history.Undo);
+        if (_photoPanel is null)
+            ApplyHistory(_history.Undo);
+        else
+            StepPhotoHistory(-1);
     }
 
     private void Redo()
     {
-        ApplyHistory(_history.Redo);
+        if (_photoPanel is null)
+            ApplyHistory(_history.Redo);
+        else
+            StepPhotoHistory(1);
     }
 
     private void ApplyHistory(Action step)
@@ -45,6 +51,11 @@ public partial class CreatorScreen
         RefreshHistory();
     }
 
+    private static bool IsDialogDismiss(InputEvent input)
+    {
+        return input is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } or InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false };
+    }
+
     public override void _Input(InputEvent input)
     {
         if (_saving)
@@ -55,7 +66,7 @@ public partial class CreatorScreen
         }
         if (_cardSheet is { } sheet)
         {
-            if (input is InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false })
+            if (IsDialogDismiss(input))
             {
                 sheet.Close();
                 GetViewport().SetInputAsHandled();
@@ -63,7 +74,7 @@ public partial class CreatorScreen
 
             return;
         }
-        if (_creatorPopover is not null && input is InputEventKey { Keycode: Key.Escape, Pressed: true })
+        if (_creatorPopover is not null && IsDialogDismiss(input))
         {
             CloseCreatorPopover();
             GetViewport().SetInputAsHandled();

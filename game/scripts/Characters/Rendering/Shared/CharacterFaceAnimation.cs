@@ -76,13 +76,12 @@ internal sealed partial class CharacterFaceAnimation
     private float[] _mouthSamples = [];
     private readonly List<AnimatedMesh> _meshes = [];
     private readonly List<SkinnedSurface> _skinnedSurfaces = [];
-    private readonly Dictionary<StringName, CharacterMorphChannel[]> _meshChannels = [];
     private float _lastEye = float.NaN;
     private float _lastMouth = float.NaN;
     private float _lastEyeBlend = float.NaN;
     private float _lastMouthBlend = float.NaN;
     private float _lastBrowBlend = float.NaN;
-    internal byte[]? ExpressionMotion { private get; init; }
+    internal byte[]? ExpressionMotion { private get; set; }
 
     internal CharacterFaceAnimation(
         IEnumerable<XxFrame> frames,
@@ -132,6 +131,7 @@ internal sealed partial class CharacterFaceAnimation
 
         _lastEye = _lastMouth = _lastEyeBlend = _lastMouthBlend = _lastBrowBlend = float.NaN;
     }
+
 
     private bool UsesTrack(MorphTrack track)
     {
@@ -261,11 +261,8 @@ internal sealed partial class CharacterFaceAnimation
             {
                 var surface = new SkinnedSurface(instance, original, surfaces[0], tracks);
                 if (ExpressionMotion is not null)
-                {
                     surface.Keyframes = KeyframeMesh.Create(surface, _browStyle);
-                    _skinnedSurfaces.Add(surface);
-                }
-
+                _skinnedSurfaces.Add(surface);
                 AttachSkinned(surface);
             }
 
@@ -311,16 +308,32 @@ internal sealed partial class CharacterFaceAnimation
         mesh.SurfaceSetMaterial(0, sourceMaterial);
         instance.Mesh = mesh;
         _meshes.Add(new(instance, []));
-        _meshChannels[instance.Name] = [];
         _lastEye = _lastMouth = float.NaN;
     }
 
-    public void Retarget(IEnumerable<MeshInstance3D> meshes)
+    public void Retarget(IReadOnlyDictionary<string, MeshInstance3D> liveMeshes)
     {
-        _meshes.Clear();
-        foreach (var mesh in meshes)
-            if (_meshChannels.TryGetValue(mesh.Name, out var channels) && mesh.GetBlendShapeCount() == Math.Max(1, channels.Length) * ChannelBlendShapeCount)
-                _meshes.Add(new(mesh, channels));
+        for (int index = _skinnedSurfaces.Count - 1; index >= 0; index--)
+        {
+            var surface = _skinnedSurfaces[index];
+            if (liveMeshes.TryGetValue(surface.Instance.Name, out var live))
+                surface.Instance = live;
+            else
+                _skinnedSurfaces.RemoveAt(index);
+        }
+        for (int index = _meshes.Count - 1; index >= 0; index--)
+        {
+            var animated = _meshes[index];
+            if (liveMeshes.TryGetValue(animated.Mesh.Name, out var live))
+            {
+                _meshes[index] = animated with { Mesh = live };
+                animated.Keyframes?.ResetWeights();
+            }
+            else
+            {
+                _meshes.RemoveAt(index);
+            }
+        }
 
         _lastEye = _lastMouth = float.NaN;
         _lastEyeBlend = _lastMouthBlend = _lastBrowBlend = float.NaN;
@@ -445,7 +458,9 @@ internal sealed partial class CharacterFaceAnimation
 
     private sealed class SkinnedSurface
     {
-        internal MeshInstance3D Instance { get; }
+        internal ArrayMesh? PhotoMesh { get; set; }
+        internal MeshExpression? PhotoSelection { get; set; }
+        internal MeshInstance3D Instance { get; set; }
         internal ArrayMesh Original { get; }
         internal XxSurface Source { get; }
         internal string FrameName { get; }
@@ -533,7 +548,6 @@ internal sealed partial class CharacterFaceAnimation
         if (layout.Groups.Length > 0)
         {
             _meshes.Add(new(surface.Instance, layout.Channels));
-            _meshChannels[surface.Instance.Name] = layout.Channels;
         }
     }
 
@@ -597,12 +611,13 @@ internal sealed partial class CharacterFaceAnimation
         return mesh;
     }
 
-    private Godot.Collections.Array<Godot.Collections.Array> CompileChannel(SkinnedSurface surface, MorphLayout layout, ChannelTracks group)
+    private Godot.Collections.Array<Godot.Collections.Array> CompileChannel(SkinnedSurface surface, MorphLayout layout, ChannelTracks group, PhotoSide side = PhotoSide.Playback)
     {
         var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
         var positions = new Vector3[surface.Positions.Length];
         var normals = new Vector3[surface.Normals.Length];
-        for (int endpoint = 0; endpoint < TransitionEndpointCount; endpoint++)
+        int endpoints = side == PhotoSide.Playback ? TransitionEndpointCount : 1;
+        for (int endpoint = 0; endpoint < endpoints; endpoint++)
         {
             for (int knot = 0; knot < ChannelSampleCount; knot++)
             {
@@ -619,6 +634,8 @@ internal sealed partial class CharacterFaceAnimation
                         int vertex = track.MeshIndices[mapping];
                         int morph = track.MorphIndices[mapping];
                         if (vertex >= positions.Length || layout.VertexOwners[vertex] != group.Channel || morph >= interval.First.Positions.Length || morph >= interval.Last.Positions.Length)
+                            continue;
+                        if (side is PhotoSide.Left or PhotoSide.Right && (surface.Positions[vertex].X >= 0) != (side == PhotoSide.Left))
                             continue;
 
                         positions[vertex] = interval.First.Positions[morph].Lerp(interval.Last.Positions[morph], interval.Blend);
@@ -752,6 +769,11 @@ internal sealed partial class CharacterFaceAnimation
         float mouthBlend = 1,
         float browBlend = 1)
     {
+        if (PhotoRightEye is { } right)
+        {
+            ApplyPhoto(eyeOpenness, right, mouthOpenness);
+            return;
+        }
         float eyes = Mathf.Clamp(eyeOpenness, 0, MaximumOpenness);
         float mouth = Mathf.Clamp(mouthOpenness, _mouthSamples[0], _mouthSamples[^1]);
         bool eyeChanged = eyes != _lastEye, mouthChanged = mouth != _lastMouth;

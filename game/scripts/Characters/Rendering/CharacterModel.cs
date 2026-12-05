@@ -83,7 +83,10 @@ internal static partial class CharacterModel
         internal EncounterClothing? Clothing { get; init; }
     }
 
-    internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], ExtendedHairSlots>> BindShape, Action<Action<CharacterAppearanceSettings?>> BindAppearance, int PoseNumber, HashSet<string> TextureNames);
+    internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], ExtendedHairSlots>> BindShape, Action<Action<CharacterAppearanceSettings?>> BindAppearance, int PoseNumber, HashSet<string> TextureNames)
+    {
+        internal Action<Action<CharacterFaceExpression, float?>>? BindPhotoFace { get; init; }
+    }
 
     internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics)
     {
@@ -648,6 +651,7 @@ internal static partial class CharacterModel
             var builtFace = BuildFace(model, face, appearance, cardPose?.Face, faceMeshes);
             var faceRig = builtFace.Rig;
             var activeFaceAnimation = builtFace.Animation;
+            CharacterFaceExpression? lastPhotoExpression = null;
             float editorEyes = MaximumOpenness;
             float editorMouth = 0;
             var initialTongueState = cardPose?.Face ?? new CharacterFaceExpression(0, MaximumOpenness, 0, MaximumOpenness, false);
@@ -744,18 +748,40 @@ internal static partial class CharacterModel
             }
 
             CharacterConversationAnimation? editorAnimation = null;
-            if (bindShape is not null && poseBytes is not null)
+            if (bindShape is not null)
             {
-                var headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
-                editorAnimation = CharacterConversationAnimation.Create(model, new(bodyRig, headAttachments, rig["a01_J_Neck_03"], physics), new(poseBytes, initialClip, BindConversationPose(), true), faceController);
+                if (poseBytes is not null)
+                {
+                    var headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
+                    editorAnimation = CharacterConversationAnimation.Create(model, new(bodyRig, headAttachments, rig["a01_J_Neck_03"], physics), new(poseBytes, initialClip, BindConversationPose(), true), faceController);
+                }
                 faceController?.DisableEditorCameraTracking();
+                float? photoTongue = null;
+                creatorPreview?.BindPhotoFace?.Invoke(SelectPhotoFace);
                 bindFaceAnimation?.Invoke((eyes, mouth, delta) =>
                 {
                     editorEyes = eyes;
                     editorMouth = mouth;
                     faceController?.ApplyEditorExpression(eyes, mouth, activeFaceAnimation, delta);
-                    tongue?.Apply(mouth);
+                    tongue?.Apply(lastPhotoExpression?.PhotoTongueSample ?? Math.Min(mouth, MaximumOpenness), photoTongue.GetValueOrDefault() / MaximumOpenness);
                 });
+
+                void SelectPhotoFace(CharacterFaceExpression expression, float? tongueOpening)
+                {
+                    photoTongue = tongueOpening;
+                    var previous = lastPhotoExpression;
+                    lastPhotoExpression = tongueOpening.HasValue ? expression : null;
+                    if (activeFaceAnimation is not null)
+                        activeFaceAnimation.PhotoRightEye = expression.PhotoRightEye;
+                    if (previous is { } last && tongueOpening.HasValue && (last with { PhotoRightEye = expression.PhotoRightEye, PhotoTongueSample = expression.PhotoTongueSample }) == expression)
+                        return;
+
+                    if (previous is not { } previousShape || !tongueOpening.HasValue || previousShape.Eyes != expression.Eyes || previousShape.Mouth != expression.Mouth || previousShape.Brow != expression.Brow)
+                        activeFaceAnimation?.SelectPhotoExpression(expression);
+                    faceController?.Select(expression);
+                    faceController?.DisableEditorCameraTracking();
+                    tongue?.Select(expression);
+                }
             }
             else if (encounter != null)
             {
@@ -1004,7 +1030,12 @@ internal static partial class CharacterModel
                     if (faceRenderRig is not null)
                         UpdateCreatorRest(faceRenderRig.Skeleton, updatedFace.Rig);
                     activeFaceAnimation = updatedFace.Animation;
-                    activeFaceAnimation?.Retarget(creatorFaceMeshes);
+                    activeFaceAnimation?.Retarget(faceTargets);
+                    if (lastPhotoExpression is { } photoExpression && activeFaceAnimation is not null)
+                    {
+                        activeFaceAnimation.PhotoRightEye = photoExpression.PhotoRightEye;
+                        activeFaceAnimation.SelectPhotoExpression(photoExpression);
+                    }
                     faceController?.ApplyEditorExpression(editorEyes, editorMouth, activeFaceAnimation, 0);
                     temporary.Free();
                 }
@@ -1330,7 +1361,7 @@ internal static partial class CharacterModel
 
             Func<string, bool> FaceVisibility(XxModel source, bool keepLayers)
             {
-                var showEffects = conversationClip.HasValue || encounter is not null;
+                var showEffects = creatorPreview.HasValue || conversationClip.HasValue || encounter is not null;
                 var lipFrame = prefix + "_O_kutibil";
 
                 return ModelVisibility(source, StockFaceVisible, ReplacementFaceVisible);

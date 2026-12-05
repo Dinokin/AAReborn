@@ -632,7 +632,7 @@ public partial class CampusRoomView : Control
         return assets.Texture(Artwork, file, _backdropTextures);
     }
 
-    internal Control CreateEncounterBackdrop(int roomId, bool evening)
+    internal Control CreateEncounterBackdrop(int roomId, bool evening, bool includeStaticGeometry = false)
     {
         var layers = new Control
         {
@@ -676,6 +676,13 @@ public partial class CampusRoomView : Control
             };
             layers.AddChild(background);
             background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        }
+        else if (includeStaticGeometry && room.Model.Length > 0 && LoadRoomArt(new(roomId, evening), room)?.Geometry is { } geometry)
+        {
+            var viewport = AddViewport(layers);
+            viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+            viewport.AddChild(MakeCamera(room.Camera));
+            viewport.AddChild(geometry.Duplicate());
         }
         foreach (var backdrop in room.Backdrops.Where(
             layer => layer.Mode == BackdropMode.Foreground))

@@ -148,6 +148,7 @@ public partial class CreatorScreen : Control
 
     private void LoadDocument(CreatorDocument document, string? path)
     {
+        ResetPhotoSession();
         ClearAccessoryThumbnails();
         ResetModelRuleSelection();
         ResetAccessoryGroups();
@@ -177,7 +178,10 @@ public partial class CreatorScreen : Control
     private void ReloadControls()
     {
         QueuePreview();
-        BuildProperties();
+        if (_photoPanel is not null)
+            BuildPhotoPanel();
+        else
+            BuildProperties();
         RefreshHistory();
     }
 
@@ -197,8 +201,8 @@ public partial class CreatorScreen : Control
     {
         _saveButton.SelfModulate = _history.Dirty ? Accent : Colors.White;
         _saveButton.TooltipText = _history.Dirty ? "Save (unsaved changes)" : "Save";
-        _undo.Disabled = _saving || !_history.CanUndo;
-        _redo.Disabled = _saving || !_history.CanRedo;
+        _undo.Disabled = _saving || (_photoPanel is null ? !_history.CanUndo : _photoStep == 0);
+        _redo.Disabled = _saving || (_photoPanel is null ? !_history.CanRedo : _photoStep + 1 >= _photoSteps.Count);
     }
 
     private void QueuePreview()
@@ -211,8 +215,10 @@ public partial class CreatorScreen : Control
 
     public override void _Process(double delta)
     {
+        if (_photoChanged && !_photoControlDragging && Input.GetMouseButtonMask() == 0 && !_preview.IsRuleDragging)
+            RecordPhotoStep();
         ProcessAccessoryThumbnails();
-        if (_category == CreatorCategory.ModelEdits || _category == CreatorCategory.Clothing && Section == CreatorSection.Accessories)
+        if (_preview.PhotoBone is not null || _category == CreatorCategory.ModelEdits || _category == CreatorCategory.Clothing && Section == CreatorSection.Accessories)
             _preview.UpdateRuleGizmo();
         for (int thumbnail = 0; thumbnail < MaximumThumbnailUploadsPerFrame; thumbnail++)
         {
@@ -265,7 +271,7 @@ public partial class CreatorScreen : Control
         if (reset || _renderedDocument?.Gender != Document.Gender)
         {
             _previewBackdrop.Texture = Assets.Instance.Texture("jg2e06_00_00", $"e_back_{Document.Gender:00}.bmp") ?? _previewBackdropFallback;
-            _preview.SetBackdrop(_previewBackdrop.Texture);
+            ApplyPreviewBackdrop(_photoPanel is not null);
         }
         _previewMember = Document.ToMember();
         DisplayCreatorMember(_previewMember, reset);
@@ -454,8 +460,7 @@ public partial class CreatorScreen : Control
 
         if (key.Keycode == Key.Escape)
         {
-            Guard(
-                () => Closed?.Invoke());
+            RequestCreatorBack();
             AcceptEvent();
         }
         else if (_history.Document is not null && key.CtrlPressed && key.Keycode == Key.S)

@@ -57,6 +57,8 @@ internal readonly record struct CharacterFaceExpression(
     {
         get; init;
     }
+    internal float? PhotoRightEye { get; init; }
+    internal float? PhotoTongueSample { get; init; }
     public int TearMode
     {
         get; init;

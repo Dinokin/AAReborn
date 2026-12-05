@@ -39,6 +39,9 @@ public partial class CreatorScreen
     private const int SavePanelHalfWidth = 210;
     private const int SavePanelHalfHeight = 62;
     private const int SaveContentSeparation = 12;
+    private const int PhotoPromptTitleFontSize = 15;
+    private const int PhotoPromptPadding = 16;
+    private static readonly Vector2I PhotoPromptSize = new(320, 0);
     private const int SaveTitleFontSize = 18;
     private const int SaveStageFontSize = 12;
     private const int GalleryColumnWidth = 92;
@@ -52,7 +55,7 @@ public partial class CreatorScreen
 
     private void OpenNew()
     {
-        var sheet = OpenCardSheet("New character", NewCharacterDialogSize);
+        var sheet = OpenCardSheet("New character", NewCharacterDialogSize, dismissText: null);
         var choices = new HBoxContainer();
         choices.AddThemeConstantOverride("separation", PropertiesSeparation);
         sheet.Content.AddChild(choices);
@@ -140,7 +143,7 @@ public partial class CreatorScreen
         return panel;
     }
 
-    private CardSheet OpenCardSheet(string title, Vector2I minimumSize, string dismissText = "Cancel")
+    private CardSheet OpenCardSheet(string title, Vector2I minimumSize, string? dismissText = "Cancel", bool photoPrompt = false)
     {
         var previousFocus = GetViewport().GuiGetFocusOwner();
         var previousFocusBehavior = FocusBehaviorRecursive;
@@ -164,7 +167,10 @@ public partial class CreatorScreen
         overlay.AddChild(center);
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var panel = new PanelContainer();
-        panel.AddThemeStyleboxOverride("panel", DialogPanel());
+        var chrome = DialogPanel();
+        if (photoPrompt)
+            chrome.SetContentMarginAll(PhotoPromptPadding);
+        panel.AddThemeStyleboxOverride("panel", chrome);
         center.AddChild(panel);
         void FitPanel()
         {
@@ -174,9 +180,12 @@ public partial class CreatorScreen
         FitPanel();
         Resized += FitPanel;
         var stack = new VBoxContainer();
-        stack.AddThemeConstantOverride("separation", PropertiesSeparation);
+        int separation = photoPrompt ? InspectorPadding : PropertiesSeparation;
+        stack.AddThemeConstantOverride("separation", separation);
         panel.AddChild(stack);
-        Text(stack, title, SaveTitleFontSize);
+        var header = new HBoxContainer();
+        stack.AddChild(header);
+        Text(header, title, photoPrompt ? PhotoPromptTitleFontSize : SaveTitleFontSize).SizeFlagsHorizontal = SizeFlags.ExpandFill;
 
         var content = new VBoxContainer();
         stack.AddChild(content);
@@ -185,13 +194,23 @@ public partial class CreatorScreen
         error.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         error.Hide();
         var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
-        actions.AddThemeConstantOverride("separation", PropertiesSeparation);
+        actions.AddThemeConstantOverride("separation", separation);
         stack.AddChild(actions);
 
-        var cancelButton = new Button { Text = dismissText, CustomMinimumSize = new(0, CreatorControlHeight) };
-        actions.AddChild(cancelButton);
-        cancelButton.Pressed += Close;
-        cancelButton.GrabFocus(hideFocus: true);
+        Button dismiss;
+        if (dismissText is null)
+        {
+            actions.Hide();
+            dismiss = new Button { Text = "×", Flat = true, AccessibilityName = "Close", TooltipText = "Close", CustomMinimumSize = new(CreatorControlHeight, CreatorControlHeight) };
+            header.AddChild(dismiss);
+        }
+        else
+        {
+            dismiss = new Button { Text = dismissText, CustomMinimumSize = new(0, CreatorControlHeight) };
+            actions.AddChild(dismiss);
+        }
+        dismiss.Pressed += Close;
+        dismiss.GrabFocus(hideFocus: true);
         _cardSheet = new(content, actions, error, Close);
 
         return _cardSheet;
@@ -473,28 +492,26 @@ public partial class CreatorScreen
 
             return;
         }
-        if (_saving)
-        {
+        if (_saving || _cardSheet is not null)
             return;
-        }
 
         _saving = true;
+        RecordPhotoStep();
+        CommitPhotoImages();
         BeginSaveProgress();
         try
         {
             var document = Document.Clone();
-            var images = await CreatorCardRenderer.Render(
+            var sourceImages = await CreatorCardRenderer.PrepareForSave(
                 this,
                 document,
-                useCase: _useCase,
+                new(_useCase, _automaticPreviews),
                 progress: UpdateSaveProgress);
             if (!IsInstanceValid(this) || !IsInsideTree())
             {
                 return;
             }
 
-            document.Cover = images.Cover;
-            document.Portrait = images.Portrait;
             string savedPath = CreatorCardFile.SaveFromEditor(document, _savePath, asNew);
             UpdateSaveProgress(SaveProgressMaximum, "Card saved");
             // Change the document only after a successful atomic write.
@@ -502,11 +519,18 @@ public partial class CreatorScreen
                 d =>
                 {
                     d.Id = document.Id;
-                    d.Cover = document.Cover;
-                    d.Portrait = document.Portrait;
+                    d.Cover = sourceImages.Cover;
+                    d.Portrait = sourceImages.Portrait;
                 });
             _savePath = savedPath;
             _history.MarkSaved();
+            if (_photoPanel is not null)
+            {
+                RememberPhotoImages();
+                RefreshShotThumbnail();
+                if (_photoSteps.Count > 0)
+                    _photoSteps[_photoStep] = _photoSteps[_photoStep] with { Cover = Document.Cover, Portrait = Document.Portrait };
+            }
             RefreshHistory();
             SetStatus($"Saved {Path.GetFileName(savedPath)}");
         }
