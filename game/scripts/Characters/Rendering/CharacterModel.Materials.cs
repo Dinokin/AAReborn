@@ -55,7 +55,7 @@ internal static partial class CharacterModel
     private sealed class Appearance
     {
         internal HashSet<string>? CreatorTextureNames { get; init; }
-        internal List<Lazy<CreatorModelTargets>>? RuleTargets { get; init; }
+        internal List<CreatorModelTargets>? RuleTargets { get; init; }
         private List<(FaceThroughHair Feature, ShaderMaterial Material)>? _faceHairMaterials;
         private List<(FaceThroughHair Feature, OrderedCharacterMesh Mesh)>? _faceHairMeshes;
 

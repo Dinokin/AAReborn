@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.Original.Models;
 
@@ -46,17 +47,24 @@ internal sealed partial class CardModelOverrides
 
     private Dictionary<string, AauSliderTransform>? GetLiveTransforms(ModelTransform model, Dictionary<string, Transform3D> modifiers)
     {
-        if (_liveSliderTransforms is null || (uint)model.Group >= SliderTable.Length)
+        bool hasSliderTable = (uint)model.Group < SliderTable.Length;
+        if (_liveSliderTransforms is null || !hasSliderTable && modifiers.Count == 0)
             return null;
         if (_liveSliderTransforms.TryGetValue(model, out var transforms))
             return transforms;
 
         transforms = new(StringComparer.Ordinal);
-        foreach (var definition in SliderTable[(int)model.Group])
+        if (hasSliderTable)
         {
-            if ((definition.Target & model.Target) != 0 && !transforms.ContainsKey(definition.Name))
-                transforms.Add(definition.Name, new(modifiers.GetValueOrDefault(definition.Name, Transform3D.Identity)));
+            foreach (var definition in SliderTable[(int)model.Group])
+            {
+                if ((definition.Target & model.Target) != 0 && !transforms.ContainsKey(definition.Name))
+                    transforms.Add(definition.Name, new(modifiers.GetValueOrDefault(definition.Name, Transform3D.Identity)) { IncludesWildcard = model.IncludeWildcard });
+            }
         }
+        foreach (var (name, modifier) in modifiers)
+            if (!transforms.ContainsKey(name))
+                transforms.Add(name, new(modifier) { IncludesWildcard = model.IncludeWildcard });
 
         _liveSliderTransforms.Add(model, transforms);
 
@@ -66,6 +74,50 @@ internal sealed partial class CardModelOverrides
     internal static float SliderNeutral(AauSliderId id)
     {
         return SliderTable[(int)id.Group][id.Index].Operation == AauSliderOperation.Add ? 0 : 1;
+    }
+
+    internal CreatorRuleAdjustment? PreviewRule(string model, AauModelRule rule)
+    {
+        var target = rule.Kind == AauModelRuleKind.Frame ? AauTransformTarget.Frame : AauTransformTarget.Bone;
+        var rules = target == AauTransformTarget.Frame ? _metadata.FrameTransformRules : _metadata.BoneTransformRules;
+        bool overridesWildcard = false;
+        if (rules.TryGetValue(new(model, rule.Frame), out var sequence))
+        {
+            if (rule.Model.Length == 0)
+                return null;
+        }
+        else
+        {
+            overridesWildcard = rules.TryGetValue(new("", rule.Frame), out sequence) && rule.Model.Length != 0;
+        }
+
+        var baseline = AauSrt.Identity;
+        if (sequence is not null)
+            foreach (var adjustment in sequence)
+                baseline = baseline.Adjust(adjustment, AauSliderOperation.Add);
+
+        var factors = new AauSrt(Vector3.One, Vector3.Zero, Vector3.One);
+        var group = ModelGroup(model);
+        foreach (var slider in _sliderValues)
+        {
+            if (slider.Group != group || (slider.Definition.Target & target) == 0 || slider.Definition.Name != rule.Frame)
+                continue;
+
+            baseline = baseline.Adjust(slider.Adjustment, slider.Definition.Operation);
+            if (slider.Definition.Operation != AauSliderOperation.Add)
+                factors = factors.Adjust(slider.Adjustment, slider.Definition.Operation);
+        }
+
+        AauSliderTransform? DirectBinding(bool includeWildcard)
+        {
+            return _liveSliderTransforms!.GetValueOrDefault(new(model, group, target, includeWildcard))?.GetValueOrDefault(rule.Frame);
+        }
+
+        return new(baseline, factors, target == AauTransformTarget.Frame ? DirectBinding(true) : DirectBinding(false), target == AauTransformTarget.Bone ? DirectBinding(true) : null)
+        {
+            Kind = rule.Kind,
+            ScopedModel = overridesWildcard ? "" : rule.Model
+        };
     }
 
     internal void ApplySliderValues(AauSliderValue[] records)
@@ -103,6 +155,11 @@ internal sealed partial class CardModelOverrides
         var boneModifiers = GetModifiers(boneTarget);
         var frameSliders = GetLiveTransforms(frameTarget, frameModifiers);
         var boneSliders = GetLiveTransforms(boneTarget, boneModifiers);
+        List<string>? mirrorSources = null;
+        if (frameSliders is not null)
+            foreach (var selector in _metadata.FrameTransformRules.Keys)
+                if (selector.Model.Length == 0 || selector.Model == model)
+                    (mirrorSources ??= []).Add(selector.Name);
 
         return frameModifiers.Count == 0 && boneModifiers.Count == 0 && frameSliders is not { Count: > 0 } && boneSliders is not { Count: > 0 } ? root : Apply(root);
 
@@ -127,6 +184,19 @@ internal sealed partial class CardModelOverrides
                 Bones = bones
             };
             var liveSlider = frameSliders?.GetValueOrDefault(frame.Name);
+            if (liveSlider is null && mirrorSources is not null)
+            {
+                foreach (var source in mirrorSources)
+                {
+                    if (CreatorModelSymmetry.AreOppositeNames(source, frame.Name))
+                    {
+                        // Keep the opposite adjustment above the animated track from the first drag.
+                        liveSlider = new(Transform3D.Identity) { IncludesWildcard = true };
+                        frameSliders!.Add(frame.Name, liveSlider);
+                        break;
+                    }
+                }
+            }
             if (liveSlider is null && !frameModifiers.ContainsKey(frame.Name))
                 return result;
 

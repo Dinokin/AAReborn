@@ -181,6 +181,7 @@ public partial class CreatorScreen
 
     private void BuildProperties()
     {
+        ClearModelRuleTools();
         CloseCreatorPopover(false);
         CloseModuleVariables();
         SavePropertyScroll();

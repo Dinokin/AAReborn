@@ -47,7 +47,6 @@ internal static partial class CharacterModel
             tongueModel = ParseModelAsset(name, source, overrides);
         }
 
-        colors.RuleTargets?.Add(CreatorModelTargets.Defer(tongueModel));
         string rootName = prefix + "_N_sita";
         var root = Attachment(tongueModel, rootName);
         string motionName = Path.ChangeExtension(name, ".xa");
@@ -64,6 +63,7 @@ internal static partial class CharacterModel
         };
         model.AddChild(tongue);
         var rig = new CharacterRig(tongue, "TongueRig");
+        colors.RuleTargets?.Add(CreatorModelTargets.Defer(tongueModel, rig, root));
         string meshName = prefix + "_O_sita";
         var visibility = ModelVisibility(
             tongueModel,

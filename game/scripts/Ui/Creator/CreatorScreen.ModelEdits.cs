@@ -3,6 +3,7 @@ using System.Text;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
+using AAReborn.Characters.Rendering.HighDetail;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
@@ -14,6 +15,10 @@ public partial class CreatorScreen
     private const int RuleNumberMinimumCharacters = 2;
     private const string ModelRuleAxes = "XYZ";
     private int _selectedModelRule;
+    private ModelRuleTool _modelRuleTool;
+    private bool _mirrorModelRule;
+    private Action? _bindModelRuleTools;
+    private Action? _clearModelRuleTools;
 
     private enum RuleVector
     {
@@ -24,7 +29,18 @@ public partial class CreatorScreen
 
     private void ResetModelRuleSelection()
     {
+        ClearModelRuleTools();
         _selectedModelRule = 0;
+        _mirrorModelRule = false;
+    }
+
+    private void ClearModelRuleTools()
+    {
+        _preview.FinishRuleDrag();
+        _clearModelRuleTools?.Invoke();
+        _clearModelRuleTools = null;
+        _bindModelRuleTools = null;
+        _preview.ConfigureRuleGizmo(null, _modelRuleTool);
     }
 
     private void CommitModelRule(int index, AauModelRule? rule)
@@ -81,9 +97,7 @@ public partial class CreatorScreen
         TreeItem selected = null!;
         for (int index = 0; index < rules.Length; index++)
         {
-            var item = list.CreateItem(root);
-            item.SetMetadata(0, index);
-            item.SetTextOverrunBehavior(0, TextServer.OverrunBehavior.TrimEllipsis);
+            var item = AddRuleRow(index);
             DisplayModelRule(item, rules[index]);
             if (index == _selectedModelRule)
             {
@@ -106,8 +120,18 @@ public partial class CreatorScreen
         PopulateEditor();
         list.ItemSelected += PopulateEditor;
 
+        TreeItem AddRuleRow(int index)
+        {
+            var item = list.CreateItem(root);
+            item.SetMetadata(0, index);
+            item.SetTextOverrunBehavior(0, TextServer.OverrunBehavior.TrimEllipsis);
+
+            return item;
+        }
+
         void PopulateEditor()
         {
+            ClearModelRuleTools();
             _history.EndGesture();
             foreach (var child in editor.GetChildren())
             {
@@ -119,8 +143,27 @@ public partial class CreatorScreen
             _selectedModelRule = index;
             BuildModelRuleFields(editor, rules[index], Changed);
 
-            void Changed(AauModelRule updated)
+            void Changed(AauModelRule updated, bool mirrored)
             {
+                if (mirrored)
+                {
+                    var refreshed = Document.ModelRules().ToArray();
+                    var item = root.GetFirstChild();
+                    for (int i = 0; i < refreshed.Length; i++)
+                    {
+                        item ??= AddRuleRow(i);
+                        if (i >= rules.Length || refreshed[i] != rules[i])
+                            DisplayModelRule(item, refreshed[i]);
+                        item = item.GetNext();
+                    }
+                    if (rules.Length != refreshed.Length)
+                    {
+                        caption.Text = $"{refreshed.Length} rules";
+                        list.CustomMinimumSize = new(0, ModelRuleRowHeight * Math.Min(VisibleModelRuleRows, refreshed.Length) + PanelVerticalMargin * 2);
+                    }
+                    rules = refreshed;
+                    return;
+                }
                 rules[index] = updated;
                 DisplayModelRule(row, updated);
             }
@@ -175,11 +218,39 @@ public partial class CreatorScreen
         }
     }
 
-    private void BuildModelRuleFields(VBoxContainer editor, AauModelRule current, Action<AauModelRule> changed)
+    private void BuildModelRuleFields(VBoxContainer editor, AauModelRule current, Action<AauModelRule, bool> changed)
     {
         int index = _selectedModelRule;
+        string? counterpart = null;
         if (current.Kind is AauModelRuleKind.Frame or AauModelRuleKind.Bone)
         {
+            var tools = new HBoxContainer();
+            editor.AddChild(tools);
+            var modes = new ButtonGroup();
+            foreach (var tool in Enum.GetValues<ModelRuleTool>())
+            {
+                var button = new Button { Text = tool.ToString(), ButtonGroup = modes, ToggleMode = true, ButtonPressed = tool == _modelRuleTool, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                tools.AddChild(button);
+                button.Pressed += SelectTool;
+
+                void SelectTool()
+                {
+                    _modelRuleTool = tool;
+                    _preview.ConfigureRuleGizmo(current, tool);
+                }
+            }
+            var mirror = new CheckBox { Text = "Symmetry" };
+            editor.AddChild(mirror);
+            mirror.Toggled += enabled => _mirrorModelRule = enabled;
+            var inputs = new LineEdit[3, ModelRuleAxes.Length];
+            AauSrt dragStart = default;
+            AauSrt dragPreview = default;
+            _bindModelRuleTools = BindTools;
+            _clearModelRuleTools = DisconnectTools;
+            _preview.RuleDragStarted += BeginDrag;
+            _preview.RuleDragged += Drag;
+            _preview.RuleDragEnded += EndDrag;
+            BindTools();
             var grid = new GridContainer { Columns = ModelRuleAxes.Length + 1 };
             editor.AddChild(grid);
             grid.AddChild(new Control());
@@ -191,38 +262,107 @@ public partial class CreatorScreen
 
             return;
 
+            void BindTools()
+            {
+                bool available = _preview.ConfigureRuleGizmo(current, _modelRuleTool);
+                foreach (var button in modes.GetButtons())
+                    button.Disabled = !available;
+                counterpart = CreatorModelSymmetry.FindCounterpart(current, _preview.ModelRuleTargets());
+                mirror.Disabled = counterpart is null;
+                mirror.SetPressedNoSignal(counterpart is not null && _mirrorModelRule);
+                mirror.TooltipText = counterpart is null ? "No matching opposite target" : $"Mirror edits to {CreatorPoserNames.Find(counterpart) ?? counterpart}";
+            }
+
+            void DisconnectTools()
+            {
+                _preview.RuleDragStarted -= BeginDrag;
+                _preview.RuleDragged -= Drag;
+                _preview.RuleDragEnded -= EndDrag;
+            }
+
+            void BeginDrag()
+            {
+                GetViewport().GuiReleaseFocus();
+                dragStart = current.Transform;
+                dragPreview = dragStart;
+                if (_mirrorModelRule && counterpart is not null)
+                    _preview.SetMirrorDragTarget(current, counterpart, RenderMirroredPair);
+            }
+
+            CreatorRuleTarget? RenderMirroredPair()
+            {
+                var previewDocument = Document.Clone();
+                var updated = current with { Transform = dragPreview };
+                try
+                {
+                    previewDocument.EditModelTransform(index, updated, counterpart);
+                }
+                catch (InvalidDataException)
+                {
+                    // An out-of-range pair keeps the last valid preview until the gesture ends.
+                    return _preview.ResolveRuleTarget(current);
+                }
+                DisplayCreatorMember(previewDocument.ToMember(), false);
+                _renderedDocument = null;
+
+                return _preview.ResolveRuleTarget(updated);
+            }
+
+            void Drag(Vector3 delta)
+            {
+                var channel = _modelRuleTool switch
+                {
+                    ModelRuleTool.Move => RuleVector.Position,
+                    ModelRuleTool.Rotate => RuleVector.Rotation,
+                    ModelRuleTool.Scale => RuleVector.Scale,
+                    _ => throw new ArgumentOutOfRangeException(nameof(_modelRuleTool))
+                };
+                var vector = RuleComponents(dragStart, channel) + delta;
+                if (!vector.IsFinite())
+                    return;
+
+                dragPreview = SetRuleComponents(dragStart, channel, vector);
+                for (int axis = 0; axis < ModelRuleAxes.Length; axis++)
+                    inputs[(int)channel, axis].Text = AxisText(channel, vector[axis]);
+            }
+
+            void EndDrag()
+            {
+                if (dragPreview == dragStart)
+                {
+                    if (_renderedDocument is null)
+                        RefreshPreview(false);
+                    return;
+                }
+
+                if (!Store(current with { Transform = dragPreview }, false))
+                {
+                    if (_renderedDocument is null)
+                        RefreshPreview(false);
+                    BuildProperties();
+                    return;
+                }
+                _refreshDelay = -1;
+                RefreshPreview(false);
+            }
+
             void AddAxes(RuleVector channel, Vector3 native)
             {
                 Text(grid, channel == RuleVector.Rotation ? "Rotation °" : channel.ToString(), ChromeControlFontSize);
                 for (int axis = 0; axis < ModelRuleAxes.Length; axis++)
                 {
                     int component = axis;
-                    ModelRuleNumber(grid, $"{channel} {ModelRuleAxes[axis]}", AxisText(channel, native[axis]), StoreAxis);
+                    inputs[(int)channel, axis] = ModelRuleNumber(grid, $"{channel} {ModelRuleAxes[axis]}", AxisText(channel, native[axis]), StoreAxis);
 
                     bool StoreAxis(double amount)
                     {
-                        var transform = current.Transform;
-                        var vector = channel switch
-                        {
-                            RuleVector.Scale => transform.Scale,
-                            RuleVector.Rotation => transform.Rotation,
-                            RuleVector.Position => transform.Translation,
-                            _ => throw new ArgumentOutOfRangeException(nameof(channel))
-                        };
                         float stored = StoredAxis(channel, amount);
                         if (!float.IsFinite(stored))
                             return false;
 
+                        var vector = RuleComponents(current.Transform, channel);
                         vector[component] = stored;
-                        transform = channel switch
-                        {
-                            RuleVector.Scale => transform with { Scale = vector },
-                            RuleVector.Rotation => transform with { Rotation = vector },
-                            RuleVector.Position => transform with { Translation = vector },
-                            _ => throw new ArgumentOutOfRangeException(nameof(channel))
-                        };
-
-                        return Store(current with { Transform = transform }, true);
+                        return Store(current with { Transform = SetRuleComponents(current.Transform, channel, vector) }, true);
                     }
                 }
             }
@@ -250,7 +390,10 @@ public partial class CreatorScreen
                 _history.BeginGesture();
             try
             {
-                Change(document => document.EditModelRule(index, updated));
+                if (updated.Kind is AauModelRuleKind.Frame or AauModelRuleKind.Bone)
+                    Change(document => document.EditModelTransform(index, updated, _mirrorModelRule ? counterpart : null));
+                else
+                    Change(document => document.EditModelRule(index, updated));
             }
             catch (InvalidDataException error)
             {
@@ -259,7 +402,7 @@ public partial class CreatorScreen
                 return false;
             }
             current = updated;
-            changed(updated);
+            changed(updated, _mirrorModelRule && counterpart is not null);
 
             return true;
         }
@@ -338,6 +481,28 @@ public partial class CreatorScreen
     }
 
     private readonly record struct OptionalRuleNumber(CheckBox Check, LineEdit Input);
+
+    private static Vector3 RuleComponents(AauSrt transform, RuleVector channel)
+    {
+        return channel switch
+        {
+            RuleVector.Scale => transform.Scale,
+            RuleVector.Rotation => transform.Rotation,
+            RuleVector.Position => transform.Translation,
+            _ => throw new ArgumentOutOfRangeException(nameof(channel))
+        };
+    }
+
+    private static AauSrt SetRuleComponents(AauSrt transform, RuleVector channel, Vector3 vector)
+    {
+        return channel switch
+        {
+            RuleVector.Scale => transform with { Scale = vector },
+            RuleVector.Rotation => transform with { Rotation = vector },
+            RuleVector.Position => transform with { Translation = vector },
+            _ => throw new ArgumentOutOfRangeException(nameof(channel))
+        };
+    }
 
     private LineEdit ModelRuleNumber(Control parent, string label, string initial, Func<double, bool> store)
     {
