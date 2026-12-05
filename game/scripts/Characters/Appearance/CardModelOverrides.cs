@@ -43,12 +43,12 @@ internal sealed partial class CardModelOverrides
 
     internal AssetFile? FindFile(string archive, string member)
     {
-        return ReadEditedOverride(archive, member) ?? ReadArchiveRule(archive, member, true) ?? ReadArchiveRule(archive, member, false);
+        return ReadArchiveRule(archive, member, true) ?? ReadArchiveRule(archive, member, false);
     }
 
     public AssetFile? FindTexture(string name)
     {
-        return ReadEditedOverride(null, name) ?? FindNamedRule(_metadata.Textures, name);
+        return FindNamedRule(_metadata.Textures, name);
     }
 
     internal AssetFile? FindObject(string name)
@@ -111,7 +111,7 @@ internal sealed partial class CardModelOverrides
         {
             return null;
         }
-        var edited = ReadEditedOverride(null, name);
+        var edited = FindTexture(name);
         if (edited is not null)
         {
             return edited;

@@ -29,8 +29,7 @@ internal sealed partial class CreatorDocument
 
     internal CreatorPreviewChanges? PreviewChangesFrom(CreatorDocument previous)
     {
-        if (Gender != previous.Gender || !previous.HasSameImportedAppearance(this) ||
-            !ReferenceEquals(previous.Appearance?.FileOverrides, Appearance?.FileOverrides))
+        if (Gender != previous.Gender || !previous.HasSameImportedAppearance(this))
             return null;
 
         foreach (var field in Fields)

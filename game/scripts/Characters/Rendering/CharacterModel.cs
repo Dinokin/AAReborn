@@ -82,7 +82,7 @@ internal static partial class CharacterModel
         internal EncounterClothing? Clothing { get; init; }
     }
 
-    internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], ExtendedHairSlots>> BindShape, Action<Action<CharacterAppearanceSettings?>> BindAppearance, int PoseNumber);
+    internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], ExtendedHairSlots>> BindShape, Action<Action<CharacterAppearanceSettings?>> BindAppearance, int PoseNumber, HashSet<string> TextureNames);
 
     internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics)
     {
@@ -431,6 +431,7 @@ internal static partial class CharacterModel
                     MosaicAnimation = mosaic,
                     PredecodedTextures = prepared?.Textures,
                     KeepHiddenMeshes = bindShape is not null,
+                    CreatorTextureNames = creatorPreview?.TextureNames,
                     KeepMouthLiquid = !male && (encounter is not null || conversationClip.HasValue || showMouthLiquid),
                     KeepLip = bindShape is not null || cardPose is not null
                 };
@@ -1767,6 +1768,7 @@ internal static partial class CharacterModel
         IReadOnlySet<string>? hiddenMaterials = null, IReadOnlyList<CharacterMeshPart>? editableMeshes = null, bool skinRigidFrames = false,
         Dictionary<XxFrame, PreparedFrame>? preparedMeshes = null)
     {
+        appearance.CreatorTextureNames?.UnionWith(sourceModel.Textures.Keys);
         var frames = FrameTransforms(rootFrame, origin, shared, pose);
         var closedFrames = closedPose is null ? null : FrameTransforms(rootFrame, origin, shared, closedPose);
         using var skeletonPath = skinRig is null ? null : new NodePath(model is EditorOutfitMeshes ? $"../../{skinRig.Skeleton.Name}" : $"../{skinRig.Skeleton.Name}");

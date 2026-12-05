@@ -20,12 +20,12 @@ public static partial class RosterCard
     private const int ChecksumByteMask = ChecksumTableEntries - 1;
     private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
     private static readonly Encoding AppearanceEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    internal sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId, ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair);
+    internal sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId, ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair, List<AauFileOverride>? LegacyFileRules);
 
     private enum AppearanceRecord : uint
     {
         Version = 0x73726556,
-        FileOverrides = 0x7372764F,
+        LegacyFileOverrides = 0x7372764F,
         MeshVisibility = 0x7369564D,
         AdditionalOutfits = 0x7374664F,
         ExtendedPersonality = 0x73726550,
@@ -85,7 +85,7 @@ public static partial class RosterCard
         if (version is < BaseAppearanceVersion or > HairDyeVersion)
             throw new InvalidDataException("Unsupported character appearance version.");
 
-        CharacterFileOverride[]? fileOverrides = null;
+        List<AauFileOverride>? legacyRules = null;
         CharacterMeshVisibilityOverride[]? meshVisibility = null;
         var outfits = ImmutableDictionary<WardrobeSlot, ImmutableArray<AdditionalOutfit>>.Empty;
         var dyes = ImmutableDictionary<int, HairDye>.Empty;
@@ -95,8 +95,8 @@ public static partial class RosterCard
         {
             switch ((AppearanceRecord)reader.ReadUInt32())
             {
-                case AppearanceRecord.FileOverrides:
-                    fileOverrides = ReadFileOverrides(reader);
+                case AppearanceRecord.LegacyFileOverrides:
+                    legacyRules = ReadLegacyFileRules(reader);
                     break;
                 case AppearanceRecord.MeshVisibility:
                     meshVisibility = ReadMeshVisibility(reader);
@@ -122,19 +122,17 @@ public static partial class RosterCard
             }
         }
 
-        CharacterAppearanceSettings? settings = fileOverrides is null && meshVisibility is null && outfits.IsEmpty && dyes.IsEmpty
+        CharacterAppearanceSettings? settings = meshVisibility is null && outfits.IsEmpty && dyes.IsEmpty
             ? null
             : new()
             {
-                FileOverrides = fileOverrides,
                 MeshVisibility = meshVisibility,
                 HairDyes = dyes,
                 AdditionalOutfits = outfits
             };
         CharacterMeshVisibility.Validate(settings);
-        AauCardMetadata.ValidateCardAssets(settings, []);
 
-        return new(settings, extendedPersonality, extendedHair);
+        return new(settings, extendedPersonality, extendedHair, legacyRules);
     }
 
     private static ImmutableDictionary<int, HairDye> ReadHairDyes(BinaryReader reader)
@@ -200,11 +198,29 @@ public static partial class RosterCard
         return count;
     }
 
-    private static CharacterFileOverride[] ReadFileOverrides(BinaryReader reader)
+    private static List<AauFileOverride> ReadLegacyFileRules(BinaryReader reader)
     {
-        var rules = new CharacterFileOverride[ReadAppearanceCount(reader)];
-        for (int index = 0; index < rules.Length; index++)
-            rules[index] = new(reader.ReadString(), reader.ReadString());
+        int count = ReadAppearanceCount(reader);
+        var rules = new List<AauFileOverride>(count);
+        for (int index = 0; index < count; index++)
+        {
+            string input = reader.ReadString().Replace('\\', '/');
+            string target = reader.ReadString().Replace('/', '\\');
+            if (string.IsNullOrWhiteSpace(input) || string.IsNullOrWhiteSpace(target) || input.Length > AauCardMetadata.MaximumTextCharacters || target.Length > AauCardMetadata.MaximumTextCharacters)
+                throw new InvalidDataException("Invalid legacy file override.");
+
+            var parts = input.Split('/');
+            if (parts.Length > 2 || parts.Any(static part => part.Length == 0 || part is "." or ".." || part.Any(char.IsControl) || part.AsSpan().IndexOfAny("\0:*?\"<>|") >= 0))
+                throw new InvalidDataException("Invalid legacy override input.");
+
+            AauCardMetadata.NormalizeAssetPath("override/" + target);
+            rules.Add(new(AauFileOverrideKind.ArchiveReplacement, input, target));
+            // A bare name previously matched both archive members and named textures.
+            if (parts.Length == 1)
+                rules.Add(new(AauFileOverrideKind.TextureReplacement, input, target));
+        }
+        // The legacy lookup tried the last rule first. AAU tries the first one first.
+        rules.Reverse();
 
         return rules;
     }
@@ -343,7 +359,7 @@ public static partial class RosterCard
             chunkOffset += chunkBytes;
         }
 
-        if (member.Appearance is { FileOverrides: not null } or { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } || member.Personality > byte.MaxValue || member.ExtendedHair is not null)
+        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } || member.Personality > byte.MaxValue || member.ExtendedHair is not null)
             WriteAppearance(writer, member);
 
         writer.Write(aauChunk);
@@ -358,15 +374,6 @@ public static partial class RosterCard
         bool hasOutfits = member.Appearance is { AdditionalOutfits.IsEmpty: false };
         bool hasDyes = member.Appearance is { HairDyes.IsEmpty: false };
         payload.Write(hasDyes ? HairDyeVersion : hasOutfits ? OutfitGarmentsVersion : BaseAppearanceVersion);
-        if (member.Appearance?.FileOverrides is { } fileOverrides)
-        {
-            WriteAppearanceHeader(payload, AppearanceRecord.FileOverrides, fileOverrides.Length);
-            foreach (var rule in fileOverrides)
-            {
-                payload.Write(rule.InputPath);
-                payload.Write(rule.OutputPath);
-            }
-        }
         if (member.Appearance?.MeshVisibility is { } meshVisibility)
         {
             WriteAppearanceHeader(payload, AppearanceRecord.MeshVisibility, meshVisibility.Length);

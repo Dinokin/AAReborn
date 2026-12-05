@@ -493,7 +493,6 @@ internal sealed partial class CreatorDocument
             _defaultLook = _defaultLook.Clone(),
             _alternateStyles = _alternateStyles.Select(CloneStyle).ToArray(),
             _importedAssets = _importedAssets,
-            _hadFileOverridesOnImport = _hadFileOverridesOnImport,
             _importedPrograms = _importedPrograms,
             _editedPrograms = _editedPrograms,
             Cover = Cover,

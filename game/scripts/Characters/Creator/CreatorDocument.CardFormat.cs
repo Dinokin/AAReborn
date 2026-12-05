@@ -11,8 +11,6 @@ internal sealed record ComposedCreatorCard(byte[] Bytes, CharacterEmbeddedAsset[
 
 internal sealed partial class CreatorDocument
 {
-    private bool _hadFileOverridesOnImport;
-
     internal bool HasSaveName => !string.IsNullOrWhiteSpace(Family) || !string.IsNullOrWhiteSpace(Given);
 
     internal static CreatorDocument Import(byte[] cardBytes, string name)
@@ -28,7 +26,6 @@ internal sealed partial class CreatorDocument
             Family = snapshot.Member.Family,
             Given = snapshot.Member.Given,
             Appearance = snapshot.Member.Appearance,
-            _hadFileOverridesOnImport = snapshot.Member.Appearance?.FileOverrides is { Length: > 0 },
             EmbedCharacterAssets = RosterCard.HasEmbeddedAssets(imported),
             Cover = snapshot.Cover,
             Portrait = snapshot.Portrait,
@@ -133,7 +130,7 @@ internal sealed partial class CreatorDocument
 
     internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris, byte[]? existingCard)
     {
-        AauCardMetadata.ValidateCardAssets(Appearance, EmbeddedAssets);
+        AauCardMetadata.ValidateCardAssets(EmbeddedAssets);
         var member = ToBaseMember();
         byte[] native = member.NativeCard!;
         int preview = RosterCard.PreviewLength(native);
@@ -162,12 +159,10 @@ internal sealed partial class CreatorDocument
         var aauChunk = AauCardMetadata.WriteStyles(baseChunk, native, alternates);
         if (_editedPrograms is { } programs)
             aauChunk = AauCardMetadata.WritePrograms(aauChunk, programs);
-        foreach (var rule in Appearance?.FileOverrides ?? [])
-            references.Add("override/" + rule.OutputPath.Replace('\\', '/'));
 
         var blob = RosterCard.CompressedAssets(ImportedCard, sourcePreview);
         bool unchangedBlob = EmbedCharacterAssets && !blob.IsEmpty && EmbeddedAssets.Length == 0 &&
-            !_hadFileOverridesOnImport && Appearance?.FileOverrides is not { Length: > 0 } && !editedAssetReferences;
+            !editedAssetReferences;
         CharacterEmbeddedAsset[] looseAssets = [];
         if (!unchangedBlob)
         {
@@ -230,12 +225,8 @@ internal sealed partial class CreatorDocument
 
         void AddReferences(ReadOnlyMemory<byte> chunk, byte[] card)
         {
-            foreach (string path in AauCardMetadata.ReadReferencedAssetPaths(chunk))
-                references.Add(EffectiveTexturePath(path, Appearance));
-
             var eyes = RosterCard.ReadEyeTexturePaths(RosterCard.NativeFields(card));
-            foreach (string path in CharacterExternalTextures.ReferencedPaths(eyes))
-                references.Add(EffectiveTexturePath(path, Appearance));
+            AauCardMetadata.AddReferencedAssetPaths(chunk, CharacterExternalTextures.ReferencedPaths(eyes), references);
         }
     }
 
@@ -243,13 +234,6 @@ internal sealed partial class CreatorDocument
     {
         int preview = look.Card.Length == 0 ? 0 : RosterCard.PreviewLength(look.Card);
         var chunk = RosterCard.AauChunkMemory(look.Card, preview);
-        if (look.FileRulesEdited)
-        {
-            var rules = AauCardMetadata.Read(look.Card, preview, loadAssets: false)?.ImportedFileOverrides ?? [];
-            foreach (var rule in rules)
-                if (string.IsNullOrWhiteSpace(rule.InputPath) || string.IsNullOrWhiteSpace(rule.OutputPath))
-                    throw new InvalidDataException("Each AA2U file override needs an input and replacement.");
-        }
 
         if (look.Sliders is { } sliders)
             chunk = AauCardMetadata.WriteSliders(chunk, sliders.Updated);
@@ -257,23 +241,4 @@ internal sealed partial class CreatorDocument
         return look.EyeEdits is { } eyes ? AauCardMetadata.WriteEyeTextures(chunk, eyes) : chunk.ToArray();
     }
 
-    private static string EffectiveTexturePath(string path, CharacterAppearanceSettings? appearance)
-    {
-        if (!path.StartsWith("texture/", StringComparison.OrdinalIgnoreCase))
-        {
-            return path;
-        }
-        string name = Path.GetFileName(path);
-        CharacterFileOverride[] rules = appearance?.FileOverrides ?? [];
-        for (int index = rules.Length - 1; index >= 0; index--)
-        {
-            var rule = rules[index];
-            if (rule.InputPath.Equals(name, StringComparison.OrdinalIgnoreCase))
-            {
-                return "override/" + rule.OutputPath.Replace('\\', '/');
-            }
-        }
-
-        return path;
-    }
 }

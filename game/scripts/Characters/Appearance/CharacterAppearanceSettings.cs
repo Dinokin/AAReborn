@@ -42,17 +42,11 @@ public sealed record CharacterAppearanceSettings
         return outfitIndex == 0 ? MeshVisibility : OutfitsFor(slot)[outfitIndex - 1].MeshVisibility.AsSpan();
     }
 
-    public CharacterFileOverride[]? FileOverrides
-    {
-        get; init;
-    }
     public CharacterMeshVisibilityOverride[]? MeshVisibility
     {
         get; init;
     }
 }
-
-public sealed record CharacterFileOverride(string InputPath, string OutputPath);
 
 public sealed record CharacterMeshVisibilityOverride(string Model, string Frame, bool Visible)
 {
