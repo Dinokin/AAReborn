@@ -12,6 +12,9 @@ public partial class CreatorScreen
     private const int CatalogInputHeight = 26;
     private const int CatalogRandomButtonWidth = 56;
     private const int CatalogGridColumns = 4;
+    private const int HairPreviewColumns = 3;
+    private const int HairPreviewCount = HairPreviewColumns * 2;
+    private const int HairPreviewHeight = 68;
     private const int CatalogGridSeparation = 4;
     private const int CatalogTileWidth = 58;
     private const int CatalogTileHeight = 62;
@@ -245,6 +248,73 @@ public partial class CreatorScreen
             selectedChoiceId,
             Select,
             patternSlot);
+    }
+
+    private void BuildHairCatalog(string key, List<CreatorCatalog.Choice> choices, int selected)
+    {
+        var heading = new HBoxContainer();
+        _properties.AddChild(heading);
+        var caption = Text(heading, "Hairstyle");
+        caption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var browse = new Button { Name = key + "Selection", Text = "Browse all  ›", ToggleMode = true, Flat = true };
+        heading.AddChild(browse);
+        var grid = new GridContainer { Columns = HairPreviewColumns };
+        _properties.AddChild(grid);
+        int first = -1;
+        ShowSelection();
+        browse.Pressed += Browse;
+
+        void Browse()
+        {
+            OpenCatalog(browse, "Hairstyle", key, choices, selected, Select, 0);
+        }
+
+        void Select(int choiceId)
+        {
+            if (selected == choiceId)
+                return;
+
+            selected = choiceId;
+            Change(document => document.Set(key, (uint)choiceId));
+            ShowSelection();
+        }
+
+        void ShowSelection()
+        {
+            int index = choices.FindIndex(choice => choice.Id == selected);
+            string name = index >= 0 ? choices[index].Name : $"Unavailable ({selected})";
+            browse.AccessibilityName = $"Browse hairstyles: {name}";
+            browse.TooltipText = name;
+            caption.Text = index >= 0 ? "Hairstyle" : name;
+            int start = Math.Max(0, index) / HairPreviewCount * HairPreviewCount;
+            if (first == start)
+            {
+                for (int tile = 0; tile < grid.GetChildCount(); tile++)
+                    grid.GetChild<Button>(tile).AddThemeStyleboxOverride("normal", ThumbnailStyle(first + tile == index));
+
+                return;
+            }
+
+            foreach (Node child in grid.GetChildren())
+            {
+                grid.RemoveChild(child);
+                child.QueueFree();
+            }
+            first = start;
+            int end = Math.Min(first + HairPreviewCount, choices.Count);
+            for (int slot = first; slot < end; slot++)
+            {
+                var choice = choices[slot];
+                var tile = CreateCatalogTile(choice, selected, choice.HasHairModel);
+                tile.CustomMinimumSize = new(CatalogTileWidth, HairPreviewHeight);
+                tile.IconAlignment = HorizontalAlignment.Center;
+                tile.ClipText = true;
+                grid.AddChild(tile);
+                if (choice.HasHairModel)
+                    RegisterCatalogThumbnail(new(tile, key, choice, Document.Gender, _propertyScroll));
+                tile.Pressed += () => Select(choice.Id);
+            }
+        }
     }
 
     private static bool CatalogHasThumbnail(string catalogField, CreatorCatalog.Choice choice)

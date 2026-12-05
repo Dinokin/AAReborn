@@ -163,7 +163,6 @@ public partial class CreatorScreen
         void RefreshAttached(IReadOnlyList<AauModule> modules)
         {
             CloseModuleVariables();
-            _moduleVariableDrafts.Clear();
             if (attached.GetSelectedItems().Length > 0)
                 ShowModuleDetails(details, null);
 

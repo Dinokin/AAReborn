@@ -17,79 +17,30 @@ public partial class CreatorScreen
     private const int ChromeLabelFontSize = 11;
     private const int ChromeControlFontSize = 11;
     private const int NavigationFontSize = 12;
-    private const int NavigationStartY = 6;
-    private const int NavigationStep = 40;
-    private const int NavigationButtonX = 6;
-    private const int NavigationButtonWidth = 32;
-    private const int NavigationButtonHeight = 32;
-    private const int SectionTabSeparation = 6;
-    private const int SectionTabHeight = 24;
+    private const int FloatingInset = 14;
+    private const int InspectorWidth = 304;
+    private const int InspectorPadding = 12;
+    private const int CategoryButtonHeight = 32;
+    private const int CategorySeparatorTop = InspectorPadding + CategoryButtonHeight + PropertiesSeparation;
+    private const int SectionTabsTop = CategorySeparatorTop + PropertiesSeparation * 2;
+    private const int SectionTabHeight = 26;
     private const int PropertiesSeparation = 6;
-    private const int PropertiesRightMargin = 8;
-    private const int MinimumCreatorWidth = 1280;
-    private const int MinimumCreatorHeight = 720;
-    private const int CameraToolsInset = 14;
-    private const int CameraToolsWidth = 320;
-    private const int CameraToolsHeight = 30;
-    private const int IdentityPropertyTop = 12;
-    private const int OtherPropertyTop = 48;
-    private const int PropertyBottomMargin = 16;
-    private const int PropertyLeftMargin = 12;
-    private const int PropertyHorizontalMargins = 24;
-    private const int HistoryButtonX = 9;
-    private const int HeaderToolsRightInset = 190;
-    private const int HeaderToolsTop = 9;
-    private const int HeaderToolsGap = 8;
-    private const int ToolbarIconSize = 14;
-    private const int ToolbarSeparation = 7;
-    private const int NavigationHorizontalPadding = 8;
+    private const int PropertiesRightMargin = 6;
+    private const int ToolbarIconSize = 16;
+    private const int ToolbarButtonSize = 30;
+    private const int ToolbarGap = 3;
     private const int ThumbnailSelectedBorderWidth = 3;
     private const int ThumbnailBorderWidth = 1;
     private const int ThumbnailMargin = 2;
     private const int ThemeFontWeight = 400;
     private const int SliderThemeMargin = 2;
     private const int ScrollbarThemeMargin = 3;
-    private const int FooterHorizontalPadding = 12;
-    private const int FooterControlSeparation = 8;
     private static readonly Vector2 StageGradientStart = new(.5f, .38f);
     private static readonly Vector2I CreatorRenderSize = new(880, 620);
     private static readonly Vector2I ThumbnailRenderSize = new(160, 160);
-    private static readonly Vector2 CreatorRolePosition = new(18, 19);
-    private static readonly Vector2 CreatorNamePosition = new(190, 16);
-    private static readonly Vector2 CreatorNameSize = new(400, 24);
-    private static readonly Vector2 SectionTabsPosition = new(12, 12);
-    private static readonly Vector2 SectionTabsSize = new(280, 24);
-    private static readonly Vector2 ClothingPickerSize = new(130, 26);
-    private static readonly Rect2 HeaderToolBounds = new(
-        0,
-        HeaderToolsTop,
-        28,
-        26);
-    private static readonly Rect2 HistoryToolBounds = new(
-        HistoryButtonX,
-        0,
-        28,
-        26);
-    private static readonly Rect2 BodyCameraBounds = new(
-        0,
-        0,
-        90,
-        24);
-    private static readonly Rect2 FaceCameraBounds = new(
-        98,
-        0,
-        60,
-        24);
-    private static readonly Rect2 ResetCameraBounds = new(
-        166,
-        0,
-        104,
-        24);
-
     private HBoxContainer _sectionTabs = null!;
     private ScrollContainer _propertyScroll = null!;
     private MarginContainer _propertyMargin = null!;
-    private Control _cameraTools = null!;
     private readonly Dictionary<CreatorCategory, CreatorSection> _sections = [];
     private CreatorSection Section
     {
@@ -98,13 +49,6 @@ public partial class CreatorScreen
             return _sections.GetValueOrDefault(_category);
         }
     }
-
-    private const float InspectorWidth = 304;
-    private const float HeaderHeight = 42;
-    private const float NavigationWidth = 44;
-    private const float FooterHeight = 42;
-    private const int HistoryToolInset = 76;
-    private const int HistoryToolStep = 34;
 
     private void BuildChrome()
     {
@@ -147,105 +91,36 @@ public partial class CreatorScreen
             StretchMode = TextureRect.StretchModeEnum.Scale
         };
         AddChild(_preview);
-        _top = PanelAt();
-        _nav = PanelAt();
-        _inspectorPanel = PanelAt();
-        _bottom = PanelAt();
-        foreach (var panel in new[]
-        {
-            _top,
-            _nav,
-            _inspectorPanel,
-            _bottom
-        })
-        {
-            StringName panelStyleName = "panel";
-            StyleBox chromeStyle = Chrome();
-            panel.AddThemeStyleboxOverride(panelStyleName, chromeStyle);
-        }
+        _previewBackdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var filePanel = new PanelContainer { Position = new(FloatingInset, FloatingInset) };
+        AddChild(filePanel);
+        var files = ToolbarRow(filePanel);
+        var backButton = ToolbarAction(files, "Back to Title", "back", BackToTitle);
+        var newButton = ToolbarAction(files, "New", "new", NewCard);
+        var loadButton = ToolbarAction(files, "Load Card", "load", LoadCard);
+        _saveButton = ToolbarAction(files, "Save", "save", () => Save(false));
+        ToolbarAction(files, "Save as New", "copy", () => Save(true));
+        _undo = ToolbarAction(files, "Undo", "undo", Undo);
+        _redo = ToolbarAction(files, "Redo", "redo", Redo);
 
-        var role = Text(_top, "CHARACTER CREATOR", ChromeLabelFontSize);
-        role.Position = CreatorRolePosition;
-        role.Modulate = Muted;
-        _name = Text(_top, "No character loaded", DefaultTextFontSize);
-        _name.Position = CreatorNamePosition;
-        _name.Size = CreatorNameSize;
-        _name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        var newButton = IconButton(
-            _top,
-            "New",
-            "new",
-            HeaderToolBounds,
-            () => Guard(
-                OpenNew));
-        var loadButton = IconButton(
-            _top,
-            "Load Card",
-            "load",
-            HeaderToolBounds,
-            () => Guard(
-                OpenCards));
-        IconButton(
-            _top,
-            "Save",
-            "save",
-            HeaderToolBounds,
-            () => Save(false));
-        IconButton(
-            _top,
-            "Save as New",
-            "copy",
-            HeaderToolBounds,
-            () => Save(true));
-        var backButton = IconButton(
-            _top,
-            "Back to Title",
-            "back",
-            HeaderToolBounds,
-            () => Guard(
-                () => Closed?.Invoke()));
-        int categoryRow = 0;
-        foreach (var category in new[]
-        {
-            CreatorCategory.Identity,
-            CreatorCategory.Face,
-            CreatorCategory.Hair,
-            CreatorCategory.Body,
-            CreatorCategory.Clothing,
-            CreatorCategory.Personality,
-            CreatorCategory.AAU
-        })
+        _inspectorPanel = new Panel { Name = "CreatorInspector", Visible = false };
+        AddChild(_inspectorPanel);
+        var categories = ToolbarRow(_inspectorPanel);
+        categories.Position = new(InspectorPadding, InspectorPadding);
+        categories.Size = new(InspectorWidth - InspectorPadding * 2, CategoryButtonHeight);
+        foreach (var category in Enum.GetValues<CreatorCategory>())
         {
             string name = category.ToString();
-            Node navigationParent = _nav;
-            float categoryY = NavigationStartY + NavigationStep * categoryRow++;
-            Rect2 categoryBounds = new(
-                NavigationButtonX,
-                categoryY,
-                NavigationButtonWidth,
-                NavigationButtonHeight);
-            var button = IconButton(
-                navigationParent,
-                name,
-                name,
-                categoryBounds,
-                () => SelectCategory(category));
-            button.Alignment = HorizontalAlignment.Center;
-            button.AddThemeFontSizeOverride("font_size", NavigationFontSize);
-            _categories[category] = button;
+            var button = ToolbarAction(categories, name, name, () => SelectCategory(category));
+            button.Flat = false;
+            button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            _categories.Add(category, button);
         }
-        _undo = IconButton(
-            _top,
-            "Undo",
-            "undo",
-            HistoryToolBounds,
-            Undo);
-        _redo = IconButton(
-            _top,
-            "Redo",
-            "redo",
-            HistoryToolBounds,
-            Redo);
+        _inspectorPanel.AddChild(new HSeparator
+        {
+            Position = new(InspectorPadding, CategorySeparatorTop),
+            Size = new(InspectorWidth - InspectorPadding * 2, PropertiesSeparation)
+        });
         _voicePreview = new AudioStreamPlayer
         {
             Name = "CreatorVoicePreview"
@@ -253,10 +128,10 @@ public partial class CreatorScreen
         AddChild(_voicePreview);
         _sectionTabs = new HBoxContainer
         {
-            Position = SectionTabsPosition,
-            Size = SectionTabsSize
+            Position = new(InspectorPadding, SectionTabsTop),
+            Size = new(InspectorWidth - InspectorPadding * 2, SectionTabHeight)
         };
-        _sectionTabs.AddThemeConstantOverride("separation", SectionTabSeparation);
+        _sectionTabs.AddThemeConstantOverride("separation", PropertiesSeparation);
         _inspectorPanel.AddChild(_sectionTabs);
         _propertyScroll = new ScrollContainer
         {
@@ -277,59 +152,42 @@ public partial class CreatorScreen
         _propertyMargin.AddThemeConstantOverride("margin_right", PropertiesRightMargin);
         _propertyScroll.AddChild(_propertyMargin);
         _propertyMargin.AddChild(_properties);
-        _cameraTools = new Control
+        _propertyMargin.MinimumSizeChanged += FitInspector;
+        var previewTools = new VBoxContainer
         {
-            MouseFilter = MouseFilterEnum.Ignore
+            MouseFilter = MouseFilterEnum.Ignore,
+            GrowVertical = GrowDirection.Begin
         };
-        AddChild(_cameraTools);
-        ToolbarButton(
-            _cameraTools,
-            "Full body",
-            "Body",
-            BodyCameraBounds,
-            () =>
-            {
-                _headView = false;
-                _preview.FrameCreator();
-            });
-        ToolbarButton(
-            _cameraTools,
-            "Face",
-            "Face",
-            FaceCameraBounds,
-            () =>
-            {
-                _headView = true;
-                _preview.FrameHead();
-            });
-        ToolbarButton(
-            _cameraTools,
-            "Reset camera",
-            "reset",
-            ResetCameraBounds,
-            () =>
-            {
-                _headView = false;
-                _preview.FrameCreator();
-            });
-        var footer = new HBoxContainer
-        {
-            Name = "CreatorPreviewToolbar"
-        };
-        _bottom.AddChild(footer);
-        footer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        footer.OffsetLeft = FooterHorizontalPadding;
-        footer.OffsetRight = -FooterHorizontalPadding;
-        footer.AddThemeConstantOverride("separation", FooterControlSeparation);
+        AddChild(previewTools);
+        previewTools.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
+        previewTools.OffsetLeft = FloatingInset;
+        previewTools.OffsetTop = -FloatingInset;
+        previewTools.OffsetBottom = -FloatingInset;
+        previewTools.AddThemeConstantOverride("separation", PropertiesSeparation);
+        var cameraPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        previewTools.AddChild(cameraPanel);
+        var camera = ToolbarRow(cameraPanel);
+        camera.AddThemeConstantOverride("separation", PropertiesSeparation);
+        var body = CameraButton("Full body", "Body", FrameBody);
+        var face = CameraButton("Face", "Face", FrameFace);
+        var views = new ButtonGroup();
+        body.ToggleMode = true;
+        body.ButtonGroup = views;
+        body.ButtonPressed = true;
+        face.ToggleMode = true;
+        face.ButtonGroup = views;
+
+        var previewPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        previewTools.AddChild(previewPanel);
+        var footer = ToolbarRow(previewPanel);
+        footer.Name = "CreatorPreviewToolbar";
         BuildPreviewStylePicker(footer);
-        var previewLabel = Text(footer, "Clothing", ChromeLabelFontSize);
-        previewLabel.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        previewLabel.Modulate = Muted;
         _clothingStatePicker = new OptionButton
         {
-            CustomMinimumSize = ClothingPickerSize,
+            CustomMinimumSize = new(StylePickerWidth, CreatorControlHeight),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             FitToLongestItem = false,
+            TooltipText = "Preview clothing state",
             AccessibilityName = "Preview clothing state"
         };
         _clothingStatePicker.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
@@ -345,12 +203,13 @@ public partial class CreatorScreen
             }
         };
         BuildPreviewMotionControls(footer);
-        _status = Text(footer, "", ChromeLabelFontSize);
-        _status.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _status.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        _status.HorizontalAlignment = HorizontalAlignment.Right;
+        _status = Text(this, "", ChromeControlFontSize);
+        _status.Visible = false;
         _status.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        _status.Modulate = Muted;
+        _status.MouseFilter = MouseFilterEnum.Ignore;
+        _status.AddThemeStyleboxOverride("normal", Chrome());
+        filePanel.Resized += PositionStatus;
+        PositionStatus();
         foreach (var button in FindChildren(
             "*",
             "BaseButton",
@@ -365,91 +224,77 @@ public partial class CreatorScreen
             _documentButtons.Add(button);
             button.Disabled = true;
         }
+
+        void PositionStatus()
+        {
+            _status.Position = new(FloatingInset, filePanel.Position.Y + filePanel.Size.Y + PropertiesSeparation);
+            _status.Size = new(filePanel.Size.X, _status.GetCombinedMinimumSize().Y);
+        }
+
+        void BackToTitle()
+        {
+            Guard(() => Closed?.Invoke());
+        }
+
+        void NewCard()
+        {
+            Guard(OpenNew);
+        }
+
+        void LoadCard()
+        {
+            Guard(OpenCards);
+        }
+
+        void FrameBody()
+        {
+            _headView = false;
+            _preview.FrameCreator();
+        }
+
+        Button CameraButton(string label, string icon, Action pressed)
+        {
+            var button = ToolbarAction(camera, label, icon, pressed);
+            button.Text = label;
+            button.IconAlignment = HorizontalAlignment.Left;
+            button.Flat = false;
+            return button;
+        }
+
+        void FrameFace()
+        {
+            _headView = true;
+            _preview.FrameHead();
+        }
+
+    }
+
+    private void SetStatus(string message)
+    {
+        _status.Text = message;
+        _status.TooltipText = message;
+        _status.Show();
     }
 
     private void Layout()
     {
-        if (_inspectorPanel is null)
-        {
-            return;
-        }
-
         CloseCreatorPopover(false);
-        float width = Mathf.Max(MinimumCreatorWidth, Size.X);
-        float height = Mathf.Max(MinimumCreatorHeight, Size.Y);
-        float viewWidth = width - NavigationWidth - InspectorWidth;
-        float inspectorX = width - InspectorWidth;
-        float viewHeight = height - HeaderHeight - FooterHeight;
-        float inspectorHeight = height - HeaderHeight;
-        float bottomY = height - FooterHeight;
-        var topBounds = new Rect2(
-            0,
-            0,
-            width,
-            HeaderHeight);
-        var navigationBounds = new Rect2(
-            0,
-            HeaderHeight,
-            NavigationWidth,
-            inspectorHeight);
-        var inspectorBounds = new Rect2(
-            inspectorX,
-            HeaderHeight,
-            InspectorWidth,
-            inspectorHeight);
-        var viewBounds = new Rect2(
-            NavigationWidth,
-            HeaderHeight,
-            viewWidth,
-            viewHeight);
-        var bottomBounds = new Rect2(
-            NavigationWidth,
-            bottomY,
-            viewWidth,
-            FooterHeight);
-        Bounds(_top, topBounds);
-        Bounds(_nav, navigationBounds);
-        Bounds(_inspectorPanel, inspectorBounds);
-        Bounds(_previewBackdrop, viewBounds);
-        Bounds(_preview, viewBounds);
-        Bounds(_bottom, bottomBounds);
-        float cameraY = HeaderHeight + CameraToolsInset;
-        float cameraX = NavigationWidth + CameraToolsInset;
-        var cameraBounds = new Rect2(
-            cameraX,
-            cameraY,
-            CameraToolsWidth,
-            CameraToolsHeight);
-        Bounds(_cameraTools, cameraBounds);
-
-        float propertyTop = _category == CreatorCategory.Identity ? IdentityPropertyTop : OtherPropertyTop;
-        float propertyWidth = InspectorWidth - PropertyHorizontalMargins;
-        float propertyHeight = height - HeaderHeight - propertyTop - PropertyBottomMargin;
-        var propertyBounds = new Rect2(
-            PropertyLeftMargin,
-            propertyTop,
-            propertyWidth,
-            propertyHeight);
-        Bounds(_propertyScroll, propertyBounds);
-        float historyX = width - HeaderToolsRightInset - HistoryToolInset;
-        _undo.Position = new(historyX, HeaderToolsTop);
-        _redo.Position = new(historyX + HistoryToolStep, HeaderToolsTop);
-        float toolX = width - HeaderToolsRightInset;
-        foreach (var button in _top.GetChildren().OfType<Button>())
-        {
-            if (button == _undo || button == _redo)
-            {
-                continue;
-            }
-
-            button.Position = new(toolX, HeaderToolsTop);
-            toolX += button.Size.X + HeaderToolsGap;
-        }
-        int logicalWidth = (int)viewWidth;
-        int logicalHeight = (int)viewHeight;
-        var logicalSize = new Vector2I(logicalWidth, logicalHeight);
-        _preview.ResizeEditorViewport(logicalSize);
+        float inspectorLeft = Size.X - InspectorWidth - FloatingInset;
+        _inspectorPanel.Position = new(inspectorLeft, FloatingInset);
+        _preview.Size = Size;
+        _preview.ResizeEditorViewport(InspectorWidth + FloatingInset);
+        FitInspector();
         LayoutModuleVariables();
+    }
+
+    private void FitInspector()
+    {
+        float propertyTop = _sectionTabs.Visible ? SectionTabsTop + SectionTabHeight + PropertiesSeparation : SectionTabsTop;
+        float availableHeight = Mathf.Max(0, Size.Y - FloatingInset * 2 - propertyTop - InspectorPadding);
+        float propertyHeight = Mathf.Min(_propertyMargin.GetCombinedMinimumSize().Y, availableHeight);
+        _propertyScroll.Position = new(InspectorPadding, propertyTop);
+        _propertyScroll.Size = new(InspectorWidth - InspectorPadding * 2, propertyHeight);
+        _inspectorPanel.Size = new(InspectorWidth, propertyTop + propertyHeight + InspectorPadding);
     }
 
     private void BuildSections()
@@ -468,13 +313,14 @@ public partial class CreatorScreen
             CreatorCategory.Personality => PersonalitySections,
             CreatorCategory.AAU => AauSections,
             CreatorCategory.Identity => IdentitySections,
-            _ => IdentitySections
+            _ => throw new ArgumentOutOfRangeException(nameof(_category))
         };
         if (!names.Contains(Section))
         {
             _sections[_category] = names[0];
         }
 
+        _inspectorPanel.Show();
         _sectionTabs.Visible = names.Length > 1;
         foreach (var name in names.Length > 1 ? names : [])
         {
@@ -486,11 +332,7 @@ public partial class CreatorScreen
                 MouseDefaultCursorShape = CursorShape.PointingHand
             };
             button.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
-            StringName normalStyleName = "normal";
-            Color sectionBackground = name == Section ? Accent : new Color("30333b");
-            Color? sectionBorder = name == Section ? new Color("69b5ff") : new Color("525660");
-            StyleBox sectionStyle = Box(sectionBackground, sectionBorder);
-            button.AddThemeStyleboxOverride(normalStyleName, sectionStyle);
+            StyleTab(button, name == Section);
             _sectionTabs.AddChild(button);
             button.Pressed += () =>
             {
@@ -498,68 +340,60 @@ public partial class CreatorScreen
                 BuildProperties();
             };
         }
-        _propertyMargin.AddThemeConstantOverride("margin_right", PropertiesRightMargin);
-        _propertyScroll.VerticalScrollMode = ScrollContainer.ScrollMode.Auto;
-        Layout();
     }
 
-    private static Button IconButton(
-        Node parent,
-        string label,
-        string icon,
-        Rect2 bounds,
-        Action pressed)
+    private static HBoxContainer ToolbarRow(Control parent)
     {
-        var button = ToolbarButton(
-            parent,
-            "",
-            icon,
-            bounds,
-            pressed);
-        button.AccessibilityName = label;
-        button.TooltipText = label;
-        button.IconAlignment = HorizontalAlignment.Center;
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", ToolbarGap);
+        parent.AddChild(row);
 
-        return button;
+        return row;
     }
 
-    private static Button ToolbarButton(
-        Node parent,
-        string text,
-        string icon,
-        Rect2 bounds,
-        Action pressed)
+    private static Button ToolbarAction(HBoxContainer row, string label, string icon, Action pressed)
     {
-        var button = ButtonAt(
-            parent,
-            text,
-            bounds,
-            pressed);
-        button.Icon = CreatorIcons.Get(icon);
+        var button = new Button
+        {
+            Icon = CreatorIcons.Get(icon),
+            CustomMinimumSize = new(ToolbarButtonSize, ToolbarButtonSize),
+            AccessibilityName = label,
+            TooltipText = label,
+            Flat = true,
+            IconAlignment = HorizontalAlignment.Center,
+            MouseDefaultCursorShape = CursorShape.PointingHand
+        };
         button.AddThemeConstantOverride("icon_max_width", ToolbarIconSize);
-        button.AddThemeConstantOverride("h_separation", ToolbarSeparation);
+        row.AddChild(button);
+        button.Pressed += pressed.Invoke;
 
         return button;
+    }
+
+    private static void StyleTab(Button button, bool selected)
+    {
+        if (selected)
+        {
+            button.AddThemeStyleboxOverride("normal", Box(Accent, Accent));
+            button.AddThemeColorOverride("font_color", Surface);
+        }
+        else
+        {
+            button.RemoveThemeStyleboxOverride("normal");
+            button.RemoveThemeColorOverride("font_color");
+        }
     }
 
     private static StyleBoxFlat NavigationStyle(bool selected)
     {
-        Color navigationBackground = selected ? Accent : Surface;
-        Color? navigationBorder = selected ? Accent : new Color("40434c");
-        var style = Box(navigationBackground, navigationBorder);
-        style.SetCornerRadiusAll(0);
-        style.SetBorderWidthAll(0);
-        style.BorderWidthBottom = 1;
-        style.ContentMarginLeft = NavigationHorizontalPadding;
-        style.ContentMarginRight = NavigationHorizontalPadding;
-
-        return style;
+        Color background = selected ? new Color("35534a") : Surface;
+        return Box(background, background);
     }
 
     private static StyleBoxFlat ThumbnailStyle(bool selected)
     {
-        Color thumbnailBackground = new("8d8b92");
-        Color? thumbnailBorder = selected ? new Color("63b5ff") : new Color("a1a0a6");
+        Color thumbnailBackground = new("737c7b");
+        Color? thumbnailBorder = selected ? Accent : thumbnailBackground;
         var style = Box(thumbnailBackground, thumbnailBorder);
         int borderWidth = selected ? ThumbnailSelectedBorderWidth : ThumbnailBorderWidth;
         style.SetBorderWidthAll(borderWidth);
@@ -573,13 +407,10 @@ public partial class CreatorScreen
 
     private static StyleBoxFlat Chrome()
     {
-        var border = new Color("43464f");
-        var box = Box(Surface, border);
-        box.SetCornerRadiusAll(0);
-        box.SetBorderWidthAll(0);
-        box.BorderWidthBottom = 1;
-        box.BorderWidthRight = 1;
-
+        var box = Box(Surface, new Color("445052"));
+        box.SetCornerRadiusAll(10);
+        box.ContentMarginTop = 6;
+        box.ContentMarginBottom = 6;
         return box;
     }
 
@@ -600,6 +431,7 @@ public partial class CreatorScreen
         StringName panelControlType = "Panel";
         StyleBox panelStyle = Chrome();
         theme.SetStylebox(panelStyleName, panelControlType, panelStyle);
+        theme.SetStylebox("panel", "PanelContainer", panelStyle);
         foreach (string controlType in new[]
         {
             "Button",
@@ -608,8 +440,8 @@ public partial class CreatorScreen
         {
             StringName normalStyleName = "normal";
             StringName normalControlType = controlType;
-            var normalBackground = new Color("30333b");
-            var normalBorder = new Color("565963");
+            var normalBackground = new Color("303a3b");
+            var normalBorder = new Color("394545");
             StyleBox normalStyle = Box(normalBackground, normalBorder);
             theme.SetStylebox(normalStyleName, normalControlType, normalStyle);
             StringName hoverStyleName = "hover";
@@ -620,7 +452,7 @@ public partial class CreatorScreen
             theme.SetStylebox(hoverStyleName, hoverControlType, hoverStyle);
             StringName pressedStyleName = "pressed";
             StringName pressedControlType = controlType;
-            var pressedBackground = new Color("2879d1");
+            var pressedBackground = new Color("35534a");
             StyleBox pressedStyle = Box(pressedBackground, Accent);
             theme.SetStylebox(pressedStyleName, pressedControlType, pressedStyle);
             StringName disabledStyleName = "disabled";
@@ -631,7 +463,7 @@ public partial class CreatorScreen
             theme.SetStylebox(disabledStyleName, disabledControlType, disabledStyle);
             StringName focusStyleName = "focus";
             StringName focusControlType = controlType;
-            var focusBorder = new Color("8bc9ff");
+            var focusBorder = new Color("a6e7cf");
             StyleBox focusStyle = Box(Colors.Transparent, focusBorder);
             theme.SetStylebox(focusStyleName, focusControlType, focusStyle);
             theme.SetColor("font_color", controlType, Ink);
@@ -665,13 +497,13 @@ public partial class CreatorScreen
         {
             StringName inputNormalStyleName = "normal";
             StringName inputNormalControlType = controlType;
-            var inputBackground = new Color("1e2128");
+            var inputBackground = new Color("192122");
             var inputBorder = new Color("4c505a");
             StyleBox inputNormalStyle = Box(inputBackground, inputBorder);
             theme.SetStylebox(inputNormalStyleName, inputNormalControlType, inputNormalStyle);
             StringName inputFocusStyleName = "focus";
             StringName inputFocusControlType = controlType;
-            var focusedInputBackground = new Color("1e2128");
+            var focusedInputBackground = new Color("192122");
             StyleBox inputFocusStyle = Box(focusedInputBackground, Accent);
             theme.SetStylebox(inputFocusStyleName, inputFocusControlType, inputFocusStyle);
             theme.SetColor("font_color", controlType, Ink);

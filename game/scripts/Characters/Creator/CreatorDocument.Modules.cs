@@ -56,31 +56,25 @@ internal sealed partial class CreatorDocument
         _editedPrograms = current with { Modules = modules };
     }
 
-    internal void SetModuleVariables(IReadOnlyList<AauGlobal> edits)
+    internal void SetModuleVariable(AauGlobal edit)
     {
         var current = Programs;
-        var globals = current.Globals.ToList();
-        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (int index = 0; index < globals.Count; index++)
-            positions.TryAdd(globals[index].Name, index);
-
-        foreach (var edit in edits)
+        for (int index = 0; index < current.Globals.Count; index++)
         {
-            if (!positions.TryGetValue(edit.Name, out int index))
-            {
-                positions.Add(edit.Name, globals.Count);
-                globals.Add(edit);
+            var stored = current.Globals[index];
+            if (stored.Name != edit.Name)
                 continue;
-            }
-
-            if (globals[index].Type != edit.Type)
+            if (stored.Type != edit.Type)
                 throw new InvalidDataException($"Invalid value for {edit.Name}.");
 
+            var globals = current.Globals.ToArray();
             globals[index] = edit;
+            _editedPrograms = current with { Globals = globals };
+
+            return;
         }
 
-        if (!globals.SequenceEqual(current.Globals))
-            _editedPrograms = current with { Globals = globals };
+        _editedPrograms = current with { Globals = [.. current.Globals, edit] };
     }
 
     internal bool HasSamePrograms(CreatorDocument other)

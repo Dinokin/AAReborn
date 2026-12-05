@@ -29,7 +29,7 @@ internal static class CreatorIcons
             "save" => "<path d='M3 2h15l3 3v17H3zM7 2v7h10V2M7 22v-9h10v9'/>",
             "copy" => "<rect x='6' y='6' width='15' height='16' rx='1'/><path d='M3 18H1V1h16v2M10 6v6h7V6'/>",
             "back" => "<path d='m10 3-9 9 9 9M2 12h20'/>",
-            "undo" or "reset" => "<path d='M5 7a9 9 0 1 1-1 10M5 1v7h7'/>",
+            "undo" => "<path d='M5 7a9 9 0 1 1-1 10M5 1v7h7'/>",
             "redo" => "<path d='M19 7a9 9 0 1 0 1 10M19 1v7h-7'/>",
             "play" => "<path d='M7 3v18l14-9z'/>",
             "knob" => "<circle cx='12' cy='12' r='8' fill='#f4f5f7' stroke='#f4f5f7'/>",

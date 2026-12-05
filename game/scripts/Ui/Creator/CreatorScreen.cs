@@ -47,10 +47,12 @@ internal enum CreatorSection
 
 public partial class CreatorScreen : Control
 {
+    private const float ReferenceUiHeight = 1080f;
+    private const float CompactScaleWeight = 0.5f;
     private const int PreviewSkirtPart = 4;
     private const int PreviewUnderwearPart = 6;
     private const int DefaultTextFontSize = 12;
-    private const int PanelCornerRadius = 3;
+    private const int PanelCornerRadius = 6;
     private const int PanelHorizontalMargin = 8;
     private const int PanelVerticalMargin = 4;
     private const int PanelBorderWidth = 1;
@@ -68,12 +70,12 @@ public partial class CreatorScreen : Control
     }
 
     private CharacterPreview _preview = null!;
-    private Panel _top = null!, _nav = null!, _inspectorPanel = null!, _bottom = null!;
+    private Panel _inspectorPanel = null!;
     private VBoxContainer _properties = null!;
     private TextureRect _previewBackdrop = null!;
     private GradientTexture2D _previewBackdropFallback = null!;
-    private Label _name = null!, _status = null!;
-    private Button _undo = null!, _redo = null!;
+    private Label _status = null!;
+    private Button _saveButton = null!, _undo = null!, _redo = null!;
     private readonly List<BaseButton> _documentButtons = [];
     private readonly Dictionary<CreatorCategory, Button> _categories = [];
     private CreatorCategory _category = CreatorCategory.Identity;
@@ -99,19 +101,48 @@ public partial class CreatorScreen : Control
     private CreatorThumbnailWorker? _thumbnailWorker;
     private readonly List<Control> _continuousControls = [];
 
-    private static readonly Color Surface = new("24272e"), Ink = new("f1f2f5"), Muted = new("a9adb8"), Accent = new("318cf2");
+    private static readonly Color Surface = new("202829"), Ink = new("f2f2ed"), Muted = new("b1bbb9"), Accent = new("a6e7cf");
 
     public override void _Ready()
     {
+        var window = GetWindow();
+        float previousScale = window.ContentScaleFactor;
+        UpdateUiScale(window);
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         BuildChrome();
         Resized += Layout;
-        var window = GetWindow();
-        window.SizeChanged += Layout;
-        TreeExiting += () => window.SizeChanged -= Layout;
+        window.SizeChanged += ResizeCreator;
+        TreeExiting += RestoreWindowScale;
         TreeExiting += ReleaseThumbnailResources;
         TreeExiting += () => CloseCreatorPopover(false);
         Layout();
+
+        void ResizeCreator()
+        {
+            UpdateUiScale(window);
+            Layout();
+        }
+
+        void RestoreWindowScale()
+        {
+            window.SizeChanged -= ResizeCreator;
+            Resized -= Layout;
+            window.ContentScaleFactor = previousScale;
+        }
+    }
+
+    private static void UpdateUiScale(Window window)
+    {
+        var windowSize = window.Size;
+        var baseSize = window.ContentScaleSize;
+        float stretch = Mathf.Min((float)windowSize.X / baseSize.X, (float)windowSize.Y / baseSize.Y);
+        if (stretch <= 0f)
+            return;
+
+        float compactFactor = Mathf.Max(1f / stretch, baseSize.Y / ReferenceUiHeight);
+        float factor = Mathf.Lerp(1f, compactFactor, CompactScaleWeight);
+        if (!Mathf.IsEqualApprox(window.ContentScaleFactor, factor))
+            window.ContentScaleFactor = factor;
     }
 
     private void LoadDocument(CreatorDocument document, string? path)
@@ -160,8 +191,8 @@ public partial class CreatorScreen : Control
 
     private void RefreshHistory()
     {
-        string displayName = $"{Document.Family} {Document.Given}".Trim();
-        _name.Text = (displayName.Length == 0 ? "New character" : displayName) + (_history.Dirty ? "  •" : "");
+        _saveButton.SelfModulate = _history.Dirty ? Accent : Colors.White;
+        _saveButton.TooltipText = _history.Dirty ? "Save (unsaved changes)" : "Save";
         _undo.Disabled = _saving || !_history.CanUndo;
         _redo.Disabled = _saving || !_history.CanRedo;
     }
@@ -408,7 +439,7 @@ public partial class CreatorScreen : Control
 
     public override void _UnhandledKeyInput(InputEvent input)
     {
-        if (_saving)
+        if (_saving || _cardSheet is not null)
         {
             AcceptEvent();
 
@@ -444,20 +475,6 @@ public partial class CreatorScreen : Control
         }
     }
 
-    private Panel PanelAt()
-    {
-        var panel = new Panel();
-        AddChild(panel);
-
-        return panel;
-    }
-
-    private static void Bounds(Control control, Rect2 bounds)
-    {
-        control.Position = bounds.Position;
-        control.Size = bounds.Size;
-    }
-
     private static Label Text(Node parent, string text, int fontSize = DefaultTextFontSize)
     {
         var label = new Label
@@ -468,24 +485,6 @@ public partial class CreatorScreen : Control
         parent.AddChild(label);
 
         return label;
-    }
-
-    private static Button ButtonAt(
-        Node parent,
-        string text,
-        Rect2 bounds,
-        Action pressed)
-    {
-        var button = new Button
-        {
-            Text = text,
-            MouseDefaultCursorShape = CursorShape.PointingHand
-        };
-        parent.AddChild(button);
-        Bounds(button, bounds);
-        button.Pressed += pressed;
-
-        return button;
     }
 
     private static StyleBoxFlat Box(Color color, Color? border = null)

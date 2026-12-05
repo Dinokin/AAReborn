@@ -82,8 +82,14 @@ public partial class CharacterPreview
         _yaw = pose.Angles.Y;
         _roll = pose.Angles.Z;
         _focus = pose.Target;
+        if (EditorInput)
+        {
+            var ground = new Vector2(_focus.X, _focus.Z).LimitLength(CreatorPanRadius);
+            _focus = new(ground.X, Mathf.Clamp(_focus.Y, CreatorMinimumFocusHeight, CreatorMaximumFocusHeight), ground.Y);
+        }
         _distance = pose.Dolly;
         _camera.Fov = pose.Fov;
+        UpdateEditorProjection();
         UpdateCamera();
     }
 }

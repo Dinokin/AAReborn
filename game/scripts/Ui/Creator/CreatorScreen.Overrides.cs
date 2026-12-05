@@ -145,7 +145,7 @@ public partial class CreatorScreen
                 }
                 catch (InvalidDataException error)
                 {
-                    _status.Text = error.Message;
+                    SetStatus(error.Message);
                     return;
                 }
             }

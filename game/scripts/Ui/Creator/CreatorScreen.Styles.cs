@@ -11,9 +11,6 @@ public partial class CreatorScreen
 
     private void BuildPreviewStylePicker(HBoxContainer footer)
     {
-        var label = Text(footer, "Style", ChromeLabelFontSize);
-        label.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        label.Modulate = Muted;
         _stylePicker = new OptionButton
         {
             CustomMinimumSize = new(StylePickerWidth, CreatorControlHeight),

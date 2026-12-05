@@ -19,7 +19,6 @@ public partial class CreatorScreen
     }
 
     private ModuleVariablesEditor? _moduleVariables;
-    private readonly Dictionary<string, string> _moduleVariableDrafts = new(StringComparer.Ordinal);
 
     private void OpenModuleVariables(ItemList attached, int index, AauModule module, IReadOnlyList<AauGlobal> cardGlobals)
     {
@@ -33,7 +32,9 @@ public partial class CreatorScreen
             Name = "ModuleVariablesFlyout",
             MouseFilter = MouseFilterEnum.Stop
         };
-        panel.AddThemeStyleboxOverride("panel", Box(Surface));
+        var style = Chrome();
+        style.ContentMarginBottom = InspectorPadding;
+        panel.AddThemeStyleboxOverride("panel", style);
         AddChild(panel);
         var content = new VBoxContainer();
         content.AddThemeConstantOverride("separation", PropertiesSeparation);
@@ -41,10 +42,14 @@ public partial class CreatorScreen
         var title = new Label
         {
             Text = module.Name,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            TooltipText = module.Name,
+            MouseFilter = MouseFilterEnum.Pass
         };
         content.AddChild(title);
-        content.AddChild(new HSeparator());
+        var divider = new HSeparator();
+        divider.AddThemeConstantOverride("separation", PanelBorderWidth);
+        content.AddChild(divider);
 
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
         content.AddChild(scroll);
@@ -53,25 +58,15 @@ public partial class CreatorScreen
         fields.AddThemeConstantOverride("v_separation", PropertiesSeparation);
         scroll.AddChild(fields);
 
-        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
-        content.AddChild(buttons);
-        var cancel = new Button { Text = "Cancel", CustomMinimumSize = new(0, CreatorControlHeight) };
-        cancel.Pressed += DiscardDrafts;
-        buttons.AddChild(cancel);
-        var apply = new Button { Text = "Apply", CustomMinimumSize = new(0, CreatorControlHeight) };
-        apply.AddThemeStyleboxOverride("normal", Box(Accent.Darkened(.2f)));
-        apply.Pressed += Apply;
-        buttons.AddChild(apply);
-
         _moduleVariables = new(panel, scroll, fields, attached)
         {
             Index = index
         };
         foreach (var global in globals)
-            AddModuleVariableField(fields, global, UpdateApply);
+            AddModuleVariableField(fields, global);
 
         fields.MinimumSizeChanged += QueueModuleVariablesLayout;
-        UpdateApply();
+        QueueModuleVariablesLayout();
 
         AauGlobal CardGlobal(AauGlobal declaration)
         {
@@ -86,76 +81,10 @@ public partial class CreatorScreen
         {
             return global.Type is AauValueKind.Integer or AauValueKind.Float or AauValueKind.Boolean or AauValueKind.String;
         }
-
-        bool Invalid(AauGlobal global)
-        {
-            return _moduleVariableDrafts.TryGetValue(global.Name, out string? text) && ParseModuleVariable(global.Type, text) is null;
-        }
-
-        void UpdateApply()
-        {
-            apply.Disabled = globals.Any(Invalid);
-            QueueModuleVariablesLayout();
-        }
-
-        void DiscardDrafts()
-        {
-            foreach (var global in globals)
-                _moduleVariableDrafts.Remove(global.Name);
-
-            CloseModuleVariables(true);
-        }
-
-        void Apply()
-        {
-            var edits = new List<AauGlobal>();
-            foreach (var global in globals)
-            {
-                if (!_moduleVariableDrafts.TryGetValue(global.Name, out string? text))
-                    continue;
-
-                if (ParseModuleVariable(global.Type, text) is not { } parsed)
-                    return;
-
-                edits.Add(global with
-                {
-                    Default = parsed,
-                    Current = parsed
-                });
-            }
-
-            if (edits.Count > 0)
-            {
-                try
-                {
-                    _history.Change(document => document.SetModuleVariables(edits));
-                    RefreshHistory();
-                }
-                catch (InvalidDataException error)
-                {
-                    ShowError(error.Message);
-
-                    return;
-                }
-            }
-
-            DiscardDrafts();
-        }
     }
 
-    private void AddModuleVariableField(GridContainer fields, AauGlobal global, Action onChanged)
+    private void AddModuleVariableField(GridContainer fields, AauGlobal global)
     {
-        // The flyout displays the stored value. The runtime resolves defaults when it attaches the module.
-        string original = global.Current.Type switch
-        {
-            AauValueKind.Invalid => "",
-            AauValueKind.Boolean => global.Current.Boolean.ToString(),
-            AauValueKind.Integer => global.Current.Integer.ToString(CultureInfo.CurrentCulture),
-            AauValueKind.Float => global.Current.Float.ToString(CultureInfo.CurrentCulture),
-            AauValueKind.String => global.Current.String,
-            _ => throw new ArgumentOutOfRangeException(nameof(global))
-        };
-        string initial = _moduleVariableDrafts.GetValueOrDefault(global.Name, original);
         var label = new Label
         {
             Text = $"{global.Name}:",
@@ -171,22 +100,31 @@ public partial class CreatorScreen
             var checkbox = new CheckBox
             {
                 AccessibilityName = global.Name,
-                ButtonPressed = bool.TryParse(initial, out bool enabled) && enabled,
+                ButtonPressed = global.Current.Type == AauValueKind.Boolean && global.Current.Boolean,
                 CustomMinimumSize = new(0, CreatorControlHeight),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 SizeFlagsVertical = SizeFlags.ShrinkBegin
             };
-            checkbox.Toggled += Toggle;
+            checkbox.Toggled += selected => StoreValue(new AauValue(selected));
             fields.AddChild(checkbox);
 
             return;
         }
 
+        // The flyout displays the stored value. The runtime resolves defaults when it attaches the module.
+        string original = global.Current.Type switch
+        {
+            AauValueKind.Invalid => "",
+            AauValueKind.Integer => global.Current.Integer.ToString(CultureInfo.CurrentCulture),
+            AauValueKind.Float => global.Current.Float.ToString(CultureInfo.CurrentCulture),
+            AauValueKind.String => global.Current.String,
+            _ => throw new ArgumentOutOfRangeException(nameof(global))
+        };
         if (global.Type == AauValueKind.String)
         {
             var text = new TextEdit
             {
-                Text = initial,
+                Text = original,
                 AccessibilityName = global.Name,
                 CustomMinimumSize = new(0, ModuleStringHeight),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -197,12 +135,14 @@ public partial class CreatorScreen
             fields.AddChild(text);
             string displayed = text.Text;
             text.TextChanged += OnTextChanged;
+            text.FocusExited += EndContinuousEdit;
 
             return;
 
             void OnTextChanged()
             {
-                RecordDraft(text.Text == displayed ? initial : text.Text);
+                string edited = text.Text;
+                StoreValue(new AauValue(edited == displayed ? original : edited));
             }
         }
 
@@ -210,7 +150,7 @@ public partial class CreatorScreen
         fields.AddChild(numericField);
         var input = new LineEdit
         {
-            Text = initial,
+            Text = original,
             AccessibilityName = global.Name,
             CustomMinimumSize = new(0, CreatorControlHeight)
         };
@@ -222,28 +162,31 @@ public partial class CreatorScreen
         };
         error.AddThemeColorOverride("font_color", ModuleVariableError);
         numericField.AddChild(error);
-        ShowNumberError(_moduleVariableDrafts.ContainsKey(global.Name) && ParseModuleVariable(global.Type, initial) is null);
+        error.Hide();
         input.TextChanged += OnNumberChanged;
+        input.FocusExited += EndContinuousEdit;
 
-        void Toggle(bool selected)
+        void StoreValue(AauValue parsed)
         {
-            RecordDraft(selected.ToString());
-        }
+            if (parsed == global.Current)
+                return;
 
-        void RecordDraft(string text)
-        {
-            if (ParseModuleVariable(global.Type, text) == global.Current)
-                _moduleVariableDrafts.Remove(global.Name);
-            else
-                _moduleVariableDrafts[global.Name] = text;
+            if (global.Type != AauValueKind.Boolean)
+                _history.BeginGesture();
 
-            onChanged();
+            global = global with { Default = parsed, Current = parsed };
+            _history.Change(document => document.SetModuleVariable(global));
+            RefreshHistory();
         }
 
         void OnNumberChanged(string text)
         {
-            ShowNumberError(ParseModuleVariable(global.Type, text) is null);
-            RecordDraft(text);
+            var parsed = ParseModuleNumber(global.Type, text);
+            if (error.Visible != (parsed is null))
+                ShowNumberError(parsed is null);
+
+            if (parsed is { } number)
+                StoreValue(number);
         }
 
         void ShowNumberError(bool invalid)
@@ -258,14 +201,10 @@ public partial class CreatorScreen
         }
     }
 
-    private static AauValue? ParseModuleVariable(AauValueKind type, string text)
+    private static AauValue? ParseModuleNumber(AauValueKind type, string text)
     {
         switch (type)
         {
-            case AauValueKind.Boolean:
-                return new AauValue(bool.Parse(text));
-            case AauValueKind.String:
-                return new AauValue(text);
             case AauValueKind.Integer:
                 if (int.TryParse(text, NumberStyles.Integer, CultureInfo.CurrentCulture, out int integer))
                     return new AauValue(integer);
@@ -277,6 +216,8 @@ public partial class CreatorScreen
                     return new AauValue(amount);
 
                 return null;
+            case AauValueKind.Boolean:
+            case AauValueKind.String:
             case AauValueKind.Invalid:
             default:
                 throw new ArgumentOutOfRangeException(nameof(type));
