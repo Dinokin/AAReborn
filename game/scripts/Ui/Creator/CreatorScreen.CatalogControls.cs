@@ -12,6 +12,10 @@ public partial class CreatorScreen
     private const int CatalogInputHeight = 26;
     private const int CatalogRandomButtonWidth = 56;
     private const int CatalogGridColumns = 4;
+    private const int FaceGridColumns = 3;
+    private const int FaceTileHeight = 86;
+    private const int FaceSelectionHeight = 48;
+    private const int FaceMiniatureSize = FaceSelectionHeight - CatalogSelectionPadding * 2;
     private const int HairPreviewColumns = 3;
     private const int HairPreviewCount = HairPreviewColumns * 2;
     private const int HairPreviewHeight = 68;
@@ -19,6 +23,7 @@ public partial class CreatorScreen
     private const int CatalogTileWidth = 58;
     private const int CatalogTileHeight = 62;
     private const int CatalogCaptionFontSize = 10;
+    private const int FaceCaptionOutlineSize = 3;
     private const int CatalogSelectionFontSize = 11;
     private const int CatalogCaptionLeft = -28;
     private const int CatalogCaptionTop = -18;
@@ -84,27 +89,25 @@ public partial class CreatorScreen
     {
         string left = Document.GetEyeTextureFile(ExternalTextureKind.LeftEye);
         string right = Document.GetEyeTextureFile(ExternalTextureKind.RightEye);
-        var choices = Enumerable.Range(0, CharacterExternalTextures.StockIrisCount)
-            .Select(slot => new CreatorCatalog.Choice(slot, $"Iris texture {slot + 1}")).ToList();
+        var choices = CreatorCatalog.PackedFaceChoices("eyeTexture", Document.Gender);
         var embedded = Document.EmbeddedIrisTextures().ToDictionary(asset => Path.GetFileName(asset.Path), StringComparer.OrdinalIgnoreCase);
         var files = CreatorCatalog.EyeTextures(highlight: false)
             .Concat(embedded.Keys)
             .Concat([left, right])
-            .Where(file => !CharacterExternalTextures.MatchesStockIris(file, embedded.GetValueOrDefault(file)?.Bytes));
+            .Where(file => !CharacterExternalTextures.MatchesStockIris(Document.Gender, file, embedded.GetValueOrDefault(file)?.Bytes));
         AddTextureChoices(choices, files, embedded);
         AddIrisField("eyeTexture", "Left iris texture", ExternalTextureKind.LeftEye, left);
         AddIrisField(CreatorCatalog.RightIrisField, "Right iris texture", ExternalTextureKind.RightEye, right.Length > 0 ? right : left);
 
         void AddIrisField(string key, string label, ExternalTextureKind kind, string current)
         {
-            int selected = current.Length == 0 ? (int)Document.Get("eyeTexture")
-                : choices.FindIndex(choice => string.Equals(choice.FileName, current, StringComparison.OrdinalIgnoreCase));
-            if (selected < 0)
-                selected = CharacterExternalTextures.StockIrisIndex(current);
+            int selected = current.Length == 0 ? (int)Document.Get("eyeTexture") : CharacterExternalTextures.StockIrisIndex(current);
+            if (current.Length != 0 && choices.Find(choice => string.Equals(choice.FileName, current, StringComparison.OrdinalIgnoreCase)) is { FileName: not null } external)
+                selected = external.Id;
 
             void SelectIris(int choiceId)
             {
-                string filename = choices[choiceId].FileName ?? CharacterExternalTextures.StockIrisFile(Document.Gender, choiceId);
+                string filename = choices.Find(choice => choice.Id == choiceId).FileName ?? CharacterExternalTextures.StockIrisFile(Document.Gender, choiceId);
                 Change(document => document.SetIrisTexture(kind, filename));
             }
 
@@ -144,11 +147,23 @@ public partial class CreatorScreen
         CatalogChoices(label, key, choices, selected, SelectChoice);
     }
 
+    private void FacePartField(string field)
+    {
+        var choices = field is "glasses" or "lipColor" ? CreatorCatalog.PackedFaceChoices(field, Document.Gender) : Document.FacePartChoices(field);
+        CatalogChoices(CreatorDocument.FieldsByKey[field].Label, field, choices, (int)Document.Get(field), Select);
+
+        void Select(int slot)
+        {
+            Change(document => document.Set(field, (uint)slot));
+        }
+    }
+
     private static void AddTextureChoices(List<CreatorCatalog.Choice> choices, IEnumerable<string> files, IReadOnlyDictionary<string, CharacterEmbeddedAsset>? embedded = null)
     {
+        int id = choices.Count == 0 ? 0 : choices[^1].Id + 1;
         foreach (string file in files.Where(file => file.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
         {
-            choices.Add(new CreatorCatalog.Choice(choices.Count, file)
+            choices.Add(new CreatorCatalog.Choice(id++, file)
             {
                 FileName = file,
                 EmbeddedTexture = embedded?.GetValueOrDefault(file)
@@ -164,10 +179,12 @@ public partial class CreatorScreen
         Action<int> changed,
         int patternSlot = 0)
     {
+        bool faceBrowser = IsFaceBrowser(catalogField);
+        bool largePreview = faceBrowser || catalogField == "eyeHighlight";
         var trigger = new Button
         {
             Name = catalogField + "Selection",
-            CustomMinimumSize = new(0, CatalogSelectionHeight),
+            CustomMinimumSize = new(0, largePreview ? FaceSelectionHeight : CatalogSelectionHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ToggleMode = true,
             MouseDefaultCursorShape = CursorShape.PointingHand
@@ -197,13 +214,15 @@ public partial class CreatorScreen
         selectionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         var miniature = new Button
         {
-            CustomMinimumSize = new(CatalogMiniatureWidth, 0),
+            CustomMinimumSize = new(largePreview ? FaceMiniatureSize : CatalogMiniatureWidth, 0),
             ExpandIcon = true,
             Flat = true,
             FocusMode = FocusModeEnum.None,
             MouseFilter = MouseFilterEnum.Ignore
         };
-        miniature.AddThemeConstantOverride("icon_max_width", CatalogMiniatureWidth);
+        if (largePreview)
+            miniature.AddThemeStyleboxOverride("normal", new StyleBoxEmpty());
+        miniature.AddThemeConstantOverride("icon_max_width", largePreview ? FaceMiniatureSize : CatalogMiniatureWidth);
         row.AddChild(miniature);
         var arrow = Text(row, "›", NavigationFontSize);
         arrow.VerticalAlignment = VerticalAlignment.Center;
@@ -216,7 +235,8 @@ public partial class CreatorScreen
             string name = choice.Name ?? $"Unavailable ({selectedChoiceId})";
             selectionLabel.Text = name;
             trigger.AccessibilityName = $"{label}: {name}";
-            trigger.TooltipText = name;
+            if (!faceBrowser)
+                trigger.TooltipText = name;
             if (_thumbnailButtons.Contains(miniature))
                 _catalogThumbnails.RemoveAll(thumbnail => thumbnail.Button == miniature);
 
@@ -319,6 +339,8 @@ public partial class CreatorScreen
 
     private static bool CatalogHasThumbnail(string catalogField, CreatorCatalog.Choice choice)
     {
+        if (choice.IsEmpty)
+            return false;
         if (CreatorCatalog.IsPattern(catalogField))
         {
             return choice.Id != 0;
@@ -327,6 +349,11 @@ public partial class CreatorScreen
             return choice.HasHairModel;
 
         return true;
+    }
+
+    private static bool IsFaceBrowser(string field)
+    {
+        return field is "face" or "irisShape" or "eyeTexture" or CreatorCatalog.RightIrisField or "eyebrow" or "glasses" or "eyelid" or "upperLash" or "lowerLash" or "lipColor";
     }
 
     private void OpenCatalog(
@@ -339,20 +366,24 @@ public partial class CreatorScreen
         int patternSlot)
     {
         bool hair = catalogField.StartsWith("hair", StringComparison.Ordinal);
-        var popupSize = hair ? HairPopoverSize : CatalogPopoverSize;
+        bool faceBrowser = IsFaceBrowser(catalogField);
+        bool largePreview = faceBrowser || catalogField == "eyeHighlight";
+        var popupSize = hair || faceBrowser ? HairPopoverSize : CatalogPopoverSize;
         var content = OpenCreatorPopover(trigger, popupSize);
         content.AccessibilityName = label;
         var overlay = _creatorPopover;
         LineEdit? search = null;
-        if (hair)
+        string query = hair ? _hairSearch : "";
+        if (hair || faceBrowser)
         {
+            string prompt = hair ? "Search hairstyle number" : "Search by number";
             search = new LineEdit
             {
-                PlaceholderText = "Search hairstyle number",
-                Text = _hairSearch,
+                PlaceholderText = prompt,
+                Text = query,
                 ClearButtonEnabled = true,
                 CustomMinimumSize = new(0, HairSearchHeight),
-                AccessibilityName = "Search hairstyle number"
+                AccessibilityName = prompt
             };
             content.AddChild(search);
         }
@@ -368,15 +399,19 @@ public partial class CreatorScreen
         content.AddChild(scroll);
         var grid = new GridContainer
         {
-            Columns = CatalogGridColumns,
+            Columns = largePreview ? FaceGridColumns : CatalogGridColumns,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         grid.AddThemeConstantOverride("h_separation", CatalogGridSeparation);
         grid.AddThemeConstantOverride("v_separation", CatalogGridSeparation);
         scroll.AddChild(grid);
-        var selectionLabel = Text(content, "", CatalogSelectionFontSize);
-        selectionLabel.Modulate = Muted;
-        selectionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        Label? selectionLabel = null;
+        if (!faceBrowser)
+        {
+            selectionLabel = Text(content, "", CatalogSelectionFontSize);
+            selectionLabel.Modulate = Muted;
+            selectionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        }
 
         void Populate(bool focusSelection)
         {
@@ -391,12 +426,14 @@ public partial class CreatorScreen
             }
 
             var filtered = options.Where(
-                option => !hair || _hairSearch.Length == 0 || option.Id.ToString("00").Contains(_hairSearch, StringComparison.Ordinal));
+                option => query.Length == 0 || option.Id.ToString("00").Contains(query, StringComparison.Ordinal));
             Button? selectedButton = null;
             foreach (var choice in filtered)
             {
                 bool hasThumbnail = CatalogHasThumbnail(catalogField, choice);
-                var button = CreateCatalogTile(choice, selected, hasThumbnail);
+                var button = CreateCatalogTile(choice, selected, hasThumbnail, largePreview);
+                if (faceBrowser)
+                    button.TooltipText = "";
                 grid.AddChild(button);
                 if (hasThumbnail && choice.Name is not null)
                     RegisterCatalogThumbnail(new(button, catalogField, choice, Document.Gender, scroll) { PatternSlot = patternSlot });
@@ -413,7 +450,8 @@ public partial class CreatorScreen
                         return;
                     }
 
-                    selectionLabel.Text = choice.Name;
+                    if (selectionLabel is not null)
+                        selectionLabel.Text = choice.Name;
                     foreach (var tile in grid.GetChildren().OfType<Button>())
                     {
                         bool active = tile == button;
@@ -422,12 +460,11 @@ public partial class CreatorScreen
                     }
                 };
             }
-            var selectedChoice = options.FirstOrDefault(
-                option => option.Id == selected);
-            selectionLabel.Text = selectedChoice.Name ?? $"Unavailable ({selected})";
+            if (selectionLabel is not null)
+                selectionLabel.Text = options.Find(option => option.Id == selected).Name ?? $"Unavailable ({selected})";
             if (grid.GetChildCount() == 0)
             {
-                Text(grid, "No hairstyles", CatalogSelectionFontSize);
+                Text(grid, hair ? "No hairstyles" : "No matches", CatalogSelectionFontSize);
             }
             else
             {
@@ -441,7 +478,9 @@ public partial class CreatorScreen
         {
             void Search(string searchText)
             {
-                _hairSearch = searchText.Trim();
+                query = searchText.Trim();
+                if (hair)
+                    _hairSearch = query;
                 scroll.ScrollVertical = 0;
                 Populate(false);
                 search.GrabFocus();
@@ -450,7 +489,7 @@ public partial class CreatorScreen
             search.TextSubmitted += Search;
             search.TextChanged += searchText =>
             {
-                if (searchText.Length == 0)
+                if (faceBrowser || searchText.Length == 0)
                 {
                     Search(searchText);
                 }
@@ -477,14 +516,14 @@ public partial class CreatorScreen
         }
     }
 
-    private Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, bool hasThumbnail)
+    private Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, bool hasThumbnail, bool largePreview = false)
     {
         var button = new Button
         {
             Name = $"CatalogChoice{choice.Id}",
             Text = hasThumbnail && choice.Name is not null ? "…" : choice.Name,
             ExpandIcon = true,
-            CustomMinimumSize = new(CatalogTileWidth, CatalogTileHeight),
+            CustomMinimumSize = new(CatalogTileWidth, largePreview ? FaceTileHeight : CatalogTileHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             AccessibilityName = choice.Name,
             TooltipText = choice.Name,
@@ -495,6 +534,12 @@ public partial class CreatorScreen
         button.AddThemeStyleboxOverride("normal", style);
         string caption = hasThumbnail ? choice.Id.ToString("00") : "";
         var text = Text(button, caption, CatalogCaptionFontSize);
+        if (largePreview)
+        {
+            button.IconAlignment = HorizontalAlignment.Center;
+            text.AddThemeConstantOverride("outline_size", FaceCaptionOutlineSize);
+            text.AddThemeColorOverride("font_outline_color", Surface);
+        }
         text.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
         text.OffsetLeft = CatalogCaptionLeft;
         text.OffsetTop = CatalogCaptionTop;

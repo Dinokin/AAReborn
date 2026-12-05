@@ -22,6 +22,32 @@ internal sealed partial class CreatorDocument
     private const string PersonalityField = "personality";
     internal const int NativeTanChoiceCount = 6;
 
+    private sealed record FaceParts(CreatorLook Look, CharacterAppearanceSettings? Appearance, int Face, Dictionary<string, SortedSet<int>> Slots);
+    private FaceParts? _faceParts;
+
+    internal List<CreatorCatalog.Choice> FacePartChoices(string field)
+    {
+        int face = (int)Get("face");
+        if (_faceParts is null || !ReferenceEquals(_faceParts.Look, CurrentLook) || _faceParts.Face != face || !ReferenceEquals(_faceParts.Appearance, Appearance))
+        {
+            var overrides = CardModelOverrides.FromMember(ToMember());
+            _faceParts = new(CurrentLook, Appearance, face, CreatorCatalog.ReadFaceSlots(Gender, face, overrides));
+        }
+
+        var choices = new List<CreatorCatalog.Choice>();
+        _faceParts.Slots.TryGetValue(field, out var ids);
+        if (field is "eyelid" or "upperLash" or "lowerLash" && ids?.Contains(0) != true)
+            choices.Add(new(0, "None") { IsEmpty = true });
+        if (ids is not null)
+        {
+            string label = FieldsByKey[field].Label;
+            foreach (int id in ids)
+                choices.Add(new(id, $"{label} {id:00}") { FaceSlot = face });
+        }
+
+        return choices;
+    }
+
     public string Id
     {
         get;
@@ -186,16 +212,16 @@ internal sealed partial class CreatorDocument
             "eyelid",
             "Eyelids",
             OriginalCardFields.Eyelid,
-            7), new(
+            byte.MaxValue), new(
                 "upperLash",
                 "Upper lashes",
                 OriginalCardFields.UpperLash,
-                7),
+                byte.MaxValue),
         new(
             "lowerLash",
             "Lower lashes",
             OriginalCardFields.LowerLash,
-            7),
+            byte.MaxValue),
         new(
             "mole0",
             "Upper left mole",
@@ -218,7 +244,7 @@ internal sealed partial class CreatorDocument
             "lipColor",
             "Lip color",
             OriginalCardFields.LipColor,
-            7), new("lipOpacity", "Lip opacity", OriginalCardFields.LipOpacity),
+            byte.MaxValue), new("lipOpacity", "Lip opacity", OriginalCardFields.LipOpacity),
         new(
             "glasses",
             "Glasses",

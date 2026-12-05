@@ -61,8 +61,6 @@ internal static partial class CharacterModel
     private const int CardEyelidOffset = OriginalCardFields.Eyelid;
     private const int CardUpperLashOffset = OriginalCardFields.UpperLash;
     private const int CardLowerLashOffset = OriginalCardFields.LowerLash;
-    private const char LastIrisFrameSuffix = '3';
-    private const char LastFaceLayerFrameSuffix = '7';
     private const int CardMoleOffset = OriginalCardFields.Mole0;
     private const int EditingClipOffset = 4;
     private const string CreatorSourceFrameMetadata = "creator_source_frame";
@@ -150,7 +148,7 @@ internal static partial class CharacterModel
         var cardFields = nativeCardBytes.AsSpan(previewLength);
         var outfit = CharacterAppearanceState.Uniform.ReadOutfit(member);
         var male = member.ModelGender == 0;
-        var colors = new Appearance(cardFields, outfit, male, 1, 0, null, false, false);
+        var colors = new Appearance(cardFields, outfit, male, 1, 0, CardModelOverrides.FromMember(member), false, false);
         var model = new Node3D
         {
             Name = "CatalogHead"
@@ -171,7 +169,17 @@ internal static partial class CharacterModel
             var faceEditName = male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa";
             var faceEdit = Assets.Instance.ReadMember(Maker, faceEditName);
             var facePose = CharacterAppearanceMotion.ApplyFace(faceFrames, faceMotion, faceEdit, cardFields, null).Pose;
-            AddMeshes(model, face, faceRoot, head, colors, name => FaceFrame(name, prefix, colors), pose: facePose);
+            var anchors = AddMeshes(model, face, faceRoot, head, colors, name => FaceFrame(name, prefix, colors), pose: facePose);
+            byte glassesSlot = cardFields[OriginalCardFields.Glasses];
+            if (glassesSlot != 0 && anchors.TryGetValue(GlassesAnchorName, out var anchor))
+            {
+                string name = $"AS00_3{glassesSlot - 1}_00_00.xx";
+                if (ReadModelBytes(Maker, name, "jg2e01_", null) is { } glassesBytes)
+                {
+                    var glasses = ParseModel(name, glassesBytes);
+                    AddMeshes(model, glasses, Attachment(glasses, GlassesAnchorName), anchor, colors, ModelVisibility(glasses, static frame => frame.Contains("_O_", StringComparison.Ordinal)));
+                }
+            }
             if (hairPart is { } part && ReadHair(HairKey.FromCard(cardFields, member.ModelHair, part) with { Flip = 0 }, null) is { } hair)
             {
                 var root = Attachment(hair.Model, "AS00_N_kami");
@@ -2129,16 +2137,29 @@ internal static partial class CharacterModel
         var framePrefix = prefix + "_O_";
         if (!name.StartsWith(framePrefix, StringComparison.Ordinal)) return false;
 
-        return name.AsSpan(FramePartNameOffset) switch
+        var part = name.AsSpan(FramePartNameOffset);
+        return part is "hokuroLU" or "hokuroRU" or "hokuroLS" or "hokuroRS" || NumberedFaceLayer(part) is not null;
+    }
+
+    internal readonly record struct FaceLayerSlot(string Field, byte Id);
+
+    internal static FaceLayerSlot? NumberedFaceLayer(ReadOnlySpan<char> part)
+    {
+        if (part.StartsWith("matugeU") && part.EndsWith("t"))
+            part = part[..^1];
+        int digits = part.Length;
+        while (digits > 0 && char.IsAsciiDigit(part[digits - 1]))
+            digits--;
+        if (!byte.TryParse(part[digits..], out byte id))
+            return null;
+
+        return part[..digits] switch
         {
-            ['m', 'e', 'L' or 'R', >= '0' and <= LastIrisFrameSuffix] => true,
-            ['m', 'e', 'h', 'i', 'L' or 'R', >= '0' and <= LastIrisFrameSuffix] => true,
-            ['m', 'e', 'r', 'e', 'f', 'L' or 'R', >= '0' and <= LastIrisFrameSuffix] => true,
-            ['m', 'a', 'b', 'u', 't', 'a', >= '0' and <= LastFaceLayerFrameSuffix] => true,
-            ['m', 'a', 't', 'u', 'g', 'e', 'U' or 'S', >= '0' and <= LastFaceLayerFrameSuffix] => true,
-            ['m', 'a', 't', 'u', 'g', 'e', 'U', >= '0' and <= LastFaceLayerFrameSuffix, 't'] => true,
-            "hokuroLU" or "hokuroRU" or "hokuroLS" or "hokuroRS" => true,
-            _ => false
+            "meL" or "meR" or "mehiL" or "mehiR" or "merefL" or "merefR" => new("irisShape", id),
+            "mabuta" => new("eyelid", id),
+            "matugeU" => new("upperLash", id),
+            "matugeS" => new("lowerLash", id),
+            _ => null
         };
     }
 

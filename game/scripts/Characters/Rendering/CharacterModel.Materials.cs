@@ -1620,6 +1620,8 @@ internal static partial class CharacterModel
                 textureBytes = Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(pack, name);
             }
             textureBytes ??= pack == "jg2p03_00_00" ? Assets.Instance.ReadRegisteredMember("jg2p03_", name) : null;
+            if (textureBytes is null && pack == MakerTextures && (name.Contains("_14_00_00_", StringComparison.Ordinal) || name.Contains("_12_00_00_", StringComparison.Ordinal)))
+                textureBytes = Assets.Instance.ReadRegisteredMember("jg2e03_", name);
 
             return textureBytes is null ? null : new AssetFile(name, textureBytes);
         }

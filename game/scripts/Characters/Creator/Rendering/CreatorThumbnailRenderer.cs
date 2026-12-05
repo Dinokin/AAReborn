@@ -16,6 +16,9 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     private const int NeutralHairPartCount = 4;
     private const int MinimumThumbnailDimension = 1;
     private const float ThumbnailFrameScale = 0.6f;
+    private const float SingleEyeFrameScale = 0.78f;
+    private const float FaceFrameScale = 0.51f;
+    private const float LipFrameScale = 0.44f;
     private readonly Rid _scenario = RenderingServer.ScenarioCreate();
     private readonly Rid _viewport = RenderingServer.ViewportCreate();
     private readonly List<Rid> _skeletons = [];
@@ -34,11 +37,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
 
     internal Image Render(CreatorThumbnailRequest request)
     {
-        var document = Neutral(
-            request.CatalogField,
-            request.ChoiceId,
-            request.Gender,
-            request.FileName);
+        var document = Neutral(request);
         if (request.EmbeddedTexture is { } embedded)
             document.EmbeddedAssets = [embedded];
 
@@ -148,21 +147,28 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             return null;
         }
 
-        if (kind is CatalogThumbnailKind.Eye or CatalogThumbnailKind.Eyebrow)
+        bool hasDetail = false;
+        if (kind is CatalogThumbnailKind.Eye or CatalogThumbnailKind.Eyebrow or CatalogThumbnailKind.Lips or CatalogThumbnailKind.Glasses)
         {
             var details = meshes.Where(DetailMesh).ToArray();
             if (details.Length > 0)
             {
                 meshes = details;
+                hasDetail = true;
             }
 
             bool DetailMesh(MeshInstance3D mesh)
             {
                 string name = mesh.Name.ToString();
 
-                return kind == CatalogThumbnailKind.Eyebrow
-                    ? name.Contains("_mayu", StringComparison.Ordinal)
-                    : name.Contains("_meL", StringComparison.Ordinal) || name.Contains("_meR", StringComparison.Ordinal);
+                return kind switch
+                {
+                    CatalogThumbnailKind.Eye => name.Contains("_O_meL", StringComparison.Ordinal),
+                    CatalogThumbnailKind.Eyebrow => name.Contains("_mayu", StringComparison.Ordinal),
+                    CatalogThumbnailKind.Lips => name.Contains("_kutibil", StringComparison.Ordinal),
+                    CatalogThumbnailKind.Glasses => name.StartsWith("AS00_O_", StringComparison.Ordinal) || name.Contains("megane", StringComparison.OrdinalIgnoreCase),
+                    _ => throw new ArgumentOutOfRangeException(nameof(kind))
+                };
             }
         }
         var bounds = meshes[0].GetAabb();
@@ -173,19 +179,32 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         }
 
         var focus = bounds.GetCenter();
-        float distance = Mathf.Max(bounds.Size.X, bounds.Size.Y) * ThumbnailFrameScale / Mathf.Tan(CharacterPreview.NativeVerticalFovRadians * 0.5f) + bounds.Size.Z * 0.5f;
+        float width = bounds.Size.X;
+        if (hasDetail && kind == CatalogThumbnailKind.Eyebrow)
+        {
+            // The brow mesh spans both sides of the face.
+            width *= 0.5f;
+            focus.X += width * 0.5f;
+        }
+        float frameScale = kind switch
+        {
+            CatalogThumbnailKind.Face => FaceFrameScale,
+            CatalogThumbnailKind.Eye when hasDetail => SingleEyeFrameScale,
+            CatalogThumbnailKind.Lips when hasDetail => LipFrameScale,
+            _ => ThumbnailFrameScale
+        };
+        float distance = Mathf.Max(width, bounds.Size.Y) * frameScale / Mathf.Tan(CharacterPreview.NativeVerticalFovRadians * 0.5f) + bounds.Size.Z * 0.5f;
 
         return new CatalogCameraFrame(focus, distance);
     }
 
-    private static CreatorDocument Neutral(
-        string catalogField,
-        int choiceId,
-        int gender,
-        string? fileName)
+    private static CreatorDocument Neutral(CreatorThumbnailRequest request)
     {
-        catalogField = CreatorCatalog.ThumbnailField(catalogField);
-        var document = CreatorDocument.New(gender);
+        string catalogField = CreatorCatalog.ThumbnailField(request.CatalogField);
+        var document = CreatorDocument.New(request.Gender);
+        document.Set("face", (uint)request.FaceSlot);
+        if (catalogField == "lipColor")
+            document.Set("lipOpacity", 100);
         for (int part = 0; part < NeutralHairPartCount; part++)
         {
             document.Set($"hair{part}", 0);
@@ -196,24 +215,24 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         if (catalogField == "outfit")
         {
             var style = OriginalWardrobeCatalog.Styles(document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks).First(
-                candidateStyle => candidateStyle.Id == choiceId);
+                candidateStyle => candidateStyle.Id == request.ChoiceId);
             var outfit = document.Wardrobe[(int)WardrobeSlot.Uniform].SelectStyle(style);
-            bool male = gender == 0;
-            if (OriginalWardrobeCatalog.DefaultPalette(male, choiceId, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is { } palette)
+            bool male = request.Gender == 0;
+            if (OriginalWardrobeCatalog.DefaultPalette(male, request.ChoiceId, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is { } palette)
                 outfit = outfit.ResetPalette(palette);
 
             document.Wardrobe[(int)WardrobeSlot.Uniform] = outfit;
         }
         else if (CreatorCatalog.EyeTextureKind(catalogField) is { } eyeKind)
         {
-            if (fileName is null)
-                document.Set(catalogField, (uint)choiceId);
+            if (request.FileName is null)
+                document.Set(catalogField, (uint)request.ChoiceId);
             else
-                document.SetEyeTextureFile(eyeKind, fileName);
+                document.SetEyeTextureFile(eyeKind, request.FileName);
         }
         else
         {
-            document.Set(catalogField, (uint)choiceId);
+            document.Set(catalogField, (uint)request.ChoiceId);
         }
 
         return document;

@@ -53,6 +53,21 @@ public partial class Assets
 
     private sealed partial class Installation
     {
+        public IEnumerable<string> MemberNames(string packPrefix)
+        {
+            IEnumerable<string> roots = [DataPath, .. EnabledSets()];
+            foreach (string root in roots)
+                foreach (string directory in Files.DirectoriesIn(root))
+                    if (Path.GetFileName(directory).StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
+                        foreach (string path in Files.FilesIn(directory))
+                            yield return Path.GetFileName(path);
+
+            foreach (string name in _packed.MemberNames(packPrefix))
+                yield return name;
+            foreach (string name in _retail.MemberNames(packPrefix))
+                yield return name;
+        }
+
         public IEnumerable<string> DataFileNames(string relative)
         {
             var directory = ResolveLoosePath(DataPath, relative);
