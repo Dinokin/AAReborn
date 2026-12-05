@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Text;
 using Godot;
 using AAReborn.Characters;
-using AAReborn.Formats.AA2U;
 
 namespace AAReborn.Formats.Original.Cards;
 
@@ -227,7 +226,7 @@ public static partial class RosterCard
         {
             imported = bytes.ToArray();
         }
-        var member = new RosterMember(
+        return new RosterMember(
             family,
             given,
             layout.Gender,
@@ -243,15 +242,6 @@ public static partial class RosterCard
             ExtendedHair = layout.Appearance?.ExtendedHair,
             Personality = layout.Appearance?.ExtendedPersonalityId ?? nativeFields[NativePersonalityOffset],
         };
-        if (layout.Appearance?.LegacyFileRules is not { Count: > 0 } legacy)
-            return member;
-
-        var source = imported ?? member.NativeCard;
-        var chunk = AauCardMetadata.MigrateFileRules(AauChunkMemory(source, layout.PreviewBytes), legacy);
-        var migrated = WriteStandalone(member, source.AsSpan(0, layout.PreviewBytes), chunk, CompressedAssets(source, layout.PreviewBytes));
-        int nativeLength = PreviewLength(migrated) + layout.NativeBytes;
-
-        return member with { NativeCard = migrated[..nativeLength], ImportedCardData = migrated };
     }
 
     internal static void WriteNative(BinaryWriter writer, RosterMember member)
