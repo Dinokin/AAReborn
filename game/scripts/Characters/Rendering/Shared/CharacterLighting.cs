@@ -9,6 +9,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed partial class CharacterLighting : Node
 {
     internal const string ToonShader = "res://game/shaders/character_toon.gdshader";
+    internal const string ToonAdditiveShader = "res://game/shaders/character_toon_additive.gdshader";
     internal const string ToonTransparentShader = "res://game/shaders/character_toon_transparent.gdshader";
     internal const string ToonTransparentNoDepthShader = "res://game/shaders/character_toon_transparent_no_depth.gdshader";
     private const uint DirectionalD3DType = 3;
@@ -90,7 +91,7 @@ internal sealed partial class CharacterLighting : Node
 
     internal static bool IsToonShader(string path)
     {
-        return path is ToonShader or ToonTransparentShader or ToonTransparentNoDepthShader;
+        return path is ToonShader or ToonAdditiveShader or ToonTransparentShader or ToonTransparentNoDepthShader;
     }
 
     internal static void ApplyTo(ReadOnlySpan<ShaderMaterial> materials, CharacterLightingBinding binding)

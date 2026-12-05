@@ -1109,6 +1109,7 @@ internal static partial class CharacterModel
             string shaderPath = (surface.Flags & SurfaceBlendMask) switch
             {
                 _ when palette == Palette.Tights => CharacterLighting.ToonTransparentNoDepthShader,
+                SurfaceAdditiveBlend => CharacterLighting.ToonAdditiveShader,
                 SurfaceAlphaBlend when (surface.Flags & SurfaceDisableDepthWrites) == 0 => CharacterLighting.ToonTransparentShader,
                 SurfaceAlphaBlend => CharacterLighting.ToonTransparentNoDepthShader,
                 SurfaceDefaultBlend when native.Color.A != 1f => CharacterLighting.ToonTransparentNoDepthShader,

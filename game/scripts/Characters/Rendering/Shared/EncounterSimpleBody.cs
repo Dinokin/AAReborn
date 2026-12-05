@@ -123,6 +123,7 @@ internal static class EncounterSimpleBody
                 cullMode = material.GetShaderParameter("two_sided").AsBool() ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Front;
                 switch (CharacterStencil.SourceShaderPath(shader))
                 {
+                    case CharacterLighting.ToonAdditiveShader:
                     case CharacterLighting.ToonTransparentShader:
                     case CharacterLighting.ToonTransparentNoDepthShader:
                         opacity = material.GetShaderParameter("opacity").AsSingle();
