@@ -6,7 +6,6 @@ internal enum AauModelRuleKind
 {
     Frame,
     Bone,
-    FrameAndBone,
     Outline,
     Shadow
 }

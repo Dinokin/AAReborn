@@ -118,7 +118,7 @@ internal sealed partial class AauCardMetadata
     {
         return kind switch
         {
-            AauModelRuleKind.Frame or AauModelRuleKind.Bone or AauModelRuleKind.FrameAndBone => MetadataTag.BnT2,
+            AauModelRuleKind.Frame or AauModelRuleKind.Bone => MetadataTag.BnT2,
             AauModelRuleKind.Outline => MetadataTag.SMOL,
             AauModelRuleKind.Shadow => MetadataTag.SMSH,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
@@ -136,7 +136,6 @@ internal sealed partial class AauCardMetadata
             {
                 AauModelRuleKind.Frame => AauTransformTarget.Frame,
                 AauModelRuleKind.Bone => AauTransformTarget.Bone,
-                AauModelRuleKind.FrameAndBone => AauTransformTarget.Frame | AauTransformTarget.Bone,
                 _ => throw new ArgumentOutOfRangeException(nameof(rule))
             };
             writer.Write((int)flags);

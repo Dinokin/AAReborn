@@ -333,7 +333,7 @@ public partial class CreatorScreen
         {
             var button = new Button
             {
-                Text = name == CreatorSection.FileOverrides ? "File Overrides" : name.ToString(),
+                Text = name == CreatorSection.FileOverrides ? "Overrides" : name.ToString(),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 CustomMinimumSize = new(0, SectionTabHeight),
                 MouseDefaultCursorShape = CursorShape.PointingHand

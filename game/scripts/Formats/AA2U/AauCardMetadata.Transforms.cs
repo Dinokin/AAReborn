@@ -52,14 +52,10 @@ internal sealed partial class AauCardMetadata
 
             var selector = new AauTransformSelector(model, name);
             var adjustment = new AauSrt(scale, rotation, translation);
-            if (block is not null && (target & (AauTransformTarget.Frame | AauTransformTarget.Bone)) != 0)
+            var transformTarget = target & (AauTransformTarget.Frame | AauTransformTarget.Bone);
+            if (block is not null && transformTarget is AauTransformTarget.Frame or AauTransformTarget.Bone)
             {
-                var kind = (target & (AauTransformTarget.Frame | AauTransformTarget.Bone)) switch
-                {
-                    AauTransformTarget.Frame => AauModelRuleKind.Frame,
-                    AauTransformTarget.Bone => AauModelRuleKind.Bone,
-                    _ => AauModelRuleKind.FrameAndBone
-                };
+                var kind = transformTarget == AauTransformTarget.Frame ? AauModelRuleKind.Frame : AauModelRuleKind.Bone;
                 block.Rows.Add(new(new(kind, model, name, "") { Transform = adjustment }, new(start, (int)reader.BaseStream.Position)));
             }
             if ((target & AauTransformTarget.Frame) != 0)
