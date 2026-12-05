@@ -133,46 +133,6 @@ internal sealed partial class AauCardMetadata
         return chunk;
     }
 
-    internal static byte[] MigrateFileRules(ReadOnlyMemory<byte> chunk, List<AauFileOverride> legacy)
-    {
-        ReadOnlyMemory<byte> metadata = chunk.IsEmpty ? NewMetadata() : chunk[TagPrefixBytes..^TagBytes];
-        int contentStart = EndOfBlobList(metadata.Span, allowLegacy: true);
-        int version = BinaryPrimitives.ReadInt32LittleEndian(metadata.Span[TagBytes..]);
-        var styles = chunk.IsEmpty ? null : ReadStyleLayout(chunk) ?? throw new InvalidDataException("Could not migrate file overrides for this card's AA2U styles.");
-        var kinds = legacy.ToLookup(static rule => rule.Kind);
-        using var output = new MemoryStream();
-        using var writer = new BinaryWriter(output);
-        int copied = 0;
-        if (styles is null)
-            MergeStyle(contentStart, metadata.Length);
-        else
-            foreach (var style in styles.Records)
-                MergeStyle(style.Start < 0 ? contentStart : style.Start + TagBytes + StyleNameBytes, style.End);
-
-        writer.Write(metadata.Span[copied..]);
-
-        return CreateMetadataChunk(output.GetBuffer().AsSpan(0, (int)output.Length));
-
-        void MergeStyle(int start, int end)
-        {
-            writer.Write(metadata.Span[copied..start]);
-            var contents = metadata[start..end];
-            foreach (var group in kinds)
-            {
-                var parsed = new AauCardMetadata { _assetVersion = version, _editedFileKind = group.Key };
-                using var reader = new BinaryReader(BinaryFormat.Open(contents));
-                parsed.ReadTags(reader);
-                var merged = group.ToList();
-                foreach (var rule in parsed.ImportedFileOverrides)
-                    if (rule.Kind == group.Key)
-                        merged.Add(rule);
-                contents = parsed.ReplaceRuleBlocks(contents, group.Key, merged);
-            }
-            writer.Write(contents.Span);
-            copied = end;
-        }
-    }
-
     private static void WriteMetadataChunk(Span<byte> chunk, ReadOnlySpan<byte> metadata)
     {
         BinaryPrimitives.WriteInt32BigEndian(chunk, metadata.Length);
