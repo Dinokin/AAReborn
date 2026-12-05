@@ -173,7 +173,6 @@ public partial class CreatorScreen
     {
         CloseCreatorPopover(false);
         CloseModuleVariables();
-        _moduleVariableDrafts.Clear();
         SavePropertyScroll();
         _history.EndGesture();
         _commitFocusedAauSliderAmount = null;
@@ -226,6 +225,7 @@ public partial class CreatorScreen
                 BuildOverrides();
                 break;
         }
+        FitInspector();
         RestorePropertyScroll();
     }
 
@@ -419,9 +419,7 @@ public partial class CreatorScreen
                 CustomMinimumSize = new(0, HairPartButtonHeight),
                 MouseDefaultCursorShape = CursorShape.PointingHand
             };
-            bool selected = part == _hairPartIndex;
-            var style = NavigationStyle(selected);
-            button.AddThemeStyleboxOverride("normal", style);
+            StyleTab(button, part == _hairPartIndex);
             parts.AddChild(button);
             button.Pressed += () =>
             {
@@ -433,10 +431,7 @@ public partial class CreatorScreen
                 _hairSearch = "";
                 CloseCreatorPopover(false);
                 foreach (var tab in parts.GetChildren().OfType<Button>())
-                {
-                    var tabStyle = NavigationStyle(tab == button);
-                    tab.AddThemeStyleboxOverride("normal", tabStyle);
-                }
+                    StyleTab(tab, tab == button);
                 _continuousControls.RemoveAll(hairOptions.IsAncestorOf);
                 foreach (var child in hairOptions.GetChildren())
                 {
@@ -464,17 +459,7 @@ public partial class CreatorScreen
             hair => new CreatorCatalog.Choice(hair.Id, hair.Name) { HasHairModel = hair.Model.Length > 0 }).ToList();
         string hairKey = $"hair{_hairPartIndex}";
         int selectedHairId = (int)Document.Get(hairKey);
-        CatalogChoices(
-            "Hairstyle",
-            hairKey,
-            choices,
-            selectedHairId,
-            hairId =>
-            {
-                uint hairValue = (uint)hairId;
-                Change(
-                    document => document.Set(hairKey, hairValue));
-            });
+        BuildHairCatalog(hairKey, choices, selectedHairId);
         string adjustKey = $"hairAdjust{_hairPartIndex}";
         FieldSlider(adjustKey);
         string flipKey = $"hairFlip{_hairPartIndex}";

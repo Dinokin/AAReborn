@@ -23,6 +23,11 @@ public partial class CharacterPreview : TextureRect
     private const int CameraWheelStep = 2;
     private const float MaximumFocusHeight = 22;
     private const float MaximumFocusRadius = 1.6f;
+    private const float CreatorPanRadius = 12;
+    private const float CreatorPivotDiameter = 2;
+    private const float CreatorMinimumFocusHeight = -4;
+    private const float CreatorMaximumFocusHeight = 28;
+    private const MouseButtonMask CameraDragButtons = MouseButtonMask.Left | MouseButtonMask.Right;
     internal const float CameraNearPlane = 0.1f;
     internal const float CameraFarPlane = 200;
     internal const float CreatorFocusHeight = 10.5f;
@@ -51,6 +56,7 @@ public partial class CharacterPreview : TextureRect
     private readonly CharacterPreview? _conversationView;
     private CharacterPreview? _secondParticipant;
     private TextureRect? _backdrop;
+    private Sprite3D? _creatorPivot;
     private readonly Label _unavailable = new()
     {
         Text = "3D preview unavailable",
@@ -73,6 +79,9 @@ public partial class CharacterPreview : TextureRect
     private readonly CameraTouchGestures _cameraTouch = new();
     private float _pitch;
     private float _distance;
+    private float _editorRightInset;
+    private Input.MouseModeEnum? _mouseModeBeforeDrag;
+    private Vector2 _cursorDragOrigin;
     private MeshInstance3D[] _blinkMeshes = [];
     private float _blinkClock;
     private CharacterModel.WardrobeActions? _wardrobeActions;
@@ -194,7 +203,7 @@ public partial class CharacterPreview : TextureRect
         UpdateCamera();
     }
 
-    internal void ResizeEditorViewport(Vector2I logicalSize)
+    internal void ResizeEditorViewport(float rightInset)
     {
         if (!IsInsideTree())
         {
@@ -203,13 +212,26 @@ public partial class CharacterPreview : TextureRect
 
         var scale = GetWindow().GetFinalTransform().Scale;
         float pixels = Mathf.Min(scale.X, scale.Y);
-        float pixelWidth = logicalSize.X * pixels;
+        float pixelWidth = Size.X * pixels;
         int roundedWidth = Mathf.RoundToInt(pixelWidth);
         int width = Math.Max(MinimumViewportDimension, roundedWidth);
-        float pixelHeight = logicalSize.Y * pixels;
+        float pixelHeight = Size.Y * pixels;
         int roundedHeight = Mathf.RoundToInt(pixelHeight);
         int height = Math.Max(MinimumViewportDimension, roundedHeight);
         _viewport.Size = new(width, height);
+        _editorRightInset = rightInset;
+        UpdateEditorProjection();
+    }
+
+    private void UpdateEditorProjection()
+    {
+        if (_editorRightInset <= 0 || Size.Y <= 0)
+            return;
+
+        // Shift the optical center into the unobstructed area without changing the orbit or vertical field of view.
+        float nearHeight = 2 * _camera.Near * Mathf.Tan(Mathf.DegToRad(_camera.Fov) * .5f);
+        float shift = nearHeight * .5f * _editorRightInset / Size.Y;
+        _camera.SetFrustum(nearHeight, new Vector2(shift, 0), _camera.Near, _camera.Far);
     }
 
     internal void SetEditorPoseNumber(int number)
@@ -237,7 +259,8 @@ public partial class CharacterPreview : TextureRect
 
     internal void FrameHead()
     {
-        _focus = new Vector3(0, HeadFocusHeight, 0);
+        // DEVIATION: the fixed Creator target could miss the face; frame the posed eyes when the rig supplies them.
+        _focus = ConversationTarget(EyeTargetFrame) ?? new Vector3(0, HeadFocusHeight, 0);
         _yaw = _pitch = 0;
         _distance = HeadCameraDistance;
         UpdateCamera();
@@ -288,6 +311,8 @@ public partial class CharacterPreview : TextureRect
     public override void _Ready()
     {
         VisibilityChanged += _cameraTouch.Reset;
+        if (EditorInput)
+            VisibilityChanged += EndCursorCapture;
         if (_conversationView != null)
         {
             _conversationView._secondParticipant = this;
@@ -326,7 +351,21 @@ public partial class CharacterPreview : TextureRect
         _viewport.AddChild(new WorldEnvironment { Environment = _displayEnvironment });
         _viewport.AddChild(_camera);
         _viewport.AddChild(new CharacterDrawOrder { DirectionalShadowLight = _lightingPass });
-        if (CameraCenterMarker != null)
+        if (EditorInput && LoadCameraCenter() is { } pivotTexture)
+        {
+            _creatorPivot = new Sprite3D
+            {
+                Name = "CameraCenter",
+                Texture = pivotTexture,
+                PixelSize = CreatorPivotDiameter / pivotTexture.GetWidth(),
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+                AlphaCut = SpriteBase3D.AlphaCutMode.OpaquePrepass,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                Visible = false
+            };
+            _viewport.AddChild(_creatorPivot);
+        }
+        else if (CameraCenterMarker != null)
         {
             CameraCenterMarker.Texture = LoadCameraCenter();
         }
@@ -338,6 +377,7 @@ public partial class CharacterPreview : TextureRect
 
     public override void _ExitTree()
     {
+        EndCursorCapture();
         SetGazeTargetModel(null);
         if (_conversationView != null)
         {
@@ -369,7 +409,7 @@ public partial class CharacterPreview : TextureRect
         }
         if (group == "system" && settingKey == "show_focus_point" && !GameSettings.Instance.GetValue(group, settingKey).AsBool())
         {
-            CameraCenterMarker?.Hide();
+            SetCameraMarkerVisible(false);
         }
     }
 
@@ -432,7 +472,7 @@ public partial class CharacterPreview : TextureRect
         _dirtyOutfitParts = 0;
         SetProcess(false);
         _unavailable.Hide();
-        CameraCenterMarker?.Hide();
+        SetCameraMarkerVisible(false);
         try
         {
             var lighting = _conversationView != null ? _conversationView.PrepareLighting(false) : PrepareLighting(resetCamera);
@@ -908,6 +948,9 @@ public partial class CharacterPreview : TextureRect
 
     public override void _Input(InputEvent inputEvent)
     {
+        if (_mouseModeBeforeDrag.HasValue && inputEvent is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left or MouseButton.Right } release && (release.ButtonMask & CameraDragButtons) == 0)
+            EndCursorCapture();
+
         if (EditorInput || _conversation || inputEvent is not InputEventKey keyEvent || !HandleViewShortcut(keyEvent))
         {
             return;
@@ -937,12 +980,24 @@ public partial class CharacterPreview : TextureRect
         }
         if (inputEvent is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } button)
         {
-            if (CameraCenterMarker != null)
+            bool dragging = button.Pressed || (button.ButtonMask & CameraDragButtons) != 0;
+            if (EditorInput && button.Device != InputEvent.DeviceIdEmulation)
             {
-                bool dragging = button.Pressed || (button.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right)) != 0;
-                bool showFocus = GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true;
-                CameraCenterMarker.Visible = dragging && showFocus;
+                if (button.Pressed && !_mouseModeBeforeDrag.HasValue)
+                {
+                    _cursorDragOrigin = button.Position;
+                    _mouseModeBeforeDrag = Input.MouseMode;
+                    GetWindow().FocusExited += EndCursorCapture;
+                    Input.MouseMode = Input.MouseModeEnum.Captured;
+                }
+                else if (!dragging)
+                {
+                    EndCursorCapture();
+                }
             }
+            SetCameraMarkerVisible(dragging);
+            if (CameraCenterMarker is { Visible: true })
+                UpdateCamera();
 
             return;
         }
@@ -951,12 +1006,8 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        var buttons = motion.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Right);
-        if (CameraCenterMarker != null)
-        {
-            bool showFocus = GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true;
-            CameraCenterMarker.Visible = buttons != 0 && showFocus;
-        }
+        var buttons = motion.ButtonMask & CameraDragButtons;
+        SetCameraMarkerVisible(buttons != 0);
 
         var delta = motion.Relative;
         switch (buttons)
@@ -979,6 +1030,20 @@ public partial class CharacterPreview : TextureRect
         AcceptEvent();
     }
 
+    private void EndCursorCapture()
+    {
+        if (_mouseModeBeforeDrag is not { } previousMode)
+            return;
+
+        _mouseModeBeforeDrag = null;
+        var window = GetWindow();
+        window.FocusExited -= EndCursorCapture;
+        Input.MouseMode = previousMode;
+        if (window.HasFocus())
+            WarpMouse(_cursorDragOrigin);
+        SetCameraMarkerVisible(false);
+    }
+
     private bool HandleCameraTouch(InputEvent input)
     {
         if (input is InputEventMouseMotion motion && motion.Device == InputEvent.DeviceIdEmulation)
@@ -987,11 +1052,7 @@ public partial class CharacterPreview : TextureRect
         if (_cameraTouch.Handle(input) is not { } gesture)
             return false;
 
-        if (CameraCenterMarker != null)
-        {
-            bool showFocus = GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true;
-            CameraCenterMarker.Visible = _cameraTouch.Active && showFocus;
-        }
+        SetCameraMarkerVisible(_cameraTouch.Active);
         if (gesture.Orbit != Vector2.Zero)
             OrbitCamera(gesture.Orbit);
         if (gesture.Pan != Vector2.Zero)
@@ -1021,7 +1082,8 @@ public partial class CharacterPreview : TextureRect
         }
 
         _camera.Fov = Mathf.RadToDeg(NativeVerticalFovRadians);
-        CameraCenterMarker?.Hide();
+        UpdateEditorProjection();
+        SetCameraMarkerVisible(false);
         float focusHeight = _conversation ? ConversationFocusHeight : DefaultFocusHeight;
         _focus = new Vector3(0, focusHeight, 0);
         _yaw = _pitch = 0;
@@ -1030,19 +1092,33 @@ public partial class CharacterPreview : TextureRect
         UpdateCamera();
     }
 
+    private void SetCameraMarkerVisible(bool dragging)
+    {
+        if (_creatorPivot is null && CameraCenterMarker is null)
+            return;
+
+        bool visible = dragging && (GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true);
+        if (_creatorPivot is not null)
+            _creatorPivot.Visible = visible;
+        else if (CameraCenterMarker is not null)
+            CameraCenterMarker.Visible = visible;
+    }
+
     private void UpdateCamera()
     {
         var angles = new Vector3(_pitch, _yaw, _roll);
         var orbit = Basis.FromEuler(angles);
         var cameraPosition = _focus + orbit.Z * _distance;
         _camera.Transform = new Transform3D(orbit, cameraPosition);
+        if (_creatorPivot is not null)
+            _creatorPivot.Position = _focus;
         if (CameraCenterMarker != null)
         {
             // The native marker is a two-unit billboard at the center of projection.
             float halfFov = Mathf.DegToRad(_camera.Fov) * 0.5f;
             float diameter = Size.Y / (Mathf.Tan(halfFov) * _distance);
             CameraCenterMarker.Size = new Vector2(diameter, diameter);
-            CameraCenterMarker.Position = Position + (Size - CameraCenterMarker.Size) * 0.5f;
+            CameraCenterMarker.Position = Position + (Size - CameraCenterMarker.Size - new Vector2(_editorRightInset, 0)) * 0.5f;
         }
     }
 
@@ -1052,7 +1128,9 @@ public partial class CharacterPreview : TextureRect
         var horizontal = Basis.FromEuler(angles) * new Vector3(delta.X, 0, delta.Y) * CameraTranslationSensitivity;
         float groundX = _focus.X + horizontal.X;
         float groundY = _focus.Z + horizontal.Z;
-        var ground = new Vector2(groundX, groundY).LimitLength(MaximumFocusRadius);
+        // DEVIATION: Creator uses wider pan bounds so the pivot can reach an outstretched hand.
+        var ground = new Vector2(groundX, groundY).LimitLength(EditorInput ? CreatorPanRadius : MaximumFocusRadius);
+
         _focus.X = ground.X;
         _focus.Z = ground.Y;
     }
@@ -1062,7 +1140,7 @@ public partial class CharacterPreview : TextureRect
         float distance = _distance + delta.X * CameraTranslationSensitivity;
         _distance = Mathf.Clamp(distance, MinimumCameraDistance, MaximumCameraDistance);
         float height = _focus.Y - delta.Y * CameraTranslationSensitivity;
-        _focus.Y = Mathf.Clamp(height, 0, MaximumFocusHeight);
+        _focus.Y = EditorInput ? Mathf.Clamp(height, CreatorMinimumFocusHeight, CreatorMaximumFocusHeight) : Mathf.Clamp(height, 0, MaximumFocusHeight);
     }
 
     internal static Texture2D? LoadCameraCenter()
