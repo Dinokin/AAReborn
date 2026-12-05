@@ -130,13 +130,11 @@ public partial class CreatorScreen
     private static void DisplayModelRule(TreeItem row, AauModelRule rule)
     {
         string target = rule.Material.Length > 0 ? rule.Material : rule.Frame.Length > 0 ? CreatorPoserNames.Find(rule.Frame) ?? rule.Frame : rule.Model.Length > 0 ? rule.Model : "All materials";
-        string kind = rule.Kind == AauModelRuleKind.FrameAndBone ? "Frame and bone" : rule.Kind.ToString();
         var summary = new StringBuilder();
         switch (rule.Kind)
         {
             case AauModelRuleKind.Frame:
             case AauModelRuleKind.Bone:
-            case AauModelRuleKind.FrameAndBone:
                 AppendAxes(RuleVector.Scale, rule.Transform.Scale);
                 AppendAxes(RuleVector.Rotation, rule.Transform.Rotation);
                 AppendAxes(RuleVector.Position, rule.Transform.Translation);
@@ -156,11 +154,11 @@ public partial class CreatorScreen
             default:
                 throw new ArgumentOutOfRangeException(nameof(rule));
         }
-        row.SetText(0, $"{target} · {kind}\n{summary}");
+        row.SetText(0, $"{target} · {rule.Kind}\n{summary}");
         string selector = $"{(rule.Model.Length == 0 ? "*" : rule.Model)} / {(rule.Frame.Length == 0 ? "*" : rule.Frame)}";
         if (rule.Kind is AauModelRuleKind.Outline or AauModelRuleKind.Shadow)
             selector += $" / {(rule.Material.Length == 0 ? "*" : rule.Material)}";
-        row.SetTooltipText(0, $"{kind}\n{selector}\n{summary}");
+        row.SetTooltipText(0, $"{rule.Kind}\n{selector}\n{summary}");
 
         void AppendAxes(RuleVector channel, Vector3 native)
         {
@@ -180,7 +178,7 @@ public partial class CreatorScreen
     private void BuildModelRuleFields(VBoxContainer editor, AauModelRule current, Action<AauModelRule> changed)
     {
         int index = _selectedModelRule;
-        if (current.Kind is AauModelRuleKind.Frame or AauModelRuleKind.Bone or AauModelRuleKind.FrameAndBone)
+        if (current.Kind is AauModelRuleKind.Frame or AauModelRuleKind.Bone)
         {
             var grid = new GridContainer { Columns = ModelRuleAxes.Length + 1 };
             editor.AddChild(grid);

@@ -34,7 +34,7 @@ public partial class CreatorScreen
         {
             if (existing is not null && option != existing.Kind && (existingMaterial || option is AauModelRuleKind.Outline or AauModelRuleKind.Shadow))
                 continue;
-            kind.AddItem(option == AauModelRuleKind.FrameAndBone ? "Frame and bone" : option.ToString(), (int)option);
+            kind.AddItem(option.ToString(), (int)option);
         }
         kind.Select(kind.GetItemIndex((int)(existing?.Kind ?? AauModelRuleKind.Frame)));
         content.AddChild(kind);
@@ -137,10 +137,6 @@ public partial class CreatorScreen
                             names.UnionWith(loaded.Frames);
                             break;
                         case AauModelRuleKind.Bone:
-                            names.UnionWith(loaded.Bones);
-                            break;
-                        case AauModelRuleKind.FrameAndBone:
-                            names.UnionWith(loaded.Frames);
                             names.UnionWith(loaded.Bones);
                             break;
                         case AauModelRuleKind.Outline:
