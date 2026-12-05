@@ -726,6 +726,8 @@ internal readonly record struct XxMeshStencil(byte Flags)
     private const byte OutlineWriteFlag = 4;
     private const int ReferenceShift = 3;
 
+    internal static XxMeshStencil FaceHairWriter => new((byte)Mode.WriteAlternate);
+
     internal int Reference => (Flags >> ReferenceShift) + 1;
 
     internal XxStencilOperation Operation(bool outline)

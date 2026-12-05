@@ -38,7 +38,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
     }
     internal XxMeshStencil Stencil
     {
-        get; init;
+        get; set;
     }
     internal bool CastsNativeShadow
     {

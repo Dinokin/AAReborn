@@ -11,53 +11,42 @@ namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private const int PoseArrowWidth = 26;
-    private const int PoseNumberWidth = 36;
-    private const int PoseControlGap = 2;
-    private Button _previousPose = null!;
     private Label _poseNumber = null!;
     private Button _nextPose = null!;
+    private Button _previousPose = null!;
 
     private void BuildPreviewMotionControls(HBoxContainer footer)
     {
-        var poseLabel = Text(footer, "Pose", ChromeLabelFontSize);
-        poseLabel.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        var controls = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        controls.AddThemeConstantOverride("separation", ToolbarGap);
+        footer.AddChild(controls);
+        var poseLabel = Text(controls, "Pose", ChromeLabelFontSize);
         poseLabel.Modulate = Muted;
-        var poseControls = new HBoxContainer();
-        poseControls.AddThemeConstantOverride("separation", PoseControlGap);
-        footer.AddChild(poseControls);
-        _previousPose = AddPoseArrow(next: false);
-        _poseNumber = Text(poseControls, "", ChromeControlFontSize);
+        _poseNumber = Text(controls, "", ChromeControlFontSize);
         _poseNumber.Name = "PreviewPoseNumber";
-        _poseNumber.CustomMinimumSize = new(PoseNumberWidth, 0);
-        _poseNumber.HorizontalAlignment = HorizontalAlignment.Center;
-        _poseNumber.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        _nextPose = AddPoseArrow(next: true);
+        var arrows = new VBoxContainer();
+        arrows.AddThemeConstantOverride("separation", 0);
+        controls.AddChild(arrows);
+        var arrowBackground = new StyleBoxEmpty();
+        _nextPose = AddArrow(true);
+        _previousPose = AddArrow(false);
         RefreshPreviewPoseControls();
 
-        AddPreviewToggle(
-            footer,
-            "Breathing",
-            true,
-            _preview.SetEditorBreathing);
-        AddPreviewToggle(
-            footer,
-            "Look at camera",
-            false,
-            _preview.SetEditorLookAtCamera);
-
-        Button AddPoseArrow(bool next)
+        Button AddArrow(bool next)
         {
             var button = new Button
             {
-                Name = next ? "NextPreviewPose" : "PreviousPreviewPose",
-                Text = next ? ">" : "<",
-                CustomMinimumSize = new(PoseArrowWidth, CreatorControlHeight),
-                SizeFlagsVertical = SizeFlags.ShrinkCenter,
-                AccessibilityName = next ? "Next preview pose" : "Previous preview pose"
+                AccessibilityName = next ? "Next preview pose" : "Previous preview pose",
+                Flat = true,
+                Icon = arrows.GetThemeIcon(next ? "up" : "down", "SpinBox"),
+                IconAlignment = HorizontalAlignment.Center,
+                CustomMinimumSize = new(ToolbarIconSize, CreatorControlHeight / 2)
             };
-            button.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
-            poseControls.AddChild(button);
+            button.AddThemeStyleboxOverride("normal", arrowBackground);
+            button.AddThemeStyleboxOverride("hover", arrowBackground);
+            button.AddThemeStyleboxOverride("pressed", arrowBackground);
+            button.AddThemeStyleboxOverride("disabled", arrowBackground);
+            arrows.AddChild(button);
             button.Pressed += ChangePose;
 
             return button;
@@ -79,25 +68,6 @@ public partial class CreatorScreen
         _poseNumber.Text = number.ToString(CultureInfo.InvariantCulture);
         _previousPose.Disabled = number == 0;
         _nextPose.Disabled = number == _preview.LastEditorPoseNumber;
-    }
-
-    private static void AddPreviewToggle(
-        HBoxContainer footer,
-        string label,
-        bool enabled,
-        Action<bool> changed)
-    {
-        var toggle = new CheckBox
-        {
-            Text = label,
-            ButtonPressed = enabled,
-            CustomMinimumSize = new(0, CreatorControlHeight),
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            AccessibilityName = label
-        };
-        toggle.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
-        footer.AddChild(toggle);
-        toggle.Toggled += changed.Invoke;
     }
 
     // Preview state is deliberately separate from the saved outfit choice.

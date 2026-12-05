@@ -234,7 +234,8 @@ internal sealed partial class AauCardMetadata
                     {
                         if (_tanEdits.Color.HasValue)
                             _tanBlocks!.Add(new(tagStart, (int)stream.Position));
-                        _tanColor = 0xff000000 | SwapRedBlue(tanColor);
+                        // AA2U passes TnCl directly to the renderer as an opaque ARGB color.
+                        _tanColor = 0xff000000 | tanColor;
                         _hasTanColor = true;
                     }
 

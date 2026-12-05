@@ -14,11 +14,6 @@ internal sealed partial class AauCardMetadata
     private AauTanEdits _tanEdits;
     private List<TagRange>? _tanBlocks;
 
-    private static uint SwapRedBlue(uint color)
-    {
-        return ((color & 0xff) << 16) | (color & 0xff00) | ((color >> 16) & 0xff);
-    }
-
     internal static byte[] WriteTan(ReadOnlyMemory<byte> chunk, AauTanEdits edits)
     {
         var metadata = chunk.IsEmpty ? NewMetadata() : chunk[TagPrefixBytes..^TagBytes];
@@ -38,7 +33,7 @@ internal sealed partial class AauCardMetadata
         if (edits.Color is { } color)
         {
             writer.Write((uint)MetadataTag.TnCl);
-            writer.Write(SwapRedBlue(color));
+            writer.Write(color & 0x00ffffffu);
         }
         writer.Write(metadata.Span[parsed._parsedEnd..]);
 

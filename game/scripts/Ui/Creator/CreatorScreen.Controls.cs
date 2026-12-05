@@ -103,6 +103,7 @@ public partial class CreatorScreen
         {
             FieldSlider(key);
         }
+        FaceThroughHairToggle(FaceThroughHair.Eyes);
     }
 
     private void BuildFaceBrows()
@@ -118,6 +119,25 @@ public partial class CreatorScreen
                     uint eyebrowColor = d.Get("eyebrowColor");
                     d.Set("hairColor", eyebrowColor);
                 }));
+        FaceThroughHairToggle(FaceThroughHair.Eyebrows);
+    }
+
+    private void FaceThroughHairToggle(FaceThroughHair feature)
+    {
+        var check = new CheckBox { Text = "Show through hair", ButtonPressed = ((Document.Appearance?.VisibleThroughHair ?? FaceThroughHair.None) & feature) != 0 };
+        _properties.AddChild(check);
+        check.Toggled += SetVisible;
+
+        void SetVisible(bool enabled)
+        {
+            Change(UpdateAppearance);
+
+            void UpdateAppearance(CreatorDocument document)
+            {
+                var appearance = document.Appearance ?? new CharacterAppearanceSettings();
+                document.Appearance = appearance with { VisibleThroughHair = enabled ? appearance.VisibleThroughHair | feature : appearance.VisibleThroughHair & ~feature };
+            }
+        }
     }
 
     private void BuildFaceDetails()

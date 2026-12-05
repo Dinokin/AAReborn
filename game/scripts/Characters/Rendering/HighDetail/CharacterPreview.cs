@@ -96,9 +96,6 @@ public partial class CharacterPreview : TextureRect
     private ConversationWardrobe? _conversationWardrobe;
     private CharacterFaceExpression? _conversationFace;
     private CharacterConversationAnimation? _editorAnimation;
-    private Action<bool>? _setEditorLookAtCamera;
-    private bool _editorBreathing = true;
-    private bool _editorLookAtCamera;
     private float _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
     private uint _dirtyOutfitParts;
 
@@ -251,20 +248,6 @@ public partial class CharacterPreview : TextureRect
 
         EditorPoseNumber = number;
         _editorAnimation.SelectClip(number);
-    }
-
-    internal void SetEditorBreathing(bool enabled)
-    {
-        _editorBreathing = enabled;
-        _editorAnimation?.SetBreathing(enabled);
-        _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.ApplyPose();
-        _model?.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics")?.ApplyPose();
-    }
-
-    internal void SetEditorLookAtCamera(bool enabled)
-    {
-        _editorLookAtCamera = enabled;
-        _setEditorLookAtCamera?.Invoke(enabled);
     }
 
     internal void FrameHead()
@@ -519,11 +502,12 @@ public partial class CharacterPreview : TextureRect
                 if (previousAnimation is not null)
                     _editorAnimation?.KeepBreathingPhase(previousAnimation);
 
-                SetEditorBreathing(_editorBreathing);
+                _editorAnimation?.RefreshPose();
+                built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.ApplyPose();
+                built.Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics")?.ApplyPose();
                 if (previousChest is not null)
                     built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.KeepSpringMotion(previousChest);
 
-                SetEditorLookAtCamera(_editorLookAtCamera);
                 _animateFace?.Invoke(_editorEyeOpenness, 0, 0);
             }
             _blinkMeshes = OrdinaryBlinkMeshes(built.Model);
@@ -568,7 +552,6 @@ public partial class CharacterPreview : TextureRect
         _editorAnimation = built.EditorAnimation;
         EditorPoseNumber = _editorAnimation?.CurrentClip ?? 0;
         LastEditorPoseNumber = built.LastEditorPoseNumber;
-        _setEditorLookAtCamera = built.SetEditorLookAtCamera;
         // In a shared world the two independently animated BPS rigs must still collide only with themselves.
         if (_conversationView is not null)
             _model.GetNode<CharacterPhysics>("CharacterPhysics").UseUpperCollisionLayers = true;
@@ -607,7 +590,6 @@ public partial class CharacterPreview : TextureRect
         _editorAnimation = null;
         EditorPoseNumber = 0;
         LastEditorPoseNumber = 0;
-        _setEditorLookAtCamera = null;
         _nativeBlink = new();
         SetConversationVoice(null);
     }

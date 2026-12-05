@@ -16,6 +16,7 @@ public static partial class RosterCard
     private const int LayeredAppearanceVersion = 2;
     private const int OutfitGarmentsVersion = 3;
     private const int HairDyeVersion = 4;
+    private const int FaceThroughHairVersion = 5;
     private const int ChecksumTableEntries = 256;
     private const int ChecksumByteMask = ChecksumTableEntries - 1;
     private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
@@ -30,7 +31,8 @@ public static partial class RosterCard
         AdditionalOutfits = 0x7374664F,
         ExtendedPersonality = 0x73726550,
         ExtendedHair = 0x72696148,
-        HairDyes = 0x73657944
+        HairDyes = 0x73657944,
+        FaceThroughHair = 0x6B734D46
     }
 
     private enum HairPart : byte
@@ -82,13 +84,14 @@ public static partial class RosterCard
             throw new InvalidDataException("Unsupported character appearance version.");
 
         int version = reader.ReadInt32();
-        if (version is < BaseAppearanceVersion or > HairDyeVersion)
+        if (version is < BaseAppearanceVersion or > FaceThroughHairVersion)
             throw new InvalidDataException("Unsupported character appearance version.");
 
         List<AauFileOverride>? legacyRules = null;
         CharacterMeshVisibilityOverride[]? meshVisibility = null;
         var outfits = ImmutableDictionary<WardrobeSlot, ImmutableArray<AdditionalOutfit>>.Empty;
         var dyes = ImmutableDictionary<int, HairDye>.Empty;
+        var visibleThroughHair = FaceThroughHair.None;
         int? extendedPersonality = null;
         ImmutableDictionary<int, ExtendedHairSlots>? extendedHair = null;
         while (stream.Position < stream.Length)
@@ -116,18 +119,24 @@ public static partial class RosterCard
                 case AppearanceRecord.HairDyes when version >= HairDyeVersion && dyes.IsEmpty:
                     dyes = ReadHairDyes(reader);
                     break;
+                case AppearanceRecord.FaceThroughHair when version >= FaceThroughHairVersion && visibleThroughHair == FaceThroughHair.None:
+                    visibleThroughHair = (FaceThroughHair)reader.ReadByte();
+                    if (visibleThroughHair == FaceThroughHair.None || (visibleThroughHair & ~(FaceThroughHair.Eyes | FaceThroughHair.Eyebrows)) != 0)
+                        throw new InvalidDataException("Invalid face visibility through hair.");
+                    break;
                 case AppearanceRecord.Version:
                 default:
                     throw new InvalidDataException("Invalid character appearance record.");
             }
         }
 
-        CharacterAppearanceSettings? settings = meshVisibility is null && outfits.IsEmpty && dyes.IsEmpty
+        CharacterAppearanceSettings? settings = meshVisibility is null && outfits.IsEmpty && dyes.IsEmpty && visibleThroughHair == FaceThroughHair.None
             ? null
             : new()
             {
                 MeshVisibility = meshVisibility,
                 HairDyes = dyes,
+                VisibleThroughHair = visibleThroughHair,
                 AdditionalOutfits = outfits
             };
         CharacterMeshVisibility.Validate(settings);
@@ -359,7 +368,7 @@ public static partial class RosterCard
             chunkOffset += chunkBytes;
         }
 
-        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } || member.Personality > byte.MaxValue || member.ExtendedHair is not null)
+        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } or { VisibleThroughHair: not FaceThroughHair.None } || member.Personality > byte.MaxValue || member.ExtendedHair is not null)
             WriteAppearance(writer, member);
 
         writer.Write(aauChunk);
@@ -373,7 +382,13 @@ public static partial class RosterCard
         payload.Write((uint)AppearanceRecord.Version);
         bool hasOutfits = member.Appearance is { AdditionalOutfits.IsEmpty: false };
         bool hasDyes = member.Appearance is { HairDyes.IsEmpty: false };
-        payload.Write(hasDyes ? HairDyeVersion : hasOutfits ? OutfitGarmentsVersion : BaseAppearanceVersion);
+        var visibleThroughHair = member.Appearance?.VisibleThroughHair ?? FaceThroughHair.None;
+        payload.Write(visibleThroughHair != FaceThroughHair.None ? FaceThroughHairVersion : hasDyes ? HairDyeVersion : hasOutfits ? OutfitGarmentsVersion : BaseAppearanceVersion);
+        if (visibleThroughHair != FaceThroughHair.None)
+        {
+            payload.Write((uint)AppearanceRecord.FaceThroughHair);
+            payload.Write((byte)visibleThroughHair);
+        }
         if (member.Appearance?.MeshVisibility is { } meshVisibility)
         {
             WriteAppearanceHeader(payload, AppearanceRecord.MeshVisibility, meshVisibility.Length);

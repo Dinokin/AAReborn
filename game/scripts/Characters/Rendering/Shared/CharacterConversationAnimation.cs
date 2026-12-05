@@ -13,7 +13,6 @@ internal partial class CharacterConversationAnimation : Node
     private const int MillisecondsPerSecond = 1000;
     private const int PhysicsPriority = -20;
     private const int EditorBreathingPeriodMilliseconds = 3000;
-    private const int EditorBreathingSuppressedClip = 2;
     private const int FirstSuppressedBreathingClip = 1;
     private const int LastSuppressedBreathingClip = 42;
     private const int ExtraSuppressedBreathingClip = 44;
@@ -51,7 +50,6 @@ internal partial class CharacterConversationAnimation : Node
     private ulong _boneNamesVersion = ulong.MaxValue;
     private Transform3D _initialNeckInverse;
     private Transform3D _headAdjustment = Transform3D.Identity;
-    private bool _breathingEnabled = true;
     private bool _editorAnimation;
     private CharacterModel.ConversationPose _pose = null!;
     private CharacterPhysics _physics = null!;
@@ -92,7 +90,6 @@ internal partial class CharacterConversationAnimation : Node
         if (playback.Previous is { } previous)
         {
             animation.KeepBreathingPhase(previous);
-            animation._breathingEnabled = previous._breathingEnabled;
         }
         else if (!playback.Editor)
         {
@@ -131,12 +128,6 @@ internal partial class CharacterConversationAnimation : Node
                 _PhysicsProcess(0);
             }
         }
-    }
-
-    internal void SetBreathing(bool enabled)
-    {
-        _breathingEnabled = enabled;
-        _PhysicsProcess(0);
     }
 
     internal void KeepBreathingPhase(CharacterConversationAnimation previous)
@@ -301,10 +292,9 @@ internal partial class CharacterConversationAnimation : Node
 
     private void ApplyBreathing(double delta)
     {
-        // AA2Edit 0x41B500 suppresses clip 2. The conversation routine 0x44A710 uses its own clip range.
+        // DEVIATION: AA2Edit suppresses breathing on clip 2. Creator keeps breathing active across pose changes.
         int clip = _timeline.CurrentClip;
-        bool suppressBreathing = _editorAnimation ? clip == EditorBreathingSuppressedClip : SuppressesBreathing(clip);
-        if (!_breathingEnabled || suppressBreathing || _pose.Frame("Null_kao") is not { } reference)
+        if ((!_editorAnimation && SuppressesBreathing(clip)) || _pose.Frame("Null_kao") is not { } reference)
             return;
 
         int bone = _rig.FindBone(BreathingSpineBone);

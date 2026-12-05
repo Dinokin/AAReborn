@@ -76,7 +76,6 @@ internal static partial class CharacterModel
         internal Func<int, bool>? ChangeUseCase { get; init; }
         internal CharacterConversationAnimation? EditorAnimation { get; init; }
         internal int LastEditorPoseNumber { get; init; }
-        internal Action<bool>? SetEditorLookAtCamera { get; init; }
         internal Action<double>? UpdateCardGaze { get; init; }
         internal Action<AauSliderValue[]>? UpdateAauSliders { get; init; }
         internal Action<RosterMember>? UpdateEyeTextures { get; init; }
@@ -162,6 +161,7 @@ internal static partial class CharacterModel
             var faceName = $"{prefix}_10_{cardFields[CardFaceSlotOffset]:00}_00.xx";
             var faceModelBytes = ReadModelBytes(Maker, faceName, "jg2e01_", null);
             var face = ParseModel(faceName, faceModelBytes);
+            ApplyFaceHairMask(face.Root, member.Appearance?.VisibleThroughHair ?? FaceThroughHair.None);
             var faceAttachmentName = prefix + "_N_kao";
             var faceRoot = Attachment(face, faceAttachmentName);
             var faceFrames = Frames(faceRoot);
@@ -591,6 +591,9 @@ internal static partial class CharacterModel
             {
                 var previous = overrides!.Appearance;
                 overrides.SetAppearance(appearanceSettings);
+                var changedFaceMask = (previous?.VisibleThroughHair ?? FaceThroughHair.None) ^ (appearanceSettings?.VisibleThroughHair ?? FaceThroughHair.None);
+                if (changedFaceMask != FaceThroughHair.None)
+                    colors.RefreshFaceHairMask(changedFaceMask);
                 if (previous?.HairDyes != appearanceSettings?.HairDyes)
                     colors.RefreshHairDye(previous);
                 var updatedEntries = appearanceSettings?.OutfitsFor(activeUseCase) ?? [];
@@ -630,7 +633,7 @@ internal static partial class CharacterModel
             FormattableString faceNameFormat = $"{prefix}_10_{faceSlot:D2}_00.xx";
             var faceName = FormattableString.Invariant(faceNameFormat);
             var faceFile = prepared is null ? ReadModelAsset(Maker, faceName, "jg2e01_", overrides) : null;
-            var face = prepared?.Face ?? ParseModelAsset(faceName, faceFile, overrides);
+            var face = prepared?.Face ?? (bindShape is null ? ParseFaceModelAsset(faceName, faceFile, overrides) : ParseModelAsset(faceName, faceFile, overrides));
             ruleTargets?.Add(CreatorModelTargets.Defer(face));
             var faceVisibility = FaceVisibility(face, false);
             var faceMotionName = Path.ChangeExtension(faceName, ".xa");
@@ -745,7 +748,7 @@ internal static partial class CharacterModel
             {
                 var headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
                 editorAnimation = CharacterConversationAnimation.Create(model, new(bodyRig, headAttachments, rig["a01_J_Neck_03"], physics), new(poseBytes, initialClip, BindConversationPose(), true), faceController);
-                faceController?.SetEditorCameraTracking(false);
+                faceController?.DisableEditorCameraTracking();
                 bindFaceAnimation?.Invoke((eyes, mouth, delta) =>
                 {
                     editorEyes = eyes;
@@ -1079,7 +1082,6 @@ internal static partial class CharacterModel
                 ChangeUseCase = bindShape is null || wardrobe is null ? null : ChangeUseCase,
                 EditorAnimation = editorAnimation,
                 LastEditorPoseNumber = lastEditorPoseNumber,
-                SetEditorLookAtCamera = editorAnimation is null || faceController is null ? null : faceController.SetEditorCameraTracking,
                 UpdateCardGaze = cardPose is null || faceController is null ? null : faceController.ApplyEyeGaze,
                 UpdateAauSliders = updateAauSliders,
                 UpdateEyeTextures = bindShape is null ? null : UpdateEyeTextures
@@ -1381,7 +1383,8 @@ internal static partial class CharacterModel
                 IReadOnlyDictionary<string, Transform3D> faceLocalPose = facePose.Pose;
                 var faceSkinRig = temporaryRig ?? faceRenderRig;
                 var rig = AddMeshes(meshParent, faceModel, preparedFace?.Root ?? root, head, colors, isFaceFrameVisible, pose: faceLocalPose, skinRig: faceSkinRig,
-                    blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: bindShape is not null || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel));
+                    blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: bindShape is not null || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel),
+                    editorFaceHasBrowOutline: bindShape is null ? null : Frames(faceModel.Root).Any(HasBrowOutline));
 
                 if (bindShape is not null)
                     foreach (var mesh in meshParent.GetChildren().OfType<MeshInstance3D>())
@@ -1793,14 +1796,14 @@ internal static partial class CharacterModel
         IReadOnlyDictionary<string, Transform3D>? shared = null, IReadOnlyDictionary<string, Transform3D>? pose = null, CharacterRig? skinRig = null, IReadOnlyDictionary<string, XxVertex[]>? blink = null,
         IReadOnlyDictionary<string, Transform3D>? closedPose = null, List<MeshInstance3D>? created = null, CharacterFaceAnimation? faceAnimation = null, IReadOnlyDictionary<string, MeshInstance3D>? materialSources = null,
         IReadOnlySet<string>? hiddenMaterials = null, IReadOnlyList<CharacterMeshPart>? editableMeshes = null, bool skinRigidFrames = false,
-        Dictionary<XxFrame, PreparedFrame>? preparedMeshes = null)
+        Dictionary<XxFrame, PreparedFrame>? preparedMeshes = null, bool? editorFaceHasBrowOutline = null)
     {
         appearance.CreatorTextureNames?.UnionWith(sourceModel.Textures.Keys);
         var frames = FrameTransforms(rootFrame, origin, shared, pose);
         var closedFrames = closedPose is null ? null : FrameTransforms(rootFrame, origin, shared, closedPose);
         using var skeletonPath = skinRig is null ? null : new NodePath(model is EditorOutfitMeshes ? $"../../{skinRig.Skeleton.Name}" : $"../{skinRig.Skeleton.Name}");
         skinRig?.AddFrames(rootFrame, frames, origin);
-        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, XxMeshStencil, bool, SurfaceShadowMaterialKey, CharacterDrawPass), Material>();
+        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, XxMeshStencil, FaceThroughHair, bool, SurfaceShadowMaterialKey, CharacterDrawPass), Material>();
         Dictionary<XxFrame, CharacterMeshPart>? partsByFrame = null;
         if (editableMeshes is not null)
         {
@@ -1878,6 +1881,7 @@ internal static partial class CharacterModel
 
             var hiddenSurfaces = new List<int>();
             var originalSurface = false;
+            var frameFeature = editorFaceHasBrowOutline is { } browOutline ? FaceHairFeature(frame, browOutline) : FaceThroughHair.None;
             var drawPass = frame.SortedDraw switch
             {
                 { DisableDepthTest: true } => CharacterDrawPass.SortWithoutDepthTest,
@@ -1912,8 +1916,9 @@ internal static partial class CharacterModel
                         ShadowReceiver = false
                     };
                 var shadow = new SurfaceShadowMaterialKey(surface.ShadowColor, surface.ShadowFacing, surface.ShadowBlur, surface.ShadowReceiver);
+                var editableFeature = surface.Stencil == default ? frameFeature : FaceThroughHair.None;
                 var materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff,
-                    outline, surface.Gloss, surface.SphericalGloss, surface.Flags, surface.Stencil, surface.HasShadowOverride, shadow, drawPass);
+                    outline, surface.Gloss, surface.SphericalGloss, surface.Flags, surface.Stencil, editableFeature, surface.HasShadowOverride, shadow, drawPass);
                 if (!materials.TryGetValue(materialKey, out var material))
                 {
                     var glossFrame = surface.SphericalGloss is { } gloss ? frames.GetValueOrDefault(gloss.ReferenceFrame, origin) : Transform3D.Identity;
@@ -1927,7 +1932,9 @@ internal static partial class CharacterModel
                         material = appearance.Material(
                             native,
                             new MaterialSource(sourceModel.Textures, surface),
-                            new MaterialOptions(frame.Toon, outline, glossFrame, drawPass));
+                            new MaterialOptions(frame.Toon, outline, glossFrame, drawPass) { FaceHairFeature = editableFeature });
+                        if (editableFeature != FaceThroughHair.None)
+                            appearance.TrackFaceHairMaterial(editableFeature, (ShaderMaterial)material);
                     }
 
                     materials.Add(materialKey, material);
@@ -1964,6 +1971,8 @@ internal static partial class CharacterModel
                     Stencil = frame.Surfaces[0].Stencil,
                     CastsNativeShadow = frame.CastsShadow
                 };
+                if (frameFeature != FaceThroughHair.None && instance.Stencil == default && materialSources is null)
+                    appearance.TrackFaceHairMesh(frameFeature, instance);
                 // Retained Creator meshes must keep their base visibility when display settings are applied.
                 var applyAccessorySettings = frame.Name switch
                 {
