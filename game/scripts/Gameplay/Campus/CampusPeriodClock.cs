@@ -35,10 +35,10 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
         return new(_elapsed, _idleElapsed, _skipDestination);
     }
 
-    internal void RestoreCheckpoint(CampusPeriodCheckpoint checkpoint, CampusPeriod period, bool scheduledResultShown)
+    internal void RestoreCheckpoint(CampusPeriodCheckpoint checkpoint, CampusPeriod period)
     {
         Period = period;
-        ScheduledResultShown = scheduledResultShown;
+        ScheduledResultShown = false;
         _elapsed = checkpoint.Elapsed;
         _idleElapsed = checkpoint.IdleElapsed;
         _skipDestination = checkpoint.SkipDestination;

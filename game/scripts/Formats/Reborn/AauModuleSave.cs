@@ -67,14 +67,10 @@ internal sealed record AauModuleMemberSave(IReadOnlyDictionary<string, AauStored
 
 internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStoredValue> ClassStorage, IReadOnlyDictionary<int, AauModuleMemberSave> Members)
 {
-    private const byte BaseVersion = 1;
-    private const byte ExtendedVersion = 2;
-    private const byte CompoundStorageVersion = 4;
-    private const byte WorldVersion = 5;
-    internal const int MinimumPayloadBytes = sizeof(byte) + 2 * sizeof(int);
+    private const byte Version = 6;
+    private const int MinimumPayloadBytes = sizeof(byte) + 2 * sizeof(int) + 2 * sizeof(bool);
     private const int MinimumMemberBytes = 5 * sizeof(int);
     private const int MinimumMapEntryBytes = sizeof(int) + sizeof(byte);
-    private const int MinimumSnapshotEntryBytes = 5 * sizeof(int);
     internal const int MaximumStorageDepth = 32;
     internal const int MaximumListEntries = 65536;
     internal const string ClassNameStorageKey = "class_name";
@@ -116,21 +112,15 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         return key.StartsWith(RebornStoragePrefix, StringComparison.Ordinal);
     }
 
-    internal static bool SupportsVersion(byte version)
-    {
-        return version is BaseVersion or ExtendedVersion or CompoundStorageVersion or WorldVersion;
-    }
-
     internal static AauModuleSave? Read(ReadOnlyMemory<byte> payload)
     {
-        if (payload.Length < MinimumPayloadBytes || !SupportsVersion(payload.Span[0]))
+        if (payload.Length < MinimumPayloadBytes || payload.Span[0] != Version)
             return null;
 
-        var version = payload.Span[0];
         try
         {
             var reader = new PayloadReader(payload[sizeof(byte)..]);
-            var classStorage = ReadStorage(ref reader, version);
+            var classStorage = ReadStorage(ref reader);
             var count = reader.Count(MinimumMemberBytes, ClassData.SeatCount);
             var members = new Dictionary<int, AauModuleMemberSave>(count);
             for (var index = 0; index < count; index++)
@@ -139,11 +129,11 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
                 if ((uint)seat >= ClassData.SeatCount || members.ContainsKey(seat))
                     return null;
 
-                members.Add(seat, ReadMember(ref reader, version));
+                members.Add(seat, ReadMember(ref reader));
             }
 
-            var encounter = version >= ExtendedVersion ? ReadEncounter(ref reader) : null;
-            var world = version == WorldVersion ? ReadWorld(ref reader) : null;
+            var encounter = ReadEncounter(ref reader);
+            var world = reader.Boolean() ? ReadWorld(ref reader) : null;
             if (reader.Remaining != 0 || world is not null && encounter is not null)
                 return null;
 
@@ -157,85 +147,40 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
 
     internal void Write(BinaryWriter writer)
     {
-        var version = BaseVersion;
-        if (World is not null)
-            version = WorldVersion;
-        else if (ClassStorage.Values.Any(IsCompound) || Members.Values.Any(HasExtendedStorage))
-            version = CompoundStorageVersion;
-        else if (Encounter is not null)
-            version = ExtendedVersion;
-
-        writer.Write(version);
+        writer.Write(Version);
         WriteMap(writer, ClassStorage, WriteStoredValue);
         writer.Write(Members.Count);
         foreach (var (seat, member) in Members.OrderBy(static entry => entry.Key))
         {
             writer.Write(seat);
-            WriteMember(writer, member, version);
+            WriteMember(writer, member);
         }
 
-        if (version >= ExtendedVersion)
-            WriteEncounter(writer);
-        if (World != null)
-            WriteWorld(writer, World);
+        WriteEncounter(writer);
+        writer.Write(World is not null);
+        if (World is { } world)
+            WriteWorld(writer, world);
     }
 
-    private static bool HasExtendedStorage(AauModuleMemberSave member)
+    private static AauModuleMemberSave ReadMember(ref PayloadReader reader)
     {
-        return member.CardStorage.Values.Any(IsCompound);
-    }
-
-    private static bool IsCompound(AauStoredValue stored)
-    {
-        return stored.List is not null || stored.Table is not null;
-    }
-
-    private static AauModuleMemberSave ReadMember(ref PayloadReader reader, byte version)
-    {
-        var cardStorage = ReadStorage(ref reader, version);
+        var cardStorage = ReadStorage(ref reader);
         var globals = ReadMap(ref reader);
         var modifiers = ReadMap(ref reader);
-        var member = new AauModuleMemberSave(cardStorage, globals, reader.Int32()) { Modifiers = modifiers };
-        if (version == ExtendedVersion)
-            foreach (var (key, stored) in ReadLegacyRelationships(ref reader))
-                cardStorage.TryAdd(key, stored);
-
-        return member;
+        return new(cardStorage, globals, reader.Int32()) { Modifiers = modifiers };
     }
 
-    private static void WriteMember(BinaryWriter writer, AauModuleMemberSave member, byte version)
+    private static void WriteMember(BinaryWriter writer, AauModuleMemberSave member)
     {
         WriteMap(writer, member.CardStorage, WriteStoredValue);
         WriteMap(writer, member.Globals);
         WriteMap(writer, member.Modifiers);
         writer.Write(member.ActiveStyle);
-        if (version == ExtendedVersion)
-            writer.Write(0);
     }
 
-    private static Dictionary<string, AauStoredValue> ReadLegacyRelationships(ref PayloadReader reader)
+    private static Dictionary<string, AauStoredValue> ReadStorage(ref PayloadReader reader)
     {
-        return ReadMap(ref reader, 2 * sizeof(int), ReadTargets);
-
-        static AauStoredValue ReadTargets(ref PayloadReader targets)
-        {
-            return new AauStoredValue(ReadMap(ref targets, MinimumSnapshotEntryBytes, ReadPoints));
-        }
-
-        static AauStoredValue ReadPoints(ref PayloadReader points)
-        {
-            return new AauRelationshipPoints(points.Int32(), points.Int32(), points.Int32(), points.Int32()).ToStoredValue();
-        }
-    }
-
-    private static Dictionary<string, AauStoredValue> ReadStorage(ref PayloadReader reader, byte version)
-    {
-        return ReadMap<AauStoredValue>(ref reader, MinimumMapEntryBytes, version >= CompoundStorageVersion ? ReadStoredValue : ReadStoredScalar);
-    }
-
-    private static AauStoredValue ReadStoredScalar(ref PayloadReader reader)
-    {
-        return ReadValue(ref reader);
+        return ReadMap<AauStoredValue>(ref reader, MinimumMapEntryBytes, ReadStoredValue);
     }
 
     private static AauStoredValue ReadStoredValue(ref PayloadReader reader)

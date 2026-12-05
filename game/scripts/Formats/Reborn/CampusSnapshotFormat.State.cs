@@ -7,7 +7,7 @@ namespace AAReborn.Formats.Reborn;
 
 internal static partial class CampusSnapshotFormat
 {
-    internal const byte Version = 1;
+    internal const byte Version = 2;
     private const int MaximumPayloadBytes = 8 * 1024 * 1024;
     private const int CharacterIdBytes = 16;
 
@@ -51,9 +51,6 @@ internal static partial class CampusSnapshotFormat
     private static void WriteSession(BinaryWriter writer, CampusSessionCheckpoint session)
     {
         writer.Write(session.PlaytimeMs);
-        // The two former RNG words remain reserved in version 1.
-        writer.Write(0UL);
-        writer.Write(0UL);
         WriteMap(writer, session.CharacterIds, WriteCharacterId);
         WriteMap(writer, session.RemovedCharacterIds, WriteCharacterId);
     }
@@ -63,9 +60,6 @@ internal static partial class CampusSnapshotFormat
         double playtime = reader.ReadDouble();
         if (!double.IsFinite(playtime) || playtime < 0)
             throw new InvalidDataException("Invalid saved class playtime.");
-
-        _ = reader.ReadUInt64();
-        _ = reader.ReadUInt64();
 
         return new(playtime, ReadMap(reader, ReadCharacterId), ReadMap(reader, ReadCharacterId));
     }
