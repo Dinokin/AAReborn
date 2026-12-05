@@ -583,6 +583,8 @@ internal static partial class CharacterModel
             {
                 var previous = overrides!.Appearance;
                 overrides.SetAppearance(appearanceSettings);
+                if (previous?.HairDyes != appearanceSettings?.HairDyes)
+                    colors.RefreshHairDye(previous);
                 var updatedEntries = appearanceSettings?.OutfitsFor(activeUseCase) ?? [];
                 var visibilityChanged = false;
                 foreach (var garment in outfits)
@@ -1137,7 +1139,7 @@ internal static partial class CharacterModel
 
             CreatorHairPart? BuildHair(HairKey key, byte adjustment, string rigName)
             {
-                var hairPart = prepared?.Hair.TryGetValue(key, out var loaded) == true ? loaded : ReadHair(key, overrides);
+                var hairPart = prepared?.Hair.TryGetValue(key, out var loaded) == true ? loaded : ReadHair(key, overrides, editableDye: bindAppearance is not null);
                 if (hairPart is not { } hair)
                     return null;
 
@@ -1913,7 +1915,7 @@ internal static partial class CharacterModel
                     if (animateBlink && arrays.ClosedPositions.Length == 0)
                         arrays = PrepareSkinnedBlink(arrays, closed);
 
-                    InstallSurface(mesh, sourceSurface.Indices, surfaceMaterial, arrays);
+                    InstallSurface(mesh, sourceSurface, surfaceMaterial, arrays);
                 }
                 else
                     AddSurface(mesh, sourceSurface, bones, openFrame, surfaceMaterial, skinBindSlots, fallbackBindSlot, closed, closedBones, closedFrame);

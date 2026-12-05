@@ -379,6 +379,28 @@ internal static partial class CharacterModel
             return previous is null || current is null || previous.Name != current.Name || !previous.Bytes.AsSpan().SequenceEqual(current.Bytes);
         }
 
+        private Dictionary<ShaderMaterial, int>? _hairDyeMaterials;
+
+        internal void RefreshHairDye(CharacterAppearanceSettings? previous)
+        {
+            if (_hairDyeMaterials is null)
+                return;
+
+            foreach (var (shader, part) in _hairDyeMaterials)
+            {
+                var before = previous?.HairDyes.GetValueOrDefault(part);
+                var after = AppearanceSettings?.HairDyes.GetValueOrDefault(part);
+                if (ReferenceEquals(before, after))
+                    continue;
+
+                if (before is { Stops.Length: > 1 } && after is { Stops.Length: > 1 })
+                    shader.SetShaderParameter("hair_dye", HairDyeTexture(after));
+                else
+                    foreach (var update in _paletteMaterialUpdates[shader])
+                        update();
+            }
+        }
+
         private void RefreshPaletteChannel(int offset)
         {
             if (_paletteUpdates.TryGetValue(offset, out var updates))
@@ -399,6 +421,8 @@ internal static partial class CharacterModel
                 for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
                 {
                     var material = mesh.Mesh.SurfaceGetMaterial(surface);
+                    if (material is ShaderMaterial shader)
+                        _hairDyeMaterials?.Remove(shader);
                     if (!_paletteMaterialUpdates.Remove(material, out var removed))
                     {
                         continue;
@@ -539,6 +563,7 @@ internal static partial class CharacterModel
             var (textures, surface) = source;
             var (toon, outline, glossFrame, drawPass) = options;
             bool track = options.Track;
+            var dye = surface.DyePart < 0 ? null : AppearanceSettings?.HairDyes.GetValueOrDefault(surface.DyePart);
             if (CharacterFaceEffects.IsEffectMaterial(native.Name))
             {
                 ImageTexture? effectTexture = null;
@@ -616,7 +641,7 @@ internal static partial class CharacterModel
             {
                 _ when skinTexture is not null => (skinTexture, _skin, Palette.Skin),
                 // AAU archive rules match the original member name case-sensitively.
-                "kami" => ("A00_20_00_00_00.tga", _hair, Palette.Hair),
+                "kami" => ("A00_20_00_00_00.tga", HairTint(dye), Palette.Hair),
                 "kutibil" => ($"{_prefix}_14_00_00_{_lipColor:D2}.tga", Colors.White, Palette.None),
                 "megane_00" when native.Name.StartsWith("AS00_", StringComparison.Ordinal) => ("", _glasses, Palette.None),
                 "mayu" => ("", _brows, Palette.None),
@@ -756,6 +781,11 @@ internal static partial class CharacterModel
                 : UnlitMaterial());
 
             CharacterStencil.ApplyCharacterPass(material, surface.Stencil, drawPass);
+            if (dye is { Stops.Length: > 1 } && material is ShaderMaterial dyed && layered is null)
+            {
+                dyed.SetShaderParameter("use_hair_dye", true);
+                dyed.SetShaderParameter("hair_dye", HairDyeTexture(dye));
+            }
 
             if (outline is { } edge && native.Color.A == 1f && (edge.Rate > 0 || edge.Limits.X > 0))
             {
@@ -863,6 +893,8 @@ internal static partial class CharacterModel
                         _paletteMaterialUpdates.Add(material, materialUpdates);
                     }
                     materialUpdates.Add(update);
+                    if (surface.DyePart >= 0 && layered is null && material is ShaderMaterial hairShader)
+                        (_hairDyeMaterials ??= [])[hairShader] = surface.DyePart;
                 }
             }
 
@@ -955,6 +987,11 @@ internal static partial class CharacterModel
             {
                 foreach (StringName parameter in GarmentShaderParameters)
                     shader.SetShaderParameter(parameter, replacement.GetShaderParameter(parameter));
+                if (source.Surface.DyePart >= 0)
+                {
+                    shader.SetShaderParameter("use_hair_dye", replacement.GetShaderParameter("use_hair_dye"));
+                    shader.SetShaderParameter("hair_dye", replacement.GetShaderParameter("hair_dye"));
+                }
             }
             OrderedCharacterMesh.SetOutline(currentMaterial, OrderedCharacterMesh.Outline(updated));
         }
@@ -1147,7 +1184,8 @@ internal static partial class CharacterModel
                     ramp = SkinRamp(material, native.Name);
                     break;
                 case Palette.Hair:
-                    var hairTint = RampFloor(_hair);
+                    var dye = surface.DyePart < 0 ? null : AppearanceSettings?.HairDyes.GetValueOrDefault(surface.DyePart);
+                    var hairTint = RampFloor(HairTint(dye));
                     ramp = ArchiveTexture(
                         MakerTextures,
                         "aa00_20_00_00.bmp",
@@ -1219,6 +1257,11 @@ internal static partial class CharacterModel
             }
 
             return material;
+        }
+
+        private Color HairTint(HairDye? dye)
+        {
+            return dye is null ? _hair : dye.Stops.Length == 1 ? ReadAppearanceColor(dye.Stops[0].Color) : Colors.White;
         }
 
         private ImageTexture? SkinRamp(ShaderMaterial material, string materialName)

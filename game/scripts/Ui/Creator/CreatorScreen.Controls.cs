@@ -380,21 +380,6 @@ public partial class CreatorScreen
 
     private void BuildHair()
     {
-        if (Section == CreatorSection.Color)
-        {
-            ColorField("hairColor");
-            ActionButton(
-                "Copy hair color to eyebrows",
-                () =>
-                {
-                    uint color = Document.Get("hairColor");
-                    Change(
-                        document => document.Set("eyebrowColor", color));
-                });
-
-            return;
-        }
-
         var parts = new HBoxContainer();
         var hairOptions = new VBoxContainer
         {
@@ -445,6 +430,181 @@ public partial class CreatorScreen
         _properties = properties;
     }
 
+    private readonly List<bool>[] _foldedHairColors = [[], [], [], []];
+
+    private void BuildHairDye(int part, HBoxContainer toggles)
+    {
+        var dye = Current();
+        bool gradient = dye.Stops.Length > 1;
+        var horizontal = new CheckBox { Text = "Horizontal gradient", Disabled = !gradient, ButtonPressed = gradient && dye.Horizontal };
+        toggles.AddChild(horizontal);
+        horizontal.Toggled += SetHorizontal;
+        var folded = _foldedHairColors[part];
+        if (folded.Count > dye.Stops.Length)
+            folded.RemoveRange(dye.Stops.Length, folded.Count - dye.Stops.Length);
+        while (folded.Count < dye.Stops.Length)
+            folded.Add(false);
+        Action<Color>? displaySolid = null;
+        for (int index = 0; index < dye.Stops.Length; index++)
+            AddStopControls(index);
+        if (dye.Stops.Length <= HairDye.End)
+            ActionButton("Add color", AddStop);
+        ColorControl("Shared hair color", Document.Get("hairColor"), SetSharedColor);
+        ActionButton("Copy shared hair color to eyebrows", CopyToEyebrows);
+
+        HairDye Current()
+        {
+            return Document.Appearance?.HairDyes.GetValueOrDefault(part) ?? new(false, [new(0, Document.Get("hairColor"))]);
+        }
+
+        void SetSharedColor(uint color)
+        {
+            Change(document => document.Set("hairColor", color));
+            if (Document.Appearance?.HairDyes.ContainsKey(part) != true)
+                displaySolid?.Invoke(CharacterModel.ReadAppearanceColor(color));
+        }
+
+        void CopyToEyebrows()
+        {
+            uint color = Document.Get("hairColor");
+            Change(document => document.Set("eyebrowColor", color));
+        }
+
+        void Set(HairDye? updated, bool rebuild = false)
+        {
+            Change(Apply, rebuild);
+            void Apply(CreatorDocument document)
+            {
+                var appearance = document.Appearance ?? new CharacterAppearanceSettings();
+                document.Appearance = appearance with { HairDyes = updated is null ? appearance.HairDyes.Remove(part) : appearance.HairDyes.SetItem(part, updated) };
+            }
+        }
+
+        void SetHorizontal(bool horizontal)
+        {
+            Set(Current() with { Horizontal = horizontal });
+        }
+
+        void AddStop()
+        {
+            var current = Current();
+            var stops = current.Stops;
+            if (stops.Length == 1)
+            {
+                folded.Add(false);
+                Set(current with { Horizontal = false, Stops = stops.Add(new(HairDye.End, 0xffffffff)) }, true);
+                return;
+            }
+            int widest = 1;
+            for (int index = 2; index < stops.Length; index++)
+                if (stops[index].Position - stops[index - 1].Position > stops[widest].Position - stops[widest - 1].Position)
+                    widest = index;
+            if (stops[widest].Position - stops[widest - 1].Position == 1)
+            {
+                if (stops[0].Position > 0)
+                {
+                    folded.Insert(0, false);
+                    Set(current with { Stops = stops.Insert(0, stops[0] with { Position = 0 }) }, true);
+                }
+                else
+                {
+                    folded.Add(false);
+                    Set(current with { Stops = stops.Add(stops[^1] with { Position = HairDye.End }) }, true);
+                }
+                return;
+            }
+            var left = stops[widest - 1];
+            var right = stops[widest];
+            byte middle = (byte)((left.Position + right.Position) / 2);
+            var mixed = CharacterModel.ReadAppearanceColor(left.Color).Lerp(CharacterModel.ReadAppearanceColor(right.Color), (middle - left.Position) / (float)(right.Position - left.Position));
+            folded.Insert(widest, false);
+            Set(current with { Stops = stops.Insert(widest, new(middle, mixed.ToArgb32())) }, true);
+        }
+
+        void AddStopControls(int index)
+        {
+            string label = dye.Stops.Length == 1 ? "Part color" : $"Color {index + 1}";
+            var group = new FoldableContainer { Title = $"Color {index + 1}", Folded = folded[index] };
+            _properties.AddChild(group);
+            group.FoldingChanged += collapsed => folded[index] = collapsed;
+            var fields = new VBoxContainer();
+            fields.AddThemeConstantOverride("separation", PropertiesSeparation);
+            group.AddChild(fields);
+            string removeLabel = gradient ? $"Remove {label}" : "Use shared hair color";
+            var remove = new Button { Text = "×", AccessibilityName = removeLabel, TooltipText = removeLabel, Disabled = !gradient && Document.Appearance?.HairDyes.ContainsKey(part) != true };
+            var colors = ColorControl(label, dye.Stops[index].Color, SetColor, fields);
+            colors.Row.AddChild(remove);
+            remove.Pressed += RemoveStop;
+            if (!gradient)
+                displaySolid = colors.Display;
+            if (gradient)
+            {
+                var row = new HBoxContainer();
+                fields.AddChild(row);
+                Text(row, "Position");
+                var slider = new HSlider
+                {
+                    MaxValue = HairDye.End,
+                    Step = 1,
+                    Value = dye.Stops[index].Position,
+                    Scrollable = false,
+                    AccessibilityName = $"{label} position",
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    CustomMinimumSize = new(SliderWidth, CreatorRowHeight)
+                };
+                row.AddChild(slider);
+                var percent = Text(row, $"{dye.Stops[index].Position}%", ChromeControlFontSize);
+                percent.CustomMinimumSize = new(SliderNumberWidth, CreatorRowHeight);
+                percent.HorizontalAlignment = HorizontalAlignment.Right;
+                percent.VerticalAlignment = VerticalAlignment.Center;
+                _continuousControls.Add(slider);
+                slider.DragStarted += _history.BeginGesture;
+                slider.DragEnded += _ => EndContinuousEdit();
+                slider.ValueChanged += MoveStop;
+
+                void MoveStop(double position)
+                {
+                    var current = Current();
+                    var stops = current.Stops;
+                    int minimum = index == 0 ? 0 : stops[index - 1].Position + 1;
+                    int maximum = index == stops.Length - 1 ? HairDye.End : stops[index + 1].Position - 1;
+                    byte clamped = (byte)Math.Clamp((int)position, minimum, maximum);
+                    slider.SetValueNoSignal(clamped);
+                    if (clamped == stops[index].Position)
+                        return;
+
+                    percent.Text = $"{clamped}%";
+                    Set(current with { Stops = stops.SetItem(index, stops[index] with { Position = clamped }) });
+                }
+            }
+
+            void SetColor(uint color)
+            {
+                var current = Current();
+                if (color != current.Stops[index].Color)
+                {
+                    Set(current with { Stops = current.Stops.SetItem(index, current.Stops[index] with { Color = color }) });
+                    remove.Disabled = false;
+                }
+            }
+
+            void RemoveStop()
+            {
+                var current = Current();
+                if (current.Stops.Length == 1)
+                {
+                    Set(null, true);
+                    return;
+                }
+                var stops = current.Stops.RemoveAt(index);
+                folded.RemoveAt(index);
+                if (stops.Length == 1)
+                    stops = stops.SetItem(0, stops[0] with { Position = 0 });
+                Set(current with { Stops = stops, Horizontal = stops.Length > 1 && current.Horizontal }, true);
+            }
+        }
+    }
+
     private void BuildHairOptions()
     {
         var styles = CreatorCatalog.Hairs(_hairPartIndex);
@@ -460,13 +620,16 @@ public partial class CreatorScreen
             Text = "Flip",
             ButtonPressed = Document.Get(flipKey) != 0
         };
-        _properties.AddChild(flip);
+        var toggles = new HBoxContainer();
+        _properties.AddChild(toggles);
+        toggles.AddChild(flip);
         flip.Toggled += enabled =>
         {
             uint flipFlag = enabled ? 1u : 0u;
             Change(
                 document => document.Set(flipKey, flipFlag));
         };
+        BuildHairDye(_hairPartIndex, toggles);
 
         void SelectHair(int slot)
         {
@@ -983,12 +1146,14 @@ public partial class CreatorScreen
                 d => d.Set(key, selectedColor)));
     }
 
-    private void ColorControl(string label, uint packedColor, Action<uint> changed)
+    private readonly record struct ColorControlRow(HBoxContainer Row, Action<Color> Display);
+
+    private ColorControlRow ColorControl(string label, uint packedColor, Action<uint> changed, VBoxContainer? section = null)
     {
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", ChoiceRowSeparation);
-        _properties.AddChild(row);
-        var text = Text(row, label);
+        (section ?? _properties).AddChild(row);
+        var text = Text(row, section is null ? label : "Color");
         text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         text.VerticalAlignment = VerticalAlignment.Center;
         var swatch = new Button
@@ -1064,6 +1229,8 @@ public partial class CreatorScreen
                 DisplayColor(color);
             }
         };
+
+        return new(row, DisplayColor);
     }
 
     private void Choice(

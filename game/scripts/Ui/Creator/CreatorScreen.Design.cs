@@ -6,7 +6,7 @@ namespace AAReborn.Ui.Creator;
 public partial class CreatorScreen
 {
     private static readonly CreatorSection[] FaceSections = [CreatorSection.Shape, CreatorSection.Eyes, CreatorSection.Brows, CreatorSection.Details];
-    private static readonly CreatorSection[] HairSections = [CreatorSection.Style, CreatorSection.Color];
+    private static readonly CreatorSection[] HairSections = [CreatorSection.Style];
     private static readonly CreatorSection[] ClothingSections = [CreatorSection.Outfit, CreatorSection.Colors, CreatorSection.Meshes];
     private static readonly CreatorSection[] PersonalitySections = [CreatorSection.Character, CreatorSection.Traits, CreatorSection.Preferences];
     private static readonly CreatorSection[] AauSections = [CreatorSection.Sliders, CreatorSection.FileOverrides, CreatorSection.Styles, CreatorSection.Modules];

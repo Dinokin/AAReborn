@@ -23,7 +23,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
     private const int RgbChannels = 3;
     private const string LowTextureArchive = "jg2p03_00_00";
     private readonly record struct Palette(Color Tint, Vector3 Fill, bool Flat = false);
-    private readonly record struct MaterialKey(string Model, string Material, bool TwoSided, byte SurfaceFlags, byte Cutoff, XxMeshStencil Stencil);
+    private readonly record struct MaterialKey(string Model, string Material, bool TwoSided, byte SurfaceFlags, byte Cutoff, XxMeshStencil Stencil, int DyePart);
     private readonly record struct TextureSource(string Name, byte[]? Bytes);
     private sealed record PreparedMaterial(string TextureName, Image? TextureImage, Color AlbedoColor, bool EyeHighlight);
 
@@ -85,13 +85,15 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
     private void Prepare(XxModel sourceModel, XxMaterial native, XxSurface surface)
     {
-        var materialKey = new MaterialKey(sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff, surface.Stencil);
+        var materialKey = new MaterialKey(sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff, surface.Stencil, surface.DyePart);
         if (_prepared.ContainsKey(materialKey))
             return;
 
         int separator = native.Name.IndexOf("_M_", StringComparison.Ordinal);
         string part = separator >= 0 ? native.Name[(separator + MaterialSeparatorLength)..] : native.Name;
         var palette = SelectPalette(part);
+        if (surface.DyePart >= 0 && colors.Overrides?.Appearance?.HairDyes.GetValueOrDefault(surface.DyePart) is { } dye)
+            palette = new(dye.Stops.Length == 1 ? CharacterModel.ReadAppearanceColor(dye.Stops[0].Color) : Colors.White, Vector3.Zero);
         int skinColumn = SkinColumn(sourceModel.Name, native.Name);
         if (skinColumn >= 0)
             palette = null;
@@ -168,7 +170,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
     internal Material Get(XxModel sourceModel, XxMaterial native, XxSurface surface)
     {
-        var materialKey = new MaterialKey(sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff, surface.Stencil);
+        var materialKey = new MaterialKey(sourceModel.Name, native.Name, surface.TwoSided, surface.Flags, surface.AlphaCutoff, surface.Stencil, surface.DyePart);
         if (_materials.TryGetValue(materialKey, out var cached))
             return cached;
 
@@ -197,6 +199,13 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             texture.ResourceName = prepared.TextureName;
         }
 
+        if (surface.DyePart >= 0 && colors.Overrides?.Appearance?.HairDyes.GetValueOrDefault(surface.DyePart) is { Stops.Length: > 1 } dye)
+        {
+            material.DetailEnabled = true;
+            material.DetailUVLayer = BaseMaterial3D.DetailUV.UV2;
+            material.DetailBlendMode = BaseMaterial3D.BlendModeEnum.Mul;
+            material.DetailAlbedo = CharacterModel.HairDyeTexture(dye);
+        }
         CharacterStencil.Apply(material, surface.Stencil);
         _materials.Add(materialKey, material);
 

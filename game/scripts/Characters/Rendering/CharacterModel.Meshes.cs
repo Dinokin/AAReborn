@@ -91,7 +91,7 @@ internal static partial class CharacterModel
         }
     }
 
-    internal static HairPart? ReadHair(HairKey key, CardModelOverrides? overrides, bool lowDetail = false)
+    internal static HairPart? ReadHair(HairKey key, CardModelOverrides? overrides, bool lowDetail = false, bool editableDye = false)
     {
         return ReadSlot(key.Slot) ?? (key.Slot > byte.MaxValue ? ReadSlot(key.Fallback) : null);
 
@@ -136,11 +136,12 @@ internal static partial class CharacterModel
                 return null;
             }
 
+            var hairModel = ParseModelAsset(name, hair, overrides);
+            if (editableDye || overrides?.Appearance?.HairDyes.ContainsKey(key.Part) == true)
+                PrepareHairDye(hairModel, key.Part, lowDetail);
             if (lowDetail)
             {
-                XxModel lowDetailHairModel = ParseModelAsset(name, hair, overrides);
-
-                return new HairPart(lowDetailHairModel, null, null)
+                return new HairPart(hairModel, null, null)
                 {
                     Kys = ReadModelBytes(pack, Path.ChangeExtension(name, ".kys"), null, overrides),
                 };
@@ -151,7 +152,6 @@ internal static partial class CharacterModel
                 ? (overrides is null ? Assets.Instance.ReadMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes)
                 : null;
 
-            XxModel hairModel = ParseModelAsset(name, hair, overrides);
             string hairPhysicsName = Path.ChangeExtension(name, ".bps");
             BpsModel? hairPhysics = ReadPhysics(
                 pack,
@@ -230,7 +230,7 @@ internal static partial class CharacterModel
 
         SurfacePose? blink = mesh.GetBlendShapeCount() != 0 ? new(closedBones, closedFrame, closed) : null;
         var arrays = PrepareSurface(surface, new(bones, frame), new(slots, fallback), blink);
-        InstallSurface(mesh, surface.Indices, material, arrays);
+        InstallSurface(mesh, surface, material, arrays);
     }
 
     private static SurfaceArrays PrepareSurface(XxSurface surface, SurfacePose pose, SkinPalette palette, SurfacePose? blink = null)
@@ -325,14 +325,16 @@ internal static partial class CharacterModel
         return new(positions, normals, uvs, skinIndices, skinWeights, closedPositions, closedNormals);
     }
 
-    private static void InstallSurface(ArrayMesh mesh, int[] indices, Material material, SurfaceArrays surface)
+    private static void InstallSurface(ArrayMesh mesh, XxSurface source, Material material, SurfaceArrays surface)
     {
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = surface.Positions;
         arrays[(int)Mesh.ArrayType.Normal] = surface.Normals;
         arrays[(int)Mesh.ArrayType.TexUV] = surface.Uvs;
-        arrays[(int)Mesh.ArrayType.Index] = indices;
+        arrays[(int)Mesh.ArrayType.Index] = source.Indices;
+        if (source.DyeCoordinates is { } dyeCoordinates)
+            arrays[(int)Mesh.ArrayType.TexUV2] = dyeCoordinates;
         if (surface.SkinIndices.Length != 0)
         {
             arrays[(int)Mesh.ArrayType.Bones] = surface.SkinIndices;
