@@ -25,22 +25,23 @@ internal sealed class CreatorThumbnailCache
         return Convert.ToHexString(digest);
     }
 
-    internal static string Key(
-        string catalogField,
-        int choiceId,
-        int gender,
-        string? fileName = null,
-        int patternSlot = 0)
+    internal static string Key(string catalogField, CreatorCatalog.Choice choice, int gender, int patternSlot)
     {
         catalogField = CreatorCatalog.ThumbnailField(catalogField);
-        string identity = fileName is null ? choiceId.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"file/{fileName}";
+        string identity = choice.FileName is null ? choice.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"file/{choice.FileName}";
+        if (choice.EmbeddedTexture is { } embedded)
+            identity += $"/{CreatorAssetDependency.Hash(embedded.Bytes)}";
         string variant = catalogField switch
         {
             "outfit" => "/visibility-materials-v3",
             "skirtPattern" or "underwearPattern" => $"/slot/{patternSlot}/swatch-v1",
+            "irisShape" or "eyebrow" or "eyelid" or "upperLash" or "lowerLash" when choice.FaceSlot != 0 => $"/face/{choice.FaceSlot}",
+            "eyeTexture" when choice.FileName is not null => "/external-v2",
             _ => ""
         };
         string recipeIdentity = $"{Recipe}/{catalogField}/{identity}/{gender}" + variant;
+        if (catalogField is "face" or "irisShape" or "eyeTexture" or "eyeHighlight" or "eyebrow" or "glasses" or "eyelid" or "upperLash" or "lowerLash" or "lipColor")
+            recipeIdentity += "/closeup-v1";
 
         return Hash(recipeIdentity);
     }

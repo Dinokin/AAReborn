@@ -126,6 +126,16 @@ internal sealed class PpxAssetIndex
         return _directory.FindPacks(packPrefix, NormalizeName(member));
     }
 
+    internal IEnumerable<string> MemberNames(string packPrefix)
+    {
+        foreach (var key in _directory.Members.Keys)
+            if (key.Pack.StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
+                yield return key.Name;
+        foreach (var key in _directory.Aliases.Keys)
+            if (key.Pack.StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
+                yield return key.Name;
+    }
+
     internal byte[]? Read(string pack, string member)
     {
         var key = new MemberKey(NormalizePack(pack), NormalizeName(member));

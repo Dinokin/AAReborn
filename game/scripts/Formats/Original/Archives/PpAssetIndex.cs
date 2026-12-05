@@ -71,6 +71,14 @@ internal sealed class PpAssetIndex
         return _packNames.Where(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
 
+    internal IEnumerable<string> MemberNames(string prefix)
+    {
+        foreach (string pack in Packs(prefix))
+            if (_packs[pack + ".pp"].Directory(_files) is { } archive)
+                foreach (string member in archive.Members.Keys)
+                    yield return member;
+    }
+
     internal byte[]? Read(string pack, string member)
     {
         if (!pack.EndsWith(".pp", StringComparison.OrdinalIgnoreCase))

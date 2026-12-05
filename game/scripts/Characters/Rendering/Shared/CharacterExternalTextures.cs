@@ -12,7 +12,6 @@ internal enum ExternalTextureKind
 
 internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? RightEye, AssetFile? Highlight)
 {
-    internal const int StockIrisCount = 7;
     internal const string IrisDirectory = "texture/eye";
     private const string StockIrisArchive = "jg2e03_00_00";
 
@@ -25,24 +24,23 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
 
     internal static int StockIrisIndex(string name)
     {
-        for (int slot = 0; slot < StockIrisCount; slot++)
-        {
-            if (name.Equals(StockIrisFile(0, slot), StringComparison.OrdinalIgnoreCase) ||
-                name.Equals(StockIrisFile(1, slot), StringComparison.OrdinalIgnoreCase))
-                return slot;
-        }
+        const string prefix = "A00_12_00_00_";
+        if (name.Length > prefix.Length + 4 && name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase) &&
+            byte.TryParse(name.AsSpan(prefix.Length, name.Length - prefix.Length - 4), out byte slot) &&
+            name.Equals(StockIrisFile(char.ToUpperInvariant(name[0]) == 'S' ? 0 : 1, slot), StringComparison.OrdinalIgnoreCase))
+            return slot;
 
         return -1;
     }
 
-    internal static bool MatchesStockIris(string name, byte[]? embedded)
+    internal static bool MatchesStockIris(int gender, string name, byte[]? embedded)
     {
-        if (StockIrisIndex(name) < 0)
+        if (StockIrisIndex(name) < 0 || char.ToUpperInvariant(name[0]) != (gender == 0 ? 'S' : 'A') || PackedTexture(name) is not { } packed)
             return false;
 
         byte[]? external = embedded ?? Assets.Instance?.ReadDataFile($"{IrisDirectory}/{name}");
 
-        return external is null || external.AsSpan().SequenceEqual(Assets.Instance?.ReadMember(StockIrisArchive, name));
+        return external is null || external.AsSpan().SequenceEqual(packed);
     }
 
     internal static byte[]? ReadPackedIris(string path)
@@ -51,7 +49,12 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
             return null;
 
         string name = path[(IrisDirectory.Length + 1)..];
-        return StockIrisIndex(name) < 0 ? null : Assets.Instance?.ReadMember(StockIrisArchive, name);
+        return StockIrisIndex(name) < 0 ? null : PackedTexture(name);
+    }
+
+    private static byte[]? PackedTexture(string name)
+    {
+        return Assets.Instance?.ReadGlobalTexture(name) ?? Assets.Instance?.ReadMember(StockIrisArchive, name) ?? Assets.Instance?.ReadRegisteredMember("jg2e03_", name);
     }
 
     internal static CharacterExternalTextures Resolve(NativeEyeTexturePaths selections, CardModelOverrides? overrides)

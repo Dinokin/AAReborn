@@ -67,7 +67,7 @@ internal sealed partial class CreatorDocument
             {
                 string path = $"{CharacterExternalTextures.IrisDirectory}/{left}";
                 var embedded = EmbeddedIrisTextures().FirstOrDefault(asset => asset.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
-                if (CharacterExternalTextures.MatchesStockIris(left, embedded?.Bytes))
+                if (CharacterExternalTextures.MatchesStockIris(Gender, left, embedded?.Bytes))
                 {
                     left = "";
                     right = "";

@@ -200,6 +200,11 @@ public partial class Assets : Node
         return TrackCreatorPacks(packPrefix, name, matchingPacks);
     }
 
+    internal IEnumerable<string> MemberNames(string packPrefix)
+    {
+        return _installation?.MemberNames(packPrefix) ?? [];
+    }
+
     internal byte[]? ReadClothingPattern(int slot, int pattern, bool skirt)
     {
         var patternStyleKey = slot.ToString();

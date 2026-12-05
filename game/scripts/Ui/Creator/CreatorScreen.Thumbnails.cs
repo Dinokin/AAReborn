@@ -26,24 +26,7 @@ public partial class CreatorScreen
             get; init;
         }
 
-        internal string CacheKey
-        {
-            get
-            {
-                if (_cacheKey is not null)
-                    return _cacheKey;
-
-                string? fileIdentity = Choice.EmbeddedTexture is { } embedded
-                    ? $"{Choice.FileName}/{CreatorAssetDependency.Hash(embedded.Bytes)}" : Choice.FileName;
-
-                return _cacheKey = CreatorThumbnailCache.Key(
-                    CatalogField,
-                    Choice.Id,
-                    Gender,
-                    fileIdentity,
-                    PatternSlot);
-            }
-        }
+        internal string CacheKey => _cacheKey ??= CreatorThumbnailCache.Key(CatalogField, Choice, Gender, PatternSlot);
     }
     private readonly record struct ScrollBounds(Rect2 Visible, Rect2 Nearby, float CenterY);
     private readonly record struct ThumbnailPriority(CatalogThumbnail Thumbnail, bool Visible, bool Nearby, float Distance);
@@ -166,6 +149,7 @@ public partial class CreatorScreen
                 renderSize)
             {
                 PatternSlot = thumbnail.PatternSlot,
+                FaceSlot = thumbnail.Choice.FaceSlot,
                 EmbeddedTexture = thumbnail.Choice.EmbeddedTexture,
                 GenerateIfMissing = priority.Nearby,
                 ButtonInstanceId = buttonInstanceId

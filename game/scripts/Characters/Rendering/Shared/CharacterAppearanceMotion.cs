@@ -104,7 +104,7 @@ internal static class CharacterAppearanceMotion
     private const int MaximumOpenness = 9;
     private const int ChannelSampleCount = 10;
     private const int BrowExpressionsPerStyle = 7;
-    private const int BrowStyleKeySpan = BrowExpressionsPerStyle * ChannelSampleCount;
+    internal const int BrowStyleKeySpan = BrowExpressionsPerStyle * ChannelSampleCount;
     private const int FirstFixedBrowEyeExpression = 4;
     private const int LastFixedBrowEyeExpression = 7;
     internal sealed record FacePose(Dictionary<string, Transform3D> Pose, Dictionary<string, XxVertex[]> Blink, Transform3D? ClosedBrow);

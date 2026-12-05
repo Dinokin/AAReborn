@@ -18,13 +18,7 @@ public partial class CreatorScreen
     private static readonly List<CreatorCatalog.Choice> MaleShoes = FemaleShoes.GetRange(0, 4);
     private static readonly List<CreatorCatalog.Choice> SkirtLengths = [new(0, "Long"), new(1, "Short")];
     private const int GroupTitleFontSize = 12;
-    private const int IrisShapeChoiceCount = 4;
     private const int EyeHighlightChoiceCount = 7;
-    private const int EyebrowChoiceCount = 20;
-    private const int GlassesChoiceCount = 5;
-    private const int EyelidChoiceCount = 8;
-    private const int LashChoiceCount = 8;
-    private const int LipColorChoiceCount = 8;
     private const int MoleFieldCount = 4;
     private const int NippleTypeChoiceCount = 4;
     private const int NippleColorChoiceCount = 8;
@@ -90,7 +84,7 @@ public partial class CreatorScreen
         {
             FieldSlider(key);
         }
-        CatalogField("irisShape", IrisShapeChoiceCount);
+        FacePartField("irisShape");
         CatalogIrisFields();
         CatalogField("eyeHighlight", EyeHighlightChoiceCount);
         ColorField("leftEyeColor");
@@ -117,7 +111,7 @@ public partial class CreatorScreen
 
     private void BuildFaceBrows()
     {
-        CatalogField("eyebrow", EyebrowChoiceCount);
+        FacePartField("eyebrow");
         FieldSlider("eyebrowAngle");
         ColorField("eyebrowColor");
         ActionButton(
@@ -132,13 +126,13 @@ public partial class CreatorScreen
 
     private void BuildFaceDetails()
     {
-        NumberedChoice("glasses", GlassesChoiceCount);
+        FacePartField("glasses");
         ColorField("glassesColor");
         if (Document.Gender == 1)
         {
-            NumberedChoice("eyelid", EyelidChoiceCount);
-            NumberedChoice("upperLash", LashChoiceCount);
-            NumberedChoice("lowerLash", LashChoiceCount);
+            FacePartField("eyelid");
+            FacePartField("upperLash");
+            FacePartField("lowerLash");
             var moles = new GridContainer
             {
                 Columns = TraitGridColumns,
@@ -164,7 +158,7 @@ public partial class CreatorScreen
                         d.Set(moleKey, moleFlag);
                     });
             }
-            NumberedChoice("lipColor", LipColorChoiceCount);
+            FacePartField("lipColor");
             FieldSlider("lipOpacity");
         }
     }
@@ -889,7 +883,7 @@ public partial class CreatorScreen
                 .Select(
                     choiceId =>
                     {
-                        string choiceLabel = key == "glasses" && choiceId == 0 ? "None" : $"{field.Label} {choiceId + 1}";
+                        string choiceLabel = $"{field.Label} {choiceId + 1}";
 
                         return new CreatorCatalog.Choice(choiceId, choiceLabel);
                     })

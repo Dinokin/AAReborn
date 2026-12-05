@@ -14,7 +14,10 @@ internal enum CatalogThumbnailKind
     General = -1,
     Outfit = -2,
     Eye = -3,
-    Eyebrow = -4
+    Eyebrow = -4,
+    Lips = -5,
+    Glasses = -6,
+    Face = -7
 }
 
 internal sealed record CreatorThumbnailRequest(
@@ -33,8 +36,11 @@ internal sealed record CreatorThumbnailRequest(
             return CatalogField switch
             {
                 "outfit" => CatalogThumbnailKind.Outfit,
-                "irisShape" or "eyeTexture" or CreatorCatalog.RightIrisField or "eyeHighlight" => CatalogThumbnailKind.Eye,
+                "face" => CatalogThumbnailKind.Face,
+                "glasses" => CatalogThumbnailKind.Glasses,
+                "irisShape" or "eyeTexture" or CreatorCatalog.RightIrisField or "eyeHighlight" or "eyelid" or "upperLash" or "lowerLash" => CatalogThumbnailKind.Eye,
                 "eyebrow" => CatalogThumbnailKind.Eyebrow,
+                "lipColor" => CatalogThumbnailKind.Lips,
                 _ => (CatalogThumbnailKind)(CreatorCatalog.HairPart(CatalogField) ?? (int)CatalogThumbnailKind.General)
             };
         }
@@ -50,6 +56,7 @@ internal sealed record CreatorThumbnailRequest(
     }
 
     internal bool GenerateIfMissing { get; init; } = true;
+    internal int FaceSlot { get; init; }
     internal ulong ButtonInstanceId
     {
         get; init;
