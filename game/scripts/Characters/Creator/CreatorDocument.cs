@@ -62,6 +62,7 @@ internal sealed partial class CreatorDocument
         get;
         set;
     } = "";
+    public string AuthorName { get; set; } = "";
     public string Description
     {
         get;
@@ -481,6 +482,7 @@ internal sealed partial class CreatorDocument
             Id = Id,
             Family = Family,
             Given = Given,
+            AuthorName = AuthorName,
             Description = Description,
             LoverItem = LoverItem,
             FriendItem = FriendItem,

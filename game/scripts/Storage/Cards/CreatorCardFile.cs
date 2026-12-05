@@ -19,12 +19,36 @@ internal static class CreatorCardFile
     internal static string SaveFromEditor(CreatorDocument document, string? previousPath, bool asNew)
     {
         string directory = CharacterCards.SaveDirectoryForGender(document.BaseGender);
+        if (Assets.Files.IsLink(directory))
+            throw new IOException("Cannot save cards in a linked character folder.");
+
+        string author = document.AuthorName.Trim();
+        if (author.Length > 0)
+        {
+            if (author.StartsWith('.') || author.EndsWith('.') || author.AsSpan().ContainsAny("<>:\"/\\|?*") || author.Any(char.IsControl) || IsReservedFolderName(author))
+                throw new InvalidDataException("Choose an author name that can be used as a folder name.");
+
+            directory = Path.Combine(directory, author);
+            if (Assets.Files.IsLink(directory))
+                throw new IOException("Cannot save cards in a linked author folder.");
+        }
+
         bool changedFolder = previousPath is not null &&
-            !string.Equals(Path.GetFullPath(Path.GetDirectoryName(previousPath)!), Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase);
+            !string.Equals(Path.GetFullPath(Path.GetDirectoryName(previousPath)!), Path.GetFullPath(directory), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         if (asNew || changedFolder)
             document.Id = Guid.NewGuid().ToString("N");
 
         return Save(document, directory, asNew || changedFolder ? null : previousPath);
+    }
+
+    private static bool IsReservedFolderName(string author)
+    {
+        int extension = author.IndexOf('.');
+        var stem = (extension < 0 ? author.AsSpan() : author.AsSpan(0, extension)).TrimEnd();
+        if (stem.Length == 4 && "123456789¹²³".Contains(stem[3]))
+            return stem[..3].Equals("COM", StringComparison.OrdinalIgnoreCase) || stem[..3].Equals("LPT", StringComparison.OrdinalIgnoreCase);
+
+        return stem.ToString().ToUpperInvariant() is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$";
     }
 
     internal static CreatorDocument Read(string path)

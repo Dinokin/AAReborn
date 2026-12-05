@@ -33,24 +33,45 @@ internal static class CharacterCards
         })
         {
             var path = Path.Combine(SaveDirectory, directory);
-            if (Assets.Files.IsLink(path))
-                continue;
-
-            foreach (var cardPath in (Assets.Files.TryVisibleFilesIn(path) ?? []).Where(file => Path.GetExtension(file).Equals(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
+            foreach (string cardPath in CardPaths(path))
             {
-                if (Assets.Files.IsLink(cardPath))
-                {
-                    continue;
-                }
-
                 if (Read(cardPath) is { } card)
-                {
                     cards.Add(card);
-                }
             }
         }
 
         return cards;
+    }
+
+    private static IEnumerable<string> CardPaths(string directory)
+    {
+        if (Assets.Files.IsLink(directory))
+            yield break;
+
+        var directories = new Queue<string>();
+        directories.Enqueue(directory);
+        while (directories.TryDequeue(out string? current))
+        {
+            IReadOnlyList<InstallationEntry> entries;
+            try
+            {
+                entries = Assets.Files.List(current);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var entry in entries.OrderBy(static entry => entry.Path, StringComparer.Ordinal))
+            {
+                if (entry.IsHidden || entry.IsLink)
+                    continue;
+                if (entry.IsDirectory)
+                    directories.Enqueue(entry.Path);
+                else if (Path.GetExtension(entry.Path).Equals(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase))
+                    yield return entry.Path;
+            }
+        }
     }
 
     private static CharacterCard? Read(string path)
@@ -71,7 +92,7 @@ internal static class CharacterCards
         }
     }
 
-    internal static CharacterCard? FindTransferCard(string dataDirectory, bool female, string filename)
+    internal static CharacterCard? FindTransferCard(string dataDirectory, bool female, string filename, Predicate<RosterMember>? matches = null)
     {
         if (filename.Length == 0 || filename is "." or ".." || filename.AsSpan().IndexOfAny("/\\:\0") >= 0)
             return null;
@@ -83,9 +104,17 @@ internal static class CharacterCards
             return null;
 
         string exact = Path.Combine(path, filename);
-        string? found = Assets.Files.FileExists(exact) ? exact
-            : Assets.Files.TryVisibleFilesIn(path)?.FindPathByName(filename);
+        if (Assets.Files.FileExists(exact) && !Assets.Files.IsLink(exact) && Read(exact) is { } direct && (matches is null || matches(direct.Member)))
+            return direct;
 
-        return found is not null && !Assets.Files.IsLink(found) ? Read(found) : null;
+        foreach (string candidate in CardPaths(path))
+        {
+            if (!Path.GetFileName(candidate).Equals(filename, StringComparison.OrdinalIgnoreCase) || candidate == exact)
+                continue;
+            if (Read(candidate) is { } card && (matches is null || matches(card.Member)))
+                return card;
+        }
+
+        return null;
     }
 }

@@ -452,7 +452,6 @@ public partial class CharacterPreview : TextureRect
         CharacterModel.ConversationClothing? conversationClothing = null,
         CharacterModel.PreparedEncounterModels? preparedModels = null)
     {
-        var previousAnimation = EditorInput && !resetCamera ? _editorAnimation : null;
         var previousChest = EditorInput && !resetCamera ? _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics") : null;
         int editorPoseNumber = EditorInput && !resetCamera ? EditorPoseNumber : 0;
         bool resetView = resetCamera && (_conversationView ?? _secondParticipant)?.PreviewAvailable != true;
@@ -504,9 +503,6 @@ public partial class CharacterPreview : TextureRect
             if (EditorInput)
             {
                 SetAccessories(selected.AccessoriesForLook(0));
-                if (previousAnimation is not null)
-                    _editorAnimation?.KeepBreathingPhase(previousAnimation);
-
                 _editorAnimation?.RefreshPose();
                 built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.ApplyPose();
                 built.Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics")?.ApplyPose();

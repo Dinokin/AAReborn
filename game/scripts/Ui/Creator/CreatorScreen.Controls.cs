@@ -257,6 +257,7 @@ public partial class CreatorScreen
             Document.Family,
             (d, familyName) => d.Family = familyName,
             () => CreatorNames.RandomFamily(Document.BaseGender));
+        EditName("Author name", Document.AuthorName, static (document, author) => document.AuthorName = author);
         Text(_properties, "Description");
         var description = new TextEdit
         {

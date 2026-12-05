@@ -25,6 +25,7 @@ internal sealed partial class CreatorDocument
         {
             Family = snapshot.Member.Family,
             Given = snapshot.Member.Given,
+            AuthorName = snapshot.Member.AuthorName,
             Appearance = snapshot.Member.Appearance,
             EmbedCharacterAssets = RosterCard.HasEmbeddedAssets(imported),
             Cover = snapshot.Cover,
@@ -98,6 +99,7 @@ internal sealed partial class CreatorDocument
         var member = new RosterMember(Family, Given, look.Gender, 0, "", filename)
         {
             Wardrobe = look.Wardrobe.ToArray(),
+            AuthorName = AuthorName.Trim(),
             EditedAauSliders = look.Sliders?.Updated,
             Personality = Personality,
             EditedAauEyes = look.EyeEdits,
