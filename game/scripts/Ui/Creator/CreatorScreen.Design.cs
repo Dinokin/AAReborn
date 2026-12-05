@@ -149,7 +149,6 @@ public partial class CreatorScreen
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
-        _propertyMargin.AddThemeConstantOverride("margin_right", PropertiesRightMargin);
         _propertyScroll.AddChild(_propertyMargin);
         _propertyMargin.AddChild(_properties);
         _propertyMargin.MinimumSizeChanged += FitInspector;
@@ -291,9 +290,13 @@ public partial class CreatorScreen
     {
         float propertyTop = _sectionTabs.Visible ? SectionTabsTop + SectionTabHeight + PropertiesSeparation : SectionTabsTop;
         float availableHeight = Mathf.Max(0, Size.Y - FloatingInset * 2 - propertyTop - InspectorPadding);
-        float propertyHeight = Mathf.Min(_propertyMargin.GetCombinedMinimumSize().Y, availableHeight);
+        float contentHeight = _propertyMargin.GetCombinedMinimumSize().Y;
+        float propertyHeight = Mathf.Min(contentHeight, availableHeight);
+        float propertyWidth = InspectorWidth - InspectorPadding * 2;
+        if (AlignPersonalityGridToTabs && contentHeight > availableHeight)
+            propertyWidth += _propertyScroll.GetVScrollBar().GetCombinedMinimumSize().X;
         _propertyScroll.Position = new(InspectorPadding, propertyTop);
-        _propertyScroll.Size = new(InspectorWidth - InspectorPadding * 2, propertyHeight);
+        _propertyScroll.Size = new(propertyWidth, propertyHeight);
         _inspectorPanel.Size = new(InspectorWidth, propertyTop + propertyHeight + InspectorPadding);
     }
 

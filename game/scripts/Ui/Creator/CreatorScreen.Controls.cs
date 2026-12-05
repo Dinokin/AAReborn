@@ -188,6 +188,7 @@ public partial class CreatorScreen
 
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
         BuildSections();
+        _propertyMargin.AddThemeConstantOverride("margin_right", AlignPersonalityGridToTabs ? 0 : PropertiesRightMargin);
         _propertyScroll.FollowFocus = _category == CreatorCategory.AAU && Section == CreatorSection.Sliders;
         RefreshPreviewStyles();
         RefreshClothingStates();
@@ -1426,7 +1427,7 @@ public partial class CreatorScreen
     private void BuildPersonalityCharacter()
     {
         BuildVoiceControls();
-        _properties.AddChild(new HSeparator());
+        AddPropertyDivider();
 
         foreach (string key in new[]
         {
@@ -1495,10 +1496,8 @@ public partial class CreatorScreen
             uint orientationValue = (uint)orientationId;
             d.Set("orientation", orientationValue);
         }));
-    }
 
-    private void BuildPersonalityTraits()
-    {
+        AddPropertyDivider();
         var rainbow = new CheckBox
         {
             Text = "Rainbow Card",
@@ -1514,10 +1513,11 @@ public partial class CreatorScreen
 
         rainbow.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         rainbow.Toggled += SetRainbow;
-        _properties.AddChild(new HSeparator());
         _properties.AddChild(rainbow);
-        _properties.AddChild(new HSeparator());
+    }
 
+    private void BuildPersonalityTraits()
+    {
         var grid = new GridContainer
         {
             Columns = TraitGridColumns
@@ -1535,6 +1535,7 @@ public partial class CreatorScreen
                 Text = trait.Label,
                 ToggleMode = true,
                 ButtonPressed = Document.Get(traitKey) != 0,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 CustomMinimumSize = TraitButtonSize
             };
             button.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
