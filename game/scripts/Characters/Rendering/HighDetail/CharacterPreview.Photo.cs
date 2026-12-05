@@ -17,7 +17,7 @@ public partial class CharacterPreview
     internal Dictionary<string, Transform3D> PhotoJoints { get; } = new(StringComparer.Ordinal);
     internal Skeleton3D? PhotoSkeleton => _model?.GetNodeOrNull<Skeleton3D>("BodyRig");
     internal string? PhotoBone { get; private set; }
-    internal event Action<string>? PhotoBonePicked;
+    internal event Action<string, ModelRuleTool>? PhotoBonePicked;
     internal event Action? PhotoRotationChanged;
     internal event Action? PhotoCameraMoved;
     internal GameCameraPose PhotoCamera
@@ -36,16 +36,22 @@ public partial class CharacterPreview
 
     internal float PhotoAnimationFrame => _editorAnimation?.PhotoFrame ?? 0;
 
-    internal void SelectPhotoBone(string? bone)
+    internal void SelectPhotoBone(string? bone, ModelRuleTool tool = ModelRuleTool.Rotate)
     {
         FinishRuleDrag();
         PhotoBone = bone;
         if (bone is null)
+        {
             _ruleGizmo?.Hide();
+            _photoMarkers?.Hide();
+            _markerButton = MouseButton.None;
+            _markerTouch = null;
+        }
         else
         {
             EnsureRuleGizmo();
-            _gizmoTool = ModelRuleTool.Rotate;
+            ShowPhotoMarkers();
+            _gizmoTool = tool;
             UpdateRuleGizmo();
         }
     }
@@ -66,31 +72,6 @@ public partial class CharacterPreview
         }
         _editorAnimation?.RefreshPose();
         PhotoRotationChanged?.Invoke();
-    }
-
-    private bool PickPhotoBone(InputEvent input)
-    {
-        if (!_photoActive || PhotoBone is null || input is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: true } click || PhotoSkeleton is not { } skeleton)
-            return false;
-        Vector2 pixel = click.Position * (Vector2)_viewport.Size / Size;
-        float best = Mathf.Pow(20 * _viewport.Size.Y / Size.Y, 2);
-        string? nearest = null;
-        for (int index = 0; index < skeleton.GetBoneCount(); index++)
-        {
-            string name = skeleton.GetBoneName(index);
-            if (CreatorPoserNames.Find(name) is null)
-                continue;
-            var world = skeleton.ToGlobal(skeleton.GetBoneGlobalPose(index).Origin);
-            float distance = _camera.UnprojectPosition(world).DistanceSquaredTo(pixel);
-            if (!_camera.IsPositionBehind(world) && distance < best)
-            {
-                nearest = name;
-                best = distance;
-            }
-        }
-        if (nearest is not null)
-            PhotoBonePicked?.Invoke(nearest);
-        return nearest is not null;
     }
 
     internal static CharacterFaceExpression NeutralPhotoFace()

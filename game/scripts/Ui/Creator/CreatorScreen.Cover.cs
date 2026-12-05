@@ -29,7 +29,7 @@ public partial class CreatorScreen
         var fields = new VBoxContainer { Visible = style.CharacterName };
         section.AddChild(fields);
         showName.Toggled += ToggleName;
-        var fonts = new OptionButton { AccessibilityName = "Name font", FitToLongestItem = false, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var fonts = new OptionButton { AccessibilityName = "Name font", FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         PhotoRow(fields, "Font").AddChild(fonts);
         fonts.AddItem("Default");
         if (style.Font.Length > 0)

@@ -7,6 +7,7 @@ namespace AAReborn.Formats.AA2U;
 internal sealed record AauPhotoFace(int Eye, float EyeOpen, int Brow, int Mouth, float MouthOpen, float Blush, int Tears, float Tongue)
 {
     internal float? RightEyeOpen { get; init; }
+    internal Vector2 GazeDegrees { get; init; }
     internal float? ExtendedMouthOpen { get; init; }
     internal float? TongueSample { get; init; }
     internal float BlushLines { get; init; }
@@ -111,6 +112,7 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
             {
                 TongueSample = f.TryGetProperty("tongue", out var tongue) ? Number(tongue) : null,
                 RightEyeOpen = f.TryGetProperty("rightEyeOpen", out var rightEye) ? Number(rightEye) : null,
+                GazeDegrees = new(Field(f, "gazeYaw", 0), Field(f, "gazePitch", 0)),
                 ExtendedMouthOpen = f.TryGetProperty("extendedMouthOpen", out var mouthOpen) ? Number(mouthOpen) : null,
                 BlushLines = Field(f, "blushlines", 0)
             };
@@ -169,6 +171,11 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
                     writer.WriteNumber("blushlines", face.BlushLines);
                     if (face.RightEyeOpen is { } rightEye)
                         writer.WriteNumber("rightEyeOpen", rightEye);
+                    if (face.GazeDegrees != Vector2.Zero)
+                    {
+                        writer.WriteNumber("gazeYaw", face.GazeDegrees.X);
+                        writer.WriteNumber("gazePitch", face.GazeDegrees.Y);
+                    }
                     if (face.ExtendedMouthOpen is { } mouthOpen)
                         writer.WriteNumber("extendedMouthOpen", mouthOpen);
                     writer.WriteNumber("tears", face.Tears);

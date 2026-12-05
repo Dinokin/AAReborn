@@ -270,6 +270,8 @@ internal partial class CharacterConversationAnimation : Node
             Node3D[] headAttachments = _attachments;
             Transform3D headDelta = neck * _initialNeckInverse * _headAdjustment;
             CharacterModel.MoveHead(headAttachments, headDelta, resetPoses);
+            if (resetPoses && PhotoJoints is not null)
+                _face?.ApplyEditorGaze();
         }
     }
 

@@ -16,6 +16,7 @@ internal sealed class CharacterConversationFace
     private const int NoBone = -1;
     private const char MaximumNumberedFrame = '3';
     private bool _gazeEnabled = true;
+    private Basis _editorGazeRotation = Basis.Identity;
     private readonly Node3D _model;
     private readonly Skeleton3D _rig;
     private enum ExpressionBoneKind { Mouth, Eye, Highlight }
@@ -24,8 +25,8 @@ internal sealed class CharacterConversationFace
     private readonly int _browBone;
     private readonly int _gazeCenter = NoBone;
     private readonly record struct EyeBinding(string Name, int Observation, int Iris);
-    private EyeBinding _rightEye;
-    private EyeBinding _leftEye;
+    private EyeBinding _rightEye = new("", NoBone, NoBone);
+    private EyeBinding _leftEye = new("", NoBone, NoBone);
     private readonly Skeleton3D _body;
     private readonly CharacterConversationGaze? _gaze;
     private readonly OriginalGazeRouting? _routing;
@@ -116,18 +117,42 @@ internal sealed class CharacterConversationFace
         if (_gaze is not null)
         {
             BindEyes(_gaze);
-            ResetEye(_rightEye);
-            ResetEye(_leftEye);
         }
+        else
+        {
+            for (int index = 0, count = _rig.GetBoneCount(); index < count; index++)
+            {
+                string name = _rig.GetBoneName(index);
+                if (name.EndsWith("_N_kansokuR", StringComparison.Ordinal))
+                    _rightEye = BindEye(name);
+                else if (name.EndsWith("_N_kansokuL", StringComparison.Ordinal))
+                    _leftEye = BindEye(name);
+            }
+        }
+        ApplyEditorGaze();
+    }
 
-        void ResetEye(EyeBinding eye)
+    internal void SetEditorGaze(Vector2 degrees)
+    {
+        // The face rig looks along local +Z, so an upward gaze uses a negative X rotation.
+        _editorGazeRotation = Basis.FromEuler(new(-Mathf.DegToRad(degrees.Y), Mathf.DegToRad(degrees.X), 0));
+        ApplyEditorGaze();
+    }
+
+    internal void ApplyEditorGaze()
+    {
+        RotateEye(_rightEye);
+        RotateEye(_leftEye);
+
+        void RotateEye(EyeBinding eye)
         {
             if (eye.Observation < 0)
                 return;
 
-            var rest = _rig.GetBoneRest(eye.Observation);
-            _rig.SetBonePose(eye.Observation, rest);
-            CopyEyeOrientation(eye.Iris, rest.Basis);
+            var pose = _rig.GetBoneRest(eye.Observation);
+            pose.Basis = _editorGazeRotation * pose.Basis;
+            _rig.SetBonePose(eye.Observation, pose);
+            CopyEyeOrientation(eye.Iris, pose.Basis);
         }
     }
 
@@ -273,14 +298,14 @@ internal sealed class CharacterConversationFace
     private void BindEyes(CharacterConversationGaze gaze)
     {
         if (_rightEye.Name != gaze.RightEyeName)
-            _rightEye = Bind(gaze.RightEyeName);
+            _rightEye = BindEye(gaze.RightEyeName);
         if (_leftEye.Name != gaze.LeftEyeName)
-            _leftEye = Bind(gaze.LeftEyeName);
+            _leftEye = BindEye(gaze.LeftEyeName);
+    }
 
-        EyeBinding Bind(string name)
-        {
-            return new(name, _rig.FindBone(name), _rig.FindBone(name.Replace("_N_kansoku", "_N_sisen", StringComparison.Ordinal)));
-        }
+    private EyeBinding BindEye(string name)
+    {
+        return new(name, _rig.FindBone(name), _rig.FindBone(name.Replace("_N_kansoku", "_N_sisen", StringComparison.Ordinal)));
     }
 
     private void CopyEyeOrientation(int bone, Basis orientation)

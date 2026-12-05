@@ -771,15 +771,16 @@ internal static partial class CharacterModel
                     photoTongue = tongueOpening;
                     var previous = lastPhotoExpression;
                     lastPhotoExpression = tongueOpening.HasValue ? expression : null;
+                    if (previous?.PhotoGazeDegrees != expression.PhotoGazeDegrees)
+                        faceController?.SetEditorGaze(expression.PhotoGazeDegrees);
                     if (activeFaceAnimation is not null)
                         activeFaceAnimation.PhotoRightEye = expression.PhotoRightEye;
-                    if (previous is { } last && tongueOpening.HasValue && (last with { PhotoRightEye = expression.PhotoRightEye, PhotoTongueSample = expression.PhotoTongueSample }) == expression)
+                    if (previous is { } last && tongueOpening.HasValue && (last with { PhotoRightEye = expression.PhotoRightEye, PhotoTongueSample = expression.PhotoTongueSample, PhotoGazeDegrees = expression.PhotoGazeDegrees }) == expression)
                         return;
 
                     if (previous is not { } previousShape || !tongueOpening.HasValue || previousShape.Eyes != expression.Eyes || previousShape.Mouth != expression.Mouth || previousShape.Brow != expression.Brow)
                         activeFaceAnimation?.SelectPhotoExpression(expression);
                     faceController?.Select(expression);
-                    faceController?.DisableEditorCameraTracking();
                     tongue?.Select(expression);
                 }
             }
@@ -1036,6 +1037,7 @@ internal static partial class CharacterModel
                         activeFaceAnimation.PhotoRightEye = photoExpression.PhotoRightEye;
                         activeFaceAnimation.SelectPhotoExpression(photoExpression);
                     }
+                    faceController?.ApplyEditorGaze();
                     faceController?.ApplyEditorExpression(editorEyes, editorMouth, activeFaceAnimation, 0);
                     temporary.Free();
                 }
