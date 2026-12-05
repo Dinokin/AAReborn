@@ -13,8 +13,8 @@ public partial class CreatorScreen
     private static readonly string[] HairPartNames = ["Front", "Sides", "Back", "Extra"];
     private static readonly string[] PalettePartNames = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
     private static readonly List<CreatorCatalog.Choice> MaleSocks = [new(0, "None"), new(1, "Socks")];
-    private static readonly List<CreatorCatalog.Choice> FemaleSocks = [new(0, "None"), new(1, "Knee socks"), new(2, "Short socks"), new(3, "Loose socks"), new(4, "Ankle socks"), new(OriginalLegSelection.IntegratedSockSelection, "Integrated tights")];
-    private static readonly List<CreatorCatalog.Choice> FemaleShoes = [new(0, "None"), new(1, "Shoes 1"), new(2, "Shoes 2"), new(3, "Shoes 3"), new(4, "Shoes 4")];
+    private static readonly List<CreatorCatalog.Choice> FemaleSocks = [new(0, "None"), new(1, "Knee socks"), new(2, "Short socks"), new(3, "Loose socks"), new(4, "Ankle socks"), new(OriginalLegSelection.IntegratedSockSelection, "Pantyhose")];
+    private static readonly List<CreatorCatalog.Choice> FemaleShoes = [new(0, "0 - None"), new(1, "1 - Slippers"), new(2, "2 - Loafers"), new(3, "3 - Sneakers"), new(4, "4 - Pumps")];
     private static readonly List<CreatorCatalog.Choice> MaleShoes = FemaleShoes.GetRange(0, 4);
     private static readonly List<CreatorCatalog.Choice> SkirtLengths = [new(0, "Long"), new(1, "Short")];
     private const int GroupTitleFontSize = 12;
@@ -36,6 +36,7 @@ public partial class CreatorScreen
     private const int SliderLabelWidth = 80;
     private const int SliderWidth = 72;
     private const int SliderNumberWidth = 48;
+    private const int FullOpacityPercent = 100;
     private const int CreatorRowHeight = 24;
     private const int ChoiceRowSeparation = 6;
     private const int InlineFieldLabelWidth = 70;
@@ -1018,10 +1019,23 @@ public partial class CreatorScreen
         var panel = _properties;
         bool male = Document.Gender == 0;
         var shoes = male ? MaleShoes : FemaleShoes;
-        Choice("Socks", male ? MaleSocks : FemaleSocks, selections.Socks, id => Select(selections with { Socks = (byte)id }));
+        HBoxContainer? opacityRow = null;
+        Choice("Socks", male ? MaleSocks : FemaleSocks, selections.Socks, SelectSocks);
+        if (!male)
+        {
+            opacityRow = BuildPantyhoseOpacity(slot, outfitIndex);
+            opacityRow.Visible = selections.Socks == OriginalLegSelection.IntegratedSockSelection;
+        }
         Choice("Indoor shoes", shoes, selections.IndoorShoes, id => Select(selections with { IndoorShoes = (byte)id }, false));
         Choice("Outdoor shoes", shoes, selections.OutdoorShoes, id => Select(selections with { OutdoorShoes = (byte)id }, true));
         Choice("Skirt length", SkirtLengths, selections.SkirtLength, id => Select(selections with { SkirtLength = (byte)id }));
+
+        void SelectSocks(int id)
+        {
+            Select(selections with { Socks = (byte)id });
+            if (opacityRow is not null)
+                opacityRow.Visible = id == OriginalLegSelection.IntegratedSockSelection;
+        }
 
         void Select(OutfitGarments updated, bool? outdoor = null)
         {
@@ -1035,10 +1049,46 @@ public partial class CreatorScreen
         }
     }
 
+    private HBoxContainer BuildPantyhoseOpacity(WardrobeSlot slot, int outfitIndex)
+    {
+        var row = new HBoxContainer();
+        _properties.AddChild(row);
+        var caption = Text(row, "Opacity", ChromeControlFontSize);
+        caption.CustomMinimumSize = new(InlineFieldLabelWidth, CreatorRowHeight);
+        caption.VerticalAlignment = VerticalAlignment.Center;
+        var slider = new HSlider
+        {
+            AccessibilityName = "Pantyhose opacity",
+            MaxValue = FullOpacityPercent,
+            Step = 1,
+            Value = Math.Round(Document.PantyhoseOpacity(slot, outfitIndex) * (double)FullOpacityPercent / byte.MaxValue),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new(SliderWidth, CreatorRowHeight),
+            Scrollable = false
+        };
+        row.AddChild(slider);
+        var percent = Text(row, $"{slider.Value:0}%", ChromeControlFontSize);
+        percent.CustomMinimumSize = new(SliderNumberWidth, CreatorRowHeight);
+        percent.HorizontalAlignment = HorizontalAlignment.Right;
+        percent.VerticalAlignment = VerticalAlignment.Center;
+        _continuousControls.Add(slider);
+        slider.DragStarted += _history.BeginGesture;
+        slider.DragEnded += _ => EndContinuousEdit();
+        slider.ValueChanged += SetOpacity;
+
+        return row;
+
+        void SetOpacity(double percentage)
+        {
+            percent.Text = $"{percentage:0}%";
+            byte opacity = (byte)Math.Round(percentage * byte.MaxValue / FullOpacityPercent, MidpointRounding.AwayFromZero);
+            Change(document => document.SetPantyhoseOpacity(slot, outfitIndex, opacity));
+        }
+    }
+
     private void BuildOutfitColors(List<OriginalWardrobeCatalog.Style> styles)
     {
         var useCase = (WardrobeSlot)_useCase;
-        var additions = Document.Appearance?.OutfitsFor(useCase) ?? [];
         int revision = _clothingOptionsRevision;
         BuildOutfitGroups(BuildColors);
 
@@ -1051,7 +1101,7 @@ public partial class CreatorScreen
 
                 return;
             }
-            var palette = outfitIndex == 0 ? Document.Wardrobe[(int)useCase].Palette : additions[outfitIndex - 1].Palette;
+            var palette = Document.OutfitPalette(useCase, outfitIndex);
             for (int part = 0; part < PalettePartNames.Length; part++)
             {
                 if ((style.EditableParts & (1 << part)) == 0)
