@@ -15,12 +15,13 @@ public partial class CharacterPreview : TextureRect
     internal const float NativeVerticalFovRadians = 0.4f;
     private const int PreviewViewportWidth = 629;
     private const int PreviewViewportHeight = 584;
-    private const float CameraYawSensitivity = 0.01f;
-    private const float CameraPitchSensitivity = 0.05f;
+    private static readonly Vector2 CameraOrbitSensitivity = new(0.01f, 0.05f);
     private const float CameraTranslationSensitivity = 0.1f;
     private const float MinimumCameraDistance = 10;
     private const float MaximumCameraDistance = 80;
     private const int CameraWheelStep = 2;
+    private const float CreatorOrbitRadiansPerPixel = 0.25f * Mathf.Pi / 180f;
+    private const float CreatorWheelDistanceFactor = 0.9f;
     private const float MaximumFocusHeight = 22;
     private const float MaximumFocusRadius = 1.6f;
     private const float CreatorPanRadius = 12;
@@ -971,7 +972,10 @@ public partial class CharacterPreview : TextureRect
 
         if (inputEvent is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
         {
-            float wheelDistance = _distance + (wheel.ButtonIndex == MouseButton.WheelUp ? -CameraWheelStep : CameraWheelStep);
+            int direction = wheel.ButtonIndex == MouseButton.WheelUp ? 1 : -1;
+            float wheelDistance = EditorInput
+                ? _distance * Mathf.Pow(CreatorWheelDistanceFactor, direction * (wheel.Factor > 0f ? wheel.Factor : 1f))
+                : _distance - direction * CameraWheelStep;
             _distance = Mathf.Clamp(wheelDistance, MinimumCameraDistance, MaximumCameraDistance);
             UpdateCamera();
             AcceptEvent();
@@ -1009,17 +1013,16 @@ public partial class CharacterPreview : TextureRect
         var buttons = motion.ButtonMask & CameraDragButtons;
         SetCameraMarkerVisible(buttons != 0);
 
-        var delta = motion.Relative;
         switch (buttons)
         {
             case MouseButtonMask.Left:
-                OrbitCamera(delta);
+                OrbitCamera(EditorInput ? motion.ScreenRelative * CreatorOrbitRadiansPerPixel : motion.Relative * CameraOrbitSensitivity);
                 break;
             case MouseButtonMask.Right:
-                TranslateCamera(delta);
+                TranslateCamera(MouseTranslation(motion));
                 break;
             case MouseButtonMask.Left | MouseButtonMask.Right:
-                TranslateFocus(delta);
+                TranslateFocus(MouseTranslation(motion));
                 break;
             case 0:
                 return;
@@ -1028,6 +1031,16 @@ public partial class CharacterPreview : TextureRect
         }
         UpdateCamera();
         AcceptEvent();
+    }
+
+    private Vector2 MouseTranslation(InputEventMouseMotion motion)
+    {
+        if (!EditorInput)
+            return motion.Relative * CameraTranslationSensitivity;
+
+        // Project the drag onto the depth of the orbit pivot using the Creator's off-center frustum.
+        float spanAtPivot = _camera.Size * _distance / _camera.Near;
+        return motion.ScreenRelative * (spanAtPivot / _viewport.Size.Y);
     }
 
     private void EndCursorCapture()
@@ -1054,9 +1067,9 @@ public partial class CharacterPreview : TextureRect
 
         SetCameraMarkerVisible(_cameraTouch.Active);
         if (gesture.Orbit != Vector2.Zero)
-            OrbitCamera(gesture.Orbit);
+            OrbitCamera(gesture.Orbit * CameraOrbitSensitivity);
         if (gesture.Pan != Vector2.Zero)
-            TranslateFocus(gesture.Pan);
+            TranslateFocus(gesture.Pan * CameraTranslationSensitivity);
         if (gesture.Scale != 1f)
             _distance = Mathf.Clamp(_distance / gesture.Scale, MinimumCameraDistance, MaximumCameraDistance);
 
@@ -1066,10 +1079,10 @@ public partial class CharacterPreview : TextureRect
         return true;
     }
 
-    private void OrbitCamera(Vector2 delta)
+    private void OrbitCamera(Vector2 radians)
     {
-        _yaw = (_yaw + delta.X * CameraYawSensitivity) % Mathf.Tau;
-        _pitch = (_pitch + delta.Y * CameraPitchSensitivity) % Mathf.Tau;
+        _yaw = (_yaw + radians.X) % Mathf.Tau;
+        _pitch = (_pitch + radians.Y) % Mathf.Tau;
     }
 
     internal void ResetCamera()
@@ -1125,7 +1138,7 @@ public partial class CharacterPreview : TextureRect
     private void TranslateFocus(Vector2 delta)
     {
         var angles = new Vector3(0, _yaw, 0);
-        var horizontal = Basis.FromEuler(angles) * new Vector3(delta.X, 0, delta.Y) * CameraTranslationSensitivity;
+        var horizontal = Basis.FromEuler(angles) * new Vector3(delta.X, 0, delta.Y);
         float groundX = _focus.X + horizontal.X;
         float groundY = _focus.Z + horizontal.Z;
         // DEVIATION: Creator uses wider pan bounds so the pivot can reach an outstretched hand.
@@ -1137,9 +1150,9 @@ public partial class CharacterPreview : TextureRect
 
     private void TranslateCamera(Vector2 delta)
     {
-        float distance = _distance + delta.X * CameraTranslationSensitivity;
+        float distance = _distance + delta.X;
         _distance = Mathf.Clamp(distance, MinimumCameraDistance, MaximumCameraDistance);
-        float height = _focus.Y - delta.Y * CameraTranslationSensitivity;
+        float height = _focus.Y - delta.Y;
         _focus.Y = EditorInput ? Mathf.Clamp(height, CreatorMinimumFocusHeight, CreatorMaximumFocusHeight) : Mathf.Clamp(height, 0, MaximumFocusHeight);
     }
 
