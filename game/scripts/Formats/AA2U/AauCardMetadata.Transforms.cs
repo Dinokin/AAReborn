@@ -9,8 +9,8 @@ internal sealed partial class AauCardMetadata
     private const int TransformVectorBytes = 3 * sizeof(float);
     private const int BoneTransformBytes = 3 * TransformVectorBytes;
 
-    private readonly Dictionary<AauTransformSelector, AauSrt> _frameTransformRules = [];
-    private readonly Dictionary<AauTransformSelector, AauSrt> _boneTransformRules = [];
+    private readonly Dictionary<AauTransformSelector, List<AauSrt>> _frameTransformRules = [];
+    private readonly Dictionary<AauTransformSelector, List<AauSrt>> _boneTransformRules = [];
 
     private void ReadLegacyBoneTransforms(BinaryReader reader)
     {
@@ -50,10 +50,18 @@ internal sealed partial class AauCardMetadata
             var selector = new AauTransformSelector(model, name);
             var adjustment = new AauSrt(scale, rotation, translation);
             if ((target & AauTransformTarget.Frame) != 0)
-                _frameTransformRules.TryAdd(selector, adjustment);
+                AppendTransform(_frameTransformRules, selector, adjustment);
             if ((target & AauTransformTarget.Bone) != 0)
-                _boneTransformRules.TryAdd(selector, adjustment);
+                AppendTransform(_boneTransformRules, selector, adjustment);
         }
+    }
+
+    private static void AppendTransform(Dictionary<AauTransformSelector, List<AauSrt>> rules, AauTransformSelector selector, AauSrt adjustment)
+    {
+        // DEVIATION: original AAU card loading kept the first record per selector; keep them in order because its runtime applies the full sequence.
+        if (!rules.TryGetValue(selector, out var sequence))
+            rules.Add(selector, sequence = []);
+        sequence.Add(adjustment);
     }
 
     private static Vector3 ReadTransformVector(BinaryReader reader)

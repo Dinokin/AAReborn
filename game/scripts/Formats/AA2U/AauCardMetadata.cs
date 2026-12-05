@@ -516,8 +516,8 @@ internal sealed partial class AauCardMetadata
     internal uint TanColor => _tanColor;
     internal IReadOnlyList<SubmeshOutlineRule> SubmeshOutlines => _submeshOutlines;
     internal IReadOnlyList<SubmeshShadowRule> SubmeshShadows => _submeshShadows;
-    internal IReadOnlyDictionary<AauTransformSelector, AauSrt> FrameTransformRules => _frameTransformRules;
-    internal IReadOnlyDictionary<AauTransformSelector, AauSrt> BoneTransformRules => _boneTransformRules;
+    internal IReadOnlyDictionary<AauTransformSelector, List<AauSrt>> FrameTransformRules => _frameTransformRules;
+    internal IReadOnlyDictionary<AauTransformSelector, List<AauSrt>> BoneTransformRules => _boneTransformRules;
     internal IReadOnlyCollection<string> AssetReferences => _assetReferences;
     internal bool HasInlineAssets => _hasInlineAssets;
     internal AauSliderValue[] SliderRecords => _sliderRecords;
