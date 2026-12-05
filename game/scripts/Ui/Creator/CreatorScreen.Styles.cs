@@ -38,6 +38,7 @@ public partial class CreatorScreen
     {
         ResetModelRuleSelection();
         Document.SelectStyle(_stylePicker.GetItemId((int)index));
+        PhotoChanged();
         ReloadControls();
     }
 

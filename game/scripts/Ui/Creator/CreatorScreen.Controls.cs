@@ -1290,7 +1290,8 @@ public partial class CreatorScreen
             picker.AddThemeConstantOverride("sv_height", CompactColorHeight);
             picker.AddThemeConstantOverride("h_width", CompactHueWidth);
             content.AddChild(picker);
-            _continuousControls.Add(picker);
+            if (_photoPanel is null)
+                _continuousControls.Add(picker);
             picker.ColorChanged += SelectColor;
             picker.FindNextValidFocus()?.GrabFocus();
         };

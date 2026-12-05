@@ -78,9 +78,9 @@ internal sealed partial class CharacterDrawOrder : Node
         Apply(frames, detachedThumbnail: true);
     }
 
-    internal static void EncodeBackdrop(Camera3D camera)
+    internal static MeshInstance3D EncodeBackdrop(Camera3D camera)
     {
-        camera.AddChild(new MeshInstance3D
+        var backdrop = new MeshInstance3D
         {
             Mesh = new QuadMesh { Size = new Vector2(2, 2) },
             Position = Vector3.Forward * (camera.Near + 1f),
@@ -90,7 +90,10 @@ internal sealed partial class CharacterDrawOrder : Node
                 Shader = GD.Load<Shader>("res://game/shaders/character_backdrop_color.gdshader"),
                 RenderPriority = (int)Material.RenderPriorityMin
             }
-        });
+        };
+        camera.AddChild(backdrop);
+
+        return backdrop;
     }
 
     private void UpdateOrder()

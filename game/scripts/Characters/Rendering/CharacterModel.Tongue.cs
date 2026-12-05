@@ -121,6 +121,8 @@ internal sealed partial class CharacterTongue : Node3D
     private float _mouth;
     private float _width = 1;
     private int _widthBone;
+    private Vector3 _extensionTravel;
+    private float _extension;
 
     internal void Configure(
         Skeleton3D rig,
@@ -136,6 +138,17 @@ internal sealed partial class CharacterTongue : Node3D
         _widthBone = Enumerable.Range(0, boneCount).FirstOrDefault(
             bone => rig.GetBoneName(bone).ToString().EndsWith("_J_sita00", StringComparison.Ordinal),
             NoBone);
+        if (_widthBone >= 0)
+        {
+            int tip = _rig.FindBone(_rig.GetBoneName(_widthBone).ToString().Replace("sita00", "sita06", StringComparison.Ordinal));
+            if (tip >= 0)
+            {
+                var root = _rig.GetBoneGlobalRest(_widthBone);
+                float length = root.Origin.DistanceTo(_rig.GetBoneGlobalRest(tip).Origin);
+                var parent = _rig.GetBoneGlobalRest(_rig.GetBoneParent(_widthBone));
+                _extensionTravel = parent.Basis.Inverse() * (_head.Basis * new Vector3(0, -.30f, 1) * length);
+            }
+        }
     }
 
     internal void Select(CharacterFaceExpression faceExpression)
@@ -145,8 +158,9 @@ internal sealed partial class CharacterTongue : Node3D
         Apply(mouth);
     }
 
-    internal void Apply(float mouth)
+    internal void Apply(float mouth, float extension = 0)
     {
+        _extension = extension;
         _mouth = mouth;
         float coordinate = _state.TimedMouthStart.HasValue ? mouth
             : _state.Mouth * ChannelSampleCount + CharacterFaceAnimation.Coordinate(mouth, _state.MouthOpenness, _state.MouthMinimum);
@@ -174,6 +188,8 @@ internal sealed partial class CharacterTongue : Node3D
 
         string name = _rig.GetBoneName(_widthBone);
         var pose = _locals[name];
+        // DEVIATION: the native XA seats the tongue inside the mouth. Photo mode can extend it along the head's forward axis.
+        pose.Origin += _extensionTravel * _extension;
         var scale = new Vector3(width, 1, 1);
         pose.Basis *= Basis.FromScale(scale);
         _rig.SetBonePose(_widthBone, pose);

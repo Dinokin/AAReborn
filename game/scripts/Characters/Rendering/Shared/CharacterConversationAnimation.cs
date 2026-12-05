@@ -116,17 +116,20 @@ internal partial class CharacterConversationAnimation : Node
         ApplySkirtFrames(resetPoses: true);
     }
 
-    internal void SelectClip(int clip)
+    internal void SelectClip(int clip, bool restorePhotoPose = false, float? frame = null)
     {
-        _skirtTimeline?.SelectClip(clip);
-        if (_timeline.SelectClip(clip, immediate: _editorAnimation))
-        {
+        _skirtTimeline?.SelectClip(clip, immediate: PhotoJoints is not null);
+        bool changed = _timeline.SelectClip(clip, immediate: _editorAnimation);
+        if (changed)
             _model.SetMeta("preview_clip", clip);
-            if (_editorAnimation)
-            {
-                _PhysicsProcess(0);
-            }
+
+        if (frame is { } position)
+        {
+            _timeline.Seek(position);
+            _skirtTimeline?.Seek(position);
         }
+        if (restorePhotoPose || changed && _editorAnimation)
+            AdvancePose(0, resetPoses: false, rebuildPhysics: restorePhotoPose);
     }
 
     private void KeepBreathingPhase(CharacterConversationAnimation previous)
@@ -158,19 +161,39 @@ internal partial class CharacterConversationAnimation : Node
         AdvancePose(delta, resetPoses: false);
     }
 
-    private void AdvancePose(double delta, bool resetPoses)
+    internal IReadOnlyDictionary<string, Transform3D>? PhotoJoints { get; set; }
+    internal float PhotoFrame => _timeline.Frame;
+
+    private void AdvancePose(double delta, bool resetPoses, bool rebuildPhysics = false)
     {
-        _timeline.Advance(delta);
-        _skirtTimeline?.Advance(delta);
+        if (PhotoJoints is null)
+        {
+            _timeline.Advance(delta);
+            _skirtTimeline?.Advance(delta);
+        }
         _timeline.Sample(_pose.Locals);
         _pose.Fit(_rig.GetVersion());
+        if (PhotoJoints is not null)
+        {
+            foreach (var (bone, adjustment) in PhotoJoints)
+            {
+                if (!_pose.Locals.TryGetValue(bone, out var local))
+                {
+                    int index = _rig.FindBone(bone);
+                    if (index < 0)
+                        continue;
+                    local = _rig.GetBoneRest(index);
+                }
+                _pose.Locals[bone] = local * adjustment;
+            }
+        }
         // DEVIATION: AA2Edit breathes in most poses. Creator holds the pose steady for editing.
         if (!_editorAnimation)
             ApplyBreathing(delta);
         _face?.ConstrainNeck(_pose, delta);
         var frames = _pose.Map();
 
-        if (_appliedClip != _timeline.CurrentClip)
+        if (rebuildPhysics || _appliedClip != _timeline.CurrentClip)
         {
             if (!_editorAnimation)
                 _physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(_timeline.CurrentClip);
@@ -448,6 +471,12 @@ internal partial class CharacterConversationAnimation : Node
             var clip = _clips[initialClip];
             float frame = phaseSource is null ? clip.InitialFrame : Mathf.Lerp(clip.InitialFrame, clip.Reverse ? clip.StartFrame : clip.EndFrame, phaseSource.Progress);
             _currentPlayback = new ClipPlaybackState(initialClip, frame);
+        }
+
+        internal void Seek(float frame)
+        {
+            var clip = _clips[_currentPlayback.Clip];
+            _currentPlayback.Frame = Math.Clamp(frame, clip.StartFrame, clip.EndFrame);
         }
 
         internal bool SelectClip(int clip, bool immediate = false)

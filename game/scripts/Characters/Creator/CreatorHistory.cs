@@ -1,4 +1,5 @@
 using AAReborn.Characters.Personalities;
+using AAReborn.Characters.Creator.Rendering;
 
 namespace AAReborn.Characters.Creator;
 
@@ -101,6 +102,19 @@ internal sealed class CreatorHistory
         _redo.Clear();
     }
 
+    internal void RecordPhotoImages(byte[] previousCover, byte[] previousPortrait, CoverStyle previousStyle)
+    {
+        if (Document.CoverStyle == previousStyle && Document.Cover.AsSpan().SequenceEqual(previousCover) && Document.Portrait.AsSpan().SequenceEqual(previousPortrait))
+            return;
+
+        EndGesture();
+        var before = Document.Clone();
+        before.CoverStyle = previousStyle;
+        before.Cover = previousCover;
+        before.Portrait = previousPortrait;
+        RecordUndoSnapshot(before);
+    }
+
     internal void Undo()
     {
         EndGesture();
@@ -139,7 +153,7 @@ internal sealed class CreatorHistory
         }
 
         return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.AuthorName == b.AuthorName && a.Description == b.Description &&
-        a.Appearance == b.Appearance &&
+        a.Appearance == b.Appearance && a.CoverStyle == b.CoverStyle &&
         a.EmbedCharacterAssets == b.EmbedCharacterAssets && ReferenceEquals(a.EmbeddedAssets, b.EmbeddedAssets) &&
         a.Cover.AsSpan().SequenceEqual(b.Cover) && a.Portrait.AsSpan().SequenceEqual(b.Portrait) &&
         a.HasSameLooks(b) && a.HasSamePrograms(b) && CreatorPersonality.Items.All(SameItem);

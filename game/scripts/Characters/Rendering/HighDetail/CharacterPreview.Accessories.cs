@@ -80,7 +80,11 @@ public partial class CharacterPreview
             if (mount is not null && IsInstanceValid(mount) && mount.Item.Source == item.Source && mount.Item.Bone == item.Bone && mount.IsBound())
             {
                 if (mount.Item != item)
+                {
                     mount.Apply(item);
+                    if (PhotoPhysicsPaused)
+                        mount.SetPhysicsProcess(false);
+                }
                 continue;
             }
 
@@ -97,6 +101,8 @@ public partial class CharacterPreview
                 if (!item.Source.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
                     CharacterShadows.AttachAccessoryCasters(visual, _camera);
                 target.Skeleton.AddChild(mount);
+                if (PhotoPhysicsPaused)
+                    mount.SetPhysicsProcess(false);
             }
             if (index < mounts.Count)
                 mounts[index] = mount;

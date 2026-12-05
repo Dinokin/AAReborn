@@ -101,6 +101,8 @@ public partial class CreatorScreen
         var loadButton = ToolbarAction(files, "Load Card", "load", LoadCard);
         _saveButton = ToolbarAction(files, "Save", "save", () => Save(false));
         ToolbarAction(files, "Save as New", "copy", () => Save(true));
+        _photoButton = ToolbarAction(files, "Photo mode", "photo", TogglePhotoMode);
+        _photoButton.ToggleMode = true;
         _undo = ToolbarAction(files, "Undo", "undo", Undo);
         _redo = ToolbarAction(files, "Redo", "redo", Redo);
 
@@ -169,14 +171,14 @@ public partial class CreatorScreen
         previewTools.AddChild(cameraPanel);
         var camera = ToolbarRow(cameraPanel);
         camera.AddThemeConstantOverride("separation", PropertiesSeparation);
-        var body = CameraButton("Full body", "Body", FrameBody);
-        var face = CameraButton("Face", "Face", FrameFace);
+        _bodyCameraButton = CameraButton("Full body", "Body", FrameBody);
+        _faceCameraButton = CameraButton("Face", "Face", FrameFace);
         var views = new ButtonGroup();
-        body.ToggleMode = true;
-        body.ButtonGroup = views;
-        body.ButtonPressed = true;
-        face.ToggleMode = true;
-        face.ButtonGroup = views;
+        _bodyCameraButton.ToggleMode = true;
+        _bodyCameraButton.ButtonGroup = views;
+        _bodyCameraButton.ButtonPressed = true;
+        _faceCameraButton.ToggleMode = true;
+        _faceCameraButton.ButtonGroup = views;
 
         var previewPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
         previewTools.AddChild(previewPanel);
@@ -198,6 +200,7 @@ public partial class CreatorScreen
         {
             int selectedIndex = (int)itemIndex;
             _clothingState = _clothingStatePicker.GetItemId(selectedIndex);
+            PhotoChanged();
             QueuePreview();
             if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
             {
@@ -235,7 +238,7 @@ public partial class CreatorScreen
 
         void BackToTitle()
         {
-            Guard(() => Closed?.Invoke());
+            RequestCreatorBack();
         }
 
         void NewCard()
@@ -275,7 +278,7 @@ public partial class CreatorScreen
     {
         _status.Text = message;
         _status.TooltipText = message;
-        _status.Show();
+        _status.Visible = _photoPanel is null;
     }
 
     private void Layout()
@@ -287,6 +290,7 @@ public partial class CreatorScreen
         _preview.ResizeEditorViewport(InspectorWidth + FloatingInset);
         FitInspector();
         LayoutModuleVariables();
+        LayoutPhoto();
     }
 
     private void FitInspector()
@@ -327,7 +331,7 @@ public partial class CreatorScreen
             _sections[_category] = names[0];
         }
 
-        _inspectorPanel.Show();
+        _inspectorPanel.Visible = _photoPanel is null;
         _sectionTabs.Visible = names.Length > 1;
         foreach (var name in names.Length > 1 ? names : [])
         {

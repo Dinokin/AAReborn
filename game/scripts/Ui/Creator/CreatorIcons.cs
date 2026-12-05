@@ -9,6 +9,17 @@ internal static class CreatorIcons
     private const float MenuIconSvgScale = .5f;
     private static readonly Dictionary<string, Texture2D> Cache = [];
 
+    internal static Texture2D HorizontalStepper(Control owner, bool forward)
+    {
+        string key = forward ? "step-right" : "step-left";
+        if (Cache.TryGetValue(key, out var icon))
+            return icon;
+
+        using var image = owner.GetThemeIcon("up", "SpinBox").GetImage();
+        image.Rotate90(forward ? ClockDirection.Clockwise : ClockDirection.Counterclockwise);
+        return Cache[key] = ImageTexture.CreateFromImage(image);
+    }
+
     internal static Texture2D Get(string name)
     {
         if (Cache.TryGetValue(name, out var texture))
@@ -29,6 +40,8 @@ internal static class CreatorIcons
             "new" => "<path d='M5 2h9l5 5v15H5zM14 2v6h5'/>",
             "load" => "<path d='M2 6h8l2 3h10v12H2z'/>",
             "save" => "<path d='M3 2h15l3 3v17H3zM7 2v7h10V2M7 22v-9h10v9'/>",
+            "photo" => "<path d='M3 6h4l2-3h6l2 3h4v14H3z'/><circle cx='12' cy='13' r='4'/>",
+            "edit" => "<path d='m3 21 5-1L21 7l-4-4L4 16zM14 6l4 4M4 16l4 4'/>",
             "copy" => "<rect x='6' y='6' width='15' height='16' rx='1'/><path d='M3 18H1V1h16v2M10 6v6h7V6'/>",
             "back" => "<path d='m10 3-9 9 9 9M2 12h20'/>",
             "undo" => "<path d='M5 7a9 9 0 1 1-1 10M5 1v7h7'/>",

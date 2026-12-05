@@ -14,6 +14,8 @@ public partial class CreatorScreen
     private Label _poseNumber = null!;
     private Button _nextPose = null!;
     private Button _previousPose = null!;
+    private Button _faceCameraButton = null!;
+    private Button _bodyCameraButton = null!;
 
     private void BuildPreviewMotionControls(HBoxContainer footer)
     {
@@ -55,6 +57,7 @@ public partial class CreatorScreen
             {
                 bool focused = button.HasFocus();
                 _preview.SetEditorPoseNumber(_preview.EditorPoseNumber + (next ? 1 : -1));
+                PhotoChanged();
                 RefreshPreviewPoseControls();
                 if (focused && button.Disabled)
                     (next ? _previousPose : _nextPose).GrabFocus();
