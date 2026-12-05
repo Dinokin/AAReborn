@@ -182,6 +182,7 @@ public partial class CreatorScreen
 
     private void BuildProperties()
     {
+        StopDecalPlacement();
         ClearModelRuleTools();
         CloseCreatorPopover(false);
         CloseModuleVariables();
@@ -316,6 +317,7 @@ public partial class CreatorScreen
             case CreatorSection.Skin:
                 ColorField("skinColor");
                 BuildAppearance();
+                BuildSkinDecals();
                 break;
             case CreatorSection.Details:
                 BuildBodyDetails();

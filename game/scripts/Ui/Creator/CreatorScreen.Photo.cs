@@ -71,6 +71,7 @@ public partial class CreatorScreen
 
         CloseCreatorPopover(false);
         CloseModuleVariables();
+        StopDecalPlacement();
         ClearModelRuleTools();
         _status.Hide();
         _inspectorPanel.Hide();
