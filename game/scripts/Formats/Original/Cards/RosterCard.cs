@@ -238,6 +238,7 @@ public static partial class RosterCard
             NativeCard = bytes[..consumedBytes].ToArray(),
             ImportedCardData = imported,
             Appearance = layout.Appearance?.Settings,
+            AuthorName = layout.Appearance?.AuthorName ?? "",
             AccessoriesByLook = layout.Appearance?.AccessoriesByLook,
             ExtendedHair = layout.Appearance?.ExtendedHair,
             Personality = layout.Appearance?.ExtendedPersonalityId ?? nativeFields[NativePersonalityOffset],

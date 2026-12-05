@@ -12,7 +12,6 @@ internal partial class CharacterConversationAnimation : Node
     private const int BreathingPeriodRange = 2001;
     private const int MillisecondsPerSecond = 1000;
     private const int PhysicsPriority = -20;
-    private const int EditorBreathingPeriodMilliseconds = 3000;
     private const int FirstSuppressedBreathingClip = 1;
     private const int LastSuppressedBreathingClip = 42;
     private const int ExtraSuppressedBreathingClip = 44;
@@ -57,7 +56,7 @@ internal partial class CharacterConversationAnimation : Node
     private int _appliedClip;
     private CondomPackage? _condomPackage;
     private readonly Dictionary<string, Transform3D> _skirtLocals = new(StringComparer.Ordinal);
-    private int _breathingPeriodMilliseconds = EditorBreathingPeriodMilliseconds;
+    private int _breathingPeriodMilliseconds;
     private double _breathingClockMilliseconds;
 
     internal sealed record PoseRig(CharacterRig Body, Node3D[] Attachments, Transform3D InitialNeck, CharacterPhysics Physics);
@@ -130,7 +129,7 @@ internal partial class CharacterConversationAnimation : Node
         }
     }
 
-    internal void KeepBreathingPhase(CharacterConversationAnimation previous)
+    private void KeepBreathingPhase(CharacterConversationAnimation previous)
     {
         _breathingPeriodMilliseconds = previous._breathingPeriodMilliseconds;
         _breathingClockMilliseconds = previous._breathingClockMilliseconds;
@@ -165,7 +164,9 @@ internal partial class CharacterConversationAnimation : Node
         _skirtTimeline?.Advance(delta);
         _timeline.Sample(_pose.Locals);
         _pose.Fit(_rig.GetVersion());
-        ApplyBreathing(delta);
+        // DEVIATION: AA2Edit breathes in most poses. Creator holds the pose steady for editing.
+        if (!_editorAnimation)
+            ApplyBreathing(delta);
         _face?.ConstrainNeck(_pose, delta);
         var frames = _pose.Map();
 
@@ -292,9 +293,8 @@ internal partial class CharacterConversationAnimation : Node
 
     private void ApplyBreathing(double delta)
     {
-        // DEVIATION: AA2Edit suppresses breathing on clip 2. Creator keeps breathing active across pose changes.
         int clip = _timeline.CurrentClip;
-        if ((!_editorAnimation && SuppressesBreathing(clip)) || _pose.Frame("Null_kao") is not { } reference)
+        if (SuppressesBreathing(clip) || _pose.Frame("Null_kao") is not { } reference)
             return;
 
         int bone = _rig.FindBone(BreathingSpineBone);
@@ -312,8 +312,7 @@ internal partial class CharacterConversationAnimation : Node
             clip,
             _breathingClockMilliseconds,
             _breathingPeriodMilliseconds,
-            distance,
-            suppressForClip: !_editorAnimation);
+            distance);
         var rest = _rig.GetBoneRest(bone);
         var spine = _pose.Locals.GetValueOrDefault(BreathingSpineBone, rest);
         // Native row-vector G=A*(L*P) becomes parent*local*extra in Godot.
@@ -326,10 +325,9 @@ internal partial class CharacterConversationAnimation : Node
         int clip,
         double clockMilliseconds,
         int periodMilliseconds,
-        float distance,
-        bool suppressForClip = true)
+        float distance)
     {
-        if (suppressForClip && SuppressesBreathing(clip) || periodMilliseconds <= 0)
+        if (SuppressesBreathing(clip) || periodMilliseconds <= 0)
         {
             return 0;
         }

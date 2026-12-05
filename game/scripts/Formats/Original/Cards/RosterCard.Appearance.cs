@@ -20,6 +20,7 @@ public static partial class RosterCard
     private const int FaceThroughHairVersion = 5;
     private const int AccessoryVersion = 6;
     private const int AccessoryColorVersion = 7;
+    private const int AuthorNameVersion = 8;
     private const int ChecksumTableEntries = 256;
     private const int ChecksumByteMask = ChecksumTableEntries - 1;
     private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
@@ -27,6 +28,7 @@ public static partial class RosterCard
     internal sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId, ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair, List<AauFileOverride>? LegacyFileRules)
     {
         internal ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>? AccessoriesByLook { get; init; }
+        internal string AuthorName { get; init; } = "";
     }
 
     private enum AppearanceRecord : uint
@@ -39,7 +41,8 @@ public static partial class RosterCard
         ExtendedHair = 0x72696148,
         HairDyes = 0x73657944,
         FaceThroughHair = 0x6B734D46,
-        Accessories = 0x73636341
+        Accessories = 0x73636341,
+        AuthorName = 0x68747541
     }
 
     private enum HairPart : byte
@@ -91,7 +94,7 @@ public static partial class RosterCard
             throw new InvalidDataException("Unsupported character appearance version.");
 
         int version = reader.ReadInt32();
-        if (version is < BaseAppearanceVersion or > AccessoryColorVersion)
+        if (version is < BaseAppearanceVersion or > AuthorNameVersion)
             throw new InvalidDataException("Unsupported character appearance version.");
 
         List<AauFileOverride>? legacyRules = null;
@@ -100,6 +103,7 @@ public static partial class RosterCard
         var dyes = ImmutableDictionary<int, HairDye>.Empty;
         var visibleThroughHair = FaceThroughHair.None;
         int? extendedPersonality = null;
+        string? authorName = null;
         ImmutableDictionary<int, ExtendedHairSlots>? extendedHair = null;
         ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>? accessories = null;
         while (stream.Position < stream.Length)
@@ -108,6 +112,9 @@ public static partial class RosterCard
             {
                 case AppearanceRecord.LegacyFileOverrides:
                     legacyRules = ReadLegacyFileRules(reader);
+                    break;
+                case AppearanceRecord.AuthorName when version >= AuthorNameVersion && authorName is null:
+                    authorName = reader.ReadString();
                     break;
                 case AppearanceRecord.MeshVisibility:
                     meshVisibility = ReadMeshVisibility(reader);
@@ -152,7 +159,7 @@ public static partial class RosterCard
             };
         CharacterMeshVisibility.Validate(settings);
 
-        return new(settings, extendedPersonality, extendedHair, legacyRules) { AccessoriesByLook = accessories };
+        return new(settings, extendedPersonality, extendedHair, legacyRules) { AccessoriesByLook = accessories, AuthorName = authorName ?? "" };
     }
 
     private static ImmutableDictionary<int, HairDye> ReadHairDyes(BinaryReader reader)
@@ -444,7 +451,7 @@ public static partial class RosterCard
             chunkOffset += chunkBytes;
         }
 
-        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } or { VisibleThroughHair: not FaceThroughHair.None } || member.Personality > byte.MaxValue || member.ExtendedHair is not null || member.AccessoriesByLook is not null)
+        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } or { VisibleThroughHair: not FaceThroughHair.None } || member.Personality > byte.MaxValue || member.ExtendedHair is not null || member.AccessoriesByLook is not null || member.AuthorName.Length > 0)
             WriteAppearance(writer, member);
 
         writer.Write(aauChunk);
@@ -460,9 +467,15 @@ public static partial class RosterCard
         bool hasDyes = member.Appearance is { HairDyes.IsEmpty: false };
         var visibleThroughHair = member.Appearance?.VisibleThroughHair ?? FaceThroughHair.None;
         bool accessoryColors = member.AccessoriesByLook?.Values.Any(static items => items.Any(HasAccessoryColor)) == true;
-        payload.Write(accessoryColors ? AccessoryColorVersion : member.AccessoriesByLook is not null ? AccessoryVersion : visibleThroughHair != FaceThroughHair.None ? FaceThroughHairVersion : hasDyes ? HairDyeVersion : hasOutfits ? OutfitGarmentsVersion : BaseAppearanceVersion);
+        int version = member.AuthorName.Length > 0 ? AuthorNameVersion : accessoryColors ? AccessoryColorVersion : member.AccessoriesByLook is not null ? AccessoryVersion : visibleThroughHair != FaceThroughHair.None ? FaceThroughHairVersion : hasDyes ? HairDyeVersion : hasOutfits ? OutfitGarmentsVersion : BaseAppearanceVersion;
+        payload.Write(version);
+        if (member.AuthorName.Length > 0)
+        {
+            payload.Write((uint)AppearanceRecord.AuthorName);
+            payload.Write(member.AuthorName);
+        }
         if (member.AccessoriesByLook is { } accessories)
-            WriteAccessories(payload, accessories, accessoryColors);
+            WriteAccessories(payload, accessories, version >= AccessoryColorVersion);
         if (visibleThroughHair != FaceThroughHair.None)
         {
             payload.Write((uint)AppearanceRecord.FaceThroughHair);

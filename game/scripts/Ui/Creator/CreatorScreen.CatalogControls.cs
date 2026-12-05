@@ -36,7 +36,7 @@ public partial class CreatorScreen
         string label,
         string initialName,
         Action<CreatorDocument, string> changed,
-        Func<string> random)
+        Func<string>? random = null)
     {
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", CatalogNameSeparation);
@@ -59,6 +59,9 @@ public partial class CreatorScreen
                 d => changed(d, text));
             RefreshHistory();
         };
+        if (random is null)
+            return;
+
         var button = new Button
         {
             Text = "Random",
@@ -296,7 +299,7 @@ public partial class CreatorScreen
         int patternSlot)
     {
         bool searchable = HasNumberSearch(catalogField);
-        bool largePreview = searchable || catalogField == "eyeHighlight";
+        bool largePreview = searchable || catalogField is "eyeHighlight" or "outfit" or "skirtPattern" or "underwearPattern";
         var popupSize = searchable ? SearchablePopoverSize : CatalogPopoverSize;
         var content = OpenCreatorPopover(trigger, popupSize);
         content.AccessibilityName = label;

@@ -49,8 +49,7 @@ public partial class GameSession
         if (_active is null || _active.Roster.ContainsKey(seat) || _active.Roster.Values.Any(member => member.CharacterId == returning.CharacterId))
             return;
 
-        if (CharacterCards.FindTransferCard(Assets.DataDirectory, returning.Female, returning.FileName) is not { Member: { NativeCard: { } nativeCard } member } ||
-            AauModuleCompatibility.SourceCardFingerprint(nativeCard) != returning.SourceFingerprint)
+        if (CharacterCards.FindTransferCard(Assets.DataDirectory, returning.Female, returning.FileName, MatchesSource) is not { Member: var member })
             return;
 
         try
@@ -60,6 +59,11 @@ public partial class GameSession
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             // The pending return remains available when the card's assets cannot be installed yet.
+        }
+
+        bool MatchesSource(RosterMember candidate)
+        {
+            return candidate.NativeCard is { } nativeCard && AauModuleCompatibility.SourceCardFingerprint(nativeCard) == returning.SourceFingerprint;
         }
     }
 
