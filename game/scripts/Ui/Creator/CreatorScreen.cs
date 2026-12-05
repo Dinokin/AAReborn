@@ -94,7 +94,6 @@ public partial class CreatorScreen : Control
     private CreatorDocument? _renderedDocument;
     private RosterMember? _previewMember;
     private int _hairPartIndex;
-    private string _hairSearch = "";
     private int _thumbnailGeneration;
     private readonly CreatorThumbnailCache _thumbnailCache = new();
     private bool _catalogThumbnailsPending;

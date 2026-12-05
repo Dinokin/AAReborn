@@ -121,7 +121,8 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     private static Camera3D CreateCatalogCamera(Node3D model, CatalogThumbnailKind kind)
     {
         var framing = CatalogFraming(model, kind)!.Value;
-        var position = framing.Focus + Vector3.Back * framing.Distance;
+        var basis = kind == CatalogThumbnailKind.BackHair ? new Basis(Vector3.Up, Mathf.Pi) : Basis.Identity;
+        var position = framing.Focus + basis.Z * framing.Distance;
 
         return new Camera3D
         {
@@ -129,7 +130,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             Near = CharacterPreview.CameraNearPlane,
             Far = CharacterPreview.CameraFarPlane,
             Environment = CharacterDrawOrder.CreateDisplayEnvironment(),
-            Transform = new Transform3D(Basis.Identity, position)
+            Transform = new Transform3D(basis, position)
         };
     }
 
@@ -148,7 +149,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         }
 
         bool hasDetail = false;
-        if (kind is CatalogThumbnailKind.Eye or CatalogThumbnailKind.Eyebrow or CatalogThumbnailKind.Lips or CatalogThumbnailKind.Glasses)
+        if (kind is not (CatalogThumbnailKind.Face or CatalogThumbnailKind.General))
         {
             var details = meshes.Where(DetailMesh).ToArray();
             if (details.Length > 0)
@@ -163,6 +164,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
 
                 return kind switch
                 {
+                    CatalogThumbnailKind.FrontHair or CatalogThumbnailKind.SideHair or CatalogThumbnailKind.BackHair or CatalogThumbnailKind.ExtraHair => name.StartsWith("A00_O_kami", StringComparison.Ordinal),
                     CatalogThumbnailKind.Eye => name.Contains("_O_meL", StringComparison.Ordinal),
                     CatalogThumbnailKind.Eyebrow => name.Contains("_mayu", StringComparison.Ordinal),
                     CatalogThumbnailKind.Lips => name.Contains("_kutibil", StringComparison.Ordinal),

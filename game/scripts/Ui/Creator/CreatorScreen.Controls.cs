@@ -35,7 +35,7 @@ public partial class CreatorScreen
     private const int HairPartCount = 4;
     private const int HairPartSeparation = 6;
     private const int HairPartButtonHeight = 24;
-    private const int HairSearchHeight = 24;
+    private const int CatalogSearchHeight = 24;
     private const int MinimumSelectablePatternCount = 2;
     private const int SliderLabelWidth = 80;
     private const int SliderWidth = 72;
@@ -422,7 +422,6 @@ public partial class CreatorScreen
                     return;
                 }
                 _hairPartIndex = hairKind;
-                _hairSearch = "";
                 CloseCreatorPopover(false);
                 foreach (var tab in parts.GetChildren().OfType<Button>())
                     StyleTab(tab, tab == button);
@@ -452,8 +451,7 @@ public partial class CreatorScreen
         var choices = styles.Select(
             hair => new CreatorCatalog.Choice(hair.Id, hair.Name) { HasHairModel = hair.Model.Length > 0 }).ToList();
         string hairKey = $"hair{_hairPartIndex}";
-        int selectedHairId = (int)Document.Get(hairKey);
-        BuildHairCatalog(hairKey, choices, selectedHairId);
+        CatalogChoices("Hairstyle", hairKey, choices, (int)Document.Get(hairKey), SelectHair);
         string adjustKey = $"hairAdjust{_hairPartIndex}";
         FieldSlider(adjustKey);
         string flipKey = $"hairFlip{_hairPartIndex}";
@@ -469,6 +467,12 @@ public partial class CreatorScreen
             Change(
                 document => document.Set(flipKey, flipFlag));
         };
+
+        void SelectHair(int slot)
+        {
+            if ((int)Document.Get(hairKey) != slot)
+                Change(document => document.Set(hairKey, (uint)slot));
+        }
     }
 
     private VBoxContainer? _clothingOptions;
