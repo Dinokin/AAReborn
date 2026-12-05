@@ -32,6 +32,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         get; init;
     }
     internal int RigFrame { get; init; } = -1;
+    internal string? CreatorRuleModel { get; init; }
     internal CharacterDrawPass DrawPass
     {
         get; init;

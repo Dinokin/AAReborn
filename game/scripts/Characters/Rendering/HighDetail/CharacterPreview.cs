@@ -100,11 +100,11 @@ public partial class CharacterPreview : TextureRect
     private uint _dirtyOutfitParts;
 
     private IReadOnlyList<CharacterMeshPart> _meshParts = [];
-    private IReadOnlyList<Lazy<CreatorModelTargets>> _ruleTargets = [];
+    private IReadOnlyList<CreatorModelTargets> _ruleTargets = [];
 
     internal IReadOnlyList<CreatorModelTargets> ModelRuleTargets()
     {
-        return _ruleTargets.Select(static source => source.Value).ToArray();
+        return _ruleTargets;
     }
 
     private readonly record struct GazeBone(Skeleton3D Rig, int Index);
@@ -370,6 +370,7 @@ public partial class CharacterPreview : TextureRect
 
     public override void _ExitTree()
     {
+        FinishRuleDrag();
         EndCursorCapture();
         SetGazeTargetModel(null);
         if (_conversationView != null)
@@ -544,6 +545,7 @@ public partial class CharacterPreview : TextureRect
         _model = built.Model;
         MeshParts = built.MeshParts;
         _ruleTargets = built.RuleTargets;
+        _ruleOverrides = built.CreatorRuleOverrides;
         _wardrobeActions = built.WardrobeActions;
         _changeConversationPose = built.ChangeConversationPose;
         _changeUseCase = built.ChangeUseCase;
@@ -573,6 +575,7 @@ public partial class CharacterPreview : TextureRect
         _blinkMeshes = [];
         MeshParts = [];
         _ruleTargets = [];
+        _ruleOverrides = null;
         _creatorTextureNames?.Clear();
         _wardrobeActions = null;
         _updatePalette = null;
@@ -954,6 +957,12 @@ public partial class CharacterPreview : TextureRect
     {
         if (_model is null && _secondParticipant?.ShowsActor != true)
         {
+            return;
+        }
+
+        if (EditorInput && HandleRuleGizmo(inputEvent))
+        {
+            AcceptEvent();
             return;
         }
 

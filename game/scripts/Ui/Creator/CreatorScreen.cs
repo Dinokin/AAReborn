@@ -208,6 +208,8 @@ public partial class CreatorScreen : Control
 
     public override void _Process(double delta)
     {
+        if (_category == CreatorCategory.ModelEdits)
+            _preview.UpdateRuleGizmo();
         for (int thumbnail = 0; thumbnail < MaximumThumbnailUploadsPerFrame; thumbnail++)
         {
             if (!ReadCatalogThumbnail())
@@ -221,7 +223,7 @@ public partial class CreatorScreen : Control
             _catalogThumbnailsPending = false;
             QueueVisibleCatalogThumbnails();
         }
-        if (_refreshDelay < 0)
+        if (_refreshDelay < 0 || _preview.IsRuleDragging)
         {
             return;
         }
@@ -262,24 +264,14 @@ public partial class CreatorScreen : Control
             _preview.SetBackdrop(_previewBackdrop.Texture);
         }
         _previewMember = Document.ToMember();
-        CharacterPreview characterPreview = _preview;
-        int previewUseCase = _useCase;
-        CharacterModel.EncounterOutfit? previewOutfit = PreviewOutfit();
-        characterPreview.Display(
-            _previewMember,
-            previewUseCase,
-            reset,
-            outdoorShoes: _previewOutdoorShoes,
-            previewOutfit: previewOutfit);
+        DisplayCreatorMember(_previewMember, reset);
+        _bindModelRuleTools?.Invoke();
         RefreshPreviewPoseControls();
         _meshRegions.Clear();
         _campusMeshDefaults = null;
         _detailedMeshParts = null;
         _renderedOutdoorShoes = _previewOutdoorShoes;
         _outfitVisibilityNeedsSync = false;
-        for (int index = 0; index < _outfitGroups.Count; index++)
-            if (!_outfitGroups[index].ShowInPreview)
-                _preview.SetOutfitPreviewVisible(index, false);
         _renderedDocument = Document.Clone();
         _renderedUseCase = _useCase;
         _renderedClothingState = _clothingState;
@@ -293,6 +285,14 @@ public partial class CreatorScreen : Control
         {
             _preview.FrameCreator();
         }
+    }
+
+    private void DisplayCreatorMember(RosterMember member, bool reset)
+    {
+        _preview.Display(member, _useCase, reset, outdoorShoes: _previewOutdoorShoes, previewOutfit: PreviewOutfit());
+        for (int index = 0; index < _outfitGroups.Count; index++)
+            if (!_outfitGroups[index].ShowInPreview)
+                _preview.SetOutfitPreviewVisible(index, false);
     }
 
     private void RebuildPreviewMeshList(bool sourcesChanged = true)

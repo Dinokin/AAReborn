@@ -14,6 +14,8 @@ internal sealed class AauSliderTransform(Transform3D transform)
     private readonly List<BindSlot> _binds = [];
 
     internal Transform3D Transform { get; private set; } = transform;
+    internal bool IncludesWildcard { get; init; }
+    internal bool HasSlots => _frames.Count != 0 || _binds.Count != 0;
 
     internal static void BindFrame(XxFrame frame, AauSliderTransform slider)
     {

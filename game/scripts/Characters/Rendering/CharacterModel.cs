@@ -72,7 +72,8 @@ internal static partial class CharacterModel
     internal readonly record struct BuildResult(Node3D Model, WardrobeActions? WardrobeActions, Action<int, CharacterFaceExpression?>? ChangeConversationPose)
     {
         internal IReadOnlyList<CharacterMeshPart> MeshParts { get; init; } = [];
-        internal IReadOnlyList<Lazy<CreatorModelTargets>> RuleTargets { get; init; } = [];
+        internal IReadOnlyList<CreatorModelTargets> RuleTargets { get; init; } = [];
+        internal CardModelOverrides? CreatorRuleOverrides { get; init; }
         internal Func<int, bool>? ChangeUseCase { get; init; }
         internal CharacterConversationAnimation? EditorAnimation { get; init; }
         internal int LastEditorPoseNumber { get; init; }
@@ -234,7 +235,7 @@ internal static partial class CharacterModel
 
         var bindShape = creatorPreview?.BindShape;
         var liveSliders = bindShape is not null;
-        var ruleTargets = liveSliders ? new List<Lazy<CreatorModelTargets>>() : null;
+        var ruleTargets = liveSliders ? new List<CreatorModelTargets>() : null;
         if (liveSliders)
         {
             overrides ??= new CardModelOverrides();
@@ -255,7 +256,6 @@ internal static partial class CharacterModel
         FormattableString skeletonNameFormat = $"{prefix}_00_{height:D2}_00h.xx";
         var skeletonName = FormattableString.Invariant(skeletonNameFormat);
         var skeleton = prepared?.Skeleton ?? ReadModel(skeletonName, overrides);
-        ruleTargets?.Add(CreatorModelTargets.Defer(skeleton));
         Dictionary<string, Transform3D>? restPose = null;
 
         Dictionary<string, Transform3D> RestPose()
@@ -334,6 +334,7 @@ internal static partial class CharacterModel
 
             var bodyRig = new CharacterRig(model, "BodyRig");
             bodyRig.AddFrames(skeleton.Root, rig);
+            ruleTargets?.Add(CreatorModelTargets.Defer(skeleton, bodyRig));
             var baseBoneCount = bodyRig.Skeleton.GetBoneCount();
             bodyRig.SharedBoneCount = baseBoneCount;
             var displayOutfit = encounter?.Outfit ?? conversationClothing?.Resolve(outfit) ?? previewOutfit;
@@ -398,7 +399,7 @@ internal static partial class CharacterModel
             if (preparedBody is null)
                 bodyModel = FitBodyModel(bodyModel, bodyKey with { Slot = slot }, new(figure, chest, appearance[OriginalCardFields.AreolaSize]), overrides);
 
-            ruleTargets?.Add(CreatorModelTargets.Defer(legs));
+            ruleTargets?.Add(CreatorModelTargets.Defer(legs, bodyRig));
             var meshParts = new List<CharacterMeshPart>();
             var activeUseCase = appearanceState.Outfit;
 
@@ -634,7 +635,6 @@ internal static partial class CharacterModel
             var faceName = FormattableString.Invariant(faceNameFormat);
             var faceFile = prepared is null ? ReadModelAsset(Maker, faceName, "jg2e01_", overrides) : null;
             var face = prepared?.Face ?? (bindShape is null ? ParseFaceModelAsset(faceName, faceFile, overrides) : ParseModelAsset(faceName, faceFile, overrides));
-            ruleTargets?.Add(CreatorModelTargets.Defer(face));
             var faceVisibility = FaceVisibility(face, false);
             var faceMotionName = Path.ChangeExtension(faceName, ".xa");
             var faceMotion = ReadModelBytes(Maker, faceMotionName, "jg2e01_", overrides);
@@ -712,7 +712,7 @@ internal static partial class CharacterModel
             }
 
             var creatorGlasses = new Dictionary<byte, List<MeshInstance3D>>();
-            Lazy<CreatorModelTargets>? glassesTargets = null;
+            CreatorModelTargets? glassesTargets = null;
             SelectGlasses(appearance[OriginalCardFields.Glasses], Transform3D.Identity);
             member.ModuleVisuals.Bind(model, ApplyModuleFaceVisibility);
 
@@ -906,7 +906,7 @@ internal static partial class CharacterModel
                         var updated = ParseModelAsset(bodyName, body, overrides);
                         updated = FitBodyModel(updated, bodyKey with { Slot = slot }, new(figure, updatedCardFields[OriginalCardFields.ChestSize], updatedCardFields[OriginalCardFields.AreolaSize]), overrides);
                         ruleTargets!.Remove(outfits[0].BodyRuleTargets!);
-                        ruleTargets.Add(outfits[0].BodyRuleTargets = CreatorModelTargets.Defer(updated));
+                        ruleTargets.Add(outfits[0].BodyRuleTargets = CreatorModelTargets.Defer(updated, bodyRig));
 
                         using var temporary = new Node3D();
                         AddMeshes(temporary, updated, updated.Root, Transform3D.Identity, colors, bodyTargets.ContainsKey, rig, skinRig: bodyRig, materialSources: bodyTargets, skinRigidFrames: liveSliders);
@@ -1078,6 +1078,7 @@ internal static partial class CharacterModel
             {
                 MeshParts = meshParts,
                 RuleTargets = ruleTargets is null ? [] : ruleTargets,
+                CreatorRuleOverrides = liveSliders ? overrides : null,
                 Clothing = encounterClothing,
                 ChangeUseCase = bindShape is null || wardrobe is null ? null : ChangeUseCase,
                 EditorAnimation = editorAnimation,
@@ -1129,11 +1130,11 @@ internal static partial class CharacterModel
 
                 if (glasses is not null)
                 {
-                    ruleTargets?.Add(glassesTargets = CreatorModelTargets.Defer(glasses));
                     var glassesFrameRoot = Attachment(glasses, GlassesAnchorName);
                     var meshes = new List<MeshInstance3D>();
                     var glassesVisibility = ModelVisibility(glasses, static name => name.Contains("_O_", StringComparison.Ordinal));
-                    AddMeshes(model, glasses, glassesFrameRoot, glassesAnchor, colors, glassesVisibility, created: meshes);
+                    var frames = AddMeshes(model, glasses, glassesFrameRoot, glassesAnchor, colors, glassesVisibility, created: meshes);
+                    ruleTargets?.Add(glassesTargets = CreatorModelTargets.Defer(glasses, null, glassesFrameRoot, meshes.Count == 0 ? null : new(meshes[0], frames)));
                     creatorGlasses.Add(slot, meshes);
                     var offset = UpdateGlassesOffset(meshes);
                     foreach (var mesh in meshes)
@@ -1181,7 +1182,7 @@ internal static partial class CharacterModel
                 var part = new CreatorHairPart(hairMeshes, hairRig, hair.Physics, UpdateHairPose);
                 if (ruleTargets is not null)
                 {
-                    part.RuleTargets = CreatorModelTargets.Defer(hair.Model);
+                    part.RuleTargets = CreatorModelTargets.Defer(hair.Model, hairRig, hairRoot);
                     ruleTargets.Add(part.RuleTargets);
                 }
                 foreach (var mesh in part.Meshes) mesh.Show();
@@ -1359,6 +1360,8 @@ internal static partial class CharacterModel
             {
                 var faceAttachmentName = prefix + "_N_kao";
                 var root = Attachment(faceModel, faceAttachmentName);
+                if (temporaryRig is null)
+                    ruleTargets?.Add(CreatorModelTargets.Defer(faceModel, faceRenderRig, root));
                 CharacterFaceAnimation? animation = null;
                 if (faceAnimationMotion is not null)
                 {
@@ -1967,6 +1970,7 @@ internal static partial class CharacterModel
                     SortedDraw = frame.SortedDraw,
                     FrameTransform = openFrame,
                     RigFrame = skin is null ? -1 : skinRig!.Find(frame.Name),
+                    CreatorRuleModel = appearance.KeepHiddenMeshes ? sourceModel.Name : null,
                     DrawPass = drawPass,
                     Stencil = frame.Surfaces[0].Stencil,
                     CastsNativeShadow = frame.CastsShadow

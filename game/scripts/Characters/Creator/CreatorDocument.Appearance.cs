@@ -139,6 +139,13 @@ internal sealed partial class CreatorDocument
         return edit.Index;
     }
 
+    internal void EditModelTransform(int index, AauModelRule updated, string? counterpart)
+    {
+        CurrentLook.Card = counterpart is null
+            ? AauCardMetadata.EditModelRule(AppearanceCard, index, updated).Card
+            : AauCardMetadata.EditPairedModelTransform(AppearanceCard, index, updated.Transform, counterpart);
+    }
+
     internal void ValidateOverrideFile(AauFileOverride rule)
     {
         if (rule.Kind == AauFileOverrideKind.ArchiveRedirect)

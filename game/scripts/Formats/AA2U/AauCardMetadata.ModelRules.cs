@@ -125,6 +125,65 @@ internal sealed partial class AauCardMetadata
         };
     }
 
+    internal static byte[] EditPairedModelTransform(byte[] card, int index, AauSrt transform, string counterpart)
+    {
+        int preview = RosterCard.PreviewLength(card);
+        var metadata = RosterCard.AauChunkMemory(card, preview)[TagPrefixBytes..^TagBytes];
+        var parsed = new AauCardMetadata { _modelRuleBlocks = [] };
+        parsed.ReadMetadata(metadata);
+        var block = parsed._modelRuleBlocks[MetadataTag.BnT2];
+        var source = block.Rows[index];
+        if (source.Rule.Transform == transform)
+            return card;
+
+        int occurrence = 0;
+        for (int preceding = 0; preceding < index; preceding++)
+            if (Matches(block.Rows[preceding].Rule, source.Rule.Frame))
+                occurrence++;
+
+        ModelRuleRow? opposite = null;
+        foreach (var row in block.Rows)
+        {
+            if (!Matches(row.Rule, counterpart))
+                continue;
+
+            opposite = row;
+            if (occurrence-- == 0)
+                break;
+        }
+        if (opposite is null && block.Count >= MaximumRows)
+            throw new InvalidDataException("Too many AA2U model rules.");
+
+        var mirrored = (opposite?.Rule.Transform ?? default).ApplyMirroredChange(source.Rule.Transform, transform);
+        int addedBytes = opposite is null ? 3 * sizeof(int) + (source.Rule.Model.Length + counterpart.Length) * sizeof(char) + BoneTransformBytes : 0;
+        using var stream = new MemoryStream(metadata.Length + addedBytes);
+        using var writer = new BinaryWriter(stream);
+        writer.Write(metadata.Span[..block.End]);
+        if (opposite is null)
+            WriteModelRule(writer, source.Rule with { Frame = counterpart, Transform = mirrored }, null, default);
+        writer.Write(metadata.Span[block.End..]);
+
+        if (opposite is null)
+        {
+            stream.Position = block.CountOffset;
+            writer.Write(block.Count + 1);
+        }
+        else
+        {
+            stream.Position = opposite.Bytes.End - BoneTransformBytes;
+            WriteTransform(writer, mirrored);
+        }
+        stream.Position = source.Bytes.End - BoneTransformBytes;
+        WriteTransform(writer, transform);
+
+        return ReplaceMetadata(card, preview, stream.GetBuffer().AsSpan(0, (int)stream.Length));
+
+        bool Matches(AauModelRule rule, string frame)
+        {
+            return rule.Kind == source.Rule.Kind && rule.Model == source.Rule.Model && rule.Frame == frame;
+        }
+    }
+
     private static void WriteModelRule(BinaryWriter writer, AauModelRule rule, ModelRuleRow? previous, ReadOnlySpan<byte> original)
     {
         var tag = ModelRuleTag(rule.Kind);
@@ -147,9 +206,7 @@ internal sealed partial class AauCardMetadata
         WriteRuleName(writer, rule.Frame, previous?.Rule.Frame, ref original);
         if (tag == MetadataTag.BnT2)
         {
-            WriteTransformVector(writer, rule.Transform.Scale);
-            WriteTransformVector(writer, rule.Transform.Rotation);
-            WriteTransformVector(writer, rule.Transform.Translation);
+            WriteTransform(writer, rule.Transform);
             return;
         }
 
@@ -213,5 +270,12 @@ internal sealed partial class AauCardMetadata
         writer.Write(vector.X);
         writer.Write(vector.Y);
         writer.Write(vector.Z);
+    }
+
+    private static void WriteTransform(BinaryWriter writer, AauSrt transform)
+    {
+        WriteTransformVector(writer, transform.Scale);
+        WriteTransformVector(writer, transform.Rotation);
+        WriteTransformVector(writer, transform.Translation);
     }
 }

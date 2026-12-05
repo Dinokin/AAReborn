@@ -17,6 +17,7 @@ public partial class CreatorScreen
 
     private void ApplyHistory(Action step)
     {
+        _preview.FinishRuleDrag();
         _commitFocusedAauSliderAmount?.Invoke();
         var slot = (WardrobeSlot)_useCase;
         var previous = Document.Appearance?.OutfitsFor(slot) ?? [];
