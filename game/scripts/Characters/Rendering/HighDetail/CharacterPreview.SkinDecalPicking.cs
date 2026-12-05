@@ -6,26 +6,77 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {
-    internal event Action<SkinDecalRegion, Vector2>? SkinDecalPicked;
+    internal event Action<SkinDecal>? SkinDecalEdited;
     internal event Action? SkinDecalDragEnded;
 
     private DecalPicker? _decalDrag;
     private int? _decalTouch;
 
-    internal bool PickSkinDecal
+    private const float FineDecalMotion = 0.1f;
+    private const float MinimumDecalSize = 0.01f;
+    private SkinDecal? _editingDecal;
+    private DecalAnchor? _decalAnchor;
+    private Node3D? _anchorModel;
+    private SkinDecalGizmo? _decalGizmo;
+    private DecalHandle _decalHandle;
+    private Vector2 _handleOrigin;
+    private Vector2 _lastPointer;
+    private Vector2 _handlePointer;
+    private Vector2 _handleStart;
+    private float _startSize;
+    private float _dragAngle;
+    private float _rotationSign;
+
+    internal void EditSkinDecal(SkinDecal? decal)
     {
-        get;
-        set
+        if (decal is null)
         {
-            field = value;
-            if (!value)
-                FinishSkinDecalDrag();
+            FinishSkinDecalDrag();
+            _decalGizmo?.Hide();
         }
+        if (_editingDecal?.Region != decal?.Region || _editingDecal?.Center != decal?.Center)
+        {
+            _decalAnchor = null;
+            _anchorModel = null;
+        }
+        _editingDecal = decal;
+        if (decal is not null && _decalGizmo is null)
+        {
+            _decalGizmo = new() { Name = "SkinDecalGizmo", Visible = false };
+            AddChild(_decalGizmo);
+        }
+    }
+
+    private void UpdateSkinDecalGizmo()
+    {
+        if (_editingDecal is not { } decal || _decalGizmo is null)
+            return;
+
+        if (_anchorModel != _model || (_decalAnchor is { } stored && _model is not null && !stored.ValidFor(_model)))
+        {
+            _anchorModel = _model;
+            _decalAnchor = _model is null ? null : ResolveDecalAnchor(decal);
+        }
+        if (_decalAnchor is not { } anchor)
+        {
+            _decalGizmo.Hide();
+            return;
+        }
+
+        var world = anchor.WorldPosition();
+        if (_camera.IsPositionBehind(world))
+        {
+            _decalGizmo.Hide();
+            return;
+        }
+        var center = _camera.UnprojectPosition(world) * Size / (Vector2)_viewport.Size;
+        _decalGizmo.Position = center;
+        _decalGizmo.Visible = _HasPoint(center);
     }
 
     private bool HandleSkinDecalInput(InputEvent input)
     {
-        if (!PickSkinDecal || _mouseModeBeforeDrag.HasValue)
+        if (_editingDecal is null || _mouseModeBeforeDrag.HasValue)
             return false;
 
         switch (input)
@@ -47,7 +98,7 @@ public partial class CharacterPreview
                 return true;
             case InputEventScreenDrag drag:
                 if (_decalTouch == drag.Index)
-                    QueueSkinDecalSample(drag.Position);
+                    QueueSkinDecalSample(drag.Position, false);
                 return true;
             case InputEventMouse mouse when mouse.Device == InputEvent.DeviceIdEmulation:
                 return true;
@@ -55,11 +106,14 @@ public partial class CharacterPreview
                 if (button.Pressed)
                     BeginSkinDecalDrag(button.Position);
                 else
-                    ReleaseSkinDecal(button.Position);
+                    ReleaseSkinDecal(button.Position, button.ShiftPressed);
                 return true;
             case InputEventMouseMotion motion when _decalDrag is not null:
-                QueueSkinDecalSample(motion.Position);
+                QueueSkinDecalSample(motion.Position, motion.ShiftPressed);
                 return true;
+            case InputEventMouseMotion hover when _decalGizmo is { Visible: true }:
+                _decalGizmo.Highlight(_decalGizmo.Hit(hover.Position - _decalGizmo.Position));
+                return false;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right } when _decalDrag is not null:
                 return true;
             default:
@@ -74,16 +128,47 @@ public partial class CharacterPreview
 
         _decalDrag = new() { Pixel = pixel };
         GetWindow().FocusExited += FinishSkinDecalDrag;
-        SampleSkinDecal(pixel);
+        _decalHandle = _decalGizmo is { Visible: true } ? _decalGizmo.Hit(pixel - _decalGizmo.Position) : DecalHandle.None;
+        if (_decalHandle == DecalHandle.None)
+        {
+            SampleSkinDecal(pixel);
+            return;
+        }
+
+        _handleOrigin = _decalGizmo!.Position;
+        _handleStart = pixel;
+        _lastPointer = pixel;
+        _handlePointer = pixel;
+        _startSize = _editingDecal!.Size;
+        _dragAngle = _editingDecal.Rotation;
+        if (_decalHandle == DecalHandle.Rotate && _decalAnchor is { } anchor)
+            _rotationSign = anchor.ScreenRotationSign(_camera);
+        _decalGizmo.Highlight(_decalHandle);
     }
 
-    private void QueueSkinDecalSample(Vector2 pixel)
+    private void QueueSkinDecalSample(Vector2 pixel, bool fine)
     {
-        if (_decalDrag is { } drag && _HasPoint(pixel))
+        if (_decalDrag is not { } drag || !_HasPoint(pixel))
+            return;
+
+        if (_decalHandle != DecalHandle.None)
         {
-            drag.Pixel = pixel;
-            drag.SamplePending = true;
+            float sensitivity = fine ? FineDecalMotion : 1f;
+            if (_decalHandle == DecalHandle.Rotate)
+            {
+                var previous = _lastPointer - _handleOrigin;
+                var radial = pixel - _handleOrigin;
+                if (!previous.IsZeroApprox() && !radial.IsZeroApprox())
+                    _dragAngle += Mathf.RadToDeg(previous.AngleTo(radial)) * _rotationSign * sensitivity;
+            }
+            else
+            {
+                _handlePointer += (pixel - _lastPointer) * sensitivity;
+            }
+            _lastPointer = pixel;
         }
+        drag.Pixel = pixel;
+        drag.SamplePending = true;
     }
 
     private void SamplePendingSkinDecal()
@@ -91,17 +176,60 @@ public partial class CharacterPreview
         if (_decalDrag is { SamplePending: true } drag)
         {
             drag.SamplePending = false;
-            SampleSkinDecal(drag.Pixel);
+            ApplySkinDecalSample(drag.Pixel);
         }
     }
 
-    private void ReleaseSkinDecal(Vector2 pixel)
+    private void ApplySkinDecalSample(Vector2 pixel)
+    {
+        var movement = _handlePointer - _handleStart;
+        switch (_decalHandle)
+        {
+            case DecalHandle.None:
+                SampleSkinDecal(pixel);
+                break;
+            case DecalHandle.Move:
+                SampleSkinDecal(_handleOrigin + movement);
+                break;
+            case DecalHandle.Horizontal:
+                SampleSkinDecal(_handleOrigin + new Vector2(movement.X, 0));
+                break;
+            case DecalHandle.Vertical:
+                SampleSkinDecal(_handleOrigin + new Vector2(0, movement.Y));
+                break;
+            case DecalHandle.Rotate:
+                ApplyDecalEdit(_editingDecal! with { Rotation = Mathf.Wrap(_dragAngle, -180f, 180f) });
+                break;
+            case DecalHandle.Scale:
+                float scale = _handlePointer.DistanceTo(_handleOrigin) / _handleStart.DistanceTo(_handleOrigin);
+                ApplyDecalEdit(_editingDecal! with { Size = Mathf.Clamp(_startSize * scale, MinimumDecalSize, 1f) });
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(_decalHandle));
+        }
+    }
+
+    private void ApplyDecalEdit(SkinDecal decal)
+    {
+        if (decal == _editingDecal)
+            return;
+
+        _editingDecal = decal;
+        _decalDrag!.Picked = true;
+        SkinDecalEdited?.Invoke(decal);
+    }
+
+    private void ReleaseSkinDecal(Vector2 pixel, bool fine = false)
     {
         if (_decalDrag is not { } drag)
             return;
 
-        if (drag.Pixel == pixel || !SampleSkinDecal(pixel))
+        if (drag.Pixel != pixel && _HasPoint(pixel))
+        {
             SamplePendingSkinDecal();
+            QueueSkinDecalSample(pixel, fine);
+        }
+        SamplePendingSkinDecal();
         FinishSkinDecalDrag();
     }
 
@@ -113,6 +241,8 @@ public partial class CharacterPreview
         _decalDrag = null;
         _decalTouch = null;
         GetWindow().FocusExited -= FinishSkinDecalDrag;
+        _decalHandle = DecalHandle.None;
+        _decalGizmo?.Highlight(DecalHandle.None);
         drag.Dispose();
         if (drag.Picked)
             SkinDecalDragEnded?.Invoke();
@@ -133,14 +263,55 @@ public partial class CharacterPreview
         if (hit.Region is not { } region)
             return false;
 
-        drag.Picked = true;
-        SkinDecalPicked?.Invoke(region, hit.Uv.PosMod(1f));
+        _decalAnchor = hit.Anchor;
+        _anchorModel = _model;
+        ApplyDecalEdit(_editingDecal! with { Region = region, Center = hit.Uv.PosMod(1f) });
 
         return true;
     }
 
     private readonly record struct PickRay(Vector3 Near, Vector3 Far);
-    private readonly record struct DecalHit(float Fraction, SkinDecalRegion? Region, Vector2 Uv);
+    private readonly record struct DecalHit(float Fraction, SkinDecalRegion? Region, Vector2 Uv, DecalAnchor? Anchor = null);
+
+    private readonly record struct DecalAnchor(MeshInstance3D Instance, PickSurface Surface, int Corner, Vector2 Weights)
+    {
+        internal bool ValidFor(Node3D model)
+        {
+            return IsInstanceValid(Instance) && model.IsAncestorOf(Instance) && Instance.Mesh == Surface.SourceMesh && Instance.IsVisibleInTree();
+        }
+
+        internal Vector3 WorldPosition()
+        {
+            Span<Vector3> positions = stackalloc Vector3[3];
+            Surface.DeformTriangle(Instance, Corner, positions);
+            return Instance.GlobalTransform * (positions[0] * (1f - Weights.X - Weights.Y) + positions[1] * Weights.X + positions[2] * Weights.Y);
+        }
+
+        internal float ScreenRotationSign(Camera3D camera)
+        {
+            Span<Vector3> positions = stackalloc Vector3[3];
+            Surface.DeformTriangle(Instance, Corner, positions);
+            var toCamera = camera.GetCameraTransform().AffineInverse() * Instance.GlobalTransform;
+            var projection = camera.GetCameraProjection();
+            for (int index = 0; index < positions.Length; index++)
+                positions[index] = projection * (toCamera * positions[index]);
+
+            var edgeB = positions[1] - positions[0];
+            var edgeC = positions[2] - positions[0];
+            // Clip Y points up while pointer Y points down.
+            float screenWinding = edgeB.Y * edgeC.X - edgeB.X * edgeC.Y;
+            return screenWinding * Surface.UvWinding(Corner) < 0 ? -1f : 1f;
+        }
+    }
+
+    private DecalAnchor? ResolveDecalAnchor(SkinDecal decal)
+    {
+        if (_model is null)
+            return null;
+
+        using var picker = new DecalPicker();
+        return picker.Resolve(decal, _model, _camera);
+    }
 
     private sealed class DecalPicker : IDisposable
     {
@@ -156,9 +327,7 @@ public partial class CharacterPreview
             var nearest = new DecalHit(1f, null, default);
             foreach (long id in RenderingServer.InstancesCullRay(ray.Near, ray.Far, camera.GetWorld3D().Scenario))
             {
-                if (InstanceFromId((ulong)id) is not MeshInstance3D instance || !model.IsAncestorOf(instance) ||
-                    (instance.Layers & camera.CullMask) == 0 || instance.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly ||
-                    !instance.IsVisibleInTree() || instance.Mesh is not ArrayMesh mesh)
+                if (InstanceFromId((ulong)id) is not MeshInstance3D instance || !model.IsAncestorOf(instance) || !VisibleTo(instance, camera) || instance.Mesh is not ArrayMesh mesh)
                     continue;
 
                 var inverse = instance.GlobalTransform.AffineInverse();
@@ -167,30 +336,94 @@ public partial class CharacterPreview
                 {
                     if (mesh.SurfaceGetPrimitiveType(surface) != Mesh.PrimitiveType.Triangles || instance.GetActiveMaterial(surface) is not { } material)
                         continue;
-                    if (!_materials.TryGetValue(material, out var coverage))
-                    {
-                        string name = material.ResourceName;
-                        const string separator = "_M_";
-                        int part = name.IndexOf(separator, StringComparison.Ordinal);
-                        coverage = PickMaterial.Read(material) with
-                        {
-                            Region = SkinDecal.RegionForPart(part < 0 ? name : name.AsSpan(part + separator.Length)),
-                            Images = _alphaImages
-                        };
-                        _materials.Add(material, coverage);
-                    }
+                    var coverage = MaterialFor(material);
                     if (!coverage.Visible)
                         continue;
-                    if (!_surfaces.TryGetValue((mesh, surface), out var geometry))
-                    {
-                        geometry = new(mesh, surface);
-                        _surfaces.Add((mesh, surface), geometry);
-                    }
-                    nearest = geometry.Intersect(localRay, instance, nearest, coverage);
+                    nearest = SurfaceFor(mesh, surface).Intersect(localRay, instance, nearest, coverage);
                 }
             }
 
             return nearest;
+        }
+
+        internal DecalAnchor? Resolve(SkinDecal decal, Node3D model, Camera3D camera)
+        {
+            List<DecalAnchor> candidates = [];
+            foreach (MeshInstance3D instance in model.FindChildren("*", nameof(MeshInstance3D), recursive: true, owned: false))
+            {
+                if (!VisibleTo(instance, camera) || instance.Mesh is not ArrayMesh mesh)
+                    continue;
+
+                for (int surface = 0, count = mesh.GetSurfaceCount(); surface < count; surface++)
+                {
+                    if (mesh.SurfaceGetPrimitiveType(surface) != Mesh.PrimitiveType.Triangles || instance.GetActiveMaterial(surface) is not { } material || PickMaterial.RegionOf(material) != decal.Region)
+                        continue;
+
+                    var coverage = MaterialFor(material);
+                    if (coverage.Visible && coverage.Covers(decal.Center))
+                        SurfaceFor(mesh, surface).CollectAnchors(instance, decal.Center, candidates);
+                }
+            }
+            if (candidates.Count < 2)
+                return candidates.Count == 0 ? null : candidates[0];
+
+            var cameraTransform = camera.GetCameraTransform();
+            DecalAnchor? nearest = null;
+            float nearestDistance = float.PositiveInfinity;
+            bool nearestVisible = false;
+            foreach (var candidate in candidates)
+            {
+                var point = candidate.WorldPosition();
+                var offset = point - cameraTransform.Origin;
+                float distance = offset.LengthSquared();
+                if (nearestVisible && distance >= nearestDistance)
+                    continue;
+
+                bool visible = false;
+                if (camera.IsPositionInFrustum(point))
+                {
+                    const float depthTolerance = 0.0001f;
+                    float depth = -cameraTransform.Basis.Z.Dot(offset);
+                    var ray = new PickRay(cameraTransform.Origin + offset * (camera.Near / depth), point + offset * depthTolerance);
+                    var hit = Intersect(ray, model, camera);
+                    visible = hit.Region == decal.Region && ray.Near.Lerp(ray.Far, hit.Fraction).DistanceSquaredTo(point) <= distance * depthTolerance * depthTolerance;
+                }
+                if ((visible && !nearestVisible) || (visible == nearestVisible && distance < nearestDistance))
+                {
+                    nearest = candidate;
+                    nearestDistance = distance;
+                    nearestVisible = visible;
+                }
+            }
+
+            return nearest;
+        }
+
+        private static bool VisibleTo(MeshInstance3D instance, Camera3D camera)
+        {
+            return (instance.Layers & camera.CullMask) != 0 && instance.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && instance.IsVisibleInTree();
+        }
+
+        private PickMaterial MaterialFor(Material material)
+        {
+            if (!_materials.TryGetValue(material, out var coverage))
+            {
+                coverage = PickMaterial.Read(material) with { Region = PickMaterial.RegionOf(material), Images = _alphaImages };
+                _materials.Add(material, coverage);
+            }
+
+            return coverage;
+        }
+
+        private PickSurface SurfaceFor(ArrayMesh mesh, int surface)
+        {
+            if (!_surfaces.TryGetValue((mesh, surface), out var geometry))
+            {
+                geometry = new(mesh, surface);
+                _surfaces.Add((mesh, surface), geometry);
+            }
+
+            return geometry;
         }
 
         public void Dispose()
@@ -206,6 +439,14 @@ public partial class CharacterPreview
         internal Dictionary<Texture2D, Image>? Images { get; init; }
         internal BaseMaterial3D.CullModeEnum Cull { get; init; } = BaseMaterial3D.CullModeEnum.Disabled;
         internal bool FragmentCulling { get; init; }
+
+        internal static SkinDecalRegion? RegionOf(Material material)
+        {
+            string name = material.ResourceName;
+            const string separator = "_M_";
+            int part = name.IndexOf(separator, StringComparison.Ordinal);
+            return SkinDecal.RegionForPart(part < 0 ? name : name.AsSpan(part + separator.Length));
+        }
 
         internal bool Covers(Vector2 uv)
         {
@@ -238,7 +479,7 @@ public partial class CharacterPreview
                 return new(true, null, 0);
 
             string path = CharacterStencil.SourceShaderPath(shader);
-            if (path == "res://game/shaders/character_outline.gdshader")
+            if (path is "res://game/shaders/character_outline.gdshader" or "res://game/shaders/character_torso_outline.gdshader")
                 return default;
 
             bool toon = CharacterLighting.IsToonShader(path);
@@ -271,6 +512,7 @@ public partial class CharacterPreview
 
     private sealed class PickSurface
     {
+        private const int MaximumTilesPerTriangle = 64;
         private readonly Vector3[] _vertices;
         private readonly Vector2[] _uvs;
         private readonly int[] _indices;
@@ -279,9 +521,11 @@ public partial class CharacterPreview
         private readonly Vector3[][] _shapes;
         private readonly Vector3[] _deformed;
         private Transform3D[] _palette = [];
+        internal ArrayMesh SourceMesh { get; }
 
         internal PickSurface(ArrayMesh mesh, int surface)
         {
+            SourceMesh = mesh;
             using var arrays = mesh.SurfaceGetArrays(surface);
             _vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
             _uvs = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
@@ -303,7 +547,8 @@ public partial class CharacterPreview
 
         internal DecalHit Intersect(PickRay ray, MeshInstance3D instance, DecalHit nearest, PickMaterial coverage)
         {
-            Deform(instance);
+            if (!ReferenceEquals(_vertices, _deformed))
+                Deform(instance, _deformed, []);
             var direction = ray.Far - ray.Near;
             int winding = coverage.Cull switch
             {
@@ -317,9 +562,9 @@ public partial class CharacterPreview
             int corners = _indices.Length == 0 ? _vertices.Length : _indices.Length;
             for (int corner = 0; corner < corners; corner += 3)
             {
-                int a = _indices.Length == 0 ? corner : _indices[corner];
-                int b = _indices.Length == 0 ? corner + 1 : _indices[corner + 1];
-                int c = _indices.Length == 0 ? corner + 2 : _indices[corner + 2];
+                int a = VertexAt(corner);
+                int b = VertexAt(corner + 1);
+                int c = VertexAt(corner + 2);
                 var edgeB = _deformed[b] - _deformed[a];
                 var edgeC = _deformed[c] - _deformed[a];
                 var cross = direction.Cross(edgeC);
@@ -341,43 +586,125 @@ public partial class CharacterPreview
 
                 var uv = _uvs.Length == 0 ? Vector2.Zero : _uvs[a] * (1f - u - v) + _uvs[b] * u + _uvs[c] * v;
                 if (coverage.Covers(uv))
-                    nearest = new(fraction, coverage.Region, uv);
+                    nearest = new(fraction, coverage.Region, uv, coverage.Region.HasValue ? new DecalAnchor(instance, this, corner, new(u, v)) : null);
             }
 
             return nearest;
         }
 
-        private void Deform(MeshInstance3D instance)
+        private int VertexAt(int corner)
         {
-            if (ReferenceEquals(_vertices, _deformed))
+            return _indices.Length == 0 ? corner : _indices[corner];
+        }
+
+        internal float UvWinding(int corner)
+        {
+            if (_uvs.Length == 0)
+                return 0;
+            var origin = _uvs[VertexAt(corner)];
+            return (_uvs[VertexAt(corner + 1)] - origin).Cross(_uvs[VertexAt(corner + 2)] - origin);
+        }
+
+        internal void CollectAnchors(MeshInstance3D instance, Vector2 center, List<DecalAnchor> candidates)
+        {
+            if (_uvs.Length == 0)
                 return;
 
-            _vertices.CopyTo(_deformed, 0);
+            int corners = _indices.Length == 0 ? _vertices.Length : _indices.Length;
+            for (int corner = 0; corner < corners; corner += 3)
+            {
+                var a = _uvs[VertexAt(corner)];
+                var b = _uvs[VertexAt(corner + 1)];
+                var c = _uvs[VertexAt(corner + 2)];
+                var firstTile = (a.Min(b).Min(c) - center).Ceil();
+                var lastTile = (a.Max(b).Max(c) - center).Floor();
+                if (firstTile.X > lastTile.X || firstTile.Y > lastTile.Y)
+                    continue;
+
+                var edgeB = b - a;
+                var edgeC = c - a;
+                float winding = edgeB.Cross(edgeC);
+                if (winding == 0)
+                    continue;
+
+                var extent = lastTile - firstTile;
+                if ((extent.X + 1) * (extent.Y + 1) > MaximumTilesPerTriangle)
+                {
+                    // A heavily repeated modded surface can have millions of equivalent copies on one triangle.
+                    var middle = ((a + b + c) / 3f - center).Round().Clamp(firstTile, lastTile);
+                    firstTile = firstTile.Max(middle - Vector2.One);
+                    extent = lastTile.Min(middle + Vector2.One) - firstTile;
+                }
+                var firstOffset = center + firstTile - a;
+                for (int y = 0; y <= extent.Y; y++)
+                {
+                    for (int x = 0; x <= extent.X; x++)
+                    {
+                        var offset = firstOffset + new Vector2(x, y);
+                        float u = offset.Cross(edgeC) / winding;
+                        float v = edgeB.Cross(offset) / winding;
+                        if (u >= 0 && v >= 0 && u + v <= 1f)
+                            candidates.Add(new(instance, this, corner, new(u, v)));
+                    }
+                }
+            }
+        }
+
+        internal void DeformTriangle(MeshInstance3D instance, int corner, Span<Vector3> positions)
+        {
+            ReadOnlySpan<int> vertices = [VertexAt(corner), VertexAt(corner + 1), VertexAt(corner + 2)];
+            Deform(instance, positions, vertices);
+        }
+
+        private void Deform(MeshInstance3D instance, Span<Vector3> positions, ReadOnlySpan<int> vertices)
+        {
+            if (vertices.IsEmpty)
+            {
+                _vertices.CopyTo(positions);
+            }
+            else
+            {
+                for (int index = 0; index < positions.Length; index++)
+                    positions[index] = _vertices[vertices[index]];
+            }
+
             for (int shape = 0; shape < _shapes.Length; shape++)
             {
                 float weight = instance.GetBlendShapeValue(shape);
-                if (weight != 0)
-                    for (int vertex = 0; vertex < _deformed.Length; vertex++)
-                        _deformed[vertex] += _shapes[shape][vertex] * weight;
+                if (weight == 0)
+                    continue;
+
+                var offsets = _shapes[shape];
+                for (int index = 0; index < positions.Length; index++)
+                    positions[index] += offsets[vertices.IsEmpty ? index : vertices[index]] * weight;
             }
             if (_bones.Length == 0 || instance.GetSkinReference() is not { } skin)
                 return;
 
             var skeleton = skin.GetSkeleton();
-            int count = RenderingServer.SkeletonGetBoneCount(skeleton);
-            if (_palette.Length != count)
-                _palette = new Transform3D[count];
-            for (int bind = 0; bind < count; bind++)
-                _palette[bind] = RenderingServer.SkeletonBoneGetTransform(skeleton, bind);
-
-            int influences = _bones.Length / _vertices.Length;
-            for (int vertex = 0; vertex < _deformed.Length; vertex++)
+            if (vertices.IsEmpty)
             {
+                int count = RenderingServer.SkeletonGetBoneCount(skeleton);
+                if (_palette.Length != count)
+                    _palette = new Transform3D[count];
+                for (int bind = 0; bind < count; bind++)
+                    _palette[bind] = RenderingServer.SkeletonBoneGetTransform(skeleton, bind);
+            }
+            int influences = _bones.Length / _vertices.Length;
+            for (int index = 0; index < positions.Length; index++)
+            {
+                int vertex = vertices.IsEmpty ? index : vertices[index];
                 var position = Vector3.Zero;
                 for (int influence = vertex * influences, end = influence + influences; influence < end; influence++)
-                    if (_weights[influence] > 0)
-                        position += (_palette[_bones[influence]] * _deformed[vertex]) * _weights[influence];
-                _deformed[vertex] = position;
+                {
+                    float weight = _weights[influence];
+                    if (weight <= 0)
+                        continue;
+                    int bind = _bones[influence];
+                    var transform = vertices.IsEmpty ? _palette[bind] : RenderingServer.SkeletonBoneGetTransform(skeleton, bind);
+                    position += (transform * positions[index]) * weight;
+                }
+                positions[index] = position;
             }
         }
     }
