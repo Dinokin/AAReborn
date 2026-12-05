@@ -3,6 +3,27 @@ using AAReborn.Content.Original;
 
 namespace AAReborn.Characters.Appearance;
 
+// DEVIATION: original AA2 has no per-style accessory attachments; Reborn saves them to support custom props.
+public sealed record CharacterAccessory(string Source, string Bone, Godot.Vector3 Position, Godot.Vector3 Rotation, Godot.Vector3 Scale, bool Physics)
+{
+    internal ImmutableSortedDictionary<AccessoryDyeSlot, uint> Colors { get; init; } = ImmutableSortedDictionary<AccessoryDyeSlot, uint>.Empty;
+}
+
+internal enum AccessoryDyeSlot : byte
+{
+    Primary = GarmentPart.Primary,
+    Secondary = GarmentPart.Secondary,
+    Tertiary = GarmentPart.Tertiary,
+    Quaternary = GarmentPart.Quaternary,
+    Skirt = GarmentPart.Skirt,
+    SecondarySkirt = GarmentPart.SecondarySkirt,
+    Underwear = GarmentPart.Underwear,
+    Socks = GarmentPart.Socks,
+    IndoorShoes = GarmentPart.IndoorShoes,
+    Hair = 10,
+    Glasses = 11
+}
+
 internal readonly record struct HairColorStop(byte Position, uint Color);
 
 [Flags]

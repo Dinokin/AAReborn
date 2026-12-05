@@ -1,6 +1,6 @@
 namespace AAReborn.Storage.Installation;
 
-internal readonly record struct InstallationEntry(string Path, bool IsDirectory, bool IsHidden);
+internal readonly record struct InstallationEntry(string Path, bool IsDirectory, bool IsHidden, bool IsLink = false);
 
 internal interface IInstallationFiles
 {

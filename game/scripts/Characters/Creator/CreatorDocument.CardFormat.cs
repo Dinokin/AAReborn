@@ -38,7 +38,11 @@ internal sealed partial class CreatorDocument
 
         CreatorStyle ImportStyle(AauCardStyle style, int index)
         {
-            return ReadStyle(imported, projectionBase, style, snapshot.Member.HairForLook(index + 1, style.NativeData.Length == 0));
+            int lookIndex = index + 1;
+            var alternate = ReadStyle(imported, projectionBase, style, snapshot.Member.HairForLook(lookIndex, style.NativeData.Length == 0));
+            alternate.Look.Accessories = snapshot.Member.AccessoriesForLook(lookIndex);
+
+            return alternate;
         }
 
         CharacterEmbeddedAsset[] ReadEmbeddedAssets()
@@ -99,6 +103,7 @@ internal sealed partial class CreatorDocument
             EditedAauEyes = look.EyeEdits,
             EditedTan = look.TanEdits,
             Appearance = Appearance,
+            AccessoriesByLook = look.Accessories.IsEmpty ? null : ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>.Empty.Add(0, look.Accessories),
             EmbeddedAssets = assets
         };
         var values = new Dictionary<string, uint>(StringComparer.Ordinal);
@@ -142,6 +147,7 @@ internal sealed partial class CreatorDocument
         AddReferences(baseChunk, native);
         var alternates = new List<AauStyleWrite>(_alternateStyles.Length);
         var extendedHair = member.ExtendedHair;
+        var accessories = member.AccessoriesByLook;
         int lookIndex = 1;
         bool editedAssetReferences = _defaultLook.EyeEdits is not null || _defaultLook.TanEdits.Name is not null || _defaultLook.FileRulesEdited;
         foreach (var alternate in _alternateStyles)
@@ -151,6 +157,8 @@ internal sealed partial class CreatorDocument
             var styleCard = style.NativeCard!;
             if (style.ExtendedHair is not null)
                 extendedHair = (extendedHair ?? ImmutableDictionary<int, ExtendedHairSlots>.Empty).Add(lookIndex, style.HairForLook(0));
+            if (!alternate.Look.Accessories.IsEmpty)
+                accessories = (accessories ?? ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>.Empty).Add(lookIndex, alternate.Look.Accessories);
 
             lookIndex++;
             AddReferences(appearanceChunk, styleCard);
@@ -165,6 +173,21 @@ internal sealed partial class CreatorDocument
         var blob = RosterCard.CompressedAssets(ImportedCard, sourcePreview);
         bool unchangedBlob = EmbedCharacterAssets && !blob.IsEmpty && EmbeddedAssets.Length == 0 &&
             !editedAssetReferences;
+        if (accessories is not null)
+        {
+            var packed = unchangedBlob ? AauCardMetadata.Read(ImportedCard, sourcePreview, loadAssets: false)?.Blobs : null;
+            foreach (var attachments in accessories.Values)
+            {
+                foreach (var accessory in attachments)
+                {
+                    string path = accessory.Source.Replace('\\', '/');
+                    references.Add(path);
+                    if (unchangedBlob && packed?.ContainsKey(path) != true)
+                        unchangedBlob = false;
+                }
+            }
+        }
+
         CharacterEmbeddedAsset[] looseAssets = [];
         if (!unchangedBlob)
         {
@@ -191,6 +214,8 @@ internal sealed partial class CreatorDocument
                     if (!assets.ContainsKey(path))
                     {
                         byte[]? asset = readAsset(path) ?? readPackedIris(path);
+                        if (asset is null && AccessoryCatalog.ArchiveSource(path) is { } archiveModel)
+                            asset = AccessoryCatalog.ReadArchive(archiveModel, overrides);
                         if (asset is not null)
                         {
                             assets.Add(path, new(path, asset));
@@ -222,8 +247,8 @@ internal sealed partial class CreatorDocument
 
         var finalChunk = AauCardMetadata.CreatorSaveChunk(aauChunk, existingCard) ?? aauChunk;
 
-        if (!ReferenceEquals(extendedHair, member.ExtendedHair))
-            member = member with { ExtendedHair = extendedHair };
+        if (!ReferenceEquals(extendedHair, member.ExtendedHair) || !ReferenceEquals(accessories, member.AccessoriesByLook))
+            member = member with { ExtendedHair = extendedHair, AccessoriesByLook = accessories };
 
         return new(RosterCard.WriteStandalone(member, native.AsSpan(0, preview), finalChunk, blob), looseAssets);
 

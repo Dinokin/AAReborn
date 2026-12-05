@@ -344,6 +344,39 @@ internal sealed partial class CharacterShadows : Node
         return viewport;
     }
 
+    internal static void AttachAccessoryCasters(Node3D visual, Camera3D viewCamera)
+    {
+        Shader? depthShader = null;
+        viewCamera.CullMask &= ~CasterLayer;
+        AddCasters(visual);
+
+        void AddCasters(Node node)
+        {
+            for (int child = 0, count = node.GetChildCount(); child < count; child++)
+                AddCasters(node.GetChild(child));
+
+            if (node is not MeshInstance3D source || source.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off)
+                return;
+
+            depthShader ??= GD.Load<Shader>("res://game/shaders/character_shadow_depth.gdshader");
+            var caster = new MeshInstance3D { Mesh = source.Mesh, Layers = CasterLayer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            for (int surface = 0, count = source.Mesh.GetSurfaceCount(); surface < count; surface++)
+            {
+                var material = (StandardMaterial3D)source.Mesh.SurfaceGetMaterial(surface);
+                var depth = new ShaderMaterial { Shader = depthShader };
+                depth.SetShaderParameter("discard_front_faces", false);
+                depth.SetShaderParameter("two_sided", material.CullMode == BaseMaterial3D.CullModeEnum.Disabled);
+                if (material.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor)
+                {
+                    depth.SetShaderParameter("alpha_cutoff", material.AlphaScissorThreshold);
+                    depth.SetShaderParameter("decal", material.AlbedoTexture);
+                }
+                caster.SetSurfaceOverrideMaterial(surface, depth);
+            }
+            source.AddChild(caster);
+        }
+    }
+
     internal void RefreshMeshes()
     {
         if (_lightCamera is null || GetParent() is not Node3D model)

@@ -18,6 +18,8 @@ public partial class CharacterPreview : TextureRect
     private static readonly Vector2 CameraOrbitSensitivity = new(0.01f, 0.05f);
     private const float CameraTranslationSensitivity = 0.1f;
     private const float MinimumCameraDistance = 10;
+    // DEVIATION: Creator allows close inspection of accessories beyond the native head framing distance.
+    private const float CreatorMinimumCameraDistance = 0.5f;
     private const float MaximumCameraDistance = 80;
     private const int CameraWheelStep = 2;
     private const float CreatorOrbitRadiansPerPixel = 0.25f * Mathf.Pi / 180f;
@@ -80,6 +82,7 @@ public partial class CharacterPreview : TextureRect
     private readonly CameraTouchGestures _cameraTouch = new();
     private float _pitch;
     private float _distance;
+    private float ClosestCameraDistance => EditorInput ? CreatorMinimumCameraDistance : MinimumCameraDistance;
     private float _editorRightInset;
     private Input.MouseModeEnum? _mouseModeBeforeDrag;
     private Vector2 _cursorDragOrigin;
@@ -500,6 +503,7 @@ public partial class CharacterPreview : TextureRect
 
             if (EditorInput)
             {
+                SetAccessories(selected.AccessoriesForLook(0));
                 if (previousAnimation is not null)
                     _editorAnimation?.KeepBreathingPhase(previousAnimation);
 
@@ -565,6 +569,9 @@ public partial class CharacterPreview : TextureRect
 
     private void ClearModel()
     {
+        _accessories = [];
+        _accessoryMounts?.Clear();
+        _accessoryScenes?.Clear();
         if (_model is not null)
         {
             SetGazeTargetModel(null);
@@ -665,6 +672,8 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
+        if (!_accessories.IsEmpty)
+            SetAccessories(_accessories);
         _blinkMeshes = OrdinaryBlinkMeshes(_model);
         CharacterLighting.ForModel(_model)?.Refresh();
         foreach (var shadows in _model.GetChildren().OfType<CharacterShadows>())
@@ -975,7 +984,7 @@ public partial class CharacterPreview : TextureRect
             float wheelDistance = EditorInput
                 ? _distance * Mathf.Pow(CreatorWheelDistanceFactor, direction * (wheel.Factor > 0f ? wheel.Factor : 1f))
                 : _distance - direction * CameraWheelStep;
-            _distance = Mathf.Clamp(wheelDistance, MinimumCameraDistance, MaximumCameraDistance);
+            _distance = Mathf.Clamp(wheelDistance, ClosestCameraDistance, MaximumCameraDistance);
             UpdateCamera();
             AcceptEvent();
 
@@ -1070,7 +1079,7 @@ public partial class CharacterPreview : TextureRect
         if (gesture.Pan != Vector2.Zero)
             TranslateFocus(gesture.Pan * CameraTranslationSensitivity);
         if (gesture.Scale != 1f)
-            _distance = Mathf.Clamp(_distance / gesture.Scale, MinimumCameraDistance, MaximumCameraDistance);
+            _distance = Mathf.Clamp(_distance / gesture.Scale, ClosestCameraDistance, MaximumCameraDistance);
 
         UpdateCamera();
         AcceptEvent();
@@ -1123,7 +1132,10 @@ public partial class CharacterPreview : TextureRect
         var cameraPosition = _focus + orbit.Z * _distance;
         _camera.Transform = new Transform3D(orbit, cameraPosition);
         if (_creatorPivot is not null)
+        {
             _creatorPivot.Position = _focus;
+            _creatorPivot.Scale = Vector3.One * Mathf.Min(1f, _distance / HeadCameraDistance);
+        }
         if (CameraCenterMarker != null)
         {
             // The native marker is a two-unit billboard at the center of projection.
@@ -1150,7 +1162,7 @@ public partial class CharacterPreview : TextureRect
     private void TranslateCamera(Vector2 delta)
     {
         float distance = _distance + delta.X;
-        _distance = Mathf.Clamp(distance, MinimumCameraDistance, MaximumCameraDistance);
+        _distance = Mathf.Clamp(distance, ClosestCameraDistance, MaximumCameraDistance);
         float height = _focus.Y - delta.Y;
         _focus.Y = EditorInput ? Mathf.Clamp(height, CreatorMinimumFocusHeight, CreatorMaximumFocusHeight) : Mathf.Clamp(height, 0, MaximumFocusHeight);
     }

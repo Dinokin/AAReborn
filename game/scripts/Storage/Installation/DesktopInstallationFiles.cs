@@ -14,7 +14,9 @@ internal sealed class DesktopInstallationFiles(string dataDirectory) : IInstalla
 
         static InstallationEntry ToEntry(FileSystemInfo entry)
         {
-            return new(entry.FullName, entry is DirectoryInfo, (entry.Attributes & FileAttributes.Hidden) != 0);
+            var attributes = entry.Attributes;
+
+            return new(entry.FullName, entry is DirectoryInfo, (attributes & FileAttributes.Hidden) != 0, (attributes & FileAttributes.ReparsePoint) != 0);
         }
     }
 

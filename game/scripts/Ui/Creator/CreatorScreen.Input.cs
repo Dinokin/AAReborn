@@ -21,7 +21,9 @@ public partial class CreatorScreen
         _commitFocusedAauSliderAmount?.Invoke();
         var slot = (WardrobeSlot)_useCase;
         var previous = Document.Appearance?.OutfitsFor(slot) ?? [];
+        var previousAccessories = Document.Accessories;
         step();
+        RestoreAccessoryGroups(previousAccessories);
         var current = Document.Appearance?.OutfitsFor(slot) ?? [];
         if (current.Length != previous.Length && _outfitGroups.Count > 1)
         {

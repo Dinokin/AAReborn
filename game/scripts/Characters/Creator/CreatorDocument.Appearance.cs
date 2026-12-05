@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
@@ -12,6 +13,23 @@ namespace AAReborn.Characters.Creator;
 
 internal sealed partial class CreatorDocument
 {
+    internal ImmutableArray<CharacterAccessory> Accessories => CurrentLook.Accessories;
+
+    internal void AddAccessory(CharacterAccessory accessory, int? index = null)
+    {
+        CurrentLook.Accessories = CurrentLook.Accessories.Insert(index ?? CurrentLook.Accessories.Length, accessory);
+    }
+
+    internal void SetAccessory(int index, CharacterAccessory accessory)
+    {
+        CurrentLook.Accessories = CurrentLook.Accessories.SetItem(index, accessory);
+    }
+
+    internal void RemoveAccessory(int index)
+    {
+        CurrentLook.Accessories = CurrentLook.Accessories.RemoveAt(index);
+    }
+
     public bool EmbedCharacterAssets
     {
         get; set;

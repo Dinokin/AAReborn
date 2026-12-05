@@ -43,7 +43,8 @@ internal enum CreatorSection
     FileOverrides = 17,
     Sliders = 18,
     Styles = 19,
-    Modules = 20
+    Modules = 20,
+    Accessories = 21
 }
 
 public partial class CreatorScreen : Control
@@ -147,7 +148,9 @@ public partial class CreatorScreen : Control
 
     private void LoadDocument(CreatorDocument document, string? path)
     {
+        ClearAccessoryThumbnails();
         ResetModelRuleSelection();
+        ResetAccessoryGroups();
         ResetPropertyScroll();
         _previewMember = null;
         _previewOutdoorShoes = false;
@@ -208,7 +211,8 @@ public partial class CreatorScreen : Control
 
     public override void _Process(double delta)
     {
-        if (_category == CreatorCategory.ModelEdits)
+        ProcessAccessoryThumbnails();
+        if (_category == CreatorCategory.ModelEdits || _category == CreatorCategory.Clothing && Section == CreatorSection.Accessories)
             _preview.UpdateRuleGizmo();
         for (int thumbnail = 0; thumbnail < MaximumThumbnailUploadsPerFrame; thumbnail++)
         {
@@ -334,6 +338,8 @@ public partial class CreatorScreen : Control
         if (!ReferenceEquals(previous.EditedAauSliders, Document.EditedAauSliders) && Document.AauSliderValues() is { } sliders)
             _preview.UpdateAauSliders(sliders);
         bool appearanceChanged = previous.Appearance != Document.Appearance;
+        if (Document.Accessories != previous.Accessories)
+            _preview.SetAccessories(Document.Accessories);
         if (appearanceChanged)
         {
             _preview.UpdateAppearance(Document.Appearance);

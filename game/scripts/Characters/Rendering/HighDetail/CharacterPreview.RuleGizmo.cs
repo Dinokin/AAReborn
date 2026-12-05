@@ -6,6 +6,7 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 public partial class CharacterPreview
 {
     private ModelRuleGizmo? _ruleGizmo;
+    private int _accessoryGizmoIndex = -1;
     private CreatorRuleTarget? _gizmoTarget;
     private CreatorRuleTarget? _mirrorDragTarget;
     private List<CreatorRuleTarget>? _wildcardSources;
@@ -27,6 +28,7 @@ public partial class CharacterPreview
     internal bool ConfigureRuleGizmo(AauModelRule? rule, ModelRuleTool tool)
     {
         FinishRuleDrag();
+        _accessoryGizmoIndex = -1;
         _gizmoTarget = rule is null || _model is null ? null : ResolveRuleTarget(rule);
         _gizmoTool = tool;
         if (_gizmoTarget is null)
@@ -36,14 +38,34 @@ public partial class CharacterPreview
             return false;
         }
 
-        if (_ruleGizmo is null)
-        {
-            _ruleGizmo = new() { Name = "ModelRuleGizmo" };
-            _viewport.AddChild(_ruleGizmo);
-        }
+        EnsureRuleGizmo();
         PresentRuleGizmo();
 
         return true;
+    }
+
+    private void EnsureRuleGizmo()
+    {
+        if (_ruleGizmo is not null)
+            return;
+
+        _ruleGizmo = new() { Name = "ModelRuleGizmo" };
+        _viewport.AddChild(_ruleGizmo);
+    }
+
+    internal void ConfigureAccessoryGizmo(int index, ModelRuleTool tool)
+    {
+        FinishRuleDrag();
+        _gizmoTarget = null;
+        _accessoryGizmoIndex = index;
+        _gizmoTool = tool;
+        EnsureRuleGizmo();
+        UpdateRuleGizmo();
+    }
+
+    internal void PreviewAccessoryTransform(CharacterAccessory item)
+    {
+        AccessoryAt(_accessoryGizmoIndex)?.Apply(item);
     }
 
     internal void SetMirrorDragTarget(AauModelRule source, string counterpart, Func<CreatorRuleTarget?> renderPair)
@@ -95,6 +117,21 @@ public partial class CharacterPreview
 
     internal void UpdateRuleGizmo()
     {
+        if (_accessoryGizmoIndex >= 0)
+        {
+            if (AccessoryAt(_accessoryGizmoIndex) is { } mount)
+            {
+                FlushRuleDrag();
+                PresentTransformGizmo(mount.GizmoTransform, mount.Item.Rotation * (Mathf.Pi / 180f));
+            }
+            else
+            {
+                FinishRuleDrag();
+                _ruleGizmo!.Hide();
+            }
+            return;
+        }
+
         if (_gizmoTarget is null || _ruleGizmo is null)
             return;
 
@@ -117,14 +154,23 @@ public partial class CharacterPreview
     private void PresentRuleGizmo()
     {
         var pose = _gizmoTarget!.GetPose();
-        var rotation = _renderMirroredPair is null ? _gizmoTarget.Rotation + _poseDelta.Rotation : _gizmoTarget.Rotation;
         bool reflected = pose.Basis.Determinant() < 0;
+        var rotation = _renderMirroredPair is null ? _gizmoTarget.Rotation + _poseDelta.Rotation : _gizmoTarget.Rotation;
+        if (_gizmoTool == ModelRuleTool.Move)
+        {
+            pose.Basis *= Basis.FromScale(_gizmoTarget.TranslationFactors);
+            if (_hasPoseDelta && !_previewedJoint)
+                pose.Origin += pose.Basis * _poseDelta.Translation;
+        }
+        PresentTransformGizmo(pose, rotation, reflected);
+    }
+
+    private void PresentTransformGizmo(Transform3D pose, Vector3 rotation, bool? reflected = null)
+    {
+        reflected ??= pose.Basis.Determinant() < 0;
         switch (_gizmoTool)
         {
             case ModelRuleTool.Move:
-                pose.Basis *= Basis.FromScale(_gizmoTarget.TranslationFactors);
-                if (_hasPoseDelta && !_previewedJoint)
-                    pose.Origin += pose.Basis * _poseDelta.Translation;
                 break;
             case ModelRuleTool.Rotate:
                 // Each AA2U Euler component turns about the axis left by the preceding Y-X-Z rotations.
@@ -181,7 +227,7 @@ public partial class CharacterPreview
         var pixel = position * (Vector2)_viewport.Size / Size;
         if (pressed)
         {
-            if (_gizmoTarget is null || !_ruleGizmo!.BeginDrag(pixel))
+            if ((_gizmoTarget is null && _accessoryGizmoIndex < 0) || !_ruleGizmo!.BeginDrag(pixel))
                 return false;
 
             _dragDelta = Vector3.Zero;

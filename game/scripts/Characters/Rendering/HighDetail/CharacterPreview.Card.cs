@@ -1,3 +1,4 @@
+using AAReborn.Characters.Appearance;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
@@ -49,6 +50,12 @@ public partial class CharacterPreview
         _model = capture.Model;
         _updateCardGaze = capture.UpdateCardGaze;
         _viewport.AddChild(_model);
+        var accessories = selected.AccessoriesForLook(0);
+        if (!accessories.IsEmpty)
+        {
+            _ruleOverrides = CardModelOverrides.FromMember(selected);
+            SetAccessories(accessories);
+        }
         var native = pose.Camera;
         // AA2Edit 4D2E90 consumes the same eight ICF floats as the conversation
         // camera. The CCameraNormal orbit is Tz * RyRxRz around the stored anchor.
