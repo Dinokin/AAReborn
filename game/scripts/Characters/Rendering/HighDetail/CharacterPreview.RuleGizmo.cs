@@ -117,12 +117,18 @@ public partial class CharacterPreview
 
     internal void UpdateRuleGizmo()
     {
-        if (_photoActive && PhotoBone is { } bone && PhotoSkeleton is { } rig && rig.FindBone(bone) is >= 0 and var index)
+        if (_photoActive)
         {
+            if (PhotoBone is not { } bone || PhotoSkeleton is not { } rig || rig.FindBone(bone) is not (>= 0 and var index))
+            {
+                _ruleGizmo?.Hide();
+                return;
+            }
             FlushRuleDrag();
+            _photoMarkers?.QueueRedraw();
             var current = PhotoJoints.GetValueOrDefault(bone, Transform3D.Identity).Basis.Orthonormalized();
             var anchor = rig.GlobalTransform * rig.GetBoneGlobalPose(index);
-            anchor.Basis = anchor.Basis.Orthonormalized() * current.Inverse();
+            anchor.Basis = _gizmoTool == ModelRuleTool.Move ? Basis.Identity : anchor.Basis.Orthonormalized() * current.Inverse();
             PresentTransformGizmo(anchor, current.GetEuler());
             return;
         }
@@ -245,9 +251,16 @@ public partial class CharacterPreview
             _previewedJoint = false;
             GetWindow().FocusExited += FinishRuleDrag;
             if (PhotoBone is { } bone)
-                _photoDragStart = PhotoJoints.GetValueOrDefault(bone, Transform3D.Identity).Basis.GetEuler();
+            {
+                if (_gizmoTool == ModelRuleTool.Move)
+                    BeginPhotoIkDrag();
+                else
+                    _photoDragStart = PhotoJoints.GetValueOrDefault(bone, Transform3D.Identity).Basis.GetEuler();
+            }
             else
+            {
                 RuleDragStarted?.Invoke();
+            }
         }
         else
         {
@@ -278,7 +291,10 @@ public partial class CharacterPreview
         _dragDeltaPending = false;
         if (PhotoBone is not null)
         {
-            RotatePhotoBone(_photoDragStart + _dragDelta);
+            if (_gizmoTool == ModelRuleTool.Move)
+                MovePhotoIk(_dragDelta);
+            else
+                RotatePhotoBone(_photoDragStart + _dragDelta);
             return;
         }
         _poseDelta = _gizmoTool switch

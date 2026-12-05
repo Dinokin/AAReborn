@@ -24,7 +24,7 @@ That’s what comes to mind. There’s probably more.
 
 ## What I want to add
 
-I want to get a poser working and a C# API for modding. Something like KSP or RimWorld. Probably RimWorld.
+I make a decent poser, expand character creator options, redo the ui, add new game features, and a C# API for modding (Something like KSP or RimWorld. Probably RimWorld.)
 
 ## Contributing
 

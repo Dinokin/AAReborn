@@ -141,10 +141,8 @@ public partial class CreatorScreen
         if (_photoPanel is null || _photoFrame is null)
             return;
 
-        _photoPanel.Position = _inspectorPanel.Position;
-        _photoPanel.Size = new(InspectorWidth, _photoPanel.GetCombinedMinimumSize().Y);
         var output = _photoPortrait ? CreatorCardRenderer.PortraitOutputSize : CreatorCardRenderer.CoverOutputSize;
-        float width = Mathf.Max(1, _photoPanel.Position.X - FloatingInset * 2);
+        float width = Mathf.Max(1, _inspectorPanel.Position.X - FloatingInset * 2);
         float height = Mathf.Max(1, Size.Y - 2 * (ToolbarButtonSize + FloatingInset * 3));
         float scale = Mathf.Min(width / output.X, height / output.Y);
         _photoFrame.Size = (Vector2)output * scale;
@@ -186,7 +184,17 @@ public partial class CreatorScreen
             _automaticPreviews = null;
             _loadingAutomaticPreviews = false;
         }
-        _photoPanel = new PanelContainer { Name = "PhotoInspector" };
+        _photoPanel = new PanelContainer
+        {
+            Name = "PhotoInspector",
+            AnchorLeft = 1,
+            AnchorRight = 1,
+            OffsetLeft = -FloatingInset - InspectorWidth,
+            OffsetRight = -FloatingInset,
+            OffsetTop = FloatingInset,
+            OffsetBottom = FloatingInset,
+            GrowHorizontal = GrowDirection.Begin
+        };
         var chrome = Chrome();
         chrome.SetContentMarginAll(InspectorPadding);
         _photoPanel.AddThemeStyleboxOverride("panel", chrome);
@@ -219,7 +227,7 @@ public partial class CreatorScreen
         BuildCoverSettings(_coverSettings);
         RefreshShotThumbnail();
         AddPropertyDivider(shot);
-        var background = new OptionButton { AccessibilityName = "Photo background", FitToLongestItem = false, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var background = new OptionButton { AccessibilityName = "Photo background", FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         PhotoRow(shot, "Background").AddChild(background);
         background.AddItem("Editor");
         for (int index = 0; index <= 5; index++)
@@ -493,7 +501,7 @@ public partial class CreatorScreen
                 if (pivotVisible && Input.GetMouseButtonMask() != 0)
                     _preview.ShowPhotoPivot(true);
                 if (_photoTab == 1)
-                    _preview.SelectPhotoBone(_shotJoint);
+                    _preview.SelectPhotoBone(_shotJoint, _shotJointTool);
             }
         }
     }
