@@ -15,6 +15,7 @@ public static partial class RosterCard
     private const int BaseAppearanceVersion = 1;
     private const int LayeredAppearanceVersion = 2;
     private const int OutfitGarmentsVersion = 3;
+    private const int HairDyeVersion = 4;
     private const int ChecksumTableEntries = 256;
     private const int ChecksumByteMask = ChecksumTableEntries - 1;
     private static readonly uint[] AppearanceChecksumTable = BuildAppearanceChecksumTable();
@@ -28,7 +29,8 @@ public static partial class RosterCard
         MeshVisibility = 0x7369564D,
         AdditionalOutfits = 0x7374664F,
         ExtendedPersonality = 0x73726550,
-        ExtendedHair = 0x72696148
+        ExtendedHair = 0x72696148,
+        HairDyes = 0x73657944
     }
 
     private enum HairPart : byte
@@ -80,12 +82,13 @@ public static partial class RosterCard
             throw new InvalidDataException("Unsupported character appearance version.");
 
         int version = reader.ReadInt32();
-        if (version is not (BaseAppearanceVersion or LayeredAppearanceVersion or OutfitGarmentsVersion))
+        if (version is < BaseAppearanceVersion or > HairDyeVersion)
             throw new InvalidDataException("Unsupported character appearance version.");
 
         CharacterFileOverride[]? fileOverrides = null;
         CharacterMeshVisibilityOverride[]? meshVisibility = null;
         var outfits = ImmutableDictionary<WardrobeSlot, ImmutableArray<AdditionalOutfit>>.Empty;
+        var dyes = ImmutableDictionary<int, HairDye>.Empty;
         int? extendedPersonality = null;
         ImmutableDictionary<int, ExtendedHairSlots>? extendedHair = null;
         while (stream.Position < stream.Length)
@@ -110,24 +113,57 @@ public static partial class RosterCard
                 case AppearanceRecord.ExtendedHair when extendedHair is null:
                     extendedHair = ReadExtendedHair(reader);
                     break;
+                case AppearanceRecord.HairDyes when version >= HairDyeVersion && dyes.IsEmpty:
+                    dyes = ReadHairDyes(reader);
+                    break;
                 case AppearanceRecord.Version:
                 default:
                     throw new InvalidDataException("Invalid character appearance record.");
             }
         }
 
-        CharacterAppearanceSettings? settings = fileOverrides is null && meshVisibility is null && outfits.IsEmpty
+        CharacterAppearanceSettings? settings = fileOverrides is null && meshVisibility is null && outfits.IsEmpty && dyes.IsEmpty
             ? null
             : new()
             {
                 FileOverrides = fileOverrides,
                 MeshVisibility = meshVisibility,
+                HairDyes = dyes,
                 AdditionalOutfits = outfits
             };
         CharacterMeshVisibility.Validate(settings);
         AauCardMetadata.ValidateCardAssets(settings, []);
 
         return new(settings, extendedPersonality, extendedHair);
+    }
+
+    private static ImmutableDictionary<int, HairDye> ReadHairDyes(BinaryReader reader)
+    {
+        int count = ReadAppearanceCount(reader);
+        if (count is < 1 or > ExtendedHairSlots.Count)
+            throw new InvalidDataException("Invalid number of dyed hair parts.");
+
+        var dyes = ImmutableDictionary.CreateBuilder<int, HairDye>();
+        for (int index = 0; index < count; index++)
+        {
+            int part = reader.ReadByte();
+            byte direction = reader.ReadByte();
+            int length = reader.ReadByte();
+            if (part >= ExtendedHairSlots.Count || dyes.ContainsKey(part) || direction > 1 || length is 0 or > HairDye.End + 1)
+                throw new InvalidDataException("Invalid hair dye.");
+
+            var stops = ImmutableArray.CreateBuilder<HairColorStop>(length);
+            for (int stop = 0; stop < length; stop++)
+            {
+                byte position = reader.ReadByte();
+                if (position > HairDye.End || (length == 1 && position != 0) || (stop > 0 && position <= stops[stop - 1].Position))
+                    throw new InvalidDataException("Invalid hair dye stop.");
+                stops.Add(new(position, reader.ReadUInt32()));
+            }
+            dyes.Add(part, new(direction != 0, stops.MoveToImmutable()));
+        }
+
+        return dyes.ToImmutable();
     }
 
     private static ImmutableDictionary<int, ExtendedHairSlots> ReadExtendedHair(BinaryReader reader)
@@ -307,7 +343,7 @@ public static partial class RosterCard
             chunkOffset += chunkBytes;
         }
 
-        if (member.Appearance is { FileOverrides: not null } or { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } || member.Personality > byte.MaxValue || member.ExtendedHair is not null)
+        if (member.Appearance is { FileOverrides: not null } or { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } || member.Personality > byte.MaxValue || member.ExtendedHair is not null)
             WriteAppearance(writer, member);
 
         writer.Write(aauChunk);
@@ -320,7 +356,8 @@ public static partial class RosterCard
         using var payload = new BinaryWriter(stream, AppearanceEncoding);
         payload.Write((uint)AppearanceRecord.Version);
         bool hasOutfits = member.Appearance is { AdditionalOutfits.IsEmpty: false };
-        payload.Write(hasOutfits ? OutfitGarmentsVersion : BaseAppearanceVersion);
+        bool hasDyes = member.Appearance is { HairDyes.IsEmpty: false };
+        payload.Write(hasDyes ? HairDyeVersion : hasOutfits ? OutfitGarmentsVersion : BaseAppearanceVersion);
         if (member.Appearance?.FileOverrides is { } fileOverrides)
         {
             WriteAppearanceHeader(payload, AppearanceRecord.FileOverrides, fileOverrides.Length);
@@ -350,6 +387,22 @@ public static partial class RosterCard
             WriteExtendedHair(payload, hair);
         if (hasOutfits)
             WriteAdditionalOutfits(payload, member.Appearance!);
+        if (hasDyes)
+        {
+            var dyes = member.Appearance!.HairDyes;
+            WriteAppearanceHeader(payload, AppearanceRecord.HairDyes, dyes.Count);
+            foreach (var (part, dye) in dyes)
+            {
+                payload.Write((byte)part);
+                payload.Write(dye.Horizontal);
+                payload.Write((byte)dye.Stops.Length);
+                foreach (var stop in dye.Stops)
+                {
+                    payload.Write(stop.Position);
+                    payload.Write(stop.Color);
+                }
+            }
+        }
 
         if (stream.Length > MaximumAppearanceBytes)
             throw new InvalidDataException("Character appearance data is too large.");

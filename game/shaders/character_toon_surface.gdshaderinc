@@ -17,6 +17,8 @@ render_mode depth_draw_always;
 uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D sharp_decal : hint_default_white, filter_linear, repeat_enable;
 uniform sampler2D toon_ramp : hint_default_white, filter_linear, repeat_disable;
+uniform bool use_hair_dye = false;
+uniform sampler2D hair_dye : hint_default_white, filter_linear, repeat_disable;
 // The original specular pass wraps UVs, including the repeated skin atlas on the legs.
 uniform sampler2D gloss_map : hint_default_black, filter_linear, repeat_enable;
 uniform bool use_sharp_decal = false;
@@ -257,6 +259,9 @@ void fragment() {
 		discard;
 	}
 	base_rgb = base.rgb * base_color;
+	if (use_hair_dye) {
+		base_rgb *= texture(hair_dye, UV2).rgb;
+	}
 	if (use_multiply_map && !(native_shadow_enabled && native_shadow_receiver)) {
 		base_rgb *= texture(multiply_map, UV).rgb;
 	}
