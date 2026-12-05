@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using AAReborn.Content.Original;
+using AAReborn.Formats.AA2U;
 
 namespace AAReborn.Characters.Appearance;
 
@@ -26,6 +27,46 @@ internal enum AccessoryDyeSlot : byte
 
 internal readonly record struct HairColorStop(byte Position, uint Color);
 
+internal enum SkinDecalRegion : byte
+{
+    Body = 0,
+    Arms = 1,
+    Face = 2
+}
+
+internal sealed record SkinDecal(string Source, SkinDecalRegion Region, Godot.Vector2 Center, float Size, float Rotation, Godot.Color Tint)
+{
+    internal const string Directory = "decals";
+    internal bool UseTint { get; init; }
+
+    internal static SkinDecalRegion? RegionForPart(ReadOnlySpan<char> part)
+    {
+        return part switch
+        {
+            "body_00" => SkinDecalRegion.Body,
+            "ude_00" => SkinDecalRegion.Arms,
+            "kao" => SkinDecalRegion.Face,
+            _ => null
+        };
+    }
+
+    internal static bool IsSource(string source)
+    {
+        if (source.Length > AauCardMetadata.MaximumTextCharacters || !source.StartsWith(Directory + "/", StringComparison.OrdinalIgnoreCase) || !source.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || source.Contains('\\'))
+            return false;
+
+        try
+        {
+            AauCardMetadata.NormalizeAssetPath("override/" + source);
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
+}
+
 [Flags]
 internal enum FaceThroughHair : byte
 {
@@ -51,6 +92,9 @@ internal sealed record AdditionalOutfit(int Style, ImmutableArray<uint> Palette,
 
 public sealed record CharacterAppearanceSettings
 {
+    // DEVIATION: original AA2 has fixed skin markings; Reborn stores ordered decals so players can place their own images.
+    internal ImmutableArray<SkinDecal> Decals { get; init; } = [];
+
     // DEVIATION: original AA2 takes these stencil markings from the face model. Reborn also allows per-card selection.
     internal FaceThroughHair VisibleThroughHair { get; init; }
 

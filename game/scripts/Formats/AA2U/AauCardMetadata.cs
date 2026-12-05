@@ -87,8 +87,9 @@ internal sealed partial class AauCardMetadata
     private AauModuleCardData? _moduleData;
     private StyleWalk? _styleWalk;
 
-    private bool SkipAppearance => _moduleReader is not null || (_styleWalk is { } walk && walk.RequestedIndex != walk.Index);
-    private bool SkipAssets => _moduleReader is not null || _styleWalk is { RequestedIndex: EnumerateStyles };
+    private bool ReadingModulesOnly => _moduleReader is not null && _omittedBlobReferences is null;
+    private bool SkipAppearance => ReadingModulesOnly || (_styleWalk is { } walk && walk.RequestedIndex != walk.Index);
+    private bool SkipAssets => ReadingModulesOnly || _styleWalk is { RequestedIndex: EnumerateStyles };
 
     internal static AauCardMetadata? Read(byte[] card, int previewLength, bool loadAssets = true, int? styleIndex = null)
     {
@@ -331,7 +332,8 @@ internal sealed partial class AauCardMetadata
 
             var kind = (BlobKind)storedBlobKind;
             var path = AssetPath(kind, name);
-            _assetReferences.Add(path);
+            if (_omittedBlobReferences?.Contains(path) != true)
+                _assetReferences.Add(path);
             _blobs.TryAdd(path, new(path, decodedSize, (int)blobByteCount));
 
             decodedSize += (int)blobByteCount;

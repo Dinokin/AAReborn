@@ -27,6 +27,7 @@ internal sealed partial class CreatorDocument
             Given = snapshot.Member.Given,
             AuthorName = snapshot.Member.AuthorName,
             Appearance = snapshot.Member.Appearance,
+            _importedDecals = snapshot.Member.Appearance?.Decals ?? [],
             EmbedCharacterAssets = RosterCard.HasEmbeddedAssets(imported),
             Cover = snapshot.Cover,
             Portrait = snapshot.Portrait,
@@ -146,6 +147,15 @@ internal sealed partial class CreatorDocument
         var baseChunk = AppearanceChunk(_defaultLook);
         var references = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tanComponents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string>? removedDecals = null;
+        if (!_importedDecals.IsEmpty && _importedDecals != Decals)
+        {
+            removedDecals = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var original in _importedDecals)
+                removedDecals.Add("override/" + original.Source);
+            foreach (var decal in Decals)
+                removedDecals.Remove("override/" + decal.Source);
+        }
         AddReferences(baseChunk, native);
         var alternates = new List<AauStyleWrite>(_alternateStyles.Length);
         var extendedHair = member.ExtendedHair;
@@ -173,20 +183,26 @@ internal sealed partial class CreatorDocument
             aauChunk = AauCardMetadata.WritePrograms(aauChunk, programs);
 
         var blob = RosterCard.CompressedAssets(ImportedCard, sourcePreview);
+        removedDecals?.ExceptWith(references);
         bool unchangedBlob = EmbedCharacterAssets && !blob.IsEmpty && EmbeddedAssets.Length == 0 &&
-            !editedAssetReferences;
-        if (accessories is not null)
+            !editedAssetReferences && removedDecals is not { Count: > 0 };
+        if (accessories is not null || !Decals.IsEmpty)
         {
             var packed = unchangedBlob ? AauCardMetadata.Read(ImportedCard, sourcePreview, loadAssets: false)?.Blobs : null;
-            foreach (var attachments in accessories.Values)
+            foreach (var decal in Decals)
+                AddReference("override/" + decal.Source);
+            if (accessories is not null)
             {
-                foreach (var accessory in attachments)
-                {
-                    string path = accessory.Source.Replace('\\', '/');
-                    references.Add(path);
-                    if (unchangedBlob && packed?.ContainsKey(path) != true)
-                        unchangedBlob = false;
-                }
+                foreach (var attachments in accessories.Values)
+                    foreach (var accessory in attachments)
+                        AddReference(accessory.Source.Replace('\\', '/'));
+            }
+
+            void AddReference(string path)
+            {
+                references.Add(path);
+                if (unchangedBlob && packed?.ContainsKey(path) != true)
+                    unchangedBlob = false;
             }
         }
 
@@ -206,6 +222,10 @@ internal sealed partial class CreatorDocument
                     assets[asset.Path] = asset;
             foreach (var asset in EmbeddedAssets)
                 assets[asset.Path] = asset;
+            bool removedPackedDecal = false;
+            if (removedDecals is not null)
+                foreach (string path in removedDecals)
+                    removedPackedDecal |= assets.Remove(path);
             if (EmbedCharacterAssets)
             {
                 int originalAssetCount = assets.Count;
@@ -228,7 +248,7 @@ internal sealed partial class CreatorDocument
                         }
                     }
                 }
-                if (blob.IsEmpty || assets.Count != originalAssetCount || EmbeddedAssets.Length > 0)
+                if (blob.IsEmpty || assets.Count != originalAssetCount || EmbeddedAssets.Length > 0 || removedPackedDecal)
                 {
                     var block = AauCardMetadata.BuildAssetBlock(aauChunk, assets.Values);
                     aauChunk = block.Chunk;
@@ -245,6 +265,8 @@ internal sealed partial class CreatorDocument
                 looseAssets = [.. assets.Values];
                 blob = [];
             }
+            if (blob.IsEmpty && removedDecals is { Count: > 0 })
+                aauChunk = AauCardMetadata.RemoveBlobPaths(aauChunk, removedDecals);
         }
 
         var finalChunk = AauCardMetadata.CreatorSaveChunk(aauChunk, existingCard) ?? aauChunk;
@@ -257,7 +279,7 @@ internal sealed partial class CreatorDocument
         void AddReferences(ReadOnlyMemory<byte> chunk, byte[] card)
         {
             var eyes = RosterCard.ReadEyeTexturePaths(RosterCard.NativeFields(card));
-            AauCardMetadata.AddReferencedAssetPaths(chunk, CharacterExternalTextures.ReferencedPaths(eyes), references, tanComponents);
+            AauCardMetadata.AddReferencedAssetPaths(chunk, CharacterExternalTextures.ReferencedPaths(eyes), new(references, tanComponents, removedDecals));
         }
     }
 

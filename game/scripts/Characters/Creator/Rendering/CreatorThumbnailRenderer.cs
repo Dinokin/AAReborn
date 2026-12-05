@@ -283,6 +283,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         string name = request.FileName ?? "pattern.png";
         byte[]? bytes = request.CatalogField switch
         {
+            CreatorCatalog.SkinDecalField => request.EmbeddedTexture?.Bytes ?? SkinDecalCatalog.Read(name, null),
             "skirtPattern" or "underwearPattern" => Assets.Instance.ReadClothingPattern(request.PatternSlot, request.ChoiceId, request.CatalogField == "skirtPattern"),
             "tanType" => Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(CreatorCatalog.BodyTextureArchive, name),
             "nippleType" or "nippleColor" or "pubicShape" or "mosaic" => Assets.Instance.ReadPackedMember(CreatorCatalog.BodyTextureArchive, name),

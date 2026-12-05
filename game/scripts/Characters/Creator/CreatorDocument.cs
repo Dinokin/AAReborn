@@ -486,6 +486,7 @@ internal sealed partial class CreatorDocument
             FriendItem = FriendItem,
             SexualItem = SexualItem,
             Appearance = Appearance,
+            _importedDecals = _importedDecals,
             EmbedCharacterAssets = EmbedCharacterAssets,
             EmbeddedAssets = EmbeddedAssets,
             StyleIndex = StyleIndex,
