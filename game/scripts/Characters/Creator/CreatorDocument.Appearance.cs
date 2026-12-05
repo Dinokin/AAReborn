@@ -266,17 +266,39 @@ internal sealed partial class CreatorDocument
             Appearance = Appearance.WithOutfits(slot, outfits.SetItem(outfitIndex - 1, added with { Garments = garments }));
     }
 
+    internal ImmutableArray<uint> OutfitPalette(WardrobeSlot slot, int outfitIndex)
+    {
+        return outfitIndex == 0 ? Wardrobe[(int)slot].Palette : Appearance!.OutfitsFor(slot)[outfitIndex - 1].Palette;
+    }
+
     internal void SetOutfitColor(WardrobeSlot slot, int outfitIndex, int part, uint rgb)
+    {
+        SetPackedOutfitColor(slot, outfitIndex, part, WardrobeOutfit.ReplaceRgb(OutfitPalette(slot, outfitIndex)[part], rgb));
+    }
+
+    private const int PaletteAlphaShift = 24;
+
+    internal byte PantyhoseOpacity(WardrobeSlot slot, int outfitIndex)
+    {
+        return (byte)(OutfitPalette(slot, outfitIndex)[(int)GarmentPart.Socks] >> PaletteAlphaShift);
+    }
+
+    internal void SetPantyhoseOpacity(WardrobeSlot slot, int outfitIndex, byte opacity)
+    {
+        uint socks = OutfitPalette(slot, outfitIndex)[(int)GarmentPart.Socks];
+        SetPackedOutfitColor(slot, outfitIndex, (int)GarmentPart.Socks, WardrobeOutfit.ReplaceRgb((uint)opacity << PaletteAlphaShift, socks));
+    }
+
+    private void SetPackedOutfitColor(WardrobeSlot slot, int outfitIndex, int part, uint packed)
     {
         if (outfitIndex == 0)
         {
-            Wardrobe[(int)slot] = Wardrobe[(int)slot].WithRgb(part, rgb);
+            Wardrobe[(int)slot] = Wardrobe[(int)slot].WithColor(part, packed);
             return;
         }
 
         var outfits = Appearance!.OutfitsFor(slot);
         var outfit = outfits[outfitIndex - 1];
-        uint packed = WardrobeOutfit.ReplaceRgb(outfit.Palette[part], rgb);
         if (packed != outfit.Palette[part])
             Appearance = Appearance.WithOutfits(slot, outfits.SetItem(outfitIndex - 1, outfit with { Palette = outfit.Palette.SetItem(part, packed) }));
     }
