@@ -196,20 +196,20 @@ internal sealed partial class CardModelOverrides
     {
         var rules = model.Target == AauTransformTarget.Frame ? _metadata.FrameTransformRules : _metadata.BoneTransformRules;
         var adjustments = new Dictionary<string, AauSrt>(StringComparer.Ordinal);
-        foreach (var (selector, adjustment) in rules)
+        foreach (var (selector, sequence) in rules)
         {
-            if (selector.Model.Length == 0)
-            {
-                if (model.IncludeWildcard)
-                {
-                    var wildcard = AauSrt.Identity.Adjust(adjustment, AauSliderOperation.Add);
-                    adjustments.TryAdd(selector.Name, wildcard);
-                }
-            }
-            else if (selector.Model == model.Model)
-            {
-                adjustments[selector.Name] = AauSrt.Identity.Adjust(adjustment, AauSliderOperation.Add);
-            }
+            bool wildcard = selector.Model.Length == 0;
+            if (wildcard ? !model.IncludeWildcard : selector.Model != model.Model)
+                continue;
+
+            var combined = AauSrt.Identity;
+            foreach (var adjustment in sequence)
+                combined = combined.Adjust(adjustment, AauSliderOperation.Add);
+
+            if (wildcard)
+                adjustments.TryAdd(selector.Name, combined);
+            else
+                adjustments[selector.Name] = combined;
         }
         foreach (var slider in _sliderValues)
         {
