@@ -62,7 +62,6 @@ public partial class CampusScreen : Control
     private CampusAvatar? _avatar;
     private CampusPeriodClock _periodClock = null!;
     internal CampusPeriod Period => _periodClock.Period;
-    private bool _resumeScheduledResult;
     private CampusSnapshot? _resumeSnapshot;
     internal bool RestoredSnapshot { get; private set; }
     private int _currentRoom = (int)CampusRoom.Station;
@@ -100,13 +99,12 @@ public partial class CampusScreen : Control
         _details = details;
         _player = player;
         _initialPregnancyExpulsion = pregnancyExpulsion;
-        _resumeScheduledResult = resume?.ScheduledResultShown == true;
         _activities = new(GameSession.Instance.Social);
         _periodClock = new(GameSession.Instance.Social, details, Assets.Instance.ReadMember);
         if (_resumeSnapshot is { } snapshot)
-            _periodClock.RestoreCheckpoint(snapshot.Clock, resume!.Period!.Value, resume.ScheduledResultShown);
+            _periodClock.RestoreCheckpoint(snapshot.Clock, resume!.Period!.Value);
         else
-            _periodClock.Reset(resume?.Period ?? CampusPeriod.BeforeClass);
+            _periodClock.Reset(CampusPeriod.BeforeClass);
     }
 
     public override void _Ready()
@@ -264,19 +262,8 @@ public partial class CampusScreen : Control
                 ShowNotice("The selected player's campus model could not be loaded.");
             }
 
-            if (Period != CampusPeriod.BeforeClass && _resumeSnapshot is null)
-            {
-                using var entry = PreparePeriodRoom(Period);
-                if (entry is not null)
-                    ApplyPeriodRoom(Period, entry);
-                else
-                    SetPeriodAppearance(Period);
-            }
-
             if (_resumeSnapshot is { Player: { } savedPlayer })
                 RestorePlayerCheckpoint(savedPlayer);
-            else if (Period != CampusPeriod.BeforeClass && !CampusSchedule.IsFreeTime(Period))
-                ResumeScheduledPeriod(_resumeScheduledResult);
         }
         else
         {

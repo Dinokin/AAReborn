@@ -124,7 +124,7 @@ public partial class GameSession : Node
             case CampusSnapshotStatus.UnsupportedVersion:
                 throw new InvalidDataException("The campus snapshot was saved with an unsupported version.");
             case CampusSnapshotStatus.Complete:
-            case CampusSnapshotStatus.Legacy:
+            case CampusSnapshotStatus.Bedroom:
             case null:
                 break;
             default:

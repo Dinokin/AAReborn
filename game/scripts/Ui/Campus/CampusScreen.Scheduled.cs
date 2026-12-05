@@ -95,28 +95,6 @@ public partial class CampusScreen
         return _periodTransition;
     }
 
-    private void ResumeScheduledPeriod(bool resultShown)
-    {
-        // Selecting the period's newcomer puts that seat first in the saved list.
-        _periodNewcomerSeat = GameSession.Instance.Social.NewcomerSeats.FirstOrDefault(-1);
-        _events.BeginPeriod();
-        SetScheduledPresentation(true);
-        ShowPeriodTransition().MouseFilter = MouseFilterEnum.Ignore;
-        if (resultShown)
-        {
-            ShowScheduledMessage(["Period complete. Click to continue."]);
-        }
-        else if (OffersScheduledEffort)
-        {
-            _events.AwaitEffort();
-            ShowScheduledEffort();
-        }
-        else
-        {
-            ShowScheduledResult();
-        }
-    }
-
     private bool ProcessScheduledPeriod(double delta)
     {
         if (_periodTransition is not { } fade)

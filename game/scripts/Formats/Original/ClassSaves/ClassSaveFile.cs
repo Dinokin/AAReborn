@@ -66,9 +66,7 @@ internal static partial class ClassSaveFile
     private const int MaximumClassNumber = 9;
     private const int ShiftJisCodePage = 932;
     private const byte MorningBedroom = 0;
-    private const int ResumePayloadBytes = sizeof(byte) + sizeof(bool);
     private static ReadOnlySpan<byte> ResumeTag => "arSv"u8;
-    private static ReadOnlySpan<byte> CampusSnapshotTag => "arCp"u8;
 
     private const int RelationshipPrefixBytes = 16;
     private const int RelationshipFixedBytes = 32;
@@ -231,64 +229,35 @@ internal static partial class ClassSaveFile
 
     private static ClassSaveTrailer? ReadTrailer(ref SaveReader reader, ReadOnlyMemory<byte> bytes)
     {
-        if (reader.Remaining < ResumeTag.Length + ResumePayloadBytes || !reader.Take(ResumeTag.Length).SequenceEqual(ResumeTag))
+        if (reader.Remaining < ResumeTag.Length || !reader.Take(ResumeTag.Length).SequenceEqual(ResumeTag))
             return null;
 
-        var periodId = reader.Byte();
+        if (reader.Remaining == 0)
+            return InvalidCampusTrailer(new(null));
+        byte periodId = reader.Byte();
         var period = (CampusPeriod)periodId;
-        var resultShown = reader.Byte();
-        var resume = new ClassSaveResume(periodId == MorningBedroom ? null : period, resultShown != 0);
-        var trailerMemory = bytes[reader.Position..];
-        var trailer = reader.Take(reader.Remaining);
-        bool valid = resultShown <= 1 && (periodId == MorningBedroom || Enum.IsDefined(period)) &&
-            (resultShown == 0 || periodId != MorningBedroom && period != CampusPeriod.Home && !CampusSchedule.IsFreeTime(period));
-        if (trailer.StartsWith(CampusSnapshotTag))
-        {
-            return valid && CampusSchedule.IsFreeTime(period)
-                ? ReadCampusTrailer(resume, trailerMemory[CampusSnapshotTag.Length..], period)
-                : InvalidCampusTrailer(resume);
-        }
-        if (!valid)
-            return null;
+        var resume = new ClassSaveResume(periodId == MorningBedroom ? null : period);
+        bool onCampus = CampusSchedule.IsFreeTime(period);
+        if (!onCampus && periodId != MorningBedroom && period != CampusPeriod.Home)
+            return InvalidCampusTrailer(resume);
 
-        if (trailer.IsEmpty)
-            return new ClassSaveTrailer(resume, null);
-
-        if (trailer.Length <= sizeof(uint))
-            return null;
-
-        var length = BinaryPrimitives.ReadUInt32LittleEndian(trailer);
-        var payload = trailerMemory[sizeof(uint)..];
-        if (length == payload.Length)
-            return new ClassSaveTrailer(resume, AauModuleSave.Read(payload));
-
-        // A known version identifies the truncated payload without changing the fallback for unrelated suffixes.
-        if (length > payload.Length && length >= AauModuleSave.MinimumPayloadBytes && AauModuleSave.SupportsVersion(payload.Span[0]))
-            return new ClassSaveTrailer(resume, null);
-
-        return null;
-    }
-
-    private static ClassSaveTrailer ReadCampusTrailer(ClassSaveResume resume, ReadOnlyMemory<byte> sections, CampusPeriod period)
-    {
-        var reader = new SaveReader(sections.Span);
         try
         {
-            int moduleLength = reader.Int32();
-            int moduleStart = reader.Position;
-            reader.Take(moduleLength);
-            int campusLength = reader.Int32();
-            int campusStart = reader.Position;
-            var campusBytes = reader.Take(campusLength);
-            if (reader.Remaining != 0 || campusBytes.IsEmpty)
+            var moduleBytes = ReadSection(ref reader, bytes);
+            var campusBytes = ReadSection(ref reader, bytes);
+            if (reader.Remaining != 0 || onCampus == campusBytes.IsEmpty)
                 return InvalidCampusTrailer(resume);
 
-            if (campusBytes[0] != CampusSnapshotFormat.Version)
+            var modules = moduleBytes.IsEmpty ? null : AauModuleSave.Read(moduleBytes);
+            if ((!moduleBytes.IsEmpty && modules is null) || onCampus != (modules?.World is not null))
+                return InvalidCampusTrailer(resume);
+            if (!onCampus)
+                return new(resume, modules);
+            if (campusBytes.Span[0] != CampusSnapshotFormat.Version)
                 return new(resume with { SnapshotStatus = CampusSnapshotStatus.UnsupportedVersion }, null);
 
-            var snapshot = CampusSnapshotFormat.Read(sections.Slice(campusStart, campusLength), period);
-            var modules = AauModuleSave.Read(sections.Slice(moduleStart, moduleLength));
-            if (snapshot is null || modules?.World is null)
+            var snapshot = CampusSnapshotFormat.Read(campusBytes, period);
+            if (snapshot is null)
                 return InvalidCampusTrailer(resume);
 
             return new(resume with { Snapshot = snapshot, SnapshotStatus = CampusSnapshotStatus.Complete }, modules);
@@ -297,6 +266,15 @@ internal static partial class ClassSaveFile
         {
             return InvalidCampusTrailer(resume);
         }
+    }
+
+    private static ReadOnlyMemory<byte> ReadSection(ref SaveReader reader, ReadOnlyMemory<byte> bytes)
+    {
+        int length = reader.Int32();
+        int start = reader.Position;
+        reader.Take(length);
+
+        return bytes.Slice(start, length);
     }
 
     private static ClassSaveTrailer InvalidCampusTrailer(ClassSaveResume resume)
@@ -419,8 +397,8 @@ internal static partial class ClassSaveFile
     {
         var bytes = Write(classDetails, playtimeMs, trailer);
         var encoded = Read(bytes, "", 0);
-        if (trailer.Resume?.Snapshot is not null && encoded.Resume?.SnapshotStatus != CampusSnapshotStatus.Complete ||
-            trailer.ModuleState is not null && encoded.ModuleState is null)
+        if (encoded.Resume?.SnapshotStatus != (trailer.Resume.Snapshot is null ? CampusSnapshotStatus.Bedroom : CampusSnapshotStatus.Complete) ||
+            encoded.Resume.Period != trailer.Resume.Period || trailer.ModuleState is not null && encoded.ModuleState is null)
             throw new InvalidDataException("The encoded save is missing class resume state.");
 
         return new EncodedClassSave(bytes, encoded.SavedClass.NativeState!);
@@ -469,36 +447,23 @@ internal static partial class ClassSaveFile
             writer.Write(seat);
 
         writer.Write(!rosterChanged && classDetails.SelectedPlayer is null ? native!.PlayerSeat : classDetails.PlayerSeat);
-        WriteTrailer(writer, trailer);
+        if (trailer is not null)
+            WriteTrailer(writer, trailer);
 
         return stream.ToArray();
     }
 
-    private static void WriteTrailer(BinaryWriter writer, ClassSaveTrailer? trailer)
+    private static void WriteTrailer(BinaryWriter writer, ClassSaveTrailer trailer)
     {
-        var resume = trailer?.Resume ?? new ClassSaveResume(CampusPeriod.Home);
+        var resume = trailer.Resume;
+        bool onCampus = resume.Period.HasValue && resume.Period != CampusPeriod.Home;
+        if (onCampus != (resume.Snapshot is not null) || onCampus != (trailer.ModuleState?.World is not null))
+            throw new InvalidDataException("A campus save requires a full campus snapshot and module world state.");
+
         writer.Write(ResumeTag);
         writer.Write(resume.Period is { } period ? (byte)period : MorningBedroom);
-        writer.Write(resume.ScheduledResultShown);
-        if (resume.Snapshot is { } snapshot)
-        {
-            writer.Write(CampusSnapshotTag);
-            WriteModuleState(writer, trailer?.ModuleState);
-            WriteSizedSection(writer, snapshot, CampusSnapshotFormat.Write);
-
-            return;
-        }
-
-        if (trailer?.ModuleState is not { } modules)
-            return;
-
-        WriteModuleState(writer, modules);
-    }
-
-    private static void WriteModuleState(BinaryWriter writer, AauModuleSave? modules)
-    {
-        // DEVIATION: original uses card chunks and class JSON for mutable module state; now it is stored in arSv. Reason: preserve authored card bytes and save state together.
-        WriteSizedSection(writer, modules, static (output, state) => state.Write(output));
+        WriteSizedSection(writer, trailer.ModuleState, static (output, state) => state.Write(output));
+        WriteSizedSection(writer, resume.Snapshot, CampusSnapshotFormat.Write);
     }
 
     private static void WriteSizedSection<T>(BinaryWriter writer, T? section, Action<BinaryWriter, T> write) where T : class

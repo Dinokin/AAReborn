@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.Campus;
 using System.Text.Json;
 using Godot;
 using AAReborn.AssetLoading;
@@ -68,7 +69,7 @@ internal static class ClassSaveStore
             if (stream.Length == 0 || stream.Length > MaxSaveBytes || AauClassStorageJson.Read(stream, record.SavedClass) is not { } imported)
                 return record;
 
-            return record with { Trailer = new(record.Resume, AauClassStorageJson.Merge(record.ModuleState, imported)) };
+            return record with { Trailer = new(record.Resume ?? new(CampusPeriod.Home), AauClassStorageJson.Merge(record.ModuleState, imported)) };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {

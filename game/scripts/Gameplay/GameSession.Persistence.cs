@@ -31,7 +31,7 @@ public partial class GameSession
         {
             var resume = CaptureResume();
             classToSave = CaptureClass(classToSave);
-            var moduleState = Modules?.Capture(classToSave, includeWorld: resume?.Snapshot is not null);
+            var moduleState = Modules?.Capture(classToSave, includeWorld: resume.Snapshot is not null);
             snapshot = ClassSaveStore.Encode(classToSave, (long)_elapsedMs, new ClassSaveTrailer(resume, moduleState));
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or EncoderFallbackException)
@@ -64,14 +64,14 @@ public partial class GameSession
         return new(_elapsedMs, characterIds, removedIds);
     }
 
-    private ClassSaveResume? CaptureResume()
+    private ClassSaveResume CaptureResume()
     {
         // DEVIATION: AAU skips its morning bedroom period on restore; AAReborn restores it. Reason: resume the saved morning without another sleep and date change.
         return _phase switch
         {
-            ClassPhase.Night => null,
+            ClassPhase.Night => new(CampusPeriod.Home),
             ClassPhase.Morning => _loadedCampusResume ?? new ClassSaveResume(null),
-            ClassPhase.Campus => new ClassSaveResume(_campusClock!.Period, _campusClock.ScheduledResultShown) { Snapshot = _captureCampusSnapshot!() },
+            ClassPhase.Campus => new ClassSaveResume(_campusClock!.Period) { Snapshot = _captureCampusSnapshot!() },
             _ => throw new ArgumentOutOfRangeException(nameof(_phase))
         };
     }
