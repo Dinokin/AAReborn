@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.Characters.Appearance;
 
 namespace AAReborn.Formats.AA2U;
 
@@ -33,8 +34,11 @@ internal sealed partial class AauCardMetadata
                 _submeshOutlines.Clear();
         }
 
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        int count = ReadCount(reader);
+        var block = BeginModelRules(shadow ? MetadataTag.SMSH : MetadataTag.SMOL, reader, count);
+        for (int remaining = count; remaining > 0; remaining--)
         {
+            int start = block is null ? 0 : (int)reader.BaseStream.Position;
             var model = ReadAppearanceText(reader);
             var frame = ReadAppearanceText(reader);
             var material = ReadAppearanceText(reader);
@@ -62,6 +66,7 @@ internal sealed partial class AauCardMetadata
                     var color = new Color(red, green, blue, alphaOrThickness);
                     var rule = new SubmeshShadowRule(selector, color, facing, blur);
                     _submeshShadows.Add(rule);
+                    block?.AddSubmesh(new(AauModelRuleKind.Shadow, model, frame, material) { Color = color, Displacement = facing, Blur = blur }, start, reader, words - usedWords);
                 }
             }
             else if (float.IsFinite(alphaOrThickness))
@@ -70,10 +75,13 @@ internal sealed partial class AauCardMetadata
                 var rate = alphaOrThickness * OutlineRateScale;
                 var rule = new SubmeshOutlineRule(selector, color, rate);
                 _submeshOutlines.Add(rule);
+                block?.AddSubmesh(new(AauModelRuleKind.Outline, model, frame, material) { Color = color, Thickness = alphaOrThickness }, start, reader, words - usedWords);
             }
 
             var remainingBytes = (words - usedWords) * sizeof(uint);
             Skip(reader, remainingBytes);
         }
+        if (block is not null)
+            block.End = (int)reader.BaseStream.Position;
     }
 }

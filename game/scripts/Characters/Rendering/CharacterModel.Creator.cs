@@ -1,4 +1,5 @@
 using Godot;
+using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Models;
 
@@ -6,7 +7,10 @@ namespace AAReborn.Characters.Rendering;
 
 internal static partial class CharacterModel
 {
-    private sealed record CreatorHairPart(List<MeshInstance3D> Meshes, CharacterRig? Rig, BpsModel? Physics, Action<byte, Transform3D> Update);
+    private sealed record CreatorHairPart(List<MeshInstance3D> Meshes, CharacterRig? Rig, BpsModel? Physics, Action<byte, Transform3D> Update)
+    {
+        internal Lazy<CreatorModelTargets>? RuleTargets { get; set; }
+    }
 
     private static void ReplaceCreatorMeshes(Node3D generatedModel, IReadOnlyDictionary<string, MeshInstance3D> targets)
     {

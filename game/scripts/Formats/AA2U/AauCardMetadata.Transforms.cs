@@ -30,8 +30,11 @@ internal sealed partial class AauCardMetadata
             _boneTransformRules.Clear();
         }
 
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        int count = ReadCount(reader);
+        var block = BeginModelRules(MetadataTag.BnT2, reader, count);
+        for (int remaining = count; remaining > 0; remaining--)
         {
+            int start = block is null ? 0 : (int)reader.BaseStream.Position;
             var target = (AauTransformTarget)reader.ReadInt32();
             var model = ReadAppearanceText(reader);
             var name = ReadAppearanceText(reader);
@@ -49,11 +52,23 @@ internal sealed partial class AauCardMetadata
 
             var selector = new AauTransformSelector(model, name);
             var adjustment = new AauSrt(scale, rotation, translation);
+            if (block is not null && (target & (AauTransformTarget.Frame | AauTransformTarget.Bone)) != 0)
+            {
+                var kind = (target & (AauTransformTarget.Frame | AauTransformTarget.Bone)) switch
+                {
+                    AauTransformTarget.Frame => AauModelRuleKind.Frame,
+                    AauTransformTarget.Bone => AauModelRuleKind.Bone,
+                    _ => AauModelRuleKind.FrameAndBone
+                };
+                block.Rows.Add(new(new(kind, model, name, "") { Transform = adjustment }, new(start, (int)reader.BaseStream.Position)));
+            }
             if ((target & AauTransformTarget.Frame) != 0)
                 AppendTransform(_frameTransformRules, selector, adjustment);
             if ((target & AauTransformTarget.Bone) != 0)
                 AppendTransform(_boneTransformRules, selector, adjustment);
         }
+        if (block is not null)
+            block.End = (int)reader.BaseStream.Position;
     }
 
     private static void AppendTransform(Dictionary<AauTransformSelector, List<AauSrt>> rules, AauTransformSelector selector, AauSrt adjustment)

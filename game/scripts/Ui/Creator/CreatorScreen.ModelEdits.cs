@@ -1,0 +1,425 @@
+using System.Globalization;
+using System.Text;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
+using AAReborn.Characters.Rendering;
+using Godot;
+
+namespace AAReborn.Ui.Creator;
+
+public partial class CreatorScreen
+{
+    private const int ModelRuleRowHeight = 37;
+    private const int VisibleModelRuleRows = 4;
+    private const int RuleNumberMinimumCharacters = 2;
+    private const string ModelRuleAxes = "XYZ";
+    private int _selectedModelRule;
+
+    private enum RuleVector
+    {
+        Scale,
+        Rotation,
+        Position
+    }
+
+    private void ResetModelRuleSelection()
+    {
+        _selectedModelRule = 0;
+    }
+
+    private void CommitModelRule(int index, AauModelRule? rule)
+    {
+        _history.EndGesture();
+        try
+        {
+            Change(Store, true);
+        }
+        catch (InvalidDataException error)
+        {
+            ShowError(error.Message);
+        }
+
+        void Store(CreatorDocument document)
+        {
+            _selectedModelRule = document.EditModelRule(index, rule);
+        }
+    }
+
+    private void BuildModelEdits()
+    {
+        var rules = Document.ModelRules().ToArray();
+        var heading = new HBoxContainer();
+        _properties.AddChild(heading);
+        string count = rules.Length switch
+        {
+            0 => "No rules",
+            1 => "1 rule",
+            _ => $"{rules.Length} rules"
+        };
+        var caption = Text(heading, count);
+        caption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        caption.VerticalAlignment = VerticalAlignment.Center;
+        var add = new Button { Text = "Add rule", ToggleMode = true };
+        heading.AddChild(add);
+        add.Pressed += () => OpenModelRuleTarget(-1, null, add);
+        if (rules.Length == 0)
+            return;
+
+        var list = new Tree
+        {
+            Name = "ModelRuleList",
+            AccessibilityName = "Model rules in application order",
+            HideRoot = true,
+            HideFolding = true,
+            ScrollHorizontalEnabled = false,
+            CustomMinimumSize = new(0, ModelRuleRowHeight * Math.Min(VisibleModelRuleRows, rules.Length) + PanelVerticalMargin * 2)
+        };
+        _properties.AddChild(list);
+        list.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
+        var root = list.CreateItem();
+        _selectedModelRule = Math.Clamp(_selectedModelRule, 0, rules.Length - 1);
+        TreeItem selected = null!;
+        for (int index = 0; index < rules.Length; index++)
+        {
+            var item = list.CreateItem(root);
+            item.SetMetadata(0, index);
+            item.SetTextOverrunBehavior(0, TextServer.OverrunBehavior.TrimEllipsis);
+            DisplayModelRule(item, rules[index]);
+            if (index == _selectedModelRule)
+            {
+                selected = item;
+                item.Select(0);
+            }
+        }
+        list.ScrollToItem(selected);
+        _properties.AddChild(new HSeparator());
+        var editor = new VBoxContainer();
+        _properties.AddChild(editor);
+        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
+        _properties.AddChild(actions);
+        var target = new Button { Text = "Change target", ToggleMode = true };
+        actions.AddChild(target);
+        target.Pressed += () => OpenModelRuleTarget(_selectedModelRule, rules[_selectedModelRule], target);
+        var remove = new Button { Text = "Remove", AccessibilityName = "Remove selected rule" };
+        actions.AddChild(remove);
+        remove.Pressed += () => CommitModelRule(_selectedModelRule, null);
+        PopulateEditor();
+        list.ItemSelected += PopulateEditor;
+
+        void PopulateEditor()
+        {
+            _history.EndGesture();
+            foreach (var child in editor.GetChildren())
+            {
+                editor.RemoveChild(child);
+                child.QueueFree();
+            }
+            var row = list.GetSelected();
+            int index = row.GetMetadata(0).AsInt32();
+            _selectedModelRule = index;
+            BuildModelRuleFields(editor, rules[index], Changed);
+
+            void Changed(AauModelRule updated)
+            {
+                rules[index] = updated;
+                DisplayModelRule(row, updated);
+            }
+        }
+    }
+
+    private static void DisplayModelRule(TreeItem row, AauModelRule rule)
+    {
+        string target = rule.Material.Length > 0 ? rule.Material : rule.Frame.Length > 0 ? CreatorPoserNames.Find(rule.Frame) ?? rule.Frame : rule.Model.Length > 0 ? rule.Model : "All materials";
+        string kind = rule.Kind == AauModelRuleKind.FrameAndBone ? "Frame and bone" : rule.Kind.ToString();
+        var summary = new StringBuilder();
+        switch (rule.Kind)
+        {
+            case AauModelRuleKind.Frame:
+            case AauModelRuleKind.Bone:
+            case AauModelRuleKind.FrameAndBone:
+                AppendAxes(RuleVector.Scale, rule.Transform.Scale);
+                AppendAxes(RuleVector.Rotation, rule.Transform.Rotation);
+                AppendAxes(RuleVector.Position, rule.Transform.Translation);
+                if (summary.Length == 0)
+                    summary.Append("Default transform");
+                break;
+            case AauModelRuleKind.Outline:
+                summary.Append($"#{rule.Color.ToHtml(false)} · Thickness {rule.Thickness:G5}");
+                break;
+            case AauModelRuleKind.Shadow:
+                summary.Append($"#{rule.Color.ToHtml(false)} · Alpha {rule.Color.A:G5}");
+                if (rule.Displacement is { } displacement)
+                    summary.Append($" · Displacement {displacement:G5}");
+                if (rule.Blur is { } blur)
+                    summary.Append($" · Blur {blur:G5}");
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(rule));
+        }
+        row.SetText(0, $"{target} · {kind}\n{summary}");
+        string selector = $"{(rule.Model.Length == 0 ? "*" : rule.Model)} / {(rule.Frame.Length == 0 ? "*" : rule.Frame)}";
+        if (rule.Kind is AauModelRuleKind.Outline or AauModelRuleKind.Shadow)
+            selector += $" / {(rule.Material.Length == 0 ? "*" : rule.Material)}";
+        row.SetTooltipText(0, $"{kind}\n{selector}\n{summary}");
+
+        void AppendAxes(RuleVector channel, Vector3 native)
+        {
+            for (int axis = 0; axis < ModelRuleAxes.Length; axis++)
+            {
+                if (native[axis] == 0)
+                    continue;
+                if (summary.Length > 0)
+                    summary.Append(" · ");
+                summary.Append($"{channel} {ModelRuleAxes[axis]} {ShownAxis(channel, native[axis]):G5}");
+                if (channel == RuleVector.Rotation)
+                    summary.Append('°');
+            }
+        }
+    }
+
+    private void BuildModelRuleFields(VBoxContainer editor, AauModelRule current, Action<AauModelRule> changed)
+    {
+        int index = _selectedModelRule;
+        if (current.Kind is AauModelRuleKind.Frame or AauModelRuleKind.Bone or AauModelRuleKind.FrameAndBone)
+        {
+            var grid = new GridContainer { Columns = ModelRuleAxes.Length + 1 };
+            editor.AddChild(grid);
+            grid.AddChild(new Control());
+            foreach (char axis in ModelRuleAxes)
+                Text(grid, axis.ToString(), ChromeLabelFontSize).HorizontalAlignment = HorizontalAlignment.Center;
+            AddAxes(RuleVector.Scale, current.Transform.Scale);
+            AddAxes(RuleVector.Rotation, current.Transform.Rotation);
+            AddAxes(RuleVector.Position, current.Transform.Translation);
+
+            return;
+
+            void AddAxes(RuleVector channel, Vector3 native)
+            {
+                Text(grid, channel == RuleVector.Rotation ? "Rotation °" : channel.ToString(), ChromeControlFontSize);
+                for (int axis = 0; axis < ModelRuleAxes.Length; axis++)
+                {
+                    int component = axis;
+                    ModelRuleNumber(grid, $"{channel} {ModelRuleAxes[axis]}", AxisText(channel, native[axis]), StoreAxis);
+
+                    bool StoreAxis(double amount)
+                    {
+                        var transform = current.Transform;
+                        var vector = channel switch
+                        {
+                            RuleVector.Scale => transform.Scale,
+                            RuleVector.Rotation => transform.Rotation,
+                            RuleVector.Position => transform.Translation,
+                            _ => throw new ArgumentOutOfRangeException(nameof(channel))
+                        };
+                        float stored = StoredAxis(channel, amount);
+                        if (!float.IsFinite(stored))
+                            return false;
+
+                        vector[component] = stored;
+                        transform = channel switch
+                        {
+                            RuleVector.Scale => transform with { Scale = vector },
+                            RuleVector.Rotation => transform with { Rotation = vector },
+                            RuleVector.Position => transform with { Translation = vector },
+                            _ => throw new ArgumentOutOfRangeException(nameof(channel))
+                        };
+
+                        return Store(current with { Transform = transform }, true);
+                    }
+                }
+            }
+        }
+
+        ColorControl("Model rule color", current.Color.ToArgb32(), ChangeColor, editor);
+        if (current.Kind == AauModelRuleKind.Outline)
+        {
+            NumberRow("Thickness", current.Thickness, SetThickness);
+            return;
+        }
+        NumberRow("Alpha", current.Color.A, SetAlpha);
+        var displacementRow = OptionalRow("Displacement", current.Displacement, SetDisplacement);
+        var blurRow = OptionalRow("Blur", current.Blur, SetBlur);
+        displacementRow.Check.Toggled += ToggleDisplacement;
+        blurRow.Check.Toggled += ToggleBlur;
+        SyncOptional();
+
+        bool Store(AauModelRule updated, bool numeric)
+        {
+            if (updated == current)
+                return true;
+
+            if (numeric)
+                _history.BeginGesture();
+            try
+            {
+                Change(document => document.EditModelRule(index, updated));
+            }
+            catch (InvalidDataException error)
+            {
+                EndContinuousEdit();
+                ShowError(error.Message);
+                return false;
+            }
+            current = updated;
+            changed(updated);
+
+            return true;
+        }
+
+        void ChangeColor(uint rgb)
+        {
+            var color = CharacterModel.ReadAppearanceColor(rgb);
+            color.A = current.Color.A;
+            Store(current with { Color = color }, false);
+        }
+
+        bool SetThickness(double thickness)
+        {
+            return float.IsFinite((float)thickness) && Store(current with { Thickness = (float)thickness }, true);
+        }
+
+        bool SetAlpha(double alpha)
+        {
+            var color = current.Color;
+            color.A = (float)alpha;
+            return float.IsFinite(color.A) && Store(current with { Color = color }, true);
+        }
+
+        bool SetDisplacement(double displacement)
+        {
+            return float.IsFinite((float)displacement) && Store(current with { Displacement = (float)displacement }, true);
+        }
+
+        bool SetBlur(double blur)
+        {
+            return float.IsFinite((float)blur) && Store(current with { Blur = (float)blur }, true);
+        }
+
+        void NumberRow(string label, float amount, Func<double, bool> write)
+        {
+            var row = new HBoxContainer();
+            editor.AddChild(row);
+            Text(row, label, ChromeControlFontSize).SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            ModelRuleNumber(row, label, amount.ToString(CultureInfo.CurrentCulture), write);
+        }
+
+        OptionalRuleNumber OptionalRow(string label, float? amount, Func<double, bool> write)
+        {
+            var row = new HBoxContainer();
+            editor.AddChild(row);
+            var check = new CheckBox { Text = label, AccessibilityName = $"Override {label.ToLowerInvariant()}", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            row.AddChild(check);
+            var input = ModelRuleNumber(row, label, amount?.ToString(CultureInfo.CurrentCulture) ?? "", write);
+            input.PlaceholderText = "Inherit";
+
+            return new(check, input);
+        }
+
+        void ToggleDisplacement(bool enabled)
+        {
+            Store(current with { Displacement = enabled ? 0f : null, Blur = enabled ? current.Blur : null }, false);
+            SyncOptional();
+        }
+
+        void ToggleBlur(bool enabled)
+        {
+            Store(current with { Blur = enabled ? 0f : null }, false);
+            SyncOptional();
+        }
+
+        void SyncOptional()
+        {
+            displacementRow.Check.SetPressedNoSignal(current.Displacement.HasValue);
+            displacementRow.Input.Editable = current.Displacement.HasValue;
+            displacementRow.Input.Text = current.Displacement?.ToString(CultureInfo.CurrentCulture) ?? "";
+            blurRow.Check.Disabled = !current.Displacement.HasValue;
+            blurRow.Check.SetPressedNoSignal(current.Blur.HasValue);
+            blurRow.Input.Editable = current.Blur.HasValue;
+            blurRow.Input.Text = current.Blur?.ToString(CultureInfo.CurrentCulture) ?? "";
+        }
+    }
+
+    private readonly record struct OptionalRuleNumber(CheckBox Check, LineEdit Input);
+
+    private LineEdit ModelRuleNumber(Control parent, string label, string initial, Func<double, bool> store)
+    {
+        var number = new LineEdit
+        {
+            AccessibilityName = label,
+            Text = initial,
+            TooltipText = label,
+            Alignment = HorizontalAlignment.Center,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        number.AddThemeConstantOverride("minimum_character_width", RuleNumberMinimumCharacters);
+        number.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
+        parent.AddChild(number);
+        string accepted = initial;
+        number.FocusEntered += BeginNumber;
+        number.TextChanged += EditNumber;
+        number.FocusExited += FinishNumber;
+        number.TextSubmitted += _ => number.ReleaseFocus();
+
+        void BeginNumber()
+        {
+            accepted = number.Text;
+        }
+
+        void EditNumber(string entry)
+        {
+            if ((!double.TryParse(entry, NumberStyles.Float, CultureInfo.CurrentCulture, out double amount) &&
+                !double.TryParse(entry, NumberStyles.Float, CultureInfo.InvariantCulture, out amount)) || !double.IsFinite(amount) || !store(amount))
+            {
+                number.Modulate = ModuleVariableError;
+                number.TooltipText = "Enter a finite number in the supported range.";
+                return;
+            }
+            number.Modulate = Colors.White;
+            number.TooltipText = label;
+            accepted = entry;
+        }
+
+        void FinishNumber()
+        {
+            number.Text = accepted;
+            number.Modulate = Colors.White;
+            number.TooltipText = label;
+            EndContinuousEdit();
+        }
+
+        return number;
+    }
+
+    private static string AxisText(RuleVector channel, float native)
+    {
+        double shown = ShownAxis(channel, native);
+        var culture = CultureInfo.CurrentCulture;
+        string compact = ((float)shown).ToString(culture);
+        if (StoredAxis(channel, double.Parse(compact, culture)) == native)
+            return compact;
+
+        return shown.ToString(culture);
+    }
+
+    private static double ShownAxis(RuleVector channel, float native)
+    {
+        return channel switch
+        {
+            RuleVector.Scale => 1d + native,
+            RuleVector.Rotation => native * (180d / Math.PI),
+            RuleVector.Position => native,
+            _ => throw new ArgumentOutOfRangeException(nameof(channel))
+        };
+    }
+
+    private static float StoredAxis(RuleVector channel, double shown)
+    {
+        return channel switch
+        {
+            RuleVector.Scale => (float)(shown - 1),
+            RuleVector.Rotation => (float)(shown * (Math.PI / 180d)),
+            RuleVector.Position => (float)shown,
+            _ => throw new ArgumentOutOfRangeException(nameof(channel))
+        };
+    }
+}

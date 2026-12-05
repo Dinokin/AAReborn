@@ -36,6 +36,7 @@ public partial class CreatorScreen
 
     private void SelectCardStyle(long index)
     {
+        ResetModelRuleSelection();
         Document.SelectStyle(_stylePicker.GetItemId((int)index));
         ReloadControls();
     }

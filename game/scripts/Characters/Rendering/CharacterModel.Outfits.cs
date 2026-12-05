@@ -46,6 +46,7 @@ internal static partial class CharacterModel
         public WardrobeOutfit Outfit { get; set; } = outfit;
         public OutfitGarments StyleGarments { get; set; }
         public Appearance Colors { get; } = colors;
+        internal Lazy<CreatorModelTargets>? BodyRuleTargets { get; set; }
         public EditableLegs? VisibleLegs { get; set; }
         public Dictionary<LegChoice, EditableLegs>? LegChoices { get; set; }
         public Action<bool>? SelectLegs { get; set; }
@@ -98,6 +99,10 @@ internal static partial class CharacterModel
     {
         var result = new OutfitGeometry(layer.Index, layer.Outfit, bodyColors) { HasSkirt = layer.Skirt is not null };
         var bodyModel = layer.Body;
+        bodyColors.RuleTargets?.Add(result.BodyRuleTargets = CreatorModelTargets.Defer(bodyModel));
+        if (layer.Skirt is { } skirtModel)
+            bodyColors.RuleTargets?.Add(CreatorModelTargets.Defer(skirtModel));
+
         var bodyParts = CharacterMeshVisibility.Describe(bodyModel, layer.Index);
         var legParts = CharacterMeshVisibility.Describe(context.Legs, layer.Index);
         var skirtParts = layer.Skirt is null || !context.Encounter && bodyColors.DisplayOutfit?.HideSkirt == true ? null : CharacterMeshVisibility.Describe(layer.Skirt, layer.Index);
