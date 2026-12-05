@@ -24,6 +24,7 @@ internal static class CreatorIcons
             "Clothing" => "<path d='m8 3-6 4 3 5 3-2v12h8V10l3 2 3-5-6-4q-4 5-8 0z'/>",
             "Personality" => "<path d='M3 3h14q5 0 5 5v5q0 5-5 5H9l-6 4v-7q-2-1-2-5V8q0-5 2-5zM6 10h.1M11 10h.1M16 10h.1'/>",
             "AAU" => "<path d='m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5'/>",
+            "ModelEdits" => "<path d='M12 14V2m-3 3 3-3 3 3M12 14l9 5m-1-4 1 4-4 1M12 14l-9 5m4 1-4-1 1-4'/><circle cx='12' cy='14' r='2'/>",
             "new" => "<path d='M5 2h9l5 5v15H5zM14 2v6h5'/>",
             "load" => "<path d='M2 6h8l2 3h10v12H2z'/>",
             "save" => "<path d='M3 2h15l3 3v17H3zM7 2v7h10V2M7 22v-9h10v9'/>",

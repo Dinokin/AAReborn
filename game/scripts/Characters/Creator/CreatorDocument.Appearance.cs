@@ -127,6 +127,18 @@ internal sealed partial class CreatorDocument
         CurrentLook.FileRulesEdited = true;
     }
 
+    internal IReadOnlyList<AauModelRule> ModelRules()
+    {
+        return AauCardMetadata.ReadModelRules(AppearanceCard);
+    }
+
+    internal int EditModelRule(int index, AauModelRule? rule)
+    {
+        var edit = AauCardMetadata.EditModelRule(AppearanceCard, index, rule);
+        CurrentLook.Card = edit.Card;
+        return edit.Index;
+    }
+
     internal void ValidateOverrideFile(AauFileOverride rule)
     {
         if (rule.Kind == AauFileOverrideKind.ArchiveRedirect)

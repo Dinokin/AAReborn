@@ -17,7 +17,8 @@ internal enum CreatorCategory
     Body = 3,
     Clothing = 4,
     Personality = 5,
-    AAU = 6
+    AAU = 6,
+    ModelEdits = 7
 }
 
 internal enum CreatorSection
@@ -146,6 +147,7 @@ public partial class CreatorScreen : Control
 
     private void LoadDocument(CreatorDocument document, string? path)
     {
+        ResetModelRuleSelection();
         ResetPropertyScroll();
         _previewMember = null;
         _previewOutdoorShoes = false;

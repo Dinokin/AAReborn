@@ -13,8 +13,6 @@ public partial class CreatorScreen
     private static readonly Vector2 ItemEditMinimumSize = new(0, 26);
     private static readonly Vector2 RandomItemMinimumSize = new(60, 26);
 
-    private bool AlignPersonalityGridToTabs => _category == CreatorCategory.Personality && Section is CreatorSection.Traits or CreatorSection.Preferences;
-
     private void AddPropertyDivider()
     {
         var divider = new HSeparator();

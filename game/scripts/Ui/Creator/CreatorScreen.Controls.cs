@@ -188,7 +188,6 @@ public partial class CreatorScreen
 
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
         BuildSections();
-        _propertyMargin.AddThemeConstantOverride("margin_right", AlignPersonalityGridToTabs ? 0 : PropertiesRightMargin);
         _propertyScroll.FollowFocus = _category == CreatorCategory.AAU && Section == CreatorSection.Sliders;
         RefreshPreviewStyles();
         RefreshClothingStates();
@@ -214,6 +213,9 @@ public partial class CreatorScreen
                 break;
             case CreatorCategory.AAU:
                 BuildOverrides();
+                break;
+            case CreatorCategory.ModelEdits:
+                BuildModelEdits();
                 break;
         }
         FitInspector();

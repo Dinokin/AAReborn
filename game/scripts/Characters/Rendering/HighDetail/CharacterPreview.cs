@@ -103,6 +103,12 @@ public partial class CharacterPreview : TextureRect
     private uint _dirtyOutfitParts;
 
     private IReadOnlyList<CharacterMeshPart> _meshParts = [];
+    private IReadOnlyList<Lazy<CreatorModelTargets>> _ruleTargets = [];
+
+    internal IReadOnlyList<CreatorModelTargets> ModelRuleTargets()
+    {
+        return _ruleTargets.Select(static source => source.Value).ToArray();
+    }
 
     private readonly record struct GazeBone(Skeleton3D Rig, int Index);
     private readonly record struct GazeRigVersion(Skeleton3D Rig, ulong Version);
@@ -553,6 +559,7 @@ public partial class CharacterPreview : TextureRect
         SetGazeTargetModel(null);
         _model = built.Model;
         MeshParts = built.MeshParts;
+        _ruleTargets = built.RuleTargets;
         _wardrobeActions = built.WardrobeActions;
         _changeConversationPose = built.ChangeConversationPose;
         _changeUseCase = built.ChangeUseCase;
@@ -582,6 +589,7 @@ public partial class CharacterPreview : TextureRect
         }
         _blinkMeshes = [];
         MeshParts = [];
+        _ruleTargets = [];
         _creatorTextureNames?.Clear();
         _wardrobeActions = null;
         _updatePalette = null;

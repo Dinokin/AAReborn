@@ -54,6 +54,7 @@ internal static partial class CharacterModel
     private sealed class Appearance
     {
         internal HashSet<string>? CreatorTextureNames { get; init; }
+        internal List<Lazy<CreatorModelTargets>>? RuleTargets { get; init; }
 
         private static readonly string[] MoleNames = ["hokuroLU", "hokuroRU", "hokuroLS", "hokuroRS"];
         private static readonly string[] HairUniforms = ["hair_mask", "sharp_hair_mask", "use_sharp_hair_mask", "card_tint", "two_sided"];

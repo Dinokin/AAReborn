@@ -1,5 +1,6 @@
 using Godot;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 
 namespace AAReborn.Characters.Rendering;
@@ -46,6 +47,7 @@ internal static partial class CharacterModel
             tongueModel = ParseModelAsset(name, source, overrides);
         }
 
+        colors.RuleTargets?.Add(CreatorModelTargets.Defer(tongueModel));
         string rootName = prefix + "_N_sita";
         var root = Attachment(tongueModel, rootName);
         string motionName = Path.ChangeExtension(name, ".xa");

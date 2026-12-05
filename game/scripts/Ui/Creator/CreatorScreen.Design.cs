@@ -11,6 +11,7 @@ public partial class CreatorScreen
     private static readonly CreatorSection[] PersonalitySections = [CreatorSection.Character, CreatorSection.Traits, CreatorSection.Preferences];
     private static readonly CreatorSection[] AauSections = [CreatorSection.Sliders, CreatorSection.FileOverrides, CreatorSection.Styles, CreatorSection.Modules];
     private static readonly CreatorSection[] IdentitySections = [CreatorSection.Profile];
+    private static readonly CreatorSection[] ModelEditSections = [CreatorSection.None];
     private static readonly CreatorSection[] FemaleBodySections = [CreatorSection.Figure, CreatorSection.Chest, CreatorSection.Skin, CreatorSection.Details];
     private static readonly CreatorSection[] MaleBodySections = [CreatorSection.Figure, CreatorSection.Skin, CreatorSection.Details];
     private const int StageGradientDimension = 512;
@@ -20,12 +21,12 @@ public partial class CreatorScreen
     private const int FloatingInset = 14;
     private const int InspectorWidth = 304;
     private const int InspectorPadding = 12;
+    private const int InspectorScrollbarGap = 3;
     private const int CategoryButtonHeight = 32;
     private const int CategorySeparatorTop = InspectorPadding + CategoryButtonHeight + PropertiesSeparation;
     private const int SectionTabsTop = CategorySeparatorTop + PropertiesSeparation * 2;
     private const int SectionTabHeight = 26;
     private const int PropertiesSeparation = 6;
-    private const int PropertiesRightMargin = 6;
     private const int ToolbarIconSize = 16;
     private const int ToolbarButtonSize = 30;
     private const int ToolbarGap = 3;
@@ -111,7 +112,7 @@ public partial class CreatorScreen
         foreach (var category in Enum.GetValues<CreatorCategory>())
         {
             string name = category.ToString();
-            var button = ToolbarAction(categories, name, name, () => SelectCategory(category));
+            var button = ToolbarAction(categories, category == CreatorCategory.ModelEdits ? "Model edits" : name, name, () => SelectCategory(category));
             button.Flat = false;
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             _categories.Add(category, button);
@@ -138,6 +139,7 @@ public partial class CreatorScreen
             Name = "PropertiesScroll",
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
+        _propertyScroll.AddThemeConstantOverride("scrollbar_h_separation", InspectorScrollbarGap);
         _inspectorPanel.AddChild(_propertyScroll);
         _propertyScroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
         _properties = new VBoxContainer
@@ -293,8 +295,8 @@ public partial class CreatorScreen
         float contentHeight = _propertyMargin.GetCombinedMinimumSize().Y;
         float propertyHeight = Mathf.Min(contentHeight, availableHeight);
         float propertyWidth = InspectorWidth - InspectorPadding * 2;
-        if (AlignPersonalityGridToTabs && contentHeight > availableHeight)
-            propertyWidth += _propertyScroll.GetVScrollBar().GetCombinedMinimumSize().X;
+        if (contentHeight > availableHeight)
+            propertyWidth += _propertyScroll.GetVScrollBar().GetCombinedMinimumSize().X + InspectorScrollbarGap;
         _propertyScroll.Position = new(InspectorPadding, propertyTop);
         _propertyScroll.Size = new(propertyWidth, propertyHeight);
         _inspectorPanel.Size = new(InspectorWidth, propertyTop + propertyHeight + InspectorPadding);
@@ -316,6 +318,7 @@ public partial class CreatorScreen
             CreatorCategory.Personality => PersonalitySections,
             CreatorCategory.AAU => AauSections,
             CreatorCategory.Identity => IdentitySections,
+            CreatorCategory.ModelEdits => ModelEditSections,
             _ => throw new ArgumentOutOfRangeException(nameof(_category))
         };
         if (!names.Contains(Section))
