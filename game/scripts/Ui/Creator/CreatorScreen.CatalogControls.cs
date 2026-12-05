@@ -12,18 +12,15 @@ public partial class CreatorScreen
     private const int CatalogInputHeight = 26;
     private const int CatalogRandomButtonWidth = 56;
     private const int CatalogGridColumns = 4;
-    private const int FaceGridColumns = 3;
-    private const int FaceTileHeight = 86;
-    private const int FaceSelectionHeight = 48;
-    private const int FaceMiniatureSize = FaceSelectionHeight - CatalogSelectionPadding * 2;
-    private const int HairPreviewColumns = 3;
-    private const int HairPreviewCount = HairPreviewColumns * 2;
-    private const int HairPreviewHeight = 68;
+    private const int LargePreviewColumns = 3;
+    private const int LargeTileHeight = 86;
+    private const int LargeSelectionHeight = 48;
+    private const int LargeMiniatureSize = LargeSelectionHeight - CatalogSelectionPadding * 2;
     private const int CatalogGridSeparation = 4;
     private const int CatalogTileWidth = 58;
     private const int CatalogTileHeight = 62;
     private const int CatalogCaptionFontSize = 10;
-    private const int FaceCaptionOutlineSize = 3;
+    private const int LargeCaptionOutlineSize = 3;
     private const int CatalogSelectionFontSize = 11;
     private const int CatalogCaptionLeft = -28;
     private const int CatalogCaptionTop = -18;
@@ -33,7 +30,7 @@ public partial class CreatorScreen
     private const int CatalogSelectionPadding = 4;
     private const int CatalogMiniatureWidth = 36;
     private static readonly Vector2 CatalogPopoverSize = new(296, 320);
-    private static readonly Vector2 HairPopoverSize = new(296, 350);
+    private static readonly Vector2 SearchablePopoverSize = new(296, 350);
 
     private void EditName(
         string label,
@@ -179,12 +176,12 @@ public partial class CreatorScreen
         Action<int> changed,
         int patternSlot = 0)
     {
-        bool faceBrowser = IsFaceBrowser(catalogField);
-        bool largePreview = faceBrowser || catalogField == "eyeHighlight";
+        bool searchable = HasNumberSearch(catalogField);
+        bool largePreview = searchable || catalogField == "eyeHighlight";
         var trigger = new Button
         {
             Name = catalogField + "Selection",
-            CustomMinimumSize = new(0, largePreview ? FaceSelectionHeight : CatalogSelectionHeight),
+            CustomMinimumSize = new(0, largePreview ? LargeSelectionHeight : CatalogSelectionHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ToggleMode = true,
             MouseDefaultCursorShape = CursorShape.PointingHand
@@ -214,7 +211,7 @@ public partial class CreatorScreen
         selectionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         var miniature = new Button
         {
-            CustomMinimumSize = new(largePreview ? FaceMiniatureSize : CatalogMiniatureWidth, 0),
+            CustomMinimumSize = new(largePreview ? LargeMiniatureSize : CatalogMiniatureWidth, 0),
             ExpandIcon = true,
             Flat = true,
             FocusMode = FocusModeEnum.None,
@@ -222,7 +219,7 @@ public partial class CreatorScreen
         };
         if (largePreview)
             miniature.AddThemeStyleboxOverride("normal", new StyleBoxEmpty());
-        miniature.AddThemeConstantOverride("icon_max_width", largePreview ? FaceMiniatureSize : CatalogMiniatureWidth);
+        miniature.AddThemeConstantOverride("icon_max_width", largePreview ? LargeMiniatureSize : CatalogMiniatureWidth);
         row.AddChild(miniature);
         var arrow = Text(row, "›", NavigationFontSize);
         arrow.VerticalAlignment = VerticalAlignment.Center;
@@ -235,7 +232,7 @@ public partial class CreatorScreen
             string name = choice.Name ?? $"Unavailable ({selectedChoiceId})";
             selectionLabel.Text = name;
             trigger.AccessibilityName = $"{label}: {name}";
-            if (!faceBrowser)
+            if (!searchable)
                 trigger.TooltipText = name;
             if (_thumbnailButtons.Contains(miniature))
                 _catalogThumbnails.RemoveAll(thumbnail => thumbnail.Button == miniature);
@@ -270,73 +267,6 @@ public partial class CreatorScreen
             patternSlot);
     }
 
-    private void BuildHairCatalog(string key, List<CreatorCatalog.Choice> choices, int selected)
-    {
-        var heading = new HBoxContainer();
-        _properties.AddChild(heading);
-        var caption = Text(heading, "Hairstyle");
-        caption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var browse = new Button { Name = key + "Selection", Text = "Browse all  ›", ToggleMode = true, Flat = true };
-        heading.AddChild(browse);
-        var grid = new GridContainer { Columns = HairPreviewColumns };
-        _properties.AddChild(grid);
-        int first = -1;
-        ShowSelection();
-        browse.Pressed += Browse;
-
-        void Browse()
-        {
-            OpenCatalog(browse, "Hairstyle", key, choices, selected, Select, 0);
-        }
-
-        void Select(int choiceId)
-        {
-            if (selected == choiceId)
-                return;
-
-            selected = choiceId;
-            Change(document => document.Set(key, (uint)choiceId));
-            ShowSelection();
-        }
-
-        void ShowSelection()
-        {
-            int index = choices.FindIndex(choice => choice.Id == selected);
-            string name = index >= 0 ? choices[index].Name : $"Unavailable ({selected})";
-            browse.AccessibilityName = $"Browse hairstyles: {name}";
-            browse.TooltipText = name;
-            caption.Text = index >= 0 ? "Hairstyle" : name;
-            int start = Math.Max(0, index) / HairPreviewCount * HairPreviewCount;
-            if (first == start)
-            {
-                for (int tile = 0; tile < grid.GetChildCount(); tile++)
-                    grid.GetChild<Button>(tile).AddThemeStyleboxOverride("normal", ThumbnailStyle(first + tile == index));
-
-                return;
-            }
-
-            foreach (Node child in grid.GetChildren())
-            {
-                grid.RemoveChild(child);
-                child.QueueFree();
-            }
-            first = start;
-            int end = Math.Min(first + HairPreviewCount, choices.Count);
-            for (int slot = first; slot < end; slot++)
-            {
-                var choice = choices[slot];
-                var tile = CreateCatalogTile(choice, selected, choice.HasHairModel);
-                tile.CustomMinimumSize = new(CatalogTileWidth, HairPreviewHeight);
-                tile.IconAlignment = HorizontalAlignment.Center;
-                tile.ClipText = true;
-                grid.AddChild(tile);
-                if (choice.HasHairModel)
-                    RegisterCatalogThumbnail(new(tile, key, choice, Document.Gender, _propertyScroll));
-                tile.Pressed += () => Select(choice.Id);
-            }
-        }
-    }
-
     private static bool CatalogHasThumbnail(string catalogField, CreatorCatalog.Choice choice)
     {
         if (choice.IsEmpty)
@@ -351,9 +281,9 @@ public partial class CreatorScreen
         return true;
     }
 
-    private static bool IsFaceBrowser(string field)
+    private static bool HasNumberSearch(string field)
     {
-        return field is "face" or "irisShape" or "eyeTexture" or CreatorCatalog.RightIrisField or "eyebrow" or "glasses" or "eyelid" or "upperLash" or "lowerLash" or "lipColor";
+        return CreatorCatalog.HairPart(field).HasValue || field is "face" or "irisShape" or "eyeTexture" or CreatorCatalog.RightIrisField or "eyebrow" or "glasses" or "eyelid" or "upperLash" or "lowerLash" or "lipColor";
     }
 
     private void OpenCatalog(
@@ -365,24 +295,23 @@ public partial class CreatorScreen
         Action<int> changed,
         int patternSlot)
     {
-        bool hair = catalogField.StartsWith("hair", StringComparison.Ordinal);
-        bool faceBrowser = IsFaceBrowser(catalogField);
-        bool largePreview = faceBrowser || catalogField == "eyeHighlight";
-        var popupSize = hair || faceBrowser ? HairPopoverSize : CatalogPopoverSize;
+        bool searchable = HasNumberSearch(catalogField);
+        bool largePreview = searchable || catalogField == "eyeHighlight";
+        var popupSize = searchable ? SearchablePopoverSize : CatalogPopoverSize;
         var content = OpenCreatorPopover(trigger, popupSize);
         content.AccessibilityName = label;
         var overlay = _creatorPopover;
         LineEdit? search = null;
-        string query = hair ? _hairSearch : "";
-        if (hair || faceBrowser)
+        string query = "";
+        if (searchable)
         {
-            string prompt = hair ? "Search hairstyle number" : "Search by number";
+            const string prompt = "Search by number";
             search = new LineEdit
             {
                 PlaceholderText = prompt,
                 Text = query,
                 ClearButtonEnabled = true,
-                CustomMinimumSize = new(0, HairSearchHeight),
+                CustomMinimumSize = new(0, CatalogSearchHeight),
                 AccessibilityName = prompt
             };
             content.AddChild(search);
@@ -399,14 +328,14 @@ public partial class CreatorScreen
         content.AddChild(scroll);
         var grid = new GridContainer
         {
-            Columns = largePreview ? FaceGridColumns : CatalogGridColumns,
+            Columns = largePreview ? LargePreviewColumns : CatalogGridColumns,
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         grid.AddThemeConstantOverride("h_separation", CatalogGridSeparation);
         grid.AddThemeConstantOverride("v_separation", CatalogGridSeparation);
         scroll.AddChild(grid);
         Label? selectionLabel = null;
-        if (!faceBrowser)
+        if (!searchable)
         {
             selectionLabel = Text(content, "", CatalogSelectionFontSize);
             selectionLabel.Modulate = Muted;
@@ -432,7 +361,7 @@ public partial class CreatorScreen
             {
                 bool hasThumbnail = CatalogHasThumbnail(catalogField, choice);
                 var button = CreateCatalogTile(choice, selected, hasThumbnail, largePreview);
-                if (faceBrowser)
+                if (searchable)
                     button.TooltipText = "";
                 grid.AddChild(button);
                 if (hasThumbnail && choice.Name is not null)
@@ -464,7 +393,7 @@ public partial class CreatorScreen
                 selectionLabel.Text = options.Find(option => option.Id == selected).Name ?? $"Unavailable ({selected})";
             if (grid.GetChildCount() == 0)
             {
-                Text(grid, hair ? "No hairstyles" : "No matches", CatalogSelectionFontSize);
+                Text(grid, "No matches", CatalogSelectionFontSize);
             }
             else
             {
@@ -479,21 +408,12 @@ public partial class CreatorScreen
             void Search(string searchText)
             {
                 query = searchText.Trim();
-                if (hair)
-                    _hairSearch = query;
                 scroll.ScrollVertical = 0;
                 Populate(false);
                 search.GrabFocus();
             }
 
-            search.TextSubmitted += Search;
-            search.TextChanged += searchText =>
-            {
-                if (faceBrowser || searchText.Length == 0)
-                {
-                    Search(searchText);
-                }
-            };
+            search.TextChanged += Search;
         }
         Populate(true);
     }
@@ -516,14 +436,14 @@ public partial class CreatorScreen
         }
     }
 
-    private Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, bool hasThumbnail, bool largePreview = false)
+    private Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, bool hasThumbnail, bool largePreview)
     {
         var button = new Button
         {
             Name = $"CatalogChoice{choice.Id}",
             Text = hasThumbnail && choice.Name is not null ? "…" : choice.Name,
             ExpandIcon = true,
-            CustomMinimumSize = new(CatalogTileWidth, largePreview ? FaceTileHeight : CatalogTileHeight),
+            CustomMinimumSize = new(CatalogTileWidth, largePreview ? LargeTileHeight : CatalogTileHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             AccessibilityName = choice.Name,
             TooltipText = choice.Name,
@@ -537,7 +457,7 @@ public partial class CreatorScreen
         if (largePreview)
         {
             button.IconAlignment = HorizontalAlignment.Center;
-            text.AddThemeConstantOverride("outline_size", FaceCaptionOutlineSize);
+            text.AddThemeConstantOverride("outline_size", LargeCaptionOutlineSize);
             text.AddThemeColorOverride("font_outline_color", Surface);
         }
         text.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);

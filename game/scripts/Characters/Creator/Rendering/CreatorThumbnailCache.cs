@@ -33,6 +33,7 @@ internal sealed class CreatorThumbnailCache
             identity += $"/{CreatorAssetDependency.Hash(embedded.Bytes)}";
         string variant = catalogField switch
         {
+            "hair0" or "hair1" or "hair2" or "hair3" => "/hair-closeup-v1",
             "outfit" => "/visibility-materials-v3",
             "skirtPattern" or "underwearPattern" => $"/slot/{patternSlot}/swatch-v1",
             "irisShape" or "eyebrow" or "eyelid" or "upperLash" or "lowerLash" when choice.FaceSlot != 0 => $"/face/{choice.FaceSlot}",

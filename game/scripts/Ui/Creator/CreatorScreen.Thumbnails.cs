@@ -276,7 +276,7 @@ public partial class CreatorScreen
     {
         string section = Section == CreatorSection.None ? "" : Section.ToString();
         string page = $"{Document.Gender}/{_category}/{section}" +
-            (_category == CreatorCategory.Hair && Section == CreatorSection.Style ? $"/{_hairPartIndex}/{_hairSearch}" : "") +
+            (_category == CreatorCategory.Hair && Section == CreatorSection.Style ? $"/{_hairPartIndex}" : "") +
             (_category == CreatorCategory.Clothing ? $"/{_useCase}" : "");
         _builtPropertyPage = page;
         var scrollState = _propertyScrollStates.GetValueOrDefault(page) ?? new PropertyScrollState(0, []);
