@@ -52,33 +52,11 @@ public partial class CreatorScreen
 
     private void OpenNew()
     {
+        var sheet = OpenCardSheet("New character", NewCharacterDialogSize);
         var choices = new HBoxContainer();
-        if (OS.HasFeature("android"))
-        {
-            var sheet = OpenCardSheet("New character", NewCharacterDialogSize);
-            sheet.Content.AddChild(choices);
-            BuildGenderChoices(choices, sheet.Close, sheet.ShowError);
-
-            return;
-        }
-
-        var dialog = new Window
-        {
-            Title = "New character",
-            Visible = false,
-            Transient = true,
-            Theme = Theme
-        };
-        AddChild(dialog);
-        dialog.AddChild(choices);
-        choices.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        choices.OffsetLeft = PanelHorizontalMargin;
-        choices.OffsetRight = -PanelHorizontalMargin;
-        choices.OffsetTop = PanelVerticalMargin;
-        choices.OffsetBottom = -PanelVerticalMargin;
-        BuildGenderChoices(choices, dialog.QueueFree, message => ShowError(message, dialog));
-        dialog.CloseRequested += dialog.QueueFree;
-        ModalDialogInput.PopupCentered(dialog, NewCharacterDialogSize);
+        choices.AddThemeConstantOverride("separation", PropertiesSeparation);
+        sheet.Content.AddChild(choices);
+        BuildGenderChoices(choices, sheet.Close, sheet.ShowError);
     }
 
     private void BuildGenderChoices(HBoxContainer choices, Action close, Action<string> showError)
@@ -119,14 +97,11 @@ public partial class CreatorScreen
 
     private void OpenCards()
     {
-        var panelStyle = Chrome();
-        panelStyle.SetContentMarginAll(InspectorPadding);
-        var sheet = OpenCardSheet("Load character", LoadCharacterDialogSize, panelStyle);
+        var sheet = OpenCardSheet("Load character", LoadCharacterDialogSize);
+        sheet.Actions.Alignment = BoxContainer.AlignmentMode.Center;
         sheet.Content.SizeFlagsVertical = SizeFlags.ExpandFill;
-        var load = new Button { Text = "Load character", Disabled = true };
-        load.AddThemeStyleboxOverride("normal", Box(Accent, Accent));
-        load.AddThemeColorOverride("font_color", Surface);
-        sheet.Actions.AddChild(load);
+        var load = DialogAction(sheet, "Load character");
+        load.Disabled = true;
         try
         {
             BuildCardBrowser(sheet, load);
@@ -137,11 +112,42 @@ public partial class CreatorScreen
         }
     }
 
-    private CardSheet OpenCardSheet(string title, Vector2I minimumSize, StyleBoxFlat? panelStyle = null)
+    private static Button DialogAction(CardSheet sheet, string label)
+    {
+        var button = new Button { Text = label, CustomMinimumSize = new(0, CreatorControlHeight) };
+        button.AddThemeStyleboxOverride("normal", Box(Accent, Accent));
+        button.AddThemeColorOverride("font_color", Surface);
+        sheet.Actions.AddChild(button);
+        return button;
+    }
+
+    private static void Confirm(CardSheet sheet, string message, string label, Action action)
+    {
+        Text(sheet.Content, message).AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        DialogAction(sheet, label).Pressed += Accept;
+
+        void Accept()
+        {
+            sheet.Close();
+            action();
+        }
+    }
+
+    private static StyleBoxFlat DialogPanel()
+    {
+        var panel = Chrome();
+        panel.SetContentMarginAll(InspectorPadding);
+        return panel;
+    }
+
+    private CardSheet OpenCardSheet(string title, Vector2I minimumSize, string dismissText = "Cancel")
     {
         var previousFocus = GetViewport().GuiGetFocusOwner();
         var previousFocusBehavior = FocusBehaviorRecursive;
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
+        var popover = _creatorPopover;
+        if (popover is not null)
+            popover.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         GetViewport().GuiReleaseFocus();
 
         var overlay = new ColorRect
@@ -158,7 +164,7 @@ public partial class CreatorScreen
         overlay.AddChild(center);
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var panel = new PanelContainer();
-        panel.AddThemeStyleboxOverride("panel", panelStyle ?? Box(Surface));
+        panel.AddThemeStyleboxOverride("panel", DialogPanel());
         center.AddChild(panel);
         void FitPanel()
         {
@@ -178,12 +184,14 @@ public partial class CreatorScreen
         error.Name = "CreatorCardSheetError";
         error.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         error.Hide();
-        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
+        actions.AddThemeConstantOverride("separation", PropertiesSeparation);
         stack.AddChild(actions);
 
-        var cancelButton = new Button { Text = "Cancel", CustomMinimumSize = new(0, CreatorControlHeight) };
+        var cancelButton = new Button { Text = dismissText, CustomMinimumSize = new(0, CreatorControlHeight) };
         actions.AddChild(cancelButton);
         cancelButton.Pressed += Close;
+        cancelButton.GrabFocus(hideFocus: true);
         _cardSheet = new(content, actions, error, Close);
 
         return _cardSheet;
@@ -192,8 +200,11 @@ public partial class CreatorScreen
         {
             Resized -= FitPanel;
             overlay.Hide();
+            RemoveChild(overlay);
             overlay.QueueFree();
             FocusBehaviorRecursive = previousFocusBehavior;
+            if (popover is not null && IsInstanceValid(popover) && popover == _creatorPopover)
+                popover.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled;
             _cardSheet = null;
             if (previousFocus is not null && IsInstanceValid(previousFocus) && previousFocus.IsVisibleInTree())
                 previousFocus.GrabFocus();
@@ -544,9 +555,7 @@ public partial class CreatorScreen
         AddChild(_saveOverlay);
         _saveOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var panel = new PanelContainer();
-        StringName panelStyleName = "panel";
-        StyleBox panelStyle = Box(Surface);
-        panel.AddThemeStyleboxOverride(panelStyleName, panelStyle);
+        panel.AddThemeStyleboxOverride("panel", DialogPanel());
         _saveOverlay.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
         panel.OffsetLeft = -SavePanelHalfWidth;

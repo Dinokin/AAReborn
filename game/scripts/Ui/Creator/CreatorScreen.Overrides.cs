@@ -95,7 +95,7 @@ public partial class CreatorScreen
         });
         if (kind == AauFileOverrideKind.TextureReplacement)
         {
-            var names = new MenuButton { Text = "▾", AccessibilityName = "Loaded textures" };
+            var names = new MenuButton { Icon = CreatorIcons.Get("dropdown"), IconAlignment = HorizontalAlignment.Center, AccessibilityName = "Loaded textures" };
             source.GetParent().AddChild(names);
             var menu = names.GetPopup();
             menu.AboutToPopup += LoadNames;
@@ -196,18 +196,8 @@ public partial class CreatorScreen
                 Store();
                 return;
             }
-            var confirm = new ConfirmationDialog
-            {
-                Title = "Apply",
-                DialogText = $"A rule for {rule.InputPath} already exists. Overwrite it?",
-                OkButtonText = "Overwrite",
-                Theme = Theme
-            };
-            list.AddChild(confirm);
-            confirm.Confirmed += Store;
-            confirm.Confirmed += confirm.QueueFree;
-            confirm.Canceled += confirm.QueueFree;
-            ModalDialogInput.PopupCentered(confirm, UnsavedDialogSize);
+            var sheet = OpenCardSheet("Overwrite override", UnsavedDialogSize);
+            Confirm(sheet, $"A rule for {rule.InputPath} already exists. Overwrite it?", "Overwrite", Store);
 
             void Store()
             {

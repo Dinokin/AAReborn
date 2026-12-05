@@ -439,6 +439,22 @@ public partial class CreatorScreen
         StyleBox panelStyle = Chrome();
         theme.SetStylebox(panelStyleName, panelControlType, panelStyle);
         theme.SetStylebox("panel", "PanelContainer", panelStyle);
+        var menuPanel = Chrome();
+        menuPanel.SetContentMarginAll(PanelVerticalMargin);
+        theme.SetStylebox("panel", "PopupMenu", menuPanel);
+        theme.SetStylebox("hover", "PopupMenu", NavigationStyle(true));
+        theme.SetColor("font_color", "PopupMenu", Ink);
+        theme.SetColor("font_hover_color", "PopupMenu", Ink);
+        theme.SetColor("font_disabled_color", "PopupMenu", Muted);
+        theme.SetFontSize("font_size", "PopupMenu", DefaultTextFontSize);
+        theme.SetConstant("v_separation", "PopupMenu", PropertiesSeparation);
+        theme.SetConstant("item_start_padding", "PopupMenu", PanelVerticalMargin);
+        theme.SetConstant("item_end_padding", "PopupMenu", PanelHorizontalMargin);
+        theme.SetIcon("radio_checked", "PopupMenu", CreatorIcons.Get("selected"));
+        theme.SetIcon("radio_unchecked", "PopupMenu", CreatorIcons.Get("empty"));
+        theme.SetIcon("radio_unchecked_disabled", "PopupMenu", CreatorIcons.Get("empty"));
+        theme.SetIcon("arrow", "OptionButton", CreatorIcons.Get("dropdown"));
+        theme.SetConstant("arrow_margin", "OptionButton", PanelHorizontalMargin);
         foreach (string controlType in new[]
         {
             "Button",
