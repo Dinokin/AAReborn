@@ -21,7 +21,8 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         Arms = 5,
         Detail = 6,
     }
-    private sealed record Binding(string Part, ImageTexture SourceTexture, Image Base, ImageTexture Target, Color Skin, Color Shadow, float Opacity);
+    internal readonly record struct Treatment(Color Skin, Color Shadow, float Opacity, bool Overlay);
+    private sealed record Binding(string Part, ImageTexture SourceTexture, Image? Base, ImageTexture Target, Treatment Treatment);
     private readonly List<Binding> _bindings = [];
     private readonly Dictionary<string, Image> _layers = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Name, int Width, int Height), byte[]> _scaledLayers = [];
@@ -49,9 +50,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     internal ImageTexture Texture(
         string part,
         ImageTexture sourceTexture,
-        Color skin,
-        Color shadow,
-        float opacity = 1)
+        Treatment treatment)
     {
         switch (part)
         {
@@ -64,21 +63,16 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                 return sourceTexture;
         }
         var existing = _bindings.Find(
-            binding => binding.Part == part && binding.SourceTexture == sourceTexture && binding.Skin == skin && binding.Shadow == shadow && binding.Opacity == opacity);
+            binding => binding.Part == part && binding.SourceTexture == sourceTexture && binding.Treatment == treatment);
         if (existing is not null)
         {
             return existing.Target;
         }
 
-        var image = sourceTexture.GetImage();
-        image.ClearMipmaps();
-        image.Convert(Image.Format.Rgba8);
-        using var composed = Compose(
-            image,
-            part,
-            skin,
-            shadow,
-            opacity);
+        var image = treatment.Overlay ? null : sourceTexture.GetImage();
+        image?.ClearMipmaps();
+        image?.Convert(Image.Format.Rgba8);
+        using var composed = Compose(image, part, (Vector2I)sourceTexture.GetSize(), treatment);
         var composedTexture = ImageTexture.CreateFromImage(composed);
         composedTexture.ResourceName = sourceTexture.ResourceName;
         var binding = new Binding(
@@ -86,9 +80,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             sourceTexture,
             image,
             composedTexture,
-            skin,
-            shadow,
-            opacity);
+            treatment);
         _bindings.Add(binding);
 
         return composedTexture;
@@ -107,26 +99,16 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             })
                 continue;
 
-            using var image = Compose(
-                binding.Base,
-                binding.Part,
-                binding.Skin,
-                binding.Shadow,
-                binding.Opacity);
+            using var image = Compose(binding.Base, binding.Part, (Vector2I)binding.SourceTexture.GetSize(), binding.Treatment);
             binding.Target.Update(image);
         }
     }
 
-    private Image Compose(
-        Image original,
-        string part,
-        Color skin,
-        Color shadow,
-        float opacity)
+    private Image Compose(Image? original, string part, Vector2I size, Treatment treatment)
     {
-        var pixels = original.GetData();
-        int width = original.GetWidth();
-        int height = original.GetHeight();
+        int width = size.X;
+        int height = size.Y;
+        var pixels = original?.GetData() ?? new byte[width * height * RgbaBytes];
         switch (part)
         {
             case "body_00":
@@ -141,8 +123,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                         (TextureFamily)family,
                         _state[region],
                         bodyAtlasSize,
-                        skin,
-                        shadow,
+                        treatment,
                         false);
                 }
                 break;
@@ -154,8 +135,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                     TextureFamily.Arms,
                     _state[CharacterLiquidRegion.UpperFront],
                     _table.AtlasSize("ude_00"),
-                    skin,
-                    shadow,
+                    treatment,
                     false);
                 break;
             case "kao":
@@ -166,14 +146,13 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                     TextureFamily.Face,
                     _state[CharacterLiquidRegion.Head],
                     _table.AtlasSize("kao"),
-                    skin,
-                    shadow,
+                    treatment,
                     false);
                 break;
             case "tikubi_00":
                 for (int alphaByteOffset = 3; alphaByteOffset < pixels.Length; alphaByteOffset += RgbaBytes)
                 {
-                    pixels[alphaByteOffset] = Byte(pixels[alphaByteOffset] / (float)byte.MaxValue * opacity);
+                    pixels[alphaByteOffset] = Byte(pixels[alphaByteOffset] / (float)byte.MaxValue * treatment.Opacity);
                 }
                 Blend(
                     pixels,
@@ -182,8 +161,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                     TextureFamily.Detail,
                     _state[CharacterLiquidRegion.UpperFront],
                     _table.AtlasSize("tikubi_00"),
-                    skin,
-                    shadow,
+                    treatment,
                     true);
                 break;
             default:
@@ -207,8 +185,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         TextureFamily familyIndex,
         byte tier,
         int atlasSize,
-        Color skin,
-        Color shadow,
+        Treatment treatment,
         bool detail)
     {
         if (tier == 0)
@@ -270,11 +247,16 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                 for (int channel = 0; channel < 3; channel++)
                 {
                     float liquid = detail ? overlay[from + channel] / (float)byte.MaxValue
-                        : Mathf.Lerp(shadow[channel], skin[channel] + alpha * (1 - skin[channel]), red);
+                        : Mathf.Lerp(treatment.Shadow[channel], treatment.Skin[channel] + alpha * (1 - treatment.Skin[channel]), red);
                     float original = pixels[to + channel] / (float)byte.MaxValue;
                     pixels[to + channel] = Byte(Mathf.Lerp(original, liquid, alpha));
                 }
-                if (detail)
+                if (treatment.Overlay)
+                {
+                    float originalAlpha = pixels[to + 3] / (float)byte.MaxValue;
+                    pixels[to + 3] = Byte(Mathf.Lerp(originalAlpha, 1, alpha));
+                }
+                else if (detail)
                 {
                     float originalAlpha = pixels[to + 3] / (float)byte.MaxValue;
                     pixels[to + 3] = Byte(originalAlpha + alpha);

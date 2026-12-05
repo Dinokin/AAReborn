@@ -10,8 +10,13 @@ uniform bool two_sided;
 uniform float alpha_cutoff;
 uniform bool alpha_blend;
 
+#include "res://game/shaders/character_skin_decals.gdshaderinc"
+
 void fragment() {
 	vec4 pixel = use_sharp_decal ? texture(sharp_decal, UV) : texture(decal, UV);
+#ifdef CHARACTER_SKIN_DECALS
+	pixel.rgb = apply_skin_decals(pixel.rgb, UV);
+#endif
 	float alpha = pixel.a * tint.a;
 	// A zero-opacity blend can still write depth and stencil.
 	if ((alpha_blend && tint.a == 0.0) || (!two_sided && FRONT_FACING) || alpha < alpha_cutoff) {

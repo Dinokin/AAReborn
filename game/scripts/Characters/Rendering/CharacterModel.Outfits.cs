@@ -278,6 +278,7 @@ internal static partial class CharacterModel
             {
                 choice = new(new Appearance(context.CardFields, selectedOutfit, context.Male, context.Height, bodyColors.Style, context.Overrides, outdoor, true)
                 {
+                    SharedSkin = bodyColors.SharedSkin ?? bodyColors,
                     UseCase = bodyColors.UseCase,
                     MosaicAnimation = bodyColors.MosaicAnimation,
                     KeepHiddenMeshes = bodyColors.KeepHiddenMeshes

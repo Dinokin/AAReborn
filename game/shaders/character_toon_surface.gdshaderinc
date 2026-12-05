@@ -236,6 +236,8 @@ vec3 character_toon_color(float attenuation, vec2 screen_pixel) {
 	return rgb;
 }
 
+#include "res://game/shaders/character_skin_decals.gdshaderinc"
+
 void fragment() {
 #ifdef CHARACTER_TOON_ALPHA
 	if (opacity <= 0.0) {
@@ -251,6 +253,9 @@ void fragment() {
 	}
 #endif
 	vec4 base = use_sharp_decal ? texture(sharp_decal, UV) : texture(decal, UV);
+#ifdef CHARACTER_SKIN_DECALS
+	base.rgb = apply_skin_decals(base.rgb, UV);
+#endif
 #ifdef CHARACTER_TOON_ALPHA
 	ALPHA = base.a * opacity;
 #endif

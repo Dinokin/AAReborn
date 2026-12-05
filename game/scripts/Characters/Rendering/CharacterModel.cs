@@ -434,6 +434,8 @@ internal static partial class CharacterModel
 
                 var palette = new Appearance(fields, garment, male, height, garmentSlot, overrides, outdoorShoes, wardrobe is not null)
                 {
+                    SharedSkin = shared,
+                    EditSkinDecals = bindAppearance is not null,
                     UseCase = activeUseCase,
                     DisplayOutfit = encounter?.Outfit ?? conversationClothing?.Resolve(garment) ?? previewOutfit,
                     MosaicAnimation = mosaic,
@@ -600,6 +602,7 @@ internal static partial class CharacterModel
                     colors.RefreshFaceHairMask(changedFaceMask);
                 if (previous?.HairDyes != appearanceSettings?.HairDyes)
                     colors.RefreshHairDye(previous);
+                colors.RefreshSkinDecals(previous?.Decals ?? [], appearanceSettings?.Decals ?? []);
                 var updatedEntries = appearanceSettings?.OutfitsFor(activeUseCase) ?? [];
                 var visibilityChanged = false;
                 foreach (var garment in outfits)

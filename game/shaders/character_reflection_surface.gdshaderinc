@@ -22,8 +22,13 @@ void vertex() {
 	}
 }
 
+#include "res://game/shaders/character_skin_decals.gdshaderinc"
+
 void fragment() {
 	vec4 mask = texture(reflection_mask, UV);
+#ifdef CHARACTER_SKIN_DECALS
+	mask.rgb = apply_skin_decals(mask.rgb, UV);
+#endif
 	if ((!two_sided && FRONT_FACING) || opacity <= 0.0 || mask.a < alpha_cutoff) {
 		discard;
 	}
