@@ -4,6 +4,8 @@ using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Storage.Cards;
+using System.Buffers.Binary;
 
 namespace AAReborn.Characters.Creator;
 
@@ -37,6 +39,52 @@ internal sealed partial class CreatorDocument
     {
         CurrentLook.Card = AauCardMetadata.RewriteFileRules(AppearanceCard, kind, rules);
         CurrentLook.FileRulesEdited = true;
+    }
+
+    internal void ValidateOverrideFile(AauFileOverride rule)
+    {
+        if (rule.Kind == AauFileOverrideKind.ArchiveRedirect)
+            return;
+
+        string relative = AauCardMetadata.NormalizeAssetPath("override/" + rule.OutputPath);
+        string path = CharacterCardAssets.AssetPath(Assets.Files.DataDirectory, relative);
+        bool bitmap = false;
+        if (rule.Kind == AauFileOverrideKind.TextureReplacement)
+        {
+            bitmap = Path.GetExtension(relative) switch
+            {
+                ".bmp" => true,
+                ".png" or ".tga" => false,
+                _ => throw new InvalidDataException("Mesh overrides accept .bmp, .png, and .tga files.")
+            };
+        }
+        if (Assets.Files.FileExists(path))
+        {
+            if (bitmap)
+            {
+                using var stream = Assets.Files.OpenRead(path);
+                Span<byte> header = stackalloc byte[6];
+                stream.ReadExactly(header);
+                ValidateBitmap(header, stream.Length);
+            }
+            return;
+        }
+        var embedded = Array.Find(EmbeddedAssets, Matches) ?? Array.Find(_importedAssets?.Value ?? [], Matches);
+        if (embedded is null)
+            throw new FileNotFoundException($"Override file not found: {rule.OutputPath}");
+        if (bitmap)
+            ValidateBitmap(embedded.Bytes, embedded.Bytes.Length);
+
+        bool Matches(CharacterEmbeddedAsset asset)
+        {
+            return asset.Path.Equals(relative, StringComparison.OrdinalIgnoreCase);
+        }
+
+        static void ValidateBitmap(ReadOnlySpan<byte> header, long length)
+        {
+            if (header.Length < 6 || !header.StartsWith("BM"u8) || BinaryPrimitives.ReadUInt32LittleEndian(header[2..]) != length)
+                throw new InvalidDataException("Invalid override bitmap.");
+        }
     }
 
     internal void CopyOutfit(WardrobeSlot sourceSlot, WardrobeSlot destination)

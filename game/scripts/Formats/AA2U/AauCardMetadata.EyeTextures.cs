@@ -59,10 +59,13 @@ internal sealed partial class AauCardMetadata
         return CreateMetadataChunk(stream.GetBuffer().AsSpan(0, (int)stream.Length));
     }
 
-    internal static IReadOnlyCollection<string> ReadReferencedAssetPaths(ReadOnlyMemory<byte> chunk)
+    internal static void AddReferencedAssetPaths(ReadOnlyMemory<byte> chunk, IReadOnlyList<string> nativeEyes, HashSet<string> references)
     {
         if (chunk.IsEmpty)
-            return [];
+        {
+            references.UnionWith(nativeEyes);
+            return;
+        }
 
         var parsed = new AauCardMetadata();
         using var reader = new BinaryReader(BinaryFormat.Open(chunk[TagPrefixBytes..^TagBytes]));
@@ -70,11 +73,22 @@ internal sealed partial class AauCardMetadata
         {
             parsed.ReadTags(reader);
 
-            return parsed._assetReferences;
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
         {
-            return [];
+            references.UnionWith(nativeEyes);
+            return;
+        }
+        foreach (string path in parsed._assetReferences)
+            AddPath(path);
+        foreach (string path in nativeEyes)
+            AddPath(path);
+
+        void AddPath(string path)
+        {
+            // Named texture rules already contribute their replacement files to the asset list.
+            if (!path.StartsWith("texture/", StringComparison.OrdinalIgnoreCase) || !parsed._textures.ContainsKey(Path.GetFileName(path)))
+                references.Add(path);
         }
     }
 

@@ -16,7 +16,7 @@ internal static class CharacterCardAssets
 
     internal static RosterMember Install(RosterMember member, string directory)
     {
-        AauCardMetadata.ValidateCardAssets(member.Appearance, member.EmbeddedAssets);
+        AauCardMetadata.ValidateCardAssets(member.EmbeddedAssets);
         byte[] native = member.NativeCard!;
         int nativePreview = RosterCard.PreviewLength(native);
         var nativeChunk = RosterCard.AauChunk(native.AsSpan(0, nativePreview));

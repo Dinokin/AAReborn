@@ -1,6 +1,7 @@
-using AAReborn.Formats.AA2U;
-using Godot;
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
+using AAReborn.Storage.Cards;
+using Godot;
 
 namespace AAReborn.Ui.Creator;
 
@@ -29,260 +30,289 @@ public partial class CreatorScreen
         }
     }
 
+    private AauFileOverrideKind _overridePage = AauFileOverrideKind.TextureReplacement;
+    private static readonly AauFileOverrideKind[] OverridePages = [
+        AauFileOverrideKind.TextureReplacement, AauFileOverrideKind.ArchiveReplacement,
+        AauFileOverrideKind.ArchiveRedirect, AauFileOverrideKind.ObjectReplacement
+    ];
+
     private void BuildAssetOverrides()
     {
         var embed = new CheckBox
         {
             Name = "EmbedCharacterAssets",
             Text = "Embed character assets",
-            ButtonPressed = Document.EmbedCharacterAssets,
-            CustomMinimumSize = new(0, CreatorControlHeight)
+            ButtonPressed = Document.EmbedCharacterAssets
         };
         _properties.AddChild(embed);
-        embed.Toggled += enabled => Change(
-            document => document.EmbedCharacterAssets = enabled);
-
+        embed.Toggled += enabled => Change(document => document.EmbedCharacterAssets = enabled);
         if (Document.StyleCount > 1)
             Hint($"Rules for {Document.StyleName(Document.StyleIndex)}");
 
-        var rules = Document.AauFileRules();
-        foreach (var kind in Enum.GetValues<AauFileOverrideKind>())
+        var pages = new GridContainer { Columns = 2 };
+        _properties.AddChild(pages);
+        foreach (var page in OverridePages)
         {
-            string title = kind switch
+            var tab = new Button { Text = OverridePageName(page), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            pages.AddChild(tab);
+            StyleTab(tab, page == _overridePage);
+            tab.Pressed += SelectPage;
+
+            void SelectPage()
             {
-                AauFileOverrideKind.ArchiveReplacement => "Archive replacements",
-                AauFileOverrideKind.TextureReplacement => "Texture replacements",
-                AauFileOverrideKind.ObjectReplacement => "Object replacements",
-                AauFileOverrideKind.ArchiveRedirect => "Archive redirects",
-                _ => throw new ArgumentOutOfRangeException(nameof(kind))
-            };
-            Text(_properties, title);
-            var group = new VBoxContainer();
-            group.AddThemeConstantOverride("separation", PropertiesSeparation);
-            _properties.AddChild(group);
-            var selected = rules.Where(
-                rule => rule.Kind == kind).ToList();
-            BuildAauFileRules(group, kind, selected);
+                if (_overridePage == page)
+                    return;
+                _overridePage = page;
+                BuildProperties();
+            }
         }
-        if (Document.Appearance?.FileOverrides is { Length: > 0 })
-        {
-            GroupTitle("AAReborn file overrides");
-            var rows = new VBoxContainer { Name = "FileOverrideRows" };
-            rows.AddThemeConstantOverride("separation", PropertiesSeparation);
-            _properties.AddChild(rows);
-            BuildFileOverrideRows(rows);
-        }
+        BuildOverrideForm(_overridePage);
     }
 
-    private void BuildAauFileRules(VBoxContainer group, AauFileOverrideKind kind, List<AauFileOverride> rules)
+    private static string OverridePageName(AauFileOverrideKind kind)
     {
-        foreach (var child in group.GetChildren())
+        return kind switch
         {
-            group.RemoveChild(child);
-            child.QueueFree();
-        }
-        for (int index = 0; index < rules.Count; index++)
-            BuildAauFileRuleRow(group, kind, rules, index);
-
-        var add = new Button
-        {
-            Text = "Add override",
-            CustomMinimumSize = new(0, CreatorControlHeight),
-            SizeFlagsHorizontal = SizeFlags.ShrinkBegin
-        };
-        group.AddChild(add);
-        add.Pressed += () =>
-        {
-            rules.Add(new AauFileOverride(kind, "", ""));
-            Change(
-                document => document.UpdateAauFileRules(kind, rules));
-            BuildAauFileRules(group, kind, rules);
+            AauFileOverrideKind.TextureReplacement => "Mesh Overrides",
+            AauFileOverrideKind.ArchiveReplacement => "Archive Overrides",
+            AauFileOverrideKind.ArchiveRedirect => "Archive Redirects",
+            AauFileOverrideKind.ObjectReplacement => "Object Overrides",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
 
-    private void BuildAauFileRuleRow(
-        VBoxContainer group,
-        AauFileOverrideKind kind,
-        List<AauFileOverride> rules,
-        int index)
+    private void BuildOverrideForm(AauFileOverrideKind kind)
     {
-        var document = Document;
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", PropertiesSeparation);
-        group.AddChild(row);
-        var rule = rules[index];
-        bool archive = kind is AauFileOverrideKind.ArchiveReplacement or AauFileOverrideKind.ArchiveRedirect;
-        string sourceHint = archive ? "Archive/member" : "Original name";
-        string targetHint = kind == AauFileOverrideKind.ArchiveRedirect ? "Target archive/member" : "Override file";
-        var input = OverridePathEdit("Input", rule.InputPath, sourceHint);
-        input.AccessibilityName = sourceHint;
-        input.TooltipText = rule.InputPath;
-        row.AddChild(input);
-        var output = OverridePathEdit("Output", rule.OutputPath, targetHint);
-        output.AccessibilityName = targetHint;
-        output.TooltipText = rule.OutputPath;
-        row.AddChild(output);
-        var remove = new Button
+        bool redirect = kind == AauFileOverrideKind.ArchiveRedirect;
+        bool archive = redirect || kind == AauFileOverrideKind.ArchiveReplacement;
+        var sourceArchive = archive ? Field("Source archive") : null;
+        var source = Field(kind switch
         {
-            Text = "Remove",
-            CustomMinimumSize = new(0, CreatorControlHeight)
-        };
-        row.AddChild(remove);
+            AauFileOverrideKind.TextureReplacement => "Texture name",
+            AauFileOverrideKind.ObjectReplacement => "Object name",
+            AauFileOverrideKind.ArchiveReplacement or AauFileOverrideKind.ArchiveRedirect => "Source file",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        });
+        if (kind == AauFileOverrideKind.TextureReplacement)
+        {
+            var names = new MenuButton { Text = "▾", AccessibilityName = "Loaded textures" };
+            source.GetParent().AddChild(names);
+            var menu = names.GetPopup();
+            menu.AboutToPopup += LoadNames;
+            menu.IdPressed += id => source.Text = menu.GetItemText(menu.GetItemIndex((int)id));
 
-        void Commit()
+            void LoadNames()
+            {
+                menu.Clear();
+                foreach (string texture in _preview.CreatorTextureNames.Order(StringComparer.Ordinal))
+                    menu.AddItem(texture);
+            }
+        }
+        var targetArchive = redirect ? Field("Target archive") : null;
+        var target = Field(redirect ? "Target file" : "Override file");
+        if (!redirect)
         {
-            if (!ReferenceEquals(Document, document) || !_properties.IsAncestorOf(row))
+            var browse = new Button { Text = "Browse…", AccessibilityName = "Browse override files" };
+            target.GetParent().AddChild(browse);
+            browse.Pressed += () => BrowseOverrides(browse, target);
+        }
+
+        var buttons = new HBoxContainer();
+        _properties.AddChild(buttons);
+        var apply = new Button { Text = "Apply", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var remove = new Button { Text = "Remove", Disabled = true };
+        buttons.AddChild(apply);
+        buttons.AddChild(remove);
+        var list = new ItemList { AccessibilityName = OverridePageName(kind), CustomMinimumSize = new(0, CreatorRowHeight * 5) };
+        _properties.AddChild(list);
+        var rules = Document.AauFileRules().Where(rule => rule.Kind == kind).ToList();
+        FillList();
+        list.ItemSelected += _ => remove.Disabled = false;
+        list.ItemActivated += Edit;
+        list.GuiInput += ListInput;
+        remove.Pressed += Remove;
+        apply.Pressed += Apply;
+
+        LineEdit Field(string label)
+        {
+            var row = new HBoxContainer();
+            _properties.AddChild(row);
+            var caption = Text(row, label, ChromeControlFontSize);
+            caption.CustomMinimumSize = new(SliderLabelWidth, CreatorRowHeight);
+            caption.VerticalAlignment = VerticalAlignment.Center;
+            var edit = OverridePathEdit(label.Replace(" ", ""), "", "");
+            edit.AccessibilityName = label;
+            row.AddChild(edit);
+
+            return edit;
+        }
+
+        void FillList()
+        {
+            list.Clear();
+            foreach (var rule in rules)
+                list.AddItem($"{rule.InputPath} → {rule.OutputPath}");
+            remove.Disabled = true;
+        }
+
+        void Edit(long index)
+        {
+            var rule = rules[(int)index];
+            SetFields(sourceArchive, source, rule.InputPath);
+            SetFields(targetArchive, target, rule.OutputPath);
+        }
+
+        void ListInput(InputEvent input)
+        {
+            if (input is InputEventKey { Pressed: true, Keycode: Key.Delete })
+            {
+                Remove();
+                list.AcceptEvent();
+            }
+        }
+
+        void Remove()
+        {
+            if (!list.IsAnythingSelected())
                 return;
+            var updated = new List<AauFileOverride>(rules);
+            updated.RemoveAt(list.GetSelectedItems()[0]);
+            Commit(updated);
+        }
 
-            string target = output.Text.Trim();
-            if (kind != AauFileOverrideKind.ArchiveRedirect && target.Length > 0)
+        void Commit(List<AauFileOverride> updated)
+        {
+            Change(document => document.UpdateAauFileRules(kind, updated));
+            rules = updated;
+            FillList();
+        }
+
+        void Apply()
+        {
+            var rule = new AauFileOverride(kind, Join(sourceArchive, source), redirect ? Join(targetArchive, target) : target.Text.Replace('/', '\\'));
+            int index = rules.FindIndex(existing => existing.InputPath == rule.InputPath);
+            if (index < 0)
+            {
+                Store();
+                return;
+            }
+            var confirm = new ConfirmationDialog
+            {
+                Title = "Apply",
+                DialogText = $"A rule for {rule.InputPath} already exists. Overwrite it?",
+                OkButtonText = "Overwrite",
+                Theme = Theme
+            };
+            list.AddChild(confirm);
+            confirm.Confirmed += Store;
+            confirm.Confirmed += confirm.QueueFree;
+            confirm.Canceled += confirm.QueueFree;
+            ModalDialogInput.PopupCentered(confirm, UnsavedDialogSize);
+
+            void Store()
             {
                 try
                 {
-                    string assetPath = "override/" + target;
-                    AauCardMetadata.NormalizeAssetPath(assetPath);
-                    target = target.Replace('/', '\\');
+                    Document.ValidateOverrideFile(rule);
+                    var updated = new List<AauFileOverride>(rules);
+                    if (index < 0)
+                        updated.Add(rule);
+                    else
+                        updated[index] = rule;
+                    Commit(updated);
                 }
-                catch (InvalidDataException error)
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
                 {
-                    SetStatus(error.Message);
+                    ShowError(error.Message);
+                }
+            }
+        }
+
+        static string Join(LineEdit? archiveField, LineEdit file)
+        {
+            return archiveField is null || archiveField.Text.Length == 0 ? file.Text : $"{archiveField.Text}/{file.Text}";
+        }
+
+        static void SetFields(LineEdit? archiveField, LineEdit file, string path)
+        {
+            int separator = archiveField is null ? -1 : path.LastIndexOf('/');
+            if (archiveField is not null)
+                archiveField.Text = separator < 0 ? "" : path[..separator];
+            file.Text = path[(separator + 1)..];
+        }
+    }
+
+    private void BrowseOverrides(Button trigger, LineEdit target)
+    {
+        var files = Assets.Files;
+        string root = Path.Combine(files.DataDirectory, "override");
+        var content = OpenCreatorPopover(trigger, new Vector2(300, 300), InspectorPopoverTop);
+        var directory = Text(content, "override", ChromeControlFontSize);
+        var list = new ItemList { SizeFlagsVertical = SizeFlags.ExpandFill, AccessibilityName = "Override files" };
+        content.AddChild(list);
+        string folder = root;
+        try
+        {
+            if (!files.DirectoryExists(root))
+                files.CreateDirectory(root);
+            if (target.Text.Length > 0)
+            {
+                string parent = Path.GetDirectoryName(CharacterCardAssets.AssetPath(files.DataDirectory, "override/" + target.Text))!;
+                if (files.DirectoryExists(parent))
+                    folder = parent;
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            folder = root;
+        }
+        Refresh();
+        list.ItemActivated += Activate;
+        list.GrabFocus();
+
+        void Refresh()
+        {
+            list.Clear();
+            directory.Text = Path.GetRelativePath(files.DataDirectory, folder);
+            if (folder != root)
+                list.AddItem("..");
+            try
+            {
+                var entries = files.List(folder).OrderByDescending(static entry => entry.IsDirectory)
+                    .ThenBy(static entry => entry.Path, StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in entries)
+                {
+                    if (entry.IsHidden || files.IsLink(entry.Path))
+                        continue;
+                    int index = list.AddItem(Path.GetFileName(entry.Path) + (entry.IsDirectory ? "/" : ""));
+                    list.SetItemMetadata(index, entry.Path);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                SetStatus(error.Message);
+            }
+        }
+
+        void Activate(long selected)
+        {
+            int index = (int)selected;
+            if (list.GetItemText(index) == "..")
+                folder = Path.GetDirectoryName(folder)!;
+            else
+            {
+                string path = list.GetItemMetadata(index).AsString();
+                if (files.DirectoryExists(path))
+                    folder = path;
+                else
+                {
+                    target.Text = Path.GetRelativePath(root, path).Replace('/', '\\');
+                    CloseCreatorPopover();
                     return;
                 }
             }
-
-            var updated = rule with
-            {
-                InputPath = input.Text.Trim(),
-                OutputPath = target
-            };
-            if (updated == rule)
-                return;
-
-            rules[index] = updated;
-            Change(
-                changed => changed.UpdateAauFileRules(kind, rules));
-            rule = updated;
-            input.TooltipText = rule.InputPath;
-            output.TooltipText = rule.OutputPath;
+            Refresh();
         }
-
-        input.TextSubmitted += _ => Commit();
-        input.FocusExited += Commit;
-        output.TextSubmitted += _ => Commit();
-        output.FocusExited += Commit;
-        remove.Pressed += () =>
-        {
-            rules.RemoveAt(index);
-            Change(
-                changed => changed.UpdateAauFileRules(kind, rules));
-            BuildAauFileRules(group, kind, rules);
-        };
-    }
-
-    private void BuildFileOverrideRows(VBoxContainer rows)
-    {
-        foreach (var child in rows.GetChildren())
-        {
-            rows.RemoveChild(child);
-            child.QueueFree();
-        }
-
-        CharacterFileOverride[] rules = Document.Appearance?.FileOverrides ?? [];
-        for (int ruleIndex = 0; ruleIndex < rules.Length; ruleIndex++)
-        {
-            var rule = rules[ruleIndex];
-            BuildFileOverrideRow(rows, ruleIndex, rule);
-        }
-    }
-
-    private void BuildFileOverrideRow(VBoxContainer rows, int ruleIndex, CharacterFileOverride rule)
-    {
-        var document = Document;
-        var currentRule = rule;
-        var overrideRow = new VBoxContainer
-        {
-            Name = $"Override{ruleIndex}"
-        };
-        overrideRow.AddThemeConstantOverride("separation", PropertiesSeparation);
-        rows.AddChild(overrideRow);
-        Text(overrideRow, $"Override #{ruleIndex + 1}");
-        var paths = new HBoxContainer
-        {
-            Name = "Paths"
-        };
-        paths.AddThemeConstantOverride("separation", PropertiesSeparation);
-        overrideRow.AddChild(paths);
-        var inputColumn = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
-        };
-        paths.AddChild(inputColumn);
-        Text(inputColumn, "Input path");
-        var inputPathEdit = OverridePathEdit("InputPath", currentRule.InputPath, "Original file");
-        inputColumn.AddChild(inputPathEdit);
-        var outputColumn = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
-        };
-        paths.AddChild(outputColumn);
-        Text(outputColumn, "Output path");
-        var outputPathEdit = OverridePathEdit("OutputPath", currentRule.OutputPath, "Override file");
-        outputColumn.AddChild(outputPathEdit);
-        var remove = new Button
-        {
-            Name = "RemoveOverride",
-            Text = "Remove",
-            CustomMinimumSize = new(0, CreatorControlHeight),
-            SizeFlagsVertical = SizeFlags.ShrinkEnd
-        };
-        paths.AddChild(remove);
-
-        void Commit()
-        {
-            var currentOverrides = Document.Appearance?.FileOverrides;
-            // Undo and row removal can retire controls before their focus-exit signal arrives.
-            if (!ReferenceEquals(Document, document) || currentOverrides is null || ruleIndex >= currentOverrides.Length || !ReferenceEquals(currentOverrides[ruleIndex], currentRule))
-            {
-                return;
-            }
-            var updatedRule = new CharacterFileOverride(inputPathEdit.Text, outputPathEdit.Text);
-            if (updatedRule == currentRule)
-            {
-                return;
-            }
-
-            Change(
-                changed =>
-                {
-                    var updated = currentOverrides.ToArray();
-                    updated[ruleIndex] = updatedRule;
-                    changed.Appearance = changed.Appearance! with
-                    {
-                        FileOverrides = updated
-                    };
-                });
-            currentRule = updatedRule;
-        }
-
-        inputPathEdit.TextSubmitted += _ => Commit();
-        inputPathEdit.FocusExited += Commit;
-        outputPathEdit.TextSubmitted += _ => Commit();
-        outputPathEdit.FocusExited += Commit;
-        remove.Pressed += () =>
-        {
-            Change(
-                changed =>
-                {
-                    var appearance = changed.Appearance!;
-                    var updated = appearance.FileOverrides!.Where(
-                        (_, rowIndex) => rowIndex != ruleIndex).ToArray();
-                    changed.Appearance = appearance with
-                    {
-                        FileOverrides = updated.Length == 0 ? null : updated
-                    };
-                });
-            BuildFileOverrideRows(rows);
-        };
     }
 
     private static LineEdit OverridePathEdit(string name, string pathText, string placeholder)

@@ -141,6 +141,9 @@ public partial class CharacterPreview : TextureRect
         _lightingPass = conversationView._lightingPass;
     }
 
+    private HashSet<string>? _creatorTextureNames;
+    internal IEnumerable<string> CreatorTextureNames => _creatorTextureNames ?? Enumerable.Empty<string>();
+
     internal IReadOnlyList<CharacterMeshPart> MeshParts
     {
         get
@@ -491,7 +494,8 @@ public partial class CharacterPreview : TextureRect
                 ? new(
                     update => _updateShape = update,
                     update => _updateAppearance = update,
-                    editorPoseNumber)
+                    editorPoseNumber,
+                    _creatorTextureNames ??= new(StringComparer.Ordinal))
                 : null;
             var built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip,
                 bindFaceAnimation: animate => _animateFace = animate,
@@ -578,6 +582,7 @@ public partial class CharacterPreview : TextureRect
         }
         _blinkMeshes = [];
         MeshParts = [];
+        _creatorTextureNames?.Clear();
         _wardrobeActions = null;
         _updatePalette = null;
         _updateAppearance = null;

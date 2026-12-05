@@ -47,14 +47,6 @@ internal sealed partial class CardModelOverrides
 
     internal AssetFile? ReadArchive(string pack, string member)
     {
-        var edited = ReadEditedOverride(pack, member);
-        if (edited is not null)
-        {
-            return edited with
-            {
-                IsReplacement = true
-            };
-        }
         var resolved = ResolveArchive(pack, member);
         // AAU forwards empty redirect targets to the archive reader, making the original member unavailable.
         if (resolved.Pack.Length == 0 || resolved.Member.Length == 0)

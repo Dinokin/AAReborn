@@ -148,8 +148,8 @@ internal static partial class ClassSaveFile
         {
             int gender = reader.Byte();
             var seat = reader.Seat();
-            var member = RosterCard.ReadNative(bytes[reader.Position..], "");
-            reader.Take(member.NativeCard!.Length);
+            var layout = RosterCard.ReadLayout(bytes[reader.Position..]);
+            var member = RosterCard.ProjectMember(reader.Take(layout.PreviewBytes + layout.NativeBytes), "", layout);
             if (member.Gender != gender || !roster.TryAdd(seat, member))
                 throw new InvalidDataException("Invalid or duplicate roster entry.");
 

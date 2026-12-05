@@ -32,6 +32,7 @@ public static partial class RosterCard
 
     internal sealed record CreatorCardSnapshot
     {
+        internal bool MigratedFileRules { get; init; }
         internal required RosterMember Member
         {
             get; init;
@@ -68,7 +69,7 @@ public static partial class RosterCard
         var layout = ReadLayout(card);
         var member = ProjectMember(card, filename, layout);
         int previewLength = layout.PreviewBytes;
-        var payload = member.NativeCard!.AsSpan(previewLength);
+        var payload = card.AsSpan(previewLength);
         var values = new Dictionary<string, uint>(StringComparer.Ordinal);
         var hair = lookHair ?? member.HairForLook(0);
         foreach (var field in fields)
@@ -85,7 +86,8 @@ public static partial class RosterCard
         {
             Member = member with { Wardrobe = WardrobeFile.Decode(payload.Slice(WardrobeFile.Offset, WardrobeFile.Size)) },
             Description = ReadCreatorText(payload.Slice(NativeDescriptionOffset, CreatorDescriptionBytes)),
-            Cover = card[..previewLength],
+            Cover = member.NativeCard![..(member.NativeCard.Length - layout.NativeBytes)],
+            MigratedFileRules = layout.Appearance?.LegacyFileRules is { Count: > 0 },
             Portrait = member.Portrait.Length == 0 ? [] : payload[V103HeaderSize..^NativeLengthBytes].ToArray(),
             Values = values,
             NativeEyes = ReadEyeTexturePaths(payload)

@@ -128,6 +128,7 @@ internal sealed partial class CreatorDocument
         {
             Gender = snapshot.Member.Gender,
             Card = card,
+            FileRulesEdited = snapshot.MigratedFileRules,
             Wardrobe = snapshot.Member.Wardrobe!,
             Fields = snapshot.Values,
             ImportedEyes = snapshot.NativeEyes,

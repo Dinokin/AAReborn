@@ -10,35 +10,50 @@ internal sealed partial class AauCardMetadata
     private readonly record struct ArchiveRulePath(string Archive, string Member);
 
     private AauFileOverrideKind? _editedFileKind;
-    private TagRange? _fileRuleBlock;
+    private List<TagRange>? _fileRuleBlocks;
 
     private void TrackFileRules(BinaryReader reader, AauFileOverrideKind kind, int start)
     {
         if (kind == _editedFileKind && !SkipAppearance)
-            _fileRuleBlock = new TagRange(start, (int)reader.BaseStream.Position);
+            (_fileRuleBlocks ??= []).Add(new(start, (int)reader.BaseStream.Position));
     }
 
     internal static byte[] RewriteFileRules(byte[] card, AauFileOverrideKind kind, IReadOnlyList<AauFileOverride> rules)
     {
         var preview = RosterCard.PreviewLength(card);
-        var original = RosterCard.AauChunk(card.AsSpan(0, preview));
+        var original = RosterCard.AauChunkMemory(card, preview);
         var edit = new AauCardMetadata { _editedFileKind = kind };
         var parsed = original.IsEmpty ? edit : ReadCard(card, preview, false, edit);
-        if (parsed is null || rules.Count > MaximumRows)
+        if (parsed is null || !original.IsEmpty && parsed._assetVersion is not (LegacyModuleVersion or SupportedVersion))
             throw new InvalidDataException("Could not edit AA2U file rules.");
 
         var metadata = original.IsEmpty ? NewMetadata() : original[TagPrefixBytes..^TagBytes];
-        var insert = parsed._parsedEnd == 0 ? metadata.Length : parsed._parsedEnd;
-        var block = parsed._fileRuleBlock ?? new TagRange(insert, insert);
+        var rewritten = parsed.ReplaceRuleBlocks(metadata, kind, rules);
 
+        return ReplaceMetadata(card, preview, rewritten.Span);
+    }
+
+    private ReadOnlyMemory<byte> ReplaceRuleBlocks(ReadOnlyMemory<byte> metadata, AauFileOverrideKind kind, IReadOnlyList<AauFileOverride> rules)
+    {
+        if (rules.Count > MaximumRows)
+            throw new InvalidDataException("Too many AA2U file overrides.");
+
+        int insert = _fileRuleBlocks?[0].Start ?? (_parsedEnd == 0 ? metadata.Length : _parsedEnd);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        writer.Write(metadata[..block.Start]);
+        writer.Write(metadata.Span[..insert]);
         if (rules.Count > 0)
             WriteFileRules(writer, kind, rules);
-        writer.Write(metadata[block.End..]);
+        int copied = insert;
+        if (_fileRuleBlocks is not null)
+            foreach (var block in _fileRuleBlocks)
+            {
+                writer.Write(metadata.Span[copied..block.Start]);
+                copied = block.End;
+            }
+        writer.Write(metadata.Span[copied..]);
 
-        return ReplaceMetadata(card, preview, stream.GetBuffer().AsSpan(0, (int)stream.Length));
+        return stream.GetBuffer().AsMemory(0, (int)stream.Length);
     }
 
     internal static byte[] ReplaceMetadata(byte[] card, int preview, ReadOnlySpan<byte> metadata)
@@ -116,6 +131,46 @@ internal sealed partial class AauCardMetadata
         WriteMetadataChunk(chunk, metadata);
 
         return chunk;
+    }
+
+    internal static byte[] MigrateFileRules(ReadOnlyMemory<byte> chunk, List<AauFileOverride> legacy)
+    {
+        ReadOnlyMemory<byte> metadata = chunk.IsEmpty ? NewMetadata() : chunk[TagPrefixBytes..^TagBytes];
+        int contentStart = EndOfBlobList(metadata.Span, allowLegacy: true);
+        int version = BinaryPrimitives.ReadInt32LittleEndian(metadata.Span[TagBytes..]);
+        var styles = chunk.IsEmpty ? null : ReadStyleLayout(chunk) ?? throw new InvalidDataException("Could not migrate file overrides for this card's AA2U styles.");
+        var kinds = legacy.ToLookup(static rule => rule.Kind);
+        using var output = new MemoryStream();
+        using var writer = new BinaryWriter(output);
+        int copied = 0;
+        if (styles is null)
+            MergeStyle(contentStart, metadata.Length);
+        else
+            foreach (var style in styles.Records)
+                MergeStyle(style.Start < 0 ? contentStart : style.Start + TagBytes + StyleNameBytes, style.End);
+
+        writer.Write(metadata.Span[copied..]);
+
+        return CreateMetadataChunk(output.GetBuffer().AsSpan(0, (int)output.Length));
+
+        void MergeStyle(int start, int end)
+        {
+            writer.Write(metadata.Span[copied..start]);
+            var contents = metadata[start..end];
+            foreach (var group in kinds)
+            {
+                var parsed = new AauCardMetadata { _assetVersion = version, _editedFileKind = group.Key };
+                using var reader = new BinaryReader(BinaryFormat.Open(contents));
+                parsed.ReadTags(reader);
+                var merged = group.ToList();
+                foreach (var rule in parsed.ImportedFileOverrides)
+                    if (rule.Kind == group.Key)
+                        merged.Add(rule);
+                contents = parsed.ReplaceRuleBlocks(contents, group.Key, merged);
+            }
+            writer.Write(contents.Span);
+            copied = end;
+        }
     }
 
     private static void WriteMetadataChunk(Span<byte> chunk, ReadOnlySpan<byte> metadata)
