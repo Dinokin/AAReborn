@@ -19,6 +19,7 @@ internal static class CharacterStencil
     private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass)
     {
         internal bool CullFront { get; init; }
+        internal bool SkinDecals { get; init; }
     }
 
     internal static void Apply(Material material, XxMeshStencil stencil)
@@ -81,6 +82,12 @@ internal static class CharacterStencil
     internal static bool HasHardwareToonCulling(Material? material)
     {
         return UseHardwareToonCulling && material is ShaderMaterial { Shader: { } shader } && HardwareCullKey(shader, shader.HasMeta(DirectToonSource)).HasValue;
+    }
+
+    internal static void EnableSkinDecals(ShaderMaterial material)
+    {
+        lock (Shaders)
+            material.Shader = ShaderVariant(VariantKeys[material.Shader] with { SkinDecals = true });
     }
 
     internal static void SetFaceHairStencil(ShaderMaterial material, XxMeshStencil stencil)
@@ -161,7 +168,8 @@ internal static class CharacterStencil
             string orderedDraw = key.Pass == CharacterDrawPass.Early ? "" : "\n#define CHARACTER_ORDERED_DRAW";
             string depthTest = key.Pass == CharacterDrawPass.SortWithoutDepthTest ? "\nrender_mode depth_test_disabled;" : "";
             string cull = key.CullFront ? "\n#define CHARACTER_CULL_FRONT" : "";
-            string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {key.Reference};{stencilRead}{orderedDraw}{depthTest}{cull}");
+            string decals = key.SkinDecals ? "\n#define CHARACTER_SKIN_DECALS" : "";
+            string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {key.Reference};{stencilRead}{orderedDraw}{depthTest}{cull}{decals}");
             var variant = new Shader { Code = key.Shader.Code.Replace(SpatialDeclaration, header, StringComparison.Ordinal) };
             variant.SetMeta(SourcePathMetadata, key.Shader.ResourcePath);
             Shaders.Add(key, variant);

@@ -91,11 +91,16 @@ void vertex() {
 	shadow_suppression = clamp(shadow_suppression, 0.0, 1.0);
 }
 
+#include "res://game/shaders/character_skin_decals.gdshaderinc"
+
 void fragment() {
 	if (!two_sided && FRONT_FACING) {
 		discard;
 	}
 	vec4 base = texture(decal, UV);
+#ifdef CHARACTER_SKIN_DECALS
+	base.rgb = apply_skin_decals(base.rgb, UV);
+#endif
 	if (diffuse_alpha <= 0.0 || base.a < alpha_cutoff) {
 		discard;
 	}

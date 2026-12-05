@@ -1,5 +1,6 @@
 using AAReborn.Content.Original;
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using Godot;
 using AAReborn.AssetLoading;
@@ -177,6 +178,11 @@ internal static partial class CharacterModel
         private readonly record struct HairGlossProjection(ulong Material, ulong Skeleton, int Bone, XxHairGloss Settings);
 
         private readonly Dictionary<string, ImageTexture?> _textures = new(StringComparer.OrdinalIgnoreCase);
+        internal Appearance? SharedSkin { get; init; }
+        internal bool EditSkinDecals { get; init; }
+        private SkinDecalPainter? _decalPainter;
+        private readonly record struct GeneratedSkin(string Name, Color Tint, ImageTexture Texture);
+        private Dictionary<string, GeneratedSkin>? _generatedSkin;
         private readonly Dictionary<string, (AssetFile? AssetSource, Color Tint, ImageTexture? Texture)> _garmentTextures =
             new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<int, List<Action>>? _garmentUpdates;
@@ -484,7 +490,38 @@ internal static partial class CharacterModel
         internal void RefreshSkin()
         {
             _textures.Clear();
+            _generatedSkin?.Clear();
             RefreshPaletteChannel(CardSkinColorOffset);
+        }
+
+        internal void RefreshSkinDecals(ImmutableArray<SkinDecal> previous, ImmutableArray<SkinDecal> current)
+        {
+            if (previous != current)
+                _decalPainter?.Update(current);
+        }
+
+        private SkinDecalPainter? SkinDecals(SkinDecalRegion region)
+        {
+            if (SharedSkin is not null)
+                return SharedSkin.SkinDecals(region);
+
+            var layers = AppearanceSettings?.Decals ?? [];
+            if (!EditSkinDecals && !ContainsRegion())
+                return null;
+
+            _decalPainter ??= new(_overrides);
+            _decalPainter.Update(layers);
+
+            return _decalPainter;
+
+            bool ContainsRegion()
+            {
+                foreach (var layer in layers)
+                    if (layer.Region == region)
+                        return true;
+
+                return false;
+            }
         }
 
         public void RefreshPalette(ReadOnlySpan<byte> cardFields, bool tanChanged)
@@ -777,9 +814,15 @@ internal static partial class CharacterModel
                 }
             }
 
+            var region = layer.Palette == Palette.Skin ? SkinDecal.RegionForPart(part) : null;
+            var skinDecals = texture is not null && region.HasValue ? SkinDecals(region.Value) : null;
+            ImageTexture? skinLiquidOverlay = null;
             if (texture is not null && layer.Palette == Palette.Skin)
             {
-                texture = ApplySkinLiquid(part, texture);
+                if (skinDecals is null)
+                    texture = ApplySkinLiquid(part, texture);
+                else if (SkinLiquid is not null)
+                    skinLiquidOverlay = ApplySkinLiquid(part, texture, overlay: true);
             }
 
             int surfaceBlend = surface.Flags & SurfaceBlendMask;
@@ -824,6 +867,16 @@ internal static partial class CharacterModel
                 : UnlitMaterial());
 
             CharacterStencil.ApplyCharacterPass(material, stencil, drawPass);
+            if (skinDecals is not null && material is ShaderMaterial skinShader)
+            {
+                CharacterStencil.EnableSkinDecals(skinShader);
+                skinDecals.Bind(skinShader, texture!, region!.Value);
+                if (skinLiquidOverlay is not null)
+                {
+                    skinShader.SetShaderParameter("skin_decal_liquid", skinLiquidOverlay);
+                    skinShader.SetShaderParameter("use_skin_decal_liquid", true);
+                }
+            }
             if (dye is { Stops.Length: > 1 } && material is ShaderMaterial dyed && layered is null)
             {
                 dyed.SetShaderParameter("use_hair_dye", true);
@@ -1106,7 +1159,7 @@ internal static partial class CharacterModel
             return OrderedUnlitMaterial(native.Name, texture, texture is null ? Colors.Transparent : tint, new(UnlitDrawMode.Alpha, false, surface.TwoSided, 0f));
         }
 
-        private ImageTexture ApplySkinLiquid(string part, ImageTexture texture, float opacity = 1)
+        private ImageTexture ApplySkinLiquid(string part, ImageTexture texture, float opacity = 1, bool overlay = false)
         {
             if (SkinLiquid is null)
             {
@@ -1120,9 +1173,7 @@ internal static partial class CharacterModel
             return SkinLiquid.Texture(
                 part,
                 texture,
-                skin,
-                shadow,
-                opacity);
+                new(skin, shadow, opacity, overlay));
         }
 
         private ShaderMaterial? ReflectionMaterial(XxMaterial native, XxSurface surface, ImageTexture? mask, Dictionary<string, byte[]> textures)
@@ -1714,9 +1765,12 @@ internal static partial class CharacterModel
 
         private ImageTexture? SkinTexture(string name, string part)
         {
-            string skinTextureCacheKey = $"skin/{part}/{name}/{_skin}";
-            if (_textures.TryGetValue(skinTextureCacheKey, out var cached))
-                return cached;
+            if (SharedSkin is not null)
+                return SharedSkin.SkinTexture(name, part);
+
+            _generatedSkin ??= new(StringComparer.OrdinalIgnoreCase);
+            if (_generatedSkin.TryGetValue(part, out var cached) && cached.Tint == _skin && name.Equals(cached.Name, StringComparison.OrdinalIgnoreCase))
+                return cached.Texture;
 
             var file = ReadArchiveTextureFile(MakerTextures, name);
             using var image = file is null ? null : CharacterTextureFormat.DecodeImage(file);
@@ -1750,7 +1804,7 @@ internal static partial class CharacterModel
             image.GenerateMipmaps();
             var texture = ImageTexture.CreateFromImage(image);
             texture.ResourceName = name;
-            _textures.Add(skinTextureCacheKey, texture);
+            _generatedSkin[part] = new(name, _skin, texture);
 
             return texture;
         }
