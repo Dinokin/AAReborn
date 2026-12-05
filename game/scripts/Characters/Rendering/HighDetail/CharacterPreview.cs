@@ -71,7 +71,7 @@ public partial class CharacterPreview : TextureRect
     private GazeBone? _eyeGazeTarget;
     private GazeBone? _pelvisGazeTarget;
     private bool _gazeTargetsDirty;
-    private Action<byte[]>? _updatePalette;
+    private Action<byte[], AauTanEdits>? _updatePalette;
     private Action<AauSliderValue[]>? _updateAauSliders;
     private Action<CharacterAppearanceSettings?>? _updateAppearance;
     private Func<int, bool>? _changeUseCase;
@@ -621,7 +621,7 @@ public partial class CharacterPreview : TextureRect
             UpdateEyeTextures(update.Member);
 
         if (update.Changes.Palette)
-            UpdatePalette(update.AppearanceFields);
+            _updatePalette?.Invoke(update.AppearanceFields, update.Member.EditedTan);
 
         if (update.Changes.Shape)
             UpdateShape(update.AppearanceFields, update.Member.ModelHair);
@@ -678,11 +678,6 @@ public partial class CharacterPreview : TextureRect
         {
             shadows.RefreshMeshes();
         }
-    }
-
-    private void UpdatePalette(byte[] cardFields)
-    {
-        _updatePalette?.Invoke(cardFields);
     }
 
     internal void OutfitPartChanged(int part)

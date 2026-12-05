@@ -213,7 +213,7 @@ internal static partial class CharacterModel
 
     public static BuildResult Build(RosterMember member, int useCase, bool outdoorShoes, WardrobePreviewMode wardrobeMode, int? conversationClip, EncounterBinding? encounter = null,
         Action<Action<float, float, double>>? bindFaceAnimation = null, Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null,
-        Action<Action<byte[]>>? bindPalette = null, EncounterOutfit? previewOutfit = null, CreatorPreviewBinding? creatorPreview = null, CardRenderPose? cardPose = null,
+        Action<Action<byte[], AauTanEdits>>? bindPalette = null, EncounterOutfit? previewOutfit = null, CreatorPreviewBinding? creatorPreview = null, CardRenderPose? cardPose = null,
         ConversationPresentation conversation = default, PreparedEncounterModels? preparedModels = null)
     {
         WardrobeActions? wardrobeActions = null;
@@ -228,7 +228,7 @@ internal static partial class CharacterModel
         var appearance = card.AsSpan(cardFieldsOffset);
         var overrides = CardModelOverrides.FromMember(member, style);
         var bindAppearance = creatorPreview?.BindAppearance;
-        if (bindAppearance is not null)
+        if (bindAppearance is not null || bindPalette is not null)
             overrides ??= new CardModelOverrides();
 
         var bindShape = creatorPreview?.BindShape;
@@ -562,19 +562,21 @@ internal static partial class CharacterModel
             if (skeleton.Materials.Length != 0)
                 AddMeshes(model, skeleton, skeleton.Root, Transform3D.Identity, colors, ModelVisibility(skeleton, static _ => true), rig, skinRig: bodyRig, skinRigidFrames: true);
 
-            bindPalette?.Invoke(updatedCardFields =>
+            bindPalette?.Invoke((updatedCardFields, tanEdits) =>
             {
-                colors.RefreshPalette(updatedCardFields);
+                bool tanChanged = overrides!.TanEdits != tanEdits;
+                overrides.TanEdits = tanEdits;
+                colors.RefreshPalette(updatedCardFields, tanChanged);
                 if (context.CardFields is not null)
                     context.CardFields = updatedCardFields.ToArray();
 
                 foreach (var garment in outfits)
                 {
                     if (garment.Index > 0)
-                        garment.Colors.RefreshPalette(updatedCardFields);
+                        garment.Colors.RefreshPalette(updatedCardFields, tanChanged);
                     if (garment.LegChoices is { } choices)
                         foreach (var choice in choices.Values)
-                            choice.Colors.RefreshPalette(updatedCardFields);
+                            choice.Colors.RefreshPalette(updatedCardFields, tanChanged);
                 }
 
                 foreach (var shadows in model.GetChildren().OfType<CharacterShadows>()) shadows.RefreshAppearance();

@@ -33,6 +33,7 @@ public sealed record RosterMember(string Family, string Given, int Gender, int C
     internal CharacterAppearanceSettings? Appearance { get; init; }
     internal ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair { get; init; }
     internal ExtendedHairSlots ModelHair => HairForStyle(ActiveAauAppearance);
+    internal AauTanEdits EditedTan { get; init; }
     internal AauEyeEdits? EditedAauEyes { get; init; }
     internal WardrobeOutfit[]? Wardrobe { get; init; }
     internal int Personality { get; init; } = UnassignedPersonality;

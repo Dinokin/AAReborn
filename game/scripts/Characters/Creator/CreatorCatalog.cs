@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering;
@@ -10,8 +11,12 @@ namespace AAReborn.Characters.Creator;
 
 internal static partial class CreatorCatalog
 {
+    internal const string BodyTextureArchive = "jg2e03_00_00";
+    internal readonly record struct TanMask(string Path, CharacterEmbeddedAsset? Embedded);
     internal readonly record struct Choice(int Id, string Name)
     {
+        internal byte? NippleColor { get; init; }
+        internal TanMask[]? TanMasks { get; init; }
         internal int FaceSlot { get; init; }
         internal bool IsEmpty { get; init; }
         internal bool HasHairModel { get; init; }
@@ -37,6 +42,8 @@ internal static partial class CreatorCatalog
     private static readonly Dictionary<int, List<Choice>> FaceCache = [];
     private static HashSet<string>? _modelNames;
     private static HashSet<string>? _textureNames;
+    private static HashSet<string>? _packedBodyTextures;
+    private static readonly Dictionary<string, SortedList<byte, SortedList<byte, string>>> NippleTextures = new(StringComparer.OrdinalIgnoreCase);
 
     private const string HairFieldPrefix = "hair";
     internal const string RightIrisField = "rightIrisTexture";
@@ -44,6 +51,113 @@ internal static partial class CreatorCatalog
     internal static string ThumbnailField(string catalogField)
     {
         return catalogField == RightIrisField ? "eyeTexture" : catalogField;
+    }
+
+    internal static bool IsBodyTexture(string field)
+    {
+        return field is "tanType" or "nippleType" or "nippleColor" or "pubicShape" or "mosaic";
+    }
+
+    internal static List<Choice> BodyChoices(string field, CreatorDocument document, OriginalSkinTextures skin)
+    {
+        CheckOwner();
+        var choices = new List<Choice>();
+        bool male = document.Gender == 0;
+        var definition = CreatorDocument.FieldsByKey[field];
+        int last = field == "tanType" ? Math.Min(byte.MaxValue, skin.TanSlots - 1) : (int)definition.Maximum;
+        var names = field == "tanType" ? TextureNames : _packedBodyTextures ??= Assets.Instance.PackedMemberNames(BodyTextureArchive).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (field is "nippleType" or "nippleColor")
+        {
+            var pattern = skin.TexturePattern("tikubi_00");
+            if (pattern is null)
+                return choices;
+
+            var types = NippleTexturesFor(pattern, names);
+            if (field == "nippleType")
+            {
+                byte selectedColor = (byte)document.Get("nippleColor");
+                foreach (var (type, colors) in types)
+                {
+                    byte color = selectedColor;
+                    if (!colors.TryGetValue(color, out var texture))
+                    {
+                        color = colors.Keys[0];
+                        texture = colors.Values[0];
+                    }
+                    choices.Add(new(type, $"{definition.Label} {type:00}") { FileName = texture, NippleColor = color });
+                }
+            }
+            else if (types.TryGetValue(male ? (byte)0 : (byte)document.Get("nippleType"), out var colors))
+            {
+                foreach (var (color, texture) in colors)
+                    choices.Add(new(color, $"{definition.Label} {color:00}") { FileName = texture });
+            }
+
+            return choices;
+        }
+
+        int? noPatternSlot = null;
+        for (int slot = 0; slot <= last; slot++)
+        {
+            string? name = field switch
+            {
+                "tanType" => skin.Tan("body_00", slot) ?? skin.Tan("kao", slot) ?? skin.Tan("ude_00", slot),
+                "pubicShape" => $"{(male ? "S00" : "A00")}_02_00_00_{slot:D2}.tga",
+                "mosaic" => $"AS00_03_00_{slot:D2}_00.tga",
+                _ => throw new ArgumentOutOfRangeException(nameof(field))
+            };
+            if (name is not null && !names.Contains(name))
+            {
+                name = field == "mosaic" ? Path.ChangeExtension(name, ".bmp") : null;
+                if (name is not null && !names.Contains(name))
+                    name = null;
+            }
+            if (name is null && field == "tanType")
+            {
+                if (!noPatternSlot.HasValue || slot == document.Get(field))
+                    noPatternSlot = slot;
+            }
+            else if (name is not null)
+            {
+                choices.Add(new(slot, $"{definition.Label} {slot:00}") { FileName = name });
+            }
+        }
+
+        if (noPatternSlot is { } emptySlot)
+            choices.Add(new(emptySlot, "No pattern") { IsEmpty = true });
+
+        return choices;
+    }
+
+    private static SortedList<byte, SortedList<byte, string>> NippleTexturesFor(string pattern, HashSet<string> members)
+    {
+        if (NippleTextures.TryGetValue(pattern, out var types))
+            return types;
+
+        types = [];
+        NippleTextures.Add(pattern, types);
+        var parts = pattern.Split("%02d", 3, StringSplitOptions.None);
+        const string slot = "([0-9]{2}|[1-9][0-9]{2})";
+        var matcher = new Regex("\\A" + string.Join(slot, parts.Select(Regex.Escape)) + "\\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        foreach (string member in members)
+        {
+            var match = matcher.Match(member);
+            if (!match.Success)
+                continue;
+
+            byte type = 0;
+            byte color = 0;
+            if (parts.Length > 1 && !byte.TryParse(match.Groups[1].ValueSpan, out type))
+                continue;
+            if (parts.Length > 2 && !byte.TryParse(match.Groups[2].ValueSpan, out color))
+                continue;
+
+            if (!types.TryGetValue(type, out var colors))
+                types.Add(type, colors = []);
+            colors.Add(color, member);
+        }
+
+        return types;
     }
 
     internal static bool IsPattern(string catalogField)
@@ -93,6 +207,8 @@ internal static partial class CreatorCatalog
         FaceCache.Clear();
         _modelNames = null;
         _textureNames = null;
+        _packedBodyTextures = null;
+        NippleTextures.Clear();
     }
 
     internal static List<Choice> Faces(int gender)
@@ -147,11 +263,13 @@ internal static partial class CreatorCatalog
 
     private static HashSet<string> ModelNames => _modelNames ??= Assets.Instance.MemberNames("jg2e01_").ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    private static HashSet<string> TextureNames => _textureNames ??= Assets.Instance.MemberNames("jg2e03_")
+        .Concat(Assets.Instance.DataFileNames("override/Global")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     internal static List<Choice> PackedFaceChoices(string field, int gender)
     {
         CheckOwner();
-        var names = field == "glasses" ? ModelNames : _textureNames ??= Assets.Instance.MemberNames("jg2e03_")
-            .Concat(Assets.Instance.DataFileNames("override/Global")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var names = field == "glasses" ? ModelNames : TextureNames;
         string label = CreatorDocument.FieldsByKey[field].Label;
         var choices = new List<Choice>();
         for (int slot = 0; slot <= byte.MaxValue; slot++)

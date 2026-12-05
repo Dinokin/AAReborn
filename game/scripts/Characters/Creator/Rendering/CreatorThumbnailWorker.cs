@@ -50,6 +50,7 @@ internal sealed record CreatorThumbnailRequest(
     {
         get; init;
     }
+    internal CreatorCatalog.TanMask[]? TanMasks { get; init; }
     internal CharacterEmbeddedAsset? EmbeddedTexture
     {
         get; init;
@@ -332,16 +333,11 @@ internal sealed class CreatorThumbnailWorker
                             image = cached.Image;
                             dependencies = cached.Dependencies;
                         }
-                        else if (CreatorCatalog.IsPattern(request.Request.CatalogField))
+                        else if (CreatorCatalog.IsPattern(request.Request.CatalogField) || CreatorCatalog.IsBodyTexture(request.Request.CatalogField))
                         {
-                            bool skirt = request.Request.CatalogField == "skirtPattern";
                             using (var capture = Assets.Instance.CaptureCreatorDependencies())
                             {
-                                image = CreatorThumbnailRenderer.ReadThumbnail(
-                                    request.Request.PatternSlot,
-                                    request.Request.ChoiceId,
-                                    skirt,
-                                    request.Request.RenderSize);
+                                image = CreatorThumbnailRenderer.ReadSwatch(request.Request);
                                 dependencies = capture.Dependencies;
                             }
 

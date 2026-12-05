@@ -181,6 +181,16 @@ public partial class Assets : Node
         return TrackCreatorRead("member", pack, name, bytes);
     }
 
+    internal byte[]? ReadPackedMember(string pack, string name)
+    {
+        return TrackCreatorRead("packedMember", pack, name, _installation?.ReadPackedMember(pack, name));
+    }
+
+    internal IEnumerable<string> PackedMemberNames(string pack)
+    {
+        return _installation?.PackedMemberNames(pack, exact: true) ?? [];
+    }
+
     internal byte[]? ReadPersonalityResource(int personality, PersonalityResourceKind kind)
     {
         return Personalities.Resolve(personality, kind) is { } resource ? ReadMember(resource.Pack, resource.Member) : null;
@@ -604,6 +614,11 @@ public partial class Assets : Node
                     return shadowed;
             }
 
+            return ReadPackedMember(pack, member);
+        }
+
+        public byte[]? ReadPackedMember(string pack, string member)
+        {
             return _packed.Read(pack, member) ?? _retail.Read(pack, member);
         }
 

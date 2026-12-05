@@ -283,7 +283,7 @@ public partial class CreatorScreen
 
     private static bool HasNumberSearch(string field)
     {
-        return CreatorCatalog.HairPart(field).HasValue || field is "face" or "irisShape" or "eyeTexture" or CreatorCatalog.RightIrisField or "eyebrow" or "glasses" or "eyelid" or "upperLash" or "lowerLash" or "lipColor";
+        return CreatorCatalog.IsBodyTexture(field) || CreatorCatalog.HairPart(field).HasValue || field is "face" or "irisShape" or "eyeTexture" or CreatorCatalog.RightIrisField or "eyebrow" or "glasses" or "eyelid" or "upperLash" or "lowerLash" or "lipColor";
     }
 
     private void OpenCatalog(
@@ -305,7 +305,7 @@ public partial class CreatorScreen
         string query = "";
         if (searchable)
         {
-            const string prompt = "Search by number";
+            string prompt = catalogField == "tanType" ? "Search by name or number" : "Search by number";
             search = new LineEdit
             {
                 PlaceholderText = prompt,
@@ -355,7 +355,7 @@ public partial class CreatorScreen
             }
 
             var filtered = options.Where(
-                option => query.Length == 0 || option.Id.ToString("00").Contains(query, StringComparison.Ordinal));
+                option => query.Length == 0 || option.Id.ToString("00").Contains(query, StringComparison.Ordinal) || catalogField == "tanType" && option.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
             Button? selectedButton = null;
             foreach (var choice in filtered)
             {
@@ -453,6 +453,8 @@ public partial class CreatorScreen
         var style = ThumbnailStyle(active);
         button.AddThemeStyleboxOverride("normal", style);
         string caption = hasThumbnail ? choice.Id.ToString("00") : "";
+        if (hasThumbnail && choice.TanMasks is not null)
+            caption = choice.Name ?? "";
         var text = Text(button, caption, CatalogCaptionFontSize);
         if (largePreview)
         {
@@ -461,7 +463,9 @@ public partial class CreatorScreen
             text.AddThemeColorOverride("font_outline_color", Surface);
         }
         text.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
-        text.OffsetLeft = CatalogCaptionLeft;
+        if (choice.TanMasks is not null)
+            text.AnchorLeft = 0;
+        text.OffsetLeft = choice.TanMasks is null ? CatalogCaptionLeft : CatalogSelectionPadding;
         text.OffsetTop = CatalogCaptionTop;
         text.OffsetRight = CatalogCaptionRight;
         text.OffsetBottom = CatalogCaptionBottom;

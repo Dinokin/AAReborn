@@ -37,7 +37,7 @@ internal sealed partial class CreatorDocument
                 !NonVisualFields.Contains(field.Key) && Changed(field.Key))
                 return null;
 
-        return new(PaletteFields.Any(Changed), ShapeFields.Any(Changed), previous.EyeEdits != EyeEdits || EyeTextureFields.Any(Changed));
+        return new(CurrentLook.TanEdits != previous.CurrentLook.TanEdits || PaletteFields.Any(Changed), ShapeFields.Any(Changed), previous.EyeEdits != EyeEdits || EyeTextureFields.Any(Changed));
 
         bool Changed(string key)
         {

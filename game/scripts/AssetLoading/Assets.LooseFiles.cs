@@ -62,9 +62,15 @@ public partial class Assets
                         foreach (string path in Files.FilesIn(directory))
                             yield return Path.GetFileName(path);
 
-            foreach (string name in _packed.MemberNames(packPrefix))
+            foreach (string name in PackedMemberNames(packPrefix, exact: false))
                 yield return name;
-            foreach (string name in _retail.MemberNames(packPrefix))
+        }
+
+        public IEnumerable<string> PackedMemberNames(string packPrefix, bool exact)
+        {
+            foreach (string name in _packed.MemberNames(packPrefix, exact))
+                yield return name;
+            foreach (string name in _retail.MemberNames(packPrefix, exact))
                 yield return name;
         }
 

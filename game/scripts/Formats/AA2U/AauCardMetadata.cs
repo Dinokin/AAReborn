@@ -215,6 +215,8 @@ internal sealed partial class AauCardMetadata
                     var tan = ReadAppearanceText(reader);
                     if (!SkipAppearance)
                     {
+                        if (_tanEdits.Name is not null)
+                            _tanBlocks!.Add(new(tagStart, (int)stream.Position));
                         _tan = tan;
                         ReferenceTan(_tan);
                     }
@@ -230,7 +232,9 @@ internal sealed partial class AauCardMetadata
                     var tanColor = reader.ReadUInt32();
                     if (!SkipAppearance)
                     {
-                        _tanColor = tanColor;
+                        if (_tanEdits.Color.HasValue)
+                            _tanBlocks!.Add(new(tagStart, (int)stream.Position));
+                        _tanColor = 0xff000000 | SwapRedBlue(tanColor);
                         _hasTanColor = true;
                     }
 

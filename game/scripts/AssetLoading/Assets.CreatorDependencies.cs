@@ -100,6 +100,8 @@ public partial class Assets
     {
         switch (dependency.Kind)
         {
+            case "packedMember":
+                return _installation?.ReadPackedMember(dependency.Pack, dependency.Member);
             case "member":
                 return _installation?.Read(dependency.Pack, dependency.Member);
             case "registered":

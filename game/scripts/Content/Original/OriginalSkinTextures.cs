@@ -11,6 +11,9 @@ internal sealed class OriginalSkinTextures
     private const int MaterialColumns = 8;
     private const int BodyFamilies = 4;
     private const int LiquidNameRow = 10;
+    private const int FirstTanRow = 4;
+    private const int InitialTanRows = 2;
+    private const int ExtendedTanRowOffset = LiquidNameRow + 1 - InitialTanRows;
     internal sealed record LiquidFamily(string Name, int Width, int Height, int AtlasOffsetX, int AtlasOffsetY);
     private readonly string[][] _rows;
     private readonly Dictionary<string, int> _materialColumns = new(StringComparer.Ordinal);
@@ -48,17 +51,22 @@ internal sealed class OriginalSkinTextures
         return new OriginalSkinTextures(rows);
     }
 
+    internal string? TexturePattern(string part)
+    {
+        int column = FindMaterialColumn(part);
+        return column < 0 || _rows[1][column] == "0" ? null : _rows[1][column];
+    }
+
     internal string? Texture(
         string part,
         int height,
         int areolaType,
         int areolaColor)
     {
-        int materialColumn = FindMaterialColumn(part);
-        if (materialColumn < 0 || _rows[1][materialColumn] == "0")
+        string? name = TexturePattern(part);
+        if (name is null)
             return null;
 
-        string name = _rows[1][materialColumn];
         if (part == "tikubi_00")
         {
             name = Substitute(name, areolaType);
@@ -83,10 +91,12 @@ internal sealed class OriginalSkinTextures
         return materialColumn < 0 || _rows[2][materialColumn] == "0" ? null : _rows[2][materialColumn];
     }
 
+    internal int TanSlots => Math.Max(InitialTanRows, _rows.Length - ExtendedTanRowOffset);
+
     internal string? Tan(string part, int slot)
     {
         int materialColumn = FindMaterialColumn(part);
-        int tanRow = slot < 2 ? slot + 4 : slot + 9;
+        int tanRow = slot < InitialTanRows ? slot + FirstTanRow : slot + ExtendedTanRowOffset;
         if (materialColumn < 0 || tanRow >= _rows.Length || _rows[tanRow][materialColumn] == "0")
             return null;
 

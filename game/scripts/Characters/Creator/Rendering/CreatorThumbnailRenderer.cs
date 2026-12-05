@@ -240,22 +240,108 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         return document;
     }
 
-    internal static Image ReadThumbnail(
-        int slot,
-        int pattern,
-        bool skirt,
-        Vector2I thumbnailSize)
+    internal static Image ReadSwatch(CreatorThumbnailRequest request)
     {
-        var bytes = Assets.Instance.ReadClothingPattern(slot, pattern, skirt)
-            ?? throw new FileNotFoundException($"Clothing texture {slot}/{pattern} is missing.");
-        using var source = new Image();
-        string extension = bytes.AsSpan().StartsWith("BM"u8) ? ".bmp" : ".png";
-        var status = CharacterTextureFormat.Load(source, extension, bytes);
-        if (status != Error.Ok || source.IsEmpty())
+        if (request.TanMasks is { } masks)
         {
-            throw new InvalidDataException($"Could not decode clothing texture {slot}/{pattern} ({status}).");
+            Image? fallback = null;
+            try
+            {
+                foreach (var mask in masks)
+                {
+                    byte[]? component = mask.Embedded?.Bytes ?? Assets.Instance.ReadDataFile(mask.Path);
+                    if (component is null)
+                        continue;
+
+                    using var source = CharacterTextureFormat.DecodeImage(mask.Path, component);
+                    if (source is null)
+                        continue;
+
+                    var swatch = FitSwatch(source, request.RenderSize);
+                    if (TintTanMask(swatch, source.GetSize()))
+                        return swatch;
+
+                    if (fallback is null)
+                        fallback = swatch;
+                    else
+                        swatch.Dispose();
+                }
+                if (fallback is not null)
+                {
+                    var swatch = fallback;
+                    fallback = null;
+                    return swatch;
+                }
+            }
+            finally
+            {
+                fallback?.Dispose();
+            }
+            throw new InvalidDataException($"Could not read tan masks from {request.FileName}.");
         }
 
+        string name = request.FileName ?? "pattern.png";
+        byte[]? bytes = request.CatalogField switch
+        {
+            "skirtPattern" or "underwearPattern" => Assets.Instance.ReadClothingPattern(request.PatternSlot, request.ChoiceId, request.CatalogField == "skirtPattern"),
+            "tanType" => Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(CreatorCatalog.BodyTextureArchive, name),
+            "nippleType" or "nippleColor" or "pubicShape" or "mosaic" => Assets.Instance.ReadPackedMember(CreatorCatalog.BodyTextureArchive, name),
+            _ => throw new ArgumentOutOfRangeException(nameof(request))
+        };
+        using var texture = bytes is null ? null : CharacterTextureFormat.DecodeImage(name, bytes, normalizeDds: true);
+        if (texture is null)
+            throw new InvalidDataException($"Could not read {request.CatalogField} texture {name}.");
+
+        if (request.CatalogField is "nippleType" or "nippleColor" or "pubicShape")
+        {
+            var visible = texture.GetUsedRect();
+            if (visible.HasArea() && visible.Size != texture.GetSize())
+            {
+                using var cropped = texture.GetRegion(visible);
+                return FitSwatch(cropped, request.RenderSize);
+            }
+        }
+        var image = FitSwatch(texture, request.RenderSize);
+        if (request.CatalogField == "tanType")
+            TintTanMask(image, texture.GetSize());
+
+        return image;
+    }
+
+    private static bool TintTanMask(Image image, Vector2I maskSize)
+    {
+        // The game uses only the red channel to blend between skin and tan.
+        var skin = new Color("efd3bc");
+        var tan = CharacterModel.ReadAppearanceColor(CardModelOverrides.DefaultTanColor);
+        var pixels = image.GetData();
+        int minimum = byte.MaxValue;
+        int maximum = 0;
+        var origin = (image.GetSize() - maskSize) / 2;
+        int stride = image.GetWidth() * 4;
+        for (int y = 0; y < maskSize.Y; y++)
+        {
+            int start = (origin.Y + y) * stride + origin.X * 4;
+            int end = start + maskSize.X * 4;
+            for (int offset = start; offset < end; offset += 4)
+            {
+                int mask = pixels[offset];
+                minimum = Math.Min(minimum, mask);
+                maximum = Math.Max(maximum, mask);
+                Color color = skin.Lerp(tan, mask / (float)byte.MaxValue);
+                pixels[offset] = (byte)color.R8;
+                pixels[offset + 1] = (byte)color.G8;
+                pixels[offset + 2] = (byte)color.B8;
+                pixels[offset + 3] = byte.MaxValue;
+            }
+        }
+        image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, pixels);
+
+        return maximum > minimum;
+    }
+
+    private static Image FitSwatch(Image source, Vector2I thumbnailSize)
+    {
+        source.ClearMipmaps();
         source.Convert(Image.Format.Rgba8);
         float widthScale = (float)thumbnailSize.X / source.GetWidth();
         float heightScale = (float)thumbnailSize.Y / source.GetHeight();

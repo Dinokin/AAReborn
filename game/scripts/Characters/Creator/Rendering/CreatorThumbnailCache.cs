@@ -31,10 +31,15 @@ internal sealed class CreatorThumbnailCache
         string identity = choice.FileName is null ? choice.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"file/{choice.FileName}";
         if (choice.EmbeddedTexture is { } embedded)
             identity += $"/{CreatorAssetDependency.Hash(embedded.Bytes)}";
+        if (choice.TanMasks is { } masks)
+            foreach (var mask in masks)
+                identity += mask.Embedded is null ? "/" + mask.Path : "/" + mask.Path + "/" + CreatorAssetDependency.Hash(mask.Embedded.Bytes);
         string variant = catalogField switch
         {
             "hair0" or "hair1" or "hair2" or "hair3" => "/hair-closeup-v1",
             "outfit" => "/visibility-materials-v3",
+            "nippleType" or "nippleColor" or "pubicShape" or "mosaic" => "/packed-swatch-v1",
+            "tanType" => "/mask-swatch-v2",
             "skirtPattern" or "underwearPattern" => $"/slot/{patternSlot}/swatch-v1",
             "irisShape" or "eyebrow" or "eyelid" or "upperLash" or "lowerLash" when choice.FaceSlot != 0 => $"/face/{choice.FaceSlot}",
             "eyeTexture" when choice.FileName is not null => "/external-v2",

@@ -126,13 +126,13 @@ internal sealed class PpxAssetIndex
         return _directory.FindPacks(packPrefix, NormalizeName(member));
     }
 
-    internal IEnumerable<string> MemberNames(string packPrefix)
+    internal IEnumerable<string> MemberNames(string packPrefix, bool exact = false)
     {
         foreach (var key in _directory.Members.Keys)
-            if (key.Pack.StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
+            if (exact ? key.Pack.Equals(packPrefix, StringComparison.OrdinalIgnoreCase) : key.Pack.StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
                 yield return key.Name;
         foreach (var key in _directory.Aliases.Keys)
-            if (key.Pack.StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
+            if (exact ? key.Pack.Equals(packPrefix, StringComparison.OrdinalIgnoreCase) : key.Pack.StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
                 yield return key.Name;
     }
 

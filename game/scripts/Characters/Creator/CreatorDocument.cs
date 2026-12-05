@@ -20,7 +20,6 @@ internal sealed partial class CreatorDocument
     private const int SliderMaximum = 100;
     private const uint SliderDefault = 50;
     private const string PersonalityField = "personality";
-    internal const int NativeTanChoiceCount = 6;
 
     private sealed record FaceParts(CreatorLook Look, CharacterAppearanceSettings? Appearance, int Face, Dictionary<string, SortedSet<int>> Slots);
     private FaceParts? _faceParts;
@@ -139,7 +138,7 @@ internal sealed partial class CreatorDocument
             "pubicShape",
             "Pubic hair shape",
             OriginalCardFields.PubicShape,
-            3), new("pubicOpacity", "Pubic hair opacity", OriginalCardFields.PubicOpacity),
+            byte.MaxValue), new("pubicOpacity", "Pubic hair opacity", OriginalCardFields.PubicOpacity),
         new(
             "pubicColor",
             "Pubic hair color",
@@ -149,11 +148,11 @@ internal sealed partial class CreatorDocument
             "nippleType",
             "Nipple type",
             OriginalCardFields.NippleType,
-            3), new(
+            byte.MaxValue), new(
                 "nippleColor",
                 "Nipple color",
                 OriginalCardFields.NippleColor,
-                7),
+                byte.MaxValue),
         new("nippleOpacity", "Nipple opacity", OriginalCardFields.NippleOpacity),
         new(
             "tanType",
@@ -165,7 +164,7 @@ internal sealed partial class CreatorDocument
             "mosaic",
             "Mosaic texture",
             OriginalCardFields.Mosaic,
-            OriginalCardFields.LastStockMosaicSlot),
+            byte.MaxValue),
         new(
             "face",
             "Face",

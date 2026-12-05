@@ -17,6 +17,7 @@ internal sealed partial class CreatorDocument
         internal NativeEyeTexturePaths ImportedEyes { get; init; }
         internal AauEyeEdits? EyeEdits { get; set; }
         internal AauSliderEdit? Sliders { get; set; }
+        internal AauTanEdits TanEdits { get; set; }
         internal bool FileRulesEdited { get; set; }
         internal ExtendedHairSlots ImportedHair { get; init; }
 
@@ -30,6 +31,7 @@ internal sealed partial class CreatorDocument
                 Fields = new(Fields, StringComparer.Ordinal),
                 ImportedEyes = ImportedEyes,
                 EyeEdits = EyeEdits,
+                TanEdits = TanEdits,
                 Sliders = Sliders,
                 FileRulesEdited = FileRulesEdited,
                 ImportedHair = ImportedHair
@@ -38,7 +40,7 @@ internal sealed partial class CreatorDocument
 
         internal bool SameAs(CreatorLook other)
         {
-            if (Gender != other.Gender || EyeEdits != other.EyeEdits || !Card.AsSpan().SequenceEqual(other.Card) ||
+            if (Gender != other.Gender || TanEdits != other.TanEdits || EyeEdits != other.EyeEdits || !Card.AsSpan().SequenceEqual(other.Card) ||
                 !SameSliders(Sliders, other.Sliders) || Wardrobe.Length != other.Wardrobe.Length || Fields.Count != other.Fields.Count)
                 return false;
 
