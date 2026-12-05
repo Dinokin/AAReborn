@@ -152,6 +152,7 @@ public partial class CreatorScreen : Control
         ClearAccessoryThumbnails();
         ResetModelRuleSelection();
         ResetAccessoryGroups();
+        _decalGroups.Clear();
         ResetPropertyScroll();
         _previewMember = null;
         _previewOutdoorShoes = false;
@@ -299,6 +300,9 @@ public partial class CreatorScreen : Control
 
     private void DisplayCreatorMember(RosterMember member, bool reset)
     {
+        var appearance = VisibleSkinDecals(member.Appearance);
+        if (!ReferenceEquals(appearance, member.Appearance))
+            member = member with { Appearance = appearance };
         _preview.Display(member, _useCase, reset, outdoorShoes: _previewOutdoorShoes, previewOutfit: PreviewOutfit());
         for (int index = 0; index < _outfitGroups.Count; index++)
             if (!_outfitGroups[index].ShowInPreview)
@@ -347,10 +351,7 @@ public partial class CreatorScreen : Control
         if (Document.Accessories != previous.Accessories)
             _preview.SetAccessories(Document.Accessories);
         if (appearanceChanged)
-        {
-            _preview.UpdateAppearance(Document.Appearance);
-            _previewMember = _previewMember with { Appearance = Document.Appearance };
-        }
+            RefreshPreviewAppearance();
         bool campusDetailChanged = changes.Palette && (previous.EditedTan != Document.EditedTan || previous.Get("tanType") != Document.Get("tanType") || previous.Get("tanOpacity") != Document.Get("tanOpacity"));
         if (changes.Palette || changes.Shape || changes.EyeTextures)
         {
@@ -408,6 +409,12 @@ public partial class CreatorScreen : Control
         }
 
         return true;
+    }
+
+    private void RefreshPreviewAppearance()
+    {
+        _preview.UpdateAppearance(VisibleSkinDecals(Document.Appearance));
+        _previewMember = _previewMember! with { Appearance = Document.Appearance };
     }
 
     private void Guard(Action action)

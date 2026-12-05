@@ -381,6 +381,7 @@ public partial class CharacterPreview : TextureRect
 
     public override void _ExitTree()
     {
+        FinishSkinDecalDrag();
         FinishRuleDrag();
         EndCursorCapture();
         SetGazeTargetModel(null);
@@ -924,6 +925,7 @@ public partial class CharacterPreview : TextureRect
         }
         if (EditorInput)
         {
+            SamplePendingSkinDecal();
             _editorEyeOpenness = _photoActive ? _photoEyes : _nativeBlink.Update(delta);
             _animateFace?.Invoke(_editorEyeOpenness, _photoActive ? _photoMouth : 0, delta);
 
@@ -960,6 +962,9 @@ public partial class CharacterPreview : TextureRect
 
     public override void _Input(InputEvent inputEvent)
     {
+        if (_decalDrag is not null && !_decalTouch.HasValue && inputEvent is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left } decalRelease)
+            ReleaseSkinDecal(MakeCanvasPositionLocal(decalRelease.Position));
+
         if (_mouseModeBeforeDrag.HasValue && inputEvent is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left or MouseButton.Right } release && (release.ButtonMask & CameraDragButtons) == 0)
             EndCursorCapture();
 
@@ -978,7 +983,7 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        if (EditorInput && (PickPhotoBone(inputEvent) || HandleRuleGizmo(inputEvent)))
+        if (EditorInput && (HandleSkinDecalInput(inputEvent) || PickPhotoBone(inputEvent) || HandleRuleGizmo(inputEvent)))
         {
             AcceptEvent();
             return;
