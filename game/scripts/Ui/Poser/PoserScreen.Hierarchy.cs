@@ -14,6 +14,7 @@ public partial class PoserScreen
         internal readonly TreeItem Row = row;
         internal Node3D? Visual;
         internal string Error = "";
+        internal bool ExpandedForSearch;
     }
 
     private sealed record SceneEdit(int Index, PoserItem? Before, PoserItem? After)
@@ -26,11 +27,50 @@ public partial class PoserScreen
     private int _savedStep;
     private SceneEntry? _selected;
     private bool _selecting;
+    private string _hierarchyQuery = "";
     private PoserItem CurrentItem => _selected!.Item;
 
     private Node3D? VisualFor(Guid id)
     {
         return _byId.GetValueOrDefault(id)?.Visual;
+    }
+
+    private void FilterHierarchy(string search)
+    {
+        _hierarchyQuery = search.Trim();
+        for (var row = _treeRoot.GetFirstChild(); row is not null; row = row.GetNext())
+            FilterBranch(row);
+        if (_selected is { Row.Visible: false })
+            Select(null);
+    }
+
+    private bool FilterBranch(TreeItem row)
+    {
+        bool childMatches = false;
+        for (var child = row.GetFirstChild(); child is not null; child = child.GetNext())
+            childMatches |= FilterBranch(child);
+
+        var entry = _byId[RowId(row)];
+        bool expand = _hierarchyQuery.Length != 0 && childMatches;
+        if (expand && row.Collapsed)
+        {
+            entry.ExpandedForSearch = true;
+            row.Collapsed = false;
+        }
+        else if (!expand && entry.ExpandedForSearch)
+        {
+            entry.ExpandedForSearch = false;
+            row.Collapsed = true;
+        }
+        row.Visible = childMatches || entry.Item.Name.Contains(_hierarchyQuery, StringComparison.OrdinalIgnoreCase);
+
+        return row.Visible;
+    }
+
+    private void RefreshFilteredHierarchy()
+    {
+        if (_hierarchyQuery.Length != 0)
+            FilterHierarchy(_hierarchyQuery);
     }
 
     private void AddItem(PoserItem item, Node3D visual)
@@ -48,6 +88,7 @@ public partial class PoserScreen
             throw new InvalidDataException(entry.Error);
         }
         Record(new(entry.Row.GetIndex(), null, item));
+        RefreshFilteredHierarchy();
         Select(entry);
     }
 
@@ -159,6 +200,8 @@ public partial class PoserScreen
     private void Select(SceneEntry? entry)
     {
         FinishDrag();
+        if (entry is { Row.Visible: false })
+            ClearHierarchySearch();
         _selected = entry;
         _selecting = true;
         if (entry is null)
@@ -167,12 +210,22 @@ public partial class PoserScreen
         }
         else
         {
-            entry.Row.UncollapseTree();
+            entry.Row.GetParent().UncollapseTree();
             entry.Row.Select(0);
         }
         _selecting = false;
         RefreshInspector();
         PresentGizmo();
+    }
+
+    private void ClearHierarchySearch()
+    {
+        if (_search.Text.Length == 0 && _hierarchyQuery.Length == 0)
+            return;
+
+        _search.Clear();
+        if (_hierarchyQuery.Length != 0)
+            FilterHierarchy("");
     }
 
     private void Remove(SceneEntry entry)
@@ -206,6 +259,7 @@ public partial class PoserScreen
     {
         Record(new(entry.Row.GetIndex(), entry.Item, null) { Descendants = entry.Row.GetFirstChild() is null ? null : SnapshotChildren(entry.Row) });
         Remove(entry);
+        RefreshFilteredHierarchy();
     }
 
     private void DuplicateFromMenu()
@@ -265,6 +319,8 @@ public partial class PoserScreen
             entry.Pivot.Visible = !item.Hidden;
         if (visibilityChanged || replace || item.Name != previous.Name)
             UpdateRow(entry);
+        if (previous.ParentId != item.ParentId || previous.Name != item.Name)
+            RefreshFilteredHierarchy();
         if (visibilityChanged && entry.Row.GetFirstChild() is not null)
             foreach (var child in DescendantRows(entry.Row))
                 UpdateRowVisibility(_byId[RowId(child)]);
@@ -330,6 +386,7 @@ public partial class PoserScreen
         if (state is null)
         {
             Remove(_byId[(edit.Before ?? edit.After)!.Id]);
+            RefreshFilteredHierarchy();
         }
         else if (_byId.TryGetValue(state.Id, out var entry))
         {
@@ -344,6 +401,7 @@ public partial class PoserScreen
             if (edit.Descendants is not null)
                 foreach (var child in edit.Descendants)
                     Insert(child, -1);
+            RefreshFilteredHierarchy();
             Select(restored);
         }
         RefreshHistory();

@@ -110,6 +110,7 @@ public partial class PoserScreen
     private void AdoptScene(PoserItem[] items, string? path)
     {
         Select(null);
+        ClearHierarchySearch();
         _menuParent = Guid.Empty;
         while (_treeRoot.GetFirstChild() is { } row)
             Remove(_byId[RowId(row)]);

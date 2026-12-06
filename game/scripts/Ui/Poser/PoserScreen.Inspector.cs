@@ -130,6 +130,7 @@ public partial class PoserScreen
                     ActionButton("Choose material source XX…", ChooseHost);
                 break;
             case PoserItemKind.Character:
+                ActionButton("Relink…", RelinkCharacter);
                 break;
             case PoserItemKind.Light:
                 LightInspector(item);

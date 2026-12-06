@@ -1,6 +1,8 @@
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
+using AAReborn.Rendering;
+using AAReborn.Settings;
 using AAReborn.Ui.Creator;
 using Godot;
 
@@ -15,6 +17,7 @@ public partial class PoserScreen : Control
     private readonly Camera3D _editor = new() { Name = "EditorCamera", Far = 10000, Current = true };
     private readonly TextureRect _view = new() { Name = "EditorView", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
     private readonly Tree _tree = new() { Name = "SceneHierarchy", HideRoot = true, AllowRmbSelect = false };
+    private readonly LineEdit _search = new() { PlaceholderText = "Search hierarchy", AccessibilityName = "Search hierarchy", ClearButtonEnabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
     private readonly Control _menuLayer = new() { Visible = false, MouseFilter = MouseFilterEnum.Stop, FocusMode = FocusModeEnum.All, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
     private readonly PanelContainer _menu = new() { Name = "HierarchyMenu", CustomMinimumSize = new(HierarchyMenuWidth, 0), MouseFilter = MouseFilterEnum.Stop };
     private FocusBehaviorRecursiveEnum _previousMenuFocus;
@@ -75,7 +78,13 @@ public partial class PoserScreen : Control
         AddChild(hierarchy);
         var stack = new VBoxContainer();
         hierarchy.AddChild(stack);
-        stack.AddChild(new Label { Text = "Hierarchy" });
+        var searchBar = new HBoxContainer();
+        stack.AddChild(searchBar);
+        var add = new Button { Text = "+", TooltipText = "Add item", AccessibilityName = "Add item" };
+        searchBar.AddChild(add);
+        searchBar.AddChild(_search);
+        add.Pressed += OpenAddMenu;
+        _search.TextChanged += FilterHierarchy;
         stack.AddChild(new HSeparator());
         stack.AddChild(_tree);
         _tree.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
@@ -99,12 +108,21 @@ public partial class PoserScreen : Control
         _status.OffsetLeft = CreatorScreen.FloatingInset;
         _status.OffsetBottom = -CreatorScreen.FloatingInset;
         BuildHierarchyMenu();
+        ApplyViewportSettings(_stage);
+        ApplyViewportSettings(_shotView);
+        GameSettings.Instance.ValueChanged += RefreshGraphics;
+        GameSettings.Instance.WindowSettingsApplied += ResizeStage;
         toolbar.Resized += LayoutHierarchy;
         window.FocusExited += EndInteraction;
         window.FocusExited += CloseHierarchyMenu;
         CreatorScreen.BindEditorLayout(this, Layout);
         RefreshInspector();
         RefreshHistory();
+
+        void OpenAddMenu()
+        {
+            ShowHierarchyMenu(add.GlobalPosition + new Vector2(0, add.Size.Y), Guid.Empty);
+        }
 
         void Layout()
         {
@@ -130,7 +148,8 @@ public partial class PoserScreen : Control
 
     private void ResizeStage()
     {
-        _stage.Size = ((Vector2I)Size).Max(new Vector2I(PoserItem.MinimumOutputDimension, PoserItem.MinimumOutputDimension));
+        _stage.Size2DOverride = (Vector2I)Size;
+        _stage.Size = ViewportResolution.WindowPixels(GetWindow(), Size, Size);
         PresentGizmo();
     }
 
@@ -208,8 +227,35 @@ public partial class PoserScreen : Control
 
     private void OpenHierarchyMenu(Vector2 treePosition)
     {
+        var row = _tree.GetItemAtPosition(treePosition);
+        var target = row is not null && HitsHierarchyItem(row, treePosition) ? RowId(row) : Guid.Empty;
+        ShowHierarchyMenu(_tree.GetGlobalTransform() * treePosition, target);
+    }
+
+    private bool HitsHierarchyItem(TreeItem row, Vector2 position)
+    {
+        var cell = _tree.GetItemAreaRect(row, 0);
+        var button = _tree.GetItemAreaRect(row, 0, 0);
+        int depth = 1;
+        for (var parent = row.GetParent(); parent != _treeRoot; parent = parent.GetParent())
+            depth++;
+        float indent = depth * _tree.GetThemeConstant("item_margin") + _tree.GetThemeConstant("inner_item_margin_left");
+        var font = _tree.GetThemeFont("font");
+        var label = font.GetStringSize(row.GetText(0), fontSize: _tree.GetThemeFontSize("font_size"));
+        int iconWidth = row.GetIconMaxWidth(0);
+        float contentWidth = iconWidth + _tree.GetThemeConstant("icon_h_separation") + label.X;
+        bool rtl = _tree.IsLayoutRtl();
+        float x = rtl ? cell.End.X - position.X : position.X - cell.Position.X;
+        float available = rtl ? cell.End.X - button.End.X : button.Position.X - cell.Position.X;
+        float height = Mathf.Max(iconWidth, label.Y);
+
+        return x >= indent && x < Mathf.Min(indent + contentWidth, available - _tree.GetThemeConstant("button_margin")) && Mathf.Abs(position.Y - cell.GetCenter().Y) <= height / 2;
+    }
+
+    private void ShowHierarchyMenu(Vector2 globalPosition, Guid target)
+    {
         EndInteraction();
-        _menuParent = ParentAt(treePosition)?.Item.Id ?? Guid.Empty;
+        _menuParent = target;
         _addActions.Visible = _menuParent == Guid.Empty;
         _itemActions.Visible = !_addActions.Visible;
         var choices = _addActions.Visible ? _addActions : _itemActions;
@@ -223,7 +269,7 @@ public partial class PoserScreen : Control
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         _menuLayer.Show();
         _menu.ResetSize();
-        var position = _menuLayer.GetGlobalTransform().AffineInverse() * (_tree.GetGlobalTransform() * treePosition);
+        var position = _menuLayer.GetGlobalTransform().AffineInverse() * globalPosition;
         _menu.Position = position.Clamp(Vector2.Zero, (Size - _menu.Size).Max(Vector2.Zero));
         _menuLayer.GrabFocus(hideFocus: true);
     }
@@ -276,6 +322,8 @@ public partial class PoserScreen : Control
     public override void _ExitTree()
     {
         RenderingServer.FramePreDraw -= PrepareStageDraw;
+        GameSettings.Instance.ValueChanged -= RefreshGraphics;
+        GameSettings.Instance.WindowSettingsApplied -= ResizeStage;
         EndInteraction();
         GetWindow().FocusExited -= EndInteraction;
         GetWindow().FocusExited -= CloseHierarchyMenu;
