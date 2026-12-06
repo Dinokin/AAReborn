@@ -34,7 +34,7 @@ public partial class PoserScreen
                 var position = _tree.GetGlobalTransformWithCanvas() * _holdPosition;
                 if (!GetViewport().GuiEmbedSubwindows)
                     position = GetWindow().GetScreenTransform() * position;
-                OpenHierarchyMenu((Vector2I)position);
+                OpenHierarchyMenu((Vector2I)position, _holdPosition);
             }
         }
         if (_previousMouse.HasValue)
@@ -244,8 +244,13 @@ public partial class PoserScreen
             _gizmo.Hide();
             return;
         }
-        var pivot = _selected.Pivot.Transform;
-        var basis = _tool == ModelRuleTool.Move ? Basis.Identity : Basis.FromEuler(CurrentItem.Rotation * (Mathf.Pi / 180));
+        var pivot = _selected.Pivot.GlobalTransform;
+        var basis = Basis.Identity;
+        if (_tool != ModelRuleTool.Move)
+        {
+            var parentBasis = _selected.Pivot.GetParentNode3D()?.GlobalBasis ?? Basis.Identity;
+            basis = parentBasis * Basis.FromEuler(CurrentItem.Rotation * (Mathf.Pi / 180));
+        }
         _gizmo.Present(_editor, new Transform3D(basis, pivot.Origin), _tool);
     }
 
@@ -257,7 +262,7 @@ public partial class PoserScreen
         var delta = _gizmo.Drag(pixel);
         var next = _tool switch
         {
-            ModelRuleTool.Move => initial with { Position = initial.Position + delta },
+            ModelRuleTool.Move => initial with { Position = initial.Position + (_selected.Pivot.GetParentNode3D()?.GlobalBasis.Inverse() * delta ?? delta) },
             ModelRuleTool.Rotate => initial with { Rotation = (Basis.FromEuler(initial.Rotation * (Mathf.Pi / 180)) * Basis.FromEuler(delta)).GetEuler() * (180 / Mathf.Pi) },
             ModelRuleTool.Scale => initial with { Scale = LimitScale(initial.Scale + delta, initial.Scale) },
             _ => throw new ArgumentOutOfRangeException()
@@ -269,7 +274,7 @@ public partial class PoserScreen
         ApplyTransform(_selected);
         if (next.Kind == PoserItemKind.Camera)
         {
-            _shotCamera.Transform = _selected.Pivot.Transform;
+            _shotCamera.Transform = _selected.Pivot.GlobalTransform.Orthonormalized();
             _previewPending = true;
         }
         PresentGizmo();
@@ -295,7 +300,7 @@ public partial class PoserScreen
         _dragStart = null;
         if (_selected is not null && _selected.Item != initial)
         {
-            Record(new(_scene.IndexOf(_selected), initial, _selected.Item));
+            Record(new(_selected.Row.GetIndex(), initial, _selected.Item));
             RefreshInspector();
         }
     }
@@ -323,12 +328,12 @@ public partial class PoserScreen
         var end = _editor.ProjectPosition(pixel, _editor.Far);
         float nearest = float.PositiveInfinity;
         SceneEntry? marker = null;
-        foreach (var entry in _scene)
+        foreach (var entry in _byId.Values)
         {
             if (entry.Item.Kind is not (PoserItemKind.Camera or PoserItemKind.Light) || entry.Visual is null)
                 continue;
 
-            var position = entry.Pivot.Position;
+            var position = entry.Pivot.GlobalPosition;
             float distance = start.DistanceSquaredTo(position);
             if (distance < nearest && !_editor.IsPositionBehind(position) && _editor.UnprojectPosition(position).DistanceSquaredTo(pixel) <= markerHitRadius * markerHitRadius)
             {
@@ -368,8 +373,8 @@ public partial class PoserScreen
         }
 
         if (nearestMesh is not null)
-            foreach (var entry in _scene)
-                if (entry.Pivot.IsAncestorOf(nearestMesh))
+            foreach (var entry in _byId.Values)
+                if (entry.Visual == nearestMesh || entry.Visual?.IsAncestorOf(nearestMesh) == true)
                     return entry;
 
         return marker;

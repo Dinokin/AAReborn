@@ -64,6 +64,7 @@ public partial class PoserScreen
         name.TextSubmitted += SubmitName;
         name.FocusExited += SaveName;
         _properties.AddChild(new Label { Text = item.Kind.ToString() });
+        ParentField(entry);
         VectorFields(TransformField.Position, item.Position);
         VectorFields(TransformField.Rotation, item.Rotation);
         if (item.Kind == PoserItemKind.Object)

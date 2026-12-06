@@ -13,15 +13,15 @@ public partial class PoserScreen
     private string? _scenePath;
     private CardSheet? _discardSheet;
 
-    private void ChooseObject()
+    private void ChooseObject(Guid parent)
     {
-        PickFile("Import object", ObjectFilters, ImportObject);
+        PickFile("Import object", ObjectFilters, source => ImportObject(source, parent));
     }
 
-    private void ImportObject(string source)
+    private void ImportObject(string source, Guid parent)
     {
         var visual = LoadPickedObject(source, "", source);
-        AddItem(new PoserItem { Kind = PoserItemKind.Object, Name = Path.GetFileNameWithoutExtension(PoserObjectLoader.DisplayFileName(visual, source)), Source = source }, visual);
+        AddItem(new PoserItem { ParentId = parent, Kind = PoserItemKind.Object, Name = Path.GetFileNameWithoutExtension(PoserObjectLoader.DisplayFileName(visual, source)), Source = source }, visual);
     }
 
     private static bool IsFileError(Exception error)
@@ -76,7 +76,7 @@ public partial class PoserScreen
         if (item.HostSource.Length != 0 && !PoserObjectLoader.IsReplacement(replacement, item.Source))
             item = item with { HostSource = "" };
         if (entry.Item != item)
-            Record(new(_scene.IndexOf(entry), entry.Item, item));
+            Record(new(entry.Row.GetIndex(), entry.Item, item));
         UpdateEntry(entry, item, replacement);
         Select(entry);
     }
@@ -141,15 +141,16 @@ public partial class PoserScreen
     private void AdoptScene(PoserItem[] items, string? path)
     {
         Select(null);
-        for (int index = _scene.Count - 1; index >= 0; index--)
-            Remove(_scene[index]);
+        _menuParent = Guid.Empty;
+        while (_treeRoot.GetFirstChild() is { } row)
+            Remove(_byId[RowId(row)]);
         _history.Clear();
         _step = 0;
         _savedStep = 0;
         _scenePath = path;
         _treeRoot.SetText(0, path is null ? "Untitled scene" : Path.GetFileNameWithoutExtension(path));
         foreach (var item in items)
-            Insert(item, _scene.Count);
+            Insert(item, -1);
         RefreshHistory();
     }
 
@@ -166,10 +167,7 @@ public partial class PoserScreen
     {
         if (!path.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase))
             path += PoserSceneStore.Extension;
-        var items = new PoserItem[_scene.Count];
-        for (int index = 0; index < items.Length; index++)
-            items[index] = _scene[index].Item;
-        PoserSceneStore.Save(path, items);
+        PoserSceneStore.Save(path, SnapshotChildren(_treeRoot));
         _savedStep = _step;
         _scenePath = path;
         _treeRoot.SetText(0, Path.GetFileNameWithoutExtension(path));

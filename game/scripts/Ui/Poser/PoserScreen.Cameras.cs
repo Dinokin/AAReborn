@@ -41,7 +41,7 @@ public partial class PoserScreen
         }
     }
 
-    private void AddCamera()
+    private void AddCamera(Guid parent)
     {
         var item = new PoserItem
         {
@@ -50,6 +50,8 @@ public partial class PoserScreen
             Position = _editor.Position,
             Rotation = _editor.RotationDegrees
         };
+        if (parent != Guid.Empty)
+            item = item.RelativeTo(parent, _byId[parent].Pivot.GlobalTransform.AffineInverse() * _editor.GlobalTransform);
         AddItem(item, CameraMarker(item));
     }
 
@@ -124,7 +126,7 @@ public partial class PoserScreen
         var size = new Vector2I(Mathf.RoundToInt(item.Output.X * scale), Mathf.RoundToInt(item.Output.Y * scale));
         _shotView.Size = size;
         _previewImage.CustomMinimumSize = new(0, Mathf.Max(1, Mathf.RoundToInt(item.Output.Y * fitScale)));
-        _shotCamera.Transform = _selected.Pivot.Transform;
+        _shotCamera.Transform = _selected.Pivot.GlobalTransform.Orthonormalized();
         _shotCamera.Fov = item.Fov;
         _previewPending = true;
     }
@@ -137,7 +139,7 @@ public partial class PoserScreen
         _capturing = true;
         var capture = new SubViewport { World3D = _stage.World3D, Size = item.Output, RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
         AddChild(capture);
-        _captureCamera = new Camera3D { Transform = _selected.Pivot.Transform, Fov = item.Fov, Far = _editor.Far, CullMask = CameraCullMask, Current = true };
+        _captureCamera = new Camera3D { Transform = _selected.Pivot.GlobalTransform.Orthonormalized(), Fov = item.Fov, Far = _editor.Far, CullMask = CameraCullMask, Current = true };
         capture.AddChild(_captureCamera);
         try
         {
@@ -163,9 +165,9 @@ public partial class PoserScreen
         }
     }
 
-    private void AddLight()
+    private void AddLight(Guid parent)
     {
-        var item = new PoserItem { Kind = PoserItemKind.Light, Name = "Light", Position = new(0, 12, 4), Rotation = new(-45, 25, 0) };
+        var item = new PoserItem { ParentId = parent, Kind = PoserItemKind.Light, Name = "Light", Position = new(0, 12, 4), Rotation = new(-45, 25, 0) };
         AddItem(item, LightVisual(item));
     }
 
