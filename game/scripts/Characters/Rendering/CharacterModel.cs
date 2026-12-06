@@ -84,7 +84,7 @@ internal static partial class CharacterModel
         internal EncounterClothing? Clothing { get; init; }
     }
 
-    internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], ExtendedHairSlots>> BindShape, Action<Action<CharacterAppearanceSettings?>> BindAppearance, int PoseNumber, HashSet<string> TextureNames)
+    internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], RosterMember>> BindShape, Action<Action<CharacterAppearanceSettings?>> BindAppearance, int PoseNumber, HashSet<string> TextureNames)
     {
         internal Action<Action<CharacterFaceExpression, float?>>? BindPhotoFace { get; init; }
     }
@@ -701,22 +701,12 @@ internal static partial class CharacterModel
                 faceController?.SelectCardEyes(cardPose.Face);
 
             var creatorHairParts = new Dictionary<int, CreatorHairPart>();
-            var extraHairUpdates = new List<Action<Transform3D>>();
+            var creatorHairLayers = liveSliders ? new CreatorHairLayer[HairPartCount][] : null;
             for (var hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
             {
                 SelectHair(hairPartIndex, appearance);
-                if (overrides is null)
-                    continue;
-
-                var extras = overrides.ExtraHair(hairPartIndex);
-                for (var index = 0; index < extras.Count; index++)
-                {
-                    var extra = extras[index];
-                    var rigName = $"HairRig{hairPartIndex}_{extra.Slot}_{extra.Flip}_Extra{index}";
-                    var part = BuildHair(new(hairPartIndex, extra.Slot, extra.Flip), extra.Adjustment, rigName);
-                    if (part is not null)
-                        extraHairUpdates.Add(delta => part.Update(extra.Adjustment, delta));
-                }
+                if (overrides is not null)
+                    SelectHairLayers(hairPartIndex);
             }
 
             var creatorGlasses = new Dictionary<byte, List<MeshInstance3D>>();
@@ -910,12 +900,14 @@ internal static partial class CharacterModel
                 var headBase = head;
                 var creatorHeadDelta = Transform3D.Identity;
                 updateAauSliders = UpdateAauSliders;
-                bindShape((updatedCardFields, updatedHairSlots) =>
+                bindShape((updatedCardFields, updatedMember) =>
                 {
                     var changes = new OriginalCardFields.Changes(currentShape, updatedCardFields);
                     var previousHairSlots = hairSlots;
-                    hairSlots = updatedHairSlots;
+                    hairSlots = updatedMember.ModelHair;
                     bool hairPartsChanged = changes.HairParts || previousHairSlots != hairSlots;
+                    bool hairLayersChanged = overrides!.EditedExtraHair != updatedMember.EditedExtraHair;
+                    overrides.EditedExtraHair = updatedMember.EditedExtraHair;
                     if (changes.FaceLayers)
                     {
                         colors.RefreshFaceLayers(updatedCardFields);
@@ -945,7 +937,7 @@ internal static partial class CharacterModel
                         temporary.Free();
                     }
 
-                    var rigChanged = changes.Head || changes.Waist || changes.ChestSize || changes.Hair || hairPartsChanged;
+                    var rigChanged = changes.Head || changes.Waist || changes.ChestSize || changes.Hair || hairPartsChanged || hairLayersChanged;
                     if (rigChanged)
                     {
                         chest = updatedCardFields[OriginalCardFields.ChestSize];
@@ -984,9 +976,15 @@ internal static partial class CharacterModel
                                 part.Update(adjustment, delta);
                             }
 
-                            foreach (var update in extraHairUpdates)
-                                update(delta);
+                            for (int hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
+                            {
+                                if (hairLayersChanged)
+                                    SelectHairLayers(hairPartIndex);
+                                foreach (var layer in creatorHairLayers![hairPartIndex])
+                                    layer.Part?.Update(layer.Selection.Adjustment, delta);
+                            }
                             RefreshEditorAttachments();
+                            colors.UpdateHairGlossProjections();
                         });
                     }
                     else if (changes.Face || changes.Glasses)
@@ -1233,35 +1231,25 @@ internal static partial class CharacterModel
                 {
                     // Only the Creator shape callback updates hair and it always builds a rig.
                     var hairSkeleton = hairRig!.Skeleton;
-                    var adjusted = CharacterAppearanceMotion.AdjustHair(frames, hair.Motion, updatedHairLength);
-                    var posedFrames = FrameTransforms(hairRoot, headDelta * head, pose: adjusted);
-                    var restFrames = FrameTransforms(hairRoot, head, pose: adjusted);
-                    UpdateCreatorRest(hairSkeleton, restFrames);
-                    CharacterRig.ApplyModelPose(hairSkeleton, posedFrames);
+                    if (updatedHairLength != adjustment)
+                    {
+                        var adjusted = CharacterAppearanceMotion.AdjustHair(frames, hair.Motion, updatedHairLength);
+                        UpdateCreatorRest(hairSkeleton, FrameTransforms(hairRoot, head, pose: adjusted));
+                        adjustment = updatedHairLength;
+                    }
+                    else
+                    {
+                        hairSkeleton.ResetBonePoses();
+                    }
+                    int rootBone = hairRig.Find(hairRoot.Name);
+                    hairSkeleton.SetBonePose(rootBone, headDelta * hairSkeleton.GetBoneRest(rootBone));
                 }
             }
 
             void SelectHair(int hairPartIndex, ReadOnlySpan<byte> cardFields)
             {
                 if (creatorHairParts.Remove(hairPartIndex, out var previousHairPart))
-                {
-                    if (previousHairPart.RuleTargets is { } removed)
-                        ruleTargets!.Remove(removed);
-
-                    colors.ReleasePaletteMaterials(previousHairPart.Meshes);
-                    foreach (var mesh in previousHairPart.Meshes)
-                    {
-                        model.RemoveChild(mesh);
-                        mesh.Free();
-                    }
-
-                    if (previousHairPart.Rig is not null)
-                    {
-                        physics.RemoveCarrier(previousHairPart.Rig);
-                        model.RemoveChild(previousHairPart.Rig.Skeleton);
-                        previousHairPart.Rig.Skeleton.Free();
-                    }
-                }
+                    RemoveHair(previousHairPart);
 
                 var key = HairKey.FromCard(cardFields, hairSlots, hairPartIndex);
                 var adjustment = cardFields[OriginalCardFields.HairAdjust0 + hairPartIndex];
@@ -1269,6 +1257,64 @@ internal static partial class CharacterModel
                 var part = BuildHair(key, adjustment, rigName);
                 if (part is not null)
                     creatorHairParts[hairPartIndex] = part;
+            }
+
+            void SelectHairLayers(int hairPartIndex)
+            {
+                var selections = overrides!.ExtraHair(hairPartIndex);
+                var previous = creatorHairLayers?[hairPartIndex] ?? [];
+                var layers = creatorHairLayers is null || previous.Length == selections.Count ? previous : new CreatorHairLayer[selections.Count];
+                int oldEnd = previous.Length;
+                int newEnd = selections.Count;
+                while (oldEnd > 0 && newEnd > 0 && previous[oldEnd - 1].Selection == selections[newEnd - 1])
+                {
+                    oldEnd--;
+                    newEnd--;
+                }
+                if (oldEnd != newEnd && oldEnd < previous.Length)
+                    Array.Copy(previous, oldEnd, layers, newEnd, previous.Length - oldEnd);
+
+                for (int index = newEnd; index < oldEnd; index++)
+                    if (previous[index].Part is { } removed)
+                        RemoveHair(removed);
+
+                for (int index = 0; index < newEnd; index++)
+                {
+                    var selection = selections[index];
+                    var prior = index < oldEnd ? previous[index] : default;
+                    var part = prior.Part;
+                    var key = HairKey.FromPiece(hairPartIndex, selection);
+                    if (prior.Selection is null || HairKey.FromPiece(hairPartIndex, prior.Selection) != key)
+                    {
+                        if (part is not null)
+                            RemoveHair(part);
+                        var rigName = $"HairRig{hairPartIndex}_{selection.Slot}_{selection.Flip}_Extra{index}";
+                        part = BuildHair(key, selection.Adjustment, rigName);
+                    }
+                    if (creatorHairLayers is not null)
+                        layers[index] = new(selection, part);
+                }
+                if (creatorHairLayers is not null)
+                    creatorHairLayers[hairPartIndex] = layers;
+            }
+
+            void RemoveHair(CreatorHairPart part)
+            {
+                if (part.RuleTargets is { } removed)
+                    ruleTargets!.Remove(removed);
+
+                colors.ReleasePaletteMaterials(part.Meshes);
+                foreach (var mesh in part.Meshes)
+                {
+                    model.RemoveChild(mesh);
+                    mesh.Free();
+                }
+                if (part.Rig is not null)
+                {
+                    physics.RemoveCarrier(part.Rig);
+                    model.RemoveChild(part.Rig.Skeleton);
+                    part.Rig.Skeleton.Free();
+                }
             }
 
             void UpdateWardrobePart(int part)

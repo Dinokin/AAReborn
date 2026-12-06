@@ -624,7 +624,7 @@ public partial class CharacterPreview : TextureRect
             _model.ProcessMode = ProcessModeEnum.Disabled;
         }
     }
-    private Action<byte[], ExtendedHairSlots>? _updateShape;
+    private Action<byte[], RosterMember>? _updateShape;
     private Action<RosterMember>? _updateEyeTextures;
     internal Action<string?>? UpdateHairHighlight { get; private set; }
 
@@ -637,13 +637,10 @@ public partial class CharacterPreview : TextureRect
             _updatePalette?.Invoke(update.AppearanceFields, update.Member.EditedTan);
 
         if (update.Changes.Shape)
-            UpdateShape(update.AppearanceFields, update.Member.ModelHair);
-    }
-
-    private void UpdateShape(byte[] cardFields, ExtendedHairSlots hair)
-    {
-        _updateShape?.Invoke(cardFields, hair);
-        RefreshEditorMeshes();
+        {
+            _updateShape?.Invoke(update.AppearanceFields, update.Member);
+            RefreshEditorMeshes();
+        }
     }
 
     internal void UpdateAauSliders(AauSliderValue[] records)

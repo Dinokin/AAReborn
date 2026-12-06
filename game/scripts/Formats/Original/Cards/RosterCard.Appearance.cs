@@ -20,6 +20,7 @@ public static partial class RosterCard
     private static readonly Encoding AppearanceEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     internal sealed record SavedAppearance(CharacterAppearanceSettings? Settings, int? ExtendedPersonalityId, ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair)
     {
+        internal ImmutableDictionary<int, ImmutableDictionary<HairPieceIndex, int>>? ExtendedHairPieces { get; init; }
         internal ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>? AccessoriesByLook { get; init; }
         internal string AuthorName { get; init; } = "";
     }
@@ -31,6 +32,7 @@ public static partial class RosterCard
         AdditionalOutfits = 0x7374664F,
         ExtendedPersonality = 0x73726550,
         ExtendedHair = 0x72696148,
+        ExtendedHairPieces = 0x73635048,
         HairDyes = 0x73657944,
         SkinDecals = 0x6C636544,
         FaceThroughHair = 0x6B734D46,
@@ -97,6 +99,7 @@ public static partial class RosterCard
         int? extendedPersonality = null;
         string? authorName = null;
         ImmutableDictionary<int, ExtendedHairSlots>? extendedHair = null;
+        ImmutableDictionary<int, ImmutableDictionary<HairPieceIndex, int>>? extendedHairPieces = null;
         ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>? accessories = null;
         while (stream.Position < stream.Length)
         {
@@ -119,6 +122,9 @@ public static partial class RosterCard
                     break;
                 case AppearanceRecord.ExtendedHair when extendedHair is null:
                     extendedHair = ReadExtendedHair(reader);
+                    break;
+                case AppearanceRecord.ExtendedHairPieces when extendedHairPieces is null:
+                    extendedHairPieces = ReadExtendedHairPieces(reader);
                     break;
                 case AppearanceRecord.Accessories when accessories is null:
                     accessories = ReadAccessories(reader);
@@ -152,7 +158,7 @@ public static partial class RosterCard
             };
         CharacterMeshVisibility.Validate(settings);
 
-        return new(settings, extendedPersonality, extendedHair) { AccessoriesByLook = accessories, AuthorName = authorName ?? "" };
+        return new(settings, extendedPersonality, extendedHair) { ExtendedHairPieces = extendedHairPieces, AccessoriesByLook = accessories, AuthorName = authorName ?? "" };
     }
 
     private static ImmutableArray<SkinDecal> ReadSkinDecals(BinaryReader reader)
@@ -314,6 +320,40 @@ public static partial class RosterCard
         return hair.ToImmutable();
     }
 
+    private static ImmutableDictionary<int, ImmutableDictionary<HairPieceIndex, int>> ReadExtendedHairPieces(BinaryReader reader)
+    {
+        int count = ReadAppearanceCount(reader);
+        const int rowBytes = 3 * sizeof(int) + sizeof(byte);
+        if (count == 0 || count > (reader.BaseStream.Length - reader.BaseStream.Position) / rowBytes)
+            throw new InvalidDataException("Invalid extended hair piece count.");
+
+        var looks = new Dictionary<int, ImmutableDictionary<HairPieceIndex, int>.Builder>();
+        for (int row = 0; row < count; row++)
+        {
+            int look = reader.ReadInt32();
+            var piece = new HairPieceIndex(reader.ReadByte(), reader.ReadInt32());
+            int slot = reader.ReadInt32();
+            ValidateExtendedHairPiece(look, piece, slot);
+            if (!looks.TryGetValue(look, out var pieces))
+            {
+                pieces = ImmutableDictionary.CreateBuilder<HairPieceIndex, int>();
+                looks.Add(look, pieces);
+            }
+            if (!pieces.TryAdd(piece, slot))
+                throw new InvalidDataException("Duplicate extended hair piece.");
+        }
+
+        return looks.ToImmutableDictionary(
+            static look => look.Key,
+            static look => look.Value.ToImmutable());
+    }
+
+    private static void ValidateExtendedHairPiece(int look, HairPieceIndex piece, int slot)
+    {
+        if ((uint)look > MaximumAppearanceRows || (uint)piece.Part >= ExtendedHairSlots.Count || (uint)piece.Index >= MaximumAppearanceRows || slot <= byte.MaxValue)
+            throw new InvalidDataException("Invalid extended hair piece.");
+    }
+
     private static int ReadAppearanceCount(BinaryReader reader)
     {
         int count = reader.ReadInt32();
@@ -444,7 +484,7 @@ public static partial class RosterCard
     {
         WritePreviewArtwork(writer, preview);
 
-        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } or { Decals.IsEmpty: false } or { VisibleThroughHair: not FaceThroughHair.None } || member.Personality > byte.MaxValue || member.ExtendedHair is not null || member.AccessoriesByLook is not null || member.AuthorName.Length > 0)
+        if (member.Appearance is { MeshVisibility: not null } or { AdditionalOutfits.IsEmpty: false } or { HairDyes.IsEmpty: false } or { Decals.IsEmpty: false } or { VisibleThroughHair: not FaceThroughHair.None } || member.Personality > byte.MaxValue || member.ExtendedHair is not null || member.ExtendedHairPieces is { IsEmpty: false } || member.AccessoriesByLook is not null || member.AuthorName.Length > 0)
             WriteAppearance(writer, member);
 
         writer.Write(aauChunk);
@@ -508,6 +548,8 @@ public static partial class RosterCard
         }
         if (member.ExtendedHair is { } hair)
             WriteExtendedHair(payload, hair);
+        if (member.ExtendedHairPieces is { IsEmpty: false } hairPieces)
+            WriteExtendedHairPieces(payload, hairPieces);
         if (hasOutfits)
             WriteAdditionalOutfits(payload, member.Appearance!);
         if (member.Appearance?.Decals is { IsEmpty: false } decals)
@@ -571,6 +613,28 @@ public static partial class RosterCard
 
                 writer.Write(look);
                 writer.Write((byte)((int)HairPart.Front + part));
+                writer.Write(slot);
+            }
+        }
+    }
+
+    private static void WriteExtendedHairPieces(BinaryWriter writer, ImmutableDictionary<int, ImmutableDictionary<HairPieceIndex, int>> looks)
+    {
+        int count = 0;
+        foreach (var pieces in looks.Values)
+            count += pieces.Count;
+        if (count == 0)
+            return;
+
+        WriteAppearanceHeader(writer, AppearanceRecord.ExtendedHairPieces, count);
+        foreach (var (look, pieces) in looks)
+        {
+            foreach (var (piece, slot) in pieces)
+            {
+                ValidateExtendedHairPiece(look, piece, slot);
+                writer.Write(look);
+                writer.Write((byte)piece.Part);
+                writer.Write(piece.Index);
                 writer.Write(slot);
             }
         }

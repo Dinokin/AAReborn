@@ -18,7 +18,13 @@ internal sealed partial class CardModelOverrides
         if (overrideCardBytes is { Length: > 0 })
         {
             var previewByteCount = RosterCard.PreviewLength(overrideCardBytes);
-            overrides = AauCardMetadata.Read(overrideCardBytes, previewByteCount, styleIndex: style?.Index) is { } metadata ? new(metadata) : null;
+            if (AauCardMetadata.Read(overrideCardBytes, previewByteCount, styleIndex: style?.Index) is { } metadata)
+            {
+                if (member.ExtendedHairPieces?.GetValueOrDefault(style?.Index ?? 0) is { } extendedPieces)
+                    metadata.ApplyExtendedHairPieces(extendedPieces);
+
+                overrides = new(metadata);
+            }
         }
 
         if (appearance is not null)
@@ -55,6 +61,12 @@ internal sealed partial class CardModelOverrides
         {
             overrides ??= new CardModelOverrides();
             overrides.ApplyHairHighlight(hairHighlight);
+        }
+
+        if (member.EditedExtraHair is { } extraHair)
+        {
+            overrides ??= new CardModelOverrides();
+            overrides.EditedExtraHair = extraHair;
         }
 
         return overrides;

@@ -241,7 +241,7 @@ internal sealed partial class AauCardMetadata
                 case MetadataTag.HrA1:
                 case MetadataTag.HrA2:
                 case MetadataTag.HrA3:
-                    ReadExtraHair(reader, (int)(tag - MetadataTag.HrA0));
+                    ReadExtraHair(reader, (int)(tag - MetadataTag.HrA0), tagStart);
                     break;
                 case MetadataTag.Slds:
                     ReadSliders(reader, tagStart);

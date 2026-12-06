@@ -32,12 +32,14 @@ public sealed record RosterMember(string Family, string Given, int Gender, int C
     internal CharacterEmbeddedAsset[] EmbeddedAssets { get; init; } = [];
     internal CharacterAppearanceSettings? Appearance { get; init; }
     internal ImmutableDictionary<int, ExtendedHairSlots>? ExtendedHair { get; init; }
+    internal ImmutableDictionary<int, ImmutableDictionary<HairPieceIndex, int>>? ExtendedHairPieces { get; init; }
     internal string AuthorName { get; init; } = "";
     internal ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>? AccessoriesByLook { get; init; }
     internal ExtendedHairSlots ModelHair => HairForStyle(ActiveAauAppearance);
     internal AauTanEdits EditedTan { get; init; }
     internal AauEyeEdits? EditedAauEyes { get; init; }
     internal string? EditedHairHighlight { get; init; }
+    internal ImmutableDictionary<int, ImmutableArray<AauExtraHair>>? EditedExtraHair { get; init; }
     internal WardrobeOutfit[]? Wardrobe { get; init; }
     internal int Personality { get; init; } = UnassignedPersonality;
 
