@@ -52,6 +52,13 @@ public partial class GameRoot
             {
                 CancelExit();
             }
+            else if (_creator is not null)
+            {
+                if (_settings is null)
+                    return false;
+
+                _settings.CloseSettings();
+            }
             else
             {
                 OpenPrompt(PromptAction.Quit, _quitPanel);
