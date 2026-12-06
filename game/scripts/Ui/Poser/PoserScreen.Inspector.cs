@@ -119,8 +119,7 @@ public partial class PoserScreen
             VectorFields(_properties, TransformField.Scale, item.Scale);
         if (entry.Error.Length != 0)
             Wrapped(entry.Error);
-        if (item.Kind != PoserItemKind.Character)
-            _properties.AddChild(new HSeparator());
+        _properties.AddChild(new HSeparator());
         switch (item.Kind)
         {
             case PoserItemKind.Object:
@@ -130,6 +129,7 @@ public partial class PoserScreen
                     ActionButton("Choose material source XX…", ChooseHost);
                 break;
             case PoserItemKind.Character:
+                CharacterAppearanceFields(entry);
                 ActionButton("Relink…", RelinkCharacter);
                 break;
             case PoserItemKind.Light:

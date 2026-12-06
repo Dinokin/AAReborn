@@ -23,6 +23,13 @@ internal sealed class PhotoJointMarkers
     private Skeleton3D? _markerRig;
     private ulong _markerVersion;
     private string? _markerSelection;
+    internal bool ShowAll { get; private set; }
+
+    internal void SetShowAll(bool enabled)
+    {
+        ShowAll = enabled;
+        _markerRig = null;
+    }
 
     private static char SelectedHand(string bone)
     {
@@ -47,13 +54,20 @@ internal sealed class PhotoJointMarkers
     private void CollectPhotoMarkers(Skeleton3D rig, string selected)
     {
         ulong version = rig.GetVersion();
-        if (rig == _markerRig && version == _markerVersion && selected == _markerSelection)
+        if (rig == _markerRig && version == _markerVersion && (ShowAll || selected == _markerSelection))
             return;
 
         _markerRig = rig;
         _markerVersion = version;
         _markerSelection = selected;
         _jointMarkers.Clear();
+        if (ShowAll)
+        {
+            for (int index = 0, count = rig.GetBoneCount(); index < count; index++)
+                _jointMarkers.Add(new(rig.GetBoneName(index), index, FingerRadius));
+
+            return;
+        }
         bool includesSelection = false;
         foreach (string bone in MainPhotoJoints)
             Add(bone, JointRadius);
@@ -98,13 +112,26 @@ internal sealed class PhotoJointMarkers
     {
         CollectPhotoMarkers(rig, selected);
         var view = PhotoMarkerView(rig, camera, canvas.Size);
+        var selectedCenter = Vector2.Inf;
+        float selectedRadius = JointRadius;
         foreach (var marker in _jointMarkers)
         {
             var center = view.Project(rig, marker.Index);
             if (!center.IsFinite())
                 continue;
+            if (marker.Bone == selected)
+            {
+                selectedCenter = center;
+                selectedRadius = marker.Radius;
+                continue;
+            }
             canvas.DrawCircle(center, marker.Radius + 1, MarkerOutline, antialiased: true);
-            canvas.DrawCircle(center, marker.Radius, marker.Bone == selected ? SelectedMarker : MarkerFill, antialiased: true);
+            canvas.DrawCircle(center, marker.Radius, MarkerFill, antialiased: true);
+        }
+        if (selectedCenter.IsFinite())
+        {
+            canvas.DrawCircle(selectedCenter, selectedRadius + 1, MarkerOutline, antialiased: true);
+            canvas.DrawCircle(selectedCenter, selectedRadius, SelectedMarker, antialiased: true);
         }
     }
 

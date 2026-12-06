@@ -1,4 +1,6 @@
 using AAReborn.Formats.AA2U;
+using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -38,19 +40,83 @@ public partial class PoserScreen
 
         void ReplaceCard(CharacterCard card)
         {
-            var item = entry.Item with { Source = card.Path };
-            var actor = BuildCharacter(item);
-            if (entry.Item != item)
-                Record(new(entry.Row.GetIndex(), entry.Item, item));
-            UpdateEntry(entry, item, actor);
-            Select(entry);
+            ReplaceCharacter(entry, entry.Item with { Source = card.Path }, null);
         }
     }
 
-    private static Node3D BuildCharacter(PoserItem item)
+    private void ReplaceCharacter(SceneEntry entry, PoserItem item, CreatorDocument? document)
     {
-        var document = CreatorCardFile.LoadForEditor(item.Source);
-        return PoserCharacter.Create(document.ToMember(Path.GetFileName(item.Source)), item.Pose);
+        var actor = BuildCharacter(item, document);
+        item = actor.ResolveAppearance(item);
+        if (entry.Item != item)
+            Record(new(entry.Row.GetIndex(), entry.Item, item));
+        UpdateEntry(entry, item, actor);
+        Select(entry);
+    }
+
+    private static PoserCharacter BuildCharacter(PoserItem item, CreatorDocument? document = null)
+    {
+        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item);
+    }
+
+    private void CharacterAppearanceFields(SceneEntry entry)
+    {
+        var row = new HBoxContainer();
+        _properties.AddChild(row);
+        var styles = Picker("Style");
+        var states = Picker("Clothing state");
+        if (entry.Visual is not PoserCharacter actor)
+        {
+            styles.Disabled = true;
+            states.Disabled = true;
+            return;
+        }
+        var document = actor.Document;
+        for (int index = 0; index < document.StyleCount; index++)
+            styles.AddItem(document.StyleName(index), index);
+        styles.Select(entry.Item.StyleIndex);
+        styles.Disabled = document.StyleCount == 1;
+        foreach (var choice in CreatorCatalog.ClothingStates(document, WardrobeSlot.Uniform))
+            states.AddItem(choice.Name, choice.Id);
+        states.Select(states.GetItemIndex((int)entry.Item.Clothing));
+        styles.ItemSelected += ChangeStyle;
+        states.ItemSelected += ChangeClothing;
+
+        OptionButton Picker(string label)
+        {
+            var column = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            row.AddChild(column);
+            column.AddChild(new Label { Text = label });
+            var picker = new OptionButton { AccessibilityName = label, FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+            column.AddChild(picker);
+            return picker;
+        }
+
+        void ChangeStyle(long index)
+        {
+            ChangeAppearance(entry.Item with { StyleIndex = styles.GetItemId((int)index) });
+        }
+
+        void ChangeClothing(long index)
+        {
+            ChangeAppearance(entry.Item with { Clothing = (ClothingPreviewState)states.GetItemId((int)index) });
+        }
+
+        void ChangeAppearance(PoserItem item)
+        {
+            if (item == entry.Item)
+                return;
+
+            try
+            {
+                ReplaceCharacter(entry, item, document);
+            }
+            catch (Exception error) when (IsFileError(error))
+            {
+                RefreshInspector();
+                Notice(error.Message);
+            }
+        }
     }
 
     private static void ApplyCharacter(Node3D root, PoserItem item)
@@ -83,6 +149,7 @@ public partial class PoserScreen
         _jointControls = new()
         {
             Skeleton = actor.Rig,
+            Markers = _markerMap,
             Bone = actor.SelectedJoint,
             Tool = actor.JointTool,
             Mirror = actor.MirrorJoints,

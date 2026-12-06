@@ -73,29 +73,9 @@ public partial class CreatorScreen
         _nextPose.Disabled = number == _preview.LastEditorPoseNumber;
     }
 
-    // Preview state is deliberately separate from the saved outfit choice.
-    private CharacterModel.EncounterOutfit? PreviewOutfit()
-    {
-        if (_clothingState == (int)ClothingPreviewState.Dressed)
-        {
-            return null;
-        }
-
-        bool hideSkirt = _clothingState is (int)ClothingPreviewState.Naked or (int)ClothingPreviewState.Underwear;
-        int? socks = _clothingState == (int)ClothingPreviewState.Naked ? 0 : null;
-        int? shoes = hideSkirt ? 0 : null;
-
-        return new(
-            _clothingState,
-            false,
-            HideSkirt: hideSkirt,
-            Socks: socks,
-            Shoes: shoes);
-    }
-
     private void RefreshClothingStates()
     {
-        var states = ClothingStates();
+        var states = CreatorCatalog.ClothingStates(Document, (WardrobeSlot)_useCase);
         int selectedIndex = states.FindIndex(clothingState => clothingState.Id == _clothingState);
         if (selectedIndex < 0)
         {
@@ -119,43 +99,6 @@ public partial class CreatorScreen
 
         if (_clothingStatePicker.Selected != selectedIndex)
             _clothingStatePicker.Select(selectedIndex);
-    }
-
-    private readonly Dictionary<(int Gender, int Height, int Slot), List<CreatorCatalog.Choice>> _clothingStatesCache = [];
-
-    private List<CreatorCatalog.Choice> ClothingStates()
-    {
-        string heightKey = Document.Gender == 0 ? "maleHeight" : "height";
-        int bodyType = (int)Document.Get(heightKey);
-        int slot = Document.Wardrobe[_useCase].Style;
-        var outfitKey = (Document.Gender, bodyType, slot);
-        if (_clothingStatesCache.TryGetValue(outfitKey, out var cached))
-        {
-            return cached;
-        }
-
-        var clothingStates = new List<CreatorCatalog.Choice>
-        {
-            new((int)ClothingPreviewState.Dressed, "Dressed")
-        };
-        string prefix = Document.Gender == 0 ? "S00" : "A00";
-
-        foreach (var state in new CreatorCatalog.Choice[]
-        {
-            new((int)ClothingPreviewState.PartlyUndressed, "Partly undressed"),
-            new((int)ClothingPreviewState.Underwear, "Underwear")
-        })
-        {
-            string file = $"{prefix}_{slot:00}_{bodyType:00}_{state.Id:00}.xx";
-            if (Assets.Instance.ReadMember("jg2p01_00_00", file) is not null || Assets.Instance.ReadRegisteredMember("jg2p01_", file) is not null)
-            {
-                clothingStates.Add(state);
-            }
-        }
-        var nakedState = new CreatorCatalog.Choice((int)ClothingPreviewState.Naked, "Naked");
-        clothingStates.Add(nakedState);
-
-        return _clothingStatesCache[outfitKey] = clothingStates;
     }
 
     private void PlayVoicePreview()

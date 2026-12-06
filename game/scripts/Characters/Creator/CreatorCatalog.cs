@@ -43,6 +43,7 @@ internal static partial class CreatorCatalog
     private static Assets? _assetsOwner;
     private static readonly Dictionary<int, List<Hair>> HairCache = [];
     private static readonly Dictionary<int, List<Choice>> FaceCache = [];
+    private static readonly Dictionary<(int Gender, int Height, int Slot), List<Choice>> ClothingStatesCache = [];
     private static HashSet<string>? _modelNames;
     private static HashSet<string>? _textureNames;
     private static HashSet<string>? _packedBodyTextures;
@@ -209,10 +210,42 @@ internal static partial class CreatorCatalog
         _assetsOwner = Assets.Instance;
         HairCache.Clear();
         FaceCache.Clear();
+        ClothingStatesCache.Clear();
         _modelNames = null;
         _textureNames = null;
         _packedBodyTextures = null;
         NippleTextures.Clear();
+    }
+
+    internal static List<Choice> ClothingStates(CreatorDocument document, WardrobeSlot outfit)
+    {
+        CheckOwner();
+        string heightKey = document.Gender == 0 ? "maleHeight" : "height";
+        int bodyType = (int)document.Get(heightKey);
+        int slot = document.Wardrobe[(int)outfit].Style;
+        var outfitKey = (document.Gender, bodyType, slot);
+        if (ClothingStatesCache.TryGetValue(outfitKey, out var cached))
+            return cached;
+
+        var clothingStates = new List<Choice>(4)
+        {
+            new((int)ClothingPreviewState.Dressed, "Dressed")
+        };
+        string prefix = document.Gender == 0 ? "S00" : "A00";
+
+        AddAvailable(ClothingPreviewState.PartlyUndressed, "Partly undressed");
+        AddAvailable(ClothingPreviewState.Underwear, "Underwear");
+        clothingStates.Add(new((int)ClothingPreviewState.Naked, "Naked"));
+        ClothingStatesCache.Add(outfitKey, clothingStates);
+
+        return clothingStates;
+
+        void AddAvailable(ClothingPreviewState state, string label)
+        {
+            string file = $"{prefix}_{slot:00}_{bodyType:00}_{(int)state:00}.xx";
+            if (Assets.Instance.ReadMember("jg2p01_00_00", file) is not null || Assets.Instance.ReadRegisteredMember("jg2p01_", file) is not null)
+                clothingStates.Add(new((int)state, label));
+        }
     }
 
     internal static List<Choice> Faces(int gender)

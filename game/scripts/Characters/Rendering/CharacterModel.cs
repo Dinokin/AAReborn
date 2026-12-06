@@ -113,6 +113,15 @@ internal static partial class CharacterModel
         internal int? SkirtBranch { get; init; }
         internal bool CampusBarefoot { get; init; }
 
+        internal static EncounterOutfit? ForPreview(ClothingPreviewState clothing)
+        {
+            if (clothing == ClothingPreviewState.Dressed)
+                return null;
+
+            bool hideSkirt = clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear;
+            return new((int)clothing, false, HideSkirt: hideSkirt, Socks: clothing == ClothingPreviewState.Naked ? 0 : null, Shoes: hideSkirt ? 0 : null);
+        }
+
         internal static EncounterOutfit ForCampus(ClothingPreviewState clothing, CampusFootwearMode footwear, WardrobeOutfit outfit, int? skirtBranch)
         {
             var barefoot = clothing == ClothingPreviewState.Naked || footwear == CampusFootwearMode.Barefoot;

@@ -4,7 +4,7 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {
-    private readonly PhotoJointMarkers _jointMarkers = new();
+    internal PhotoJointMarkers JointMarkers { get; } = new();
     private Control? _photoMarkers;
     private MouseButton _markerButton;
     private int? _markerTouch;
@@ -25,7 +25,7 @@ public partial class CharacterPreview
     private void DrawPhotoMarkers()
     {
         if (PhotoBone is { } selected && PhotoSkeleton is { } rig)
-            _jointMarkers.Draw(_photoMarkers!, rig, _camera, selected);
+            JointMarkers.Draw(_photoMarkers!, rig, _camera, selected);
     }
 
     private bool PickPhotoBone(InputEvent input)
@@ -77,7 +77,7 @@ public partial class CharacterPreview
     {
         if (PhotoSkeleton is not { } rig)
             return false;
-        string? picked = _jointMarkers.Pick(point, rig, new(_camera, Size), selected);
+        string? picked = JointMarkers.Pick(point, rig, new(_camera, Size), selected);
         if (picked is null)
             return false;
 

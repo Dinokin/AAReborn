@@ -68,6 +68,7 @@ public partial class CreatorScreen
         state = new PhotoJointControls
         {
             Skeleton = _preview.PhotoSkeleton,
+            Markers = _preview.JointMarkers,
             Bone = _shotJoint,
             Tool = _shotJointTool,
             Mirror = _mirrorShot,
