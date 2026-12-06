@@ -1,3 +1,4 @@
+using AAReborn.Formats.AA2U;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -40,121 +41,170 @@ public partial class PoserScreen
         ((PoserCharacter)root).Apply(item.Pose);
     }
 
-    private void CharacterInspector(PoserItem item)
+    private PhotoJointControls? _jointControls;
+    private string? _mirrorBone;
+    private readonly PhotoLimbIk _limbIk = new();
+    private readonly PhotoJointMarkers _markerMap = new();
+    private readonly Control _markers = new() { Name = "PhotoJointMarkers", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+    private PoserCharacter? PosingActor => _jointControls is not null && _selected?.Visual is PoserCharacter actor && actor.IsVisibleInTree() ? actor : null;
+
+    private void CharacterInspector(PoserCharacter actor)
     {
-        var actor = (PoserCharacter)VisualFor(item.Id)!;
-        Number("Base pose", item.Pose.Clip, new(0, actor.LastClip, 1), ChangeClip);
-        var range = actor.FrameRange(item.Pose.Clip);
-        Number("Still frame", Mathf.Clamp(item.Pose.Frame, range.X, range.Y), new(range.X, range.Y, 0.1), ChangeFrame);
-        if (actor.Joints.Count > 0)
+        var pose = CurrentItem.Pose;
+        if (_characterTab == CharacterTab.Face)
         {
-            var joint = PosePicker("Joint");
-            int selected = 0;
-            for (int index = 0; index < actor.Joints.Count; index++)
-            {
-                var choice = actor.Joints[index];
-                joint.AddItem(choice.Label);
-                if (actor.SelectedJoint == choice.Bone)
-                    selected = index;
-            }
-            joint.Select(selected);
-            actor.SelectedJoint = actor.Joints[selected].Bone;
-            joint.ItemSelected += SelectJoint;
-            var rotation = item.Pose.JointDegrees.GetValueOrDefault(actor.SelectedJoint);
-            for (int axis = 0; axis < 3; axis++)
-            {
-                int component = axis;
-                Number($"Joint rotation {"XYZ"[axis]}", rotation[axis], new(-180, 180, 1), ChangeAxis);
-
-                void ChangeAxis(double amount)
-                {
-                    var pose = CurrentItem.Pose;
-                    var jointRotation = pose.JointDegrees.GetValueOrDefault(actor.SelectedJoint);
-                    jointRotation[component] = (float)amount;
-                    var joints = new Dictionary<string, Vector3>(pose.JointDegrees, StringComparer.Ordinal);
-                    if (jointRotation == Vector3.Zero)
-                        joints.Remove(actor.SelectedJoint);
-                    else
-                        joints[actor.SelectedJoint] = jointRotation;
-                    SetPose(pose with { JointDegrees = joints });
-                }
-            }
+            PhotoCharacterControls.BuildFace(_properties, pose.Face, ChangeFace);
+            return;
         }
 
-        AddExpression("Eye expression", PhotoExpression.EyeExpressions, item.Pose.Eyes, SetEyes);
-        Number("Brow expression", item.Pose.Brow, new(0, PhotoExpression.BrowExpressionCount - 1, 1), SetBrow);
-        AddExpression("Mouth expression", PhotoExpression.MouthExpressions, item.Pose.Mouth, SetMouth);
-        Number("Horizontal gaze", item.Pose.GazeDegrees.X, new(-PhotoExpression.GazeLimitDegrees.X, PhotoExpression.GazeLimitDegrees.X, 0.1), SetYaw);
-        Number("Vertical gaze", item.Pose.GazeDegrees.Y, new(-PhotoExpression.GazeLimitDegrees.Y, PhotoExpression.GazeLimitDegrees.Y, 0.1), SetPitch);
-
-        void SetPose(PoserPose pose)
+        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        _properties.AddChild(actions);
+        CreatorScreen.PhotoAction(actions, "Load pose…", ChoosePose);
+        CreatorScreen.PhotoAction(actions, "Save pose…", ChoosePoseDestination);
+        Button physics = null!;
+        physics = CreatorScreen.PhotoAction(actions, pose.PhysicsPaused ? "Resume physics" : "Pause physics", TogglePhysics);
+        _jointControls = new()
         {
-            EditItem(CurrentItem with { Pose = pose });
-        }
+            Skeleton = actor.Rig,
+            Bone = actor.SelectedJoint,
+            Tool = actor.JointTool,
+            Mirror = actor.MirrorJoints,
+            Selected = ChangeJoint,
+            Adjustment = Adjustment,
+            Rotate = Rotate,
+            ResetLimb = ResetLimb
+        };
+        PhotoCharacterControls.BuildPose(_properties, _jointControls);
+        Number("Base pose", pose.Clip, new(0, actor.LastClip, 1), ChangeClip);
+        var range = actor.FrameRange(pose.Clip);
+        Number("Still frame", pose.Frame, new(range.X, range.Y, .1), ChangeFrame);
 
-        void ChangeClip(double amount)
+        void ChangeFace(PhotoFaceSettings face)
         {
-            int clip = (int)amount;
-            SetPose(CurrentItem.Pose with { Clip = clip, Frame = actor.FrameRange(clip).X });
-            RefreshInspector();
+            SetCharacterPose(CurrentItem.Pose with { Face = face });
         }
 
         void ChangeFrame(double frame)
         {
-            SetPose(CurrentItem.Pose with { Frame = (float)frame });
+            SetCharacterPose(CurrentItem.Pose with { Frame = (float)frame });
         }
 
-        void SelectJoint(long index)
+        void ChangeClip(double clip)
         {
-            actor.SelectedJoint = actor.Joints[(int)index].Bone;
+            SetCharacterPose(CurrentItem.Pose with { Clip = (int)clip, Frame = actor.FrameRange((int)clip).X });
             RefreshInspector();
         }
 
-        void SetEyes(long expression)
+        void ChangeJoint(string? opposite)
         {
-            SetPose(CurrentItem.Pose with { Eyes = (int)expression });
+            actor.SelectedJoint = _jointControls!.Bone;
+            actor.JointTool = _jointControls.Tool;
+            actor.MirrorJoints = _jointControls.Mirror;
+            _mirrorBone = opposite;
+            PresentGizmo();
         }
 
-        void SetBrow(double expression)
+        Transform3D Adjustment()
         {
-            SetPose(CurrentItem.Pose with { Brow = (int)expression });
+            return actor.Adjustments.GetValueOrDefault(actor.SelectedJoint, Transform3D.Identity);
         }
 
-        void SetMouth(long expression)
+        void Rotate(Vector3 radians)
         {
-            SetPose(CurrentItem.Pose with { Mouth = (int)expression });
+            CharacterPreview.RotateJoint(actor.Adjustments, actor.SelectedJoint, _mirrorBone, radians);
+            SaveJointChanges(actor);
         }
 
-        void SetYaw(double degrees)
+        void ResetLimb()
         {
-            var pose = CurrentItem.Pose;
-            SetPose(pose with { GazeDegrees = pose.GazeDegrees with { X = (float)degrees } });
+            PhotoLimbIk.Reset(actor.Adjustments, actor.SelectedJoint, _mirrorBone);
+            SaveJointChanges(actor);
         }
 
-        void SetPitch(double degrees)
+        void TogglePhysics()
         {
-            var pose = CurrentItem.Pose;
-            SetPose(pose with { GazeDegrees = pose.GazeDegrees with { Y = (float)degrees } });
+            SetCharacterPose(CurrentItem.Pose with { PhysicsPaused = !CurrentItem.Pose.PhysicsPaused });
+            physics.Text = CurrentItem.Pose.PhysicsPaused ? "Resume physics" : "Pause physics";
         }
     }
 
-    private OptionButton PosePicker(string label)
+    private void SetCharacterPose(PoserPose pose)
     {
-        var row = new HBoxContainer();
-        _properties.AddChild(row);
-        row.AddChild(new Label { Text = label });
-        var picker = new OptionButton { AccessibilityName = label, FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(0, CreatorScreen.CreatorControlHeight) };
-        row.AddChild(picker);
-
-        return picker;
+        EditItem(CurrentItem with { Pose = pose });
     }
 
-    private void AddExpression(string label, PhotoExpression[] choices, int selected, OptionButton.ItemSelectedEventHandler change)
+    private void SaveJointChanges(PoserCharacter actor)
     {
-        var picker = PosePicker(label);
-        foreach (var choice in choices)
-            picker.AddItem(choice.Caption);
-        picker.Select(selected);
-        picker.ItemSelected += change;
+        SetCharacterPose(CurrentItem.Pose with { Joints = new Dictionary<string, Transform3D>(actor.Adjustments, StringComparer.Ordinal) });
+        _jointControls?.Refresh?.Invoke();
+    }
+
+    private void ChoosePose()
+    {
+        PickFile("Load pose", ["*.pose,*.scene,*.png ; AA2U poses and scenes ; image/png,application/json,application/octet-stream"], LoadCharacterPose);
+    }
+
+    private void ChoosePoseDestination()
+    {
+        PickFile("Save pose", ["*.pose ; Pose"], SaveCharacterPose, FileDialog.FileModeEnum.SaveFile);
+    }
+
+    private void SaveCharacterPose(string path)
+    {
+        var pose = CurrentItem.Pose;
+        new AauPhotoPose(pose.Clip, pose.Frame, new(pose.Joints, StringComparer.Ordinal), pose.Face.ToPose())
+            .Save(path.EndsWith(".pose", StringComparison.OrdinalIgnoreCase) ? path : path + ".pose");
+    }
+
+    private void LoadCharacterPose(string path)
+    {
+        var source = AauPhotoPose.ReadSource(path);
+        if (source.Count == 1)
+        {
+            Apply(source.ReadCharacter(0));
+            return;
+        }
+
+        var sheet = CharacterCardBrowser.OpenSheet(this, new("Choose a character pose", new(320, 0)), () => _characterSheet = null);
+        _characterSheet = sheet;
+        var picker = new OptionButton { AccessibilityName = "Scene character", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        sheet.Content.AddChild(picker);
+        for (int index = 0; index < source.Count; index++)
+            picker.AddItem($"Character {index + 1}");
+        CreatorScreen.DialogAction(sheet, "Load pose").Pressed += LoadSelected;
+
+        void LoadSelected()
+        {
+            try
+            {
+                Apply(source.ReadCharacter(picker.Selected));
+                sheet.Close();
+            }
+            catch (Exception error) when (IsFileError(error))
+            {
+                sheet.ShowError(error.Message);
+            }
+        }
+
+        void Apply(AauPhotoPose imported)
+        {
+            var actor = (PoserCharacter)_selected!.Visual!;
+            int clip = imported.Clip ?? CurrentItem.Pose.Clip;
+            if ((uint)clip > (uint)actor.LastClip)
+                throw new InvalidDataException("This pose uses a base animation unavailable on this character.");
+            var range = actor.FrameRange(clip);
+            var joints = new Dictionary<string, Transform3D>(imported.Joints.Count, StringComparer.Ordinal);
+            foreach (var (bone, transform) in imported.Joints)
+                if (actor.Rig.FindBone(bone) >= 0)
+                    joints.Add(bone, transform);
+            SetCharacterPose(CurrentItem.Pose with
+            {
+                Clip = clip,
+                Frame = Mathf.Clamp(imported.Frame ?? range.X, range.X, range.Y),
+                Joints = joints,
+                Face = CurrentItem.Pose.Face.FromPose(imported.Face)
+            });
+            RefreshInspector();
+        }
     }
 }

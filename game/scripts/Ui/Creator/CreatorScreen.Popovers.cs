@@ -38,6 +38,11 @@ public partial class CreatorScreen
             }
         };
 
+        return PopulateEditorPopover(overlay, _inspectorPanel, popoverSize, top ?? trigger.GetGlobalRect().Position.Y - GlobalPosition.Y);
+    }
+
+    internal static VBoxContainer PopulateEditorPopover(Control overlay, Control inspector, Vector2 popoverSize, float top)
+    {
         var panel = new PanelContainer
         {
             Name = "CreatorPopover",
@@ -47,11 +52,11 @@ public partial class CreatorScreen
         var style = Box(Surface, ControlBorder);
         panel.AddThemeStyleboxOverride("panel", style);
         overlay.AddChild(panel);
-        float maximumX = Size.X - popoverSize.X - PopoverInset;
-        float maximumY = Size.Y - popoverSize.Y - PopoverInset;
-        float desiredX = _inspectorPanel.Position.X - popoverSize.X - PopoverGap;
+        float maximumX = overlay.Size.X - popoverSize.X - PopoverInset;
+        float maximumY = overlay.Size.Y - popoverSize.Y - PopoverInset;
+        float desiredX = inspector.Position.X - popoverSize.X - PopoverGap;
         float x = Mathf.Clamp(desiredX, PopoverInset, maximumX);
-        float y = Mathf.Clamp(top ?? trigger.GetGlobalRect().Position.Y - GlobalPosition.Y, PopoverInset, maximumY);
+        float y = Mathf.Clamp(top, PopoverInset, maximumY);
         panel.Position = new(x, y);
 
         var margin = new MarginContainer();

@@ -18,6 +18,8 @@ public partial class PoserScreen : Control
     private readonly Control _menuLayer = new() { Visible = false, MouseFilter = MouseFilterEnum.Stop, FocusMode = FocusModeEnum.All, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
     private readonly PanelContainer _menu = new() { Name = "HierarchyMenu", CustomMinimumSize = new(HierarchyMenuWidth, 0), MouseFilter = MouseFilterEnum.Stop };
     private FocusBehaviorRecursiveEnum _previousMenuFocus;
+    private readonly VBoxContainer _addActions = new();
+    private readonly VBoxContainer _itemActions = new();
     private readonly EditorInspector _inspector = new() { Name = "Inspector", Visible = false };
     private VBoxContainer _properties => _inspector.Properties;
     private readonly ModelRuleGizmo _gizmo = new();
@@ -45,7 +47,7 @@ public partial class PoserScreen : Control
             BackgroundColor = new Color("47464b"),
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
             AmbientLightColor = Colors.White,
-            AmbientLightEnergy = 0.8f
+            AmbientLightEnergy = DefaultAmbientEnergy
         };
         _stage.AddChild(_gizmo);
         SetEditorLayer(_gizmo);
@@ -54,6 +56,9 @@ public partial class PoserScreen : Control
         _view.Texture = _stage.GetTexture();
         _view.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _view.GuiInput += StageInput;
+        _view.AddChild(_markers);
+        _markers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _markers.Draw += DrawJointMarkers;
         PrepareCameraPreview();
 
         var toolbar = new PanelContainer { Name = "SceneToolbar", Position = new(CreatorScreen.FloatingInset, CreatorScreen.FloatingInset) };
@@ -158,9 +163,10 @@ public partial class PoserScreen : Control
         _menuLayer.AddChild(_menu);
         _menu.AddThemeStyleboxOverride("panel", GetThemeStylebox("panel", "PopupMenu"));
         _menuLayer.GuiInput += DismissOutside;
-        var choices = new VBoxContainer();
-        choices.AddThemeConstantOverride("separation", 0);
-        _menu.AddChild(choices);
+        _addActions.AddThemeConstantOverride("separation", 0);
+        _itemActions.AddThemeConstantOverride("separation", 0);
+        _menu.AddChild(_addActions);
+        _menu.AddChild(_itemActions);
         var normal = new StyleBoxEmpty();
         var hover = (StyleBox)GetThemeStylebox("hover", "PopupMenu").Duplicate();
         float verticalPadding = GetThemeConstant("v_separation", "PopupMenu") * 0.5f;
@@ -172,26 +178,23 @@ public partial class PoserScreen : Control
             style.ContentMarginBottom = verticalPadding;
         }
         foreach (var kind in Enum.GetValues<PoserItemKind>())
+            MenuAction(_addActions, AddCaption(kind), () => AddFromMenu(kind));
+        MenuAction(_itemActions, "Duplicate", DuplicateFromMenu);
+        MenuAction(_itemActions, "Remove", RemoveFromMenu);
+
+        void MenuAction(VBoxContainer choices, string caption, Action action)
         {
             var button = new Button
             {
-                Text = AddCaption(kind),
+                Text = caption,
                 Alignment = HorizontalAlignment.Left
             };
             button.AddThemeStyleboxOverride("normal", normal);
             button.AddThemeStyleboxOverride("hover", hover);
             button.AddThemeStyleboxOverride("pressed", hover);
             choices.AddChild(button);
-            button.Pressed += () => AddFromMenu(kind);
+            button.Pressed += action;
         }
-        var first = choices.GetChild<Button>(0);
-        var last = choices.GetChild<Button>(-1);
-        first.FocusNeighborTop = first.GetPathTo(last);
-        last.FocusNeighborBottom = last.GetPathTo(first);
-        first.FocusPrevious = first.FocusNeighborTop;
-        last.FocusNext = last.FocusNeighborBottom;
-        _menuLayer.FocusNeighborBottom = _menuLayer.GetPathTo(first);
-        _menuLayer.FocusNeighborTop = _menuLayer.GetPathTo(last);
 
         void DismissOutside(InputEvent input)
         {
@@ -207,6 +210,15 @@ public partial class PoserScreen : Control
     {
         EndInteraction();
         _menuParent = ParentAt(treePosition)?.Item.Id ?? Guid.Empty;
+        _addActions.Visible = _menuParent == Guid.Empty;
+        _itemActions.Visible = !_addActions.Visible;
+        var choices = _addActions.Visible ? _addActions : _itemActions;
+        var first = choices.GetChild<Button>(0);
+        var last = choices.GetChild<Button>(-1);
+        first.FocusPrevious = first.FocusNeighborTop = first.GetPathTo(last);
+        last.FocusNext = last.FocusNeighborBottom = last.GetPathTo(first);
+        _menuLayer.FocusNeighborBottom = _menuLayer.GetPathTo(first);
+        _menuLayer.FocusNeighborTop = _menuLayer.GetPathTo(last);
         _previousMenuFocus = FocusBehaviorRecursive;
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         _menuLayer.Show();

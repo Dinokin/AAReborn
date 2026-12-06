@@ -112,6 +112,15 @@ internal sealed partial class ModelRuleGizmo : Node3D
         return handle;
     }
 
+    internal static Basis RotationAxes(Basis basis, Vector3 rotation)
+    {
+        // Each AA2U Euler component turns about the axis left by the preceding Y-X-Z rotations.
+        var yaw = basis * new Basis(Vector3.Up, rotation.Y);
+        var pitch = yaw * new Basis(Vector3.Right, rotation.X);
+
+        return new(yaw.X, basis.Y, pitch.Z);
+    }
+
     internal void Present(Camera3D camera, Transform3D pose, ModelRuleTool tool, bool? reflected = null)
     {
         _view = new(camera.GetCameraProjection(), camera.GetCameraTransform(), camera.GetViewport().GetVisibleRect().Size / 2, camera.Projection == Camera3D.ProjectionType.Orthogonal);

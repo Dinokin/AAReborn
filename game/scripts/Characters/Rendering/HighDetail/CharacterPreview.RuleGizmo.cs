@@ -188,10 +188,7 @@ public partial class CharacterPreview
             case ModelRuleTool.Move:
                 break;
             case ModelRuleTool.Rotate:
-                // Each AA2U Euler component turns about the axis left by the preceding Y-X-Z rotations.
-                var yaw = pose.Basis * new Basis(Vector3.Up, rotation.Y);
-                var pitch = yaw * new Basis(Vector3.Right, rotation.X);
-                pose.Basis = new Basis(yaw.X, pose.Basis.Y, pitch.Z);
+                pose.Basis = ModelRuleGizmo.RotationAxes(pose.Basis, rotation);
                 break;
             case ModelRuleTool.Scale:
                 pose.Basis *= Basis.FromEuler(rotation, EulerOrder.Yxz);

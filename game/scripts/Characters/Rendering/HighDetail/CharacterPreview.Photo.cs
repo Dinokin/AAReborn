@@ -61,17 +61,22 @@ public partial class CharacterPreview
         if (PhotoBone is not { } bone)
             return;
 
-        var local = PhotoJoints.GetValueOrDefault(bone, Transform3D.Identity);
-        var rotation = Basis.FromEuler(radians);
-        PhotoJoints[bone] = new(rotation.ScaledLocal(local.Basis.Scale), local.Origin);
-        if (PhotoMirrorBone is { } opposite)
-        {
-            var reflected = Basis.FlipX * rotation * Basis.FlipX;
-            var other = PhotoJoints.GetValueOrDefault(opposite, Transform3D.Identity);
-            PhotoJoints[opposite] = new(reflected.ScaledLocal(other.Basis.Scale), other.Origin);
-        }
+        RotateJoint(PhotoJoints, bone, PhotoMirrorBone, radians);
         _editorAnimation?.RefreshPose();
         PhotoRotationChanged?.Invoke();
+    }
+
+    internal static void RotateJoint(Dictionary<string, Transform3D> joints, string bone, string? mirrorBone, Vector3 radians)
+    {
+        var local = joints.GetValueOrDefault(bone, Transform3D.Identity);
+        var rotation = Basis.FromEuler(radians);
+        joints[bone] = new(rotation.ScaledLocal(local.Basis.Scale), local.Origin);
+        if (mirrorBone is { } opposite)
+        {
+            var reflected = Basis.FlipX * rotation * Basis.FlipX;
+            var other = joints.GetValueOrDefault(opposite, Transform3D.Identity);
+            joints[opposite] = new(reflected.ScaledLocal(other.Basis.Scale), other.Origin);
+        }
     }
 
     internal static CharacterFaceExpression NeutralPhotoFace()

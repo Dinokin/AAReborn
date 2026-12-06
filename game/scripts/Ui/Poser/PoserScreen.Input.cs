@@ -1,3 +1,4 @@
+using AAReborn.Rendering.Poser;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Poser;
 using AAReborn.Rendering;
@@ -14,6 +15,10 @@ public partial class PoserScreen
     private Input.MouseModeEnum? _previousMouse;
     private Vector2 _mouseOrigin;
     private PoserItem? _dragStart;
+    private bool _jointDragging;
+    private Vector3 _jointDragStart;
+    private Vector3 _jointDragDelta;
+    private int? _jointTouch;
     private int _gestureStep = -1;
     private const int TapSlop = 8;
     private const float HierarchyHoldSeconds = 0.5f;
@@ -59,6 +64,17 @@ public partial class PoserScreen
 
     public override void _Input(InputEvent input)
     {
+        if (_lightPopover is not null)
+        {
+            if (input.IsActionPressed("ui_cancel"))
+            {
+                CloseLightPicker();
+                GetViewport().SetInputAsHandled();
+            }
+            if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } pointer)
+                _gestureStep = pointer.Pressed ? _step : -1;
+            return;
+        }
         if (_menuLayer.Visible)
         {
             if (input.IsActionPressed("ui_cancel"))
@@ -150,7 +166,7 @@ public partial class PoserScreen
 
     private void StageInput(InputEvent input)
     {
-        if (HandleStageTouch(input))
+        if ((!_previousMouse.HasValue && _dragStart is null && PickJoint(input)) || HandleStageTouch(input))
         {
             _view.AcceptEvent();
             return;
@@ -168,9 +184,7 @@ public partial class PoserScreen
                 break;
             case MouseButton.Left:
                 GetViewport().GuiReleaseFocus();
-                if (_selected is not null && _gizmo.BeginDrag(button.Position))
-                    _dragStart = _selected.Item;
-                else
+                if (!BeginDrag(button.Position))
                     Select(PickAt(button.Position));
                 break;
             default:
@@ -205,9 +219,7 @@ public partial class PoserScreen
             {
                 _tap = !_touchView.Active;
                 _tapOrigin = touch.Position;
-                if (_tap && _selected is not null && _gizmo.BeginDrag(touch.Position))
-                    _dragStart = _selected.Item;
-                else
+                if (!_tap || !BeginDrag(touch.Position))
                     FinishDrag();
             }
             else
@@ -243,8 +255,85 @@ public partial class PoserScreen
         return true;
     }
 
+    private void DrawJointMarkers()
+    {
+        if (PosingActor is { } actor)
+            _markerMap.Draw(_markers, actor.Rig, _editor, actor.SelectedJoint);
+    }
+
+    private bool PickJoint(InputEvent input)
+    {
+        if (input is InputEventScreenTouch release && !release.Pressed && _jointTouch == release.Index)
+        {
+            _jointTouch = null;
+            return true;
+        }
+        if (input is InputEventScreenDrag drag && _jointTouch == drag.Index)
+            return true;
+        if (PosingActor is not { } actor)
+            return false;
+
+        Vector2 point;
+        bool inverse;
+        if (input is InputEventScreenTouch { Pressed: true, Canceled: false } touch && !_touchView.Active)
+        {
+            point = touch.Position;
+            inverse = touch.DoubleTap;
+        }
+        else if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } click && click.Device != InputEvent.DeviceIdEmulation)
+        {
+            point = click.Position;
+            inverse = click.ButtonIndex == MouseButton.Right;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (_markerMap.Pick(point, actor.Rig, new(_editor, _markers.Size), actor.SelectedJoint) is not { } bone)
+            return false;
+        if (input is InputEventScreenTouch finger)
+            _jointTouch = finger.Index;
+        if (!inverse)
+            _jointControls!.Pick?.Invoke(bone, ModelRuleTool.Rotate);
+        else if (PhotoLimbIk.PhotoIkEnd(bone) is { } end)
+            _jointControls!.Pick?.Invoke(end, ModelRuleTool.Move);
+
+        return true;
+    }
+
+    private bool BeginDrag(Vector2 point)
+    {
+        if (_selected is null || !_gizmo.BeginDrag(point))
+            return false;
+
+        _dragStart = _selected.Item;
+        if (PosingActor is { } actor)
+        {
+            _jointDragging = true;
+            _jointDragDelta = Vector3.Zero;
+            if (actor.JointTool == ModelRuleTool.Move)
+                _limbIk.Begin(actor.Rig, actor.Adjustments, actor.SelectedJoint, _mirrorBone);
+            else
+                _jointDragStart = actor.Adjustments.GetValueOrDefault(actor.SelectedJoint, Transform3D.Identity).Basis.GetEuler();
+        }
+        return true;
+    }
+
     private void PresentGizmo()
     {
+        var actor = PosingActor;
+        _markers.Visible = actor is not null;
+        if (actor is not null && actor.Rig.FindBone(actor.SelectedJoint) is >= 0 and var bone)
+        {
+            var anchor = actor.Rig.GlobalTransform * actor.Rig.GetBoneGlobalPose(bone);
+            bool reflected = actor.JointTool == ModelRuleTool.Rotate && anchor.Basis.Determinant() < 0;
+            var rotation = actor.Adjustments.GetValueOrDefault(actor.SelectedJoint, Transform3D.Identity).Basis.Orthonormalized();
+            anchor.Basis = actor.JointTool == ModelRuleTool.Move ? Basis.Identity : ModelRuleGizmo.RotationAxes(anchor.Basis.Orthonormalized() * rotation.Inverse(), rotation.GetEuler());
+            _gizmo.Present(_editor, anchor, actor.JointTool, reflected);
+            _markers.QueueRedraw();
+            return;
+        }
         if (_selected is null || !_selected.Pivot.IsVisibleInTree())
         {
             _gizmo.Hide();
@@ -266,6 +355,20 @@ public partial class PoserScreen
             return;
 
         var delta = _gizmo.Drag(pixel);
+        if (_jointDragging && PosingActor is { } actor)
+        {
+            if (!delta.IsFinite() || delta == _jointDragDelta)
+                return;
+            _jointDragDelta = delta;
+            if (actor.JointTool == ModelRuleTool.Move)
+                _limbIk.Move(delta, actor.Adjustments);
+            else
+                CharacterPreview.RotateJoint(actor.Adjustments, actor.SelectedJoint, _mirrorBone, _jointDragStart + delta);
+            actor.PreviewJoints();
+            _jointControls?.Refresh?.Invoke();
+            PresentGizmo();
+            return;
+        }
         var next = _tool switch
         {
             ModelRuleTool.Move => initial with { Position = initial.Position + (_selected.Pivot.GetParentNode3D()?.GlobalBasis.Inverse() * delta ?? delta) },
@@ -304,6 +407,13 @@ public partial class PoserScreen
 
         _gizmo.EndDrag();
         _dragStart = null;
+        if (_jointDragging)
+        {
+            _jointDragging = false;
+            if (_selected?.Visual is PoserCharacter actor && !_jointDragDelta.IsZeroApprox())
+                SaveJointChanges(actor);
+            return;
+        }
         if (_selected is not null && _selected.Item != initial)
         {
             Record(new(_selected.Row.GetIndex(), initial, _selected.Item));
@@ -314,6 +424,7 @@ public partial class PoserScreen
     private void EndInteraction()
     {
         _heldFinger = -1;
+        _jointTouch = null;
         _touchView.Reset();
         _tap = false;
         _gestureStep = -1;

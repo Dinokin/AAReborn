@@ -11,7 +11,6 @@ internal static class PoserObjectLoader
 {
     private static readonly StringName MissingMaterials = "poser_missing_materials";
     private static readonly StringName SourceName = "poser_source_name";
-    private static readonly StringName HostName = "poser_host_name";
     private static readonly StringName ReplacementFrame = "poser_replacement_frame";
 
     internal static Node3D Load(string source, string? hostSource)
@@ -39,11 +38,7 @@ internal static class PoserObjectLoader
             case ".xxo":
                 var frame = XxModel.DecodeReplacementFrame(bytes, asset.Name);
                 using (var host = string.IsNullOrEmpty(hostSource) ? null : new PoserAssetSource(hostSource))
-                {
                     root = LoadNative(frame, host is null ? null : ReadModel(host.Name, host.Read()), asset, host);
-                    if (host is not null)
-                        root.SetMeta(HostName, host.Name);
-                }
                 root.SetMeta(ReplacementFrame, true);
                 break;
             default:
@@ -64,10 +59,9 @@ internal static class PoserObjectLoader
         return ".xxo";
     }
 
-    internal static string DisplayFileName(Node3D? root, string path, bool host = false)
+    internal static string DisplayFileName(Node3D? root, string path)
     {
-        var key = host ? HostName : SourceName;
-        return root?.HasMeta(key) == true ? root.GetMeta(key).AsString() : Path.GetFileName(path);
+        return root?.HasMeta(SourceName) == true ? root.GetMeta(SourceName).AsString() : Path.GetFileName(path);
     }
 
     internal static bool IsReplacement(Node3D? root, string source)

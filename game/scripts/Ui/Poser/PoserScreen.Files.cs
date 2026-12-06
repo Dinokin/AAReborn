@@ -26,7 +26,7 @@ public partial class PoserScreen
 
     private static bool IsFileError(Exception error)
     {
-        return error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
+        return error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Text.Json.JsonException;
     }
 
     private void ChooseHost()
@@ -36,21 +36,6 @@ public partial class PoserScreen
         void ApplyHost(string path)
         {
             ReplaceAsset(CurrentItem with { HostSource = path }, path);
-        }
-    }
-
-    private void ChooseReplacement()
-    {
-        if (CurrentItem.Kind == PoserItemKind.Character)
-        {
-            RelinkCharacter();
-            return;
-        }
-        PickFile("Relink object", ObjectFilters, ReplaceObject);
-
-        void ReplaceObject(string path)
-        {
-            ReplaceAsset(CurrentItem with { Source = path }, path);
         }
     }
 
@@ -69,32 +54,16 @@ public partial class PoserScreen
         }
     }
 
-    private void ReplaceAsset(PoserItem item, string? picked = null)
+    private void ReplaceAsset(PoserItem item, string picked)
     {
         var entry = _byId[item.Id];
-        var replacement = item.Kind == PoserItemKind.Character ? BuildCharacter(item) : LoadPickedObject(item.Source, item.HostSource, picked ?? item.Source);
+        var replacement = LoadPickedObject(item.Source, item.HostSource, picked);
         if (item.HostSource.Length != 0 && !PoserObjectLoader.IsReplacement(replacement, item.Source))
             item = item with { HostSource = "" };
         if (entry.Item != item)
             Record(new(entry.Row.GetIndex(), entry.Item, item));
         UpdateEntry(entry, item, replacement);
         Select(entry);
-    }
-
-    private void RelinkCharacter()
-    {
-        EndInteraction();
-        CharacterCardBrowser.Open(OpenSheet, ReplaceCard);
-
-        CardSheet OpenSheet(string title, Vector2I size)
-        {
-            return _characterSheet = CharacterCardBrowser.OpenSheet(this, new(title, size), () => _characterSheet = null);
-        }
-
-        void ReplaceCard(AAReborn.Storage.Cards.CharacterCard card)
-        {
-            ReplaceAsset(CurrentItem with { Source = card.Path });
-        }
     }
 
     private void Guard(Action proceed)
