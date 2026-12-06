@@ -18,7 +18,6 @@ public partial class CreatorScreen
             AccessibilityName = "Card style",
             FitToLongestItem = false
         };
-        _stylePicker.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         footer.AddChild(_stylePicker);
         _stylePicker.ItemSelected += SelectCardStyle;
     }

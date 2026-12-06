@@ -8,7 +8,6 @@ public partial class CreatorScreen
     private const int PreferenceColumns = 2;
     private const int PreferenceHorizontalSeparation = 6;
     private const int PreferenceVerticalSeparation = 8;
-    private const int PreferenceFontSize = 11;
     private static readonly Vector2 PreferenceButtonMinimumSize = new(124, 26);
     private static readonly Vector2 ItemEditMinimumSize = new(0, 26);
     private static readonly Vector2 RandomItemMinimumSize = new(60, 26);
@@ -55,7 +54,6 @@ public partial class CreatorScreen
                     document => document.Set(preferenceKey, preferenceFlag));
             }
 
-            preferenceButton.AddThemeFontSizeOverride("font_size", PreferenceFontSize);
             preferenceButton.Toggled += OnToggled;
             grid.AddChild(preferenceButton);
         }
@@ -72,7 +70,7 @@ public partial class CreatorScreen
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", ChoiceRowSeparation);
         _properties.AddChild(row);
-        var caption = Text(row, label, ChromeControlFontSize);
+        var caption = Text(row, label);
         caption.CustomMinimumSize = new(InlineFieldLabelWidth, 0);
         caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         var edit = new LineEdit

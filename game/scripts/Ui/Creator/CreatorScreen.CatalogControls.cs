@@ -19,9 +19,7 @@ public partial class CreatorScreen
     private const int CatalogGridSeparation = 4;
     private const int CatalogTileWidth = 58;
     private const int CatalogTileHeight = 62;
-    private const int CatalogCaptionFontSize = 10;
     private const int LargeCaptionOutlineSize = 3;
-    private const int CatalogSelectionFontSize = 11;
     private const int CatalogCaptionLeft = -28;
     private const int CatalogCaptionTop = -18;
     private const int CatalogCaptionRight = -4;
@@ -41,7 +39,7 @@ public partial class CreatorScreen
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", CatalogNameSeparation);
         _properties.AddChild(row);
-        var caption = Text(row, label, ChromeControlFontSize);
+        var caption = Text(row, label);
         caption.CustomMinimumSize = new(InlineFieldLabelWidth, 0);
         caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         var edit = new LineEdit
@@ -198,7 +196,6 @@ public partial class CreatorScreen
         var trigger = new Button
         {
             Name = catalogField + "Selection",
-            CustomMinimumSize = new(0, largePreview ? LargeSelectionHeight : CatalogSelectionHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ToggleMode = true,
             MouseDefaultCursorShape = CursorShape.PointingHand
@@ -222,8 +219,8 @@ public partial class CreatorScreen
         };
         labels.AddThemeConstantOverride("separation", 0);
         row.AddChild(labels);
-        Text(labels, label, CatalogSelectionFontSize);
-        var selectionLabel = Text(labels, "", CatalogSelectionFontSize);
+        Text(labels, label);
+        var selectionLabel = Text(labels, "");
         selectionLabel.Modulate = Muted;
         selectionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         var miniature = new Button
@@ -238,7 +235,7 @@ public partial class CreatorScreen
             miniature.AddThemeStyleboxOverride("normal", new StyleBoxEmpty());
         miniature.AddThemeConstantOverride("icon_max_width", largePreview ? LargeMiniatureSize : CatalogMiniatureWidth);
         row.AddChild(miniature);
-        var arrow = Text(row, "›", NavigationFontSize);
+        var arrow = Text(row, "›");
         arrow.VerticalAlignment = VerticalAlignment.Center;
         int selectedChoiceId = selected;
 
@@ -274,6 +271,7 @@ public partial class CreatorScreen
         }
 
         RefreshSelection();
+        trigger.CustomMinimumSize = new(0, Mathf.Max(largePreview ? LargeSelectionHeight : CatalogSelectionHeight, labels.GetCombinedMinimumSize().Y + CatalogSelectionPadding * 2));
         trigger.Pressed += () => OpenCatalog(
             trigger,
             label,
@@ -359,7 +357,7 @@ public partial class CreatorScreen
         Label? selectionLabel = null;
         if (!searchable)
         {
-            selectionLabel = Text(content, "", CatalogSelectionFontSize);
+            selectionLabel = Text(content, "");
             selectionLabel.Modulate = Muted;
             selectionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         }
@@ -414,19 +412,17 @@ public partial class CreatorScreen
 
                     if (selectionLabel is not null)
                         selectionLabel.Text = choice.Name;
-                    foreach (var tile in grid.GetChildren().OfType<Button>())
-                    {
-                        bool active = tile == button;
-                        var tileStyle = ThumbnailStyle(active);
-                        tile.AddThemeStyleboxOverride("normal", tileStyle);
-                    }
+                    if (selectedButton is not null)
+                        selectedButton.ThemeTypeVariation = ThumbnailTheme;
+                    selectedButton = button;
+                    button.ThemeTypeVariation = SelectedThumbnailTheme;
                 };
             }
             if (selectionLabel is not null)
                 selectionLabel.Text = options.Find(option => option.Id == selected).Name ?? $"Unavailable ({selected})";
             if (grid.GetChildCount() == 0)
             {
-                Text(grid, "No matches", CatalogSelectionFontSize);
+                Text(grid, "No matches");
             }
             else
             {
@@ -474,6 +470,7 @@ public partial class CreatorScreen
         var button = new Button
         {
             Name = $"CatalogChoice{choice.Id}",
+            ThemeTypeVariation = choice.Id == selected ? SelectedThumbnailTheme : ThumbnailTheme,
             Text = caption is not null ? "…" : choice.Name,
             ExpandIcon = true,
             CustomMinimumSize = new(CatalogTileWidth, largePreview ? LargeTileHeight : CatalogTileHeight),
@@ -482,11 +479,8 @@ public partial class CreatorScreen
             TooltipText = choice.Name,
             MouseDefaultCursorShape = CursorShape.PointingHand
         };
-        bool active = choice.Id == selected;
-        var style = ThumbnailStyle(active);
-        button.AddThemeStyleboxOverride("normal", style);
         bool named = caption is not null && caption == choice.Name;
-        var text = Text(button, caption ?? "", CatalogCaptionFontSize);
+        var text = Text(button, caption ?? "", ThumbnailCaptionFontSize);
         text.MouseFilter = MouseFilterEnum.Ignore;
         if (largePreview)
         {

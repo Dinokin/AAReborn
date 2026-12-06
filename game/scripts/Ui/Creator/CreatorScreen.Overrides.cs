@@ -137,7 +137,7 @@ public partial class CreatorScreen
         {
             var row = new HBoxContainer();
             _properties.AddChild(row);
-            var caption = Text(row, label, ChromeControlFontSize);
+            var caption = Text(row, label);
             caption.CustomMinimumSize = new(SliderLabelWidth, CreatorRowHeight);
             caption.VerticalAlignment = VerticalAlignment.Center;
             var edit = OverridePathEdit(label.Replace(" ", ""), "", "");
@@ -237,7 +237,7 @@ public partial class CreatorScreen
         var files = Assets.Files;
         string root = Path.Combine(files.DataDirectory, "override");
         var content = OpenCreatorPopover(trigger, new Vector2(300, 300), InspectorPopoverTop);
-        var directory = Text(content, "override", ChromeControlFontSize);
+        var directory = Text(content, "override");
         var list = new ItemList { SizeFlagsVertical = SizeFlags.ExpandFill, AccessibilityName = "Override files" };
         content.AddChild(list);
         string folder = root;

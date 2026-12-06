@@ -91,7 +91,6 @@ public partial class CreatorScreen
             CustomMinimumSize = new(0, ModelRuleRowHeight * Math.Min(VisibleModelRuleRows, rules.Length) + PanelVerticalMargin * 2)
         };
         _properties.AddChild(list);
-        list.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         var root = list.CreateItem();
         _selectedModelRule = Math.Clamp(_selectedModelRule, 0, rules.Length - 1);
         TreeItem selected = null!;
@@ -255,7 +254,7 @@ public partial class CreatorScreen
             editor.AddChild(grid);
             grid.AddChild(new Control());
             foreach (char axis in ModelRuleAxes)
-                Text(grid, axis.ToString(), ChromeLabelFontSize).HorizontalAlignment = HorizontalAlignment.Center;
+                Text(grid, axis.ToString()).HorizontalAlignment = HorizontalAlignment.Center;
             AddAxes(RuleVector.Scale, current.Transform.Scale);
             AddAxes(RuleVector.Rotation, current.Transform.Rotation);
             AddAxes(RuleVector.Position, current.Transform.Translation);
@@ -348,7 +347,7 @@ public partial class CreatorScreen
 
             void AddAxes(RuleVector channel, Vector3 native)
             {
-                Text(grid, channel == RuleVector.Rotation ? "Rotation °" : channel.ToString(), ChromeControlFontSize);
+                Text(grid, channel == RuleVector.Rotation ? "Rotation °" : channel.ToString());
                 for (int axis = 0; axis < ModelRuleAxes.Length; axis++)
                 {
                     int component = axis;
@@ -440,7 +439,7 @@ public partial class CreatorScreen
         {
             var row = new HBoxContainer();
             editor.AddChild(row);
-            Text(row, label, ChromeControlFontSize).SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            Text(row, label).SizeFlagsHorizontal = SizeFlags.ExpandFill;
             ModelRuleNumber(row, label, amount.ToString(CultureInfo.CurrentCulture), write);
         }
 
@@ -515,7 +514,6 @@ public partial class CreatorScreen
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         number.AddThemeConstantOverride("minimum_character_width", RuleNumberMinimumCharacters);
-        number.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         parent.AddChild(number);
         string accepted = initial;
         number.FocusEntered += BeginNumber;

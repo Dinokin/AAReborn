@@ -12,7 +12,6 @@ public partial class CreatorScreen
     private const int AvailableModuleListHeight = 180;
     private const int ModuleDetailsHeight = 132;
     private const int ModuleDetailsLineSpacing = 3;
-    private static readonly Color ModuleDetailsBackground = new("1e2128");
 
     private void BuildModules()
     {
@@ -213,7 +212,7 @@ public partial class CreatorScreen
             SelectionEnabled = true,
             FocusMode = FocusModeEnum.All
         };
-        var panel = Box(ModuleDetailsBackground);
+        var panel = Box(SectionBody);
         panel.SetContentMarginAll(PanelHorizontalMargin);
         details.AddThemeStyleboxOverride("normal", panel);
         details.AddThemeColorOverride("default_color", Muted);

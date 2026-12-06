@@ -54,6 +54,8 @@ public partial class CreatorScreen : Control
     private const int PreviewSkirtPart = 4;
     private const int PreviewUnderwearPart = 6;
     private const int DefaultTextFontSize = 12;
+    private const int ThumbnailCaptionFontSize = 11;
+    private const int TitleFontSize = 15;
     private const int PanelCornerRadius = 6;
     private const int PanelHorizontalMargin = 8;
     private const int PanelVerticalMargin = 4;
@@ -102,7 +104,22 @@ public partial class CreatorScreen : Control
     private CreatorThumbnailWorker? _thumbnailWorker;
     private readonly List<Control> _continuousControls = [];
 
-    private static readonly Color Surface = new("202829"), Ink = new("f2f2ed"), Muted = new("b1bbb9"), Accent = new("a6e7cf");
+    internal const string AccentHex = "e7b877";
+    internal const string InkHex = "eeece8";
+    private static readonly Color Surface = new("242426");
+    private static readonly Color ControlFill = new("303033");
+    private static readonly Color SubtleBorder = new("454446");
+    private static readonly Color InputFill = new("1b1b1d");
+    private static readonly Color ControlBorder = new("585653");
+    private static readonly Color SelectionFill = new("584834");
+    private static readonly Color Accent = new(AccentHex);
+    private static readonly Color Ink = new(InkHex);
+    private static readonly Color InkOnAccent = new("241d16");
+    private static readonly Color Muted = new("bdbab5");
+    private static readonly Color DisabledInk = new("908e8c");
+    private static readonly Color Track = new("5d5a57");
+    private static readonly Color SectionHeader = new("1a191b");
+    private static readonly Color SectionBody = new("212022");
 
     public override void _Ready()
     {
@@ -483,13 +500,14 @@ public partial class CreatorScreen : Control
         }
     }
 
-    private static Label Text(Node parent, string text, int fontSize = DefaultTextFontSize)
+    private static Label Text(Node parent, string text, int? fontSize = null)
     {
         var label = new Label
         {
             Text = text
         };
-        label.AddThemeFontSizeOverride("font_size", fontSize);
+        if (fontSize is { } size)
+            label.AddThemeFontSizeOverride("font_size", size);
         parent.AddChild(label);
 
         return label;
@@ -500,7 +518,7 @@ public partial class CreatorScreen : Control
         var style = new StyleBoxFlat
         {
             BgColor = color,
-            BorderColor = border ?? new Color("414956"),
+            BorderColor = border ?? ControlBorder,
             CornerRadiusTopLeft = PanelCornerRadius,
             CornerRadiusTopRight = PanelCornerRadius,
             CornerRadiusBottomLeft = PanelCornerRadius,

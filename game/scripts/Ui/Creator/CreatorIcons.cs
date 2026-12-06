@@ -48,13 +48,13 @@ internal static class CreatorIcons
             "redo" => "<path d='M19 7a9 9 0 1 0 1 10M19 1v7h-7'/>",
             "play" => "<path d='M7 3v18l14-9z'/>",
             "dropdown" => "<path d='m5 9 7 7 7-7' stroke-width='3'/>",
-            "selected" => "<path d='m3 12 6 6 12-13' stroke='#a6e7cf' stroke-width='3'/>",
+            "selected" => $"<path d='m3 12 6 6 12-13' stroke='#{CreatorScreen.AccentHex}' stroke-width='3'/>",
             "empty" => "",
-            "knob" => "<circle cx='12' cy='12' r='8' fill='#f4f5f7' stroke='#f4f5f7'/>",
+            "knob" => $"<circle cx='12' cy='12' r='8' fill='#{CreatorScreen.InkHex}'/>",
             _ => "<circle cx='12' cy='12' r='8'/>"
         };
         using var image = new Image();
-        string svgText = $"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#edf0f5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>{paths}</g></svg>";
+        string svgText = $"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#{CreatorScreen.InkHex}' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>{paths}</g></svg>";
         float rasterScale = name switch
         {
             "knob" => KnobSvgScale,

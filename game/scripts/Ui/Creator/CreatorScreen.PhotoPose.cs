@@ -47,7 +47,7 @@ public partial class CreatorScreen
         eyePicker.ItemSelected += SelectEyes;
         var brows = PhotoRow(page, "Brow expression");
         var previous = BrowArrow(false);
-        var browNumber = Text(brows, "", ChromeControlFontSize);
+        var browNumber = Text(brows, "");
         var next = BrowArrow(true);
         previous.Pressed += () => ChangeBrow(-1);
         next.Pressed += () => ChangeBrow(1);
@@ -138,7 +138,7 @@ public partial class CreatorScreen
             var slider = new HSlider { AccessibilityName = label, MinValue = range.X, MaxValue = range.Y, Step = range.Y == 100 ? 1 : 0.1, Value = initial, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(60, CreatorControlHeight), Scrollable = false };
             row.AddChild(slider);
             BindPhotoGesture(slider);
-            var display = Text(row, Readout(initial), ChromeControlFontSize);
+            var display = Text(row, Readout(initial));
             display.CustomMinimumSize = new(36, 0);
             slider.ValueChanged += UpdateFace;
 
@@ -171,7 +171,7 @@ public partial class CreatorScreen
     {
         var row = new HBoxContainer();
         page.AddChild(row);
-        var caption = Text(row, label, ChromeControlFontSize);
+        var caption = Text(row, label);
         caption.CustomMinimumSize = new(106, CreatorRowHeight);
         caption.VerticalAlignment = VerticalAlignment.Center;
         return row;
@@ -238,7 +238,7 @@ public partial class CreatorScreen
             field.ValueChanged += Rotate;
         }
         var reset = PhotoAction(page, "Reset joint", ResetSelection);
-        var help = Text(page, OS.HasFeature("android") ? "Tap a joint to rotate it (FK). Double-tap a limb to move its hand or foot (IK)." : "Click a joint to rotate it (FK). Right-click a limb to move its hand or foot (IK).", ChromeControlFontSize);
+        var help = Text(page, OS.HasFeature("android") ? "Tap a joint to rotate it (FK). Double-tap a limb to move its hand or foot (IK)." : "Click a joint to rotate it (FK). Right-click a limb to move its hand or foot (IK).");
         help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         var tabs = page.GetParent().GetParent<TabContainer>();
         bones.ItemSelected += i => SelectJoint(names[(int)i].Bone, ModelRuleTool.Rotate);

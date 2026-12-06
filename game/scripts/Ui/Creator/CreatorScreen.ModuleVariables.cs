@@ -46,6 +46,7 @@ public partial class CreatorScreen
             TooltipText = module.Name,
             MouseFilter = MouseFilterEnum.Pass
         };
+        title.AddThemeFontSizeOverride("font_size", TitleFontSize);
         content.AddChild(title);
         var divider = new HSeparator();
         divider.AddThemeConstantOverride("separation", PanelBorderWidth);
@@ -193,9 +194,16 @@ public partial class CreatorScreen
         {
             error.Visible = invalid;
             if (invalid)
-                input.AddThemeStyleboxOverride("normal", Box(ModuleDetailsBackground, ModuleVariableError));
+            {
+                var invalidField = Box(SectionBody, ModuleVariableError);
+                input.AddThemeStyleboxOverride("normal", invalidField);
+                input.AddThemeStyleboxOverride("focus", invalidField);
+            }
             else
+            {
                 input.RemoveThemeStyleboxOverride("normal");
+                input.RemoveThemeStyleboxOverride("focus");
+            }
 
             input.AccessibilityDescribedByNodes = invalid ? [input.GetPathTo(error)] : [];
         }
