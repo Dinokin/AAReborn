@@ -121,8 +121,9 @@ public partial class PoserScreen
         return entry;
     }
 
-    private void InstallVisual(SceneEntry entry, Node3D? visual)
+    private void InstallVisual(SceneEntry entry, Node3D? visual, bool reuseCard = false)
     {
+        var previousActor = entry.Visual as PoserCharacter;
         if (entry.Visual is { } old)
         {
             entry.Pivot.RemoveChild(old);
@@ -135,14 +136,23 @@ public partial class PoserScreen
             entry.Visual = visual ?? entry.Item.Kind switch
             {
                 PoserItemKind.Object => PoserObjectLoader.Load(entry.Item.Source, entry.Item.HostSource),
-                PoserItemKind.Character => BuildCharacter(entry.Item),
+                PoserItemKind.Character => BuildCharacter(entry.Item, reuseCard ? previousActor?.Document : null),
                 PoserItemKind.Camera => CameraMarker(entry.Item),
                 PoserItemKind.Light => LightVisual(entry.Item),
                 _ => throw new InvalidDataException("Unknown scene item.")
             };
             entry.Pivot.AddChild(entry.Visual);
-            if (entry.Item.Kind == PoserItemKind.Character)
-                ApplyCharacter(entry.Visual, entry.Item);
+            if (entry.Visual is PoserCharacter actor)
+            {
+                entry.Item = actor.ResolveAppearance(entry.Item);
+                if (previousActor is not null && actor.Rig.FindBone(previousActor.SelectedJoint) >= 0)
+                {
+                    actor.SelectedJoint = previousActor.SelectedJoint;
+                    actor.JointTool = previousActor.JointTool;
+                    actor.MirrorJoints = previousActor.MirrorJoints;
+                }
+                ApplyCharacter(actor, entry.Item);
+            }
         }
         catch (Exception error) when (IsFileError(error))
         {
@@ -296,9 +306,9 @@ public partial class PoserScreen
     {
         var previous = entry.Item;
         entry.Item = item;
-        bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind;
+        bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.StyleIndex != item.StyleIndex || previous.Clothing != item.Clothing;
         if (replace)
-            InstallVisual(entry, replacement);
+            InstallVisual(entry, replacement, previous.Source == item.Source);
         else if (item.Kind == PoserItemKind.Character && previous.Pose != item.Pose && entry.Visual is not null)
             ApplyCharacter(entry.Visual, item);
         else if (entry.Visual is Light3D light)

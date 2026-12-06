@@ -1,5 +1,6 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
@@ -25,15 +26,22 @@ internal sealed partial class PoserCharacter : Node3D
 
     internal string SelectedJoint { get; set; } = "a01_J_Neck_03";
     internal int LastClip { get; private set; }
+    internal CreatorDocument Document { get; private init; } = null!;
+    private ClothingPreviewState Clothing { get; set; }
 
-    internal static PoserCharacter Create(RosterMember member, PoserPose pose)
+    internal static PoserCharacter Create(CreatorDocument document, PoserItem item)
     {
-        var actor = new PoserCharacter();
+        int previousStyle = document.StyleIndex;
+        document.SelectStyle((uint)item.StyleIndex < document.StyleCount ? item.StyleIndex : 0);
+        var actor = new PoserCharacter { Document = document };
         try
         {
+            actor.Clothing = ResolveClothing(document, item.Clothing);
+            var member = document.ToMember(Path.GetFileName(item.Source));
+            var pose = item.Pose;
             var controls = new CharacterModel.CreatorPreviewBinding(null, null, pose.Clip, null) { BindPhotoFace = setter => actor._setFace = setter };
             var built = CharacterModel.Build(member, (int)WardrobeSlot.Uniform, false, CharacterModel.WardrobePreviewMode.Poser, null,
-                bindFaceAnimation: animate => actor._animateFace = animate, creatorPreview: controls);
+                bindFaceAnimation: animate => actor._animateFace = animate, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
             actor.AddChild(built.Model);
             actor._animation = built.EditorAnimation ?? throw new InvalidDataException("The character's base pose animation is missing.");
             if (actor._setFace is null || actor._animateFace is null)
@@ -70,9 +78,26 @@ internal sealed partial class PoserCharacter : Node3D
         }
         catch
         {
+            document.SelectStyle(previousStyle);
             actor.Free();
             throw;
         }
+    }
+
+    internal PoserItem ResolveAppearance(PoserItem item)
+    {
+        return item.StyleIndex == Document.StyleIndex && item.Clothing == Clothing ? item : item with { StyleIndex = Document.StyleIndex, Clothing = Clothing };
+    }
+
+    private static ClothingPreviewState ResolveClothing(CreatorDocument document, ClothingPreviewState clothing)
+    {
+        if (clothing is ClothingPreviewState.Dressed or ClothingPreviewState.Naked)
+            return clothing;
+        foreach (var choice in CreatorCatalog.ClothingStates(document, WardrobeSlot.Uniform))
+            if (choice.Id == (int)clothing)
+                return clothing;
+
+        return ClothingPreviewState.Dressed;
     }
 
     private void MountAccessories(RosterMember member, CharacterModel.BuildResult built)

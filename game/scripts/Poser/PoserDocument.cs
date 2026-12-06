@@ -1,3 +1,4 @@
+using AAReborn.Characters.Appearance;
 using Godot;
 
 namespace AAReborn.Poser;
@@ -37,6 +38,8 @@ internal sealed record PoserItem
     internal string Source { get; init; } = "";
     internal string HostSource { get; init; } = "";
     internal PoserPose Pose { get; init; } = new();
+    internal int StyleIndex { get; init; }
+    internal ClothingPreviewState Clothing { get; init; } = ClothingPreviewState.Dressed;
     internal PoserLightKind LightKind { get; init; }
     internal Color LightColor { get; init; } = Colors.White;
     internal float Intensity { get; init; } = 1f;

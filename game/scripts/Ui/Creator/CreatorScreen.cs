@@ -326,7 +326,7 @@ public partial class CreatorScreen : Control
         var appearance = VisibleSkinDecals(member.Appearance);
         if (!ReferenceEquals(appearance, member.Appearance))
             member = member with { Appearance = appearance };
-        _preview.Display(member, _useCase, reset, outdoorShoes: _previewOutdoorShoes, previewOutfit: PreviewOutfit());
+        _preview.Display(member, _useCase, reset, outdoorShoes: _previewOutdoorShoes, previewOutfit: CharacterModel.EncounterOutfit.ForPreview((ClothingPreviewState)_clothingState));
         for (int index = 0; index < _outfitGroups.Count; index++)
             if (!_outfitGroups[index].ShowInPreview)
                 _preview.SetOutfitPreviewVisible(index, false);

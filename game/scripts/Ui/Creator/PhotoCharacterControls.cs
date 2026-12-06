@@ -10,6 +10,7 @@ namespace AAReborn.Ui.Creator;
 internal sealed class PhotoJointControls
 {
     internal required Skeleton3D? Skeleton { get; init; }
+    internal required PhotoJointMarkers Markers { get; init; }
     internal required string Bone { get; set; }
     internal ModelRuleTool Tool { get; set; }
     internal bool Mirror { get; set; }
@@ -179,22 +180,13 @@ internal static class PhotoCharacterControls
         if (state.Skeleton is not { } skeleton)
             return;
         var names = new List<JointChoice>();
-        for (int i = 0; i < skeleton.GetBoneCount(); i++)
-        {
-            string bone = skeleton.GetBoneName(i);
-            if (CreatorPoserNames.Find(bone) is { } label)
-                names.Add(new(label, bone));
-        }
-        names.Sort(static (left, right) => string.CompareOrdinal(left.Label, right.Label));
-        foreach (var (label, bone) in names)
-        {
-            bones.AddItem(label);
-            bones.SetItemMetadata(bones.ItemCount - 1, bone);
-        }
-        if (names.Count == 0)
-            return;
+        PopulateJoints();
+        var options = new HBoxContainer();
+        page.AddChild(options);
         var mirror = new CheckBox { Text = "Mirror joints", ButtonPressed = state.Mirror };
-        page.AddChild(mirror);
+        options.AddChild(mirror);
+        var showAll = new CheckBox { Text = "Display all bones", ButtonPressed = state.Markers.ShowAll };
+        options.AddChild(showAll);
         var fields = new SpinBox[3];
         for (int axis = 0; axis < fields.Length; axis++)
         {
@@ -208,17 +200,47 @@ internal static class PhotoCharacterControls
         help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         bones.ItemSelected += i => SelectJoint(names[(int)i].Bone, ModelRuleTool.Rotate);
         mirror.Toggled += ToggleMirror;
+        showAll.Toggled += ToggleAllBones;
+        state.Pick = SelectJoint;
+        state.Refresh = ShowRotation;
+        SelectJoint(state.Bone, state.Tool);
+
+        void PopulateJoints()
+        {
+            names.Clear();
+            bones.Clear();
+            for (int index = 0, count = skeleton.GetBoneCount(); index < count; index++)
+            {
+                string bone = skeleton.GetBoneName(index);
+                string? label = CreatorPoserNames.Find(bone);
+                if (label is not null || state.Markers.ShowAll || bone == state.Bone)
+                    names.Add(new(label ?? bone, bone));
+            }
+            names.Sort(static (left, right) => string.CompareOrdinal(left.Label, right.Label));
+            foreach (var (label, bone) in names)
+            {
+                bones.AddItem(label);
+                bones.SetItemMetadata(bones.ItemCount - 1, bone);
+            }
+        }
+
+        void ToggleAllBones(bool enabled)
+        {
+            state.Markers.SetShowAll(enabled);
+            PopulateJoints();
+            SelectJoint(state.Bone, state.Tool);
+        }
+
         void ToggleMirror(bool enabled)
         {
             state.Mirror = enabled;
             SelectJoint(state.Bone, state.Tool);
         }
-        state.Pick = SelectJoint;
-        state.Refresh = ShowRotation;
-        SelectJoint(state.Bone, state.Tool);
-
         void SelectJoint(string bone, ModelRuleTool tool)
         {
+            if (names.Count == 0)
+                return;
+
             int index = names.FindIndex(item => item.Bone == bone);
             if (index < 0)
             {

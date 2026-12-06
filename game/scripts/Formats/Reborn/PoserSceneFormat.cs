@@ -1,4 +1,5 @@
 using System.Text;
+using AAReborn.Characters.Appearance;
 using AAReborn.Poser;
 using Godot;
 
@@ -27,6 +28,7 @@ internal static class PoserSceneFormat
     private const byte HasParent = 0x80;
     private const byte HasShear = 0x40;
     private const byte Hidden = 0x20;
+    private const byte HasCharacterAppearance = 0x10;
     private static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
     private static readonly UTF8Encoding Encoding = new(false, true);
 
@@ -50,6 +52,8 @@ internal static class PoserSceneFormat
                 kind |= HasShear;
             if (item.Hidden)
                 kind |= Hidden;
+            if (item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Clothing != ClothingPreviewState.Dressed))
+                kind |= HasCharacterAppearance;
             writer.Write(kind);
             if (item.ParentId != Guid.Empty)
             {
@@ -70,6 +74,11 @@ internal static class PoserSceneFormat
                     break;
                 case PoserItemKind.Character:
                     WriteSource(writer, item.Source, directories);
+                    if ((kind & HasCharacterAppearance) != 0)
+                    {
+                        writer.Write(item.StyleIndex);
+                        writer.Write((byte)item.Clothing);
+                    }
                     WritePose(writer, item.Pose);
                     break;
                 case PoserItemKind.Light:
@@ -128,7 +137,7 @@ internal static class PoserSceneFormat
             {
                 Id = identity,
                 ParentId = parent,
-                Kind = (PoserItemKind)(kind & ~(HasParent | HasShear | Hidden)),
+                Kind = (PoserItemKind)(kind & ~(HasParent | HasShear | Hidden | HasCharacterAppearance)),
                 Hidden = (kind & Hidden) != 0,
                 Shear = (kind & HasShear) != 0 ? ReadVector(reader) : Vector3.Zero,
                 Name = reader.ReadString(),
@@ -136,10 +145,19 @@ internal static class PoserSceneFormat
                 Rotation = ReadVector(reader),
                 Scale = ReadVector(reader)
             };
+            bool hasAppearance = (kind & HasCharacterAppearance) != 0;
+            if (hasAppearance && item.Kind != PoserItemKind.Character)
+                throw new InvalidDataException("Only Poser characters can have a card style and clothing state.");
             items[index] = item.Kind switch
             {
                 PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories) },
-                PoserItemKind.Character => item with { Source = ReadSource(reader, directories), Pose = ReadPose(reader) },
+                PoserItemKind.Character => item with
+                {
+                    Source = ReadSource(reader, directories),
+                    StyleIndex = hasAppearance ? reader.ReadInt32() : 0,
+                    Clothing = hasAppearance ? (ClothingPreviewState)reader.ReadByte() : ClothingPreviewState.Dressed,
+                    Pose = ReadPose(reader)
+                },
                 PoserItemKind.Light => ReadLight(item, reader),
                 PoserItemKind.Camera => item with { Fov = reader.ReadSingle(), Output = new(reader.ReadInt32(), reader.ReadInt32()) },
                 _ => throw new InvalidDataException("Unknown Poser item type.")
@@ -172,6 +190,8 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Invalid Poser light settings.");
         if (item.Kind == PoserItemKind.Character && (item.Pose.Clip < 0 || !float.IsFinite(item.Pose.Frame) || item.Pose.Frame < 0))
             throw new InvalidDataException("Invalid Poser character pose or expression.");
+        if (item.Kind == PoserItemKind.Character && (item.StyleIndex < 0 || item.Clothing is not (ClothingPreviewState.Dressed or ClothingPreviewState.PartlyUndressed or ClothingPreviewState.Underwear or ClothingPreviewState.Naked)))
+            throw new InvalidDataException("Invalid Poser character style or clothing state.");
     }
 
     private static PoserItem ReadLight(PoserItem item, BinaryReader reader)
