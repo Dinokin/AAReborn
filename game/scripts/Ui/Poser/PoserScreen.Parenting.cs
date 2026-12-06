@@ -1,5 +1,4 @@
 using AAReborn.Poser;
-using AAReborn.Ui.Creator;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -107,51 +106,5 @@ public partial class PoserScreen
             entry.Row.MoveBefore(sibling);
         _selecting = false;
         entry.Pivot.Reparent((Node?)parent?.Pivot ?? _stage, keepGlobalTransform: false);
-    }
-
-    private void ParentField(SceneEntry entry)
-    {
-        var row = new HBoxContainer();
-        _properties.AddChild(row);
-        row.AddChild(new Label { Text = "Parent" });
-        var parent = _byId.GetValueOrDefault(entry.Item.ParentId);
-        var picker = new MenuButton
-        {
-            Text = parent?.Item.Name ?? "None",
-            AccessibilityName = "Parent",
-            Flat = false,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new(0, CreatorScreen.CreatorControlHeight),
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-        };
-        row.AddChild(picker);
-        var menu = picker.GetPopup();
-        menu.AboutToPopup += Fill;
-        menu.IndexPressed += Choose;
-
-        void Fill()
-        {
-            menu.Clear();
-            menu.AddRadioCheckItem("None");
-            menu.SetItemChecked(0, entry.Item.ParentId == Guid.Empty);
-            for (var candidate = _treeRoot.GetFirstChild(); candidate is not null;)
-            {
-                if (candidate == entry.Row)
-                {
-                    candidate = AfterBranch(candidate);
-                    continue;
-                }
-                menu.AddRadioCheckItem(candidate.GetText(0));
-                int index = menu.ItemCount - 1;
-                menu.SetItemMetadata(index, candidate.GetMetadata(0));
-                menu.SetItemChecked(index, candidate == parent?.Row);
-                candidate = candidate.GetNextInTree();
-            }
-        }
-
-        void Choose(long index)
-        {
-            ReparentItem(entry, index == 0 ? null : _byId[Guid.Parse(menu.GetItemMetadata((int)index).AsString())]);
-        }
     }
 }

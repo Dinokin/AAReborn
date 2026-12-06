@@ -8,16 +8,24 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private readonly record struct NumberRange(double Minimum, double Maximum, double Step);
+    private readonly record struct NumberRange(double Minimum, double Maximum, double Step, bool UnboundedEntry = false);
     private enum TransformField { Position, Rotation, Scale }
     private ModelRuleTool _tool;
+    private enum CharacterTab { Properties, Pose, Face }
+    private CharacterTab _characterTab;
 
     private void BuildTransformToolbar()
     {
         foreach (var tool in Enum.GetValues<ModelRuleTool>())
         {
+            AddTool(_inspector.Toolbar, tool);
+            AddTool(_inspector.Tabs, tool);
+        }
+
+        void AddTool(HBoxContainer row, ModelRuleTool tool)
+        {
             var button = new Button { Text = tool.ToString(), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseDefaultCursorShape = CursorShape.PointingHand };
-            _inspector.Toolbar.AddChild(button);
+            row.AddChild(button);
             button.Pressed += ChooseTool;
 
             void ChooseTool()
@@ -27,18 +35,51 @@ public partial class PoserScreen
                 PresentGizmo();
             }
         }
+
+        AddCharacterTab(CharacterTab.Properties, "ModelEdits");
+        AddCharacterTab(CharacterTab.Pose, "Body");
+        AddCharacterTab(CharacterTab.Face, "Face");
+
+        void AddCharacterTab(CharacterTab tab, string icon)
+        {
+            var button = CreatorScreen.ToolbarAction(_inspector.Toolbar, tab.ToString(), icon, ChooseTab);
+            button.Flat = false;
+            button.CustomMinimumSize = new(0, CreatorScreen.CategoryButtonHeight);
+            button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+
+            void ChooseTab()
+            {
+                FinishDrag();
+                _characterTab = tab;
+                RefreshInspector();
+                PresentGizmo();
+            }
+        }
     }
 
     private void UpdateTransformToolbar()
     {
-        bool canScale = CurrentItem.Kind == PoserItemKind.Object;
+        bool canScale = CurrentItem.Kind is PoserItemKind.Object or PoserItemKind.Character;
         if (_tool == ModelRuleTool.Scale && !canScale)
             _tool = ModelRuleTool.Move;
-        _inspector.Toolbar.GetChild<Button>((int)ModelRuleTool.Scale).Visible = canScale;
+        bool character = CurrentItem.Kind == PoserItemKind.Character;
+        bool canPose = _selected?.Visual is PoserCharacter;
+        _inspector.Tabs.Visible = character && (_characterTab == CharacterTab.Properties || !canPose);
+        if (_inspector.Tabs.Visible)
+            foreach (Button button in _inspector.Tabs.GetChildren())
+            {
+                bool active = button.GetIndex() == (int)_tool;
+                button.SetPressedNoSignal(active);
+                button.ThemeTypeVariation = active ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
+            }
         for (int index = 0; index < _inspector.Toolbar.GetChildCount(); index++)
         {
             var button = _inspector.Toolbar.GetChild<Button>(index);
-            bool active = (int)_tool == index;
+            bool characterTab = index > (int)ModelRuleTool.Scale;
+            button.Visible = characterTab ? character : !character && (index != (int)ModelRuleTool.Scale || canScale);
+            var tab = (CharacterTab)(index - (int)ModelRuleTool.Scale - 1);
+            button.Disabled = characterTab && tab != CharacterTab.Properties && !canPose;
+            bool active = characterTab ? tab == (canPose ? _characterTab : CharacterTab.Properties) : (int)_tool == index;
             button.SetPressedNoSignal(active);
             button.ThemeTypeVariation = active ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
         }
@@ -46,6 +87,9 @@ public partial class PoserScreen
 
     private void RefreshInspector()
     {
+        CloseLightPicker();
+        _jointControls = null;
+        _markers.Hide();
         _previewImage = null;
         foreach (var child in _properties.GetChildren())
         {
@@ -59,36 +103,33 @@ public partial class PoserScreen
 
         var item = entry.Item;
         UpdateTransformToolbar();
+        if (entry.Visual is PoserCharacter actor && _characterTab != CharacterTab.Properties)
+        {
+            CharacterInspector(actor);
+            _inspector.Fit();
+            return;
+        }
         var name = new LineEdit { Text = item.Name, AccessibilityName = "Item name", CustomMinimumSize = new(0, CreatorScreen.CreatorControlHeight) };
         _properties.AddChild(name);
         name.TextSubmitted += SubmitName;
         name.FocusExited += SaveName;
-        _properties.AddChild(new Label { Text = item.Kind.ToString() });
-        ParentField(entry);
-        VectorFields(TransformField.Position, item.Position);
-        VectorFields(TransformField.Rotation, item.Rotation);
-        if (item.Kind == PoserItemKind.Object)
-            VectorFields(TransformField.Scale, item.Scale);
+        VectorFields(_properties, TransformField.Position, item.Position);
+        VectorFields(_properties, TransformField.Rotation, item.Rotation);
+        if (item.Kind is PoserItemKind.Object or PoserItemKind.Character)
+            VectorFields(_properties, TransformField.Scale, item.Scale);
         if (entry.Error.Length != 0)
             Wrapped(entry.Error);
-        _properties.AddChild(new HSeparator());
+        if (item.Kind != PoserItemKind.Character)
+            _properties.AddChild(new HSeparator());
         switch (item.Kind)
         {
             case PoserItemKind.Object:
-                SourceFields(item);
                 if (entry.Visual is not null && PoserObjectLoader.MaterialNotice(entry.Visual) is { Length: > 0 } notice)
                     Wrapped(notice);
                 if (item.HostSource.Length != 0 || PoserObjectLoader.IsReplacement(entry.Visual, item.Source))
-                {
-                    if (item.HostSource.Length != 0)
-                        _properties.AddChild(new Label { Text = PoserObjectLoader.DisplayFileName(entry.Visual, item.HostSource, host: true), TooltipText = item.HostSource, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis });
                     ActionButton("Choose material source XX…", ChooseHost);
-                }
                 break;
             case PoserItemKind.Character:
-                SourceFields(item);
-                if (entry.Visual is not null && entry.Error.Length == 0)
-                    CharacterInspector(item);
                 break;
             case PoserItemKind.Light:
                 LightInspector(item);
@@ -99,7 +140,6 @@ public partial class PoserScreen
             default:
                 throw new ArgumentOutOfRangeException();
         }
-        ActionButton("Remove from scene", RemoveSelected);
         _inspector.Fit();
 
         void SubmitName(string submitted)
@@ -121,18 +161,11 @@ public partial class PoserScreen
 
     }
 
-    private void SourceFields(PoserItem item)
+    private void VectorFields(VBoxContainer fields, TransformField field, Vector3 coordinates)
     {
-        var source = new Label { Text = PoserObjectLoader.DisplayFileName(_selected?.Visual, item.Source), TooltipText = item.Source, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
-        _properties.AddChild(source);
-        ActionButton("Relink…", ChooseReplacement);
-    }
-
-    private void VectorFields(TransformField field, Vector3 coordinates)
-    {
-        _properties.AddChild(new Label { Text = field.ToString() });
+        fields.AddChild(new Label { Text = field.ToString() });
         var row = new HBoxContainer();
-        _properties.AddChild(row);
+        fields.AddChild(row);
         for (int axis = 0; axis < 3; axis++)
         {
             int component = axis;
@@ -200,5 +233,44 @@ public partial class PoserScreen
         var button = new Button { Text = caption, CustomMinimumSize = new(0, CreatorScreen.CreatorControlHeight) };
         _properties.AddChild(button);
         button.Pressed += action.Invoke;
+    }
+
+    private void SliderField(string caption, double current, NumberRange range, Action<double> change)
+    {
+        _properties.AddChild(new Label { Text = caption });
+        var row = new HBoxContainer();
+        _properties.AddChild(row);
+        var slider = new HSlider { AccessibilityName = caption, MinValue = range.Minimum, MaxValue = range.Maximum, Step = range.Step, Value = current, SizeFlagsHorizontal = SizeFlags.ExpandFill, Scrollable = false };
+        var field = new SpinBox { AccessibilityName = caption + " value", MinValue = range.Minimum, MaxValue = range.Maximum, AllowGreater = range.UnboundedEntry, AllowLesser = range.UnboundedEntry, Step = range.Step, Value = current };
+        row.AddChild(slider);
+        row.AddChild(field);
+        slider.ValueChanged += FromSlider;
+        slider.DragEnded += EndSlide;
+        field.ValueChanged += FromField;
+
+        void FromSlider(double amount)
+        {
+            current = amount;
+            field.SetValueNoSignal(amount);
+            change(amount);
+        }
+
+        void EndSlide(bool changed)
+        {
+            if (field.Value < range.Minimum || field.Value > range.Maximum)
+                FromSlider(slider.Value);
+        }
+
+        void FromField(double amount)
+        {
+            if (!float.IsFinite((float)amount))
+            {
+                field.SetValueNoSignal(current);
+                return;
+            }
+            current = amount;
+            slider.SetValueNoSignal(amount);
+            change(amount);
+        }
     }
 }

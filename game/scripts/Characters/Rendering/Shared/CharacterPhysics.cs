@@ -97,7 +97,7 @@ internal partial class CharacterPhysics : Node3D
         SetPhysicsProcess(!paused && _bodies.Count > 0);
     }
 
-    internal bool StaticPose { get; init; }
+    internal bool StaticPose { get; set; }
 
     internal bool IsCreatorPreview
     {

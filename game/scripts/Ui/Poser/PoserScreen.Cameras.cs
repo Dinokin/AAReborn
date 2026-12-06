@@ -16,6 +16,49 @@ public partial class PoserScreen
     private bool _previewPending;
     private bool _drawingPreview;
     private bool _editorDrawSuspended;
+    private const float DefaultAmbientEnergy = 0.8f;
+    private const float LocalLightRange = 35;
+    private bool _ambientDirty;
+    private Control? _lightPopover;
+    private Button? _colorSwatch;
+    private FocusBehaviorRecursiveEnum _previousColorFocus;
+
+    private void OpenLightPicker(Button swatch, ColorPicker picker)
+    {
+        EndInteraction();
+        _colorSwatch = swatch;
+        _previousColorFocus = FocusBehaviorRecursive;
+        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
+        var overlay = new Control { Name = "LightColorPopover", MouseFilter = MouseFilterEnum.Stop, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
+        _lightPopover = overlay;
+        AddChild(overlay);
+        overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        overlay.GuiInput += Dismiss;
+        var content = CreatorScreen.PopulateEditorPopover(overlay, _inspector, new(CreatorScreen.ColorPopoverWidth, 0), _inspector.Position.Y + _inspector.Tabs.Position.Y);
+        content.AddChild(picker);
+
+        void Dismiss(InputEvent input)
+        {
+            if (input is InputEventMouseButton { Pressed: true } or InputEventScreenTouch { Pressed: true })
+            {
+                overlay.AcceptEvent();
+                CloseLightPicker();
+            }
+        }
+    }
+
+    private void CloseLightPicker()
+    {
+        if (_lightPopover is not { } overlay)
+            return;
+        _lightPopover = null;
+        FocusBehaviorRecursive = _previousColorFocus;
+        overlay.Hide();
+        overlay.QueueFree();
+        _colorSwatch!.SetPressedNoSignal(false);
+        _colorSwatch.GrabFocus(hideFocus: true);
+        _colorSwatch = null;
+    }
 
     private void PrepareCameraPreview()
     {
@@ -26,6 +69,8 @@ public partial class PoserScreen
 
     private void PrepareStageDraw()
     {
+        if (_ambientDirty)
+            UpdateAmbientLight();
         // AA2 alpha sorting changes mesh offsets in the shared world. Draw each view with its own ordering.
         _drawingPreview = !_drawingPreview && _previewPending && _previewImage is not null && _captureCamera is null;
         bool suspend = _captureCamera is not null || _drawingPreview;
@@ -83,7 +128,7 @@ public partial class PoserScreen
 
     private void CameraInspector(PoserItem item)
     {
-        Number("Field of view", item.Fov, new(1, 179, 0.1), ChangeLens);
+        SliderField("Field of view", item.Fov, new(PoserItem.MinimumFov, PoserItem.MaximumFov, 0.1), ChangeLens);
         Number("Output width", item.Output.X, new(PoserItem.MinimumOutputDimension, PoserItem.MaximumOutputDimension, 1), ChangeWidth);
         Number("Output height", item.Output.Y, new(PoserItem.MinimumOutputDimension, PoserItem.MaximumOutputDimension, 1), ChangeHeight);
         _previewImage = new TextureRect
@@ -171,49 +216,128 @@ public partial class PoserScreen
         AddItem(item, LightVisual(item));
     }
 
-    private static Light3D LightVisual(PoserItem item)
+    private static Node3D LightVisual(PoserItem item)
     {
-        Light3D light = item.LightKind switch
+        Node3D visual = item.LightKind switch
         {
             PoserLightKind.Directional => new DirectionalLight3D(),
-            PoserLightKind.Point => new OmniLight3D { OmniRange = 35 },
+            PoserLightKind.Point => new OmniLight3D { OmniRange = LocalLightRange },
+            PoserLightKind.Spot => new SpotLight3D { SpotRange = LocalLightRange, SpotAngle = item.Fov / 2 },
+            PoserLightKind.Environment => new Node3D(),
             _ => throw new InvalidDataException("Unknown light type.")
         };
-        ApplyLight(light, item);
+        if (visual is Light3D light)
+            ApplyLight(light, item);
         var marker = new MeshInstance3D
         {
-            Mesh = new SphereMesh { Radius = 0.28f, Height = 0.56f },
+            Mesh = item.LightKind is PoserLightKind.Directional or PoserLightKind.Spot ? BeamGuide(item.LightKind, item.Fov) : new SphereMesh { Radius = 0.28f, Height = 0.56f },
             Layers = EditorLayer,
             MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Colors.LightYellow },
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
-        light.AddChild(marker);
+        visual.AddChild(marker);
 
-        return light;
+        return visual;
+    }
+
+    private static ImmediateMesh BeamGuide(PoserLightKind kind, float fov)
+    {
+        const float length = 2.5f;
+        const int segments = 32;
+        var mesh = new ImmediateMesh();
+        mesh.SurfaceBegin(Mesh.PrimitiveType.Lines);
+        var tip = Vector3.Forward * length;
+        Line(Vector3.Zero, tip);
+        for (int side = 0; side < 4; side++)
+        {
+            var radial = new Vector3(Mathf.Cos(side * Mathf.Pi / 2), Mathf.Sin(side * Mathf.Pi / 2), 0);
+            Line(tip, tip * 0.74f + radial * 0.27f);
+        }
+        if (kind == PoserLightKind.Spot)
+        {
+            float angle = Mathf.DegToRad(fov / 2);
+            var center = tip * Mathf.Cos(angle);
+            float radius = length * Mathf.Sin(angle);
+            var previous = center + Vector3.Right * radius;
+            for (int index = 1; index <= segments; index++)
+            {
+                float phase = Mathf.Tau * index / segments;
+                var point = center + radius * new Vector3(Mathf.Cos(phase), Mathf.Sin(phase), 0);
+                Line(previous, point);
+                if (index % (segments / 4) == 0)
+                    Line(Vector3.Zero, point);
+                previous = point;
+            }
+        }
+        mesh.SurfaceEnd();
+        return mesh;
+
+        void Line(Vector3 start, Vector3 end)
+        {
+            mesh.SurfaceAddVertex(start);
+            mesh.SurfaceAddVertex(end);
+        }
+    }
+
+    private static void ApplyCone(SpotLight3D spot, float fov)
+    {
+        spot.SpotAngle = fov / 2;
+        spot.GetChild<MeshInstance3D>(0).Mesh = BeamGuide(PoserLightKind.Spot, fov);
     }
 
     private static void ApplyLight(Light3D light, PoserItem item)
     {
         light.LightColor = item.LightColor;
-        light.LightEnergy = item.Intensity;
+        light.LightNegative = item.Intensity < 0;
+        light.LightEnergy = Mathf.Abs(item.Intensity);
+    }
+
+    private void UpdateAmbientLight()
+    {
+        _ambientDirty = false;
+        double red = 0, green = 0, blue = 0;
+        bool authored = false;
+        foreach (var entry in _byId.Values)
+        {
+            if (entry.Item.Kind != PoserItemKind.Light || entry.Item.LightKind != PoserLightKind.Environment)
+                continue;
+            authored = true;
+            if (!entry.Pivot.IsVisibleInTree())
+                continue;
+            var color = entry.Item.LightColor.SrgbToLinear();
+            red += (double)color.R * entry.Item.Intensity;
+            green += (double)color.G * entry.Item.Intensity;
+            blue += (double)color.B * entry.Item.Intensity;
+        }
+        double energy = Math.Max(0, Math.Max(red, Math.Max(green, blue)));
+        var environment = _stage.World3D.Environment;
+        environment.AmbientLightColor = energy > 0 ? new Color((float)(Math.Max(red, 0) / energy), (float)(Math.Max(green, 0) / energy), (float)(Math.Max(blue, 0) / energy)).LinearToSrgb() : Colors.White;
+        environment.AmbientLightEnergy = authored ? (float)Math.Min(energy, float.MaxValue) : DefaultAmbientEnergy;
+        _previewPending = true;
     }
 
     private void LightInspector(PoserItem item)
     {
         var kind = new OptionButton { AccessibilityName = "Light type", CustomMinimumSize = new(0, CreatorScreen.CreatorControlHeight) };
-        kind.AddItem("Directional", (int)PoserLightKind.Directional);
-        kind.AddItem("Point", (int)PoserLightKind.Point);
+        foreach (var type in Enum.GetValues<PoserLightKind>())
+            kind.AddItem(type.ToString(), (int)type);
         kind.Select(kind.GetItemIndex((int)item.LightKind));
         _properties.AddChild(kind);
         kind.ItemSelected += ChangeKind;
-        var color = new ColorPickerButton { Color = item.LightColor, Text = "Light color", EditAlpha = false, CustomMinimumSize = new(0, CreatorScreen.CreatorControlHeight) };
-        _properties.AddChild(color);
-        color.ColorChanged += ChangeColor;
-        Number("Intensity", item.Intensity, new(0, 64, 0.05), ChangeIntensity);
+        CreatorScreen.BuildColorField(_properties, "Light color", new("Light color", item.LightColor, ChangeColor), OpenLightPicker);
+        SliderField("Intensity", item.Intensity, new(0, 10, .01, true), ChangeIntensity);
+        if (item.LightKind == PoserLightKind.Spot)
+            SliderField("Field of view", item.Fov, new(PoserItem.MinimumFov, PoserItem.MaximumFov, .1), ChangeCone);
 
         void ChangeKind(long index)
         {
             EditItem(CurrentItem with { LightKind = (PoserLightKind)kind.GetItemId((int)index) });
+            RefreshInspector();
+        }
+
+        void ChangeCone(double fov)
+        {
+            EditItem(CurrentItem with { Fov = (float)fov });
         }
 
         void ChangeColor(Color tint)

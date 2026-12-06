@@ -26,7 +26,7 @@ public partial class CreatorScreen
     private const int CompactColorWidth = 160;
     private const int CompactColorHeight = 120;
     private const int CompactHueWidth = 14;
-    private const int ColorPopoverWidth = 250;
+    internal const int ColorPopoverWidth = 250;
     private const int HairPartCount = 4;
     private const int HairPartSeparation = 6;
     private const int HairPartButtonHeight = 24;
@@ -36,7 +36,7 @@ public partial class CreatorScreen
     private const int SliderWidth = 72;
     private const int SliderNumberWidth = 48;
     private const int FullOpacityPercent = 100;
-    private const int CreatorRowHeight = 24;
+    internal const int CreatorRowHeight = 24;
     private const int ChoiceRowSeparation = 6;
     private const int InlineFieldLabelWidth = 70;
     private const int RgbHexInputLength = 7;
@@ -1173,21 +1173,41 @@ public partial class CreatorScreen
                 d => d.Set(key, selectedColor)));
     }
 
-    private readonly record struct ColorControlRow(HBoxContainer Row, Action<Color> Display);
+    internal readonly record struct ColorControlRow(HBoxContainer Row, Action<Color> Display);
+    internal readonly record struct ColorFieldBinding(string Label, Color Initial, Action<Color> Changed);
 
     private ColorControlRow ColorControl(string label, uint packedColor, Action<uint> changed, VBoxContainer? section = null)
     {
+        return BuildColorField(section ?? _properties, section is null ? label : "Color", new(label, CharacterModel.ReadAppearanceColor(packedColor), SetColor), Open);
+
+        void SetColor(Color selected)
+        {
+            changed(0xff000000 | (uint)selected.R8 << 16 | (uint)selected.G8 << 8 | (uint)selected.B8);
+        }
+
+        void Open(Button swatch, ColorPicker picker)
+        {
+            var content = OpenCreatorPopover(swatch, new(ColorPopoverWidth, 0), InspectorPopoverTop);
+            content.AccessibilityName = label;
+            content.AddChild(picker);
+            if (_photoPanel is null)
+                _continuousControls.Add(picker);
+        }
+    }
+
+    internal static ColorControlRow BuildColorField(VBoxContainer parent, string caption, ColorFieldBinding field, Action<Button, ColorPicker> open)
+    {
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", ChoiceRowSeparation);
-        (section ?? _properties).AddChild(row);
-        var text = Text(row, section is null ? label : "Color");
+        parent.AddChild(row);
+        var text = Text(row, caption);
         text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         text.VerticalAlignment = VerticalAlignment.Center;
         var swatch = new Button
         {
             CustomMinimumSize = ColorControlSize,
             ToggleMode = true,
-            AccessibilityName = $"Edit {label}",
+            AccessibilityName = $"Edit {field.Label}",
             MouseDefaultCursorShape = CursorShape.PointingHand
         };
         row.AddChild(swatch);
@@ -1195,10 +1215,10 @@ public partial class CreatorScreen
         {
             CustomMinimumSize = ColorHexSize,
             MaxLength = RgbHexInputLength,
-            AccessibilityName = $"{label} hex value"
+            AccessibilityName = $"{field.Label} hex value"
         };
         row.AddChild(hex);
-        var color = CharacterModel.ReadAppearanceColor(packedColor);
+        var color = field.Initial;
 
         void DisplayColor(Color selected)
         {
@@ -1216,15 +1236,12 @@ public partial class CreatorScreen
         void SelectColor(Color selected)
         {
             DisplayColor(selected);
-            uint selectedPackedColor = 0xff000000 | (uint)selected.R8 << 16 | (uint)selected.G8 << 8 | (uint)selected.B8;
-            changed(selectedPackedColor);
+            field.Changed(selected with { A = 1 });
         }
 
         DisplayColor(color);
         swatch.Pressed += () =>
         {
-            var content = OpenCreatorPopover(swatch, new(ColorPopoverWidth, 0), InspectorPopoverTop);
-            content.AccessibilityName = label;
             var picker = new ColorPicker
             {
                 Color = color,
@@ -1239,9 +1256,7 @@ public partial class CreatorScreen
             picker.AddThemeConstantOverride("sv_width", CompactColorWidth);
             picker.AddThemeConstantOverride("sv_height", CompactColorHeight);
             picker.AddThemeConstantOverride("h_width", CompactHueWidth);
-            content.AddChild(picker);
-            if (_photoPanel is null)
-                _continuousControls.Add(picker);
+            open(swatch, picker);
             picker.ColorChanged += SelectColor;
             picker.FindNextValidFocus()?.GrabFocus();
         };

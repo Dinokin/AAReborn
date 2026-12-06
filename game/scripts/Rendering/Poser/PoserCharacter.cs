@@ -1,6 +1,5 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
@@ -11,14 +10,19 @@ namespace AAReborn.Rendering.Poser;
 
 internal sealed partial class PoserCharacter : Node3D
 {
-    internal readonly record struct Joint(string Label, string Bone);
-    private readonly Dictionary<string, Transform3D> _adjustments = new(StringComparer.Ordinal);
+    internal readonly Dictionary<string, Transform3D> Adjustments = new(StringComparer.Ordinal);
     private CharacterConversationAnimation _animation = null!;
     private CharacterChestPhysics? _chest;
     private Action<CharacterFaceExpression, float?> _setFace = null!;
     private Action<float, float, double> _animateFace = null!;
     private PoserPose? _applied;
-    internal List<Joint> Joints { get; } = [];
+    internal Skeleton3D Rig { get; private set; } = null!;
+    internal ModelRuleTool JointTool { get; set; } = ModelRuleTool.Rotate;
+    internal bool MirrorJoints { get; set; }
+    private CharacterPhysics _physics = null!;
+    private CharacterGlutePhysics? _glute;
+    private readonly List<CharacterPreview.AccessoryMount> _mounts = [];
+
     internal string SelectedJoint { get; set; } = "a01_J_Neck_03";
     internal int LastClip { get; private set; }
 
@@ -38,13 +42,15 @@ internal sealed partial class PoserCharacter : Node3D
             if ((uint)pose.Clip > (uint)actor.LastClip)
                 throw new InvalidDataException($"The card does not contain base pose {pose.Clip}.");
 
-            actor._animation.PhotoJoints = actor._adjustments;
+            actor._animation.PhotoJoints = actor.Adjustments;
             actor._animation.ProcessMode = ProcessModeEnum.Disabled;
             actor._chest = built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics");
             if (actor._chest is not null)
                 actor._chest.ProcessMode = ProcessModeEnum.Disabled;
-            actor.IndexJoints(built.Model.GetNode<Skeleton3D>("BodyRig"));
-            MountAccessories(member, built);
+            actor.Rig = built.Model.GetNode<Skeleton3D>("BodyRig");
+            actor._physics = built.Model.GetNode<CharacterPhysics>("CharacterPhysics");
+            actor._glute = built.Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics");
+            actor.MountAccessories(member, built);
             foreach (var mesh in CharacterModel.Meshes(built.Model))
             {
                 // Ordered color draws have their own instances. Keep the source out of the shared light lists from the start.
@@ -64,7 +70,7 @@ internal sealed partial class PoserCharacter : Node3D
         }
     }
 
-    private static void MountAccessories(RosterMember member, CharacterModel.BuildResult built)
+    private void MountAccessories(RosterMember member, CharacterModel.BuildResult built)
     {
         var accessories = member.AccessoriesForLook(0);
         if (accessories.IsEmpty)
@@ -86,18 +92,8 @@ internal sealed partial class PoserCharacter : Node3D
             var mount = new CharacterPreview.AccessoryMount { BoneName = target.Skeleton.GetBoneName(target.Index), ProcessMode = ProcessModeEnum.Disabled };
             mount.Build(item, scene.Instantiate<Node3D>());
             target.Skeleton.AddChild(mount);
+            _mounts.Add(mount);
         }
-    }
-
-    private void IndexJoints(Skeleton3D skeleton)
-    {
-        for (int index = 0, count = skeleton.GetBoneCount(); index < count; index++)
-        {
-            string bone = skeleton.GetBoneName(index);
-            if (CreatorPoserNames.Find(bone) is { } label)
-                Joints.Add(new(label, bone));
-        }
-        Joints.Sort(static (first, second) => string.CompareOrdinal(first.Label, second.Label));
     }
 
     internal Vector2 FrameRange(int clip)
@@ -107,25 +103,46 @@ internal sealed partial class PoserCharacter : Node3D
 
     internal void Apply(PoserPose pose)
     {
-        if (_applied?.JointDegrees != pose.JointDegrees)
+        bool jointsChanged = _applied?.Joints != pose.Joints;
+        if (jointsChanged)
         {
-            _adjustments.Clear();
-            foreach (var (bone, degrees) in pose.JointDegrees)
-                _adjustments.Add(bone, new(Basis.FromEuler(degrees * (Mathf.Pi / 180f)), Vector3.Zero));
+            Adjustments.Clear();
+            foreach (var (bone, transform) in pose.Joints)
+                Adjustments.Add(bone, transform);
         }
-        if (_applied?.Clip != pose.Clip || _applied.Frame != pose.Frame || _applied.JointDegrees != pose.JointDegrees)
+        bool startSimulation = !pose.PhysicsPaused && _physics.StaticPose;
+        if (_applied?.PhysicsPaused != pose.PhysicsPaused)
+        {
+            if (startSimulation)
+                _physics.StaticPose = false;
+            _physics.ProcessMode = pose.PhysicsPaused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+            if (_chest is not null)
+                _chest.ProcessMode = pose.PhysicsPaused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+            _glute?.SetPhysicsProcess(!pose.PhysicsPaused);
+            foreach (var mount in _mounts)
+                mount.ProcessMode = pose.PhysicsPaused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+        }
+        if (_applied?.Clip != pose.Clip || _applied.Frame != pose.Frame || startSimulation)
         {
             _animation.SelectClip(pose.Clip, restorePhotoPose: true, frame: pose.Frame);
             _chest?.ApplyPose();
         }
-        if (_applied?.Eyes != pose.Eyes || _applied.Brow != pose.Brow || _applied.Mouth != pose.Mouth || _applied.GazeDegrees != pose.GazeDegrees)
+        else if (jointsChanged)
         {
-            int eyes = PhotoExpression.EyeExpressions[pose.Eyes].Opening;
-            var expression = CharacterPreview.NeutralPhotoFace() with { Eyes = pose.Eyes, Brow = pose.Brow, Mouth = pose.Mouth, PhotoGazeDegrees = pose.GazeDegrees, PhotoRightEye = eyes };
-            _setFace(expression, 0);
+            _animation.RefreshPose(resetPoses: true);
+            _chest?.ApplyPose();
         }
-        // Sampling a body pose resets head attachments, including the face rig's brow bone.
-        _animateFace(PhotoExpression.EyeExpressions[pose.Eyes].Opening, PhotoExpression.MouthExpressions[pose.Mouth].Opening, 0);
+        if (_applied?.Face != pose.Face)
+            _setFace(pose.Face.Expression with { PhotoRightEye = pose.Face.RightEye }, pose.Face.Tongue);
+        _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
         _applied = pose;
+    }
+
+    internal void PreviewJoints()
+    {
+        _animation.RefreshPose(resetPoses: true);
+        _chest?.ApplyPose();
+        if (_applied is { } pose)
+            _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
     }
 }

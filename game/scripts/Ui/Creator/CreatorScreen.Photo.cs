@@ -360,7 +360,17 @@ public partial class CreatorScreen
         }
     }
 
-    private static Button PhotoAction(Container parent, string label, Action action)
+    internal static HBoxContainer PhotoRow(Container page, string label)
+    {
+        var row = new HBoxContainer();
+        page.AddChild(row);
+        var caption = Text(row, label);
+        caption.CustomMinimumSize = new(106, CreatorRowHeight);
+        caption.VerticalAlignment = VerticalAlignment.Center;
+        return row;
+    }
+
+    internal static Button PhotoAction(Container parent, string label, Action action)
     {
         var button = new Button { Text = label, CustomMinimumSize = new(0, CreatorControlHeight) };
         parent.AddChild(button);

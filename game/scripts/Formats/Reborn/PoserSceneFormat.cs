@@ -79,6 +79,8 @@ internal static class PoserSceneFormat
                     writer.Write(item.LightColor.B);
                     writer.Write(item.LightColor.A);
                     writer.Write(item.Intensity);
+                    if (item.LightKind == PoserLightKind.Spot)
+                        writer.Write(item.Fov);
                     break;
                 case PoserItemKind.Camera:
                     writer.Write(item.Fov);
@@ -138,7 +140,7 @@ internal static class PoserSceneFormat
             {
                 PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories) },
                 PoserItemKind.Character => item with { Source = ReadSource(reader, directories), Pose = ReadPose(reader) },
-                PoserItemKind.Light => item with { LightKind = (PoserLightKind)reader.ReadByte(), LightColor = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()), Intensity = reader.ReadSingle() },
+                PoserItemKind.Light => ReadLight(item, reader),
                 PoserItemKind.Camera => item with { Fov = reader.ReadSingle(), Output = new(reader.ReadInt32(), reader.ReadInt32()) },
                 _ => throw new InvalidDataException("Unknown Poser item type.")
             };
@@ -163,59 +165,95 @@ internal static class PoserSceneFormat
     {
         if (!item.Position.IsFinite() || !item.Rotation.IsFinite() || !item.Scale.IsFinite() || !item.Shear.IsFinite() || item.Scale.X == 0 || item.Scale.Y == 0 || item.Scale.Z == 0)
             throw new InvalidDataException("Invalid Poser item transform.");
-        if (item.Kind == PoserItemKind.Camera && (!float.IsFinite(item.Fov) || item.Fov is <= 0 or >= 180 || item.Output.X is < PoserItem.MinimumOutputDimension or > PoserItem.MaximumOutputDimension || item.Output.Y is < PoserItem.MinimumOutputDimension or > PoserItem.MaximumOutputDimension))
+        if (item.Kind == PoserItemKind.Camera && (!(item.Fov is >= PoserItem.MinimumFov and <= PoserItem.MaximumFov) || item.Output.X is < PoserItem.MinimumOutputDimension or > PoserItem.MaximumOutputDimension || item.Output.Y is < PoserItem.MinimumOutputDimension or > PoserItem.MaximumOutputDimension))
             throw new InvalidDataException("Invalid Poser camera lens or output dimensions.");
-        if (item.Kind == PoserItemKind.Light && (!Enum.IsDefined(item.LightKind) || !float.IsFinite(item.Intensity) || item.Intensity < 0 || !new Vector4(item.LightColor.R, item.LightColor.G, item.LightColor.B, item.LightColor.A).IsFinite()))
+        if (item.Kind == PoserItemKind.Light && (!Enum.IsDefined(item.LightKind) || !float.IsFinite(item.Intensity) || !new Vector4(item.LightColor.R, item.LightColor.G, item.LightColor.B, item.LightColor.A).IsFinite() ||
+            item.LightKind == PoserLightKind.Spot && !(item.Fov is >= PoserItem.MinimumFov and <= PoserItem.MaximumFov)))
             throw new InvalidDataException("Invalid Poser light settings.");
-        if (item.Kind == PoserItemKind.Character && (item.Pose.Clip < 0 || !float.IsFinite(item.Pose.Frame) || item.Pose.Frame < 0 || !item.Pose.GazeDegrees.IsFinite() || item.Pose.Eyes is < 0 or >= EyeExpressionCount || item.Pose.Brow is < 0 or >= BrowExpressionCount || item.Pose.Mouth is < 0 or >= MouthExpressionCount))
+        if (item.Kind == PoserItemKind.Character && (item.Pose.Clip < 0 || !float.IsFinite(item.Pose.Frame) || item.Pose.Frame < 0))
             throw new InvalidDataException("Invalid Poser character pose or expression.");
+    }
+
+    private static PoserItem ReadLight(PoserItem item, BinaryReader reader)
+    {
+        var kind = (PoserLightKind)reader.ReadByte();
+        return item with
+        {
+            LightKind = kind,
+            LightColor = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
+            Intensity = reader.ReadSingle(),
+            Fov = kind == PoserLightKind.Spot ? reader.ReadSingle() : item.Fov
+        };
     }
 
     private static void WritePose(BinaryWriter writer, PoserPose pose)
     {
         writer.Write(pose.Clip);
         writer.Write(pose.Frame);
-        writer.Write(pose.Eyes);
-        writer.Write(pose.Brow);
-        writer.Write(pose.Mouth);
-        writer.Write(pose.GazeDegrees.X);
-        writer.Write(pose.GazeDegrees.Y);
-        writer.Write(CheckCount(pose.JointDegrees.Count, MaximumJoints));
-        foreach (var (joint, rotation) in pose.JointDegrees)
+        var face = pose.Face;
+        writer.Write(face.Expression.Eyes);
+        writer.Write(face.Expression.Brow);
+        writer.Write(face.Expression.Mouth);
+        writer.Write(face.Expression.PhotoGazeDegrees.X);
+        writer.Write(face.Expression.PhotoGazeDegrees.Y);
+        writer.Write(CheckCount(pose.Joints.Count, MaximumJoints));
+        writer.Write(face.LeftEye);
+        writer.Write(face.RightEye);
+        writer.Write(face.Mouth);
+        writer.Write(face.Tongue);
+        writer.Write(face.Expression.Blush);
+        writer.Write(face.Expression.BlushLines);
+        writer.Write(face.Expression.TearMode);
+        writer.Write(face.Expression.PhotoTongueSample ?? -1);
+        writer.Write(pose.PhysicsPaused);
+        foreach (var (joint, transform) in pose.Joints)
         {
-            if (!rotation.IsFinite())
-                throw new InvalidDataException("Invalid Poser joint rotation.");
+            if (!transform.IsFinite())
+                throw new InvalidDataException("Invalid Poser joint transform.");
 
             writer.Write(joint);
-            WriteVector(writer, rotation);
+            WriteVector(writer, transform.Basis.X);
+            WriteVector(writer, transform.Basis.Y);
+            WriteVector(writer, transform.Basis.Z);
+            WriteVector(writer, transform.Origin);
         }
     }
 
     private static PoserPose ReadPose(BinaryReader reader)
     {
-        var pose = new PoserPose
-        {
-            Clip = reader.ReadInt32(),
-            Frame = reader.ReadSingle(),
-            Eyes = reader.ReadInt32(),
-            Brow = reader.ReadInt32(),
-            Mouth = reader.ReadInt32(),
-            GazeDegrees = new(reader.ReadSingle(), reader.ReadSingle())
-        };
+        var pose = new PoserPose { Clip = reader.ReadInt32(), Frame = reader.ReadSingle() };
+        var expression = pose.Face.Expression with { Eyes = reader.ReadInt32(), Brow = reader.ReadInt32(), Mouth = reader.ReadInt32(), PhotoGazeDegrees = new(reader.ReadSingle(), reader.ReadSingle()) };
+        if ((uint)expression.Eyes >= EyeExpressionCount || (uint)expression.Brow >= BrowExpressionCount || (uint)expression.Mouth >= MouthExpressionCount || !expression.PhotoGazeDegrees.IsFinite())
+            throw new InvalidDataException("Invalid Poser face expression.");
         int jointCount = CheckCount(reader.ReadInt32(), MaximumJoints);
+        float left = ReadAmount(reader, 9);
+        float right = ReadAmount(reader, 9);
+        float mouth = ReadAmount(reader, 18);
+        float tongue = ReadAmount(reader, 9);
+        expression = expression with { Blush = ReadAmount(reader, 1), BlushLines = ReadAmount(reader, 1), TearMode = reader.ReadInt32() };
+        float sample = reader.ReadSingle();
+        if (expression.TearMode is < 0 or > 3 || !(sample == -1 || sample is >= 0 and <= 9))
+            throw new InvalidDataException("Invalid Poser face effect.");
+        pose = pose with { Face = new(expression with { PhotoTongueSample = sample < 0 ? null : sample }, left, right, mouth, tongue), PhysicsPaused = reader.ReadBoolean() };
         if (jointCount == 0)
             return pose;
 
-        var joints = new Dictionary<string, Vector3>(jointCount, StringComparer.Ordinal);
+        var joints = new Dictionary<string, Transform3D>(jointCount, StringComparer.Ordinal);
         for (int index = 0; index < jointCount; index++)
         {
             string joint = reader.ReadString();
-            var rotation = ReadVector(reader);
-            if (!rotation.IsFinite() || !joints.TryAdd(joint, rotation))
-                throw new InvalidDataException("Invalid or duplicate Poser joint rotation.");
+            var transform = new Transform3D(new Basis(ReadVector(reader), ReadVector(reader), ReadVector(reader)), ReadVector(reader));
+            if (!transform.IsFinite() || !joints.TryAdd(joint, transform))
+                throw new InvalidDataException("Invalid or duplicate Poser joint transform.");
         }
 
-        return pose with { JointDegrees = joints };
+        return pose with { Joints = joints };
+    }
+
+    private static float ReadAmount(BinaryReader reader, float maximum)
+    {
+        float amount = reader.ReadSingle();
+        return amount >= 0 && amount <= maximum ? amount : throw new InvalidDataException("Invalid Poser face setting.");
     }
 
     private static void WriteSource(BinaryWriter writer, string source, Directories directories)

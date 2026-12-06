@@ -13,13 +13,17 @@ internal enum PoserItemKind : byte
 internal enum PoserLightKind : byte
 {
     Directional = 0,
-    Point = 1
+    Point = 1,
+    Spot = 2,
+    Environment = 3
 }
 
 internal sealed record PoserItem
 {
     internal const int MinimumOutputDimension = 2;
     internal const int MaximumOutputDimension = 8192;
+    internal const float MinimumFov = 1;
+    internal const float MaximumFov = 178;
 
     internal Guid Id { get; init; } = Guid.NewGuid();
     internal Guid ParentId { get; init; }

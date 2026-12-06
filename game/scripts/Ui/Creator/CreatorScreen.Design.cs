@@ -21,7 +21,7 @@ public partial class CreatorScreen
     internal const int CategoryButtonHeight = 32;
     internal const int SectionTabHeight = 26;
     internal const int PropertiesSeparation = 6;
-    private const int ToolbarIconSize = 16;
+    internal const int ToolbarIconSize = 16;
     internal const int ToolbarButtonSize = 30;
     private const int ToolbarGap = 3;
     private const int ThumbnailSelectedBorderWidth = 3;

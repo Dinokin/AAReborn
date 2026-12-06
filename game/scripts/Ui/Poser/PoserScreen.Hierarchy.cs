@@ -71,6 +71,8 @@ public partial class PoserScreen
         ((Node?)parent?.Pivot ?? _stage).AddChild(pivot);
         var entry = new SceneEntry(item, pivot, row);
         _byId.Add(item.Id, entry);
+        if (item.Kind == PoserItemKind.Light && item.LightKind == PoserLightKind.Environment)
+            _ambientDirty = true;
         InstallVisual(entry, visual);
         ApplyTransform(entry);
         UpdateRow(entry);
@@ -175,6 +177,7 @@ public partial class PoserScreen
 
     private void Remove(SceneEntry entry)
     {
+        _ambientDirty = true;
         _previewPending = true;
         if (_selected == entry || (_selected is not null && entry.Pivot.IsAncestorOf(_selected.Pivot)))
             Select(null);
@@ -188,10 +191,46 @@ public partial class PoserScreen
 
     private void RemoveSelected()
     {
-        if (_selected is not { } entry)
-            return;
+        if (_selected is { } entry)
+            RemoveBranch(entry);
+    }
+
+    private void RemoveFromMenu()
+    {
+        CloseHierarchyMenu();
+        if (_byId.TryGetValue(_menuParent, out var entry))
+            RemoveBranch(entry);
+    }
+
+    private void RemoveBranch(SceneEntry entry)
+    {
         Record(new(entry.Row.GetIndex(), entry.Item, null) { Descendants = entry.Row.GetFirstChild() is null ? null : SnapshotChildren(entry.Row) });
         Remove(entry);
+    }
+
+    private void DuplicateFromMenu()
+    {
+        CloseHierarchyMenu();
+        if (!_byId.TryGetValue(_menuParent, out var source))
+            return;
+
+        var copy = source.Item with { Id = Guid.NewGuid(), Name = source.Item.Name + " copy" };
+        List<PoserItem>? children = null;
+        if (source.Row.GetFirstChild() is not null)
+        {
+            children = SnapshotChildren(source.Row);
+            var ids = new Dictionary<Guid, Guid>(children.Count + 1) { [source.Item.Id] = copy.Id };
+            for (int index = 0; index < children.Count; index++)
+            {
+                var child = children[index];
+                var id = Guid.NewGuid();
+                ids.Add(child.Id, id);
+                children[index] = child with { Id = id, ParentId = ids[child.ParentId] };
+            }
+        }
+        var edit = new SceneEdit(source.Row.GetIndex() + 1, null, copy) { Descendants = children };
+        Record(edit);
+        RestoreEdit(edit, copy);
     }
 
     private static void ApplyTransform(SceneEntry entry)
@@ -208,13 +247,20 @@ public partial class PoserScreen
             InstallVisual(entry, replacement);
         else if (item.Kind == PoserItemKind.Character && previous.Pose != item.Pose && entry.Visual is not null)
             ApplyCharacter(entry.Visual, item);
-        else if (item.Kind == PoserItemKind.Light && entry.Visual is Light3D light)
-            ApplyLight(light, item);
+        else if (entry.Visual is Light3D light)
+        {
+            if (previous.Intensity != item.Intensity || previous.LightColor != item.LightColor)
+                ApplyLight(light, item);
+            if (light is SpotLight3D spot && item.Fov != previous.Fov)
+                ApplyCone(spot, item.Fov);
+        }
         else if (item.Kind == PoserItemKind.Camera && (item.Fov != previous.Fov || previous.Output != item.Output) && entry.Visual is MeshInstance3D marker)
             marker.Mesh = Frustum(item);
 
         ApplyTransform(entry);
         bool visibilityChanged = previous.Hidden != item.Hidden || previous.ParentId != item.ParentId;
+        if (visibilityChanged || item.Kind == PoserItemKind.Light && (previous.LightKind == PoserLightKind.Environment || item.LightKind == PoserLightKind.Environment))
+            _ambientDirty = true;
         if (previous.Hidden != item.Hidden)
             entry.Pivot.Visible = !item.Hidden;
         if (visibilityChanged || replace || item.Name != previous.Name)
