@@ -31,6 +31,15 @@ public partial class PoserScreen
 
     public override void _Process(double delta)
     {
+        if (_animatePreview)
+        {
+            _previewElapsed += delta;
+            if (_previewElapsed >= EffectPreviewInterval)
+            {
+                _previewElapsed = 0;
+                _previewPending = true;
+            }
+        }
         if (_heldFinger >= 0)
         {
             _holdTime += delta;
@@ -79,7 +88,12 @@ public partial class PoserScreen
         {
             if (input.IsActionPressed("ui_cancel"))
             {
-                CloseHierarchyMenu();
+                if (_fireworkActions.Visible)
+                    OpenEffectsMenu();
+                else if (_effectActions.Visible)
+                    BackToHierarchyMenu();
+                else
+                    CloseHierarchyMenu();
                 GetViewport().SetInputAsHandled();
             }
             return;
@@ -447,7 +461,7 @@ public partial class PoserScreen
         SceneEntry? marker = null;
         foreach (var entry in _byId.Values)
         {
-            if (entry.Item.Kind is not (PoserItemKind.Camera or PoserItemKind.Light) || entry.Visual is null || !entry.Pivot.IsVisibleInTree())
+            if (entry.Item.Kind is not (PoserItemKind.Camera or PoserItemKind.Light or PoserItemKind.Effect) || entry.Visual is null || !entry.Pivot.IsVisibleInTree())
                 continue;
 
             var position = entry.Pivot.GlobalPosition;

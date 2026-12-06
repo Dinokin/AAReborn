@@ -89,7 +89,7 @@ public partial class PoserScreen
 
     private void NewScene()
     {
-        Guard(() => AdoptScene([], null));
+        Guard(() => AdoptScene(new([], PoserEnvironment.Default), null));
     }
 
     private void ChooseScene()
@@ -107,7 +107,7 @@ public partial class PoserScreen
         AdoptScene(PoserSceneStore.Load(path), path);
     }
 
-    private void AdoptScene(PoserItem[] items, string? path)
+    private void AdoptScene(PoserScene scene, string? path)
     {
         Select(null);
         ClearHierarchySearch();
@@ -118,7 +118,8 @@ public partial class PoserScreen
         _step = 0;
         _savedStep = 0;
         _scenePath = path;
-        foreach (var item in items)
+        ApplyEnvironment(scene.Environment, reload: true);
+        foreach (var item in scene.Items)
             Insert(item, -1);
         RefreshHistory();
     }
@@ -136,7 +137,7 @@ public partial class PoserScreen
     {
         if (!path.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase))
             path += PoserSceneStore.Extension;
-        PoserSceneStore.Save(path, SnapshotChildren(_treeRoot));
+        PoserSceneStore.Save(path, new(SnapshotChildren(_treeRoot), _environment));
         _savedStep = _step;
         _scenePath = path;
         Notice($"Saved {Path.GetFileName(path)}.");

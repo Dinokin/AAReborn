@@ -17,10 +17,11 @@ public partial class PoserScreen
         internal bool ExpandedForSearch;
     }
 
-    private sealed record SceneEdit(int Index, PoserItem? Before, PoserItem? After)
+    private record SceneEdit(int Index, PoserItem? Before, PoserItem? After)
     {
         internal List<PoserItem>? Descendants { get; init; }
     }
+    private sealed record EnvironmentEdit(PoserEnvironment PreviousSky, PoserEnvironment NextSky) : SceneEdit(-1, null, null);
     private readonly Dictionary<Guid, SceneEntry> _byId = [];
     private readonly List<SceneEdit> _history = [];
     private int _step;
@@ -103,6 +104,7 @@ public partial class PoserScreen
             PoserItemKind.Character => "Body",
             PoserItemKind.Light => "light",
             PoserItemKind.Camera => "photo",
+            PoserItemKind.Effect => "light",
             _ => throw new InvalidDataException("Unknown scene item.")
         }));
         row.SetIconMaxWidth(0, 16);
@@ -139,6 +141,7 @@ public partial class PoserScreen
                 PoserItemKind.Character => BuildCharacter(entry.Item, reuseCard ? previousActor?.Document : null),
                 PoserItemKind.Camera => CameraMarker(entry.Item),
                 PoserItemKind.Light => LightVisual(entry.Item),
+                PoserItemKind.Effect => CreateEffectVisual(entry.Item.Effect!),
                 _ => throw new InvalidDataException("Unknown scene item.")
             };
             entry.Pivot.AddChild(entry.Visual);
@@ -207,12 +210,13 @@ public partial class PoserScreen
             Select(_byId[id]);
     }
 
-    private void Select(SceneEntry? entry)
+    private void Select(SceneEntry? entry, bool environment = false)
     {
         FinishDrag();
         if (entry is { Row.Visible: false })
             ClearHierarchySearch();
         _selected = entry;
+        _editingEnvironment = environment;
         _selecting = true;
         if (entry is null)
         {
@@ -250,6 +254,8 @@ public partial class PoserScreen
         entry.Row.Free();
         entry.Pivot.GetParent().RemoveChild(entry.Pivot);
         entry.Pivot.QueueFree();
+        if (_animatePreview)
+            UpdatePreview();
     }
 
     private void RemoveSelected()
@@ -311,6 +317,8 @@ public partial class PoserScreen
             InstallVisual(entry, replacement, previous.Source == item.Source);
         else if (item.Kind == PoserItemKind.Character && previous.Pose != item.Pose && entry.Visual is not null)
             ApplyCharacter(entry.Visual, item);
+        else if (entry.Visual is PoserEffectVisual effect && item.Effect != previous.Effect)
+            effect.Apply(item.Effect!);
         else if (entry.Visual is Light3D light)
         {
             if (previous.Intensity != item.Intensity || previous.LightColor != item.LightColor)
@@ -353,12 +361,19 @@ public partial class PoserScreen
 
     private void Record(SceneEdit edit)
     {
-        if (_gestureStep >= 0 && _step > _gestureStep && _step == _history.Count && _step != _savedStep &&
-            edit.Before is not null && edit.After is not null && edit.Before.ParentId == edit.After.ParentId &&
-            _history[^1] is { Before: { } first, After: { } last } && first.ParentId == last.ParentId && last.Id == edit.Before.Id)
+        if (_gestureStep >= 0 && _step > _gestureStep && _step == _history.Count && _step != _savedStep)
         {
-            _history[^1] = _history[^1] with { After = edit.After };
-            return;
+            if (edit is EnvironmentEdit sky && _history[^1] is EnvironmentEdit firstSky)
+            {
+                _history[^1] = firstSky with { NextSky = sky.NextSky };
+                return;
+            }
+            if (edit.Before is not null && edit.After is not null && edit.Before.ParentId == edit.After.ParentId &&
+                _history[^1] is { Before: { } first, After: { } last } && first.ParentId == last.ParentId && last.Id == edit.Before.Id)
+            {
+                _history[^1] = _history[^1] with { After = edit.After };
+                return;
+            }
         }
         if (_history.Count > _step)
         {
@@ -377,7 +392,10 @@ public partial class PoserScreen
         if (_step != 0)
         {
             var edit = _history[--_step];
-            RestoreEdit(edit, edit.Before);
+            if (edit is EnvironmentEdit sky)
+                RestoreEnvironment(sky.PreviousSky);
+            else
+                RestoreEdit(edit, edit.Before);
         }
     }
 
@@ -387,7 +405,10 @@ public partial class PoserScreen
         if (_step < _history.Count)
         {
             var edit = _history[_step++];
-            RestoreEdit(edit, edit.After);
+            if (edit is EnvironmentEdit sky)
+                RestoreEnvironment(sky.NextSky);
+            else
+                RestoreEdit(edit, edit.After);
         }
     }
 

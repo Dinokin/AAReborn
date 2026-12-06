@@ -8,7 +8,8 @@ internal enum PoserItemKind : byte
     Object = 0,
     Character = 1,
     Light = 2,
-    Camera = 3
+    Camera = 3,
+    Effect = 4
 }
 
 internal enum PoserLightKind : byte
@@ -45,6 +46,7 @@ internal sealed record PoserItem
     internal float Intensity { get; init; } = 1f;
     internal float Fov { get; init; } = 45f;
     internal Vector2I Output { get; init; } = new(1920, 1080);
+    internal PoserEffectSettings? Effect { get; init; }
 
     internal Transform3D LocalTransform => new(Basis.FromEuler(Rotation * (Mathf.Pi / 180)) * new Basis(
         new Vector3(Scale.X, 0, 0), new Vector3(Shear.X, Scale.Y, 0), new Vector3(Shear.Y, Shear.Z, Scale.Z)), Position);

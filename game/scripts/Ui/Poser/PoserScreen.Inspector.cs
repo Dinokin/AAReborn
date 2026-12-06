@@ -96,8 +96,17 @@ public partial class PoserScreen
             _properties.RemoveChild(child);
             child.QueueFree();
         }
-        _inspector.Visible = _selected is not null;
+        _inspector.Visible = _editingEnvironment || _selected is not null;
+        _environmentTitle.Visible = _editingEnvironment;
+        _inspector.Toolbar.Visible = !_editingEnvironment;
         UpdatePreview();
+        if (_editingEnvironment)
+        {
+            _inspector.Tabs.Hide();
+            EnvironmentInspector();
+            _inspector.Fit();
+            return;
+        }
         if (_selected is not { } entry)
             return;
 
@@ -137,6 +146,9 @@ public partial class PoserScreen
                 break;
             case PoserItemKind.Camera:
                 CameraInspector(item);
+                break;
+            case PoserItemKind.Effect:
+                EffectInspector(item);
                 break;
             default:
                 throw new ArgumentOutOfRangeException();
