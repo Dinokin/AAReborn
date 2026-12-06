@@ -347,6 +347,12 @@ public partial class CreatorScreen : Control
         }
         if (!ReferenceEquals(previous.EditedAauSliders, Document.EditedAauSliders) && Document.AauSliderValues() is { } sliders)
             _preview.UpdateAauSliders(sliders);
+        if (previous.EditedHairHighlight != Document.EditedHairHighlight)
+        {
+            _preview.UpdateHairHighlight?.Invoke(Document.EditedHairHighlight);
+            _previewMember = _previewMember with { EditedHairHighlight = Document.EditedHairHighlight };
+        }
+
         bool appearanceChanged = previous.Appearance != Document.Appearance;
         if (Document.Accessories != previous.Accessories)
             _preview.SetAccessories(Document.Accessories);

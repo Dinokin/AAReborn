@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Text;
 using Godot;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Formats.AA2U;
@@ -201,16 +200,10 @@ internal sealed partial class AauCardMetadata
                     TrackFileRules(reader, AauFileOverrideKind.ArchiveReplacement, tagStart);
                     break;
                 case MetadataTag.HrHl:
-                    ReadHairHighlight(reader);
-                    break;
                 case MetadataTag.EtLN:
-                    ReadEyeTexture(reader, ExternalTextureKind.LeftEye, tagStart);
-                    break;
                 case MetadataTag.EtRN:
-                    ReadEyeTexture(reader, ExternalTextureKind.RightEye, tagStart);
-                    break;
                 case MetadataTag.EhXN:
-                    ReadEyeTexture(reader, ExternalTextureKind.Highlight, tagStart);
+                    ReadNamedTexture(reader, tag, tagStart);
                     break;
                 case MetadataTag.TnRd:
                     var tan = ReadAppearanceText(reader);
@@ -362,21 +355,6 @@ internal sealed partial class AauCardMetadata
                 _rules.Add(rule);
             }
         }
-    }
-
-    private void ReadHairHighlight(BinaryReader reader)
-    {
-        var highlight = ReadAppearanceText(reader);
-        if (SkipAppearance)
-            return;
-
-        if (highlight.Length > 0)
-        {
-            var path = "hair_highlights/" + highlight;
-            ReferenceAsset(BlobKind.Override, path);
-        }
-
-        _hairHighlight = highlight;
     }
 
     private void ReadOutlineColor(BinaryReader reader)

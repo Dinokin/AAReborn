@@ -564,6 +564,7 @@ public partial class CharacterPreview : TextureRect
         _changeUseCase = built.ChangeUseCase;
         _updateAauSliders = built.UpdateAauSliders;
         _updateEyeTextures = built.UpdateEyeTextures;
+        UpdateHairHighlight = built.UpdateHairHighlight;
         _editorAnimation = built.EditorAnimation;
         EditorPoseNumber = _editorAnimation?.CurrentClip ?? 0;
         LastEditorPoseNumber = built.LastEditorPoseNumber;
@@ -600,6 +601,7 @@ public partial class CharacterPreview : TextureRect
         _updateShape = null;
         _updateAauSliders = null;
         _updateEyeTextures = null;
+        UpdateHairHighlight = null;
         _changeConversationPose = null;
         _conversationWardrobe = null;
         _conversationFace = null;
@@ -624,6 +626,7 @@ public partial class CharacterPreview : TextureRect
     }
     private Action<byte[], ExtendedHairSlots>? _updateShape;
     private Action<RosterMember>? _updateEyeTextures;
+    internal Action<string?>? UpdateHairHighlight { get; private set; }
 
     internal void ApplyCreatorPreviewChanges(CreatorPreviewUpdate update)
     {

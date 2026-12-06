@@ -80,6 +80,7 @@ internal static partial class CharacterModel
         internal Action<double>? UpdateCardGaze { get; init; }
         internal Action<AauSliderValue[]>? UpdateAauSliders { get; init; }
         internal Action<RosterMember>? UpdateEyeTextures { get; init; }
+        internal Action<string?>? UpdateHairHighlight { get; init; }
         internal EncounterClothing? Clothing { get; init; }
     }
 
@@ -1121,7 +1122,8 @@ internal static partial class CharacterModel
                 LastEditorPoseNumber = lastEditorPoseNumber,
                 UpdateCardGaze = cardPose is null || faceController is null ? null : faceController.ApplyEyeGaze,
                 UpdateAauSliders = updateAauSliders,
-                UpdateEyeTextures = bindShape is null ? null : UpdateEyeTextures
+                UpdateEyeTextures = bindShape is null ? null : UpdateEyeTextures,
+                UpdateHairHighlight = liveSliders ? colors.UpdateHairHighlight : null
             };
 
             Transform3D UpdateGlassesOffset(List<MeshInstance3D> meshes)

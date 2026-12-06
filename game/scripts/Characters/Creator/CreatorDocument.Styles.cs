@@ -17,9 +17,11 @@ internal sealed partial class CreatorDocument
         internal Dictionary<string, uint> Fields { get; init; } = new(StringComparer.Ordinal);
         internal NativeEyeTexturePaths ImportedEyes { get; init; }
         internal AauEyeEdits? EyeEdits { get; set; }
+        internal string? EditedHairHighlight { get; set; }
         internal AauSliderEdit? Sliders { get; set; }
         internal AauTanEdits TanEdits { get; set; }
         internal bool FileRulesEdited { get; set; }
+        internal bool HasEditedAssetReferences => FileRulesEdited || EyeEdits is not null || EditedHairHighlight is not null || TanEdits.Name is not null;
         internal ExtendedHairSlots ImportedHair { get; init; }
         internal ImmutableArray<CharacterAccessory> Accessories { get; set; } = [];
 
@@ -33,6 +35,7 @@ internal sealed partial class CreatorDocument
                 Fields = new(Fields, StringComparer.Ordinal),
                 ImportedEyes = ImportedEyes,
                 EyeEdits = EyeEdits,
+                EditedHairHighlight = EditedHairHighlight,
                 TanEdits = TanEdits,
                 Sliders = Sliders,
                 FileRulesEdited = FileRulesEdited,
@@ -43,7 +46,7 @@ internal sealed partial class CreatorDocument
 
         internal bool SameAs(CreatorLook other)
         {
-            if (Gender != other.Gender || TanEdits != other.TanEdits || EyeEdits != other.EyeEdits || !Card.AsSpan().SequenceEqual(other.Card) ||
+            if (Gender != other.Gender || TanEdits != other.TanEdits || EyeEdits != other.EyeEdits || EditedHairHighlight != other.EditedHairHighlight || !Card.AsSpan().SequenceEqual(other.Card) ||
                 !SameSliders(Sliders, other.Sliders) || Wardrobe.Length != other.Wardrobe.Length || Fields.Count != other.Fields.Count ||
                 (Accessories != other.Accessories && !Accessories.AsSpan().SequenceEqual(other.Accessories.AsSpan())))
                 return false;
