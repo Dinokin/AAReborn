@@ -144,6 +144,12 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
         }
     }
 
+    internal string? RelativeDocumentPath(string source)
+    {
+        lock (_sync)
+            return _documents.RelativeDocumentPath(source);
+    }
+
     public bool IsLink(string path)
     {
         // The tree provider grants access to documents, with no filesystem link path exposed.

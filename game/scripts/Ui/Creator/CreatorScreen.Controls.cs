@@ -22,7 +22,7 @@ public partial class CreatorScreen
     private const int ChestShapeChoiceCount = 4;
     private const int DescriptionEditHeight = 170;
     private const int CreatorDescriptionMaximumCharacters = 4096;
-    private const int CreatorControlHeight = 26;
+    internal const int CreatorControlHeight = 26;
     private const int CompactColorWidth = 160;
     private const int CompactColorHeight = 120;
     private const int CompactHueWidth = 14;
@@ -235,7 +235,7 @@ public partial class CreatorScreen
                 BuildModelEdits();
                 break;
         }
-        FitInspector();
+        _inspectorPanel.Fit();
         RestorePropertyScroll();
     }
 

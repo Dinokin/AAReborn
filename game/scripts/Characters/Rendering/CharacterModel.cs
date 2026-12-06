@@ -85,7 +85,7 @@ internal static partial class CharacterModel
         internal Action<RosterMember>? DressCatalogModel { get; init; }
     }
 
-    internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], RosterMember>> BindShape, Action<Action<CharacterAppearanceSettings?>> BindAppearance, int PoseNumber, HashSet<string> TextureNames)
+    internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], RosterMember>>? BindShape, Action<Action<CharacterAppearanceSettings?>>? BindAppearance, int PoseNumber, HashSet<string>? TextureNames)
     {
         internal Action<Action<CharacterFaceExpression, float?>>? BindPhotoFace { get; init; }
     }
@@ -104,7 +104,8 @@ internal static partial class CharacterModel
         ReadOnly,
         Edit,
         KeepEditPose,
-        Catalog
+        Catalog,
+        Poser
     }
 
     internal readonly record struct EncounterOutfit(int BodyVariant, bool LiftSkirt, bool HideSkirt = false, int? Socks = null, int? Shoes = null)
@@ -317,6 +318,8 @@ internal static partial class CharacterModel
         if (bindAppearance is not null || bindPalette is not null)
             overrides ??= new CardModelOverrides();
 
+        bool photoPosing = creatorPreview.HasValue;
+        bool staged = wardrobeMode == WardrobePreviewMode.Poser;
         var bindShape = creatorPreview?.BindShape;
         var liveSliders = bindShape is not null;
         var ruleTargets = liveSliders ? new List<CreatorModelTargets>() : null;
@@ -364,7 +367,7 @@ internal static partial class CharacterModel
         FormattableString previewMotionNameFormat = $"H{sex}E00_00_{height:D2}_00.xa";
         var poseName = FormattableString.Invariant(previewMotionNameFormat);
         var poseBytes = encounter is null && (dialoguePoses is null || wardrobe is not null || liveSliders) ? ReadModelBytes(Maker, poseName, null, overrides) : null;
-        int lastEditorPoseNumber = liveSliders && poseBytes is not null ? CharacterPose.LastAuthoredClip(poseBytes) : 0;
+        int lastEditorPoseNumber = photoPosing && poseBytes is not null ? CharacterPose.LastAuthoredClip(poseBytes) : 0;
         int editorClip = creatorPreview is { PoseNumber: var poseNumber } && poseNumber <= lastEditorPoseNumber ? poseNumber : 0;
 
         var personality = Assets.Instance.ReadCreatorPersonality(member.Personality);
@@ -376,7 +379,7 @@ internal static partial class CharacterModel
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         var initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip
             : dialoguePoses is not null ? PreviewClip(personality, conversation: true)
-            : liveSliders ? editorClip
+            : photoPosing ? editorClip
             : wardrobeMode is WardrobePreviewMode.KeepEditPose or WardrobePreviewMode.Catalog && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
         var rig = ReadPreviewRig(initialClip);
         var model = new Node3D
@@ -412,7 +415,8 @@ internal static partial class CharacterModel
             var physics = new CharacterPhysics
             {
                 Name = "CharacterPhysics",
-                IsCreatorPreview = liveSliders
+                IsCreatorPreview = liveSliders,
+                StaticPose = staged
             };
             model.AddChild(physics);
 
@@ -526,7 +530,7 @@ internal static partial class CharacterModel
                     RuleTargets = ruleTargets,
                     CreatorTextureNames = creatorPreview?.TextureNames,
                     KeepMouthLiquid = !male && (encounter is not null || conversationClip.HasValue || showMouthLiquid),
-                    KeepLip = bindShape is not null || cardPose is not null
+                    KeepLip = photoPosing || cardPose is not null
                 };
                 if (shared is not null)
                 {
@@ -725,11 +729,11 @@ internal static partial class CharacterModel
             var faceVisibility = FaceVisibility(face, false);
             var faceMotionName = Path.ChangeExtension(faceName, ".xa");
             var faceMotion = ReadModelBytes(Maker, faceMotionName, "jg2e01_", overrides);
-            var faceAnimationMotion = conversationClip.HasValue || encounter is not null || bindShape is not null ? CharacterAppearanceMotion.ReadFaceMotion(faceMotion) : null;
+            var faceAnimationMotion = conversationClip.HasValue || encounter is not null || photoPosing ? CharacterAppearanceMotion.ReadFaceMotion(faceMotion) : null;
             var faceAssets = Assets.Instance;
             var faceEditMotionName = male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa";
             var faceEdit = faceAssets.ReadMember(Maker, faceEditMotionName);
-            var faceMeshes = conversationClip.HasValue || encounter is not null || bindShape is not null || cardPose is not null ? new List<MeshInstance3D>() : null;
+            var faceMeshes = conversationClip.HasValue || encounter is not null || photoPosing || cardPose is not null ? new List<MeshInstance3D>() : null;
             var faceRenderRig = faceMeshes is not null ? new CharacterRig(model, "FaceRig") : null;
             var creatorFaceMeshes = bindShape is null ? null : faceMeshes;
             var builtFace = BuildFace(model, face, appearance, cardPose?.Face, faceMeshes);
@@ -822,7 +826,7 @@ internal static partial class CharacterModel
             }
 
             CharacterConversationAnimation? editorAnimation = null;
-            if (bindShape is not null)
+            if (photoPosing)
             {
                 if (poseBytes is not null)
                 {
@@ -1181,11 +1185,8 @@ internal static partial class CharacterModel
                 model.AddChild(lightBinding);
             }
 
-            var shadowController = new CharacterShadows
-            {
-                Name = "CharacterShadows"
-            };
-            model.AddChild(shadowController);
+            if (!staged)
+                model.AddChild(new CharacterShadows { Name = "CharacterShadows" });
             model.AddChild(new CharacterDisplaySettings());
             member.Liquid.Attach(model);
 
@@ -1195,7 +1196,7 @@ internal static partial class CharacterModel
                 MeshParts = meshParts,
                 DressCatalogModel = catalog ? DressCatalogModel : null,
                 RuleTargets = ruleTargets is null ? [] : ruleTargets,
-                CreatorRuleOverrides = liveSliders ? overrides : null,
+                CreatorRuleOverrides = photoPosing ? overrides : null,
                 Clothing = encounterClothing,
                 ChangeUseCase = bindShape is null || wardrobe is null ? null : ChangeUseCase,
                 EditorAnimation = editorAnimation,
@@ -1555,10 +1556,10 @@ internal static partial class CharacterModel
                 {
                     var animationFrames = Frames(root);
                     int browStyle = cardFields[OriginalCardFields.Eyebrow];
-                    var initialExpression = expression ?? new CharacterFaceExpression(0, MaximumOpenness, 0, bindShape is null ? 0 : MaximumOpenness, false);
+                    var initialExpression = expression ?? new CharacterFaceExpression(0, MaximumOpenness, 0, photoPosing ? MaximumOpenness : 0, false);
                     animation = new CharacterFaceAnimation(animationFrames, faceAnimationMotion, browStyle, initialExpression)
                     {
-                        ExpressionMotion = bindShape is null ? faceMotion : null
+                        ExpressionMotion = photoPosing ? null : faceMotion
                     };
                 }
 
@@ -1574,8 +1575,8 @@ internal static partial class CharacterModel
                 IReadOnlyDictionary<string, Transform3D> faceLocalPose = facePose.Pose;
                 var faceSkinRig = temporaryRig ?? faceRenderRig;
                 var rig = AddMeshes(meshParent, faceModel, preparedFace?.Root ?? root, head, colors, isFaceFrameVisible, pose: faceLocalPose, skinRig: faceSkinRig,
-                    blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: bindShape is not null || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel),
-                    editorFaceHasBrowOutline: bindShape is null ? null : Frames(faceModel.Root).Any(HasBrowOutline));
+                    blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: photoPosing || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel),
+                    editorFaceHasBrowOutline: photoPosing ? Frames(faceModel.Root).Any(HasBrowOutline) : null);
 
                 if (bindShape is not null)
                     foreach (var mesh in meshParent.GetChildren().OfType<MeshInstance3D>())
