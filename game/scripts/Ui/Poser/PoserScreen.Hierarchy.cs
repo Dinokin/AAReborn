@@ -74,11 +74,11 @@ public partial class PoserScreen
             FilterHierarchy(_hierarchyQuery);
     }
 
-    private void AddItem(PoserItem item, Node3D visual)
+    private void AddItem(PoserItem item, Node3D? visual = null)
     {
         if (item.ParentId != Guid.Empty && !_byId.ContainsKey(item.ParentId))
         {
-            visual.Free();
+            visual?.Free();
             Notice("The parent was removed before the item could be added.");
             return;
         }
@@ -105,6 +105,7 @@ public partial class PoserScreen
             PoserItemKind.Light => "light",
             PoserItemKind.Camera => "photo",
             PoserItemKind.Effect => "light",
+            PoserItemKind.Group => "load",
             _ => throw new InvalidDataException("Unknown scene item.")
         }));
         row.SetIconMaxWidth(0, 16);
@@ -142,8 +143,11 @@ public partial class PoserScreen
                 PoserItemKind.Camera => CameraMarker(entry.Item),
                 PoserItemKind.Light => LightVisual(entry.Item),
                 PoserItemKind.Effect => CreateEffectVisual(entry.Item.Effect!),
+                PoserItemKind.Group => null,
                 _ => throw new InvalidDataException("Unknown scene item.")
             };
+            if (entry.Visual is null)
+                return;
             entry.Pivot.AddChild(entry.Visual);
             if (entry.Visual is PoserCharacter actor)
             {

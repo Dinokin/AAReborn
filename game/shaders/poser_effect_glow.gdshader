@@ -22,7 +22,7 @@ void fragment() {
 		float width = (1.0 - up * 0.86) * (0.55 + 0.65 * wrinkle);
 		float edge = (width - abs(point.x + bend)) / max(width, 0.01);
 		opacity = smoothstep(-0.04, 0.49, edge) * smoothstep(0.0, 0.22, up) * smoothstep(0.0, 0.31, 1.0 - up) * 0.87;
-		opacity *= (1.0 - smoothstep(0.82, 1.0, abs(point.x))) * contact_fade(SCREEN_UV, INV_PROJECTION_MATRIX, VERTEX.z, max(0.02, particle_size * 0.24));
+		opacity *= (1.0 - smoothstep(0.82, 1.0, abs(point.x))) * contact_fade(SCREEN_UV, INV_PROJECTION_MATRIX, VERTEX.z, depth_scale * max(0.02, particle_size * 0.24));
 		float core = clamp(edge * (1.0 - up * 0.80) * (1.0 - age * 0.77), 0.0, 1.0);
 		vec3 ember = tint.rgb * vec3(1.0, 0.30, 0.16);
 		radiance = mix(ember, tint.rgb * 1.9, smoothstep(0.0, 0.55, core));
