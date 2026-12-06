@@ -65,7 +65,9 @@ public partial class PoserScreen
             _ => throw new InvalidDataException("Unknown scene item.")
         }));
         row.SetIconMaxWidth(0, 16);
-        var pivot = new Node3D();
+        row.SetTextOverrunBehavior(0, TextServer.OverrunBehavior.TrimEllipsis);
+        row.AddButton(0, CreatorIcons.Get(item.Hidden ? "eye-off" : "eye"));
+        var pivot = new Node3D { Visible = !item.Hidden };
         ((Node?)parent?.Pivot ?? _stage).AddChild(pivot);
         var entry = new SceneEntry(item, pivot, row);
         _byId.Add(item.Id, entry);
@@ -115,10 +117,35 @@ public partial class PoserScreen
     {
         entry.Row.SetText(0, entry.Item.Name);
         entry.Row.SetTooltipText(0, entry.Error.Length == 0 ? entry.Item.Kind.ToString() : entry.Error);
+        UpdateRowVisibility(entry);
+    }
+
+    private static void UpdateRowVisibility(SceneEntry entry)
+    {
+        bool visible = entry.Pivot.IsVisibleInTree();
+        string action = entry.Item.Hidden ? "Show" : "Hide";
+        string tooltip = $"{action} {entry.Item.Name}";
+        if (entry.Pivot.GetParentNode3D() is { } parent && !parent.IsVisibleInTree())
+            tooltip += " (parent hidden)";
+        entry.Row.SetButton(0, 0, CreatorIcons.Get(entry.Item.Hidden ? "eye-off" : "eye"));
+        entry.Row.SetButtonTooltipText(0, 0, tooltip);
+        entry.Row.SetButtonDescription(0, 0, tooltip);
+        entry.Row.SetButtonColor(0, 0, new Color(1, 1, 1, visible ? 0.85f : 0.55f));
         if (entry.Error.Length != 0)
             entry.Row.SetCustomColor(0, Colors.SandyBrown);
+        else if (!visible)
+            entry.Row.SetCustomColor(0, new Color("aba9a5"));
         else
             entry.Row.ClearCustomColor(0);
+    }
+
+    private void ToggleRowVisibility(TreeItem row, long column, long id, long mouseButton)
+    {
+        if (mouseButton != (long)MouseButton.Left)
+            return;
+
+        var item = _byId[RowId(row)].Item;
+        EditItem(item with { Hidden = !item.Hidden });
     }
 
     private void TreeSelection()
@@ -187,8 +214,15 @@ public partial class PoserScreen
             marker.Mesh = Frustum(item);
 
         ApplyTransform(entry);
-        UpdateRow(entry);
-        if (_selected == entry)
+        bool visibilityChanged = previous.Hidden != item.Hidden || previous.ParentId != item.ParentId;
+        if (previous.Hidden != item.Hidden)
+            entry.Pivot.Visible = !item.Hidden;
+        if (visibilityChanged || replace || item.Name != previous.Name)
+            UpdateRow(entry);
+        if (visibilityChanged && entry.Row.GetFirstChild() is not null)
+            foreach (var child in DescendantRows(entry.Row))
+                UpdateRowVisibility(_byId[RowId(child)]);
+        if (_selected == entry || visibilityChanged)
         {
             UpdatePreview();
             PresentGizmo();

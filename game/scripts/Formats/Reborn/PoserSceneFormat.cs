@@ -26,6 +26,7 @@ internal static class PoserSceneFormat
     private const int GuidBytes = 16;
     private const byte HasParent = 0x80;
     private const byte HasShear = 0x40;
+    private const byte Hidden = 0x20;
     private static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
     private static readonly UTF8Encoding Encoding = new(false, true);
 
@@ -47,6 +48,8 @@ internal static class PoserSceneFormat
                 kind |= HasParent;
             if (item.Shear != Vector3.Zero)
                 kind |= HasShear;
+            if (item.Hidden)
+                kind |= Hidden;
             writer.Write(kind);
             if (item.ParentId != Guid.Empty)
             {
@@ -123,7 +126,8 @@ internal static class PoserSceneFormat
             {
                 Id = identity,
                 ParentId = parent,
-                Kind = (PoserItemKind)(kind & ~(HasParent | HasShear)),
+                Kind = (PoserItemKind)(kind & ~(HasParent | HasShear | Hidden)),
+                Hidden = (kind & Hidden) != 0,
                 Shear = (kind & HasShear) != 0 ? ReadVector(reader) : Vector3.Zero,
                 Name = reader.ReadString(),
                 Position = ReadVector(reader),

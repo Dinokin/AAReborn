@@ -23,6 +23,7 @@ internal sealed record PoserItem
 
     internal Guid Id { get; init; } = Guid.NewGuid();
     internal Guid ParentId { get; init; }
+    internal bool Hidden { get; init; }
     internal PoserItemKind Kind { get; init; }
     internal string Name { get; init; } = "";
     internal Vector3 Position { get; init; }

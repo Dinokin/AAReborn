@@ -42,6 +42,8 @@ internal static class CreatorIcons
             "save" => "<path d='M3 2h15l3 3v17H3zM7 2v7h10V2M7 22v-9h10v9'/>",
             "photo" => "<path d='M3 6h4l2-3h6l2 3h4v14H3z'/><circle cx='12' cy='13' r='4'/>",
             "object" => "<path d='m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10'/>",
+            "eye" => "<path d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/><circle cx='12' cy='12' r='3'/>",
+            "eye-off" => "<path d='m3 3 18 18M9 5.5q8-2.5 13 6.5-1 2-3 4M6 7.5q-2.5 2-4 4.5s3.5 7 10 7q2 0 4-1'/>",
             "light" => "<circle cx='12' cy='12' r='4'/><path d='M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'/>",
             "edit" => "<path d='m3 21 5-1L21 7l-4-4L4 16zM14 6l4 4M4 16l4 4'/>",
             "copy" => "<rect x='6' y='6' width='15' height='16' rx='1'/><path d='M3 18H1V1h16v2M10 6v6h7V6'/>",
@@ -65,6 +67,10 @@ internal static class CreatorIcons
         };
         image.LoadSvgFromString(svgText, rasterScale);
 
-        return Cache[name] = ImageTexture.CreateFromImage(image);
+        var icon = ImageTexture.CreateFromImage(image);
+        if (name is "eye" or "eye-off")
+            icon.SetSizeOverride(new(16, 16));
+
+        return Cache[name] = icon;
     }
 }
