@@ -311,6 +311,40 @@ internal static class CharacterAppearanceMotion
         return new(tracks, positions);
     }
 
+    internal static Action<int>? PrepareCatalogBrows(byte[]? motion, IEnumerable<XxFrame> faceFrames, HashSet<string> variableFrames)
+    {
+        if (motion is null)
+            return null;
+
+        using var reader = Open(motion);
+        if (reader is null)
+            return null;
+
+        var tracks = ReadMorphTracks(reader).ToArray();
+        foreach (var track in tracks)
+            if ((CharacterMorphMode)track.Mode == CharacterMorphMode.Brows)
+                variableFrames.Add(track.Mesh);
+
+        var frames = new Dictionary<string, XxFrame>(StringComparer.Ordinal);
+        foreach (var frame in faceFrames)
+            if (frame.Surfaces.Length == 1 && variableFrames.Contains(frame.Name))
+                frames.TryAdd(frame.Name, frame);
+
+        var originals = frames.ToDictionary(static pair => pair.Key, static pair => (XxVertex[])pair.Value.Surfaces[0].Vertices.Clone());
+        var selectedTracks = Array.FindAll(tracks, track => frames.ContainsKey(track.Mesh));
+
+        return ApplyStyle;
+
+        void ApplyStyle(int style)
+        {
+            foreach (var (name, frame) in frames)
+                originals[name].CopyTo(frame.Surfaces[0].Vertices, 0);
+
+            using var input = Open(motion)!;
+            ReadMorphs(input, frames, style, selectedTracks: selectedTracks);
+        }
+    }
+
     internal static XxVertex[] StaticMouthVertices(byte[] motion, string mesh, XxSurface surface, CharacterFaceExpression expression)
     {
         var target = surface with { Vertices = (XxVertex[])surface.Vertices.Clone() };
@@ -376,10 +410,11 @@ internal static class CharacterAppearanceMotion
         CharacterFaceExpression? expressionState = null,
         float? eyeOpenness = null,
         float? mouthOpenness = null,
-        List<CharacterFaceAnimation.MorphTrack>? collect = null)
+        List<CharacterFaceAnimation.MorphTrack>? collect = null,
+        MorphTrack[]? selectedTracks = null)
     {
         Dictionary<MorphKey, CharacterFaceAnimation.MorphKey>? animationKeys = collect is null ? null : [];
-        foreach (var track in ReadMorphTracks(reader))
+        foreach (var track in selectedTracks ?? ReadMorphTracks(reader))
         {
             var mode = (CharacterMorphMode)track.Mode;
             var references = track.References;

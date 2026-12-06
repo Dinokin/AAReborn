@@ -25,6 +25,12 @@ public partial class Assets
 
         internal CreatorAssetDependency[] Dependencies => _reads.Values.ToArray();
 
+        internal void Include(CreatorAssetDependency[] dependencies)
+        {
+            foreach (var dependency in dependencies)
+                _reads.TryAdd((dependency.Kind, dependency.Pack, dependency.Member), dependency);
+        }
+
         internal void Record(string kind, string pack, string member, byte[]? bytes)
         {
             var query = (kind, pack, member);

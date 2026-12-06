@@ -56,7 +56,7 @@ internal sealed class CreatorThumbnailCache
     {
         try
         {
-            if (_storage.Read(key, DependenciesMatch) is not { } file)
+            if (CreatorThumbnailStore.Read<CreatorAssetDependency[]>(_storage.FilePath(key)) is not { } file || !DependenciesMatch(file.Manifest))
                 return null;
 
             // RenderSize is logical pixels; FitWindow scales captures with the window.
@@ -70,7 +70,7 @@ internal sealed class CreatorThumbnailCache
                 return null;
             }
 
-            return new CreatorThumbnailImage(image, file.Dependencies);
+            return new CreatorThumbnailImage(image, file.Manifest);
         }
         catch (ArgumentException)
         {
@@ -120,17 +120,9 @@ internal sealed class CreatorThumbnailCache
         return cachedTexture.Texture;
     }
 
-    internal void StoreImage(string key, Image image, CreatorAssetDependency[] dependencies)
+    internal string FilePath(string key)
     {
-        try
-        {
-            _storage.Write(key, image.SavePngToBuffer, dependencies);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            string cacheWriteWarning = $"Could not save creator thumbnail cache: {error.Message}";
-            GD.PushWarning(cacheWriteWarning);
-        }
+        return _storage.FilePath(key);
     }
 
     internal void Remember(string key, Texture2D texture, CreatorAssetDependency[] dependencies)

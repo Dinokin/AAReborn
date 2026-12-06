@@ -158,8 +158,6 @@ internal sealed partial class CharacterShadows : Node
         if (!IsInsideTree() || GetParent() is not Node3D model || GetViewport().GetCamera3D() is not { } camera)
             return;
 
-        _receivers.Clear();
-        _appearanceCopies.Clear();
         var direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
         int shadowMapPixels = GameSettings.EnabledShadowMapSize;
         Attach(model, camera, direction, shadowMapPixels);
@@ -201,6 +199,8 @@ internal sealed partial class CharacterShadows : Node
         Vector3 lightDirection,
         int shadowMapPixels)
     {
+        _receivers.Clear();
+        _appearanceCopies.Clear();
         bool shadowsEnabled = shadowMapPixels > 0;
         var meshes = CharacterModel.Meshes(model).ToArray();
         var receivers = new Dictionary<ShaderMaterial, Texture2D?>();

@@ -238,6 +238,12 @@ public partial class CreatorScreen : Control
         ProcessAccessoryThumbnails();
         if (_preview.PhotoBone is not null || _category == CreatorCategory.ModelEdits || _category == CreatorCategory.Clothing && Section == CreatorSection.Accessories)
             _preview.UpdateRuleGizmo();
+        if (_catalogThumbnailsPending)
+        {
+            _catalogThumbnailsPending = false;
+            QueueVisibleCatalogThumbnails();
+        }
+
         for (int thumbnail = 0; thumbnail < MaximumThumbnailUploadsPerFrame; thumbnail++)
         {
             if (!ReadCatalogThumbnail())
@@ -246,11 +252,6 @@ public partial class CreatorScreen : Control
             }
         }
 
-        if (_catalogThumbnailsPending)
-        {
-            _catalogThumbnailsPending = false;
-            QueueVisibleCatalogThumbnails();
-        }
         if (_refreshDelay < 0 || _preview.IsRuleDragging)
         {
             return;
