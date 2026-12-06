@@ -67,23 +67,22 @@ internal static class ViewportResolution
 
             void Resize()
             {
-                // Keep the original layout aspect ratio, including when the window is letterboxed.
-                var scale = window.GetFinalTransform().Scale;
-                float pixelScale = Mathf.Min(scale.X, scale.Y);
-                if (settings is not null && GameSettings.HasDesktopResolution && window.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen)
-                {
-                    var resolution = settings.Resolution;
-                    var layout = window.ContentScaleSize;
-                    pixelScale = Mathf.Min(pixelScale, Mathf.Min((float)resolution.X / layout.X, (float)resolution.Y / layout.Y));
-                }
-                float scaledWidth = logicalSize.X * pixelScale;
-                int roundedWidth = Mathf.RoundToInt(scaledWidth);
-                int width = Mathf.Max(MinimumDimension, roundedWidth);
-                float scaledHeight = logicalSize.Y * pixelScale;
-                int roundedHeight = Mathf.RoundToInt(scaledHeight);
-                int height = Mathf.Max(MinimumDimension, roundedHeight);
-                viewport.Size = new Vector2I(width, height);
+                viewport.Size = WindowPixels(window, logicalSize, window.ContentScaleSize);
             }
         }
+    }
+
+    internal static Vector2I WindowPixels(Window window, Vector2 logicalSize, Vector2 layoutSize)
+    {
+        // Keep the original layout aspect ratio, including when the window is letterboxed.
+        var scale = window.GetFinalTransform().Scale;
+        float pixelScale = Mathf.Min(scale.X, scale.Y);
+        if (GameSettings.Instance is { } settings && GameSettings.HasDesktopResolution && window.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen)
+        {
+            var resolution = settings.Resolution;
+            pixelScale = Mathf.Min(pixelScale, Mathf.Min(resolution.X / layoutSize.X, resolution.Y / layoutSize.Y));
+        }
+
+        return new(Mathf.Max(MinimumDimension, Mathf.RoundToInt(logicalSize.X * pixelScale)), Mathf.Max(MinimumDimension, Mathf.RoundToInt(logicalSize.Y * pixelScale)));
     }
 }

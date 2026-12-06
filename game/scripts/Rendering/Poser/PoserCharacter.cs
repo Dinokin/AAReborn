@@ -57,8 +57,13 @@ internal sealed partial class PoserCharacter : Node3D
                 if (mesh is OrderedCharacterMesh)
                     mesh.Layers = 0;
                 for (int index = 0; index < mesh.Mesh.GetSurfaceCount(); index++)
-                    if (mesh.GetActiveMaterial(index) is ShaderMaterial material && CharacterLighting.IsToonShader(CharacterStencil.SourceShaderPath(material.Shader)))
+                {
+                    var surface = mesh.GetActiveMaterial(index);
+                    if (surface is ShaderMaterial material && CharacterLighting.IsToonShader(CharacterStencil.SourceShaderPath(material.Shader)))
                         CharacterStencil.EnableStageLighting(material);
+                    if (OrderedCharacterMesh.Outline(surface) is { } outline)
+                        CharacterStencil.EnableStageLighting(outline);
+                }
             }
 
             return actor;

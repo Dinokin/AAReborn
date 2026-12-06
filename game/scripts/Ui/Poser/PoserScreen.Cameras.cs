@@ -1,4 +1,6 @@
 using AAReborn.Poser;
+using AAReborn.Rendering;
+using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
 using AAReborn.Ui.Creator;
 using Godot;
@@ -65,6 +67,33 @@ public partial class PoserScreen
         AddChild(_shotView);
         _shotView.World3D = _stage.World3D;
         _shotView.AddChild(_shotCamera);
+    }
+
+    private static void ApplyViewportSettings(SubViewport viewport)
+    {
+        ViewportResolution.ApplyAntialiasing(viewport, GameSettings.Instance.ActiveAntialiasing);
+        viewport.PositionalShadowAtlasSize = GameSettings.EnabledShadowMapSize;
+    }
+
+    private void RefreshGraphics(string group, string key)
+    {
+        if (GameSettings.IsShadowSetting(group, key))
+        {
+            bool shadows = GameSettings.ShadowsEnabled;
+            foreach (var entry in _byId.Values)
+                if (entry.Visual is Light3D light)
+                    light.ShadowEnabled = shadows;
+        }
+        else if ((group, key) != ("additional", GameSettings.AntialiasingKey))
+        {
+            if (group == "system" && key is "show_outlines" or "show_body_detail")
+                _previewPending = true;
+            return;
+        }
+
+        ApplyViewportSettings(_stage);
+        ApplyViewportSettings(_shotView);
+        _previewPending = true;
     }
 
     private void PrepareStageDraw()
@@ -183,6 +212,7 @@ public partial class PoserScreen
 
         _capturing = true;
         var capture = new SubViewport { World3D = _stage.World3D, Size = item.Output, RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
+        ApplyViewportSettings(capture);
         AddChild(capture);
         _captureCamera = new Camera3D { Transform = _selected.Pivot.GlobalTransform.Orthonormalized(), Fov = item.Fov, Far = _editor.Far, CullMask = CameraCullMask, Current = true };
         capture.AddChild(_captureCamera);
@@ -227,7 +257,10 @@ public partial class PoserScreen
             _ => throw new InvalidDataException("Unknown light type.")
         };
         if (visual is Light3D light)
+        {
+            light.ShadowEnabled = GameSettings.ShadowsEnabled;
             ApplyLight(light, item);
+        }
         var marker = new MeshInstance3D
         {
             Mesh = item.LightKind is PoserLightKind.Directional or PoserLightKind.Spot ? BeamGuide(item.LightKind, item.Fov) : new SphereMesh { Radius = 0.28f, Height = 0.56f },

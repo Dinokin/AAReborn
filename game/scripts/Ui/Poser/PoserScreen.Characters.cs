@@ -14,19 +14,36 @@ public partial class PoserScreen
 
     private void OpenCharacterBrowser(Guid parent)
     {
-        CharacterCardBrowser.Open(OpenSheet, AddCharacter);
-
-        CardSheet OpenSheet(string title, Vector2I minimumSize)
-        {
-            _characterSheet = CharacterCardBrowser.OpenSheet(this, new(title, minimumSize), () => _characterSheet = null);
-            return _characterSheet;
-        }
+        CharacterCardBrowser.Open(OpenCharacterSheet, AddCharacter);
 
         void AddCharacter(CharacterCard card)
         {
             string name = $"{card.Member.Family} {card.Member.Given}".Trim();
             var item = new PoserItem { ParentId = parent, Kind = PoserItemKind.Character, Source = card.Path, Name = name.Length == 0 ? Path.GetFileNameWithoutExtension(card.Path) : name };
             AddItem(item, BuildCharacter(item));
+        }
+    }
+
+    private CardSheet OpenCharacterSheet(string title, Vector2I minimumSize)
+    {
+        _characterSheet = CharacterCardBrowser.OpenSheet(this, new(title, minimumSize), () => _characterSheet = null);
+        return _characterSheet;
+    }
+
+    private void RelinkCharacter()
+    {
+        EndInteraction();
+        var entry = _selected!;
+        CharacterCardBrowser.Open(OpenCharacterSheet, ReplaceCard);
+
+        void ReplaceCard(CharacterCard card)
+        {
+            var item = entry.Item with { Source = card.Path };
+            var actor = BuildCharacter(item);
+            if (entry.Item != item)
+                Record(new(entry.Row.GetIndex(), entry.Item, item));
+            UpdateEntry(entry, item, actor);
+            Select(entry);
         }
     }
 
