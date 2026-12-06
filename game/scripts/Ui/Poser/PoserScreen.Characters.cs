@@ -170,7 +170,7 @@ public partial class PoserScreen
         PhotoCharacterControls.BuildPose(_properties, _jointControls);
         Number("Base pose", pose.Clip, new(0, actor.LastClip, 1), ChangeClip);
         var range = actor.FrameRange(pose.Clip);
-        Number("Still frame", pose.Frame, new(range.X, range.Y, .1), ChangeFrame);
+        SliderField("Still frame", pose.Frame, new(range.X, range.Y, .1), ChangeFrame);
 
         void ChangeFace(PhotoFaceSettings face)
         {

@@ -9,6 +9,8 @@ internal sealed class PhotoJointMarkers
     private static readonly Color MarkerFill = new(1, 1, 1, .84f);
     private static readonly Color MarkerOutline = new(.12f, .16f, .17f, .86f);
     private static readonly Color SelectedMarker = new(.48f, .94f, .81f);
+    private const float MarkerTextureRadius = FingerRadius + 2;
+    private static GradientTexture2D? _allBonesMarkerTexture;
     private static readonly string[] MainPhotoJoints =
     [
         "a01_J_Neck_03", "a01_J_Spin_020", "a01_J_Spin_010", "a01_J_Hip_010", "a01_J_Kosi_020",
@@ -114,6 +116,8 @@ internal sealed class PhotoJointMarkers
         var view = PhotoMarkerView(rig, camera, canvas.Size);
         var selectedCenter = Vector2.Inf;
         float selectedRadius = JointRadius;
+        var texture = ShowAll ? _allBonesMarkerTexture ??= CreateAllBonesMarkerTexture() : null;
+        var halfSize = new Vector2(MarkerTextureRadius, MarkerTextureRadius);
         foreach (var marker in _jointMarkers)
         {
             var center = view.Project(rig, marker.Index);
@@ -125,14 +129,38 @@ internal sealed class PhotoJointMarkers
                 selectedRadius = marker.Radius;
                 continue;
             }
-            canvas.DrawCircle(center, marker.Radius + 1, MarkerOutline, antialiased: true);
-            canvas.DrawCircle(center, marker.Radius, MarkerFill, antialiased: true);
+            if (texture != null)
+            {
+                canvas.DrawTextureRect(texture, new Rect2(center - halfSize, halfSize * 2), false);
+            }
+            else
+            {
+                canvas.DrawCircle(center, marker.Radius + 1, MarkerOutline, antialiased: true);
+                canvas.DrawCircle(center, marker.Radius, MarkerFill, antialiased: true);
+            }
         }
         if (selectedCenter.IsFinite())
         {
             canvas.DrawCircle(selectedCenter, selectedRadius + 1, MarkerOutline, antialiased: true);
             canvas.DrawCircle(selectedCenter, selectedRadius, SelectedMarker, antialiased: true);
         }
+    }
+
+    private static GradientTexture2D CreateAllBonesMarkerTexture()
+    {
+        return new()
+        {
+            Width = 64,
+            Height = 64,
+            Fill = GradientTexture2D.FillEnum.Radial,
+            FillFrom = new(.5f, .5f),
+            FillTo = new(1, .5f),
+            Gradient = new Gradient
+            {
+                Offsets = [(FingerRadius - .25f) / MarkerTextureRadius, (FingerRadius + .75f) / MarkerTextureRadius, (FingerRadius + 1.75f) / MarkerTextureRadius],
+                Colors = [MarkerOutline.Blend(MarkerFill), MarkerOutline, MarkerOutline with { A = 0 }]
+            }
+        };
     }
 
     internal readonly record struct View(Camera3D Camera, Vector2 Size);
