@@ -1,3 +1,5 @@
+#include "res://game/shaders/poser_billboard.gdshaderinc"
+
 const int RAIN = 0;
 const int FIRE = 1;
 const int SPARKLES = 2;
@@ -24,6 +26,7 @@ uniform vec4 tint : source_color = vec4(1.0);
 varying flat vec4 variation;
 varying flat float age;
 varying flat float visibility;
+varying flat float depth_scale;
 
 // Integer mixing keeps the two representative firefly lights on their visible insects.
 uint scramble(uint bits) {
@@ -117,11 +120,10 @@ void vertex() {
 		visibility = smoothstep(0.0, 0.15, horizontal) * smoothstep(0.0, 0.15, 1.0 - horizontal);
 	}
 	vec4 view_center = MODELVIEW_MATRIX * vec4(center, 1.0);
-	vec2 projected_up = (MODELVIEW_MATRIX * vec4(axis, 0.0)).xy;
-	vec2 up = dot(projected_up, projected_up) > 0.00001 ? normalize(projected_up) : vec2(0.0, 1.0);
-	vec2 right = vec2(up.y, -up.x);
-	vec2 extent = VERTEX.xy * dimensions * vec2(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz));
+	mat3 to_view = mat3(MODELVIEW_MATRIX);
+	vec2 extent = VERTEX.xy * dimensions;
 	extent = mat2(vec2(cos(roll), sin(roll)), vec2(-sin(roll), cos(roll))) * extent;
-	VERTEX = view_center.xyz + vec3(right * extent.x + up * extent.y, 0.0);
+	VERTEX = view_center.xyz + poser_billboard_offset(to_view, axis, extent);
+	depth_scale = length(transpose(to_view)[2]);
 	NORMAL = vec3(0.0, 0.0, 1.0);
 }

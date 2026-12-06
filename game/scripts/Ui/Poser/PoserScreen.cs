@@ -169,6 +169,7 @@ public partial class PoserScreen : Control
             PoserItemKind.Light => "Add light",
             PoserItemKind.Camera => "Add camera",
             PoserItemKind.Effect => "Effects…",
+            PoserItemKind.Group => "Add group",
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -205,23 +206,33 @@ public partial class PoserScreen : Control
             style.ContentMarginTop = verticalPadding;
             style.ContentMarginBottom = verticalPadding;
         }
-        foreach (var kind in Enum.GetValues<PoserItemKind>())
-            MenuAction(_addActions, AddCaption(kind), () => AddFromMenu(kind));
+        AddItemAction(_addActions, PoserItemKind.Group);
+        AddItemAction(_addActions, PoserItemKind.Object);
+        AddItemAction(_addActions, PoserItemKind.Character);
+        AddItemAction(_addActions, PoserItemKind.Light);
+        AddItemAction(_addActions, PoserItemKind.Camera);
+        _addActions.AddChild(new HSeparator { MouseFilter = MouseFilterEnum.Ignore });
+        MenuAction(_addActions, AddCaption(PoserItemKind.Effect), OpenEffectsMenu);
+        AddItemAction(_itemActions, PoserItemKind.Group);
         MenuAction(_itemActions, AddCaption(PoserItemKind.Effect), OpenEffectsMenu);
         MenuAction(_itemActions, "Duplicate", DuplicateFromMenu);
         MenuAction(_itemActions, "Remove", RemoveFromMenu);
-        foreach (var preset in Enum.GetValues<PoserEffectKind>())
-        {
-            var page = preset switch
-            {
-                PoserEffectKind.HandheldSparkler or PoserEffectKind.Fountain or PoserEffectKind.Peony or PoserEffectKind.Ring or PoserEffectKind.Willow => _fireworkActions,
-                _ => _effectActions
-            };
-            MenuAction(page, PoserEffectSettings.Caption(preset), () => AddEffect(preset));
-        }
+        AddPresets(_effectActions, [PoserEffectKind.Fire, PoserEffectKind.Embers, PoserEffectKind.Smoke, PoserEffectKind.Rain, PoserEffectKind.Snow, PoserEffectKind.Fog, PoserEffectKind.Mist, PoserEffectKind.Sparkles, PoserEffectKind.Fireflies]);
+        AddPresets(_fireworkActions, [PoserEffectKind.HandheldSparkler, PoserEffectKind.Fountain, PoserEffectKind.Peony, PoserEffectKind.Ring, PoserEffectKind.Willow]);
         MenuAction(_effectActions, "Fireworks…", () => DisplayMenu(_fireworkActions, _menu.Position));
         MenuAction(_effectActions, "‹ Back", BackToHierarchyMenu);
         MenuAction(_fireworkActions, "‹ Back", OpenEffectsMenu);
+
+        void AddItemAction(VBoxContainer menu, PoserItemKind kind)
+        {
+            MenuAction(menu, AddCaption(kind), () => AddFromMenu(kind));
+        }
+
+        void AddPresets(VBoxContainer menu, ReadOnlySpan<PoserEffectKind> presets)
+        {
+            foreach (var preset in presets)
+                MenuAction(menu, PoserEffectSettings.Caption(preset), () => AddEffect(preset));
+        }
 
         void MenuAction(VBoxContainer choices, string caption, Action action)
         {
@@ -322,16 +333,14 @@ public partial class PoserScreen : Control
 
     private void AddFromMenu(PoserItemKind kind)
     {
-        if (kind == PoserItemKind.Effect)
-        {
-            OpenEffectsMenu();
-            return;
-        }
         var parent = _menuParent;
         _menuParent = Guid.Empty;
         CloseHierarchyMenu();
         switch (kind)
         {
+            case PoserItemKind.Group:
+                AddItem(new PoserItem { Kind = kind, Name = "Group", ParentId = parent });
+                break;
             case PoserItemKind.Object:
                 ChooseObject(parent);
                 break;

@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode skip_vertex_transform, cull_disabled, unshaded, blend_add;
 
+#include "res://game/shaders/poser_billboard.gdshaderinc"
+
 const int EMBERS = 8;
 const int SPARKLER = 9;
 const int FOUNTAIN = 10;
@@ -149,16 +151,14 @@ void vertex() {
 		trail_fraction = (float(piece - 1) + 0.5 - VERTEX.y) / float(quads_per_spark - 1);
 		diameter *= mix(kind == SPARKLER ? 0.57 : 0.93, 0.10, trail_fraction);
 	}
-	float scale = length(MODEL_MATRIX[0].xyz);
+	mat3 to_view = mat3(MODELVIEW_MATRIX);
 	vec3 leading = (MODELVIEW_MATRIX * vec4(front, 1.0)).xyz;
 	if (shape == TRAIL) {
 		vec3 trailing = (MODELVIEW_MATRIX * vec4(back, 1.0)).xyz;
-		vec2 projected = leading.xy - trailing.xy;
-		float extent = length(projected);
-		vec2 right = vec2(projected.y, -projected.x) / max(0.00001, extent);
-		VERTEX = mix(trailing, leading, VERTEX.y + 0.5) + vec3(right * VERTEX.x * diameter * scale, 0.0);
+		vec3 width = poser_billboard_offset(to_view, front - back, vec2(VERTEX.x * diameter, 0.0));
+		VERTEX = mix(trailing, leading, VERTEX.y + 0.5) + width;
 	} else {
-		vec2 corner = VERTEX.xy * diameter * scale;
+		vec2 corner = VERTEX.xy * diameter;
 		if (shape == CINDER) {
 			corner *= vec2(0.51 + 0.40 * abs(sin(azimuth + phase * 7.0)), 0.92 + 0.91 * sample_values.w) * (1.0 - 0.37 * phase);
 			float turn = azimuth + phase * 4.0;
@@ -166,7 +166,7 @@ void vertex() {
 		} else if (shape == HEAD) {
 			corner *= kind == SPARKLER ? 1.65 : 2.0;
 		}
-		VERTEX = leading + vec3(corner, 0.0);
+		VERTEX = leading + poser_billboard_offset(to_view, transpose(to_view)[1], corner);
 	}
 	if (opacity <= 0.0) {
 		VERTEX = leading;

@@ -9,7 +9,8 @@ internal enum PoserItemKind : byte
     Character = 1,
     Light = 2,
     Camera = 3,
-    Effect = 4
+    Effect = 4,
+    Group = 5
 }
 
 internal enum PoserLightKind : byte
@@ -31,6 +32,7 @@ internal sealed record PoserItem
     internal Guid ParentId { get; init; }
     internal bool Hidden { get; init; }
     internal PoserItemKind Kind { get; init; }
+    internal bool CanScale => Kind is PoserItemKind.Object or PoserItemKind.Character or PoserItemKind.Group or PoserItemKind.Effect;
     internal string Name { get; init; } = "";
     internal Vector3 Position { get; init; }
     internal Vector3 Rotation { get; init; }

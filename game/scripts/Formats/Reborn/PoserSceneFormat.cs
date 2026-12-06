@@ -101,6 +101,8 @@ internal static class PoserSceneFormat
                 case PoserItemKind.Effect:
                     WriteEffect(writer, item.Effect!);
                     break;
+                case PoserItemKind.Group:
+                    break;
                 default:
                     throw new InvalidDataException("Unknown Poser item type.");
             }
@@ -179,6 +181,7 @@ internal static class PoserSceneFormat
                 PoserItemKind.Light => ReadLight(item, reader),
                 PoserItemKind.Camera => item with { Fov = reader.ReadSingle(), Output = new(reader.ReadInt32(), reader.ReadInt32()) },
                 PoserItemKind.Effect => item with { Effect = ReadEffect(reader) },
+                PoserItemKind.Group => item,
                 _ => throw new InvalidDataException("Unknown Poser item type.")
             };
             ValidateItem(items[index]);

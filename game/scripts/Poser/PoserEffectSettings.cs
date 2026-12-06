@@ -75,7 +75,7 @@ internal sealed record PoserEffectSettings(PoserEffectKind Kind, int Seed)
             PoserEffectKind.Fog => "Fog",
             PoserEffectKind.Mist => "Mist",
             PoserEffectKind.Smoke => "Smoke",
-            PoserEffectKind.Embers => "Fireplace embers",
+            PoserEffectKind.Embers => "Embers",
             PoserEffectKind.HandheldSparkler => "Handheld sparkler",
             PoserEffectKind.Fountain => "Fountain",
             PoserEffectKind.Peony => "Peony",

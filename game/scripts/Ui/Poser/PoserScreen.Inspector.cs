@@ -59,7 +59,7 @@ public partial class PoserScreen
 
     private void UpdateTransformToolbar()
     {
-        bool canScale = CurrentItem.Kind is PoserItemKind.Object or PoserItemKind.Character;
+        bool canScale = CurrentItem.CanScale;
         if (_tool == ModelRuleTool.Scale && !canScale)
             _tool = ModelRuleTool.Move;
         bool character = CurrentItem.Kind == PoserItemKind.Character;
@@ -124,11 +124,12 @@ public partial class PoserScreen
         name.FocusExited += SaveName;
         VectorFields(_properties, TransformField.Position, item.Position);
         VectorFields(_properties, TransformField.Rotation, item.Rotation);
-        if (item.Kind is PoserItemKind.Object or PoserItemKind.Character)
+        if (item.CanScale)
             VectorFields(_properties, TransformField.Scale, item.Scale);
         if (entry.Error.Length != 0)
             Wrapped(entry.Error);
-        _properties.AddChild(new HSeparator());
+        if (item.Kind != PoserItemKind.Group)
+            _properties.AddChild(new HSeparator());
         switch (item.Kind)
         {
             case PoserItemKind.Object:
@@ -149,6 +150,8 @@ public partial class PoserScreen
                 break;
             case PoserItemKind.Effect:
                 EffectInspector(item);
+                break;
+            case PoserItemKind.Group:
                 break;
             default:
                 throw new ArgumentOutOfRangeException();

@@ -19,6 +19,8 @@ internal sealed partial class PoserEffectVisual : Node3D
     private double _elapsed;
     private double _motionTime;
     private int _visibleQuads = -1;
+    private float _localLightRange;
+    private float _appliedLightRange;
     internal float Elapsed => (float)_elapsed;
     internal float MotionTime => (float)_motionTime;
 
@@ -84,10 +86,9 @@ internal sealed partial class PoserEffectVisual : Node3D
         if (_lights.Length != 0)
             _material.SetShaderParameter("glow_brightness", settings.GlowBrightness);
         SetProcess(Animating);
-        foreach (var light in _lights)
+        if (_lights.Length != 0)
         {
-            light.LightColor = settings.Tint;
-            light.OmniRange = settings.Kind switch
+            _localLightRange = settings.Kind switch
             {
                 PoserEffectKind.Fire => Mathf.Max(4, settings.Height * 2 + settings.Spread * 2),
                 PoserEffectKind.Sparkles => Mathf.Max(3, settings.Spread + settings.Height * 0.6f),
@@ -98,9 +99,13 @@ internal sealed partial class PoserEffectVisual : Node3D
                 PoserEffectKind.Peony or PoserEffectKind.Ring or PoserEffectKind.Willow => Mathf.Max(6, settings.Spread * 2 + settings.Height * 0.5f),
                 _ => throw new InvalidOperationException()
             };
+            ApplyLightRange(IsInsideTree() ? GlobalBasis : Basis.Identity);
+            for (int index = 0; index < _lights.Length; index++)
+            {
+                _lights[index].LightColor = settings.Tint;
+                _lights[index].Visible = settings.LightEnergy > 0 && count > index;
+            }
         }
-        for (int index = 0; index < _lights.Length; index++)
-            _lights[index].Visible = settings.LightEnergy > 0 && count > index;
         UpdateFrame();
     }
 
@@ -116,6 +121,28 @@ internal sealed partial class PoserEffectVisual : Node3D
     {
         // Godot enables overridden process callbacks when the visual enters the tree.
         SetProcess(Animating);
+        if (_lights.Length != 0)
+        {
+            SetNotifyTransform(true);
+            ApplyLightRange(GlobalBasis);
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if ((long)what == NotificationTransformChanged && _localLightRange > 0 && IsInsideTree())
+            ApplyLightRange(GlobalBasis);
+    }
+
+    private void ApplyLightRange(Basis basis)
+    {
+        // Omni lights stay spherical. RMS stretch is independent of rotations within a scaled group.
+        float range = _localLightRange * Mathf.Sqrt((basis.X.LengthSquared() + basis.Y.LengthSquared() + basis.Z.LengthSquared()) / 3);
+        if (Mathf.IsEqualApprox(_appliedLightRange, range))
+            return;
+        _appliedLightRange = range;
+        foreach (var light in _lights)
+            light.OmniRange = range;
     }
 
     private bool Animating => !_settings.Frozen && _settings.Count > 0 && (_settings.Speed != 0 || _settings.Kind switch
@@ -159,6 +186,7 @@ internal sealed partial class PoserEffectVisual : Node3D
                 break;
             case PoserEffectKind.Embers:
                 radius += Mathf.Abs(settings.Wind) * settings.Lifetime + settings.Spread * 0.30f;
+                margin = settings.Size * 2.5f;
                 break;
             case PoserEffectKind.HandheldSparkler:
                 top += settings.Spread;

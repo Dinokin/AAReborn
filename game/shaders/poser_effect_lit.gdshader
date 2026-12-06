@@ -44,7 +44,7 @@ void fragment() {
 			opacity = edge * (0.085 + 0.21 * vapor);
 			shade = 0.83 + 0.26 * vapor;
 		}
-		opacity *= contact_fade(SCREEN_UV, INV_PROJECTION_MATRIX, VERTEX.z, max(0.03, min(particle_size, height) * 0.37));
+		opacity *= contact_fade(SCREEN_UV, INV_PROJECTION_MATRIX, VERTEX.z, depth_scale * max(0.03, min(particle_size, height) * 0.37));
 	}
 	ALPHA = opacity * visibility * tint.a;
 	ALBEDO = tint.rgb * shade;
