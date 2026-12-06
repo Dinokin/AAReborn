@@ -23,6 +23,7 @@ public partial class PoserScreen
                 Appearance("Area radius", "Fall height", "Streak width");
                 Particles("Rain density", "Fall speed");
                 Wind();
+                AccumulationInspector(effect);
                 break;
             case PoserEffectKind.Fire:
                 Appearance("Flame radius", "Flame height", "Tongue width");
@@ -41,6 +42,7 @@ public partial class PoserScreen
                 Appearance("Area radius", "Fall height", "Flake size");
                 Particles("Snow density", "Fall speed");
                 Wind();
+                AccumulationInspector(effect);
                 break;
             case PoserEffectKind.Fireflies:
                 Appearance("Swarm radius", "Swarm height", "Glow size");

@@ -15,11 +15,14 @@ public partial class PoserScreen
         internal Node3D? Visual;
         internal string Error = "";
         internal bool ExpandedForSearch;
+        internal double BuildupRemainder;
     }
 
     private record SceneEdit(int Index, PoserItem? Before, PoserItem? After)
     {
-        internal List<PoserItem>? Descendants { get; init; }
+        internal List<PoserItem>? Descendants { get; set; }
+        internal PoserItem? RemovedRoot { get; set; }
+        internal List<WeatherLink>? UnlinkedWeather { get; set; }
     }
     private sealed record EnvironmentEdit(PoserEnvironment PreviousSky, PoserEnvironment NextSky) : SceneEdit(-1, null, null);
     private readonly Dictionary<Guid, SceneEntry> _byId = [];
@@ -105,6 +108,7 @@ public partial class PoserScreen
             PoserItemKind.Light => "light",
             PoserItemKind.Camera => "photo",
             PoserItemKind.Effect => "light",
+            PoserItemKind.Surface => "object",
             PoserItemKind.Group => "load",
             _ => throw new InvalidDataException("Unknown scene item.")
         }));
@@ -118,6 +122,10 @@ public partial class PoserScreen
         if (item.Kind == PoserItemKind.Light && item.LightKind == PoserLightKind.Environment)
             _ambientDirty = true;
         InstallVisual(entry, visual);
+        if (entry.Visual is PoserSurfaceVisual surface)
+            _surfaces.Add(surface);
+        if (item.Effect is { } weather && weather.SurfaceTarget != Guid.Empty)
+            _linkedWeather.Add(entry);
         ApplyTransform(entry);
         UpdateRow(entry);
 
@@ -143,6 +151,7 @@ public partial class PoserScreen
                 PoserItemKind.Camera => CameraMarker(entry.Item),
                 PoserItemKind.Light => LightVisual(entry.Item),
                 PoserItemKind.Effect => CreateEffectVisual(entry.Item.Effect!),
+                PoserItemKind.Surface => CreateSurface(entry.Item.Surface!),
                 PoserItemKind.Group => null,
                 _ => throw new InvalidDataException("Unknown scene item.")
             };
@@ -253,8 +262,8 @@ public partial class PoserScreen
         if (_selected == entry || (_selected is not null && entry.Pivot.IsAncestorOf(_selected.Pivot)))
             Select(null);
         foreach (var row in DescendantRows(entry.Row))
-            _byId.Remove(RowId(row));
-        _byId.Remove(entry.Item.Id);
+            ForgetItem(_byId[RowId(row)]);
+        ForgetItem(entry);
         entry.Row.Free();
         entry.Pivot.GetParent().RemoveChild(entry.Pivot);
         entry.Pivot.QueueFree();
@@ -277,9 +286,9 @@ public partial class PoserScreen
 
     private void RemoveBranch(SceneEntry entry)
     {
-        Record(new(entry.Row.GetIndex(), entry.Item, null) { Descendants = entry.Row.GetFirstChild() is null ? null : SnapshotChildren(entry.Row) });
-        Remove(entry);
-        RefreshFilteredHierarchy();
+        var edit = new SceneEdit(entry.Row.GetIndex(), entry.Item, null);
+        Record(edit);
+        RemoveForHistory(edit, entry);
     }
 
     private void DuplicateFromMenu()
@@ -288,18 +297,19 @@ public partial class PoserScreen
         if (!_byId.TryGetValue(_menuParent, out var source))
             return;
 
-        var copy = source.Item with { Id = Guid.NewGuid(), Name = source.Item.Name + " copy" };
+        var copy = SnapshotItem(source) with { Id = Guid.NewGuid(), Name = source.Item.Name + " copy" };
         List<PoserItem>? children = null;
         if (source.Row.GetFirstChild() is not null)
         {
             children = SnapshotChildren(source.Row);
             var ids = new Dictionary<Guid, Guid>(children.Count + 1) { [source.Item.Id] = copy.Id };
+            foreach (var child in children)
+                ids.Add(child.Id, Guid.NewGuid());
+            copy = RemapSurfaceTarget(copy, ids);
             for (int index = 0; index < children.Count; index++)
             {
                 var child = children[index];
-                var id = Guid.NewGuid();
-                ids.Add(child.Id, id);
-                children[index] = child with { Id = id, ParentId = ids[child.ParentId] };
+                children[index] = RemapSurfaceTarget(child with { Id = ids[child.Id], ParentId = ids[child.ParentId] }, ids);
             }
         }
         var edit = new SceneEdit(source.Row.GetIndex() + 1, null, copy) { Descendants = children };
@@ -322,7 +332,21 @@ public partial class PoserScreen
         else if (item.Kind == PoserItemKind.Character && previous.Pose != item.Pose && entry.Visual is not null)
             ApplyCharacter(entry.Visual, item);
         else if (entry.Visual is PoserEffectVisual effect && item.Effect != previous.Effect)
+        {
             effect.Apply(item.Effect!);
+            if (previous.Effect!.SurfaceTarget != item.Effect!.SurfaceTarget)
+            {
+                entry.BuildupRemainder = 0;
+                if (item.Effect.SurfaceTarget == Guid.Empty)
+                    _linkedWeather.Remove(entry);
+                else
+                    _linkedWeather.Add(entry);
+            }
+        }
+        else if (entry.Visual is PoserSurfaceVisual surface && item.Surface != previous.Surface)
+        {
+            surface.Apply(item.Surface!);
+        }
         else if (entry.Visual is Light3D light)
         {
             if (previous.Intensity != item.Intensity || previous.LightColor != item.LightColor)
@@ -398,6 +422,8 @@ public partial class PoserScreen
             var edit = _history[--_step];
             if (edit is EnvironmentEdit sky)
                 RestoreEnvironment(sky.PreviousSky);
+            else if (edit is CreatedSurfaceEdit surface)
+                RestoreCreatedSurface(surface, false);
             else
                 RestoreEdit(edit, edit.Before);
         }
@@ -411,6 +437,8 @@ public partial class PoserScreen
             var edit = _history[_step++];
             if (edit is EnvironmentEdit sky)
                 RestoreEnvironment(sky.NextSky);
+            else if (edit is CreatedSurfaceEdit surface)
+                RestoreCreatedSurface(surface, true);
             else
                 RestoreEdit(edit, edit.After);
         }
@@ -420,8 +448,7 @@ public partial class PoserScreen
     {
         if (state is null)
         {
-            Remove(_byId[(edit.Before ?? edit.After)!.Id]);
-            RefreshFilteredHierarchy();
+            RemoveForHistory(edit, _byId[(edit.Before ?? edit.After)!.Id]);
         }
         else if (_byId.TryGetValue(state.Id, out var entry))
         {
@@ -432,10 +459,11 @@ public partial class PoserScreen
         }
         else
         {
-            var restored = Insert(state, edit.Index);
+            var restored = Insert(edit.RemovedRoot ?? state, edit.Index);
             if (edit.Descendants is not null)
                 foreach (var child in edit.Descendants)
                     Insert(child, -1);
+            RestoreWeatherLinks(edit.UnlinkedWeather);
             RefreshFilteredHierarchy();
             Select(restored);
         }

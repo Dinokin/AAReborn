@@ -26,6 +26,7 @@ public partial class PoserScreen : Control
     private readonly VBoxContainer _itemActions = new();
     private readonly VBoxContainer _effectActions = new();
     private readonly VBoxContainer _fireworkActions = new();
+    private readonly VBoxContainer _surfaceActions = new();
     private readonly EditorInspector _inspector = new() { Name = "Inspector", Visible = false };
     private VBoxContainer _properties => _inspector.Properties;
     private readonly ModelRuleGizmo _gizmo = new();
@@ -169,6 +170,7 @@ public partial class PoserScreen : Control
             PoserItemKind.Light => "Add light",
             PoserItemKind.Camera => "Add camera",
             PoserItemKind.Effect => "Effects…",
+            PoserItemKind.Surface => "Surfaces…",
             PoserItemKind.Group => "Add group",
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
@@ -191,7 +193,7 @@ public partial class PoserScreen : Control
         _menuLayer.AddChild(_menu);
         _menu.AddThemeStyleboxOverride("panel", GetThemeStylebox("panel", "PopupMenu"));
         _menuLayer.GuiInput += DismissOutside;
-        foreach (var actions in new[] { _addActions, _itemActions, _effectActions, _fireworkActions })
+        foreach (var actions in new[] { _addActions, _itemActions, _effectActions, _fireworkActions, _surfaceActions })
         {
             actions.AddThemeConstantOverride("separation", 0);
             _menu.AddChild(actions);
@@ -220,6 +222,10 @@ public partial class PoserScreen : Control
         AddPresets(_effectActions, [PoserEffectKind.Fire, PoserEffectKind.Embers, PoserEffectKind.Smoke, PoserEffectKind.Rain, PoserEffectKind.Snow, PoserEffectKind.Fog, PoserEffectKind.Mist, PoserEffectKind.Sparkles, PoserEffectKind.Fireflies]);
         AddPresets(_fireworkActions, [PoserEffectKind.HandheldSparkler, PoserEffectKind.Fountain, PoserEffectKind.Peony, PoserEffectKind.Ring, PoserEffectKind.Willow]);
         MenuAction(_effectActions, "Fireworks…", () => DisplayMenu(_fireworkActions, _menu.Position));
+        MenuAction(_effectActions, AddCaption(PoserItemKind.Surface), () => DisplayMenu(_surfaceActions, _menu.Position));
+        foreach (var kind in Enum.GetValues<PoserSurfaceKind>())
+            MenuAction(_surfaceActions, PoserSurfaceSettings.Caption(kind), () => AddSurface(kind));
+        MenuAction(_surfaceActions, "‹ Back", OpenEffectsMenu);
         MenuAction(_effectActions, "‹ Back", BackToHierarchyMenu);
         MenuAction(_fireworkActions, "‹ Back", OpenEffectsMenu);
 
@@ -311,6 +317,7 @@ public partial class PoserScreen : Control
         _itemActions.Visible = choices == _itemActions;
         _effectActions.Visible = choices == _effectActions;
         _fireworkActions.Visible = choices == _fireworkActions;
+        _surfaceActions.Visible = choices == _surfaceActions;
         var first = choices.GetChild<Button>(0);
         var last = choices.GetChild<Button>(-1);
         first.FocusPrevious = first.FocusNeighborTop = first.GetPathTo(last);

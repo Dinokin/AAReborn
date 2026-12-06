@@ -10,7 +10,8 @@ internal enum PoserItemKind : byte
     Light = 2,
     Camera = 3,
     Effect = 4,
-    Group = 5
+    Group = 5,
+    Surface = 6
 }
 
 internal enum PoserLightKind : byte
@@ -32,7 +33,7 @@ internal sealed record PoserItem
     internal Guid ParentId { get; init; }
     internal bool Hidden { get; init; }
     internal PoserItemKind Kind { get; init; }
-    internal bool CanScale => Kind is PoserItemKind.Object or PoserItemKind.Character or PoserItemKind.Group or PoserItemKind.Effect;
+    internal bool CanScale => Kind is PoserItemKind.Object or PoserItemKind.Character or PoserItemKind.Group or PoserItemKind.Effect or PoserItemKind.Surface;
     internal string Name { get; init; } = "";
     internal Vector3 Position { get; init; }
     internal Vector3 Rotation { get; init; }
@@ -49,6 +50,7 @@ internal sealed record PoserItem
     internal float Fov { get; init; } = 45f;
     internal Vector2I Output { get; init; } = new(1920, 1080);
     internal PoserEffectSettings? Effect { get; init; }
+    internal PoserSurfaceSettings? Surface { get; init; }
 
     internal Transform3D LocalTransform => new(Basis.FromEuler(Rotation * (Mathf.Pi / 180)) * new Basis(
         new Vector3(Scale.X, 0, 0), new Vector3(Shear.X, Scale.Y, 0), new Vector3(Shear.Y, Shear.Z, Scale.Z)), Position);

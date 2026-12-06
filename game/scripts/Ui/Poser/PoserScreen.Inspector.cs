@@ -151,6 +151,9 @@ public partial class PoserScreen
             case PoserItemKind.Effect:
                 EffectInspector(item);
                 break;
+            case PoserItemKind.Surface:
+                SurfaceInspector(item.Surface!);
+                break;
             case PoserItemKind.Group:
                 break;
             default:

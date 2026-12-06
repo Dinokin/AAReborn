@@ -33,6 +33,19 @@ internal sealed partial class PoserEffectVisual : Node3D
             if (settings.Kind is PoserEffectKind.Fire or PoserEffectKind.Sparkles or PoserEffectKind.Fireflies)
                 shader = GlowShader;
             _material.Shader = GD.Load<Shader>(shader);
+            string? sheet = settings.Kind switch
+            {
+                PoserEffectKind.Fire => "flame",
+                PoserEffectKind.Smoke => "smoke",
+                PoserEffectKind.Embers => "cinders",
+                PoserEffectKind.Fog => "fog",
+                PoserEffectKind.Mist => "mist",
+                PoserEffectKind.Snow => "snow",
+                PoserEffectKind.Rain or PoserEffectKind.Sparkles or PoserEffectKind.Fireflies or PoserEffectKind.HandheldSparkler or PoserEffectKind.Fountain or PoserEffectKind.Peony or PoserEffectKind.Ring or PoserEffectKind.Willow => null,
+                _ => throw new ArgumentOutOfRangeException(nameof(settings))
+            };
+            if (sheet is not null)
+                _material.SetShaderParameter("effect_sheet", GD.Load<Texture2D>($"res://game/textures/poser/effects/{sheet}.png"));
             AddChild(new MultiMeshInstance3D { Multimesh = _particles, MaterialOverride = _material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
             CreateLights(settings.Kind);
             if (settings.Kind == PoserEffectKind.HandheldSparkler)
