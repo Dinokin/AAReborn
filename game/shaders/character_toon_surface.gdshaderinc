@@ -1,6 +1,5 @@
 #ifdef CHARACTER_STAGE_LIGHTING
-#include "res://game/shaders/color_space.gdshaderinc"
-render_mode specular_disabled, fog_disabled;
+#include "res://game/shaders/poser_character_lighting.gdshaderinc"
 #else
 render_mode ambient_light_disabled, specular_disabled, fog_disabled;
 #endif
@@ -292,20 +291,16 @@ void fragment() {
 		NORMAL = -NORMAL;
 	}
 	vec3 color = character_toon_color(1.0, FRAGCOORD.xy);
-	ALBEDO = OUTPUT_IS_SRGB ? color : srgb_to_linear(color);
+	poser_surface(color, ALBEDO, METALLIC, EMISSION);
 #elif defined(CHARACTER_DIRECT_TOON_LIGHTING)
 	ALBEDO = character_toon_color(1.0, FRAGCOORD.xy);
 #endif
 }
 
-#ifndef CHARACTER_DIRECT_TOON_LIGHTING
+#if !defined(CHARACTER_DIRECT_TOON_LIGHTING) && !defined(CHARACTER_STAGE_LIGHTING)
 void light() {
-#ifdef CHARACTER_STAGE_LIGHTING
-	DIFFUSE_LIGHT += LIGHT_COLOR * (ATTENUATION * max(dot(NORMAL, LIGHT), 0.0) / PI);
-#else
 	if (LIGHT_IS_DIRECTIONAL) {
 		DIFFUSE_LIGHT += character_toon_color(ATTENUATION, FRAGCOORD.xy);
 	}
-#endif
 }
 #endif

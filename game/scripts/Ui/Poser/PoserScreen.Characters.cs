@@ -2,6 +2,7 @@ using AAReborn.Formats.AA2U;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Cards;
@@ -12,7 +13,9 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
+    private const int CreatorLightingProfile = 0;
     private CardSheet? _characterSheet;
+    private CharacterLightingBinding? _characterLighting;
 
     private void OpenCharacterBrowser(Guid parent)
     {
@@ -54,9 +57,15 @@ public partial class PoserScreen
         Select(entry);
     }
 
-    private static PoserCharacter BuildCharacter(PoserItem item, CreatorDocument? document = null)
+    private PoserCharacter BuildCharacter(PoserItem item, CreatorDocument? document = null)
     {
-        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item);
+        if (_characterLighting is null)
+        {
+            var profile = CharacterLightingState.Load(CreatorLightingProfile);
+            _characterLighting = new(profile, profile);
+        }
+
+        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item, _characterLighting);
     }
 
     private void CharacterAppearanceFields(SceneEntry entry)

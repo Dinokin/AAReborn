@@ -29,7 +29,7 @@ internal sealed partial class PoserCharacter : Node3D
     internal CreatorDocument Document { get; private init; } = null!;
     private ClothingPreviewState Clothing { get; set; }
 
-    internal static PoserCharacter Create(CreatorDocument document, PoserItem item)
+    internal static PoserCharacter Create(CreatorDocument document, PoserItem item, CharacterLightingBinding lighting)
     {
         int previousStyle = document.StyleIndex;
         document.SelectStyle((uint)item.StyleIndex < document.StyleCount ? item.StyleIndex : 0);
@@ -41,7 +41,7 @@ internal sealed partial class PoserCharacter : Node3D
             var pose = item.Pose;
             var controls = new CharacterModel.CreatorPreviewBinding(null, null, pose.Clip, null) { BindPhotoFace = setter => actor._setFace = setter };
             var built = CharacterModel.Build(member, (int)WardrobeSlot.Uniform, false, CharacterModel.WardrobePreviewMode.Poser, null,
-                bindFaceAnimation: animate => actor._animateFace = animate, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
+                bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
             actor.AddChild(built.Model);
             actor._animation = built.EditorAnimation ?? throw new InvalidDataException("The character's base pose animation is missing.");
             if (actor._setFace is null || actor._animateFace is null)
@@ -67,7 +67,7 @@ internal sealed partial class PoserCharacter : Node3D
                 for (int index = 0; index < mesh.Mesh.GetSurfaceCount(); index++)
                 {
                     var surface = mesh.GetActiveMaterial(index);
-                    if (surface is ShaderMaterial material && CharacterLighting.IsToonShader(CharacterStencil.SourceShaderPath(material.Shader)))
+                    if (surface is ShaderMaterial material)
                         CharacterStencil.EnableStageLighting(material);
                     if (OrderedCharacterMesh.Outline(surface) is { } outline)
                         CharacterStencil.EnableStageLighting(outline);

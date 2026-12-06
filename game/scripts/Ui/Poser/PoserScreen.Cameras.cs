@@ -19,8 +19,9 @@ public partial class PoserScreen
     private bool _drawingPreview;
     private bool _editorDrawSuspended;
     private const float DefaultAmbientEnergy = 0.8f;
+    private static readonly StringName PoserAmbientLight = "poser_ambient_light";
     private const float LocalLightRange = 35;
-    private bool _ambientDirty;
+    private bool _ambientDirty = true;
     private Control? _lightPopover;
     private Button? _colorSwatch;
     private FocusBehaviorRecursiveEnum _previousColorFocus;
@@ -343,9 +344,12 @@ public partial class PoserScreen
             blue += (double)color.B * entry.Item.Intensity;
         }
         double energy = Math.Max(0, Math.Max(red, Math.Max(green, blue)));
+        var tint = energy > 0 ? new Color((float)(Math.Max(red, 0) / energy), (float)(Math.Max(green, 0) / energy), (float)(Math.Max(blue, 0) / energy)) : Colors.White;
         var environment = _stage.World3D.Environment;
-        environment.AmbientLightColor = energy > 0 ? new Color((float)(Math.Max(red, 0) / energy), (float)(Math.Max(green, 0) / energy), (float)(Math.Max(blue, 0) / energy)).LinearToSrgb() : Colors.White;
+        environment.AmbientLightColor = tint.LinearToSrgb();
         environment.AmbientLightEnergy = authored ? (float)Math.Min(energy, float.MaxValue) : DefaultAmbientEnergy;
+        var characterAmbient = authored ? new Vector3(tint.R, tint.G, tint.B) * (float)Math.Min(energy / DefaultAmbientEnergy, float.MaxValue) : Vector3.One;
+        RenderingServer.GlobalShaderParameterSet(PoserAmbientLight, characterAmbient);
         _previewPending = true;
     }
 

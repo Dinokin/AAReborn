@@ -147,8 +147,11 @@ internal static class CharacterStencil
         if (!direct)
             return;
 
-        lock (DirectToonShaders)
+        lock (Shaders)
         {
+            if (VariantKeys.TryGetValue(source, out var key) && key.StageLighting)
+                return;
+
             if (!DirectToonShaders.TryGetValue(source, out var variant))
             {
                 variant = new Shader

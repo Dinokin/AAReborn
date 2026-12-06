@@ -1,4 +1,9 @@
+#ifdef CHARACTER_STAGE_LIGHTING
+#include "res://game/shaders/poser_character_lighting.gdshaderinc"
+render_mode cull_disabled;
+#else
 render_mode unshaded, fog_disabled, cull_disabled;
+#endif
 
 uniform vec4 tint = vec4(1.0);
 uniform bool use_hair_dye = false;
@@ -22,9 +27,17 @@ void fragment() {
 	if ((alpha_blend && tint.a == 0.0) || (!two_sided && FRONT_FACING) || alpha < alpha_cutoff) {
 		discard;
 	}
-	ALBEDO = pixel.rgb * tint.rgb;
+	vec3 color = pixel.rgb * tint.rgb;
 	if (use_hair_dye) {
-		ALBEDO *= texture(hair_dye, UV2).rgb;
+		color *= texture(hair_dye, UV2).rgb;
 	}
+#ifdef CHARACTER_STAGE_LIGHTING
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+	poser_surface(color, ALBEDO, METALLIC, EMISSION);
+#else
+	ALBEDO = color;
+#endif
 	ALPHA = alpha_blend ? alpha : 1.0;
 }
