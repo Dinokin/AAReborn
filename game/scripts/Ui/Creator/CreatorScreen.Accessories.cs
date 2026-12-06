@@ -205,11 +205,11 @@ public partial class CreatorScreen
             ExpandIcon = true,
             IconAlignment = HorizontalAlignment.Center,
             AccessibilityName = caption,
+            ThemeTypeVariation = selected ? SelectedThumbnailTheme : ThumbnailTheme,
             TooltipText = source
         };
-        tile.AddThemeStyleboxOverride("normal", ThumbnailStyle(selected));
         parent.AddChild(tile);
-        var label = Text(tile, caption, CatalogCaptionFontSize);
+        var label = Text(tile, caption, ThumbnailCaptionFontSize);
         label.MouseFilter = MouseFilterEnum.Ignore;
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -247,7 +247,7 @@ public partial class CreatorScreen
             tile.Pressed += () => Choose(source);
         }
 
-        var empty = Text(content, sources.Length == 0 ? "Place .xxo, .xx or .glb files in data/override/meshes/accessories." : "No matching accessory models.", ChromeControlFontSize);
+        var empty = Text(content, sources.Length == 0 ? "Place .xxo, .xx or .glb files in data/override/meshes/accessories." : "No matching accessory models.");
         empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         grid.MinimumSizeChanged += UpdateEmptyMessage;
         UpdateEmptyMessage();
@@ -292,7 +292,7 @@ public partial class CreatorScreen
         var inputs = new LineEdit[3, ModelRuleAxes.Length];
         var row = new HBoxContainer();
         fields.AddChild(row);
-        Text(row, "Attach to", ChromeControlFontSize).SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        Text(row, "Attach to").SizeFlagsVertical = SizeFlags.ShrinkCenter;
         var target = new Button
         {
             Text = CreatorPoserNames.Find(current.Bone) ?? current.Bone,
@@ -360,7 +360,7 @@ public partial class CreatorScreen
         fields.AddChild(grid);
         grid.AddChild(new Control());
         foreach (char axis in ModelRuleAxes)
-            Text(grid, axis.ToString(), ChromeLabelFontSize).HorizontalAlignment = HorizontalAlignment.Center;
+            Text(grid, axis.ToString()).HorizontalAlignment = HorizontalAlignment.Center;
         AddAxes(RuleVector.Position);
         AddAxes(RuleVector.Rotation);
         AddAxes(RuleVector.Scale);
@@ -443,7 +443,7 @@ public partial class CreatorScreen
 
         void AddAxes(RuleVector channel)
         {
-            Text(grid, channel == RuleVector.Rotation ? "Rotation °" : channel.ToString(), ChromeControlFontSize);
+            Text(grid, channel == RuleVector.Rotation ? "Rotation °" : channel.ToString());
             for (int axis = 0; axis < ModelRuleAxes.Length; axis++)
             {
                 int component = axis;

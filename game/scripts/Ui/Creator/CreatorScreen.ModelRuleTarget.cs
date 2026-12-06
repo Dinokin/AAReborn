@@ -51,7 +51,7 @@ public partial class CreatorScreen
             AllowReselect = true
         };
         content.AddChild(suggestions);
-        var empty = Text(content, "No matching loaded targets. You can enter a name directly.", ChromeControlFontSize);
+        var empty = Text(content, "No matching loaded targets. You can enter a name directly.");
         empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         empty.Modulate = Muted;
         var accept = new Button { Text = existing is null ? "Add rule" : "Set target" };
@@ -85,7 +85,7 @@ public partial class CreatorScreen
         {
             var row = new HBoxContainer();
             content.AddChild(row);
-            var caption = Text(row, label, ChromeControlFontSize);
+            var caption = Text(row, label);
             caption.CustomMinimumSize = new(SliderLabelWidth, CreatorRowHeight);
             caption.VerticalAlignment = VerticalAlignment.Center;
             var field = OverridePathEdit(label, current, "");

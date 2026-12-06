@@ -269,7 +269,7 @@ public partial class CreatorScreen
             button.Flat = false;
             button.CustomMinimumSize = new(0, CategoryButtonHeight);
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            button.AddThemeStyleboxOverride("normal", NavigationStyle(index == _photoTab));
+            button.ThemeTypeVariation = index == _photoTab ? ActiveNavigationTheme : InactiveNavigationTheme;
         }
 
         void AddFramingSlider(string label, int minimum, float initial, Action<float> update)
@@ -279,7 +279,7 @@ public partial class CreatorScreen
             var slider = new HSlider { AccessibilityName = label, MinValue = minimum, MaxValue = zoom ? 1600 : 100, ExpEdit = zoom, Step = zoom ? 1 : .1, Value = initial, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(50, CreatorControlHeight), Scrollable = false };
             row.AddChild(slider);
             BindPhotoGesture(slider);
-            var display = Text(row, $"{initial:0}%", ChromeControlFontSize);
+            var display = Text(row, $"{initial:0}%");
             display.CustomMinimumSize = new(42, 0);
             slider.ValueChanged += Adjust;
 
@@ -298,7 +298,7 @@ public partial class CreatorScreen
             if (_photoTab == 0)
                 RefreshShotThumbnail();
             foreach (var child in navigation.GetChildren())
-                ((Button)child).AddThemeStyleboxOverride("normal", NavigationStyle(child.GetIndex() == _photoTab));
+                ((Button)child).ThemeTypeVariation = child.GetIndex() == _photoTab ? ActiveNavigationTheme : InactiveNavigationTheme;
             LayoutPhoto();
         }
 

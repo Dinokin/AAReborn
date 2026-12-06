@@ -17,7 +17,6 @@ public partial class CreatorScreen
     private static readonly List<CreatorCatalog.Choice> FemaleShoes = [new(0, "0 - None"), new(1, "1 - Slippers"), new(2, "2 - Loafers"), new(3, "3 - Sneakers"), new(4, "4 - Pumps")];
     private static readonly List<CreatorCatalog.Choice> MaleShoes = FemaleShoes.GetRange(0, 4);
     private static readonly List<CreatorCatalog.Choice> SkirtLengths = [new(0, "Long"), new(1, "Short")];
-    private const int GroupTitleFontSize = 12;
     private const int EyeHighlightChoiceCount = 7;
     private const int MoleFieldCount = 4;
     private const int ChestShapeChoiceCount = 4;
@@ -202,12 +201,7 @@ public partial class CreatorScreen
             child.QueueFree();
         }
         foreach (var (name, button) in _categories)
-        {
-            StringName normalStyleName = "normal";
-            bool isCurrentCategory = name == _category;
-            StyleBox categoryStyle = NavigationStyle(isCurrentCategory);
-            button.AddThemeStyleboxOverride(normalStyleName, categoryStyle);
-        }
+            button.ThemeTypeVariation = name == _category ? ActiveNavigationTheme : InactiveNavigationTheme;
 
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
         BuildSections();
@@ -399,7 +393,7 @@ public partial class CreatorScreen
     {
         var line = new HSeparator();
         _properties.AddChild(line);
-        Text(_properties, title, GroupTitleFontSize);
+        Text(_properties, title);
     }
 
     private void BuildHair()
@@ -566,7 +560,7 @@ public partial class CreatorScreen
                     CustomMinimumSize = new(SliderWidth, CreatorRowHeight)
                 };
                 row.AddChild(slider);
-                var percent = Text(row, $"{dye.Stops[index].Position}%", ChromeControlFontSize);
+                var percent = Text(row, $"{dye.Stops[index].Position}%");
                 percent.CustomMinimumSize = new(SliderNumberWidth, CreatorRowHeight);
                 percent.HorizontalAlignment = HorizontalAlignment.Right;
                 percent.VerticalAlignment = VerticalAlignment.Center;
@@ -685,7 +679,7 @@ public partial class CreatorScreen
         var copyRow = new HBoxContainer();
         copyRow.AddThemeConstantOverride("separation", ChoiceRowSeparation);
         _properties.AddChild(copyRow);
-        var caption = Text(copyRow, "Copy to", ChromeControlFontSize);
+        var caption = Text(copyRow, "Copy to");
         caption.CustomMinimumSize = new(InlineFieldLabelWidth, 0);
         caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         copyRow.AddChild(destination);
@@ -888,7 +882,7 @@ public partial class CreatorScreen
 
             var style = styles.Find(candidate => candidate.Id == styleId);
 
-            Text(_properties, $"Style {styleId:00}", ChromeControlFontSize);
+            Text(_properties, $"Style {styleId:00}");
             var garments = Document.Appearance!.OutfitsFor(slot)[outfitIndex - 1].Garments;
             if (style is null)
                 Hint("This outfit is not installed. Its saved settings are preserved.");
@@ -1011,7 +1005,7 @@ public partial class CreatorScreen
     {
         var row = new HBoxContainer();
         _properties.AddChild(row);
-        var caption = Text(row, "Opacity", ChromeControlFontSize);
+        var caption = Text(row, "Opacity");
         caption.CustomMinimumSize = new(InlineFieldLabelWidth, CreatorRowHeight);
         caption.VerticalAlignment = VerticalAlignment.Center;
         var slider = new HSlider
@@ -1025,7 +1019,7 @@ public partial class CreatorScreen
             Scrollable = false
         };
         row.AddChild(slider);
-        var percent = Text(row, $"{slider.Value:0}%", ChromeControlFontSize);
+        var percent = Text(row, $"{slider.Value:0}%");
         percent.CustomMinimumSize = new(SliderNumberWidth, CreatorRowHeight);
         percent.HorizontalAlignment = HorizontalAlignment.Right;
         percent.VerticalAlignment = VerticalAlignment.Center;
@@ -1110,7 +1104,7 @@ public partial class CreatorScreen
         _properties.AddChild(row);
         string caption = Section == CreatorSection.Chest ? field.Label.Replace("Chest ", "") : field.Label;
         caption = char.ToUpperInvariant(caption[0]) + caption[1..];
-        var label = Text(row, caption, ChromeControlFontSize);
+        var label = Text(row, caption);
         label.CustomMinimumSize = new(SliderLabelWidth, CreatorRowHeight);
         label.VerticalAlignment = VerticalAlignment.Center;
         uint current = initial ?? Document.Get(key);
@@ -1203,7 +1197,6 @@ public partial class CreatorScreen
             MaxLength = RgbHexInputLength,
             AccessibilityName = $"{label} hex value"
         };
-        hex.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         row.AddChild(hex);
         var color = CharacterModel.ReadAppearanceColor(packedColor);
 
@@ -1217,6 +1210,7 @@ public partial class CreatorScreen
             swatch.AddThemeStyleboxOverride("normal", normal);
             swatch.AddThemeStyleboxOverride("hover", pressed);
             swatch.AddThemeStyleboxOverride("pressed", pressed);
+            swatch.AddThemeStyleboxOverride("hover_pressed", pressed);
         }
 
         void SelectColor(Color selected)
@@ -1284,7 +1278,7 @@ public partial class CreatorScreen
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", ChoiceRowSeparation);
         _properties.AddChild(row);
-        var caption = Text(row, label, ChromeControlFontSize);
+        var caption = Text(row, label);
         caption.CustomMinimumSize = new(InlineFieldLabelWidth, 0);
         caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         caption.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -1328,7 +1322,7 @@ public partial class CreatorScreen
 
     private void Hint(string message)
     {
-        var hint = Text(_properties, message, ChromeControlFontSize);
+        var hint = Text(_properties, message);
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         hint.Modulate = Muted;
     }
@@ -1548,7 +1542,6 @@ public partial class CreatorScreen
             Change(document => document.Set("rainbowCard", rainbowFlag));
         }
 
-        rainbow.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         rainbow.Toggled += SetRainbow;
         _properties.AddChild(rainbow);
     }
@@ -1575,7 +1568,6 @@ public partial class CreatorScreen
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 CustomMinimumSize = TraitButtonSize
             };
-            button.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
             grid.AddChild(button);
             checks.Add((button, traitKey));
             button.Toggled += enabled =>

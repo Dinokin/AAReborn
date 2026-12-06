@@ -39,11 +39,9 @@ public partial class CreatorScreen
     private const int SavePanelHalfWidth = 210;
     private const int SavePanelHalfHeight = 62;
     private const int SaveContentSeparation = 12;
-    private const int PhotoPromptTitleFontSize = 15;
     private const int PhotoPromptPadding = 16;
     private static readonly Vector2I PhotoPromptSize = new(320, 0);
-    private const int SaveTitleFontSize = 18;
-    private const int SaveStageFontSize = 12;
+    private const int SavePercentageOutlineSize = 3;
     private const int GalleryColumnWidth = 92;
     private const int CardDetailsWidth = 152;
     private static readonly Vector2I GalleryPortraitSize = new(70, 84);
@@ -118,8 +116,7 @@ public partial class CreatorScreen
     private static Button DialogAction(CardSheet sheet, string label)
     {
         var button = new Button { Text = label, CustomMinimumSize = new(0, CreatorControlHeight) };
-        button.AddThemeStyleboxOverride("normal", Box(Accent, Accent));
-        button.AddThemeColorOverride("font_color", Surface);
+        button.ThemeTypeVariation = AccentButtonTheme;
         sheet.Actions.AddChild(button);
         return button;
     }
@@ -185,7 +182,7 @@ public partial class CreatorScreen
         panel.AddChild(stack);
         var header = new HBoxContainer();
         stack.AddChild(header);
-        Text(header, title, photoPrompt ? PhotoPromptTitleFontSize : SaveTitleFontSize).SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        Text(header, title, TitleFontSize).SizeFlagsHorizontal = SizeFlags.ExpandFill;
 
         var content = new VBoxContainer();
         stack.AddChild(content);
@@ -268,7 +265,7 @@ public partial class CreatorScreen
             FixedIconSize = GalleryPortraitSize,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
         };
-        gallery.AddThemeStyleboxOverride("panel", Box(new Color("182021")));
+        gallery.AddThemeStyleboxOverride("panel", Box(InputFill));
         gallery.AddThemeStyleboxOverride("selected", NavigationStyle(true));
         gallery.AddThemeStyleboxOverride("selected_focus", NavigationStyle(true));
         gallery.AddThemeColorOverride("font_color", Ink);
@@ -289,7 +286,7 @@ public partial class CreatorScreen
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
         };
         details.AddChild(cover);
-        var characterName = Text(details, "", SaveTitleFontSize);
+        var characterName = Text(details, "", TitleFontSize);
         var personality = Text(details, "");
         details.AddChild(new HSeparator());
         var filename = Text(details, "");
@@ -589,8 +586,8 @@ public partial class CreatorScreen
         var content = new VBoxContainer();
         content.AddThemeConstantOverride("separation", SaveContentSeparation);
         panel.AddChild(content);
-        Text(content, "Saving character", SaveTitleFontSize);
-        _saveStage = Text(content, "Preparing character card…", SaveStageFontSize);
+        Text(content, "Saving character", TitleFontSize);
+        _saveStage = Text(content, "Preparing character card…");
         _saveStage.Modulate = Muted;
         _saveProgress = new ProgressBar
         {
@@ -602,13 +599,15 @@ public partial class CreatorScreen
         };
         ProgressBar backgroundProgress = _saveProgress;
         StringName backgroundStyleName = "background";
-        var progressBackground = new Color("1e2128");
-        StyleBox backgroundStyle = Box(progressBackground);
+        StyleBox backgroundStyle = Box(SectionBody);
         backgroundProgress.AddThemeStyleboxOverride(backgroundStyleName, backgroundStyle);
         ProgressBar fillProgress = _saveProgress;
         StringName fillStyleName = "fill";
         StyleBox fillStyle = Box(Accent, Accent);
         fillProgress.AddThemeStyleboxOverride(fillStyleName, fillStyle);
+        _saveProgress.AddThemeColorOverride("font_color", Ink);
+        _saveProgress.AddThemeColorOverride("font_outline_color", InkOnAccent);
+        _saveProgress.AddThemeConstantOverride("outline_size", SavePercentageOutlineSize);
         content.AddChild(_saveProgress);
     }
 

@@ -167,8 +167,8 @@ public partial class CreatorScreen
         var activeStyle = Box(Accent);
         place.AddThemeStyleboxOverride("pressed", activeStyle);
         place.AddThemeStyleboxOverride("hover_pressed", activeStyle);
-        place.AddThemeColorOverride("font_pressed_color", Surface);
-        place.AddThemeColorOverride("font_hover_pressed_color", Surface);
+        place.AddThemeColorOverride("font_pressed_color", InkOnAccent);
+        place.AddThemeColorOverride("font_hover_pressed_color", InkOnAccent);
         place.Disabled = !state.Visible;
         visible.Toggled += SetPreviewVisible;
         group.FoldingChanged += Fold;
@@ -283,12 +283,12 @@ public partial class CreatorScreen
         {
             var row = new HBoxContainer();
             fields.AddChild(row);
-            var title = Text(row, label, ChromeControlFontSize);
+            var title = Text(row, label);
             title.CustomMinimumSize = new(SliderLabelWidth, CreatorRowHeight);
             title.VerticalAlignment = VerticalAlignment.Center;
             var slider = new HSlider { MinValue = limits.X, MaxValue = limits.Y, Value = initial, Step = 1, Scrollable = false, AccessibilityName = $"Decal {label}", SizeFlagsHorizontal = SizeFlags.ExpandFill };
             row.AddChild(slider);
-            var reading = Text(row, "", ChromeControlFontSize);
+            var reading = Text(row, "");
             reading.CustomMinimumSize = new(SliderNumberWidth, CreatorRowHeight);
             reading.HorizontalAlignment = HorizontalAlignment.Right;
             reading.VerticalAlignment = VerticalAlignment.Center;
@@ -360,7 +360,7 @@ public partial class CreatorScreen
                 choose(source);
             }
         }
-        var empty = Text(content, sources.Length == 0 ? "Place PNG images in override/decals." : "No matching decals.", ChromeControlFontSize);
+        var empty = Text(content, sources.Length == 0 ? "Place PNG images in override/decals." : "No matching decals.");
         empty.Visible = sources.Length == 0;
         search.TextChanged += Filter;
         search.GrabFocus();

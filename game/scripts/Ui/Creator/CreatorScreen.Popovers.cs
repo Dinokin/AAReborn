@@ -44,8 +44,7 @@ public partial class CreatorScreen
             Size = popoverSize,
             MouseFilter = MouseFilterEnum.Stop
         };
-        var border = new Color("525967");
-        var style = Box(Surface, border);
+        var style = Box(Surface, ControlBorder);
         panel.AddThemeStyleboxOverride("panel", style);
         overlay.AddChild(panel);
         float maximumX = Size.X - popoverSize.X - PopoverInset;

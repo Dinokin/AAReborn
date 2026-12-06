@@ -22,9 +22,9 @@ public partial class CreatorScreen
         var controls = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
         controls.AddThemeConstantOverride("separation", ToolbarGap);
         footer.AddChild(controls);
-        var poseLabel = Text(controls, "Pose", ChromeLabelFontSize);
+        var poseLabel = Text(controls, "Pose");
         poseLabel.Modulate = Muted;
-        _poseNumber = Text(controls, "", ChromeControlFontSize);
+        _poseNumber = Text(controls, "");
         _poseNumber.Name = "PreviewPoseNumber";
         var arrows = new VBoxContainer();
         arrows.AddThemeConstantOverride("separation", 0);

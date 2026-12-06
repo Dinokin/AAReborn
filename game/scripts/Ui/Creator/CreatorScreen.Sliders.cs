@@ -36,7 +36,7 @@ public partial class CreatorScreen
         var row = new VBoxContainer();
         row.AddThemeConstantOverride("separation", AauSliderRowSeparation);
         _properties.AddChild(row);
-        Text(row, control.Label, ChromeControlFontSize);
+        Text(row, control.Label);
 
         var fields = new HBoxContainer();
         row.AddChild(fields);
@@ -63,7 +63,6 @@ public partial class CreatorScreen
             CustomMaximumSize = new(AauSliderAmountWidth, -1),
             CustomMinimumSize = new(AauSliderAmountWidth, CreatorRowHeight)
         };
-        number.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         fields.AddChild(number);
 
         var reset = new Button
@@ -72,7 +71,6 @@ public partial class CreatorScreen
             Text = "Reset",
             CustomMinimumSize = new(0, CreatorRowHeight)
         };
-        reset.AddThemeFontSizeOverride("font_size", ChromeControlFontSize);
         fields.AddChild(reset);
 
         _continuousControls.Add(track);
