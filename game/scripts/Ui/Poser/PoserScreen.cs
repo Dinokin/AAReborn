@@ -8,15 +8,16 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen : Control
 {
-    private const int PanelPadding = 12;
     private const int PanelGap = 6;
-    private const int HierarchyWidth = 224;
+    private const int HierarchyMenuWidth = 129;
     private const uint EditorLayer = 1u << 19;
     private readonly SubViewport _stage = new() { World3D = new World3D(), Name = "Stage" };
     private readonly Camera3D _editor = new() { Name = "EditorCamera", Far = 10000, Current = true };
     private readonly TextureRect _view = new() { Name = "EditorView", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
-    private readonly Tree _tree = new() { Name = "SceneHierarchy", AllowRmbSelect = false };
-    private readonly PopupMenu _menu = new() { Name = "HierarchyMenu" };
+    private readonly Tree _tree = new() { Name = "SceneHierarchy", HideRoot = true, AllowRmbSelect = false };
+    private readonly Control _menuLayer = new() { Visible = false, MouseFilter = MouseFilterEnum.Stop, FocusMode = FocusModeEnum.All, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
+    private readonly PanelContainer _menu = new() { Name = "HierarchyMenu", CustomMinimumSize = new(HierarchyMenuWidth, 0), MouseFilter = MouseFilterEnum.Stop };
+    private FocusBehaviorRecursiveEnum _previousMenuFocus;
     private readonly EditorInspector _inspector = new() { Name = "Inspector", Visible = false };
     private VBoxContainer _properties => _inspector.Properties;
     private readonly ModelRuleGizmo _gizmo = new();
@@ -67,19 +68,20 @@ public partial class PoserScreen : Control
 
         var hierarchy = new PanelContainer { Name = "HierarchyPanel" };
         AddChild(hierarchy);
-        var stack = PanelContents(hierarchy);
-        stack.AddChild(new Label { Text = "Scene" });
+        var stack = new VBoxContainer();
+        hierarchy.AddChild(stack);
+        stack.AddChild(new Label { Text = "Hierarchy" });
+        stack.AddChild(new HSeparator());
         stack.AddChild(_tree);
+        _tree.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
+        _tree.AddThemeConstantOverride("draw_guides", 0);
+        _tree.AddThemeConstantOverride("v_separation", 6);
+        _tree.AddThemeConstantOverride("h_separation", 6);
         _treeRoot = _tree.CreateItem();
-        _treeRoot.SetText(0, "Untitled scene");
-        _treeRoot.SetSelectable(0, false);
+        _tree.ButtonClicked += ToggleRowVisibility;
         _tree.ItemSelected += TreeSelection;
         _tree.GuiInput += HierarchyInput;
         _tree.SetDragForwarding(Callable.From<Vector2, Variant>(DragItem), Callable.From<Vector2, Variant, bool>(CanDropItem), Callable.From<Vector2, Variant>(DropItem));
-        AddChild(_menu);
-        foreach (var kind in Enum.GetValues<PoserItemKind>())
-            _menu.AddItem(AddCaption(kind), (int)kind);
-        _menu.IdPressed += AddFromMenu;
 
         AddChild(_inspector);
         BuildTransformToolbar();
@@ -91,14 +93,17 @@ public partial class PoserScreen : Control
         _status.GrowVertical = GrowDirection.Begin;
         _status.OffsetLeft = CreatorScreen.FloatingInset;
         _status.OffsetBottom = -CreatorScreen.FloatingInset;
+        BuildHierarchyMenu();
         toolbar.Resized += LayoutHierarchy;
         window.FocusExited += EndInteraction;
+        window.FocusExited += CloseHierarchyMenu;
         CreatorScreen.BindEditorLayout(this, Layout);
         RefreshInspector();
         RefreshHistory();
 
         void Layout()
         {
+            CloseHierarchyMenu();
             ResizeStage();
             LayoutHierarchy();
             _inspector.Fit();
@@ -107,7 +112,8 @@ public partial class PoserScreen : Control
         void LayoutHierarchy()
         {
             hierarchy.Position = toolbar.Position + new Vector2(0, toolbar.Size.Y + PanelGap);
-            _tree.CustomMinimumSize = new(HierarchyWidth - PanelPadding * 2, Mathf.Clamp(Size.Y - hierarchy.Position.Y - CreatorScreen.FloatingInset * 2 - 50, 48, 340));
+            hierarchy.CustomMinimumSize = new(toolbar.Size.X, 0);
+            _tree.CustomMinimumSize = new(0, Mathf.Clamp(Size.Y - hierarchy.Position.Y - CreatorScreen.FloatingInset * 2 - 50, 48, 340));
             hierarchy.ResetSize();
         }
     }
@@ -115,24 +121,6 @@ public partial class PoserScreen : Control
     private Camera3D SortingCamera()
     {
         return _captureCamera ?? (_drawingPreview ? _shotCamera : _editor);
-    }
-
-    private static MarginContainer Padding(Control parent)
-    {
-        var margin = new MarginContainer();
-        foreach (string edge in new[] { "margin_left", "margin_top", "margin_right", "margin_bottom" })
-            margin.AddThemeConstantOverride(edge, PanelPadding);
-        parent.AddChild(margin);
-
-        return margin;
-    }
-
-    private static VBoxContainer PanelContents(Control panel)
-    {
-        var stack = new VBoxContainer();
-        Padding(panel).AddChild(stack);
-
-        return stack;
     }
 
     private void ResizeStage()
@@ -159,24 +147,90 @@ public partial class PoserScreen : Control
         if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } click)
             return;
 
-        var position = GetViewport().GuiEmbedSubwindows ? (Vector2I)GetViewport().GetMousePosition() : DisplayServer.MouseGetPosition();
-        OpenHierarchyMenu(position, click.Position);
+        OpenHierarchyMenu(click.Position);
         _tree.AcceptEvent();
     }
 
-    private void OpenHierarchyMenu(Vector2I position, Vector2 treePosition)
+    private void BuildHierarchyMenu()
+    {
+        AddChild(_menuLayer);
+        _menuLayer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _menuLayer.AddChild(_menu);
+        _menu.AddThemeStyleboxOverride("panel", GetThemeStylebox("panel", "PopupMenu"));
+        _menuLayer.GuiInput += DismissOutside;
+        var choices = new VBoxContainer();
+        choices.AddThemeConstantOverride("separation", 0);
+        _menu.AddChild(choices);
+        var normal = new StyleBoxEmpty();
+        var hover = (StyleBox)GetThemeStylebox("hover", "PopupMenu").Duplicate();
+        float verticalPadding = GetThemeConstant("v_separation", "PopupMenu") * 0.5f;
+        foreach (var style in new StyleBox[] { normal, hover })
+        {
+            style.ContentMarginLeft = CreatorScreen.PanelHorizontalMargin;
+            style.ContentMarginRight = CreatorScreen.PanelHorizontalMargin;
+            style.ContentMarginTop = verticalPadding;
+            style.ContentMarginBottom = verticalPadding;
+        }
+        foreach (var kind in Enum.GetValues<PoserItemKind>())
+        {
+            var button = new Button
+            {
+                Text = AddCaption(kind),
+                Alignment = HorizontalAlignment.Left
+            };
+            button.AddThemeStyleboxOverride("normal", normal);
+            button.AddThemeStyleboxOverride("hover", hover);
+            button.AddThemeStyleboxOverride("pressed", hover);
+            choices.AddChild(button);
+            button.Pressed += () => AddFromMenu(kind);
+        }
+        var first = choices.GetChild<Button>(0);
+        var last = choices.GetChild<Button>(-1);
+        first.FocusNeighborTop = first.GetPathTo(last);
+        last.FocusNeighborBottom = last.GetPathTo(first);
+        first.FocusPrevious = first.FocusNeighborTop;
+        last.FocusNext = last.FocusNeighborBottom;
+        _menuLayer.FocusNeighborBottom = _menuLayer.GetPathTo(first);
+        _menuLayer.FocusNeighborTop = _menuLayer.GetPathTo(last);
+
+        void DismissOutside(InputEvent input)
+        {
+            if (input is InputEventMouseButton { Pressed: true } or InputEventScreenTouch { Pressed: true })
+            {
+                _menuLayer.AcceptEvent();
+                CloseHierarchyMenu();
+            }
+        }
+    }
+
+    private void OpenHierarchyMenu(Vector2 treePosition)
     {
         EndInteraction();
         _menuParent = ParentAt(treePosition)?.Item.Id ?? Guid.Empty;
+        _previousMenuFocus = FocusBehaviorRecursive;
+        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
+        _menuLayer.Show();
         _menu.ResetSize();
-        _menu.Popup(new Rect2I(position, Vector2I.Zero));
+        var position = _menuLayer.GetGlobalTransform().AffineInverse() * (_tree.GetGlobalTransform() * treePosition);
+        _menu.Position = position.Clamp(Vector2.Zero, (Size - _menu.Size).Max(Vector2.Zero));
+        _menuLayer.GrabFocus(hideFocus: true);
     }
 
-    private void AddFromMenu(long id)
+    private void CloseHierarchyMenu()
+    {
+        if (!_menuLayer.Visible)
+            return;
+        _menuLayer.Hide();
+        FocusBehaviorRecursive = _previousMenuFocus;
+        _tree.GrabFocus(hideFocus: true);
+    }
+
+    private void AddFromMenu(PoserItemKind kind)
     {
         var parent = _menuParent;
         _menuParent = Guid.Empty;
-        switch ((PoserItemKind)id)
+        CloseHierarchyMenu();
+        switch (kind)
         {
             case PoserItemKind.Object:
                 ChooseObject(parent);
@@ -191,7 +245,7 @@ public partial class PoserScreen : Control
                 AddCamera(parent);
                 break;
             default:
-                throw new ArgumentOutOfRangeException(nameof(id));
+                throw new ArgumentOutOfRangeException(nameof(kind));
         }
     }
 
@@ -212,6 +266,7 @@ public partial class PoserScreen : Control
         RenderingServer.FramePreDraw -= PrepareStageDraw;
         EndInteraction();
         GetWindow().FocusExited -= EndInteraction;
+        GetWindow().FocusExited -= CloseHierarchyMenu;
     }
 
     private static MeshInstance3D Grid()

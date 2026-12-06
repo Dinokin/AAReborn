@@ -31,10 +31,7 @@ public partial class PoserScreen
             _holdTime += delta;
             if (_holdTime >= HierarchyHoldSeconds)
             {
-                var position = _tree.GetGlobalTransformWithCanvas() * _holdPosition;
-                if (!GetViewport().GuiEmbedSubwindows)
-                    position = GetWindow().GetScreenTransform() * position;
-                OpenHierarchyMenu((Vector2I)position, _holdPosition);
+                OpenHierarchyMenu(_holdPosition);
             }
         }
         if (_previousMouse.HasValue)
@@ -62,6 +59,15 @@ public partial class PoserScreen
 
     public override void _Input(InputEvent input)
     {
+        if (_menuLayer.Visible)
+        {
+            if (input.IsActionPressed("ui_cancel"))
+            {
+                CloseHierarchyMenu();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
         if (input is InputEventKey { Keycode: Key.Print or Key.F11, Pressed: true, Echo: false, CtrlPressed: false, AltPressed: false, MetaPressed: false })
         {
             if (_characterSheet is null && _discardSheet is null)
@@ -177,7 +183,7 @@ public partial class PoserScreen
     {
         switch (input)
         {
-            case InputEventScreenTouch { Pressed: true } touch when _heldFinger < 0:
+            case InputEventScreenTouch { Pressed: true } touch when _heldFinger < 0 && _tree.GetButtonIdAtPosition(touch.Position) < 0:
                 _heldFinger = touch.Index;
                 _holdPosition = touch.Position;
                 _holdTime = 0;
@@ -239,7 +245,7 @@ public partial class PoserScreen
 
     private void PresentGizmo()
     {
-        if (_selected is null)
+        if (_selected is null || !_selected.Pivot.IsVisibleInTree())
         {
             _gizmo.Hide();
             return;
@@ -330,7 +336,7 @@ public partial class PoserScreen
         SceneEntry? marker = null;
         foreach (var entry in _byId.Values)
         {
-            if (entry.Item.Kind is not (PoserItemKind.Camera or PoserItemKind.Light) || entry.Visual is null)
+            if (entry.Item.Kind is not (PoserItemKind.Camera or PoserItemKind.Light) || entry.Visual is null || !entry.Pivot.IsVisibleInTree())
                 continue;
 
             var position = entry.Pivot.GlobalPosition;

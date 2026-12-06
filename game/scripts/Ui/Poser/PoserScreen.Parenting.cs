@@ -47,7 +47,7 @@ public partial class PoserScreen
 
     private Variant DragItem(Vector2 position)
     {
-        if (ParentAt(position) is not { } entry)
+        if (_tree.GetButtonIdAtPosition(position) >= 0 || ParentAt(position) is not { } entry)
             return default;
 
         _heldFinger = -1;
@@ -117,7 +117,7 @@ public partial class PoserScreen
         var parent = _byId.GetValueOrDefault(entry.Item.ParentId);
         var picker = new MenuButton
         {
-            Text = parent?.Item.Name ?? "Scene root",
+            Text = parent?.Item.Name ?? "None",
             AccessibilityName = "Parent",
             Flat = false,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -132,7 +132,7 @@ public partial class PoserScreen
         void Fill()
         {
             menu.Clear();
-            menu.AddRadioCheckItem("Scene root");
+            menu.AddRadioCheckItem("None");
             menu.SetItemChecked(0, entry.Item.ParentId == Guid.Empty);
             for (var candidate = _treeRoot.GetFirstChild(); candidate is not null;)
             {

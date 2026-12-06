@@ -148,7 +148,6 @@ public partial class PoserScreen
         _step = 0;
         _savedStep = 0;
         _scenePath = path;
-        _treeRoot.SetText(0, path is null ? "Untitled scene" : Path.GetFileNameWithoutExtension(path));
         foreach (var item in items)
             Insert(item, -1);
         RefreshHistory();
@@ -170,7 +169,6 @@ public partial class PoserScreen
         PoserSceneStore.Save(path, SnapshotChildren(_treeRoot));
         _savedStep = _step;
         _scenePath = path;
-        _treeRoot.SetText(0, Path.GetFileNameWithoutExtension(path));
         Notice($"Saved {Path.GetFileName(path)}.");
     }
 

@@ -287,6 +287,10 @@ void fragment() {
 		}
 	}
 #ifdef CHARACTER_STAGE_LIGHTING
+	// AA2 exterior faces wind backwards. Restore the authored normal after Godot flips it on back faces.
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
 	vec3 color = character_toon_color(1.0, FRAGCOORD.xy);
 	ALBEDO = OUTPUT_IS_SRGB ? color : srgb_to_linear(color);
 #elif defined(CHARACTER_DIRECT_TOON_LIGHTING)
