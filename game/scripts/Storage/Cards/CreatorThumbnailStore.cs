@@ -5,25 +5,29 @@ using AAReborn.AssetLoading;
 
 namespace AAReborn.Storage.Cards;
 
-internal sealed record CreatorThumbnailFile(byte[] Png, CreatorAssetDependency[] Dependencies);
+internal sealed record CreatorThumbnailFile<T>(byte[] Png, T Manifest);
 
 internal sealed class CreatorThumbnailStore(string recipe)
 {
-    internal CreatorThumbnailFile? Read(string key, Func<CreatorAssetDependency[], bool> validate)
+    private static readonly Lock Publication = new();
+
+    internal static CreatorThumbnailFile<T>? Read<T>(string path) where T : class
     {
         try
         {
-            string path = Path.Combine(CacheDirectory(), key);
             string imagePath = path + ".png";
             string manifestPath = path + ".json";
             if (!File.Exists(imagePath) || !File.Exists(manifestPath))
                 return null;
 
-            var dependencies = JsonSerializer.Deserialize<CreatorAssetDependency[]>(File.ReadAllText(manifestPath));
-            if (dependencies is null || !validate(dependencies))
-                return null;
+            lock (Publication)
+            {
+                var manifest = JsonSerializer.Deserialize<T>(File.ReadAllBytes(manifestPath));
+                if (manifest is null)
+                    return null;
 
-            return new(File.ReadAllBytes(imagePath), dependencies);
+                return new(File.ReadAllBytes(imagePath), manifest);
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
@@ -31,19 +35,26 @@ internal sealed class CreatorThumbnailStore(string recipe)
         }
     }
 
-    internal void Write(string key, Func<byte[]> encodePng, CreatorAssetDependency[] dependencies)
+    internal static void Write(string path, Image image, object manifest)
     {
-        string directory = CacheDirectory();
-        Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, key);
-        string manifestPath = path + ".json";
-        // Publish the manifest last, so interrupted writes cannot bless an outdated image.
-        File.Delete(manifestPath);
-        WriteAtomic(path + ".png", encodePng());
-        WriteAtomic(manifestPath, JsonSerializer.SerializeToUtf8Bytes(dependencies));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        byte[] png = image.SavePngToBuffer();
+        byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(manifest);
+        lock (Publication)
+        {
+            string manifestPath = path + ".json";
+            File.Delete(manifestPath);
+            WriteAtomic(path + ".png", png);
+            WriteAtomic(manifestPath, metadata);
+        }
     }
 
-    private string CacheDirectory()
+    internal string FilePath(string key)
+    {
+        return Path.Combine(CacheDirectory(), key);
+    }
+
+    internal string CacheDirectory()
     {
         string installationPath = Assets.Files.Identity;
         string installationHash = CreatorAssetDependency.Hash(Encoding.UTF8.GetBytes(installationPath));

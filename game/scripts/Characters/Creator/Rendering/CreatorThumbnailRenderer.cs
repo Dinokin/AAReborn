@@ -12,7 +12,6 @@ namespace AAReborn.Characters.Creator.Rendering;
 
 internal sealed class CreatorThumbnailRenderer : IDisposable
 {
-    private const int RenderFrames = 2;
     private const int NeutralHairPartCount = 4;
     private const int MinimumThumbnailDimension = 1;
     private const float ThumbnailFrameScale = 0.6f;
@@ -21,9 +20,15 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     private const float LipFrameScale = 0.44f;
     private readonly Rid _scenario = RenderingServer.ScenarioCreate();
     private readonly Rid _viewport = RenderingServer.ViewportCreate();
-    private readonly List<Rid> _skeletons = [];
+    private readonly Dictionary<(Skeleton3D Rig, Skin Skin), Rid> _skeletons = [];
+    private readonly Dictionary<(Skeleton3D Rig, Skin Skin), Rid> _baseSkeletons = [];
     private readonly List<Rid> _shadowViewports = [];
     private readonly Action _waitForFrame;
+    private sealed record PreviewBase(CharacterModel.CatalogModel Catalog, string Field, int Gender, int FaceSlot, HashSet<Node> Permanent, CreatorAssetDependency[] Dependencies);
+    private PreviewBase? _base;
+    private Dictionary<int, OriginalWardrobeCatalog.Style>? _styles;
+    private int _styleGender;
+    private CreatorAssetDependency[] _styleDependencies = [];
 
     internal CreatorThumbnailRenderer(RenderingServer.ViewportMsaa msaa, Action waitForFrame)
     {
@@ -35,9 +40,9 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         RenderingServer.ViewportSetActive(_viewport, true);
     }
 
-    internal Image Render(CreatorThumbnailRequest request)
+    internal Image Render(CreatorThumbnailRequest request, Assets.CreatorDependencyCapture capture)
     {
-        var document = Neutral(request);
+        var document = Neutral(request, capture);
         if (request.EmbeddedTexture is { } embedded)
             document.EmbeddedAssets = [embedded];
 
@@ -45,11 +50,16 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         var lighting = CharacterLightingState.Load(0);
         var binding = new CharacterLightingBinding(lighting, lighting);
         var kind = request.RenderKind;
-        var model = BuildCatalogModel(member, kind, binding);
+        var preview = CatalogModel(request, member, binding, capture);
+        var model = preview.Catalog.Model;
         Camera3D? camera = null;
         DirectionalLight3D? light = null;
         try
         {
+            if (CreatorCatalog.HairPart(request.CatalogField) is { } hairPart)
+                CharacterModel.AddCatalogHair(model, member, hairPart);
+            else
+                preview.Catalog.Select?.Invoke(member);
             CharacterLighting.ForModel(model)?.Refresh();
             camera = CreateCatalogCamera(model, kind);
             int shadowMapPixels = GameSettings.EnabledShadowMapSize;
@@ -64,7 +74,8 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             RenderingServer.ViewportSetSize(_viewport, request.RenderSize.X, request.RenderSize.Y);
             AttachCamera(_viewport, camera);
             CharacterDrawOrder.PrepareThumbnail(model, camera);
-            AttachModel(model, Transform3D.Identity);
+            foreach (var child in model.GetChildren())
+                AttachModel(child, model.Transform, preview.Permanent.Contains(child));
             light = CharacterShadows.CreateLight();
             var shadowTransform = CharacterShadows.DirectionalTransform(direction);
             light.ShadowEnabled = shadowMapPixels > 0 && shadowTransform is not null;
@@ -75,16 +86,14 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             RenderingServer.InstanceSetScenario(lightInstance, _scenario);
             RenderingServer.InstanceSetTransform(lightInstance, light.Transform);
             RenderingServer.InstanceSetVisible(lightInstance, true);
-            for (int frame = 0; frame < RenderFrames; frame++)
-            {
-                foreach (var shadowViewport in _shadowViewports)
-                {
-                    RenderingServer.ViewportSetUpdateMode(shadowViewport, RenderingServer.ViewportUpdateMode.Once);
-                }
+            foreach (var shadowViewport in _shadowViewports)
+                RenderingServer.ViewportSetUpdateMode(shadowViewport, RenderingServer.ViewportUpdateMode.Once);
 
-                RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Once);
+            RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Once);
+            // A frame already in flight may finish before it draws this viewport.
+            do
                 _waitForFrame();
-            }
+            while (RenderingServer.ViewportGetUpdateMode(_viewport) == RenderingServer.ViewportUpdateMode.Once);
 
             var texture = RenderingServer.ViewportGetTexture(_viewport);
 
@@ -93,27 +102,53 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         finally
         {
             RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Disabled);
+            foreach (var shadowViewport in _shadowViewports)
+                RenderingServer.ViewportSetActive(shadowViewport, false);
             _shadowViewports.Clear();
-            model.Free();
+            for (int index = model.GetChildCount() - 1; index >= 0; index--)
+            {
+                var child = model.GetChild(index);
+                if (child is not SubViewport && !preview.Permanent.Contains(child))
+                    child.Free();
+            }
             camera?.Free();
             light?.Free();
-            foreach (var skeleton in _skeletons)
-            {
-                RenderingServer.FreeRid(skeleton);
-            }
-
-            _skeletons.Clear();
+            ReleaseSkeletons(_skeletons);
         }
     }
 
-    internal static Node3D BuildCatalogModel(RosterMember member, CatalogThumbnailKind kind, CharacterLightingBinding? lighting)
+    private PreviewBase CatalogModel(CreatorThumbnailRequest request, RosterMember member, CharacterLightingBinding lighting, Assets.CreatorDependencyCapture capture)
     {
-        if (kind == CatalogThumbnailKind.Outfit)
-            return CharacterModel.Build(member, (int)WardrobeSlot.Uniform, false, CharacterModel.WardrobePreviewMode.KeepEditPose, null, lighting: lighting).Model;
+        string field = CreatorCatalog.HairPart(request.CatalogField).HasValue ? "hair" : CreatorCatalog.ThumbnailField(request.CatalogField);
+        bool layeredPreset = field == "outfit" && member.Appearance?.OutfitsFor(WardrobeSlot.Uniform) is { Length: > 0 };
+        int face = field == "face" ? request.ChoiceId : request.FaceSlot;
+        if (!layeredPreset && _base is { } cached && cached.Field == field && cached.Gender == request.Gender && cached.FaceSlot == face)
+        {
+            capture.Include(cached.Dependencies);
+            CharacterLighting.ForModel(cached.Catalog.Model)!.Configure(lighting);
 
-        int? hairPart = (int)kind >= 0 ? (int)kind : null;
+            return cached;
+        }
 
-        return CharacterModel.BuildCatalogHead(member, hairPart, lighting);
+        _base?.Catalog.Model.Free();
+        _base = null;
+        ReleaseSkeletons(_baseSkeletons);
+        using var reads = Assets.Instance.CaptureCreatorDependencies();
+        CharacterModel.CatalogModel catalog;
+        if (request.RenderKind == CatalogThumbnailKind.Outfit)
+        {
+            var mode = layeredPreset ? CharacterModel.WardrobePreviewMode.KeepEditPose : CharacterModel.WardrobePreviewMode.Catalog;
+            var mannequin = CharacterModel.Build(member, (int)WardrobeSlot.Uniform, false, mode, null, lighting: lighting);
+            catalog = new(mannequin.Model, mannequin.DressCatalogModel);
+        }
+        else
+        {
+            catalog = CharacterModel.BuildCatalogHead(member, lighting, field);
+        }
+        _base = new(catalog, field, request.Gender, face, catalog.Model.GetChildren().ToHashSet(), reads.Dependencies);
+        capture.Include(_base.Dependencies);
+
+        return _base;
     }
 
     internal readonly record struct CatalogCameraFrame(Vector3 Focus, float Distance);
@@ -200,7 +235,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         return new CatalogCameraFrame(focus, distance);
     }
 
-    private static CreatorDocument Neutral(CreatorThumbnailRequest request)
+    private CreatorDocument Neutral(CreatorThumbnailRequest request, Assets.CreatorDependencyCapture capture)
     {
         string catalogField = CreatorCatalog.ThumbnailField(request.CatalogField);
         var document = CreatorDocument.New(request.Gender);
@@ -216,8 +251,15 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         document.Set("eyebrowColor", 0xff685449);
         if (catalogField == "outfit")
         {
-            var style = OriginalWardrobeCatalog.Styles(document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks).First(
-                candidateStyle => candidateStyle.Id == request.ChoiceId);
+            if (_styles is null || _styleGender != document.Gender)
+            {
+                using var reads = Assets.Instance.CaptureCreatorDependencies();
+                _styles = OriginalWardrobeCatalog.Styles(document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks).ToDictionary(static style => style.Id);
+                _styleGender = document.Gender;
+                _styleDependencies = reads.Dependencies;
+            }
+            capture.Include(_styleDependencies);
+            var style = _styles[request.ChoiceId];
             var outfit = document.Wardrobe[(int)WardrobeSlot.Uniform].SelectStyle(style);
             bool male = request.Gender == 0;
             if (OriginalWardrobeCatalog.DefaultPalette(male, request.ChoiceId, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is { } palette)
@@ -402,7 +444,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         RenderingServer.ViewportAttachCamera(viewport, cameraRid);
     }
 
-    private void AttachModel(Node node, Transform3D parentTransform)
+    private void AttachModel(Node node, Transform3D parentTransform, bool permanent)
     {
         if (node is SubViewport shadowViewport)
         {
@@ -434,38 +476,51 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             RenderingServer.InstanceSetScenario(instance, _scenario);
             RenderingServer.InstanceSetTransform(instance, transform);
             RenderingServer.InstanceSetVisible(instance, true);
-            AttachSkeleton(mesh, instance);
+            AttachSkeleton(mesh, instance, permanent ? _baseSkeletons : _skeletons);
         }
 
         foreach (var child in node.GetChildren())
         {
-            AttachModel(child, transform);
+            AttachModel(child, transform, permanent);
         }
     }
 
-    private void AttachSkeleton(MeshInstance3D mesh, Rid instance)
+    private static void AttachSkeleton(MeshInstance3D mesh, Rid instance, Dictionary<(Skeleton3D Rig, Skin Skin), Rid> bindings)
     {
         if (mesh.Skin is not { } skin || mesh.GetNodeOrNull<Skeleton3D>(mesh.Skeleton) is not { } rig)
         {
             return;
         }
 
-        var skeleton = RenderingServer.SkeletonCreate();
-        _skeletons.Add(skeleton);
-        int count = skin.GetBindCount();
-        RenderingServer.SkeletonAllocateData(skeleton, count);
-        for (int bind = 0; bind < count; bind++)
+        if (!bindings.TryGetValue((rig, skin), out var skeleton))
         {
-            int bone = skin.GetBindBone(bind);
-            var pose = rig.GetBoneGlobalPose(bone) * skin.GetBindPose(bind);
-            RenderingServer.SkeletonBoneSetTransform(skeleton, bind, pose);
+            skeleton = RenderingServer.SkeletonCreate();
+            bindings.Add((rig, skin), skeleton);
+            int count = skin.GetBindCount();
+            RenderingServer.SkeletonAllocateData(skeleton, count);
+            for (int bind = 0; bind < count; bind++)
+            {
+                int bone = skin.GetBindBone(bind);
+                var pose = rig.GetBoneGlobalPose(bone) * skin.GetBindPose(bind);
+                RenderingServer.SkeletonBoneSetTransform(skeleton, bind, pose);
+            }
         }
 
         RenderingServer.InstanceAttachSkeleton(instance, skeleton);
     }
 
+    private static void ReleaseSkeletons(Dictionary<(Skeleton3D Rig, Skin Skin), Rid> bindings)
+    {
+        foreach (var skeleton in bindings.Values)
+            RenderingServer.FreeRid(skeleton);
+
+        bindings.Clear();
+    }
+
     public void Dispose()
     {
+        _base?.Catalog.Model.Free();
+        ReleaseSkeletons(_baseSkeletons);
         RenderingServer.FreeRid(_viewport);
         RenderingServer.FreeRid(_scenario);
         CharacterShadows.ReleaseThumbnailResources();

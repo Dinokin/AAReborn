@@ -2,6 +2,8 @@ using Godot;
 using Thread = System.Threading.Thread;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
+using AAReborn.Storage.Cards;
+using System.Threading.Channels;
 
 namespace AAReborn.Characters.Creator.Rendering;
 
@@ -56,7 +58,6 @@ internal sealed record CreatorThumbnailRequest(
         get; init;
     }
 
-    internal bool GenerateIfMissing { get; init; } = true;
     internal int FaceSlot { get; init; }
     internal ulong ButtonInstanceId
     {
@@ -73,6 +74,7 @@ internal sealed record CreatorThumbnailResult(
 internal sealed class CreatorThumbnailWorker
 {
     private const int ShutdownJoinMilliseconds = 1;
+    private const int PendingWriteLimit = 8;
     private const int NoCatalogGeneration = -1;
     private const ulong UnboundButtonInstanceId = 0;
     private static CreatorThumbnailWorker? _shared;
@@ -83,16 +85,19 @@ internal sealed class CreatorThumbnailWorker
     private readonly Queue<CreatorThumbnailResult> _results = [];
     private readonly Dictionary<string, ulong> _requestedTargets = [];
     private readonly Dictionary<string, ulong> _fulfilledTargets = [];
-    private readonly HashSet<string> _generationKeys = [];
     private readonly Thread _thread;
     private readonly Thread _cacheThread;
+    private readonly record struct CacheWrite(string Path, Image Image, object Manifest);
+    private readonly Channel<CacheWrite> _writes = Channel.CreateBounded<CacheWrite>(new BoundedChannelOptions(PendingWriteLimit) { SingleReader = true });
+    private readonly Task _writer;
+    private Task _lastAccessoryEnqueue = Task.CompletedTask;
     private readonly Assets _source;
     private readonly RenderingServer.ViewportMsaa _msaa;
     private int _revision;
     private int _assetRevision;
     private int _catalogGeneration = NoCatalogGeneration;
     private QueuedRequest? _activeRenderRequest;
-    private long _drawnFrames;
+    private bool _waitingForDraw;
     private bool _stopping;
 
     internal static CreatorThumbnailWorker ForInstallation(Assets assets)
@@ -119,6 +124,7 @@ internal sealed class CreatorThumbnailWorker
     {
         _source = source;
         _msaa = msaa;
+        _writer = Task.Run(WriteCache);
         _thread = new Thread(
             Run)
         {
@@ -138,17 +144,16 @@ internal sealed class CreatorThumbnailWorker
         _thread.Start();
     }
 
-    internal void ReplaceRequests(IEnumerable<CreatorThumbnailRequest> requests)
+    internal void ReplaceRequests(IReadOnlyList<CreatorThumbnailRequest> requests)
     {
-        var snapshot = requests.ToArray();
         lock (_sync)
         {
-            bool replaceCatalog = snapshot.Length == 0 || snapshot[0].Generation != _catalogGeneration;
+            bool replaceCatalog = requests.Count == 0 || requests[0].Generation != _catalogGeneration;
             // Scroll updates must not discard images already read for this catalog.
             if (replaceCatalog)
             {
                 _revision++;
-                _catalogGeneration = snapshot.Length == 0 ? NoCatalogGeneration : snapshot[0].Generation;
+                _catalogGeneration = requests.Count == 0 ? NoCatalogGeneration : requests[0].Generation;
                 ClearResults();
                 _fulfilledTargets.Clear();
             }
@@ -156,18 +161,13 @@ internal sealed class CreatorThumbnailWorker
             _requests.Clear();
             _renderRequests.Clear();
             _requestedTargets.Clear();
-            _generationKeys.Clear();
-            foreach (var request in snapshot)
+            foreach (var request in requests)
             {
                 var queuedRequest = new QueuedRequest(request, _revision);
                 _requestedTargets[request.CacheKey] = request.ButtonInstanceId;
                 if (!Fulfilled(queuedRequest))
                 {
                     _requests.Enqueue(queuedRequest);
-                }
-                if (request.GenerateIfMissing)
-                {
-                    _generationKeys.Add(request.CacheKey);
                 }
             }
 
@@ -200,7 +200,10 @@ internal sealed class CreatorThumbnailWorker
     {
         lock (_sync)
         {
-            _drawnFrames++;
+            if (!_waitingForDraw)
+                return;
+
+            _waitingForDraw = false;
             Monitor.PulseAll(_sync);
         }
     }
@@ -210,12 +213,11 @@ internal sealed class CreatorThumbnailWorker
         var request = _activeRenderRequest!;
         lock (_sync)
         {
-            long frame = _drawnFrames;
-            while (_drawnFrames == frame && IsCurrentRequest(request))
-            {
+            _waitingForDraw = true;
+            while (_waitingForDraw && IsCurrentRequest(request))
                 Monitor.Wait(_sync);
-            }
 
+            _waitingForDraw = false;
             if (!IsCurrentRequest(request))
             {
                 throw new OperationCanceledException();
@@ -280,17 +282,47 @@ internal sealed class CreatorThumbnailWorker
         Publish(request, thumbnailResult);
     }
 
+    internal Task QueueAccessoryWrite(string path, Image image, object manifest)
+    {
+        _lastAccessoryEnqueue = QueueCacheWrite(path, image, manifest).AsTask();
+        return _lastAccessoryEnqueue;
+    }
+
+    private ValueTask QueueCacheWrite(string path, Image image, object manifest)
+    {
+        // The UI and writer dispose their images independently.
+        var copy = (Image)image.Duplicate();
+        return _writes.Writer.WriteAsync(new(path, copy, manifest));
+    }
+
+    private async Task WriteCache()
+    {
+        await foreach (var write in _writes.Reader.ReadAllAsync().ConfigureAwait(false))
+        {
+            using var image = write.Image;
+            try
+            {
+                CreatorThumbnailStore.Write(write.Path, image, write.Manifest);
+            }
+            catch (Exception error)
+            {
+                GD.PushWarning($"Could not save creator thumbnail cache: {error.Message}");
+            }
+        }
+    }
+
     private void ReadCache()
     {
         Assets.BackgroundReadScope? assets = null;
         int loadedAssetRevision = 0;
         var cache = new CreatorThumbnailCache();
         var checksums = new Dictionary<(string Kind, string Pack, string Member), string>();
+        int checksumRevision = NoCatalogGeneration;
         try
         {
             while (true)
             {
-                QueuedRequest[] requests;
+                QueuedRequest? request;
                 int assetRevision;
                 lock (_sync)
                 {
@@ -303,95 +335,70 @@ internal sealed class CreatorThumbnailWorker
                     }
 
                     assetRevision = _assetRevision;
-                    requests = _requests.ToArray();
-                    _requests.Clear();
+                    _requests.TryDequeue(out request);
                 }
 
                 if (loadedAssetRevision != assetRevision)
                 {
                     assets?.Dispose();
                     assets = null;
+                    checksums.Clear();
                     loadedAssetRevision = assetRevision;
                 }
 
-                checksums.Clear();
-                var misses = new List<QueuedRequest>();
-                foreach (var request in requests)
+                if (request is null)
+                    continue;
+                if (checksumRevision != request.Revision)
                 {
-                    Image? image = null;
-                    try
-                    {
-                        if (!IsCurrentRequest(request) || Fulfilled(request))
-                        {
-                            continue;
-                        }
-
-                        assets ??= new Assets.BackgroundReadScope(_source);
-                        CreatorAssetDependency[] dependencies;
-                        if (cache.ReadImage(request.Request.CacheKey, checksums) is { } cached)
-                        {
-                            image = cached.Image;
-                            dependencies = cached.Dependencies;
-                        }
-                        else if (request.Request.CatalogField is (CreatorCatalog.SkinDecalField or CreatorCatalog.HairHighlightField) && !request.Request.GenerateIfMissing)
-                        {
-                            continue;
-                        }
-                        else if (request.Request.CatalogField is CreatorCatalog.SkinDecalField or CreatorCatalog.HairHighlightField || CreatorCatalog.IsPattern(request.Request.CatalogField) || CreatorCatalog.IsBodyTexture(request.Request.CatalogField))
-                        {
-                            using (var capture = Assets.Instance.CaptureCreatorDependencies())
-                            {
-                                image = CreatorThumbnailRenderer.ReadSwatch(request.Request);
-                                dependencies = capture.Dependencies;
-                            }
-
-                            if (!IsCurrentRequest(request))
-                            {
-                                continue;
-                            }
-
-                            cache.StoreImage(request.Request.CacheKey, image, dependencies);
-                        }
-                        else
-                        {
-                            misses.Add(request);
-
-                            continue;
-                        }
-
-                        PublishImage(request, image, dependencies);
-                        image = null;
-                    }
-                    catch (Exception error)
-                    {
-                        PublishError(request, error);
-                    }
-                    finally
-                    {
-                        image?.Dispose();
-                    }
+                    checksums.Clear();
+                    checksumRevision = request.Revision;
                 }
 
-                lock (_sync)
+                Image? image = null;
+                try
                 {
-                    foreach (var request in misses)
+                    if (!IsCurrentRequest(request) || Fulfilled(request))
+                        continue;
+
+                    assets ??= new Assets.BackgroundReadScope(_source);
+                    CreatorAssetDependency[] dependencies;
+                    ValueTask queuedWrite = default;
+                    if (cache.ReadImage(request.Request.CacheKey, checksums) is { } cached)
                     {
-                        if (!IsCurrentRequest(request) || Fulfilled(request) || !_generationKeys.Contains(request.Request.CacheKey))
+                        image = cached.Image;
+                        dependencies = cached.Dependencies;
+                    }
+                    else if (request.Request.CatalogField is CreatorCatalog.SkinDecalField or CreatorCatalog.HairHighlightField || CreatorCatalog.IsPattern(request.Request.CatalogField) || CreatorCatalog.IsBodyTexture(request.Request.CatalogField))
+                    {
+                        using (var capture = Assets.Instance.CaptureCreatorDependencies())
                         {
-                            continue;
+                            image = CreatorThumbnailRenderer.ReadSwatch(request.Request);
+                            dependencies = capture.Dependencies;
                         }
 
-                        bool rendering = _activeRenderRequest is { } active && active.Revision == _revision &&
-                            active.Request.CacheKey == request.Request.CacheKey && active.Request.ButtonInstanceId == request.Request.ButtonInstanceId;
-                        bool queued = _renderRequests.Any(
-                            pending => pending.Request.CacheKey == request.Request.CacheKey);
-                        if (!rendering && !queued)
-                        {
-                            _renderRequests.Enqueue(request);
-                        }
+                        if (!IsCurrentRequest(request))
+                            continue;
+
+                        queuedWrite = QueueCacheWrite(cache.FilePath(request.Request.CacheKey), image, dependencies);
+                    }
+                    else
+                    {
+                        QueueRender(request);
+                        continue;
                     }
 
-                    Monitor.PulseAll(_sync);
+                    PublishImage(request, image, dependencies);
+                    image = null;
+                    if (!queuedWrite.IsCompletedSuccessfully)
+                        queuedWrite.AsTask().GetAwaiter().GetResult();
+                }
+                catch (Exception error)
+                {
+                    PublishError(request, error);
+                }
+                finally
+                {
+                    image?.Dispose();
                 }
             }
         }
@@ -401,11 +408,24 @@ internal sealed class CreatorThumbnailWorker
         }
     }
 
+    private void QueueRender(QueuedRequest request)
+    {
+        lock (_sync)
+        {
+            if (!IsCurrentRequest(request) || Fulfilled(request) || _renderRequests.Contains(request))
+                return;
+
+            _renderRequests.Enqueue(request);
+            Monitor.PulseAll(_sync);
+        }
+    }
+
     private void Run()
     {
         Assets.BackgroundReadScope? assets = null;
         CreatorThumbnailRenderer? renderer = null;
         int loadedAssetRevision = 0;
+        int renderRevision = NoCatalogGeneration;
         var cache = new CreatorThumbnailCache();
         try
         {
@@ -413,9 +433,10 @@ internal sealed class CreatorThumbnailWorker
             {
                 QueuedRequest? request;
                 int assetRevision;
+                int revision;
                 lock (_sync)
                 {
-                    while (!_stopping && _renderRequests.Count == 0 && loadedAssetRevision == _assetRevision)
+                    while (!_stopping && _renderRequests.Count == 0 && renderRevision == _revision)
                         Monitor.Wait(_sync);
 
                     if (_stopping)
@@ -424,14 +445,19 @@ internal sealed class CreatorThumbnailWorker
                     }
 
                     assetRevision = _assetRevision;
+                    revision = _revision;
                     _renderRequests.TryDequeue(out request);
                     _activeRenderRequest = request;
                 }
 
-                if (loadedAssetRevision != assetRevision)
+                if (renderRevision != revision)
                 {
                     renderer?.Dispose();
                     renderer = null;
+                    renderRevision = revision;
+                }
+                if (loadedAssetRevision != assetRevision)
+                {
                     assets?.Dispose();
                     assets = null;
                     loadedAssetRevision = assetRevision;
@@ -455,7 +481,7 @@ internal sealed class CreatorThumbnailWorker
                     CreatorAssetDependency[] dependencies;
                     using (var capture = Assets.Instance.CaptureCreatorDependencies())
                     {
-                        image = renderer.Render(request.Request);
+                        image = renderer.Render(request.Request, capture);
                         dependencies = capture.Dependencies;
                     }
 
@@ -464,9 +490,11 @@ internal sealed class CreatorThumbnailWorker
                         continue;
                     }
 
-                    cache.StoreImage(request.Request.CacheKey, image, dependencies);
+                    var queuedWrite = QueueCacheWrite(cache.FilePath(request.Request.CacheKey), image, dependencies);
                     PublishImage(request, image, dependencies);
                     image = null;
+                    if (!queuedWrite.IsCompletedSuccessfully)
+                        queuedWrite.AsTask().GetAwaiter().GetResult();
                 }
                 catch (OperationCanceledException)
                 {
@@ -511,7 +539,6 @@ internal sealed class CreatorThumbnailWorker
             _renderRequests.Clear();
             _requestedTargets.Clear();
             _fulfilledTargets.Clear();
-            _generationKeys.Clear();
             ClearResults();
             Monitor.PulseAll(_sync);
         }
@@ -519,8 +546,10 @@ internal sealed class CreatorThumbnailWorker
         // Only application shutdown waits for the worker. Flush server commands
         // so a worker finishing a resource read cannot wait on the main thread.
         while (!_thread.Join(ShutdownJoinMilliseconds) || !_cacheThread.Join(ShutdownJoinMilliseconds))
-        {
-            RenderingServer.ForceDraw(false);
-        }
+            RenderingServer.ForceSync();
+
+        _lastAccessoryEnqueue.GetAwaiter().GetResult();
+        _writes.Writer.Complete();
+        _writer.GetAwaiter().GetResult();
     }
 }

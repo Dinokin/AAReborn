@@ -15,6 +15,13 @@ internal static class AccessoryAssets
     private static readonly Dictionary<int, Transform3D> NoBones = [];
     internal static readonly StringName DyeSlots = "accessory_dye_slots";
     internal static readonly StringName DyeSlot = "accessory_dye_slot";
+    internal sealed record TextureDependency(string Texture, string? Replacement, string Checksum)
+    {
+        internal static TextureDependency From(string texture, AssetFile? replacement)
+        {
+            return new(texture, replacement?.Name, CreatorAssetDependency.Hash(replacement?.Bytes));
+        }
+    }
 
     internal static Vector3? EarPosition(string source)
     {
@@ -29,33 +36,43 @@ internal static class AccessoryAssets
 
     internal static PackedScene? Load(string source, CardModelOverrides? overrides)
     {
+        return ReadSource(source, overrides) is { } bytes ? Load(source, overrides, bytes, null) : null;
+    }
+
+    internal static byte[]? ReadSource(string source, CardModelOverrides? overrides)
+    {
         if (!AccessoryCatalog.IsSupportedSource(source))
             return null;
+        try
+        {
+            byte[]? bytes = overrides is null ? Assets.Instance.ReadDataFile(source) : overrides.ReadLooseAsset(source);
+            return bytes ?? (AccessoryCatalog.ArchiveSource(source) is { } archive ? AccessoryCatalog.ReadArchive(archive, overrides) : null);
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
+    internal static PackedScene? Load(string source, CardModelOverrides? overrides, byte[] bytes, List<TextureDependency>? dependencies)
+    {
         Node3D? root = null;
         try
         {
-            var archive = AccessoryCatalog.ArchiveSource(source);
-            byte[]? bytes = overrides is null ? Assets.Instance.ReadDataFile(source) : overrides.ReadLooseAsset(source);
-            if (bytes is null && archive is { } modelSource)
-                bytes = AccessoryCatalog.ReadArchive(modelSource, overrides);
-            if (bytes is null)
-                return null;
-
             string filename = Path.GetFileName(source);
             switch (Path.GetExtension(filename).ToLowerInvariant())
             {
                 case ".xxo":
                     var frame = XxModel.DecodeReplacementFrame(bytes, filename);
-                    root = EarPosition(source) is { } ear ? CreateJewelry(frame, ear) : CreateNative(frame, null, null);
+                    root = EarPosition(source) is { } ear ? CreateJewelry(frame, ear) : CreateNative(frame, null, null, null);
                     break;
                 case ".xx":
                     var model = XxModel.DecodeNative(bytes, filename);
                     model.ValidateMaterialIndices();
-                    var rootFrame = archive is { } packed
+                    var rootFrame = AccessoryCatalog.ArchiveSource(source) is { } packed
                         ? CharacterModel.Attachment(model, packed.Anchor)
                         : model.Root;
-                    root = CreateNative(rootFrame, model, overrides);
+                    root = CreateNative(rootFrame, model, overrides, dependencies);
                     break;
                 case ".glb":
                     root = AccessoryGlb.Import(bytes);
@@ -120,7 +137,7 @@ internal static class AccessoryAssets
         return null;
     }
 
-    private static Node3D? CreateNative(XxFrame rootFrame, XxModel? model, CardModelOverrides? overrides)
+    private static Node3D? CreateNative(XxFrame rootFrame, XxModel? model, CardModelOverrides? overrides, List<TextureDependency>? dependencies)
     {
         var root = new Node3D();
         var textures = new Dictionary<string, ImageTexture?>(StringComparer.OrdinalIgnoreCase);
@@ -196,6 +213,7 @@ internal static class AccessoryAssets
                 return texture;
 
             var replacement = overrides?.FindTexture(name);
+            dependencies?.Add(TextureDependency.From(name, replacement));
             byte[]? bytes = replacement?.Bytes ?? model!.Textures.GetValueOrDefault(name);
             if (bytes is not null)
             {

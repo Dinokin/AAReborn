@@ -388,15 +388,12 @@ public partial class CreatorScreen
             foreach (var choice in filtered)
             {
                 bool hasThumbnail = CatalogHasThumbnail(catalogField, choice);
-                string? caption = null;
-                if (hasThumbnail)
-                    caption = choice.TanMasks is not null || catalogField == CreatorCatalog.HairHighlightField ? choice.Name : choice.Id.ToString("00");
-                var button = CreateCatalogTile(choice, selected, caption, largePreview);
+                var button = CreateCatalogTile(choice, selected, hasThumbnail, largePreview);
                 if (searchable)
                     button.TooltipText = "";
                 grid.AddChild(button);
                 if (hasThumbnail && choice.Name is not null)
-                    RegisterCatalogThumbnail(new(button, catalogField, choice, Document.Gender, scroll) { PatternSlot = patternSlot });
+                    RegisterCatalogThumbnail(new(button, catalogField, choice, Document.Gender, scroll) { PatternSlot = patternSlot, PendingCaption = largePreview ? TileCaption.Large : TileCaption.Small });
                 if (choice.Id == selected)
                 {
                     selectedButton = button;
@@ -465,13 +462,13 @@ public partial class CreatorScreen
         }
     }
 
-    private Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, string? caption, bool largePreview)
+    private static Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, bool hasThumbnail, bool largePreview)
     {
         var button = new Button
         {
             Name = $"CatalogChoice{choice.Id}",
             ThemeTypeVariation = choice.Id == selected ? SelectedThumbnailTheme : ThumbnailTheme,
-            Text = caption is not null ? "…" : choice.Name,
+            Text = hasThumbnail ? "…" : choice.Name,
             ExpandIcon = true,
             CustomMinimumSize = new(CatalogTileWidth, largePreview ? LargeTileHeight : CatalogTileHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -479,12 +476,23 @@ public partial class CreatorScreen
             TooltipText = choice.Name,
             MouseDefaultCursorShape = CursorShape.PointingHand
         };
-        bool named = caption is not null && caption == choice.Name;
-        var text = Text(button, caption ?? "", ThumbnailCaptionFontSize);
-        text.MouseFilter = MouseFilterEnum.Ignore;
         if (largePreview)
-        {
             button.IconAlignment = HorizontalAlignment.Center;
+
+        return button;
+    }
+
+    private enum TileCaption { None, Small, Large }
+
+    private static void AddTileCaption(CatalogThumbnail thumbnail)
+    {
+        var choice = thumbnail.Choice;
+        string caption = choice.TanMasks is not null || thumbnail.CatalogField == CreatorCatalog.HairHighlightField ? choice.Name : choice.Id.ToString("00");
+        bool named = caption == choice.Name;
+        var text = Text(thumbnail.Button, caption, ThumbnailCaptionFontSize);
+        text.MouseFilter = MouseFilterEnum.Ignore;
+        if (thumbnail.PendingCaption == TileCaption.Large)
+        {
             text.AddThemeConstantOverride("outline_size", LargeCaptionOutlineSize);
             text.AddThemeColorOverride("font_outline_color", Surface);
         }
@@ -498,6 +506,6 @@ public partial class CreatorScreen
         text.HorizontalAlignment = HorizontalAlignment.Right;
         text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
-        return button;
+        thumbnail.PendingCaption = TileCaption.None;
     }
 }

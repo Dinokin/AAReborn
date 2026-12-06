@@ -19,10 +19,10 @@ internal static partial class CharacterModel
     }
 
     private readonly record struct OutfitSource(int Index, WardrobeOutfit Outfit, XxModel Body, XxModel? Skirt);
-    private sealed class OutfitBuildContext
+    private sealed record OutfitBuildContext
     {
         public required EncounterClothing.Target Target { get; init; }
-        public required CharacterPhysics Physics { get; init; }
+        public required CharacterPhysics? Physics { get; init; }
         public required Dictionary<string, Transform3D> Rig { get; init; }
         public required XxModel Legs { get; init; }
         public required CharacterLegSelection LegSelection { get; init; }
@@ -210,7 +210,7 @@ internal static partial class CharacterModel
                 skinRig: garmentTarget.Rig, created: meshes, editableMeshes: skirtParts, skinRigidFrames: bodyColors.KeepHiddenMeshes || layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(skirt));
             if (meshes.Count > 0)
             {
-                context.Physics.AddAccessoryCarrier(garmentTarget.Rig, ReadSkirtPhysics(), true, true);
+                context.Physics?.AddAccessoryCarrier(garmentTarget.Rig, ReadSkirtPhysics(), true, true);
 
                 result.AnimateSkirt = context.Conversation;
 

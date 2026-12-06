@@ -123,10 +123,7 @@ public partial class CharacterPreview
         return scene;
     }
 
-    internal PackedScene? GetAccessoryThumbnailScene(string source)
-    {
-        return _accessoryScenes?.TryGetValue(source, out var scene) == true ? scene : AccessoryAssets.Load(source, _ruleOverrides);
-    }
+    internal CardModelOverrides? AccessoryOverrides => _ruleOverrides;
 
     internal Godot.Collections.Dictionary<int, Color>? AccessoryDyeSlots(string source)
     {

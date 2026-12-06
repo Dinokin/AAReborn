@@ -11,6 +11,7 @@ internal sealed class CharacterRig
 
     private readonly CharacterRig? _owner;
     private readonly string? _bonePrefix;
+    private readonly int _catalogBoneStart = NoBone;
     private Dictionary<int, CharacterRig>? _outfits;
     internal int SharedBoneCount { private get; set; }
     public Skeleton3D Skeleton { get; }
@@ -25,6 +26,23 @@ internal sealed class CharacterRig
         Skeleton = owner.Skeleton;
         _owner = owner;
         _bonePrefix = $"~outfit{outfitIndex}~";
+    }
+
+    private CharacterRig(CharacterRig mannequin)
+    {
+        Skeleton = mannequin.Skeleton;
+        _owner = mannequin;
+        _catalogBoneStart = Skeleton.GetBoneCount();
+    }
+
+    internal CharacterRig CreateCatalogOutfitRig()
+    {
+        return new(this);
+    }
+
+    internal void ResetCatalogOutfit()
+    {
+        _indices.Clear();
     }
 
     internal CharacterRig ForOutfit(int outfitIndex)
@@ -116,10 +134,24 @@ internal sealed class CharacterRig
             int boneIndex = Find(frame.Name);
             if (boneIndex < 0)
             {
-                boneIndex = Skeleton.GetBoneCount();
-                var boneName = _owner is null ? frame.Name : _bonePrefix + frame.Name;
-                Skeleton.AddBone(boneName);
-                _owner?._indices.Add(boneName, boneIndex);
+                int boneCount = Skeleton.GetBoneCount();
+                if (_catalogBoneStart != NoBone)
+                {
+                    // Only the current garment references these slots. Preserve the native name for neck shadow classification.
+                    boneIndex = _catalogBoneStart + _indices.Count;
+                    string name = $"~catalog{boneIndex}~{frame.Name}";
+                    if (boneIndex < boneCount)
+                        Skeleton.SetBoneName(boneIndex, name);
+                    else
+                        Skeleton.AddBone(name);
+                }
+                else
+                {
+                    boneIndex = boneCount;
+                    var boneName = _owner is null ? frame.Name : _bonePrefix + frame.Name;
+                    Skeleton.AddBone(boneName);
+                    _owner?._indices.Add(boneName, boneIndex);
+                }
                 _indices.Add(frame.Name, boneIndex);
                 var parentInverse = parentBoneIndex >= 0 ? Skeleton.GetBoneGlobalRest(parentBoneIndex).AffineInverse() : Transform3D.Identity;
                 var local = parentBoneIndex >= 0 ? parentInverse * global : global;
