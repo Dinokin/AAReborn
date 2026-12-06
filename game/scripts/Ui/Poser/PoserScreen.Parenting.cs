@@ -32,7 +32,7 @@ public partial class PoserScreen
     {
         var items = new List<PoserItem>(row == _treeRoot ? _byId.Count : row.GetChildCount());
         foreach (var child in DescendantRows(row))
-            items.Add(_byId[RowId(child)].Item);
+            items.Add(SnapshotItem(_byId[RowId(child)]));
 
         return items;
     }

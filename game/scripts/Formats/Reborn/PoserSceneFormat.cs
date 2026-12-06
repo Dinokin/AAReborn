@@ -21,6 +21,7 @@ internal static class PoserSceneFormat
     private const int MaximumSceneBytes = 64 * 1024 * 1024;
     private const int MaximumItems = 65536;
     private const int HasEnvironment = 1 << 30;
+    private const int HasSkyControls = 1 << 29;
     private const int MaximumJoints = 4096;
     private const int EyeExpressionCount = 8;
     private const int BrowExpressionCount = 7;
@@ -30,15 +31,18 @@ internal static class PoserSceneFormat
     private const byte HasShear = 0x40;
     private const byte Hidden = 0x20;
     private const byte HasCharacterAppearance = 0x10;
+    private const byte HasBuildupSettings = 0x80;
+    private const byte HasReflectionResolution = 0x80;
     private static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
     private static readonly UTF8Encoding Encoding = new(false, true);
 
     internal static void Write(Stream stream, PoserScene scene, Directories directories)
     {
+        ValidateWeatherTargets(scene.Items);
         using var writer = new BinaryWriter(stream, Encoding, true);
         writer.Write(Signature);
         bool hasEnvironment = scene.Environment != PoserEnvironment.Default;
-        writer.Write(CheckCount(scene.Items.Count, MaximumItems) | (hasEnvironment ? HasEnvironment : 0));
+        writer.Write(CheckCount(scene.Items.Count, MaximumItems) | (hasEnvironment ? HasEnvironment | HasSkyControls : 0));
         var identities = new HashSet<Guid>(scene.Items.Count);
         Span<byte> id = stackalloc byte[GuidBytes];
         foreach (var item in scene.Items)
@@ -101,6 +105,9 @@ internal static class PoserSceneFormat
                 case PoserItemKind.Effect:
                     WriteEffect(writer, item.Effect!);
                     break;
+                case PoserItemKind.Surface:
+                    WriteSurface(writer, item.Surface!);
+                    break;
                 case PoserItemKind.Group:
                     break;
                 default:
@@ -119,6 +126,16 @@ internal static class PoserSceneFormat
             writer.Write(scene.Environment.Brightness);
             if (scene.Environment.Sky == PoserSkyKind.Panorama)
                 WriteSource(writer, scene.Environment.PanoramaSource, directories);
+            if (scene.Environment.CubeSources is { } sources)
+            {
+                foreach (var face in PoserCubeSources.Faces)
+                    WriteSource(writer, sources[face], directories, preferScene: true);
+            }
+            WriteCelestial(writer, scene.Environment.Sun);
+            WriteCelestial(writer, scene.Environment.Moon);
+            writer.Write(scene.Environment.StarTwinkle);
+            writer.Write(scene.Environment.Bloom);
+            writer.Write(scene.Environment.LensFlare);
             if (stream.Position > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
         }
@@ -136,7 +153,9 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Unrecognized Poser scene file.");
 
         int countAndFlags = reader.ReadInt32();
-        var items = new PoserItem[CheckCount(countAndFlags & ~HasEnvironment, MaximumItems)];
+        if ((countAndFlags & HasSkyControls) != 0 && (countAndFlags & HasEnvironment) == 0)
+            throw new InvalidDataException("Sky controls require an environment.");
+        var items = new PoserItem[CheckCount(countAndFlags & ~(HasEnvironment | HasSkyControls), MaximumItems)];
         var identities = new HashSet<Guid>(items.Length);
         Span<byte> id = stackalloc byte[GuidBytes];
         for (int index = 0; index < items.Length; index++)
@@ -181,12 +200,14 @@ internal static class PoserSceneFormat
                 PoserItemKind.Light => ReadLight(item, reader),
                 PoserItemKind.Camera => item with { Fov = reader.ReadSingle(), Output = new(reader.ReadInt32(), reader.ReadInt32()) },
                 PoserItemKind.Effect => item with { Effect = ReadEffect(reader) },
+                PoserItemKind.Surface => item with { Surface = ReadSurface(reader) },
                 PoserItemKind.Group => item,
                 _ => throw new InvalidDataException("Unknown Poser item type.")
             };
             ValidateItem(items[index]);
         }
 
+        ValidateWeatherTargets(items);
         var environment = PoserEnvironment.Default;
         if ((countAndFlags & HasEnvironment) != 0)
         {
@@ -196,8 +217,11 @@ internal static class PoserSceneFormat
                 Sky = sky,
                 RotationDegrees = reader.ReadSingle(),
                 Brightness = reader.ReadSingle(),
-                PanoramaSource = sky == PoserSkyKind.Panorama ? ReadSource(reader, directories) : ""
+                PanoramaSource = sky == PoserSkyKind.Panorama ? ReadSource(reader, directories) : "",
+                CubeSources = sky == PoserSkyKind.Cubemap ? ReadCubeSources(reader, directories) : null
             };
+            if ((countAndFlags & HasSkyControls) != 0)
+                environment = environment with { Sun = ReadCelestial(reader), Moon = ReadCelestial(reader), StarTwinkle = reader.ReadSingle(), Bloom = reader.ReadSingle(), LensFlare = reader.ReadSingle() };
             ValidateEnvironment(environment);
         }
         if (stream.Position != stream.Length)
@@ -208,9 +232,57 @@ internal static class PoserSceneFormat
 
     private static void ValidateEnvironment(PoserEnvironment environment)
     {
+        ValidateCelestial(environment.Sun);
+        ValidateCelestial(environment.Moon);
+        if (environment.StarTwinkle is not (>= 0 and <= 1) || environment.Bloom is not (>= 0 and <= 1) || environment.LensFlare is not (>= 0 and <= 1))
+            throw new InvalidDataException("Invalid Poser sky effects.");
+        if ((environment.Sky == PoserSkyKind.Cubemap) != (environment.CubeSources is not null))
+            throw new InvalidDataException("Invalid Poser skybox sources.");
+        if (environment.CubeSources is { } sources)
+        {
+            foreach (var face in PoserCubeSources.Faces)
+            {
+                if (sources[face].Length == 0)
+                    throw new InvalidDataException($"Missing skybox face {PoserCubeSources.Label(face)}.");
+            }
+        }
         if (!Enum.IsDefined(environment.Sky) || !(environment.RotationDegrees is >= -180 and <= 180) ||
             !(environment.Brightness is >= 0 and <= PoserEnvironment.MaximumBrightness) || (environment.Sky == PoserSkyKind.Panorama) != (environment.PanoramaSource.Length != 0))
             throw new InvalidDataException("Invalid Poser sky settings.");
+    }
+
+    private static void ValidateCelestial(PoserCelestialSettings body)
+    {
+        if (body.Azimuth is not (>= 0 and <= 360) || body.Elevation is not (>= 0 and <= 90) || body.Diameter is not (>= 0.1f and <= PoserCelestialSettings.MaximumDiameter) ||
+            body.Cover is not (>= 0 and <= 1) || body.Strength is not (>= 0 and <= PoserCelestialSettings.MaximumStrength))
+            throw new InvalidDataException("Invalid Poser sun or moon settings.");
+    }
+
+    private static void WriteCelestial(BinaryWriter writer, PoserCelestialSettings body)
+    {
+        writer.Write(body.Azimuth);
+        writer.Write(body.Elevation);
+        writer.Write(body.Diameter);
+        writer.Write(body.Cover);
+        writer.Write(body.Strength);
+    }
+
+    private static PoserCelestialSettings ReadCelestial(BinaryReader reader)
+    {
+        return new() { Azimuth = reader.ReadSingle(), Elevation = reader.ReadSingle(), Diameter = reader.ReadSingle(), Cover = reader.ReadSingle(), Strength = reader.ReadSingle() };
+    }
+
+    private static PoserCubeSources ReadCubeSources(BinaryReader reader, Directories directories)
+    {
+        return new()
+        {
+            PositiveX = ReadSource(reader, directories),
+            NegativeX = ReadSource(reader, directories),
+            PositiveY = ReadSource(reader, directories),
+            NegativeY = ReadSource(reader, directories),
+            PositiveZ = ReadSource(reader, directories),
+            NegativeZ = ReadSource(reader, directories)
+        };
     }
 
     private static void ValidateIdentity(HashSet<Guid> identities, Guid id, Guid parent)
@@ -219,6 +291,25 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("A scene item's parent must precede it in the scene.");
         if (id == Guid.Empty || !identities.Add(id))
             throw new InvalidDataException("Invalid or duplicate Poser item ID.");
+    }
+
+    private static void ValidateWeatherTargets(IReadOnlyList<PoserItem> items)
+    {
+        Dictionary<Guid, PoserSurfaceKind>? patches = null;
+        for (int index = 0; index < items.Count; index++)
+        {
+            if (items[index].Effect is not { } weather || weather.SurfaceTarget == Guid.Empty)
+                continue;
+            if (patches is null)
+            {
+                patches = [];
+                for (int patch = 0; patch < items.Count; patch++)
+                    if (items[patch] is { Kind: PoserItemKind.Surface, Surface: { } surface } item)
+                        patches[item.Id] = surface.Kind;
+            }
+            if (!patches.TryGetValue(weather.SurfaceTarget, out var kind) || !PoserSurfaceSettings.CanAccumulate(weather.Kind, kind))
+                throw new InvalidDataException("Invalid Poser weather accumulation target.");
+        }
     }
 
     private static void ValidateItem(PoserItem item)
@@ -236,11 +327,14 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Invalid Poser character style or clothing state.");
         if (item.Kind == PoserItemKind.Effect)
             ValidateEffect(item.Effect);
+        if (item.Kind == PoserItemKind.Surface)
+            ValidateSurface(item.Surface);
     }
 
     private static void ValidateEffect(PoserEffectSettings? effect)
     {
         if (effect is null || !Enum.IsDefined(effect.Kind) || effect.Count < 1 || effect.Count > effect.MaximumCount ||
+            effect.BuildupRate is not (>= 0 and <= 1) || (effect.SurfaceTarget != Guid.Empty && effect.Kind is not (PoserEffectKind.Rain or PoserEffectKind.Snow)) ||
             effect.Size is not (>= PoserEffectSettings.MinimumSize and <= PoserEffectSettings.MaximumSize) ||
             !(effect.Spread >= PoserEffectSettings.MinimumExtent && effect.Spread <= effect.MaximumExtent) ||
             !(effect.Height >= PoserEffectSettings.MinimumExtent && effect.Height <= effect.MaximumExtent) ||
@@ -256,7 +350,8 @@ internal static class PoserSceneFormat
 
     private static void WriteEffect(BinaryWriter writer, PoserEffectSettings effect)
     {
-        writer.Write((byte)effect.Kind);
+        bool hasBuildup = effect.SurfaceTarget != Guid.Empty || effect.BuildupRate != PoserEffectSettings.DefaultBuildupRate;
+        writer.Write((byte)((byte)effect.Kind | (hasBuildup ? HasBuildupSettings : 0)));
         writer.Write(effect.Seed);
         writer.Write(effect.Count);
         writer.Write(effect.Size);
@@ -276,11 +371,19 @@ internal static class PoserSceneFormat
         writer.Write(effect.Frozen);
         writer.Write(effect.Time);
         writer.Write(effect.MotionTime);
+        if (hasBuildup)
+        {
+            Span<byte> target = stackalloc byte[GuidBytes];
+            effect.SurfaceTarget.TryWriteBytes(target);
+            writer.Write(target);
+            writer.Write(effect.BuildupRate);
+        }
     }
 
     private static PoserEffectSettings ReadEffect(BinaryReader reader)
     {
-        return new((PoserEffectKind)reader.ReadByte(), reader.ReadInt32())
+        byte flags = reader.ReadByte();
+        var effect = new PoserEffectSettings((PoserEffectKind)(flags & ~HasBuildupSettings), reader.ReadInt32())
         {
             Count = reader.ReadInt32(),
             Size = reader.ReadSingle(),
@@ -298,6 +401,67 @@ internal static class PoserSceneFormat
             Time = reader.ReadSingle(),
             MotionTime = reader.ReadSingle()
         };
+        if ((flags & HasBuildupSettings) == 0)
+            return effect;
+        Span<byte> target = stackalloc byte[GuidBytes];
+        reader.BaseStream.ReadExactly(target);
+
+        return effect with { SurfaceTarget = new Guid(target), BuildupRate = reader.ReadSingle() };
+    }
+
+    private static void ValidateSurface(PoserSurfaceSettings? surface)
+    {
+        if (surface is null || !Enum.IsDefined(surface.Kind) || !Enum.IsDefined(surface.ReflectionResolution) || (!surface.IsWater && surface.ReflectionResolution != PoserReflectionResolution.Pixels512) ||
+            surface.Coverage is not (>= 0 and <= 1) || surface.Reflection is not (>= 0 and <= 1) ||
+            surface.RippleStrength is not (>= 0 and <= 1) || surface.RippleScale is not (>= PoserSurfaceSettings.MinimumRippleScale and <= PoserSurfaceSettings.MaximumRippleScale) ||
+            surface.RippleSpeed is not (>= 0 and <= PoserSurfaceSettings.MaximumRippleSpeed) || !float.IsFinite(surface.Phase) || surface.Phase < 0 ||
+            surface.Deposit.Length is not (0 or PoserSurfaceSettings.MapBytes) || surface.Tint.R is not (>= 0 and <= 1) ||
+            surface.Tint.G is not (>= 0 and <= 1) || surface.Tint.B is not (>= 0 and <= 1) || surface.Tint.A is not (>= 0 and <= 1))
+            throw new InvalidDataException("Invalid Poser surface settings.");
+    }
+
+    private static void WriteSurface(BinaryWriter writer, PoserSurfaceSettings surface)
+    {
+        bool customResolution = surface.ReflectionResolution != PoserReflectionResolution.Pixels512;
+        writer.Write((byte)((int)surface.Kind | (customResolution ? HasReflectionResolution : 0)));
+        if (customResolution)
+            writer.Write((ushort)surface.ReflectionResolution);
+        writer.Write(surface.Tint.R);
+        writer.Write(surface.Tint.G);
+        writer.Write(surface.Tint.B);
+        writer.Write(surface.Tint.A);
+        writer.Write(surface.Coverage);
+        writer.Write(surface.Reflection);
+        writer.Write(surface.RippleStrength);
+        writer.Write(surface.RippleScale);
+        writer.Write(surface.RippleSpeed);
+        writer.Write(surface.Frozen);
+        writer.Write(surface.Phase);
+        writer.Write(surface.Deposit.Length != 0);
+        writer.Write(surface.Deposit);
+    }
+
+    private static PoserSurfaceSettings ReadSurface(BinaryReader reader)
+    {
+        byte kind = reader.ReadByte();
+        var surface = new PoserSurfaceSettings((PoserSurfaceKind)(kind & ~HasReflectionResolution))
+        {
+            ReflectionResolution = (kind & HasReflectionResolution) != 0 ? (PoserReflectionResolution)reader.ReadUInt16() : PoserReflectionResolution.Pixels512,
+            Tint = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
+            Coverage = reader.ReadSingle(),
+            Reflection = reader.ReadSingle(),
+            RippleStrength = reader.ReadSingle(),
+            RippleScale = reader.ReadSingle(),
+            RippleSpeed = reader.ReadSingle(),
+            Frozen = reader.ReadBoolean(),
+            Phase = reader.ReadSingle()
+        };
+        if (!reader.ReadBoolean())
+            return surface;
+        var deposit = new byte[PoserSurfaceSettings.MapBytes];
+        reader.BaseStream.ReadExactly(deposit);
+
+        return surface with { Deposit = deposit };
     }
 
     private static PoserItem ReadLight(PoserItem item, BinaryReader reader)
@@ -382,7 +546,7 @@ internal static class PoserSceneFormat
         return amount >= 0 && amount <= maximum ? amount : throw new InvalidDataException("Invalid Poser face setting.");
     }
 
-    private static void WriteSource(BinaryWriter writer, string source, Directories directories)
+    private static void WriteSource(BinaryWriter writer, string source, Directories directories, bool preferScene = false)
     {
         if (source.Length == 0)
         {
@@ -407,6 +571,15 @@ internal static class PoserSceneFormat
         if (Path.IsPathFullyQualified(directories.Installation))
         {
             source = Path.GetFullPath(source, directories.Installation);
+            if (preferScene)
+            {
+                string local = Path.GetRelativePath(directories.Scene, source);
+                if (IsInside(local))
+                {
+                    WritePath(writer, SourceLocation.Scene, local);
+                    return;
+                }
+            }
             string relative = Path.GetRelativePath(directories.Installation, source);
             if (IsInside(relative))
             {

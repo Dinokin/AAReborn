@@ -85,6 +85,8 @@ public partial class PoserScreen
         if (GameSettings.IsShadowSetting(group, key))
         {
             bool shadows = GameSettings.ShadowsEnabled;
+            if (_celestialLight is not null)
+                _celestialLight.ShadowEnabled = shadows;
             foreach (var entry in _byId.Values)
                 if (entry.Visual is Light3D light)
                     light.ShadowEnabled = shadows;
@@ -118,6 +120,7 @@ public partial class PoserScreen
             _shotView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             _previewPending = false;
         }
+        PrepareSurfaceReflections(SortingCamera());
     }
 
     private void AddCamera(Guid parent)
@@ -212,7 +215,7 @@ public partial class PoserScreen
         _animatePreview = false;
         foreach (var entry in _byId.Values)
         {
-            if (entry.Visual is PoserEffectVisual effect && effect.IsProcessing() && entry.Pivot.IsVisibleInTree())
+            if (entry.Visual is PoserEffectVisual or PoserSurfaceVisual && entry.Visual.IsProcessing() && entry.Pivot.IsVisibleInTree())
             {
                 _animatePreview = true;
                 break;

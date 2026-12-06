@@ -1,7 +1,8 @@
 shader_type spatial;
-render_mode skip_vertex_transform, cull_disabled, unshaded, blend_add;
+render_mode skip_vertex_transform, cull_disabled, unshaded, blend_premul_alpha;
 
 #include "res://game/shaders/poser_billboard.gdshaderinc"
+#include "res://game/shaders/poser_effect_sheet.gdshaderinc"
 
 const int EMBERS = 8;
 const int SPARKLER = 9;
@@ -31,6 +32,7 @@ varying flat float opacity;
 varying flat int shape;
 varying float trail_fraction;
 varying flat float shimmer;
+varying flat float cinder_variant;
 const int HEAD = 0;
 const int TRAIL = 1;
 const int FLASH = 2;
@@ -80,6 +82,7 @@ void vertex() {
 	vec4 initial = sample_spark(uint(spark), 0u);
 	float clock = motion_time / lifetime + initial.w;
 	vec4 sample_values = sample_spark(uint(spark), aerial ? uint(shot_index) : uint(floor(clock)));
+	cinder_variant = floor(sample_values.z * 16.0);
 	float phase = fract(clock);
 	float azimuth = TAU * sample_values.x;
 	float vertical = 2.0 * sample_values.y - 1.0;
@@ -187,9 +190,9 @@ void fragment() {
 			mask *= mix(0.35, 1.0, smoothstep(-0.62, 0.45, glitter + 0.6 * tail_fade));
 		}
 	} else if (shape == CINDER) {
-		float facet = abs(point.x + point.y * 0.17) + abs(point.y) * 0.78;
-		core = exp(-facet * facet * 7.5);
-		mask = (0.48 * core + 0.52 * exp(-dot(point, point) * 3.8)) * (1.0 - smoothstep(0.65, 1.0, dot(point, point)));
+		vec4 cinder = effect_frame(UV, cinder_variant);
+		core = cinder.r * cinder.r;
+		mask = cinder.a;
 	} else {
 		float distance_squared = dot(point, point);
 		core = exp(-distance_squared * 14.0);
@@ -203,6 +206,11 @@ void fragment() {
 	float warmth = heat * (1.0 - trail_fraction);
 	vec3 color = mix(cooling, tint.rgb, warmth);
 	color = mix(color, vec3(1.0, 0.97, 0.9), warmth * warmth * core * (shape == FLASH ? 0.95 : (kind == EMBERS ? 0.14 : 0.52)));
-	ALBEDO = color * (1.1 + 0.9 * core) * max(1.0, glow_brightness);
-	ALPHA = min(1.0, mask * opacity) * tint.a * min(1.0, glow_brightness);
+	float coverage = min(1.0, mask * opacity) * tint.a * min(1.0, glow_brightness);
+	if (shape == CINDER) {
+		color *= 0.045 + 1.4 * core;
+	}
+	ALBEDO = color * (1.1 + 0.9 * core) * max(1.0, glow_brightness) * coverage;
+	// Sparks add light; a charred chip also obscures the background behind its silhouette.
+	ALPHA = shape == CINDER ? coverage : 0.0;
 }

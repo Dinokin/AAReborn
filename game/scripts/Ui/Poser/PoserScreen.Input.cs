@@ -31,7 +31,14 @@ public partial class PoserScreen
 
     public override void _Process(double delta)
     {
-        if (_animatePreview)
+        AdvanceWeather(delta);
+        bool twinkling = _environment.Sky == PoserSkyKind.Night && _environment.StarTwinkle > 0;
+        if (twinkling)
+        {
+            _starPhase += delta;
+            RenderingServer.GlobalShaderParameterSet(StarPhase, (float)_starPhase);
+        }
+        if (_animatePreview || (twinkling && _previewImage is not null))
         {
             _previewElapsed += delta;
             if (_previewElapsed >= EffectPreviewInterval)
@@ -88,7 +95,7 @@ public partial class PoserScreen
         {
             if (input.IsActionPressed("ui_cancel"))
             {
-                if (_fireworkActions.Visible)
+                if (_fireworkActions.Visible || _surfaceActions.Visible)
                     OpenEffectsMenu();
                 else if (_effectActions.Visible)
                     BackToHierarchyMenu();
@@ -100,7 +107,7 @@ public partial class PoserScreen
         }
         if (input is InputEventKey { Keycode: Key.Print or Key.F11, Pressed: true, Echo: false, CtrlPressed: false, AltPressed: false, MetaPressed: false })
         {
-            if (_characterSheet is null && _discardSheet is null)
+            if (_characterSheet is null && _discardSheet is null && _cubemapSheet is null)
             {
                 if (_selected?.Item.Kind == PoserItemKind.Camera)
                     TakePhoto();
@@ -110,7 +117,7 @@ public partial class PoserScreen
             GetViewport().SetInputAsHandled();
             return;
         }
-        if ((_discardSheet ?? _characterSheet) is { } sheet)
+        if ((_discardSheet ?? _characterSheet ?? _cubemapSheet) is { } sheet)
         {
             if (input is InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false } or InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
             {

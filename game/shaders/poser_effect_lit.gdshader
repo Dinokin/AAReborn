@@ -4,6 +4,7 @@ render_mode skip_vertex_transform, cull_disabled, diffuse_lambert_wrap;
 #include "res://game/shaders/poser_effect_motion.gdshaderinc"
 #include "res://game/shaders/poser_effect_noise.gdshaderinc"
 #include "res://game/shaders/poser_effect_depth.gdshaderinc"
+#include "res://game/shaders/poser_effect_sheet.gdshaderinc"
 
 void fragment() {
 	vec2 point = UV * 2.0 - 1.0;
@@ -16,33 +17,27 @@ void fragment() {
 		opacity = filament * taper * mix(0.45, 0.82, variation.z);
 		specular = 0.9;
 	} else if (kind == SNOW) {
-		float radius = length(point);
-		float angle = atan(point.y, point.x);
-		float petals = 0.72 + 0.18 * cos(6.0 * angle);
-		opacity = 1.0 - smoothstep(petals - 0.30, petals, radius);
-		shade = 0.9 + 0.1 * (1.0 - radius);
+		vec4 flake = effect_frame(UV, floor(variation.w * 16.0));
+		float distant = smoothstep(0.045, 0.17, max(fwidth(UV.x), fwidth(UV.y)));
+		opacity = mix(flake.a, 1.0 - smoothstep(0.36, 0.79, length(point)), distant);
+		shade = mix(0.71 + 0.35 * flake.g, 1.0, distant);
 	} else {
-		float radius_squared = dot(point, point);
-		if (radius_squared >= 1.0) {
-			discard;
-		}
-		vec2 flow = vec2(variation.x, variation.y) * 41.0;
-		flow += vec2(motion_time * 0.10, motion_time * 0.065);
-		vec2 domain = point * (kind == MIST ? vec2(2.4, 0.65) : vec2(1.8)) + flow;
-		float billows = smooth_noise(domain);
-		float detail = smooth_noise(domain * 2.17 + billows * 1.55);
-		float filigree = smooth_noise(domain * 4.36 + detail);
-		float vapor = billows * 0.56 + detail * 0.30 + filigree * 0.14;
-		float silhouette = 1.0 - radius_squared + (vapor - 0.57) * 1.5;
-		float edge = (1.0 - smoothstep(0.62, 1.0, radius_squared)) * smoothstep(0.06, 0.94, silhouette);
+		vec2 uv = vec2(variation.z < 0.5 ? 1.0 - UV.x : UV.x, UV.y);
 		if (kind == SMOKE) {
-			opacity = edge * (0.20 + 0.38 * vapor) * (1.0 - 0.4 * age);
-			shade = 0.54 + 0.69 * vapor + 0.14 * (1.0 - UV.y);
-		} else if (kind == MIST) {
-			opacity = edge * smoothstep(0.18, 0.86, vapor) * 0.26;
+			vec4 smoke = animated_effect_frame(uv, min(15.0, age * (13.0 + 2.0 * variation.y) + variation.x));
+			opacity = smoke.a * (0.54 - 0.23 * age);
+			shade = 0.55 + 0.66 * smoke.g;
 		} else {
-			opacity = edge * (0.085 + 0.21 * vapor);
-			shade = 0.83 + 0.26 * vapor;
+			vec2 flow = variation.xy * 41.0 + motion_time * vec2(0.10, 0.065);
+			if (kind == MIST) {
+				uv.y = mix(0.5, uv.y, 0.57);
+			}
+			float curl = smooth_noise(uv * vec2(3.7, 2.4) + flow) - 0.5;
+			uv += uv * (1.0 - uv) * curl * vec2(0.62, 0.84);
+			vec4 vapor = effect_frame(uv, floor(variation.w * 16.0));
+			float edge = 1.0 - smoothstep(0.5, 1.0, dot(point, point));
+			opacity = vapor.a * edge * (0.2 + 0.8 * vapor.g) * (kind == MIST ? 0.23 : 0.31);
+			shade = 0.82 + 0.24 * vapor.g;
 		}
 		opacity *= contact_fade(SCREEN_UV, INV_PROJECTION_MATRIX, VERTEX.z, depth_scale * max(0.03, min(particle_size, height) * 0.37));
 	}

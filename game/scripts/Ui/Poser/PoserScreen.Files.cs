@@ -69,7 +69,7 @@ public partial class PoserScreen
     private void Guard(Action proceed)
     {
         FinishDrag();
-        if (_step == _savedStep)
+        if (_step == _savedStep && !_unsavedDeposit)
         {
             proceed();
             return;
@@ -117,6 +117,7 @@ public partial class PoserScreen
         _history.Clear();
         _step = 0;
         _savedStep = 0;
+        _unsavedDeposit = false;
         _scenePath = path;
         ApplyEnvironment(scene.Environment, reload: true);
         foreach (var item in scene.Items)
@@ -139,11 +140,25 @@ public partial class PoserScreen
             path += PoserSceneStore.Extension;
         PoserSceneStore.Save(path, new(SnapshotChildren(_treeRoot), _environment));
         _savedStep = _step;
+        _unsavedDeposit = false;
         _scenePath = path;
         Notice($"Saved {Path.GetFileName(path)}.");
     }
 
     private void PickFile(string caption, string[] filters, Action<string> selected, FileDialog.FileModeEnum mode = FileDialog.FileModeEnum.OpenFile)
+    {
+        var dialog = CreateFileDialog(caption, filters, mode);
+        dialog.FileSelected += Chosen;
+        dialog.PopupCenteredRatio(0.7f);
+
+        void Chosen(string path)
+        {
+            dialog.QueueFree();
+            TryFileAction(selected, path);
+        }
+    }
+
+    private FileDialog CreateFileDialog(string caption, string[] filters, FileDialog.FileModeEnum mode)
     {
         EndInteraction();
         bool localScene = filters == SceneFilters && OS.HasFeature("android");
@@ -157,15 +172,9 @@ public partial class PoserScreen
             Exclusive = true
         };
         AddChild(dialog);
-        dialog.FileSelected += Chosen;
         dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCenteredRatio(0.7f);
 
-        void Chosen(string path)
-        {
-            dialog.QueueFree();
-            TryFileAction(selected, path);
-        }
+        return dialog;
     }
 
     private void TryFileAction(Action<string> selected, string path)

@@ -50,6 +50,9 @@ internal sealed record PoserEffectSettings(PoserEffectKind Kind, int Seed)
     internal bool Frozen { get; init; }
     internal float Time { get; init; }
     internal float MotionTime { get; init; }
+    internal Guid SurfaceTarget { get; init; }
+    internal const float DefaultBuildupRate = .035f;
+    internal float BuildupRate { get; init; } = DefaultBuildupRate;
 
     internal float MaximumExtent => Kind is PoserEffectKind.Peony or PoserEffectKind.Ring or PoserEffectKind.Willow ? MaximumAerialExtent : MaximumLocalExtent;
 
