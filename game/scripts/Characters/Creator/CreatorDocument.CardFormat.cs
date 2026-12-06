@@ -104,6 +104,7 @@ internal sealed partial class CreatorDocument
             EditedAauSliders = look.Sliders?.Updated,
             Personality = Personality,
             EditedAauEyes = look.EyeEdits,
+            EditedHairHighlight = look.EditedHairHighlight,
             EditedTan = look.TanEdits,
             Appearance = Appearance,
             AccessoriesByLook = look.Accessories.IsEmpty ? null : ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>.Empty.Add(0, look.Accessories),
@@ -156,12 +157,13 @@ internal sealed partial class CreatorDocument
             foreach (var decal in Decals)
                 removedDecals.Remove("override/" + decal.Source);
         }
-        AddReferences(baseChunk, native);
+        var baseMetadata = AddReferences(baseChunk, native);
+        var packedAssets = baseMetadata?.Blobs;
         var alternates = new List<AauStyleWrite>(_alternateStyles.Length);
         var extendedHair = member.ExtendedHair;
         var accessories = member.AccessoriesByLook;
         int lookIndex = 1;
-        bool editedAssetReferences = _defaultLook.EyeEdits is not null || _defaultLook.TanEdits.Name is not null || _defaultLook.FileRulesEdited;
+        bool refreshAssets = _defaultLook.HasEditedAssetReferences || MissingPackedHighlight(baseMetadata);
         foreach (var alternate in _alternateStyles)
         {
             var appearanceChunk = AppearanceChunk(alternate.Look);
@@ -173,9 +175,9 @@ internal sealed partial class CreatorDocument
                 accessories = (accessories ?? ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>.Empty).Add(lookIndex, alternate.Look.Accessories);
 
             lookIndex++;
-            AddReferences(appearanceChunk, styleCard);
+            var styleMetadata = AddReferences(appearanceChunk, styleCard);
             alternates.Add(new(alternate.Name, AauCardStyle.CaptureNative(styleCard, alternate.PackedNative), appearanceChunk));
-            editedAssetReferences |= alternate.Look.EyeEdits is not null || alternate.Look.TanEdits.Name is not null || alternate.Look.FileRulesEdited;
+            refreshAssets |= alternate.Look.HasEditedAssetReferences || MissingPackedHighlight(styleMetadata);
         }
 
         var aauChunk = AauCardMetadata.WriteStyles(baseChunk, native, alternates);
@@ -185,10 +187,10 @@ internal sealed partial class CreatorDocument
         var blob = RosterCard.CompressedAssets(ImportedCard, sourcePreview);
         removedDecals?.ExceptWith(references);
         bool unchangedBlob = EmbedCharacterAssets && !blob.IsEmpty && EmbeddedAssets.Length == 0 &&
-            !editedAssetReferences && removedDecals is not { Count: > 0 };
+            !refreshAssets && removedDecals is not { Count: > 0 };
+
         if (accessories is not null || !Decals.IsEmpty)
         {
-            var packed = unchangedBlob ? AauCardMetadata.Read(ImportedCard, sourcePreview, loadAssets: false)?.Blobs : null;
             foreach (var decal in Decals)
                 AddReference("override/" + decal.Source);
             if (accessories is not null)
@@ -201,7 +203,7 @@ internal sealed partial class CreatorDocument
             void AddReference(string path)
             {
                 references.Add(path);
-                if (unchangedBlob && packed?.ContainsKey(path) != true)
+                if (unchangedBlob && packedAssets?.ContainsKey(path) != true)
                     unchangedBlob = false;
             }
         }
@@ -276,10 +278,16 @@ internal sealed partial class CreatorDocument
 
         return new(RosterCard.WriteStandalone(member, native.AsSpan(0, preview), finalChunk, blob), looseAssets);
 
-        void AddReferences(ReadOnlyMemory<byte> chunk, byte[] card)
+        bool MissingPackedHighlight(AauCardMetadata? metadata)
+        {
+            return packedAssets is { Count: > 0 } && metadata is { HairHighlight.Length: > 0 } && !packedAssets.ContainsKey($"{CardModelOverrides.HairHighlightDirectory}/{metadata.HairHighlight}");
+        }
+
+        AauCardMetadata? AddReferences(ReadOnlyMemory<byte> chunk, byte[] card)
         {
             var eyes = RosterCard.ReadEyeTexturePaths(RosterCard.NativeFields(card));
-            AauCardMetadata.AddReferencedAssetPaths(chunk, CharacterExternalTextures.ReferencedPaths(eyes), new(references, tanComponents, removedDecals));
+
+            return AauCardMetadata.AddReferencedAssetPaths(chunk, CharacterExternalTextures.ReferencedPaths(eyes), new(references, tanComponents, removedDecals));
         }
     }
 
@@ -294,7 +302,7 @@ internal sealed partial class CreatorDocument
         if (look.TanEdits != default)
             chunk = AauCardMetadata.WriteTan(chunk, look.TanEdits);
 
-        return look.EyeEdits is { } eyes ? AauCardMetadata.WriteEyeTextures(chunk, eyes) : chunk.ToArray();
+        return look.EyeEdits is not null || look.EditedHairHighlight is not null ? AauCardMetadata.WriteNamedTextures(chunk, look.EyeEdits, look.EditedHairHighlight) : chunk.ToArray();
     }
 
 }

@@ -404,6 +404,7 @@ public partial class CreatorScreen
 
     private void BuildHair()
     {
+        HairHighlightField();
         var parts = new HBoxContainer();
         var hairOptions = new VBoxContainer
         {

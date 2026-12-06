@@ -13,6 +13,8 @@ internal static partial class CreatorCatalog
 {
     internal const string BodyTextureArchive = "jg2e03_00_00";
     internal const string SkinDecalField = "skinDecal";
+    internal const string HairHighlightField = "hairHighlight";
+    internal const string RightIrisField = "rightIrisTexture";
     internal readonly record struct TanMask(string Path, CharacterEmbeddedAsset? Embedded);
     internal readonly record struct Choice(int Id, string Name)
     {
@@ -45,9 +47,6 @@ internal static partial class CreatorCatalog
     private static HashSet<string>? _textureNames;
     private static HashSet<string>? _packedBodyTextures;
     private static readonly Dictionary<string, SortedList<byte, SortedList<byte, string>>> NippleTextures = new(StringComparer.OrdinalIgnoreCase);
-
-    private const string HairFieldPrefix = "hair";
-    internal const string RightIrisField = "rightIrisTexture";
 
     internal static string ThumbnailField(string catalogField)
     {
@@ -168,10 +167,14 @@ internal static partial class CreatorCatalog
 
     internal static int? HairPart(string field)
     {
-        if (!field.StartsWith(HairFieldPrefix, StringComparison.Ordinal))
-            return null;
-
-        return int.Parse(field[HairFieldPrefix.Length..]);
+        return field switch
+        {
+            "hair0" => 0,
+            "hair1" => 1,
+            "hair2" => 2,
+            "hair3" => 3,
+            _ => null
+        };
     }
 
     internal static ExternalTextureKind? EyeTextureKind(string field)

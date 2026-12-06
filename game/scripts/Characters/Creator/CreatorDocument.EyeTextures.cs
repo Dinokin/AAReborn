@@ -7,12 +7,43 @@ namespace AAReborn.Characters.Creator;
 
 internal sealed partial class CreatorDocument
 {
-    private byte[]? _eyeNameCard;
+    private byte[]? _textureNameCard;
     private AauEyeEdits? _importedEyeNames;
+    private string _importedHairHighlight = "";
     private byte[]? _irisAssetCard;
     private IReadOnlyList<CharacterEmbeddedAsset> _importedIris = [];
 
     internal AauEyeEdits? EyeEdits => CurrentLook.EyeEdits;
+    internal string? EditedHairHighlight => CurrentLook.EditedHairHighlight;
+    internal string HairHighlight
+    {
+        get
+        {
+            if (EditedHairHighlight is { } edited)
+                return edited;
+
+            ReadImportedTextureNames();
+            return _importedHairHighlight;
+        }
+    }
+
+    internal void SetHairHighlight(string filename)
+    {
+        ReadImportedTextureNames();
+        string name = filename.Replace('\\', '/');
+        CurrentLook.EditedHairHighlight = name.Equals(_importedHairHighlight, StringComparison.OrdinalIgnoreCase) ? null : name;
+    }
+
+    private void ReadImportedTextureNames()
+    {
+        if (ReferenceEquals(_textureNameCard, AppearanceCard))
+            return;
+
+        var metadata = AppearanceCard.Length == 0 ? null : AauCardMetadata.Read(AppearanceCard, RosterCard.PreviewLength(AppearanceCard), loadAssets: false);
+        _importedEyeNames = metadata is null ? null : new(metadata.LeftEye, metadata.RightEye, metadata.EyeHighlight);
+        _importedHairHighlight = metadata?.HairHighlight ?? "";
+        _textureNameCard = AppearanceCard;
+    }
 
     internal string IrisTextureFile(ExternalTextureKind kind)
     {
@@ -92,12 +123,7 @@ internal sealed partial class CreatorDocument
         if (AppearanceCard.Length == 0)
             return "";
 
-        if (!ReferenceEquals(_eyeNameCard, AppearanceCard))
-        {
-            var metadata = AauCardMetadata.Read(AppearanceCard, RosterCard.PreviewLength(AppearanceCard), loadAssets: false);
-            _importedEyeNames = metadata is null ? null : new(metadata.LeftEye, metadata.RightEye, metadata.EyeHighlight);
-            _eyeNameCard = AppearanceCard;
-        }
+        ReadImportedTextureNames();
         string? overrideName = _importedEyeNames?.Texture(kind);
         if (!string.IsNullOrEmpty(overrideName))
             return overrideName;

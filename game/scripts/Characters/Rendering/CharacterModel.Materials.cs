@@ -217,6 +217,7 @@ internal static partial class CharacterModel
         private readonly Dictionary<int, (WardrobePattern Style, Pattern? Texture)> _patterns = new();
         private ImageTexture? _hairGloss;
         private bool _hairGlossRead;
+        private Dictionary<ShaderMaterial, ImageTexture?>? _hairHighlightMaterials;
         private readonly List<HairGlossProjection> _hairGlossProjections = [];
         public bool Lipstick
         {
@@ -464,13 +465,17 @@ internal static partial class CharacterModel
 
         internal void ReleasePaletteMaterials(IEnumerable<MeshInstance3D> meshes)
         {
+            var highlights = (SharedSkin ?? this)._hairHighlightMaterials;
             foreach (var mesh in meshes)
             {
                 for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
                 {
                     var material = mesh.Mesh.SurfaceGetMaterial(surface);
                     if (material is ShaderMaterial shader)
+                    {
                         _hairDyeMaterials?.Remove(shader);
+                        highlights?.Remove(shader);
+                    }
                     if (!_paletteMaterialUpdates.Remove(material, out var removed))
                     {
                         continue;
@@ -1402,39 +1407,60 @@ internal static partial class CharacterModel
                 return;
             }
 
-            bool hair = palette == Palette.Hair;
-            bool useHairHighlight = native.Gloss.StartsWith("Asp00_20_00_00_00", StringComparison.OrdinalIgnoreCase);
-            if (useHairHighlight && !_hairGlossRead)
-            {
-                _hairGlossRead = true;
-                if (_overrides?.FindHairHighlight() is { } replacement)
-                {
-                    _hairGloss = Decode(replacement.Name, replacement.Bytes);
-                }
-            }
             var gloss = _overrides?.FindTexture(native.Gloss) is { } glossReplacement ? Decode(glossReplacement.Name, glossReplacement.Bytes) : null;
-            gloss ??= useHairHighlight ? _hairGloss : null;
-            if (gloss is null && textures.TryGetValue(native.Gloss, out var embedded))
+            bool useHairHighlight = gloss is null && native.Gloss.StartsWith("Asp00_20_00_00_00", StringComparison.OrdinalIgnoreCase);
+            bool editable = useHairHighlight && _overrides?.HasLiveSliders == true;
+            var shared = SharedSkin ?? this;
+            if (useHairHighlight)
+                gloss = shared.HairHighlight();
+
+            if (gloss is null || editable)
             {
-                gloss = Decode(native.Gloss, embedded);
+                var original = textures.TryGetValue(native.Gloss, out var embedded) ? Decode(native.Gloss, embedded) : null;
+                if (editable)
+                    (shared._hairHighlightMaterials ??= []).Add(material, original);
+                gloss ??= original;
             }
 
-            if (gloss is null)
-            {
+            if (gloss is null && !editable)
                 return;
-            }
 
-            material.SetShaderParameter("gloss_map", gloss);
+            if (gloss is not null)
+                material.SetShaderParameter("gloss_map", gloss);
             material.SetShaderParameter("gloss_mode", (int)ShaderGlossMode.Specular);
             material.SetShaderParameter("gloss_color", Rgb(native.Specular));
             material.SetShaderParameter("gloss_power", MathF.Max(native.Power, MinimumGlossPower));
             material.SetShaderParameter("gloss_opacity", native.Color.A);
-            if (hair && surface.SphericalGloss is { DotLimit: not 0 } spherical)
+            if (palette == Palette.Hair && surface.SphericalGloss is { DotLimit: not 0 } spherical)
             {
                 SetHairGlossProjection(material, spherical, glossFrame);
                 if (_overrides?.HasLiveSliders == true)
                     material.SetMeta(CreatorHairGlossMetadata, true);
             }
+        }
+
+        private ImageTexture? HairHighlight()
+        {
+            if (!_hairGlossRead)
+            {
+                _hairGloss = _overrides?.FindHairHighlight() is { } replacement ? Decode(replacement.Name, replacement.Bytes) : null;
+                _hairGlossRead = true;
+            }
+
+            return _hairGloss;
+        }
+
+        internal void UpdateHairHighlight(string? edited)
+        {
+            _overrides!.ApplyHairHighlight(edited);
+            _hairGlossRead = false;
+            _hairGloss = null;
+            if (_hairHighlightMaterials is not { Count: > 0 })
+                return;
+
+            var highlight = HairHighlight();
+            foreach (var (material, original) in _hairHighlightMaterials)
+                material.SetShaderParameter("gloss_map", (highlight ?? original) is { } texture ? texture : default(Variant));
         }
 
         internal void BindHairGlossProjection(Material material, CharacterRig rig, XxHairGloss settings)

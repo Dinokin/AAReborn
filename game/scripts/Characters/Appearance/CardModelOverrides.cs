@@ -20,8 +20,10 @@ internal sealed record AauFileOverride(
 
 internal sealed partial class CardModelOverrides
 {
+    internal const string HairHighlightDirectory = "override/hair_highlights";
     private readonly AauCardMetadata _metadata;
     private readonly HashSet<string> _assetReferences;
+    private string? _editedHairHighlight;
 
     internal CardModelOverrides() : this(new())
     {
@@ -81,16 +83,20 @@ internal sealed partial class CardModelOverrides
         return null;
     }
 
+    internal void ApplyHairHighlight(string? edit)
+    {
+        _editedHairHighlight = edit;
+    }
+
     public AssetFile? FindHairHighlight()
     {
-        if (_metadata.HairHighlight.Length == 0)
-        {
+        string name = _editedHairHighlight ?? _metadata.HairHighlight;
+        if (name.Length == 0)
             return null;
-        }
-        string name = "hair_highlights\\" + _metadata.HairHighlight;
-        byte[]? bytes = ReadOverride(name);
 
-        return bytes is null ? null : new AssetFile(_metadata.HairHighlight, bytes);
+        byte[]? bytes = ReadLooseAsset($"{HairHighlightDirectory}/{name}");
+
+        return bytes is null ? null : new AssetFile(name, bytes);
     }
 
     internal string EyeTextureName(ExternalTextureKind kind)

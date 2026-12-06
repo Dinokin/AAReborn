@@ -51,6 +51,12 @@ internal sealed partial class CardModelOverrides
             overrides.WithEmbeddedAssets(member.EmbeddedAssets);
         }
 
+        if (member.EditedHairHighlight is { } hairHighlight)
+        {
+            overrides ??= new CardModelOverrides();
+            overrides.ApplyHairHighlight(hairHighlight);
+        }
+
         return overrides;
     }
 }

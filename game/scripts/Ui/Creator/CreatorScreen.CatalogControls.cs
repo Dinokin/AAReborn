@@ -85,6 +85,20 @@ public partial class CreatorScreen
         };
     }
 
+    private void HairHighlightField()
+    {
+        string selected = Document.HairHighlight;
+        var choices = Document.HairHighlightChoices(selected);
+        int selectedId = selected.Length == 0 ? 0 : choices.Find(choice => selected.Equals(choice.FileName, StringComparison.OrdinalIgnoreCase)).Id;
+        CatalogChoices("Hair highlight", CreatorCatalog.HairHighlightField, choices, selectedId, Select);
+
+        void Select(int id)
+        {
+            string name = choices[id].FileName ?? "";
+            Change(document => document.SetHairHighlight(name));
+        }
+    }
+
     private void CatalogIrisFields()
     {
         string left = Document.GetEyeTextureFile(ExternalTextureKind.LeftEye);
@@ -179,7 +193,7 @@ public partial class CreatorScreen
         Action<int> changed,
         int patternSlot = 0)
     {
-        bool searchable = HasNumberSearch(catalogField);
+        bool searchable = HasNumberSearch(catalogField) || catalogField == CreatorCatalog.HairHighlightField;
         bool largePreview = searchable || catalogField == "eyeHighlight";
         var trigger = new Button
         {
@@ -298,7 +312,7 @@ public partial class CreatorScreen
         Action<int> changed,
         int patternSlot)
     {
-        bool searchable = HasNumberSearch(catalogField);
+        bool searchable = HasNumberSearch(catalogField) || catalogField == CreatorCatalog.HairHighlightField;
         bool largePreview = searchable || catalogField is "eyeHighlight" or "outfit" or "skirtPattern" or "underwearPattern";
         var popupSize = searchable ? SearchablePopoverSize : CatalogPopoverSize;
         var content = OpenCreatorPopover(trigger, popupSize);
@@ -308,7 +322,12 @@ public partial class CreatorScreen
         string query = "";
         if (searchable)
         {
-            string prompt = catalogField == "tanType" ? "Search by name or number" : "Search by number";
+            string prompt = catalogField switch
+            {
+                CreatorCatalog.HairHighlightField => "Search by name",
+                "tanType" => "Search by name or number",
+                _ => "Search by number"
+            };
             search = new LineEdit
             {
                 PlaceholderText = prompt,
@@ -357,13 +376,24 @@ public partial class CreatorScreen
                 child.QueueFree();
             }
 
-            var filtered = options.Where(
-                option => query.Length == 0 || option.Id.ToString("00").Contains(query, StringComparison.Ordinal) || catalogField == "tanType" && option.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
+            bool Matches(CreatorCatalog.Choice option)
+            {
+                if (query.Length == 0)
+                    return true;
+                if (catalogField == CreatorCatalog.HairHighlightField)
+                    return option.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || option.FileName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+
+                return option.Id.ToString("00").Contains(query, StringComparison.Ordinal) || catalogField == "tanType" && option.Name.Contains(query, StringComparison.OrdinalIgnoreCase);
+            }
+            var filtered = options.Where(Matches);
             Button? selectedButton = null;
             foreach (var choice in filtered)
             {
                 bool hasThumbnail = CatalogHasThumbnail(catalogField, choice);
-                var button = CreateCatalogTile(choice, selected, hasThumbnail, largePreview);
+                string? caption = null;
+                if (hasThumbnail)
+                    caption = choice.TanMasks is not null || catalogField == CreatorCatalog.HairHighlightField ? choice.Name : choice.Id.ToString("00");
+                var button = CreateCatalogTile(choice, selected, caption, largePreview);
                 if (searchable)
                     button.TooltipText = "";
                 grid.AddChild(button);
@@ -439,12 +469,12 @@ public partial class CreatorScreen
         }
     }
 
-    private Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, bool hasThumbnail, bool largePreview)
+    private Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, string? caption, bool largePreview)
     {
         var button = new Button
         {
             Name = $"CatalogChoice{choice.Id}",
-            Text = hasThumbnail && choice.Name is not null ? "…" : choice.Name,
+            Text = caption is not null ? "…" : choice.Name,
             ExpandIcon = true,
             CustomMinimumSize = new(CatalogTileWidth, largePreview ? LargeTileHeight : CatalogTileHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -455,10 +485,9 @@ public partial class CreatorScreen
         bool active = choice.Id == selected;
         var style = ThumbnailStyle(active);
         button.AddThemeStyleboxOverride("normal", style);
-        string caption = hasThumbnail ? choice.Id.ToString("00") : "";
-        if (hasThumbnail && choice.TanMasks is not null)
-            caption = choice.Name ?? "";
-        var text = Text(button, caption, CatalogCaptionFontSize);
+        bool named = caption is not null && caption == choice.Name;
+        var text = Text(button, caption ?? "", CatalogCaptionFontSize);
+        text.MouseFilter = MouseFilterEnum.Ignore;
         if (largePreview)
         {
             button.IconAlignment = HorizontalAlignment.Center;
@@ -466,9 +495,9 @@ public partial class CreatorScreen
             text.AddThemeColorOverride("font_outline_color", Surface);
         }
         text.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
-        if (choice.TanMasks is not null)
+        if (named)
             text.AnchorLeft = 0;
-        text.OffsetLeft = choice.TanMasks is null ? CatalogCaptionLeft : CatalogSelectionPadding;
+        text.OffsetLeft = named ? CatalogSelectionPadding : CatalogCaptionLeft;
         text.OffsetTop = CatalogCaptionTop;
         text.OffsetRight = CatalogCaptionRight;
         text.OffsetBottom = CatalogCaptionBottom;
