@@ -1,5 +1,6 @@
 using AAReborn.Poser;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
 using AAReborn.Ui.Creator;
@@ -16,6 +17,9 @@ public partial class PoserScreen
     private Camera3D? _captureCamera;
     private bool _capturing;
     private bool _previewPending;
+    private const double EffectPreviewInterval = 1.0 / 12;
+    private bool _animatePreview;
+    private double _previewElapsed;
     private bool _drawingPreview;
     private bool _editorDrawSuspended;
     private const float DefaultAmbientEnergy = 0.8f;
@@ -194,6 +198,7 @@ public partial class PoserScreen
         if (_selected?.Item is not { Kind: PoserItemKind.Camera } item || _previewImage is null)
         {
             _previewPending = false;
+            _animatePreview = false;
             return;
         }
         float fitScale = (float)EditorInspector.ContentWidth / Mathf.Max(item.Output.X, item.Output.Y);
@@ -204,6 +209,15 @@ public partial class PoserScreen
         _shotCamera.Transform = _selected.Pivot.GlobalTransform.Orthonormalized();
         _shotCamera.Fov = item.Fov;
         _previewPending = true;
+        _animatePreview = false;
+        foreach (var entry in _byId.Values)
+        {
+            if (entry.Visual is PoserEffectVisual effect && effect.IsProcessing() && entry.Pivot.IsVisibleInTree())
+            {
+                _animatePreview = true;
+                break;
+            }
+        }
     }
 
     private async void TakePhoto()

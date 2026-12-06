@@ -8,7 +8,7 @@ internal static class PoserSceneStore
 {
     internal const string Extension = ".aarposer";
 
-    internal static void Save(string path, IReadOnlyList<PoserItem> items)
+    internal static void Save(string path, PoserScene scene)
     {
         string destination = ScenePath(path);
         string directory = Path.GetDirectoryName(destination)!;
@@ -18,7 +18,7 @@ internal static class PoserSceneStore
         {
             using (stream)
             {
-                PoserSceneFormat.Write(stream, items, new(directory, Assets.DataDirectory));
+                PoserSceneFormat.Write(stream, scene, new(directory, Assets.DataDirectory));
                 stream.Flush(true);
             }
 
@@ -30,7 +30,7 @@ internal static class PoserSceneStore
         }
     }
 
-    internal static PoserItem[] Load(string path)
+    internal static PoserScene Load(string path)
     {
         string scene = ScenePath(path);
         using var stream = File.OpenRead(scene);

@@ -2,6 +2,7 @@ using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
 using AAReborn.Ui.Creator;
 using Godot;
@@ -23,6 +24,8 @@ public partial class PoserScreen : Control
     private FocusBehaviorRecursiveEnum _previousMenuFocus;
     private readonly VBoxContainer _addActions = new();
     private readonly VBoxContainer _itemActions = new();
+    private readonly VBoxContainer _effectActions = new();
+    private readonly VBoxContainer _fireworkActions = new();
     private readonly EditorInspector _inspector = new() { Name = "Inspector", Visible = false };
     private VBoxContainer _properties => _inspector.Properties;
     private readonly ModelRuleGizmo _gizmo = new();
@@ -73,6 +76,7 @@ public partial class PoserScreen : Control
         CreatorScreen.ToolbarAction(row, "Save", "save", SaveScene);
         _undo = CreatorScreen.ToolbarAction(row, "Undo", "undo", Undo);
         _redo = CreatorScreen.ToolbarAction(row, "Redo", "redo", Redo);
+        CreatorScreen.ToolbarAction(row, "Environment", "light", OpenEnvironment);
 
         var hierarchy = new PanelContainer { Name = "HierarchyPanel" };
         AddChild(hierarchy);
@@ -98,6 +102,9 @@ public partial class PoserScreen : Control
         _tree.SetDragForwarding(Callable.From<Vector2, Variant>(DragItem), Callable.From<Vector2, Variant, bool>(CanDropItem), Callable.From<Vector2, Variant>(DropItem));
 
         AddChild(_inspector);
+        _environmentTitle.Position = _inspector.Toolbar.Position;
+        _environmentTitle.Size = _inspector.Toolbar.Size;
+        _inspector.AddChild(_environmentTitle);
         BuildTransformToolbar();
 
         _status = new Label { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
@@ -161,6 +168,7 @@ public partial class PoserScreen : Control
             PoserItemKind.Character => "Add character…",
             PoserItemKind.Light => "Add light",
             PoserItemKind.Camera => "Add camera",
+            PoserItemKind.Effect => "Effects…",
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -182,10 +190,11 @@ public partial class PoserScreen : Control
         _menuLayer.AddChild(_menu);
         _menu.AddThemeStyleboxOverride("panel", GetThemeStylebox("panel", "PopupMenu"));
         _menuLayer.GuiInput += DismissOutside;
-        _addActions.AddThemeConstantOverride("separation", 0);
-        _itemActions.AddThemeConstantOverride("separation", 0);
-        _menu.AddChild(_addActions);
-        _menu.AddChild(_itemActions);
+        foreach (var actions in new[] { _addActions, _itemActions, _effectActions, _fireworkActions })
+        {
+            actions.AddThemeConstantOverride("separation", 0);
+            _menu.AddChild(actions);
+        }
         var normal = new StyleBoxEmpty();
         var hover = (StyleBox)GetThemeStylebox("hover", "PopupMenu").Duplicate();
         float verticalPadding = GetThemeConstant("v_separation", "PopupMenu") * 0.5f;
@@ -198,8 +207,21 @@ public partial class PoserScreen : Control
         }
         foreach (var kind in Enum.GetValues<PoserItemKind>())
             MenuAction(_addActions, AddCaption(kind), () => AddFromMenu(kind));
+        MenuAction(_itemActions, AddCaption(PoserItemKind.Effect), OpenEffectsMenu);
         MenuAction(_itemActions, "Duplicate", DuplicateFromMenu);
         MenuAction(_itemActions, "Remove", RemoveFromMenu);
+        foreach (var preset in Enum.GetValues<PoserEffectKind>())
+        {
+            var page = preset switch
+            {
+                PoserEffectKind.HandheldSparkler or PoserEffectKind.Fountain or PoserEffectKind.Peony or PoserEffectKind.Ring or PoserEffectKind.Willow => _fireworkActions,
+                _ => _effectActions
+            };
+            MenuAction(page, PoserEffectSettings.Caption(preset), () => AddEffect(preset));
+        }
+        MenuAction(_effectActions, "Fireworks…", () => DisplayMenu(_fireworkActions, _menu.Position));
+        MenuAction(_effectActions, "‹ Back", BackToHierarchyMenu);
+        MenuAction(_fireworkActions, "‹ Back", OpenEffectsMenu);
 
         void MenuAction(VBoxContainer choices, string caption, Action action)
         {
@@ -256,20 +278,35 @@ public partial class PoserScreen : Control
     {
         EndInteraction();
         _menuParent = target;
-        _addActions.Visible = _menuParent == Guid.Empty;
-        _itemActions.Visible = !_addActions.Visible;
-        var choices = _addActions.Visible ? _addActions : _itemActions;
+        _previousMenuFocus = FocusBehaviorRecursive;
+        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
+        _menuLayer.Show();
+        DisplayMenu(target == Guid.Empty ? _addActions : _itemActions, _menuLayer.GetGlobalTransform().AffineInverse() * globalPosition);
+    }
+
+    private void OpenEffectsMenu()
+    {
+        DisplayMenu(_effectActions, _menu.Position);
+    }
+
+    private void BackToHierarchyMenu()
+    {
+        DisplayMenu(_menuParent == Guid.Empty ? _addActions : _itemActions, _menu.Position);
+    }
+
+    private void DisplayMenu(VBoxContainer choices, Vector2 position)
+    {
+        _addActions.Visible = choices == _addActions;
+        _itemActions.Visible = choices == _itemActions;
+        _effectActions.Visible = choices == _effectActions;
+        _fireworkActions.Visible = choices == _fireworkActions;
         var first = choices.GetChild<Button>(0);
         var last = choices.GetChild<Button>(-1);
         first.FocusPrevious = first.FocusNeighborTop = first.GetPathTo(last);
         last.FocusNext = last.FocusNeighborBottom = last.GetPathTo(first);
         _menuLayer.FocusNeighborBottom = _menuLayer.GetPathTo(first);
         _menuLayer.FocusNeighborTop = _menuLayer.GetPathTo(last);
-        _previousMenuFocus = FocusBehaviorRecursive;
-        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
-        _menuLayer.Show();
         _menu.ResetSize();
-        var position = _menuLayer.GetGlobalTransform().AffineInverse() * globalPosition;
         _menu.Position = position.Clamp(Vector2.Zero, (Size - _menu.Size).Max(Vector2.Zero));
         _menuLayer.GrabFocus(hideFocus: true);
     }
@@ -285,6 +322,11 @@ public partial class PoserScreen : Control
 
     private void AddFromMenu(PoserItemKind kind)
     {
+        if (kind == PoserItemKind.Effect)
+        {
+            OpenEffectsMenu();
+            return;
+        }
         var parent = _menuParent;
         _menuParent = Guid.Empty;
         CloseHierarchyMenu();
@@ -305,6 +347,22 @@ public partial class PoserScreen : Control
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind));
         }
+    }
+
+    private void AddEffect(PoserEffectKind preset)
+    {
+        var effect = PoserEffectSettings.Create(preset);
+        var item = new PoserItem { Kind = PoserItemKind.Effect, Effect = effect, ParentId = _menuParent, Name = PoserEffectSettings.Caption(preset) };
+        CloseHierarchyMenu();
+        AddItem(item, CreateEffectVisual(effect));
+    }
+
+    private static PoserEffectVisual CreateEffectVisual(PoserEffectSettings effect)
+    {
+        var visual = new PoserEffectVisual();
+        visual.Apply(effect);
+
+        return visual;
     }
 
     private void Notice(string message)

@@ -20,6 +20,7 @@ internal static class PoserSceneFormat
 
     private const int MaximumSceneBytes = 64 * 1024 * 1024;
     private const int MaximumItems = 65536;
+    private const int HasEnvironment = 1 << 30;
     private const int MaximumJoints = 4096;
     private const int EyeExpressionCount = 8;
     private const int BrowExpressionCount = 7;
@@ -32,14 +33,15 @@ internal static class PoserSceneFormat
     private static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
     private static readonly UTF8Encoding Encoding = new(false, true);
 
-    internal static void Write(Stream stream, IReadOnlyList<PoserItem> items, Directories directories)
+    internal static void Write(Stream stream, PoserScene scene, Directories directories)
     {
         using var writer = new BinaryWriter(stream, Encoding, true);
         writer.Write(Signature);
-        writer.Write(CheckCount(items.Count, MaximumItems));
-        var identities = new HashSet<Guid>(items.Count);
+        bool hasEnvironment = scene.Environment != PoserEnvironment.Default;
+        writer.Write(CheckCount(scene.Items.Count, MaximumItems) | (hasEnvironment ? HasEnvironment : 0));
+        var identities = new HashSet<Guid>(scene.Items.Count);
         Span<byte> id = stackalloc byte[GuidBytes];
-        foreach (var item in items)
+        foreach (var item in scene.Items)
         {
             ValidateIdentity(identities, item.Id, item.ParentId);
             ValidateItem(item);
@@ -96,6 +98,9 @@ internal static class PoserSceneFormat
                     writer.Write(item.Output.X);
                     writer.Write(item.Output.Y);
                     break;
+                case PoserItemKind.Effect:
+                    WriteEffect(writer, item.Effect!);
+                    break;
                 default:
                     throw new InvalidDataException("Unknown Poser item type.");
             }
@@ -103,9 +108,21 @@ internal static class PoserSceneFormat
             if (stream.Position > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
         }
+
+        if (hasEnvironment)
+        {
+            ValidateEnvironment(scene.Environment);
+            writer.Write((byte)scene.Environment.Sky);
+            writer.Write(scene.Environment.RotationDegrees);
+            writer.Write(scene.Environment.Brightness);
+            if (scene.Environment.Sky == PoserSkyKind.Panorama)
+                WriteSource(writer, scene.Environment.PanoramaSource, directories);
+            if (stream.Position > MaximumSceneBytes)
+                throw new InvalidDataException("Poser scene is too large.");
+        }
     }
 
-    internal static PoserItem[] Read(Stream stream, Directories directories)
+    internal static PoserScene Read(Stream stream, Directories directories)
     {
         if (stream.Length > MaximumSceneBytes)
             throw new InvalidDataException("Poser scene is too large.");
@@ -116,7 +133,8 @@ internal static class PoserSceneFormat
         if (!signature.SequenceEqual(Signature))
             throw new InvalidDataException("Unrecognized Poser scene file.");
 
-        var items = new PoserItem[CheckCount(reader.ReadInt32(), MaximumItems)];
+        int countAndFlags = reader.ReadInt32();
+        var items = new PoserItem[CheckCount(countAndFlags & ~HasEnvironment, MaximumItems)];
         var identities = new HashSet<Guid>(items.Length);
         Span<byte> id = stackalloc byte[GuidBytes];
         for (int index = 0; index < items.Length; index++)
@@ -160,15 +178,36 @@ internal static class PoserSceneFormat
                 },
                 PoserItemKind.Light => ReadLight(item, reader),
                 PoserItemKind.Camera => item with { Fov = reader.ReadSingle(), Output = new(reader.ReadInt32(), reader.ReadInt32()) },
+                PoserItemKind.Effect => item with { Effect = ReadEffect(reader) },
                 _ => throw new InvalidDataException("Unknown Poser item type.")
             };
             ValidateItem(items[index]);
         }
 
+        var environment = PoserEnvironment.Default;
+        if ((countAndFlags & HasEnvironment) != 0)
+        {
+            var sky = (PoserSkyKind)reader.ReadByte();
+            environment = new()
+            {
+                Sky = sky,
+                RotationDegrees = reader.ReadSingle(),
+                Brightness = reader.ReadSingle(),
+                PanoramaSource = sky == PoserSkyKind.Panorama ? ReadSource(reader, directories) : ""
+            };
+            ValidateEnvironment(environment);
+        }
         if (stream.Position != stream.Length)
             throw new InvalidDataException("Unexpected data at the end of the Poser scene.");
 
-        return items;
+        return new(items, environment);
+    }
+
+    private static void ValidateEnvironment(PoserEnvironment environment)
+    {
+        if (!Enum.IsDefined(environment.Sky) || !(environment.RotationDegrees is >= -180 and <= 180) ||
+            !(environment.Brightness is >= 0 and <= PoserEnvironment.MaximumBrightness) || (environment.Sky == PoserSkyKind.Panorama) != (environment.PanoramaSource.Length != 0))
+            throw new InvalidDataException("Invalid Poser sky settings.");
     }
 
     private static void ValidateIdentity(HashSet<Guid> identities, Guid id, Guid parent)
@@ -192,6 +231,70 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Invalid Poser character pose or expression.");
         if (item.Kind == PoserItemKind.Character && (item.StyleIndex < 0 || item.Clothing is not (ClothingPreviewState.Dressed or ClothingPreviewState.PartlyUndressed or ClothingPreviewState.Underwear or ClothingPreviewState.Naked)))
             throw new InvalidDataException("Invalid Poser character style or clothing state.");
+        if (item.Kind == PoserItemKind.Effect)
+            ValidateEffect(item.Effect);
+    }
+
+    private static void ValidateEffect(PoserEffectSettings? effect)
+    {
+        if (effect is null || !Enum.IsDefined(effect.Kind) || effect.Count < 1 || effect.Count > effect.MaximumCount ||
+            effect.Size is not (>= PoserEffectSettings.MinimumSize and <= PoserEffectSettings.MaximumSize) ||
+            !(effect.Spread >= PoserEffectSettings.MinimumExtent && effect.Spread <= effect.MaximumExtent) ||
+            !(effect.Height >= PoserEffectSettings.MinimumExtent && effect.Height <= effect.MaximumExtent) ||
+            effect.Speed is not (>= 0 and <= PoserEffectSettings.MaximumSpeed) || effect.Wind is not (>= -PoserEffectSettings.MaximumWind and <= PoserEffectSettings.MaximumWind) ||
+            effect.Lifetime is not (>= PoserEffectSettings.MinimumLifetime and <= PoserEffectSettings.MaximumLifetime) ||
+            effect.Pulse is not (>= 0 and <= PoserEffectSettings.MaximumPulse) || effect.Flicker is not (>= 0 and <= 1) ||
+            effect.GlowBrightness is not (>= 0 and <= PoserEffectSettings.MaximumGlowBrightness) ||
+            effect.LightEnergy is not (>= 0 and <= PoserEffectSettings.MaximumLightEnergy) || !float.IsFinite(effect.Time) || effect.Time < 0 ||
+            !float.IsFinite(effect.MotionTime) || effect.MotionTime < 0 ||
+            effect.Tint.R is not (>= 0 and <= 1) || effect.Tint.G is not (>= 0 and <= 1) || effect.Tint.B is not (>= 0 and <= 1) || effect.Tint.A is not (>= 0 and <= 1))
+            throw new InvalidDataException("Invalid Poser effect settings.");
+    }
+
+    private static void WriteEffect(BinaryWriter writer, PoserEffectSettings effect)
+    {
+        writer.Write((byte)effect.Kind);
+        writer.Write(effect.Seed);
+        writer.Write(effect.Count);
+        writer.Write(effect.Size);
+        writer.Write(effect.Spread);
+        writer.Write(effect.Height);
+        writer.Write(effect.Speed);
+        writer.Write(effect.Wind);
+        writer.Write(effect.Lifetime);
+        writer.Write(effect.Pulse);
+        writer.Write(effect.Flicker);
+        writer.Write(effect.GlowBrightness);
+        writer.Write(effect.LightEnergy);
+        writer.Write(effect.Tint.R);
+        writer.Write(effect.Tint.G);
+        writer.Write(effect.Tint.B);
+        writer.Write(effect.Tint.A);
+        writer.Write(effect.Frozen);
+        writer.Write(effect.Time);
+        writer.Write(effect.MotionTime);
+    }
+
+    private static PoserEffectSettings ReadEffect(BinaryReader reader)
+    {
+        return new((PoserEffectKind)reader.ReadByte(), reader.ReadInt32())
+        {
+            Count = reader.ReadInt32(),
+            Size = reader.ReadSingle(),
+            Spread = reader.ReadSingle(),
+            Height = reader.ReadSingle(),
+            Speed = reader.ReadSingle(),
+            Wind = reader.ReadSingle(),
+            Lifetime = reader.ReadSingle(),
+            Pulse = reader.ReadSingle(),
+            Flicker = reader.ReadSingle(),
+            GlowBrightness = reader.ReadSingle(),
+            LightEnergy = reader.ReadSingle(),
+            Tint = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
+            Frozen = reader.ReadBoolean(),
+            Time = reader.ReadSingle(),
+            MotionTime = reader.ReadSingle()
+        };
     }
 
     private static PoserItem ReadLight(PoserItem item, BinaryReader reader)
