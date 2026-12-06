@@ -3,6 +3,7 @@ using AAReborn.Formats.AA2U;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Characters.Rendering.HighDetail;
 using Godot;
+using static AAReborn.Characters.Rendering.HighDetail.PhotoExpression;
 
 namespace AAReborn.Ui.Creator;
 
@@ -11,15 +12,6 @@ public partial class CreatorScreen
     private string _shotJoint = "a01_J_Neck_03";
     private ModelRuleTool _shotJointTool = ModelRuleTool.Rotate;
     private bool _mirrorShot;
-    // DEVIATION: AA2U selects only the shape. Photo Mode also selects an opening so shapes with identical endpoints are visible.
-    private readonly record struct PhotoExpression(string Caption, int Opening = PartedLips);
-    private const int PartedLips = 4;
-    private static readonly PhotoExpression[] EyeExpressions = [new("u_u", 9), new("n_n", 0), new("^_^", 0), new("-_-", 0), new("o_u", 9), new("u_o", 9), new("o_n", 9), new("n_o", 9)];
-    private static readonly PhotoExpression[] MouthExpressions = [new("°_°", 0), new("°◡°"), new("°∩°"), new("°w°"), new("°ω°"), new("°O°"), new("°~°"), new("° °"), new("°д°"), new("°o°"), new("°3°"), new("°▽°"), new("°ㅂ°"), new("°-°"), new("°ت°"), new("°v°"), new("°#°"), new("°⌓°"), new("°Ә°")];
-    private const int BrowExpressionCount = 7;
-    // AA2's gaze pivots sit behind the irises. Larger angles move them outside the eyelids.
-    private static readonly Vector2I GazeLimitDegrees = new(8, 5);
-
     private void ApplyShotFace()
     {
         _preview.PhotoFace(_shotFace with { PhotoRightEye = _shotRightEye }, _shotEyes, _shotMouth, _shotTongue);

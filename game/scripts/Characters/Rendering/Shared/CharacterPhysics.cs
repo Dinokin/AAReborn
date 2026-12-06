@@ -97,6 +97,8 @@ internal partial class CharacterPhysics : Node3D
         SetPhysicsProcess(!paused && _bodies.Count > 0);
     }
 
+    internal bool StaticPose { get; init; }
+
     internal bool IsCreatorPreview
     {
         get; init;
@@ -201,6 +203,12 @@ internal partial class CharacterPhysics : Node3D
 
     private void BindBodies()
     {
+        if (StaticPose)
+        {
+            SetPhysicsProcess(false);
+            return;
+        }
+
         _liquidAttachmentBones.Clear();
         ForgetSkirtPose();
         foreach (var carrier in _carriers)

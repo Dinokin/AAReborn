@@ -41,6 +41,8 @@ internal static class CreatorIcons
             "load" => "<path d='M2 6h8l2 3h10v12H2z'/>",
             "save" => "<path d='M3 2h15l3 3v17H3zM7 2v7h10V2M7 22v-9h10v9'/>",
             "photo" => "<path d='M3 6h4l2-3h6l2 3h4v14H3z'/><circle cx='12' cy='13' r='4'/>",
+            "object" => "<path d='m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10'/>",
+            "light" => "<circle cx='12' cy='12' r='4'/><path d='M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'/>",
             "edit" => "<path d='m3 21 5-1L21 7l-4-4L4 16zM14 6l4 4M4 16l4 4'/>",
             "copy" => "<rect x='6' y='6' width='15' height='16' rx='1'/><path d='M3 18H1V1h16v2M10 6v6h7V6'/>",
             "back" => "<path d='m10 3-9 9 9 9M2 12h20'/>",

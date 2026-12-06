@@ -1,4 +1,9 @@
+#ifdef CHARACTER_STAGE_LIGHTING
+#include "res://game/shaders/color_space.gdshaderinc"
+render_mode specular_disabled, fog_disabled;
+#else
 render_mode ambient_light_disabled, specular_disabled, fog_disabled;
+#endif
 #ifdef CHARACTER_CULL_FRONT
 render_mode cull_front;
 #else
@@ -281,15 +286,22 @@ void fragment() {
 			highlight = gloss.rgb * color * (base.a * gloss_uv_and_weight.z);
 		}
 	}
-#ifdef CHARACTER_DIRECT_TOON_LIGHTING
+#ifdef CHARACTER_STAGE_LIGHTING
+	vec3 color = character_toon_color(1.0, FRAGCOORD.xy);
+	ALBEDO = OUTPUT_IS_SRGB ? color : srgb_to_linear(color);
+#elif defined(CHARACTER_DIRECT_TOON_LIGHTING)
 	ALBEDO = character_toon_color(1.0, FRAGCOORD.xy);
 #endif
 }
 
 #ifndef CHARACTER_DIRECT_TOON_LIGHTING
 void light() {
+#ifdef CHARACTER_STAGE_LIGHTING
+	DIFFUSE_LIGHT += LIGHT_COLOR * (ATTENUATION * max(dot(NORMAL, LIGHT), 0.0) / PI);
+#else
 	if (LIGHT_IS_DIRECTIONAL) {
 		DIFFUSE_LIGHT += character_toon_color(ATTENUATION, FRAGCOORD.xy);
 	}
+#endif
 }
 #endif

@@ -1,0 +1,377 @@
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Poser;
+using AAReborn.Rendering;
+using Godot;
+
+namespace AAReborn.Ui.Poser;
+
+public partial class PoserScreen
+{
+    private const float LookSpeed = 0.003f;
+    private const float PitchLimit = Mathf.Pi * 0.495f;
+    private const float SpeedStep = 1.4f;
+    private float _flightSpeed = 18;
+    private Input.MouseModeEnum? _previousMouse;
+    private Vector2 _mouseOrigin;
+    private PoserItem? _dragStart;
+    private int _gestureStep = -1;
+    private const int TapSlop = 8;
+    private const float HierarchyHoldSeconds = 0.5f;
+    private int _heldFinger = -1;
+    private Vector2 _holdPosition;
+    private double _holdTime;
+    private readonly CameraTouchGestures _touchView = new();
+    private Vector2 _tapOrigin;
+    private bool _tap;
+
+    public override void _Process(double delta)
+    {
+        if (_heldFinger >= 0)
+        {
+            _holdTime += delta;
+            if (_holdTime >= HierarchyHoldSeconds)
+            {
+                var position = _tree.GetGlobalTransformWithCanvas() * _holdPosition;
+                if (!GetViewport().GuiEmbedSubwindows)
+                    position = GetWindow().GetScreenTransform() * position;
+                OpenHierarchyMenu((Vector2I)position);
+            }
+        }
+        if (_previousMouse.HasValue)
+        {
+            var direction = new Vector3(Axis(Key.D, Key.A), Axis(Key.E, Key.Q), Axis(Key.S, Key.W));
+            if (!direction.IsZeroApprox())
+            {
+                var movement = _editor.Basis.X * direction.X + Vector3.Up * direction.Y + _editor.Basis.Z * direction.Z;
+                _editor.Position += movement.Normalized() * (_flightSpeed * (float)delta);
+                PresentGizmo();
+            }
+        }
+        if (_statusTime > 0)
+        {
+            _statusTime -= delta;
+            if (_statusTime <= 0)
+                _status.Hide();
+        }
+    }
+
+    private static int Axis(Key positive, Key negative)
+    {
+        return (Input.IsPhysicalKeyPressed(positive) ? 1 : 0) - (Input.IsPhysicalKeyPressed(negative) ? 1 : 0);
+    }
+
+    public override void _Input(InputEvent input)
+    {
+        if (input is InputEventKey { Keycode: Key.Print or Key.F11, Pressed: true, Echo: false, CtrlPressed: false, AltPressed: false, MetaPressed: false })
+        {
+            if (_characterSheet is null && _discardSheet is null)
+            {
+                if (_selected?.Item.Kind == PoserItemKind.Camera)
+                    TakePhoto();
+                else
+                    Notice("Select a scene camera to take a photo.");
+            }
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if ((_discardSheet ?? _characterSheet) is { } sheet)
+        {
+            if (input is InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false } or InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+            {
+                sheet.Close();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } left)
+            _gestureStep = left.Pressed ? _step : -1;
+
+        if (_previousMouse.HasValue)
+        {
+            switch (input)
+            {
+                case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: false }:
+                case InputEventKey { Keycode: Key.Escape, Pressed: true }:
+                    EndInteraction();
+                    break;
+                case InputEventMouseMotion motion:
+                    var rotation = _editor.Rotation;
+                    rotation.Y -= motion.ScreenRelative.X * LookSpeed;
+                    rotation.X = Mathf.Clamp(rotation.X - motion.ScreenRelative.Y * LookSpeed, -PitchLimit, PitchLimit);
+                    _editor.Rotation = rotation;
+                    PresentGizmo();
+                    break;
+                case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true }:
+                    _flightSpeed = Mathf.Min(_flightSpeed * SpeedStep, 1000);
+                    break;
+                case InputEventMouseButton { ButtonIndex: MouseButton.WheelDown, Pressed: true }:
+                    _flightSpeed = Mathf.Max(_flightSpeed / SpeedStep, 0.15f);
+                    break;
+            }
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (_dragStart is not null)
+        {
+            if (input is InputEventMouseMotion move)
+                DragTo(_view.GetGlobalTransform().AffineInverse() * move.Position);
+            else if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false })
+                FinishDrag();
+            else
+                return;
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (input is not InputEventKey { Pressed: true, Echo: false } key || GetViewport().GuiGetFocusOwner() is LineEdit)
+            return;
+        switch (key.Keycode)
+        {
+            case Key.Z when key.CtrlPressed && key.ShiftPressed:
+            case Key.Y when key.CtrlPressed:
+                Redo();
+                break;
+            case Key.Z when key.CtrlPressed:
+                Undo();
+                break;
+            case Key.Delete when _selected is not null:
+                RemoveSelected();
+                break;
+            default:
+                return;
+        }
+        GetViewport().SetInputAsHandled();
+    }
+
+    private void StageInput(InputEvent input)
+    {
+        if (HandleStageTouch(input))
+        {
+            _view.AcceptEvent();
+            return;
+        }
+        if (input is not InputEventMouseButton { Pressed: true } button)
+            return;
+
+        switch (button.ButtonIndex)
+        {
+            case MouseButton.Right:
+                GetViewport().GuiReleaseFocus();
+                _mouseOrigin = GetViewport().GetMousePosition();
+                _previousMouse = Input.MouseMode;
+                Input.MouseMode = Input.MouseModeEnum.Captured;
+                break;
+            case MouseButton.Left:
+                GetViewport().GuiReleaseFocus();
+                if (_selected is not null && _gizmo.BeginDrag(button.Position))
+                    _dragStart = _selected.Item;
+                else
+                    Select(PickAt(button.Position));
+                break;
+            default:
+                return;
+        }
+        _view.AcceptEvent();
+    }
+
+    private void TrackHierarchyTouch(InputEvent input)
+    {
+        switch (input)
+        {
+            case InputEventScreenTouch { Pressed: true } touch when _heldFinger < 0:
+                _heldFinger = touch.Index;
+                _holdPosition = touch.Position;
+                _holdTime = 0;
+                break;
+            case InputEventScreenTouch:
+            case InputEventScreenDrag drag when drag.Position.DistanceSquaredTo(_holdPosition) > TapSlop * TapSlop:
+                _heldFinger = -1;
+                break;
+        }
+    }
+
+    private bool HandleStageTouch(InputEvent input)
+    {
+        if (input is InputEventMouseButton mouse && mouse.Device == InputEvent.DeviceIdEmulation)
+            return true;
+        if (input is InputEventScreenTouch touch)
+        {
+            if (touch.Pressed && !touch.Canceled)
+            {
+                _tap = !_touchView.Active;
+                _tapOrigin = touch.Position;
+                if (_tap && _selected is not null && _gizmo.BeginDrag(touch.Position))
+                    _dragStart = _selected.Item;
+                else
+                    FinishDrag();
+            }
+            else
+            {
+                if (_dragStart is not null)
+                    FinishDrag();
+                else if (_tap && !touch.Canceled)
+                    Select(PickAt(touch.Position));
+                _tap = false;
+            }
+            _touchView.Touch(touch.Index, touch.Position, touch.Pressed && !touch.Canceled);
+            return true;
+        }
+        if (input is not InputEventScreenDrag drag || _touchView.Drag(drag.Index, drag.Position) is not { } gesture)
+            return false;
+        if (_tap && drag.Position.DistanceSquaredTo(_tapOrigin) <= TapSlop * TapSlop)
+            return true;
+        _tap = false;
+        if (_dragStart is not null)
+        {
+            DragTo(drag.Position);
+        }
+        else
+        {
+            var rotation = _editor.Rotation;
+            rotation.X = Mathf.Clamp(rotation.X - gesture.Orbit.Y * LookSpeed, -PitchLimit, PitchLimit);
+            rotation.Y -= gesture.Orbit.X * LookSpeed;
+            _editor.Rotation = rotation;
+            var pan = gesture.Pan / Mathf.Max(1, Size.Y);
+            _editor.Position += _editor.Basis * new Vector3(-pan.X, pan.Y, -Mathf.Log(gesture.Scale)) * _flightSpeed;
+            PresentGizmo();
+        }
+        return true;
+    }
+
+    private void PresentGizmo()
+    {
+        if (_selected is null)
+        {
+            _gizmo.Hide();
+            return;
+        }
+        var pivot = _selected.Pivot.Transform;
+        var basis = _tool == ModelRuleTool.Move ? Basis.Identity : Basis.FromEuler(CurrentItem.Rotation * (Mathf.Pi / 180));
+        _gizmo.Present(_editor, new Transform3D(basis, pivot.Origin), _tool);
+    }
+
+    private void DragTo(Vector2 pixel)
+    {
+        if (_dragStart is not { } initial || _selected is null)
+            return;
+
+        var delta = _gizmo.Drag(pixel);
+        var next = _tool switch
+        {
+            ModelRuleTool.Move => initial with { Position = initial.Position + delta },
+            ModelRuleTool.Rotate => initial with { Rotation = (Basis.FromEuler(initial.Rotation * (Mathf.Pi / 180)) * Basis.FromEuler(delta)).GetEuler() * (180 / Mathf.Pi) },
+            ModelRuleTool.Scale => initial with { Scale = LimitScale(initial.Scale + delta, initial.Scale) },
+            _ => throw new ArgumentOutOfRangeException()
+        };
+        if (next == _selected.Item)
+            return;
+
+        _selected.Item = next;
+        ApplyTransform(_selected);
+        if (next.Kind == PoserItemKind.Camera)
+        {
+            _shotCamera.Transform = _selected.Pivot.Transform;
+            _previewPending = true;
+        }
+        PresentGizmo();
+    }
+
+    private static Vector3 LimitScale(Vector3 scale, Vector3 original)
+    {
+        const float smallest = 0.001f;
+        for (int axis = 0; axis < 3; axis++)
+        {
+            if (Mathf.Abs(scale[axis]) < smallest)
+                scale[axis] = Mathf.Sign(original[axis]) * smallest;
+        }
+        return scale;
+    }
+
+    private void FinishDrag()
+    {
+        if (_dragStart is not { } initial)
+            return;
+
+        _gizmo.EndDrag();
+        _dragStart = null;
+        if (_selected is not null && _selected.Item != initial)
+        {
+            Record(new(_scene.IndexOf(_selected), initial, _selected.Item));
+            RefreshInspector();
+        }
+    }
+
+    private void EndInteraction()
+    {
+        _heldFinger = -1;
+        _touchView.Reset();
+        _tap = false;
+        _gestureStep = -1;
+        FinishDrag();
+        if (_previousMouse is not { } previous)
+            return;
+
+        Input.MouseMode = previous;
+        _previousMouse = null;
+        if (IsInsideTree())
+            GetViewport().WarpMouse(_mouseOrigin);
+    }
+
+    private SceneEntry? PickAt(Vector2 pixel)
+    {
+        const int markerHitRadius = 18;
+        var start = _editor.ProjectPosition(pixel, _editor.Near);
+        var end = _editor.ProjectPosition(pixel, _editor.Far);
+        float nearest = float.PositiveInfinity;
+        SceneEntry? marker = null;
+        foreach (var entry in _scene)
+        {
+            if (entry.Item.Kind is not (PoserItemKind.Camera or PoserItemKind.Light) || entry.Visual is null)
+                continue;
+
+            var position = entry.Pivot.Position;
+            float distance = start.DistanceSquaredTo(position);
+            if (distance < nearest && !_editor.IsPositionBehind(position) && _editor.UnprojectPosition(position).DistanceSquaredTo(pixel) <= markerHitRadius * markerHitRadius)
+            {
+                nearest = distance;
+                marker = entry;
+            }
+        }
+
+        MeshInstance3D? nearestMesh = null;
+        // Renderer bounds follow the registered skin, including limbs that have moved outside the rest mesh.
+        foreach (long id in RenderingServer.InstancesCullRay(start, end, _stage.World3D.Scenario))
+        {
+            if (InstanceFromId((ulong)id) is not MeshInstance3D { Mesh: { } mesh } visual || (visual.Layers & CameraCullMask) == 0 ||
+                visual.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly || !visual.IsVisibleInTree())
+                continue;
+
+            var transform = visual.GlobalTransform;
+            if (transform.Basis.Determinant() == 0)
+                continue;
+
+            using var posed = visual.GetSkinReference() is null ? null : visual.BakeMeshFromCurrentSkeletonPose();
+            var triangles = (posed is not null && posed.GetSurfaceCount() != 0 ? posed : mesh).GenerateTriangleMesh();
+            if (triangles is null)
+                continue;
+
+            var inverse = transform.AffineInverse();
+            using var intersection = triangles.IntersectSegment(inverse * start, inverse * end);
+            if (!intersection.TryGetValue("position", out var point))
+                continue;
+
+            float distance = start.DistanceSquaredTo(transform * point.AsVector3());
+            if (distance < nearest)
+            {
+                nearest = distance;
+                nearestMesh = visual;
+            }
+        }
+
+        if (nearestMesh is not null)
+            foreach (var entry in _scene)
+                if (entry.Pivot.IsAncestorOf(nearestMesh))
+                    return entry;
+
+        return marker;
+    }
+}

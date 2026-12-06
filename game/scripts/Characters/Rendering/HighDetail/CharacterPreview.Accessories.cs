@@ -137,16 +137,18 @@ public partial class CharacterPreview
             mount.Free();
     }
 
-    private readonly record struct AccessoryBone(Skeleton3D Skeleton, int Index);
+    internal readonly record struct AccessoryBone(Skeleton3D Skeleton, int Index);
 
     private AccessoryBone? FindAccessoryBone(string bone)
     {
-        if (_model is null)
-            return null;
+        return _model is null ? null : FindAccessoryBone(_model, bone);
+    }
 
+    internal static AccessoryBone? FindAccessoryBone(Node3D model, string bone)
+    {
         if (bone is LeftEar or RightEar)
         {
-            if (_model.GetNodeOrNull<Skeleton3D>("FaceRig") is not { } face)
+            if (model.GetNodeOrNull<Skeleton3D>("FaceRig") is not { } face)
                 return null;
 
             ReadOnlySpan<string> frames = bone == LeftEar
@@ -161,9 +163,9 @@ public partial class CharacterPreview
             return null;
         }
 
-        for (int child = 0, count = _model.GetChildCount(); child < count; child++)
+        for (int child = 0, count = model.GetChildCount(); child < count; child++)
         {
-            if (_model.GetChild(child) is not Skeleton3D skeleton)
+            if (model.GetChild(child) is not Skeleton3D skeleton)
                 continue;
 
             int index = skeleton.FindBone(bone);
@@ -174,7 +176,7 @@ public partial class CharacterPreview
         return null;
     }
 
-    private sealed partial class AccessoryMount : BoneAttachment3D
+    internal sealed partial class AccessoryMount : BoneAttachment3D
     {
         private const float SpringStrength = 150f;
         private const float Damping = 8f;

@@ -71,6 +71,47 @@ internal sealed class AndroidDocuments
         return Query(uri);
     }
 
+    internal string? RelativeDocumentPath(string source)
+    {
+        using var uriClass = JavaClassWrapper.Wrap("android.net.Uri");
+        using var selected = RequireObject(uriClass.Call("parse", source));
+        if (_tree.Call("getAuthority").AsString() != selected.Call("getAuthority").AsString())
+            return null;
+
+        string id = _contract.Call("getDocumentId", selected).AsString();
+        if (id.Length == 0)
+            return null;
+        using var rooted = DocumentUri(id);
+        using var path = _contract.Call("findDocumentPath", _resolver, rooted).AsGodotObject();
+        if (path is null)
+            return null;
+
+        using var components = RequireObject(path.Call("getPath"));
+        using var ids = components.Call("toArray").AsGodotArray();
+        if (ids.Count < 2 || JavaString(ids[0]) != RootId)
+            return null;
+
+        string[] names = new string[ids.Count - 1];
+        for (int index = 1; index < ids.Count; index++)
+        {
+            using var document = DocumentUri(JavaString(ids[index]));
+            string name = ReadDocument(document).Name;
+            if (name is "" or "." or ".." || name.Contains('/') || name.Contains('\\'))
+                return null;
+            names[index - 1] = name;
+        }
+
+        return Path.Combine(names);
+
+        static string JavaString(Variant component)
+        {
+            if (component.VariantType == Variant.Type.String)
+                return component.AsString();
+            using var boxed = RequireObject(component);
+            return boxed.Call("toString").AsString();
+        }
+    }
+
     internal AndroidDocument Create(string parentId, string name, bool directory)
     {
         using var parent = DocumentUri(parentId);
@@ -96,11 +137,18 @@ internal sealed class AndroidDocuments
 
     internal FileStream OpenRead(AndroidDocument document)
     {
-        using var parcel = OpenParcel(document.Id, "r");
-        var handle = GetHandle(parcel.Call("detachFd"), document.Name, ownsHandle: true);
+        using var uri = DocumentUri(document.Id);
+        return RequireSeekable(OpenRead(_resolver, uri, document.Name), document.Name);
+    }
+
+    internal static FileStream OpenRead(GodotObject resolver, GodotObject uri, string name)
+    {
+        using var parcel = resolver.Call("openFileDescriptor", uri, "r").AsGodotObject()
+            ?? throw new FileNotFoundException($"Android could not open '{name}'.", name);
+        var handle = GetHandle(parcel.Call("detachFd"), name, ownsHandle: true);
         try
         {
-            return RequireSeekable(new FileStream(handle, FileAccess.Read), document.Name);
+            return new FileStream(handle, FileAccess.Read);
         }
         catch
         {

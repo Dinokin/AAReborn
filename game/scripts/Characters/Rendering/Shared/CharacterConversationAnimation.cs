@@ -162,6 +162,11 @@ internal partial class CharacterConversationAnimation : Node
     }
 
     internal IReadOnlyDictionary<string, Transform3D>? PhotoJoints { get; set; }
+    internal Vector2 PhotoFrameRange(int clip)
+    {
+        return _timeline.FrameRange(clip);
+    }
+
     internal float PhotoFrame => _timeline.Frame;
 
     private void AdvancePose(double delta, bool resetPoses, bool rebuildPhysics = false)
@@ -473,6 +478,11 @@ internal partial class CharacterConversationAnimation : Node
             var clip = _clips[initialClip];
             float frame = phaseSource is null ? clip.InitialFrame : Mathf.Lerp(clip.InitialFrame, clip.Reverse ? clip.StartFrame : clip.EndFrame, phaseSource.Progress);
             _currentPlayback = new ClipPlaybackState(initialClip, frame);
+        }
+
+        internal Vector2 FrameRange(int clip)
+        {
+            return new(_clips[clip].StartFrame, _clips[clip].EndFrame);
         }
 
         internal void Seek(float frame)

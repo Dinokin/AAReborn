@@ -52,7 +52,7 @@ public partial class GameRoot
             {
                 CancelExit();
             }
-            else if (_creator is not null)
+            else if (_creator is not null || _poser is not null)
             {
                 if (_settings is null)
                     return false;
@@ -83,7 +83,7 @@ public partial class GameRoot
                 return true;
             case Key.A:
             case Key.S:
-                if (_creator is not null || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+                if (_creator is not null || _poser is not null || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
                 {
                     return false;
                 }
@@ -158,7 +158,7 @@ public partial class GameRoot
         _screenshotPending = true;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var screenshot = GetViewport().GetTexture().GetImage();
-        Error result = ScreenshotFile.Save(screenshot);
+        Error result = ScreenshotFile.Save(screenshot).Status;
         _screenshotPending = false;
         if (result != Error.Ok)
         {

@@ -1,6 +1,7 @@
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Storage.Saves;
+using AAReborn.Ui.Creator;
 
 namespace AAReborn.Ui.Menus;
 
@@ -11,6 +12,7 @@ internal enum TitleChoice
     Config = 2,
     Quit = 3,
     Creator = 4,
+    Poser = 5,
 }
 
 public partial class TitleMenu : Control
@@ -45,7 +47,7 @@ public partial class TitleMenu : Control
         return true;
     }
 
-    internal void AddCreatorLauncher()
+    internal void AddEditorLaunchers()
     {
         var button = new TextureButton
         {
@@ -76,6 +78,20 @@ public partial class TitleMenu : Control
         ButtonHighlight.Bind(button, glow);
 
         button.Pressed += () => Choose(TitleChoice.Creator, button);
+
+        var poser = new TextureButton
+        {
+            Name = "PoserLauncher",
+            AccessibilityName = "Poser",
+            TooltipText = "Poser",
+            Position = CreatorLauncherPosition - new Vector2(CreatorLauncherSize.X + 8, 0),
+            Size = CreatorLauncherSize,
+            TextureNormal = CreatorIcons.Get("photo"),
+            IgnoreTextureSize = true,
+            StretchMode = TextureButton.StretchModeEnum.KeepAspectCentered
+        };
+        AddChild(poser);
+        poser.Pressed += () => Choose(TitleChoice.Poser, poser);
     }
 
     private void Choose(TitleChoice choice, TextureButton button)

@@ -100,7 +100,7 @@ public partial class GameRoot : Control
         _exitPrompt.Cancelled += CancelExit;
 
         _menu.Chosen += Choose;
-        _menu.AddCreatorLauncher();
+        _menu.AddEditorLaunchers();
         _menu.Show();
         GameSession.Instance.CatalogChanged += _menu.RefreshLoadAvailability;
         GameSession.Instance.ModuleNotice += _notifications.ShowNotice;
@@ -182,6 +182,9 @@ public partial class GameRoot : Control
                 break;
             case TitleChoice.Creator:
                 FadeTo(OpenCreator, _confirmSound);
+                break;
+            case TitleChoice.Poser:
+                FadeTo(OpenPoser, _confirmSound);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(choice), choice, null);
@@ -873,7 +876,7 @@ public partial class GameRoot : Control
     private void SetMenuActive(bool active)
     {
         Control? classScreen = _clubSetup is { Visible: true } ? _clubSetup : _classScreen is { Visible: true } ? _classScreen : null;
-        Control activeScreen = (Control?)_settings ?? (Control?)_creator ?? classScreen ?? (Control?)_roster ?? GetChildren().OfType<Control>().LastOrDefault(IsVisibleEncounter) ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
+        Control activeScreen = (Control?)_settings ?? (Control?)_poser ?? (Control?)_creator ?? classScreen ?? (Control?)_roster ?? GetChildren().OfType<Control>().LastOrDefault(IsVisibleEncounter) ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
         activeScreen.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
         if (_campus is { HasActiveEncounter: true } campus && activeScreen != campus)
         {

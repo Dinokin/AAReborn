@@ -22,12 +22,12 @@ vec3 apply_skin_decals(vec3 skin, vec2 uv) {
 			continue;
 		}
 		vec4 rect = texelFetch(skin_decal_placements, entry + ivec2(1, 0), 0);
-		vec4 tint = texelFetch(skin_decal_placements, entry + ivec2(2, 0), 0);
+		vec4 decal_tint = texelFetch(skin_decal_placements, entry + ivec2(2, 0), 0);
 		vec2 span = rect.zw / atlas_size;
 		vec2 pixels = clamp(local * rect.zw, vec2(0.5), rect.zw - vec2(0.5));
 		vec4 ink = textureGrad(skin_decal_ink, (rect.xy + pixels) / atlas_size, (to_ink * dx) * span, (to_ink * dy) * span);
-		vec3 premultiplied = tint.a > 0.0 ? tint.rgb * ink.a : ink.rgb;
-		skin = skin * (1.0 - ink.a * abs(tint.a)) + premultiplied * abs(tint.a);
+		vec3 premultiplied = decal_tint.a > 0.0 ? decal_tint.rgb * ink.a : ink.rgb;
+		skin = skin * (1.0 - ink.a * abs(decal_tint.a)) + premultiplied * abs(decal_tint.a);
 	}
 	if (use_skin_decal_liquid) {
 		vec4 liquid = texture(skin_decal_liquid, uv);

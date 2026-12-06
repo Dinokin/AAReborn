@@ -1,0 +1,239 @@
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Poser;
+using AAReborn.Ui.Creator;
+using Godot;
+
+namespace AAReborn.Ui.Poser;
+
+public partial class PoserScreen : Control
+{
+    private const int PanelPadding = 12;
+    private const int PanelGap = 6;
+    private const int HierarchyWidth = 224;
+    private const uint EditorLayer = 1u << 19;
+    private readonly SubViewport _stage = new() { World3D = new World3D(), Name = "Stage" };
+    private readonly Camera3D _editor = new() { Name = "EditorCamera", Far = 10000, Current = true };
+    private readonly TextureRect _view = new() { Name = "EditorView", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+    private readonly Tree _tree = new() { Name = "SceneHierarchy", AllowRmbSelect = false };
+    private readonly PopupMenu _menu = new() { Name = "HierarchyMenu" };
+    private readonly EditorInspector _inspector = new() { Name = "Inspector", Visible = false };
+    private VBoxContainer _properties => _inspector.Properties;
+    private readonly ModelRuleGizmo _gizmo = new();
+    private TreeItem _treeRoot = null!;
+    private Button _undo = null!;
+    private Button _redo = null!;
+    private Label _status = null!;
+    private double _statusTime;
+    internal event Action? Closed;
+
+    public override void _Ready()
+    {
+        var window = GetWindow();
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        Theme = CreatorScreen.MakeTheme();
+        AddChild(_stage);
+        _stage.AddChild(_editor);
+        RenderingServer.FramePreDraw += PrepareStageDraw;
+        _stage.AddChild(new CharacterDrawOrder { SortingCamera = SortingCamera });
+        _editor.Position = new(0, 11, 35);
+        _editor.LookAt(new Vector3(0, 7, 0));
+        _stage.World3D.Environment = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Color,
+            BackgroundColor = new Color("47464b"),
+            AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = Colors.White,
+            AmbientLightEnergy = 0.8f
+        };
+        _stage.AddChild(_gizmo);
+        SetEditorLayer(_gizmo);
+        _stage.AddChild(Grid());
+        AddChild(_view);
+        _view.Texture = _stage.GetTexture();
+        _view.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _view.GuiInput += StageInput;
+        PrepareCameraPreview();
+
+        var toolbar = new PanelContainer { Name = "SceneToolbar", Position = new(CreatorScreen.FloatingInset, CreatorScreen.FloatingInset) };
+        AddChild(toolbar);
+        var row = CreatorScreen.ToolbarRow(toolbar);
+        CreatorScreen.ToolbarAction(row, "Return", "back", ReturnToTitle);
+        CreatorScreen.ToolbarAction(row, "New", "new", NewScene);
+        CreatorScreen.ToolbarAction(row, "Load", "load", ChooseScene);
+        CreatorScreen.ToolbarAction(row, "Save", "save", SaveScene);
+        _undo = CreatorScreen.ToolbarAction(row, "Undo", "undo", Undo);
+        _redo = CreatorScreen.ToolbarAction(row, "Redo", "redo", Redo);
+
+        var hierarchy = new PanelContainer { Name = "HierarchyPanel" };
+        AddChild(hierarchy);
+        var stack = PanelContents(hierarchy);
+        stack.AddChild(new Label { Text = "Scene" });
+        stack.AddChild(_tree);
+        _treeRoot = _tree.CreateItem();
+        _treeRoot.SetText(0, "Untitled scene");
+        _treeRoot.SetSelectable(0, false);
+        _tree.ItemSelected += TreeSelection;
+        _tree.GuiInput += HierarchyInput;
+        AddChild(_menu);
+        foreach (var kind in Enum.GetValues<PoserItemKind>())
+            _menu.AddItem(AddCaption(kind), (int)kind);
+        _menu.IdPressed += AddFromMenu;
+
+        AddChild(_inspector);
+        BuildTransformToolbar();
+
+        _status = new Label { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        AddChild(_status);
+        _status.AddThemeStyleboxOverride("normal", Theme.GetStylebox("panel", "PanelContainer"));
+        _status.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
+        _status.GrowVertical = GrowDirection.Begin;
+        _status.OffsetLeft = CreatorScreen.FloatingInset;
+        _status.OffsetBottom = -CreatorScreen.FloatingInset;
+        toolbar.Resized += LayoutHierarchy;
+        window.FocusExited += EndInteraction;
+        CreatorScreen.BindEditorLayout(this, Layout);
+        RefreshInspector();
+        RefreshHistory();
+
+        void Layout()
+        {
+            ResizeStage();
+            LayoutHierarchy();
+            _inspector.Fit();
+        }
+
+        void LayoutHierarchy()
+        {
+            hierarchy.Position = toolbar.Position + new Vector2(0, toolbar.Size.Y + PanelGap);
+            _tree.CustomMinimumSize = new(HierarchyWidth - PanelPadding * 2, Mathf.Clamp(Size.Y - hierarchy.Position.Y - CreatorScreen.FloatingInset * 2 - 50, 48, 340));
+            hierarchy.ResetSize();
+        }
+    }
+
+    private Camera3D SortingCamera()
+    {
+        return _captureCamera ?? (_drawingPreview ? _shotCamera : _editor);
+    }
+
+    private static MarginContainer Padding(Control parent)
+    {
+        var margin = new MarginContainer();
+        foreach (string edge in new[] { "margin_left", "margin_top", "margin_right", "margin_bottom" })
+            margin.AddThemeConstantOverride(edge, PanelPadding);
+        parent.AddChild(margin);
+
+        return margin;
+    }
+
+    private static VBoxContainer PanelContents(Control panel)
+    {
+        var stack = new VBoxContainer();
+        Padding(panel).AddChild(stack);
+
+        return stack;
+    }
+
+    private void ResizeStage()
+    {
+        _stage.Size = ((Vector2I)Size).Max(new Vector2I(PoserItem.MinimumOutputDimension, PoserItem.MinimumOutputDimension));
+        PresentGizmo();
+    }
+
+    private static string AddCaption(PoserItemKind kind)
+    {
+        return kind switch
+        {
+            PoserItemKind.Object => "Add object…",
+            PoserItemKind.Character => "Add character…",
+            PoserItemKind.Light => "Add light",
+            PoserItemKind.Camera => "Add camera",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+    }
+
+    private void HierarchyInput(InputEvent input)
+    {
+        TrackHierarchyTouch(input);
+        if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+            return;
+
+        var position = GetViewport().GuiEmbedSubwindows ? (Vector2I)GetViewport().GetMousePosition() : DisplayServer.MouseGetPosition();
+        OpenHierarchyMenu(position);
+        _tree.AcceptEvent();
+    }
+
+    private void OpenHierarchyMenu(Vector2I position)
+    {
+        EndInteraction();
+        _menu.ResetSize();
+        _menu.Popup(new Rect2I(position, Vector2I.Zero));
+    }
+
+    private void AddFromMenu(long id)
+    {
+        switch ((PoserItemKind)id)
+        {
+            case PoserItemKind.Object:
+                ChooseObject();
+                break;
+            case PoserItemKind.Character:
+                OpenCharacterBrowser();
+                break;
+            case PoserItemKind.Light:
+                AddLight();
+                break;
+            case PoserItemKind.Camera:
+                AddCamera();
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(id));
+        }
+    }
+
+    private void Notice(string message)
+    {
+        _status.Text = message;
+        _status.Show();
+        _statusTime = 6;
+    }
+
+    private void ReturnToTitle()
+    {
+        Guard(() => Closed?.Invoke());
+    }
+
+    public override void _ExitTree()
+    {
+        RenderingServer.FramePreDraw -= PrepareStageDraw;
+        EndInteraction();
+        GetWindow().FocusExited -= EndInteraction;
+    }
+
+    private static MeshInstance3D Grid()
+    {
+        const int half = 20;
+        const int spacing = 5;
+        var mesh = new ImmediateMesh();
+        var material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new("626065") };
+        mesh.SurfaceBegin(Mesh.PrimitiveType.Lines, material);
+        for (int line = -half; line <= half; line++)
+        {
+            mesh.SurfaceAddVertex(new Vector3(line * spacing, 0, -half * spacing));
+            mesh.SurfaceAddVertex(new Vector3(line * spacing, 0, half * spacing));
+            mesh.SurfaceAddVertex(new Vector3(-half * spacing, 0, line * spacing));
+            mesh.SurfaceAddVertex(new Vector3(half * spacing, 0, line * spacing));
+        }
+        mesh.SurfaceEnd();
+
+        return new MeshInstance3D { Mesh = mesh, Layers = EditorLayer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+    }
+
+    private static void SetEditorLayer(Node node)
+    {
+        if (node is VisualInstance3D visual)
+            visual.Layers = EditorLayer;
+        foreach (var child in node.GetChildren())
+            SetEditorLayer(child);
+    }
+}

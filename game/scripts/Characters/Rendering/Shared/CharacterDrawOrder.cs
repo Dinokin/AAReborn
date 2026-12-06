@@ -19,6 +19,8 @@ internal sealed partial class CharacterDrawOrder : Node
     private Viewport _viewport = null!;
     private DrawBranch[]? _branches;
 
+    internal Func<Camera3D?>? SortingCamera { get; init; }
+
     internal DirectionalLight3D? DirectionalShadowLight
     {
         get; init;
@@ -98,7 +100,7 @@ internal sealed partial class CharacterDrawOrder : Node
 
     private void UpdateOrder()
     {
-        if (_viewport is SubViewport { RenderTargetUpdateMode: SubViewport.UpdateMode.Disabled } || _viewport.GetCamera3D() is not { } camera)
+        if (SortingCamera is null && _viewport is SubViewport { RenderTargetUpdateMode: SubViewport.UpdateMode.Disabled } || (SortingCamera?.Invoke() ?? _viewport.GetCamera3D()) is not { } camera)
             return;
 
         _frames.Clear();
