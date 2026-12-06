@@ -265,7 +265,7 @@ public partial class CampusAvatar : Node3D
                 {
                     // AA2Play replaces its single low-poly mesh for this kind on each load.
                     var extra = extras[^1];
-                    hairKey = new(hairKindIndex, extra.Slot, extra.Flip);
+                    hairKey = CharacterModel.HairKey.FromPiece(hairKindIndex, extra);
                 }
 
                 if (CharacterModel.ReadHair(hairKey, overrides, true) is not { Model: var hair } hairPart)

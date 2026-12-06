@@ -120,7 +120,7 @@ internal static partial class CharacterModel
                 result.ReadHairPart(HairKey.FromCard(fields, hairSlots, part), overrides, cancellation);
                 if (overrides is not null)
                     foreach (var extra in overrides.ExtraHair(part))
-                        result.ReadHairPart(new(part, extra.Slot, extra.Flip), overrides, cancellation);
+                        result.ReadHairPart(HairKey.FromPiece(part, extra), overrides, cancellation);
             }
 
             if (fields[OriginalCardFields.Glasses] is var glassesSlot && glassesSlot != 0)
@@ -228,6 +228,11 @@ internal static partial class CharacterModel
 
     internal readonly record struct HairKey(int Part, int Slot, byte Flip, byte Fallback = ExtendedHairSlots.LegacyFallback)
     {
+        internal static HairKey FromPiece(int part, AauExtraHair piece)
+        {
+            return new(part, piece.Slot, piece.Flip, piece.NativeFallback);
+        }
+
         internal static HairKey FromCard(ReadOnlySpan<byte> fields, ExtendedHairSlots hair, int part)
         {
             byte nativeSlot = fields[OriginalCardFields.Hair0 + part];

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
@@ -14,6 +15,82 @@ namespace AAReborn.Characters.Creator;
 internal sealed partial class CreatorDocument
 {
     private ImmutableArray<SkinDecal> _importedDecals = [];
+    private IReadOnlyDictionary<int, AauExtraHair[]>? _importedExtraHair;
+
+    internal ImmutableDictionary<int, ImmutableArray<AauExtraHair>>? EditedExtraHair => CurrentLook.EditedExtraHair;
+
+    private AauExtraHair[] ImportedExtraHair(int part)
+    {
+        ReadImportedEyesAndHair();
+        return _importedExtraHair?.GetValueOrDefault(part) ?? [];
+    }
+
+    internal IReadOnlyList<AauExtraHair> ExtraHair(int part)
+    {
+        return EditedExtraHair is { } edits && edits.TryGetValue(part, out var layers) ? layers : ImportedExtraHair(part);
+    }
+
+    internal void SetExtraHair(int part, int index, AauExtraHair? piece)
+    {
+        if ((uint)part >= ExtendedHairSlots.Count)
+            throw new ArgumentOutOfRangeException(nameof(part));
+
+        var imported = ImportedExtraHair(part);
+        var edits = EditedExtraHair ?? ImmutableDictionary<int, ImmutableArray<AauExtraHair>>.Empty;
+        var layers = edits.TryGetValue(part, out var edited) ? edited : ImmutableCollectionsMarshal.AsImmutableArray(imported);
+        if (piece is null)
+            layers = layers.RemoveAt(index);
+        else if (index == layers.Length)
+            layers = layers.Add(piece);
+        else if (layers[index] != piece)
+            layers = layers.SetItem(index, piece);
+        else
+            return;
+
+        edits = layers.AsSpan().SequenceEqual(imported) ? edits.Remove(part) : edits.SetItem(part, layers);
+        CurrentLook.EditedExtraHair = edits.IsEmpty ? null : edits;
+    }
+
+    private static bool SameExtraHair(ImmutableDictionary<int, ImmutableArray<AauExtraHair>>? first, ImmutableDictionary<int, ImmutableArray<AauExtraHair>>? second)
+    {
+        if (ReferenceEquals(first, second))
+            return true;
+        if (first is null || second is null || first.Count != second.Count)
+            return false;
+
+        foreach (var (part, layers) in first)
+            if (!second.TryGetValue(part, out var other) || (layers != other && !layers.AsSpan().SequenceEqual(other.AsSpan())))
+                return false;
+
+        return true;
+    }
+
+    private static ImmutableDictionary<HairPieceIndex, int>? SavedExtendedHairPieces(CreatorLook look)
+    {
+        if (look.EditedExtraHair is not { } edits)
+            return look.ImportedExtendedHairPieces;
+
+        var selections = look.ImportedExtendedHairPieces?.ToBuilder();
+        if (look.ImportedExtendedHairPieces is { } imported)
+            foreach (var piece in imported.Keys)
+                if (edits.ContainsKey(piece.Part))
+                    selections!.Remove(piece);
+
+        foreach (var (part, layers) in edits)
+        {
+            for (int index = 0; index < layers.Length; index++)
+            {
+                int slot = layers[index].Slot;
+                if (slot <= byte.MaxValue)
+                    continue;
+
+                selections ??= ImmutableDictionary.CreateBuilder<HairPieceIndex, int>();
+                selections.Add(new(part, index), slot);
+            }
+        }
+
+        return selections is { Count: > 0 } ? selections.ToImmutable() : null;
+    }
 
     internal ImmutableArray<CharacterAccessory> Accessories => CurrentLook.Accessories;
 

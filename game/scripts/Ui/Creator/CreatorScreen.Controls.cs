@@ -435,34 +435,22 @@ public partial class CreatorScreen
                 CloseCreatorPopover(false);
                 foreach (var tab in parts.GetChildren().OfType<Button>())
                     StyleTab(tab, tab == button);
-                _continuousControls.RemoveAll(hairOptions.IsAncestorOf);
-                foreach (var child in hairOptions.GetChildren())
-                {
-                    hairOptions.RemoveChild(child);
-                    child.QueueFree();
-                }
-                var propertiesParent = _properties;
-                _properties = hairOptions;
-                BuildHairOptions();
-                _properties = propertiesParent;
+                RefreshHairOptions(hairOptions);
             };
         }
 
         _properties.AddChild(hairOptions);
-        var properties = _properties;
-        _properties = hairOptions;
-        BuildHairOptions();
-        _properties = properties;
+        RefreshHairOptions(hairOptions);
     }
 
     private readonly List<bool>[] _foldedHairColors = [[], [], [], []];
 
-    private void BuildHairDye(int part, HBoxContainer toggles)
+    private void BuildHairDye(int part)
     {
         var dye = Current();
         bool gradient = dye.Stops.Length > 1;
         var horizontal = new CheckBox { Text = "Horizontal gradient", Disabled = !gradient, ButtonPressed = gradient && dye.Horizontal };
-        toggles.AddChild(horizontal);
+        _properties.AddChild(horizontal);
         horizontal.Toggled += SetHorizontal;
         var folded = _foldedHairColors[part];
         if (folded.Count > dye.Stops.Length)
@@ -627,39 +615,6 @@ public partial class CreatorScreen
                     stops = stops.SetItem(0, stops[0] with { Position = 0 });
                 Set(current with { Stops = stops, Horizontal = stops.Length > 1 && current.Horizontal }, true);
             }
-        }
-    }
-
-    private void BuildHairOptions()
-    {
-        var styles = CreatorCatalog.Hairs(_hairPartIndex);
-        var choices = styles.Select(
-            hair => new CreatorCatalog.Choice(hair.Id, hair.Name) { HasHairModel = hair.Model.Length > 0 }).ToList();
-        string hairKey = $"hair{_hairPartIndex}";
-        CatalogChoices("Hairstyle", hairKey, choices, (int)Document.Get(hairKey), SelectHair);
-        string adjustKey = $"hairAdjust{_hairPartIndex}";
-        FieldSlider(adjustKey);
-        string flipKey = $"hairFlip{_hairPartIndex}";
-        var flip = new CheckBox
-        {
-            Text = "Flip",
-            ButtonPressed = Document.Get(flipKey) != 0
-        };
-        var toggles = new HBoxContainer();
-        _properties.AddChild(toggles);
-        toggles.AddChild(flip);
-        flip.Toggled += enabled =>
-        {
-            uint flipFlag = enabled ? 1u : 0u;
-            Change(
-                document => document.Set(flipKey, flipFlag));
-        };
-        BuildHairDye(_hairPartIndex, toggles);
-
-        void SelectHair(int slot)
-        {
-            if ((int)Document.Get(hairKey) != slot)
-                Change(document => document.Set(hairKey, (uint)slot));
         }
     }
 
@@ -1148,7 +1103,7 @@ public partial class CreatorScreen
                 }));
     }
 
-    private void FieldSlider(string key)
+    private void FieldSlider(string key, uint? initial = null, Action<uint>? apply = null, int? maximum = null)
     {
         var field = CreatorDocument.FieldsByKey[key];
         var row = new HBoxContainer();
@@ -1158,11 +1113,11 @@ public partial class CreatorScreen
         var label = Text(row, caption, ChromeControlFontSize);
         label.CustomMinimumSize = new(SliderLabelWidth, CreatorRowHeight);
         label.VerticalAlignment = VerticalAlignment.Center;
-        uint current = Document.Get(key);
+        uint current = initial ?? Document.Get(key);
         var slider = new HSlider
         {
             MinValue = 0,
-            MaxValue = field.Maximum,
+            MaxValue = maximum ?? field.Maximum,
             Step = 1,
             Value = current,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -1171,7 +1126,7 @@ public partial class CreatorScreen
         var valueInput = new SpinBox
         {
             MinValue = 0,
-            MaxValue = field.Maximum,
+            MaxValue = maximum ?? field.Maximum,
             Step = 1,
             Value = current,
             CustomMinimumSize = new(SliderNumberWidth, CreatorRowHeight)
@@ -1196,23 +1151,21 @@ public partial class CreatorScreen
         slider.ValueChanged += sliderValue =>
         {
             valueInput.SetValueNoSignal(sliderValue);
-            Change(
-                d =>
-                {
-                    uint sliderFieldValue = (uint)sliderValue;
-                    d.Set(key, sliderFieldValue);
-                });
+            SetAmount((uint)sliderValue);
         };
         valueInput.ValueChanged += inputValue =>
         {
             slider.SetValueNoSignal(inputValue);
-            Change(
-                d =>
-                {
-                    uint inputFieldValue = (uint)inputValue;
-                    d.Set(key, inputFieldValue);
-                });
+            SetAmount((uint)inputValue);
         };
+
+        void SetAmount(uint amount)
+        {
+            if (apply is null)
+                Change(document => document.Set(key, amount));
+            else
+                apply(amount);
+        }
     }
 
     private void ColorField(string key)

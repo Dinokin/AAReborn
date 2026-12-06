@@ -42,6 +42,7 @@ internal sealed partial class CreatorDocument
         {
             int lookIndex = index + 1;
             var alternate = ReadStyle(imported, projectionBase, style, snapshot.Member.HairForLook(lookIndex, style.NativeData.Length == 0));
+            alternate.Look.ImportedExtendedHairPieces = snapshot.Member.ExtendedHairPieces?.GetValueOrDefault(lookIndex);
             alternate.Look.Accessories = snapshot.Member.AccessoriesForLook(lookIndex);
 
             return alternate;
@@ -88,7 +89,7 @@ internal sealed partial class CreatorDocument
         return ToMember(_defaultLook);
     }
 
-    private RosterMember ToMember(CreatorLook look, string filename = "")
+    private RosterMember ToMember(CreatorLook look, string filename = "", bool saving = false)
     {
         if (look.Gender is not (0 or 1) || look.Wardrobe.Length != CharacterAppearanceState.OutfitSlotCount)
             throw new InvalidDataException("Invalid character data.");
@@ -97,6 +98,7 @@ internal sealed partial class CreatorDocument
         if (look != _defaultLook && _importedAssets?.Value is { Length: > 0 } packed)
             assets = assets.Length == 0 ? packed : [.. packed, .. assets];
 
+        var extendedHairPieces = saving ? SavedExtendedHairPieces(look) : look.ImportedExtendedHairPieces;
         var member = new RosterMember(Family, Given, look.Gender, 0, "", filename)
         {
             Wardrobe = look.Wardrobe.ToArray(),
@@ -105,6 +107,8 @@ internal sealed partial class CreatorDocument
             Personality = Personality,
             EditedAauEyes = look.EyeEdits,
             EditedHairHighlight = look.EditedHairHighlight,
+            EditedExtraHair = look.EditedExtraHair,
+            ExtendedHairPieces = extendedHairPieces is null ? null : ImmutableDictionary<int, ImmutableDictionary<HairPieceIndex, int>>.Empty.Add(0, extendedHairPieces),
             EditedTan = look.TanEdits,
             Appearance = Appearance,
             AccessoriesByLook = look.Accessories.IsEmpty ? null : ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>.Empty.Add(0, look.Accessories),
@@ -141,7 +145,7 @@ internal sealed partial class CreatorDocument
     internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris, byte[]? existingCard)
     {
         AauCardMetadata.ValidateCardAssets(EmbeddedAssets);
-        var member = ToBaseMember();
+        var member = ToMember(_defaultLook, saving: true);
         byte[] native = member.NativeCard!;
         int preview = RosterCard.PreviewLength(native);
         int sourcePreview = ImportedCard.Length == 0 ? 0 : RosterCard.PreviewLength(ImportedCard);
@@ -161,16 +165,19 @@ internal sealed partial class CreatorDocument
         var packedAssets = baseMetadata?.Blobs;
         var alternates = new List<AauStyleWrite>(_alternateStyles.Length);
         var extendedHair = member.ExtendedHair;
+        var extendedHairPieces = member.ExtendedHairPieces;
         var accessories = member.AccessoriesByLook;
         int lookIndex = 1;
         bool refreshAssets = _defaultLook.HasEditedAssetReferences || MissingPackedHighlight(baseMetadata);
         foreach (var alternate in _alternateStyles)
         {
             var appearanceChunk = AppearanceChunk(alternate.Look);
-            var style = ToMember(alternate.Look);
+            var style = ToMember(alternate.Look, saving: true);
             var styleCard = style.NativeCard!;
             if (style.ExtendedHair is not null)
                 extendedHair = (extendedHair ?? ImmutableDictionary<int, ExtendedHairSlots>.Empty).Add(lookIndex, style.HairForLook(0));
+            if (style.ExtendedHairPieces is { } pieceLooks)
+                extendedHairPieces = (extendedHairPieces ?? ImmutableDictionary<int, ImmutableDictionary<HairPieceIndex, int>>.Empty).Add(lookIndex, pieceLooks[0]);
             if (!alternate.Look.Accessories.IsEmpty)
                 accessories = (accessories ?? ImmutableDictionary<int, ImmutableArray<CharacterAccessory>>.Empty).Add(lookIndex, alternate.Look.Accessories);
 
@@ -273,8 +280,8 @@ internal sealed partial class CreatorDocument
 
         var finalChunk = AauCardMetadata.CreatorSaveChunk(aauChunk, existingCard) ?? aauChunk;
 
-        if (!ReferenceEquals(extendedHair, member.ExtendedHair) || !ReferenceEquals(accessories, member.AccessoriesByLook))
-            member = member with { ExtendedHair = extendedHair, AccessoriesByLook = accessories };
+        if (!ReferenceEquals(extendedHair, member.ExtendedHair) || !ReferenceEquals(extendedHairPieces, member.ExtendedHairPieces) || !ReferenceEquals(accessories, member.AccessoriesByLook))
+            member = member with { ExtendedHair = extendedHair, ExtendedHairPieces = extendedHairPieces, AccessoriesByLook = accessories };
 
         return new(RosterCard.WriteStandalone(member, native.AsSpan(0, preview), finalChunk, blob), looseAssets);
 
@@ -301,6 +308,9 @@ internal sealed partial class CreatorDocument
 
         if (look.TanEdits != default)
             chunk = AauCardMetadata.WriteTan(chunk, look.TanEdits);
+
+        if (look.EditedExtraHair is { } extraHair)
+            chunk = AauCardMetadata.WriteExtraHair(chunk, extraHair);
 
         return look.EyeEdits is not null || look.EditedHairHighlight is not null ? AauCardMetadata.WriteNamedTextures(chunk, look.EyeEdits, look.EditedHairHighlight) : chunk.ToArray();
     }

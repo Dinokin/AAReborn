@@ -1,5 +1,7 @@
 namespace AAReborn.Characters.Appearance;
 
+internal readonly record struct HairPieceIndex(int Part, int Index);
+
 internal readonly record struct ExtendedHairSlots(int Front, int Sides, int Back, int Extra)
 {
     internal const int Count = 4;

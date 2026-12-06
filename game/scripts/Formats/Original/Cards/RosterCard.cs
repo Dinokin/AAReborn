@@ -240,6 +240,7 @@ public static partial class RosterCard
             AuthorName = layout.Appearance?.AuthorName ?? "",
             AccessoriesByLook = layout.Appearance?.AccessoriesByLook,
             ExtendedHair = layout.Appearance?.ExtendedHair,
+            ExtendedHairPieces = layout.Appearance?.ExtendedHairPieces,
             Personality = layout.Appearance?.ExtendedPersonalityId ?? nativeFields[NativePersonalityOffset],
         };
     }

@@ -27,6 +27,15 @@ public partial class CreatorScreen
         }
 
         internal string CacheKey => _cacheKey ??= CreatorThumbnailCache.Key(CatalogField, Choice, Gender, PatternSlot);
+
+        internal bool KeepCaption { get; init; }
+
+        internal void Display(Texture2D texture)
+        {
+            Button.Icon = texture;
+            if (!KeepCaption)
+                Button.Text = "";
+        }
     }
     private readonly record struct ScrollBounds(Rect2 Visible, Rect2 Nearby, float CenterY);
     private readonly record struct ThumbnailPriority(CatalogThumbnail Thumbnail, bool Visible, bool Nearby, float Distance);
@@ -81,8 +90,7 @@ public partial class CreatorScreen
         }
         if (_thumbnailCache.ReadMemory(registration.CacheKey, _thumbnailChecksums) is { } resident)
         {
-            button.Icon = resident;
-            button.Text = "";
+            registration.Display(resident);
         }
         _catalogScrolls.Add(scroll);
         if (_thumbnailScrolls.Add(scroll))
@@ -125,8 +133,7 @@ public partial class CreatorScreen
 
             if (thumbnail.Button.Icon is null && _thumbnailCache.ReadMemory(thumbnail.CacheKey, _thumbnailChecksums) is { } resident)
             {
-                thumbnail.Button.Icon = resident;
-                thumbnail.Button.Text = "";
+                thumbnail.Display(resident);
             }
         }
 
@@ -238,8 +245,7 @@ public partial class CreatorScreen
         {
             if (thumbnail.CacheKey == request.CacheKey && ThumbnailAlive(thumbnail))
             {
-                thumbnail.Button.Icon = texture;
-                thumbnail.Button.Text = "";
+                thumbnail.Display(texture);
             }
         }
 
