@@ -24,6 +24,8 @@ internal static class PoserSceneFormat
     private const int BrowExpressionCount = 7;
     private const int MouthExpressionCount = 19;
     private const int GuidBytes = 16;
+    private const byte HasParent = 0x80;
+    private const byte HasShear = 0x40;
     private static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
     private static readonly UTF8Encoding Encoding = new(false, true);
 
@@ -36,11 +38,23 @@ internal static class PoserSceneFormat
         Span<byte> id = stackalloc byte[GuidBytes];
         foreach (var item in items)
         {
-            ValidateIdentity(identities, item.Id);
+            ValidateIdentity(identities, item.Id, item.ParentId);
             ValidateItem(item);
             item.Id.TryWriteBytes(id);
             writer.Write(id);
-            writer.Write((byte)item.Kind);
+            byte kind = (byte)item.Kind;
+            if (item.ParentId != Guid.Empty)
+                kind |= HasParent;
+            if (item.Shear != Vector3.Zero)
+                kind |= HasShear;
+            writer.Write(kind);
+            if (item.ParentId != Guid.Empty)
+            {
+                item.ParentId.TryWriteBytes(id);
+                writer.Write(id);
+            }
+            if (item.Shear != Vector3.Zero)
+                WriteVector(writer, item.Shear);
             writer.Write(item.Name);
             WriteVector(writer, item.Position);
             WriteVector(writer, item.Rotation);
@@ -94,16 +108,28 @@ internal static class PoserSceneFormat
         for (int index = 0; index < items.Length; index++)
         {
             stream.ReadExactly(id);
+            var identity = new Guid(id);
+            byte kind = reader.ReadByte();
+            Guid parent = Guid.Empty;
+            if ((kind & HasParent) != 0)
+            {
+                stream.ReadExactly(id);
+                parent = new Guid(id);
+                if (parent == Guid.Empty)
+                    throw new InvalidDataException("Invalid Poser parent ID.");
+            }
+            ValidateIdentity(identities, identity, parent);
             var item = new PoserItem
             {
-                Id = new Guid(id),
-                Kind = (PoserItemKind)reader.ReadByte(),
+                Id = identity,
+                ParentId = parent,
+                Kind = (PoserItemKind)(kind & ~(HasParent | HasShear)),
+                Shear = (kind & HasShear) != 0 ? ReadVector(reader) : Vector3.Zero,
                 Name = reader.ReadString(),
                 Position = ReadVector(reader),
                 Rotation = ReadVector(reader),
                 Scale = ReadVector(reader)
             };
-            ValidateIdentity(identities, item.Id);
             items[index] = item.Kind switch
             {
                 PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories) },
@@ -121,15 +147,17 @@ internal static class PoserSceneFormat
         return items;
     }
 
-    private static void ValidateIdentity(HashSet<Guid> identities, Guid id)
+    private static void ValidateIdentity(HashSet<Guid> identities, Guid id, Guid parent)
     {
+        if (parent != Guid.Empty && !identities.Contains(parent))
+            throw new InvalidDataException("A scene item's parent must precede it in the scene.");
         if (id == Guid.Empty || !identities.Add(id))
             throw new InvalidDataException("Invalid or duplicate Poser item ID.");
     }
 
     private static void ValidateItem(PoserItem item)
     {
-        if (!item.Position.IsFinite() || !item.Rotation.IsFinite() || !item.Scale.IsFinite())
+        if (!item.Position.IsFinite() || !item.Rotation.IsFinite() || !item.Scale.IsFinite() || !item.Shear.IsFinite() || item.Scale.X == 0 || item.Scale.Y == 0 || item.Scale.Z == 0)
             throw new InvalidDataException("Invalid Poser item transform.");
         if (item.Kind == PoserItemKind.Camera && (!float.IsFinite(item.Fov) || item.Fov is <= 0 or >= 180 || item.Output.X is < PoserItem.MinimumOutputDimension or > PoserItem.MaximumOutputDimension || item.Output.Y is < PoserItem.MinimumOutputDimension or > PoserItem.MaximumOutputDimension))
             throw new InvalidDataException("Invalid Poser camera lens or output dimensions.");

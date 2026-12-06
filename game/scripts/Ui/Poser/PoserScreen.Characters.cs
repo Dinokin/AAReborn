@@ -11,7 +11,7 @@ public partial class PoserScreen
 {
     private CardSheet? _characterSheet;
 
-    private void OpenCharacterBrowser()
+    private void OpenCharacterBrowser(Guid parent)
     {
         CharacterCardBrowser.Open(OpenSheet, AddCharacter);
 
@@ -24,7 +24,7 @@ public partial class PoserScreen
         void AddCharacter(CharacterCard card)
         {
             string name = $"{card.Member.Family} {card.Member.Given}".Trim();
-            var item = new PoserItem { Kind = PoserItemKind.Character, Source = card.Path, Name = name.Length == 0 ? Path.GetFileNameWithoutExtension(card.Path) : name };
+            var item = new PoserItem { ParentId = parent, Kind = PoserItemKind.Character, Source = card.Path, Name = name.Length == 0 ? Path.GetFileNameWithoutExtension(card.Path) : name };
             AddItem(item, BuildCharacter(item));
         }
     }

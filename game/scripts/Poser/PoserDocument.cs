@@ -22,11 +22,13 @@ internal sealed record PoserItem
     internal const int MaximumOutputDimension = 8192;
 
     internal Guid Id { get; init; } = Guid.NewGuid();
+    internal Guid ParentId { get; init; }
     internal PoserItemKind Kind { get; init; }
     internal string Name { get; init; } = "";
     internal Vector3 Position { get; init; }
     internal Vector3 Rotation { get; init; }
     internal Vector3 Scale { get; init; } = Vector3.One;
+    internal Vector3 Shear { get; init; }
     internal string Source { get; init; } = "";
     internal string HostSource { get; init; } = "";
     internal PoserPose Pose { get; init; } = new();
@@ -35,6 +37,27 @@ internal sealed record PoserItem
     internal float Intensity { get; init; } = 1f;
     internal float Fov { get; init; } = 45f;
     internal Vector2I Output { get; init; } = new(1920, 1080);
+
+    internal Transform3D LocalTransform => new(Basis.FromEuler(Rotation * (Mathf.Pi / 180)) * new Basis(
+        new Vector3(Scale.X, 0, 0), new Vector3(Shear.X, Scale.Y, 0), new Vector3(Shear.Y, Shear.Z, Scale.Z)), Position);
+
+    internal PoserItem RelativeTo(Guid parentId, Transform3D local)
+    {
+        // A rotated child under a nonuniformly scaled parent can need shear to keep its world pose.
+        var axes = local.Basis.Orthonormalized();
+        if (axes.Determinant() < 0)
+            axes.X = -axes.X;
+        var stretch = axes.Transposed() * local.Basis;
+
+        return this with
+        {
+            ParentId = parentId,
+            Position = local.Origin,
+            Rotation = axes.GetEuler() * (180 / Mathf.Pi),
+            Scale = new(stretch.X.X, stretch.Y.Y, stretch.Z.Z),
+            Shear = new(stretch.Y.X, stretch.Z.X, stretch.Z.Y)
+        };
+    }
 
     internal static bool IsDocumentSource(string source)
     {

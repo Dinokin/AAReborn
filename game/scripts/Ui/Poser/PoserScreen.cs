@@ -75,6 +75,7 @@ public partial class PoserScreen : Control
         _treeRoot.SetSelectable(0, false);
         _tree.ItemSelected += TreeSelection;
         _tree.GuiInput += HierarchyInput;
+        _tree.SetDragForwarding(Callable.From<Vector2, Variant>(DragItem), Callable.From<Vector2, Variant, bool>(CanDropItem), Callable.From<Vector2, Variant>(DropItem));
         AddChild(_menu);
         foreach (var kind in Enum.GetValues<PoserItemKind>())
             _menu.AddItem(AddCaption(kind), (int)kind);
@@ -155,36 +156,39 @@ public partial class PoserScreen : Control
     private void HierarchyInput(InputEvent input)
     {
         TrackHierarchyTouch(input);
-        if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+        if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } click)
             return;
 
         var position = GetViewport().GuiEmbedSubwindows ? (Vector2I)GetViewport().GetMousePosition() : DisplayServer.MouseGetPosition();
-        OpenHierarchyMenu(position);
+        OpenHierarchyMenu(position, click.Position);
         _tree.AcceptEvent();
     }
 
-    private void OpenHierarchyMenu(Vector2I position)
+    private void OpenHierarchyMenu(Vector2I position, Vector2 treePosition)
     {
         EndInteraction();
+        _menuParent = ParentAt(treePosition)?.Item.Id ?? Guid.Empty;
         _menu.ResetSize();
         _menu.Popup(new Rect2I(position, Vector2I.Zero));
     }
 
     private void AddFromMenu(long id)
     {
+        var parent = _menuParent;
+        _menuParent = Guid.Empty;
         switch ((PoserItemKind)id)
         {
             case PoserItemKind.Object:
-                ChooseObject();
+                ChooseObject(parent);
                 break;
             case PoserItemKind.Character:
-                OpenCharacterBrowser();
+                OpenCharacterBrowser(parent);
                 break;
             case PoserItemKind.Light:
-                AddLight();
+                AddLight(parent);
                 break;
             case PoserItemKind.Camera:
-                AddCamera();
+                AddCamera(parent);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(id));
