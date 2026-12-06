@@ -1,6 +1,11 @@
 shader_type spatial;
 // Native tears have submesh flag0x06: SRCALPHA / ONE, with depth writes off.
+#ifdef CHARACTER_STAGE_LIGHTING
+#include "res://game/shaders/poser_character_lighting.gdshaderinc"
+render_mode blend_add, depth_draw_never, cull_disabled;
+#else
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+#endif
 
 uniform sampler2D decal : hint_default_white, filter_linear, repeat_enable;
 uniform vec3 diffuse = vec3(1.0);
@@ -17,6 +22,13 @@ void fragment() {
 	vec3 tinted_rgb = pixel.rgb * diffuse;
 	vec3 minimum_rgb = vec3(0.0);
 	vec3 maximum_rgb = vec3(1.0);
+#ifdef CHARACTER_STAGE_LIGHTING
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+	poser_surface(clamp(tinted_rgb, minimum_rgb, maximum_rgb), ALBEDO, METALLIC, EMISSION);
+#else
 	ALBEDO = clamp(tinted_rgb, minimum_rgb, maximum_rgb);
+#endif
 	ALPHA = alpha;
 }

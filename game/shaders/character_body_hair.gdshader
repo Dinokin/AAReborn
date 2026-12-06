@@ -1,5 +1,10 @@
 shader_type spatial;
+#ifdef CHARACTER_STAGE_LIGHTING
+#include "res://game/shaders/poser_character_lighting.gdshaderinc"
+render_mode blend_mix, cull_disabled, depth_draw_always;
+#else
 render_mode blend_mix, unshaded, fog_disabled, cull_disabled, depth_draw_always;
+#endif
 
 uniform sampler2D hair_mask : hint_default_transparent, filter_linear_mipmap, repeat_enable;
 uniform sampler2D sharp_hair_mask : hint_default_transparent, filter_linear, repeat_enable;
@@ -16,6 +21,13 @@ void fragment() {
 	if ((!two_sided && FRONT_FACING) || hair.a <= 0.0) {
 		discard;
 	}
+#ifdef CHARACTER_STAGE_LIGHTING
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+	poser_surface(hair.rgb, ALBEDO, METALLIC, EMISSION);
+#else
 	ALBEDO = hair.rgb;
+#endif
 	ALPHA = hair.a;
 }

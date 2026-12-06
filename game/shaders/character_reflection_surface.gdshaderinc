@@ -1,4 +1,12 @@
+#if defined(CHARACTER_STAGE_LIGHTING) && !defined(CHARACTER_REFLECTION_MULTIPLY)
+#include "res://game/shaders/poser_character_lighting.gdshaderinc"
+render_mode depth_draw_never, cull_disabled;
+#else
 render_mode unshaded, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+#ifdef CHARACTER_STAGE_LIGHTING
+#include "res://game/shaders/color_space.gdshaderinc"
+#endif
+#endif
 
 uniform sampler2D reflection_mask : hint_default_white, filter_linear, repeat_enable;
 uniform sampler2D reflection_map : hint_default_black, filter_linear, repeat_enable;
@@ -42,9 +50,21 @@ void fragment() {
 	vec3 reflected = clamp((shine - mask.rgb) * diffuse, vec3(0.0), vec3(1.0));
 #ifdef CHARACTER_REFLECTION_MULTIPLY
 	ALBEDO = vec3(1.0) - reflected;
+#ifdef CHARACTER_STAGE_LIGHTING
+	if (!OUTPUT_IS_SRGB) {
+		ALBEDO = srgb_to_linear(ALBEDO);
+	}
+#endif
 	ALPHA = 1.0;
 #else
+#ifdef CHARACTER_STAGE_LIGHTING
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+	poser_surface(reflected, ALBEDO, METALLIC, EMISSION);
+#else
 	ALBEDO = reflected;
+#endif
 	ALPHA = alpha;
 #endif
 }

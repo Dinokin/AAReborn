@@ -1,7 +1,9 @@
 #ifdef CHARACTER_STAGE_LIGHTING
-#include "res://game/shaders/color_space.gdshaderinc"
-#endif
+#include "res://game/shaders/poser_character_lighting.gdshaderinc"
+render_mode cull_back;
+#else
 render_mode unshaded, fog_disabled, cull_back;
+#endif
 #if defined(CHARACTER_STENCIL_READ) || defined(CHARACTER_ORDERED_DRAW)
 render_mode depth_draw_always;
 #endif
@@ -60,7 +62,7 @@ void fragment() {
 	if (alpha_cutoff > 0.0 && texture(decal, UV).a < alpha_cutoff)
 		discard;
 #ifdef CHARACTER_STAGE_LIGHTING
-	ALBEDO = OUTPUT_IS_SRGB ? edge_color.rgb : srgb_to_linear(edge_color.rgb);
+	poser_surface(edge_color.rgb, ALBEDO, METALLIC, EMISSION);
 #else
 	ALBEDO = edge_color.rgb;
 #endif
