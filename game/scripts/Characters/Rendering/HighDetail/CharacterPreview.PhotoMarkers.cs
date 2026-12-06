@@ -11,7 +11,7 @@ public partial class CharacterPreview
     private static readonly Color SelectedMarker = new(.48f, .94f, .81f);
     private static readonly string[] MainPhotoJoints =
     [
-        "a01_J_Neck_03", "a01_J_Spin_020", "a01_J_Spin_010", "a01_J_Hip_010",
+        "a01_J_Neck_03", "a01_J_Spin_020", "a01_J_Spin_010", "a01_J_Hip_010", "a01_J_Kosi_020",
         "a01_J_ArmL_01", "a01_J_UdeL_01", "a01_J_HandL_01",
         "a01_J_ArmR_01", "a01_J_UdeR_01", "a01_J_HandR_01",
         "a01_J_UplegL_010", "a01_J_LegL_01", "a01_J_FootL_02",
