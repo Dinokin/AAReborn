@@ -38,7 +38,7 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
         if (StockIrisIndex(name) < 0 || char.ToUpperInvariant(name[0]) != (gender == 0 ? 'S' : 'A') || PackedTexture(name) is not { } packed)
             return false;
 
-        byte[]? external = embedded ?? Assets.Instance?.ReadDataFile($"{IrisDirectory}/{name}");
+        byte[]? external = embedded ?? Assets.Instance?.ReadDataFile($"{IrisDirectory}/{name}", optional: true);
 
         return external is null || external.AsSpan().SequenceEqual(packed);
     }
@@ -54,7 +54,7 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
 
     private static byte[]? PackedTexture(string name)
     {
-        return Assets.Instance?.ReadGlobalTexture(name) ?? Assets.Instance?.ReadMember(StockIrisArchive, name) ?? Assets.Instance?.ReadRegisteredMember("jg2e03_", name);
+        return Assets.Instance?.ReadGlobalTexture(name) ?? Assets.Instance?.ReadMember(StockIrisArchive, name, optional: true) ?? Assets.Instance?.ReadRegisteredMember("jg2e03_", name, optional: true);
     }
 
     internal static CharacterExternalTextures Resolve(NativeEyeTexturePaths selections, CardModelOverrides? overrides)
@@ -79,7 +79,7 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
         if (edited is not null)
             return edited;
 
-        byte[]? textureBytes = overrides?.ReadLooseAsset(path) ?? Assets.Instance.ReadDataFile(path);
+        byte[]? textureBytes = overrides is null ? Assets.Instance.ReadDataFile(path) : overrides.ReadLooseAsset(path);
 
         return textureBytes is null ? null : new AssetFile(name, textureBytes);
     }

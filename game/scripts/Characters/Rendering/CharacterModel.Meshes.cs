@@ -34,7 +34,7 @@ internal static partial class CharacterModel
 
     private static AssetFile? ReadModelAsset(string pack, string name, string? registry, CardModelOverrides? overrides)
     {
-        var file = ReadMember(pack);
+        var file = ReadModelMember(pack, name, overrides, optional: registry is not null);
         if (file is not null || registry is null)
             return file;
 
@@ -42,24 +42,31 @@ internal static partial class CharacterModel
         {
             var resolved = overrides.ResolveArchive(pack, name);
             if (!resolved.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase) || !resolved.Member.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                if (resolved.Pack.Length != 0 && resolved.Member.Length != 0)
+                    Assets.Instance.ReportMissingAsset(resolved.Member, resolved.Pack);
+
                 return null;
+            }
         }
 
         foreach (string candidate in Assets.Instance.MemberPacks(registry, name))
         {
-            if (ReadMember(candidate) is { } member)
+            if (ReadModelMember(candidate, name, overrides, optional: true) is { } member)
                 return member;
         }
 
+        Assets.Instance.ReportMissingAsset(name, pack);
+
         return null;
+    }
 
-        AssetFile? ReadMember(string archive)
-        {
-            if (overrides is not null)
-                return overrides.ReadArchive(archive, name);
+    private static AssetFile? ReadModelMember(string archive, string name, CardModelOverrides? overrides, bool optional)
+    {
+        if (overrides is not null)
+            return overrides.ReadArchive(archive, name, optional);
 
-            return Assets.Instance.ReadMember(archive, name) is { } registeredMemberBytes ? new AssetFile(name, registeredMemberBytes) : null;
-        }
+        return Assets.Instance.ReadMember(archive, name, optional) is { } bytes ? new AssetFile(name, bytes) : null;
     }
 
     private static XxModel ParseModelAsset(string name, AssetFile? file, CardModelOverrides? overrides)
@@ -157,7 +164,7 @@ internal static partial class CharacterModel
                     return null;
 
                 foreach (var row in OriginalHairCatalog.Stock(stock))
-                    if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion) is { } part)
+                    if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion, optional: slot == 0) is { } part)
                         return part;
             }
 
@@ -171,7 +178,7 @@ internal static partial class CharacterModel
             return null;
         }
 
-        HairPart? ReadPart(string archive, string template, string motionTemplate)
+        HairPart? ReadPart(string archive, string template, string motionTemplate, bool optional = false)
         {
             string archiveDetailSuffix = lowDetail ? "l" : "";
             string pack = archive.Replace("%s", archiveDetailSuffix, StringComparison.Ordinal);
@@ -180,11 +187,7 @@ internal static partial class CharacterModel
             string modelPrefix = lowDetail ? "L" : "AS";
             string name = template.Replace("%s", modelPrefix, StringComparison.Ordinal)
                 .Replace("%02d", flipSuffix, StringComparison.Ordinal);
-            var hair = ReadModelAsset(
-                pack,
-                name,
-                null,
-                overrides);
+            var hair = ReadModelMember(pack, name, overrides, optional);
             if (hair is null)
             {
                 return null;

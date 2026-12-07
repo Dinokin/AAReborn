@@ -51,7 +51,7 @@ internal sealed partial class CardModelOverrides
         return wildcard is null ? new ArchiveMember(archive, member) : new ArchiveMember(ArchiveName(wildcard.TargetArchive), wildcard.TargetMember);
     }
 
-    internal AssetFile? ReadArchive(string pack, string member)
+    internal AssetFile? ReadArchive(string pack, string member, bool optional = false)
     {
         var resolved = ResolveArchive(pack, member);
         // AAU forwards empty redirect targets to the archive reader, making the original member unavailable.
@@ -71,7 +71,7 @@ internal sealed partial class CardModelOverrides
             };
         }
         byte[]? global = CharacterTextureFormat.IsSupported(resolved.Member) ? Assets.Instance.ReadGlobalTexture(resolved.Member) : null;
-        byte[]? bytes = global ?? Assets.Instance.ReadMember(resolved.Pack, resolved.Member);
+        byte[]? bytes = global ?? Assets.Instance.ReadMember(resolved.Pack, resolved.Member, optional);
         bool redirected = !resolved.Pack.Equals(ArchiveName(pack), StringComparison.OrdinalIgnoreCase) ||
             !resolved.Member.Equals(member, StringComparison.OrdinalIgnoreCase);
 
@@ -88,7 +88,7 @@ internal sealed partial class CardModelOverrides
         foreach (string extension in CharacterTextureFormat.Extensions)
         {
             string path = stem + extension;
-            if (ReadOverride(path) is { } bytes)
+            if (ReadOverride(path, optional: true) is { } bytes)
                 return new AssetFile(path, bytes);
         }
 

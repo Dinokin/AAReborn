@@ -82,6 +82,7 @@ public partial class GameRoot : Control
         _fade = transitionLayer.GetNode<ColorRect>("Fade");
         transitionLayer.AddChild(_notifications);
         transitionLayer.MoveChild(_notifications, _fade.GetIndex());
+        Assets.Instance.MissingAsset += ShowMissingAsset;
 
         var background = Assets.Instance.Texture("sp_14_00_00.bmp");
         _quitPanel = Assets.Instance.Texture("sp_02_00_00.tga");
@@ -105,7 +106,6 @@ public partial class GameRoot : Control
         GameSession.Instance.CatalogChanged += _menu.RefreshLoadAvailability;
         GameSession.Instance.ModuleNotice += _notifications.ShowNotice;
         GameSession.Instance.ModuleEncounterRequested += OpenModuleEncounter;
-        Assets.Instance.MissingClothingPattern += _notifications.ShowNoticeIfAbsent;
         GameSettings.Instance.ValueChanged += ApplySoundSettings;
         _subscribed = true;
         _menu.RefreshLoadAvailability();
@@ -118,17 +118,31 @@ public partial class GameRoot : Control
 
     public override void _ExitTree()
     {
+        Assets.Instance.MissingAsset -= ShowMissingAsset;
         if (_subscribed)
         {
             GameSession.Instance.CatalogChanged -= _menu.RefreshLoadAvailability;
             GameSession.Instance.ModuleNotice -= _notifications.ShowNotice;
             GameSession.Instance.ModuleEncounterRequested -= OpenModuleEncounter;
-            Assets.Instance.MissingClothingPattern -= _notifications.ShowNoticeIfAbsent;
             GameSettings.Instance.ValueChanged -= ApplySoundSettings;
         }
         if (_cursor is not null)
         {
             Input.SetCustomMouseCursor(null);
+        }
+    }
+
+    private void ShowMissingAsset(string path)
+    {
+        if (OS.GetThreadCallerId() == OS.GetMainThreadId())
+            ShowNotice();
+        else
+            Callable.From(ShowNotice).CallDeferred();
+
+        void ShowNotice()
+        {
+            if (IsInstanceValid(_notifications) && _notifications.IsInsideTree())
+                _notifications.ShowNoticeIfAbsent($"Asset not found: {path}");
         }
     }
 

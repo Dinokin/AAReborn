@@ -742,7 +742,7 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        var table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_02.lst") ??
+        var table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_02.lst", optional: true) ??
             Assets.Instance.ReadRegisteredMember("jg2p00_", "jg2_00_00_02.lst");
         if (table is null)
         {
@@ -758,7 +758,7 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        var cameraBytes = Assets.Instance.ReadMember("jg2p01_00_00", name) ??
+        var cameraBytes = Assets.Instance.ReadMember("jg2p01_00_00", name, optional: true) ??
             Assets.Instance.ReadRegisteredMember("jg2p01_", name);
         if (cameraBytes is null || CharacterConversationCamera.Read(cameraBytes) is not { } native ||
             native.Fov <= 0 || native.Fov >= Mathf.Pi)
