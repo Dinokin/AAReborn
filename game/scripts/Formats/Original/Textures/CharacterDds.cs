@@ -33,7 +33,7 @@ internal static class CharacterDds
     private const int SignatureBytes = 4;
     private const uint MipmapReduction = 2;
 
-    internal static Error Load(Image image, byte[] ddsBytes)
+    internal static Error Load(Image image, byte[] ddsBytes, bool keepCompressed = false)
     {
         // Legacy 2D DXT files can declare fewer mip levels than their payload contains.
         // Godot requires a complete chain when mipmaps are enabled. DDS header layout:
@@ -95,12 +95,13 @@ internal static class CharacterDds
                     Write(ddsBytes, HeaderFlagsOffset, singleLevelHeaderFlags);
                     uint singleLevelSurfaceFlags = Read(ddsBytes, SurfaceFlagsOffset) & ~MipmapSurfaceFlags;
                     Write(ddsBytes, SurfaceFlagsOffset, singleLevelSurfaceFlags);
+                    keepCompressed = false;
                 }
             }
         }
         var decodeResult = image.LoadDdsFromBuffer(ddsBytes);
 
-        return decodeResult == Error.Ok && image.IsCompressed() ? image.Decompress() : decodeResult;
+        return decodeResult == Error.Ok && !keepCompressed && image.IsCompressed() ? image.Decompress() : decodeResult;
     }
 
     private static uint Read(byte[] ddsBytes, int byteOffset)
