@@ -80,9 +80,9 @@ public partial class PoserScreen
             return;
 
         EndInteraction();
-        var local = entry.Pivot.GlobalTransform;
+        var local = AuthoredWorldTransform(entry);
         if (parent is not null)
-            local = parent.Pivot.GlobalTransform.AffineInverse() * local;
+            local = AuthoredWorldTransform(parent).AffineInverse() * local;
         if (!local.IsFinite() || local.Basis.Determinant() == 0)
         {
             Notice("Cannot preserve this item's transform under that parent.");
@@ -93,6 +93,21 @@ public partial class PoserScreen
         MoveBranch(entry, parent, -1);
         UpdateEntry(entry, item);
         Select(entry);
+    }
+
+    private Transform3D AuthoredWorldTransform(SceneEntry entry)
+    {
+        if (_movingProps.Count == 0)
+            return entry.Pivot.GlobalTransform;
+
+        var transform = entry.Item.LocalTransform;
+        while (_byId.TryGetValue(entry.Item.ParentId, out var parent))
+        {
+            transform = parent.Item.LocalTransform * transform;
+            entry = parent;
+        }
+
+        return transform;
     }
 
     private void MoveBranch(SceneEntry entry, SceneEntry? parent, int index)

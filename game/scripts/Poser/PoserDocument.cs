@@ -32,10 +32,12 @@ internal sealed record PoserItem
     internal const float CameraFarDistance = 10_000f;
     internal const float MinimumFocusDistance = 0.05f;
     internal const float DefaultFocusDistance = 35f;
+    internal const float DefaultLightRange = 35f;
 
     internal Guid Id { get; init; } = Guid.NewGuid();
     internal Guid ParentId { get; init; }
     internal bool Hidden { get; init; }
+    internal bool Movable { get; init; }
     internal PoserItemKind Kind { get; init; }
     internal bool CanScale => Kind is PoserItemKind.Object or PoserItemKind.Character or PoserItemKind.Group or PoserItemKind.Effect or PoserItemKind.Surface or PoserItemKind.Haze;
     internal string Name { get; init; } = "";
@@ -52,6 +54,7 @@ internal sealed record PoserItem
     internal PoserLightKind LightKind { get; init; }
     internal Color LightColor { get; init; } = Colors.White;
     internal float Intensity { get; init; } = 1f;
+    internal float LightRange { get; init; } = DefaultLightRange;
     internal float Fov { get; init; } = 45f;
     internal float FocusDistance { get; init; } = DefaultFocusDistance;
     internal float BlurStrength { get; init; }

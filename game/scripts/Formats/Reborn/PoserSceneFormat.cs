@@ -20,6 +20,8 @@ internal static class PoserSceneFormat
 
     private const int MaximumSceneBytes = 64 * 1024 * 1024;
     private const int MaximumItems = 65536;
+    private const int HasPerformance = 1 << 28;
+    private const byte AvoidCameraObstructions = 1 << 1; // Bit zero was used by the experimental character physics toggle.
     private const int HasEnvironment = 1 << 30;
     private const int HasSkyControls = 1 << 29;
     private const int MaximumJoints = 4096;
@@ -45,7 +47,7 @@ internal static class PoserSceneFormat
         using var writer = new BinaryWriter(stream, Encoding, true);
         writer.Write(Signature);
         bool hasEnvironment = scene.Environment != PoserEnvironment.Default;
-        writer.Write(CheckCount(scene.Items.Count, MaximumItems) | (hasEnvironment ? HasEnvironment | HasSkyControls : 0));
+        writer.Write(CheckCount(scene.Items.Count, MaximumItems) | (scene.Performance is null ? 0 : HasPerformance) | (hasEnvironment ? HasEnvironment | HasSkyControls : 0));
         var identities = new HashSet<Guid>(scene.Items.Count);
         Span<byte> id = stackalloc byte[GuidBytes];
         foreach (var item in scene.Items)
@@ -61,8 +63,9 @@ internal static class PoserSceneFormat
                 kind |= HasShear;
             if (item.Hidden)
                 kind |= Hidden;
-            if (item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed) ||
-                item.Kind == PoserItemKind.Camera && (item.FocusDistance != PoserItem.DefaultFocusDistance || item.BlurStrength != 0))
+            if (item.Kind == PoserItemKind.Object && item.Movable || item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed) ||
+                item.Kind == PoserItemKind.Camera && (item.FocusDistance != PoserItem.DefaultFocusDistance || item.BlurStrength != 0) ||
+                item.Kind == PoserItemKind.Light && item.LightKind is PoserLightKind.Point or PoserLightKind.Spot && item.LightRange != PoserItem.DefaultLightRange)
                 kind |= HasItemSettings;
             writer.Write(kind);
             if (item.ParentId != Guid.Empty)
@@ -100,6 +103,8 @@ internal static class PoserSceneFormat
                     writer.Write(item.Intensity);
                     if (item.LightKind == PoserLightKind.Spot)
                         writer.Write(item.Fov);
+                    if ((kind & HasItemSettings) != 0)
+                        writer.Write(item.LightRange);
                     break;
                 case PoserItemKind.Camera:
                     writer.Write(item.Fov);
@@ -151,6 +156,27 @@ internal static class PoserSceneFormat
             if (stream.Position > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
         }
+        if (scene.Performance is { } performance)
+        {
+            ValidatePerformance(performance, scene.Items);
+            writer.Write(performance.Performer.ToByteArray());
+            writer.Write(performance.Camera.ToByteArray());
+            writer.Write(performance.AvoidObstructions ? AvoidCameraObstructions : (byte)0);
+            foreach (var track in Enum.GetValues<PerformanceTrack>())
+                WriteSource(writer, performance.Source(track), directories, preferScene: true);
+            if (stream.Position > MaximumSceneBytes)
+                throw new InvalidDataException("Poser scene is too large.");
+        }
+    }
+
+    private static void ValidatePerformance(PoserPerformance performance, IReadOnlyList<PoserItem> items)
+    {
+        if (!items.Any(item => item.Id == performance.Performer && item.Kind == PoserItemKind.Character))
+            throw new InvalidDataException("Invalid MMD performer.");
+        if (performance.Camera != Guid.Empty && !items.Any(item => item.Id == performance.Camera && item.Kind == PoserItemKind.Camera))
+            throw new InvalidDataException("Invalid MMD camera.");
+        if (performance.Camera == Guid.Empty && performance.CameraMotion.Length != 0)
+            throw new InvalidDataException("The camera motion needs a camera.");
     }
 
     internal static PoserScene Read(Stream stream, Directories directories)
@@ -167,7 +193,7 @@ internal static class PoserSceneFormat
         int countAndFlags = reader.ReadInt32();
         if ((countAndFlags & HasSkyControls) != 0 && (countAndFlags & HasEnvironment) == 0)
             throw new InvalidDataException("Sky controls require an environment.");
-        var items = new PoserItem[CheckCount(countAndFlags & ~(HasEnvironment | HasSkyControls), MaximumItems)];
+        var items = new PoserItem[CheckCount(countAndFlags & ~(HasEnvironment | HasSkyControls | HasPerformance), MaximumItems)];
         var identities = new HashSet<Guid>(items.Length);
         Span<byte> id = stackalloc byte[GuidBytes];
         for (int index = 0; index < items.Length; index++)
@@ -197,13 +223,13 @@ internal static class PoserSceneFormat
                 Scale = ReadVector(reader)
             };
             bool hasSettings = (kind & HasItemSettings) != 0;
-            if (hasSettings && item.Kind is not (PoserItemKind.Character or PoserItemKind.Camera))
+            if (hasSettings && item.Kind is not (PoserItemKind.Object or PoserItemKind.Character or PoserItemKind.Camera or PoserItemKind.Light))
                 throw new InvalidDataException("Unexpected settings for this Poser item type.");
             items[index] = item.Kind switch
             {
-                PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories) },
+                PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories), Movable = hasSettings },
                 PoserItemKind.Character => ReadCharacter(item, reader, directories, hasSettings),
-                PoserItemKind.Light => ReadLight(item, reader),
+                PoserItemKind.Light => ReadLight(item, reader, hasSettings),
                 PoserItemKind.Camera => item with
                 {
                     Fov = reader.ReadSingle(),
@@ -239,10 +265,21 @@ internal static class PoserSceneFormat
                 environment = environment with { Sun = ReadCelestial(reader), Moon = ReadCelestial(reader), StarTwinkle = reader.ReadSingle(), Bloom = reader.ReadSingle(), LensFlare = reader.ReadSingle() };
             ValidateEnvironment(environment);
         }
+        PoserPerformance? performance = null;
+        if ((countAndFlags & HasPerformance) != 0)
+        {
+            stream.ReadExactly(id);
+            performance = new(new Guid(id));
+            stream.ReadExactly(id);
+            performance = performance with { Camera = new Guid(id), AvoidObstructions = (reader.ReadByte() & AvoidCameraObstructions) != 0 };
+            foreach (var track in Enum.GetValues<PerformanceTrack>())
+                performance = performance.WithSource(track, ReadSource(reader, directories));
+            ValidatePerformance(performance, items);
+        }
         if (stream.Position != stream.Length)
             throw new InvalidDataException("Unexpected data at the end of the Poser scene.");
 
-        return new(items, environment);
+        return new(items, environment, performance);
     }
 
     private static void ValidateEnvironment(PoserEnvironment environment)
@@ -335,7 +372,7 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Invalid Poser camera lens or output dimensions.");
         if (item.Kind == PoserItemKind.Camera && (item.FocusDistance is not (>= PoserItem.MinimumFocusDistance and <= PoserItem.CameraFarDistance) || item.BlurStrength is not (>= 0 and <= 1)))
             throw new InvalidDataException("Invalid Poser camera focus settings.");
-        if (item.Kind == PoserItemKind.Light && (!Enum.IsDefined(item.LightKind) || !float.IsFinite(item.Intensity) || !new Vector4(item.LightColor.R, item.LightColor.G, item.LightColor.B, item.LightColor.A).IsFinite() ||
+        if (item.Kind == PoserItemKind.Light && (!Enum.IsDefined(item.LightKind) || !float.IsFinite(item.Intensity) || !float.IsFinite(item.LightRange) || item.LightRange <= 0 || !new Vector4(item.LightColor.R, item.LightColor.G, item.LightColor.B, item.LightColor.A).IsFinite() ||
             item.LightKind == PoserLightKind.Spot && !(item.Fov is >= PoserItem.MinimumFov and <= PoserItem.MaximumFov)))
             throw new InvalidDataException("Invalid Poser light settings.");
         if (item.Kind == PoserItemKind.Character && (item.Pose.Clip < 0 || !float.IsFinite(item.Pose.Frame) || item.Pose.Frame < 0))
@@ -483,15 +520,18 @@ internal static class PoserSceneFormat
         return surface with { Deposit = deposit };
     }
 
-    private static PoserItem ReadLight(PoserItem item, BinaryReader reader)
+    private static PoserItem ReadLight(PoserItem item, BinaryReader reader, bool hasRange)
     {
         var kind = (PoserLightKind)reader.ReadByte();
+        if (hasRange && kind is not (PoserLightKind.Point or PoserLightKind.Spot))
+            throw new InvalidDataException("Unexpected range for this Poser light type.");
         return item with
         {
             LightKind = kind,
             LightColor = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
             Intensity = reader.ReadSingle(),
-            Fov = kind == PoserLightKind.Spot ? reader.ReadSingle() : item.Fov
+            Fov = kind == PoserLightKind.Spot ? reader.ReadSingle() : item.Fov,
+            LightRange = hasRange ? reader.ReadSingle() : PoserItem.DefaultLightRange
         };
     }
 

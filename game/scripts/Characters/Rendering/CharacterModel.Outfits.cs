@@ -1,6 +1,7 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Settings;
@@ -22,6 +23,8 @@ internal static partial class CharacterModel
     private sealed record OutfitBuildContext
     {
         public required EncounterClothing.Target Target { get; init; }
+        public List<MmdSkirtCloth>? DanceSkirts { get; init; }
+        public BpsModel? DanceBody { get; init; }
         public required CharacterPhysics? Physics { get; init; }
         public required Dictionary<string, Transform3D> Rig { get; init; }
         public required XxModel Legs { get; init; }
@@ -158,7 +161,7 @@ internal static partial class CharacterModel
         var bodyMeshes = preparedMaleConversation ? new List<MeshInstance3D>() : null;
         IReadOnlySet<string>? hiddenBodyMaterials = !context.Encounter ? OriginalBodyVisibility.TransparentMaterials(context.Male) : null;
         AddMeshes(garmentTarget.Model, bodyModel, bodyModel.Root, Transform3D.Identity, bodyColors, BodyVisible, context.Rig,
-            skinRig: garmentTarget.Rig, created: bodyMeshes, hiddenMaterials: hiddenBodyMaterials, editableMeshes: bodyParts, skinRigidFrames: bodyColors.KeepHiddenMeshes || layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(bodyModel));
+            skinRig: garmentTarget.Rig, created: bodyMeshes, hiddenMaterials: hiddenBodyMaterials, editableMeshes: bodyParts, skinRigidFrames: context.DanceSkirts is not null || bodyColors.KeepHiddenMeshes || layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(bodyModel));
         var conversationAccessoryMeshes = bodyMeshes?.Where(mesh => IsConversationAccessory(mesh.GetMeta(CreatorSourceFrameMetadata).AsString())).ToArray();
         if (conversationAccessoryMeshes is { Length: > 0 })
         {
@@ -207,10 +210,21 @@ internal static partial class CharacterModel
 
             var meshes = new List<MeshInstance3D>();
             AddMeshes(garmentTarget.Model, skirt, skirt.Root, Transform3D.Identity, bodyColors, buildVisibility, context.Rig,
-                skinRig: garmentTarget.Rig, created: meshes, editableMeshes: skirtParts, skinRigidFrames: bodyColors.KeepHiddenMeshes || layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(skirt));
+                skinRig: garmentTarget.Rig, created: meshes, editableMeshes: skirtParts, skinRigidFrames: context.DanceSkirts is not null || bodyColors.KeepHiddenMeshes || layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(skirt));
             if (meshes.Count > 0)
             {
-                context.Physics?.AddAccessoryCarrier(garmentTarget.Rig, ReadSkirtPhysics(), true, true);
+                if (context.DanceSkirts is { } skirts)
+                {
+                    if (context.DanceBody is { } body && ReadSkirtPhysics() is { } carrier && MmdSkirtCloth.Create(garmentTarget.Rig, meshes, carrier, body) is { } cloth)
+                    {
+                        garmentTarget.Model.AddChild(cloth);
+                        skirts.Add(cloth);
+                    }
+                }
+                else
+                {
+                    context.Physics?.AddAccessoryCarrier(garmentTarget.Rig, ReadSkirtPhysics(), true, true);
+                }
 
                 result.AnimateSkirt = context.Conversation;
 
@@ -349,7 +363,7 @@ internal static partial class CharacterModel
             var names = context.LegSelection.Frames(choice.Socks, choice.Shoes) ?? context.LegSelection.Frames(0, 0);
 
             var legVisibility = ModelVisibility(context.Legs, IsSelected, ShowReplacement);
-            AddMeshes(target.Model, context.Legs, context.Legs.Root, Transform3D.Identity, legColors, legVisibility, context.Rig, skinRig: target.Rig, created: meshes, editableMeshes: legParts, skinRigidFrames: bodyColors.KeepHiddenMeshes || layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(context.Legs));
+            AddMeshes(target.Model, context.Legs, context.Legs.Root, Transform3D.Identity, legColors, legVisibility, context.Rig, skinRig: target.Rig, created: meshes, editableMeshes: legParts, skinRigidFrames: context.DanceSkirts is not null || bodyColors.KeepHiddenMeshes || layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(context.Legs));
 
             bool IsSelected(string name)
             {

@@ -250,9 +250,14 @@ public partial class CharacterPreview
 
             var rotation = Basis.FromEuler(item.Rotation * (Mathf.Pi / 180f));
             _placement.Transform = _socket * new Transform3D(rotation * Basis.FromScale(item.Scale), item.Position);
+            ResetSwing();
+            SetPhysicsProcess(item.Physics);
+        }
+
+        internal void ResetSwing()
+        {
             _initialized = false;
             _swing.Basis = Basis.Identity;
-            SetPhysicsProcess(item.Physics);
         }
 
         public override void _Ready()

@@ -18,6 +18,7 @@ internal sealed partial class PoserCharacter : Node3D
     private Action<CharacterFaceExpression, float?> _setFace = null!;
     private Action<float, float, double> _animateFace = null!;
     private PoserPose? _applied;
+    internal CharacterModel.MotionRig? MotionRig { get; private set; }
     internal Skeleton3D Rig { get; private set; } = null!;
     internal ModelRuleTool JointTool { get; set; } = ModelRuleTool.Rotate;
     internal bool MirrorJoints { get; set; }
@@ -30,7 +31,7 @@ internal sealed partial class PoserCharacter : Node3D
     internal CreatorDocument Document { get; private init; } = null!;
     private ClothingPreviewState Clothing { get; set; }
 
-    internal static PoserCharacter Create(CreatorDocument document, PoserItem item, CharacterLightingBinding lighting)
+    internal static PoserCharacter Create(CreatorDocument document, PoserItem item, CharacterLightingBinding lighting, bool performer = false)
     {
         int previousStyle = document.StyleIndex;
         document.SelectStyle((uint)item.StyleIndex < document.StyleCount ? item.StyleIndex : 0);
@@ -40,10 +41,11 @@ internal sealed partial class PoserCharacter : Node3D
             actor.Clothing = ResolveClothing(document, item.Outfit, item.Clothing);
             var member = document.ToMember(Path.GetFileName(item.Source));
             var pose = item.Pose;
-            var controls = new CharacterModel.CreatorPreviewBinding(null, null, pose.Clip, null) { BindPhotoFace = setter => actor._setFace = setter };
+            var controls = new CharacterModel.CreatorPreviewBinding(null, null, pose.Clip, null) { BindPhotoFace = setter => actor._setFace = setter, PerformanceFace = performer ? pose.Face : null };
             var built = CharacterModel.Build(member, (int)item.Outfit, false, CharacterModel.WardrobePreviewMode.Poser, null,
                 bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
             actor.AddChild(built.Model);
+            actor.MotionRig = built.MotionRig;
             actor._animation = built.EditorAnimation ?? throw new InvalidDataException("The character's base pose animation is missing.");
             if (actor._setFace is null || actor._animateFace is null)
                 throw new InvalidDataException("The character's face animation is missing.");
@@ -54,11 +56,12 @@ internal sealed partial class PoserCharacter : Node3D
             actor._animation.PhotoJoints = actor.Adjustments;
             actor._animation.ProcessMode = ProcessModeEnum.Disabled;
             actor._chest = built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics");
-            if (actor._chest is not null)
+            if (!performer && actor._chest is not null)
                 actor._chest.ProcessMode = ProcessModeEnum.Disabled;
             actor.Rig = built.Model.GetNode<Skeleton3D>("BodyRig");
             actor._physics = built.Model.GetNode<CharacterPhysics>("CharacterPhysics");
-            actor._physics.CollectSkirtJoints(actor._skirtJoints);
+            if (!performer)
+                actor._physics.CollectSkirtJoints(actor._skirtJoints);
             actor._glute = built.Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics");
             actor.MountAccessories(member, built);
             foreach (var mesh in CharacterModel.Meshes(built.Model))
@@ -121,7 +124,7 @@ internal sealed partial class PoserCharacter : Node3D
             if (scene is null)
                 continue;
 
-            var mount = new CharacterPreview.AccessoryMount { BoneName = target.Skeleton.GetBoneName(target.Index), ProcessMode = ProcessModeEnum.Disabled };
+            var mount = new CharacterPreview.AccessoryMount { BoneName = target.Skeleton.GetBoneName(target.Index), ProcessMode = MotionRig is null ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit };
             mount.Build(item, scene.Instantiate<Node3D>());
             target.Skeleton.AddChild(mount);
             _mounts.Add(mount);
@@ -163,6 +166,17 @@ internal sealed partial class PoserCharacter : Node3D
 
     internal void Apply(PoserPose pose)
     {
+        if (MotionRig is not null)
+        {
+            if (_applied?.Face != pose.Face)
+            {
+                _setFace(pose.Face.Expression with { PhotoRightEye = pose.Face.RightEye }, pose.Face.Tongue);
+                _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
+            }
+            _applied = pose;
+            return;
+        }
+
         bool jointsChanged = _applied?.Joints != pose.Joints;
         if (jointsChanged)
         {
@@ -204,6 +218,20 @@ internal sealed partial class PoserCharacter : Node3D
             _setFace(pose.Face.Expression with { PhotoRightEye = pose.Face.RightEye }, pose.Face.Tongue);
         _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
         _applied = pose;
+    }
+
+    internal void ResetAccessoryMotion()
+    {
+        foreach (var mount in _mounts)
+            mount.ResetSwing();
+    }
+
+    internal void ApplyStillBody(PoserPose pose)
+    {
+        Adjustments.Clear();
+        foreach (var (bone, transform) in pose.Joints)
+            Adjustments.Add(bone, transform);
+        _animation.SelectClip(pose.Clip, restorePhotoPose: true, frame: pose.Frame);
     }
 
     internal void PreviewJoints()

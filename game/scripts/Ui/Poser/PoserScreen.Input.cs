@@ -38,7 +38,7 @@ public partial class PoserScreen
             _starPhase += delta;
             RenderingServer.GlobalShaderParameterSet(StarPhase, (float)_starPhase);
         }
-        if (_animatePreview || (twinkling && _previewImage is not null))
+        if (_animatePreview || ((_playing || twinkling) && _previewImage is not null))
         {
             _previewElapsed += delta;
             if (_previewElapsed >= EffectPreviewInterval)
@@ -187,6 +187,8 @@ public partial class PoserScreen
 
     private void StageInput(InputEvent input)
     {
+        if (_watchCamera)
+            return;
         if ((!_previousMouse.HasValue && _dragStart is null && PickJoint(input)) || HandleStageTouch(input))
         {
             _view.AcceptEvent();
@@ -397,6 +399,13 @@ public partial class PoserScreen
         if (next == _selected.Item)
             return;
 
+        if (_propsActive && !_draggingPropBranch)
+        {
+            RemoveProp(_selected);
+            foreach (var row in DescendantRows(_selected.Row))
+                RemoveProp(_byId[RowId(row)]);
+            _draggingPropBranch = true;
+        }
         _selected.Item = next;
         ApplyTransform(_selected);
         if (next.Kind == PoserItemKind.Camera)
@@ -431,6 +440,12 @@ public partial class PoserScreen
             if (_selected?.Visual is PoserCharacter actor && !_jointDragDelta.IsZeroApprox())
                 SaveJointChanges(actor);
             return;
+        }
+        if (_draggingPropBranch)
+        {
+            _draggingPropBranch = false;
+            if (_selected is not null)
+                RebuildPropBranch(_selected);
         }
         if (_selected is not null && _selected.Item != initial)
         {

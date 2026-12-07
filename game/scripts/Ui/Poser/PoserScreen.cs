@@ -67,6 +67,7 @@ public partial class PoserScreen : Control
         _markers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _markers.Draw += DrawJointMarkers;
         PrepareCameraPreview();
+        BuildPerformanceTimeline();
 
         var toolbar = new PanelContainer { Name = "SceneToolbar", Position = new(CreatorScreen.FloatingInset, CreatorScreen.FloatingInset) };
         AddChild(toolbar);
@@ -151,7 +152,7 @@ public partial class PoserScreen : Control
 
     private Camera3D SortingCamera()
     {
-        return _captureCamera ?? (_drawingPreview ? _shotCamera : _editor);
+        return _captureCamera ?? (_drawingPreview ? _shotCamera : _watchCamera ? _performanceCamera : _editor);
     }
 
     private void ResizeStage()

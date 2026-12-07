@@ -13,6 +13,7 @@ public partial class PoserScreen
         internal readonly Node3D Pivot = pivot;
         internal readonly TreeItem Row = row;
         internal Node3D? Visual;
+        internal PhysicsBody3D? PropBody;
         internal string Error = "";
         internal bool ExpandedForSearch;
         internal double BuildupRemainder;
@@ -22,6 +23,7 @@ public partial class PoserScreen
     {
         internal List<PoserItem>? Descendants { get; set; }
         internal PoserItem? RemovedRoot { get; set; }
+        internal PoserPerformance? RemovedPerformance { get; set; }
         internal List<WeatherLink>? UnlinkedWeather { get; set; }
     }
     private sealed record EnvironmentEdit(PoserEnvironment PreviousSky, PoserEnvironment NextSky) : SceneEdit(-1, null, null);
@@ -128,6 +130,8 @@ public partial class PoserScreen
         if (item.Effect is { } weather && weather.SurfaceTarget != Guid.Empty)
             _linkedWeather.Add(entry);
         ApplyTransform(entry);
+        if (_propsActive)
+            SetupProp(entry);
         UpdateRow(entry);
 
         return entry;
@@ -328,7 +332,7 @@ public partial class PoserScreen
     {
         var previous = entry.Item;
         entry.Item = item;
-        bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.StyleIndex != item.StyleIndex || previous.Outfit != item.Outfit || previous.Clothing != item.Clothing;
+        bool replace = replacement is not null || (entry.Visual is PoserCharacter { MotionRig: not null } && previous.Pose.Face != item.Pose.Face) || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.StyleIndex != item.StyleIndex || previous.Outfit != item.Outfit || previous.Clothing != item.Clothing;
         if (replace)
             InstallVisual(entry, replacement, previous.Source == item.Source);
         else if (item.Kind == PoserItemKind.Character && previous.Pose != item.Pose && entry.Visual is not null)
@@ -356,7 +360,7 @@ public partial class PoserScreen
         }
         else if (entry.Visual is Light3D light)
         {
-            if (previous.Intensity != item.Intensity || previous.LightColor != item.LightColor)
+            if (previous.Intensity != item.Intensity || previous.LightColor != item.LightColor || previous.LightRange != item.LightRange)
                 ApplyLight(light, item);
             if (light is SpotLight3D spot && item.Fov != previous.Fov)
                 ApplyCone(spot, item.Fov);
@@ -364,12 +368,47 @@ public partial class PoserScreen
         else if (item.Kind == PoserItemKind.Camera && (item.Fov != previous.Fov || previous.Output != item.Output) && entry.Visual is MeshInstance3D marker)
             marker.Mesh = Frustum(item);
 
-        ApplyTransform(entry);
+        if (_performance?.Performer == item.Id)
+        {
+            if (replace && _dancer is not null)
+            {
+                _dancer = entry.Visual as PoserCharacter;
+                if (_dancer?.MotionRig is null)
+                    StopPerformance(false);
+                else
+                {
+                    BindDancer(true, true);
+                    UpdateDuration();
+                    SeekPerformance(_frame);
+                }
+            }
+            RefreshTransport();
+        }
+        bool moved = item.Position != previous.Position || item.Rotation != previous.Rotation || item.Scale != previous.Scale || item.Shear != previous.Shear || item.ParentId != previous.ParentId;
+        if (moved)
+            ApplyTransform(entry);
+        if (_dancer is not null && _performance is { } performance)
+        {
+            if (entry.Pivot.IsAncestorOf(_dancer))
+            {
+                if (previous.ParentId != item.ParentId)
+                    SamplePerformanceSeek();
+                else
+                    ApplyPerformanceFrame(false);
+            }
+            if (_watchCamera && item.Id == performance.Camera)
+            {
+                ApplyCameraLens(_performanceCamera, item);
+                EvaluateMotionCamera(_performanceCamera);
+            }
+        }
         bool visibilityChanged = previous.Hidden != item.Hidden || previous.ParentId != item.ParentId;
         if (visibilityChanged || item.Kind == PoserItemKind.Light && (previous.LightKind == PoserLightKind.Environment || item.LightKind == PoserLightKind.Environment))
             _ambientDirty = true;
         if (previous.Hidden != item.Hidden)
             entry.Pivot.Visible = !item.Hidden;
+        if (moved || visibilityChanged || item.Movable != previous.Movable || replace && item.Kind == PoserItemKind.Object)
+            RebuildPropBranch(entry);
         if (visibilityChanged || replace || item.Name != previous.Name)
             UpdateRow(entry);
         if (previous.ParentId != item.ParentId || previous.Name != item.Name)
@@ -427,7 +466,9 @@ public partial class PoserScreen
         if (_step != 0)
         {
             var edit = _history[--_step];
-            if (edit is EnvironmentEdit sky)
+            if (edit is PerformanceEdit performance)
+                ApplyPerformance(performance.Previous);
+            else if (edit is EnvironmentEdit sky)
                 RestoreEnvironment(sky.PreviousSky);
             else if (edit is CreatedSurfaceEdit surface)
                 RestoreCreatedSurface(surface, false);
@@ -442,7 +483,9 @@ public partial class PoserScreen
         if (_step < _history.Count)
         {
             var edit = _history[_step++];
-            if (edit is EnvironmentEdit sky)
+            if (edit is PerformanceEdit performance)
+                ApplyPerformance(performance.Next);
+            else if (edit is EnvironmentEdit sky)
                 RestoreEnvironment(sky.NextSky);
             else if (edit is CreatedSurfaceEdit surface)
                 RestoreCreatedSurface(surface, true);
@@ -471,6 +514,8 @@ public partial class PoserScreen
                 foreach (var child in edit.Descendants)
                     Insert(child, -1);
             RestoreWeatherLinks(edit.UnlinkedWeather);
+            if (edit.RemovedPerformance is not null)
+                ApplyPerformance(edit.RemovedPerformance);
             RefreshFilteredHierarchy();
             Select(restored);
         }

@@ -109,6 +109,8 @@ public partial class PoserScreen
 
     private void AdoptScene(PoserScene scene, string? path)
     {
+        StopPerformance(false);
+        ApplyPerformance(null);
         Select(null);
         ClearHierarchySearch();
         _menuParent = Guid.Empty;
@@ -122,7 +124,7 @@ public partial class PoserScreen
         ApplyEnvironment(scene.Environment, reload: true);
         foreach (var item in scene.Items)
             Insert(item, -1);
-        RefreshHistory();
+        ApplyPerformance(scene.Performance);
     }
 
     private void SaveScene()
@@ -138,7 +140,7 @@ public partial class PoserScreen
     {
         if (!path.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase))
             path += PoserSceneStore.Extension;
-        PoserSceneStore.Save(path, new(SnapshotChildren(_treeRoot), _environment));
+        PoserSceneStore.Save(path, new(SnapshotChildren(_treeRoot), _environment, _performance));
         _savedStep = _step;
         _unsavedDeposit = false;
         _scenePath = path;
