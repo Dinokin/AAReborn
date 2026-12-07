@@ -19,6 +19,7 @@ internal sealed class CharacterFaceEffects
     private const int TearRenderPriority = 2;
     private const int CheekRenderPriority = 1;
     private const float AlphaByteScale = byte.MaxValue;
+    private static readonly StringName OpacityParameter = "opacity";
     private readonly List<MeshInstance3D> _meshes = [];
     private float _blush;
     private float _blushLines;
@@ -138,6 +139,129 @@ internal sealed class CharacterFaceEffects
                     EncounterSimpleBody.SetSurfaceOpacity(mesh, surface, opacity);
                 }
             }
+        }
+    }
+
+    internal sealed class MotionEffects
+    {
+        internal readonly record struct Weights(float Blush, float BlushLines, float Tears, float HideHighlights);
+        private enum Effect { Blush, BlushLines, Tears, Highlights }
+        private static readonly StringName TintParameter = "tint";
+        private readonly record struct Overlay(MeshInstance3D Mesh, int Surface, Material Material, float NativeOpacity, Effect Effect)
+        {
+            internal Vector4? Tint { get; init; }
+        }
+
+        private readonly Overlay[] _overlays;
+        private Weights? _applied;
+
+        internal bool HasBlush { get; }
+        internal bool HasBlushLines { get; }
+        internal bool HasTears { get; }
+        internal bool HasHighlights { get; }
+
+        internal MotionEffects(IEnumerable<MeshInstance3D> meshes)
+        {
+            var overlays = new List<Overlay>();
+            foreach (var mesh in meshes)
+            {
+                string name = mesh.Name;
+                Effect? effect = name switch
+                {
+                    _ when name.EndsWith("_O_hoho", StringComparison.Ordinal) => Effect.Blush,
+                    _ when name.EndsWith("_O_hohosen", StringComparison.Ordinal) => Effect.BlushLines,
+                    _ when name.EndsWith("_O_namida", StringComparison.Ordinal) => Effect.Tears,
+                    _ when name.AsSpan() is [.., '_', 'O', '_', 'm', 'e', 'h', 'i', 'L' or 'R', >= '0' and <= '3'] => Effect.Highlights,
+                    _ => null
+                };
+                if (effect is not { } kind || mesh.Mesh is null)
+                    continue;
+
+                bool bound = false;
+                for (int surface = 0, count = mesh.Mesh.GetSurfaceCount(); surface < count; surface++)
+                {
+                    var material = EncounterSimpleBody.OrdinaryMaterial(mesh, surface);
+                    Vector4? tint = null;
+                    if (kind == Effect.Highlights && material is ShaderMaterial highlighted)
+                    {
+                        var parameter = highlighted.GetShaderParameter(TintParameter);
+                        if (parameter.VariantType == Variant.Type.Vector4)
+                            tint = parameter.AsVector4();
+                        else if (parameter.VariantType == Variant.Type.Color)
+                        {
+                            var color = parameter.AsColor();
+                            tint = new(color.R, color.G, color.B, color.A);
+                        }
+                    }
+                    float nativeOpacity = kind is Effect.Blush or Effect.BlushLines ? 1 : material switch
+                    {
+                        ShaderMaterial shader => tint?.W ?? shader.GetShaderParameter(OpacityParameter).AsSingle(),
+                        BaseMaterial3D standard => standard.AlbedoColor.A,
+                        _ => 0
+                    };
+                    if (nativeOpacity <= 0 || material is not (ShaderMaterial or BaseMaterial3D))
+                        continue;
+
+                    overlays.Add(new(mesh, surface, material, nativeOpacity, kind) { Tint = tint });
+                    bound = true;
+                }
+                if (!bound)
+                    continue;
+
+                switch (kind)
+                {
+                    case Effect.Blush: HasBlush = true; break;
+                    case Effect.BlushLines: HasBlushLines = true; break;
+                    case Effect.Tears: HasTears = true; break;
+                    case Effect.Highlights: HasHighlights = true; break;
+                    default: throw new ArgumentOutOfRangeException(nameof(kind));
+                }
+            }
+
+            _overlays = [.. overlays];
+        }
+
+        internal void Apply(CharacterFaceExpression authored, Weights weights)
+        {
+            bool showTears = TearsVisible(authored.TearMode) || authored.TearMode == (int)TearMode.None && authored.Tears;
+            var state = new Weights(Mathf.Lerp(authored.Blush, 1, weights.Blush), Mathf.Lerp(authored.BlushLines, 1, weights.BlushLines),
+                showTears ? 1 : weights.Tears, authored.EyeHighlights ? weights.HideHighlights : 1);
+            if (_applied == state)
+                return;
+
+            var previous = _applied;
+            _applied = state;
+            foreach (var overlay in _overlays)
+            {
+                float strength = Strength(state, overlay.Effect);
+                if (previous is { } last && Strength(last, overlay.Effect) == strength)
+                    continue;
+
+                float opacity = overlay.NativeOpacity * strength;
+                overlay.Mesh.Visible = opacity > 0;
+                if (overlay.Material is ShaderMaterial shader)
+                {
+                    if (overlay.Tint is { } tint)
+                        shader.SetShaderParameter(TintParameter, tint with { W = opacity });
+                    else
+                        shader.SetShaderParameter(OpacityParameter, opacity);
+                }
+                else if (overlay.Material is BaseMaterial3D material)
+                    material.AlbedoColor = material.AlbedoColor with { A = opacity };
+                EncounterSimpleBody.SetSurfaceOpacity(overlay.Mesh, overlay.Surface, opacity);
+            }
+        }
+
+        private static float Strength(Weights weights, Effect effect)
+        {
+            return effect switch
+            {
+                Effect.Blush => weights.Blush,
+                Effect.BlushLines => weights.BlushLines,
+                Effect.Tears => weights.Tears,
+                Effect.Highlights => 1 - weights.HideHighlights,
+                _ => throw new ArgumentOutOfRangeException(nameof(effect))
+            };
         }
     }
 }

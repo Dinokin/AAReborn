@@ -1,6 +1,5 @@
 using AAReborn.Audio;
 using AAReborn.Formats.Mmd;
-using AAReborn.Poser;
 using AAReborn.Storage.Poser;
 using Godot;
 
@@ -10,19 +9,17 @@ internal sealed record PoserTrackAsset(string Source, VmdMotion? Motion, AudioSt
 {
     internal static bool SupportsMp3 { get; } = ClassDB.ClassExists(nameof(AudioStreamMP3));
 
-    internal static PoserTrackAsset Load(PerformanceTrack track, string path)
+    internal static PoserTrackAsset LoadMotion(string path)
     {
         using var source = new PoserAssetSource(path);
-        if (track != PerformanceTrack.Audio)
-        {
-            using var input = source.OpenRead();
-            var motion = VmdMotion.Read(input);
-            if (track == PerformanceTrack.Camera && motion.Camera is null)
-                throw new InvalidDataException("The VMD contains no camera keys.");
+        using var input = source.OpenRead();
 
-            return new(path, motion, null);
-        }
+        return new(path, VmdMotion.Read(input), null);
+    }
 
+    internal static PoserTrackAsset LoadSound(string path)
+    {
+        using var source = new PoserAssetSource(path);
         var bytes = source.Read();
         AudioStream? sound;
         if (bytes.AsSpan().StartsWith("RIFF"u8) || bytes.AsSpan().StartsWith("OggS"u8))

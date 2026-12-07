@@ -98,6 +98,8 @@ internal static partial class CharacterModel
     internal sealed record MotionRig(Skeleton3D Body, Skeleton3D Face, CharacterFaceAnimation? FaceAnimation, CharacterPhysics Physics)
     {
         internal required Action<bool> MoveHead { get; init; }
+        internal CharacterTongue? Tongue { get; init; }
+        internal CharacterFaceEffects.MotionEffects? FaceEffects { get; init; }
         internal CharacterChestPhysics? Chest { get; init; }
         internal CharacterGlutePhysics? Glutes { get; init; }
         internal required List<MmdSkirtCloth> Skirts { get; init; }
@@ -451,6 +453,7 @@ internal static partial class CharacterModel
             {
                 Name = "CharacterPhysics",
                 IsCreatorPreview = liveSliders,
+                IsolateContacts = staged,
                 StaticPose = staged && motionPalette is null
             };
             model.AddChild(physics);
@@ -872,6 +875,8 @@ internal static partial class CharacterModel
             {
                 motionRig = new(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics)
                 {
+                    Tongue = tongue,
+                    FaceEffects = new(faceMeshes!),
                     Chest = chestPhysics,
                     Glutes = glutePhysics,
                     Skirts = context.DanceSkirts!,

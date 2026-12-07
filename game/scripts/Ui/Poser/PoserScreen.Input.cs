@@ -161,7 +161,7 @@ public partial class PoserScreen
             GetViewport().SetInputAsHandled();
             return;
         }
-        if (_dragStart is not null)
+        if (_dragStart is not null || _focusDrag is not null)
         {
             if (input is InputEventMouseMotion move)
             {
@@ -215,7 +215,7 @@ public partial class PoserScreen
             HoverStage(mouse.ButtonMask == 0 && !_previousMouse.HasValue ? mouse.Position : null);
         else if (input is InputEventScreenTouch { Pressed: true })
             ClearStageHover();
-        if ((!_previousMouse.HasValue && _dragStart is null && PickJoint(input)) || HandleStageTouch(input))
+        if ((!_previousMouse.HasValue && _dragStart is null && _focusDrag is null && PickJoint(input)) || HandleStageTouch(input))
         {
             _view.AcceptEvent();
             return;
@@ -273,7 +273,7 @@ public partial class PoserScreen
             }
             else
             {
-                if (_dragStart is not null)
+                if (_dragStart is not null || _focusDrag is not null)
                     FinishDrag();
                 else if (_tap && !touch.Canceled)
                     Select(PickAt(touch.Position));
@@ -287,7 +287,7 @@ public partial class PoserScreen
         if (_tap && drag.Position.DistanceSquaredTo(_tapOrigin) <= TapSlop * TapSlop)
             return true;
         _tap = false;
-        if (_dragStart is not null)
+        if (_dragStart is not null || _focusDrag is not null)
         {
             DragTo(drag.Position);
         }
@@ -366,6 +366,14 @@ public partial class PoserScreen
 
     private bool BeginDrag(Vector2 point)
     {
+        if (_inspectorPanel == InspectorPanel.MmdPlayer)
+        {
+            if (_performance is null || !_performers.TryGetValue(_focusSelection, out var performer) || !performer.Eligible || performer.FocusOffset is not { } offset || !_gizmo.BeginDrag(point))
+                return false;
+
+            _focusDrag = new(_performance, offset, performer.Entry.Pivot.GlobalBasis.Inverse());
+            return true;
+        }
         if (_selected is null || !_gizmo.BeginDrag(point))
             return false;
 
@@ -386,6 +394,12 @@ public partial class PoserScreen
     {
         var actor = PosingActor;
         _markers.Visible = actor is not null;
+        if (!_watchCamera && _inspectorPanel == InspectorPanel.MmdPlayer &&
+            _performers.TryGetValue(_focusSelection, out var performer) && ResolveFocus(performer) is { } focus)
+        {
+            _gizmo.Present(_editor, new(Basis.Identity, focus.Current), ModelRuleTool.Move);
+            return;
+        }
         if (actor is not null && actor.Rig.FindBone(actor.SelectedJoint) is >= 0 and var bone)
         {
             var anchor = actor.Rig.GlobalTransform * actor.Rig.GetBoneGlobalPose(bone);
@@ -413,6 +427,13 @@ public partial class PoserScreen
 
     private void DragTo(Vector2 pixel)
     {
+        if (_focusDrag is { } focus)
+        {
+            var worldDelta = _gizmo.Drag(pixel);
+            if (worldDelta.IsFinite())
+                SetCameraFocus(_focusSelection, focus.Offset + focus.InverseBasis * worldDelta, record: false);
+            return;
+        }
         if (_dragStart is not { } initial || _selected is null)
             return;
 
@@ -471,6 +492,15 @@ public partial class PoserScreen
 
     private void FinishDrag()
     {
+        if (_focusDrag is { } focus)
+        {
+            _focusDrag = null;
+            _gizmo.EndDrag();
+            if (_performance != focus.Before)
+                Record(new PerformanceEdit(focus.Before, _performance));
+            RefreshInspector();
+            return;
+        }
         if (_dragStart is not { } initial)
             return;
 

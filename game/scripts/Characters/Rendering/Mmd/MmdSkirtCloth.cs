@@ -274,11 +274,6 @@ internal sealed partial class MmdSkirtCloth : Node
         _springs.Advance(0);
     }
 
-    internal void FinishPlayback()
-    {
-        _PhysicsProcess(GetPhysicsProcessDeltaTime());
-    }
-
     public override void _PhysicsProcess(double delta)
     {
         _contactStep = (float)delta;

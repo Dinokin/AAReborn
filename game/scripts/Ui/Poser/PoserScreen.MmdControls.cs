@@ -25,6 +25,7 @@ public partial class PoserScreen
         _stage.AddChild(_performanceCamera);
         _stage.AddChild(_pelvisSupport);
         _stage.AddChild(_cameraSightline);
+        _stage.AddChild(_focusMarkers);
         _editorUi.AddChild(_transport);
         _transport.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
         _transport.GrowVertical = GrowDirection.Begin;
@@ -116,11 +117,12 @@ public partial class PoserScreen
             _cleanPlay.Hide();
             return;
         }
-        var entry = _byId.GetValueOrDefault(_performance.Performer);
-        _performerName.Text = entry?.Item.Name ?? "Performer";
+        _performerName.Text = _performance.Performers.Count == 1
+            ? _byId.GetValueOrDefault(_performance.Performers.Keys.First())?.Item.Name ?? "MMD player"
+            : "MMD player";
         _play.Icon = CreatorIcons.Get(_playing ? "pause" : "play");
         _play.AccessibilityName = _play.TooltipText = _playing ? "Pause" : "Play";
-        _play.Disabled = entry?.Visual is not PoserCharacter || _lastFrame <= 0;
+        _play.Disabled = _lastFrame <= 0;
         _cleanPlay.Visible = !_play.Disabled;
         _cleanPlay.Icon = _play.Icon;
         _cleanPlay.AccessibilityName = _cleanPlay.TooltipText = _play.TooltipText;
@@ -151,41 +153,42 @@ public partial class PoserScreen
         PickFile(track == PerformanceTrack.Audio ? "Choose soundtrack" : $"Choose {track.ToString().ToLowerInvariant()} motion", filters, path => AssignTrack(target, track, path));
     }
 
-    private void ClearTrack(PerformanceTrack track)
+    private void ClearTrack(Guid owner, PerformanceTrack track)
     {
         if (_performance is not { } current)
             return;
-        var next = current.WithSource(track, "");
-        if (track == PerformanceTrack.Body)
-            StopPerformance();
-        ChangePerformance(PerformanceTracks.Any(slot => next.Source(slot).Length != 0) ? next : null);
+
+        var next = current.WithSource(owner, track, "");
+        ChangePerformance(next.HasTracks ? next : null);
     }
 
     private void PlayerInspector(PoserPerformance performance)
     {
-        TrackField(performance.Performer, PerformanceTrack.Audio, performance.Audio);
-        TrackField(performance.Performer, PerformanceTrack.Camera, performance.CameraMotion);
-        var avoid = new CheckBox { Text = "Avoid obstructions", ButtonPressed = performance.AvoidObstructions, TooltipText = "Move the MMD camera in front of scenery that blocks the performer." };
+        TrackField(Guid.Empty, PerformanceTrack.Audio, performance.Audio);
+        TrackField(Guid.Empty, PerformanceTrack.Camera, performance.CameraMotion);
+        var avoid = new CheckBox { Text = "Avoid obstructions", ButtonPressed = performance.AvoidObstructions, TooltipText = "Move the MMD camera in front of scenery that blocks visible MMD performers." };
         _properties.AddChild(avoid);
         avoid.Toggled += SetAvoidObstructions;
+        CameraFocusInspector(performance);
     }
 
     private void MotionInspector(PoserItem item)
     {
-        var settings = _performance;
-        bool performer = settings?.Performer == item.Id;
-        TrackField(item.Id, PerformanceTrack.Body, performer ? settings!.Body : "");
-        if (!performer)
-            return;
+        var settings = _performance?.Performers.GetValueOrDefault(item.Id);
+        TrackField(item.Id, PerformanceTrack.Body, settings?.Body ?? "");
 
         bool canAddTrack = false;
         foreach (var track in FacialTracks)
         {
-            if (settings!.Source(track).Length == 0)
+            if (string.IsNullOrEmpty(settings?.Source(track)))
                 canAddTrack = true;
             else
-                TrackField(item.Id, track, settings.Source(track));
+                TrackField(item.Id, track, settings!.Source(track));
         }
+        if (_performers.TryGetValue(item.Id, out var performer))
+            foreach (var status in performer.Coverage)
+                Wrapped(status);
+
         if (!canAddTrack)
             return;
         var addTrack = new Button { Text = "Add facial track…", Flat = true };
@@ -196,7 +199,7 @@ public partial class PoserScreen
         {
             foreach (var track in FacialTracks)
             {
-                if (settings!.Source(track).Length != 0)
+                if (!string.IsNullOrEmpty(settings?.Source(track)))
                     continue;
                 MenuAction(_facialTrackActions, track.ToString(), Choose);
 
@@ -235,8 +238,8 @@ public partial class PoserScreen
             return;
         var remove = new Button { Text = "×", TooltipText = $"Remove {label.ToLowerInvariant()}" };
         row.AddChild(remove);
-        remove.Pressed += () => ClearTrack(track);
-        if (_trackErrors.TryGetValue(track, out var error))
+        remove.Pressed += () => ClearTrack(performer, track);
+        if (_trackErrors.TryGetValue(new(performer, track), out var error))
             Wrapped(error);
     }
 }

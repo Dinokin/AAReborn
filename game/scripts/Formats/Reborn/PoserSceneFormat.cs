@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using AAReborn.Characters.Appearance;
 using AAReborn.Poser;
@@ -16,6 +17,13 @@ internal static class PoserSceneFormat
         Scene = 2,
         Absolute = 3,
         Document = 4
+    }
+
+    private enum FocusPointState : byte
+    {
+        Default = 0,
+        Offset = 1,
+        Excluded = 2
     }
 
     internal const int MaximumSceneBytes = 64 * 1024 * 1024;
@@ -159,14 +167,22 @@ internal static class PoserSceneFormat
         if (scene.Performance is { } performance)
         {
             ValidatePerformance(performance, scene.Items);
-            performance.Performer.TryWriteBytes(id);
-            writer.Write(id);
-            // Older stages stored a scene camera ID here.
-            id.Clear();
-            writer.Write(id);
             writer.Write(performance.AvoidObstructions ? AvoidCameraObstructions : (byte)0);
-            foreach (var track in Enum.GetValues<PerformanceTrack>())
-                WriteSource(writer, performance.Source(track), embeddedFiles);
+            writer.Write(performance.CameraScale);
+            WriteSource(writer, performance.CameraMotion, embeddedFiles);
+            WriteSource(writer, performance.Audio, embeddedFiles);
+            writer.Write(CheckCount(performance.Performers.Count, MaximumItems));
+            foreach (var (actor, tracks) in performance.Performers)
+            {
+                actor.TryWriteBytes(id);
+                writer.Write(id);
+                foreach (var layer in PoserPerformerTracks.Layers)
+                    WriteSource(writer, tracks.Source(layer), embeddedFiles);
+                var focus = tracks.ExcludeFromFocus ? FocusPointState.Excluded : tracks.FocusOffset.HasValue ? FocusPointState.Offset : FocusPointState.Default;
+                writer.Write((byte)focus);
+                if (tracks.FocusOffset is { } offset)
+                    WriteVector(writer, offset);
+            }
             if (stream.Position > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
         }
@@ -174,13 +190,16 @@ internal static class PoserSceneFormat
 
     private static void ValidatePerformance(PoserPerformance performance, IReadOnlyList<PoserItem> items)
     {
-        for (int index = 0; index < items.Count; index++)
-        {
-            var item = items[index];
-            if (item.Id == performance.Performer && item.Kind == PoserItemKind.Character)
-                return;
-        }
-        throw new InvalidDataException("Invalid MMD performer.");
+        if (!float.IsFinite(performance.CameraScale) || performance.CameraScale < 0 || performance.CameraMotion.Length != 0 && performance.CameraScale == 0)
+            throw new InvalidDataException("Invalid VMD camera scale.");
+
+        var characters = new HashSet<Guid>();
+        foreach (var item in items)
+            if (item.Kind == PoserItemKind.Character)
+                characters.Add(item.Id);
+        foreach (var (actor, tracks) in performance.Performers)
+            if (!characters.Contains(actor) || !tracks.HasTracks || tracks.FocusOffset is { } offset && !offset.IsFinite())
+                throw new InvalidDataException("Invalid MMD performer or focus point.");
     }
 
     internal static PoserScene Read(Stream stream, Directories directories)
@@ -272,12 +291,40 @@ internal static class PoserSceneFormat
         PoserPerformance? performance = null;
         if ((countAndFlags & HasPerformance) != 0)
         {
-            stream.ReadExactly(id);
-            performance = new(new Guid(id));
-            stream.ReadExactly(id); // Discard the former scene camera ID.
-            performance = performance with { AvoidObstructions = (reader.ReadByte() & AvoidCameraObstructions) != 0 };
-            foreach (var track in Enum.GetValues<PerformanceTrack>())
-                performance = performance.WithSource(track, ReadSource(reader, directories));
+            bool avoid = (reader.ReadByte() & AvoidCameraObstructions) != 0;
+            float scale = reader.ReadSingle();
+            string camera = ReadSource(reader, directories);
+            string audio = ReadSource(reader, directories);
+            int count = CheckCount(reader.ReadInt32(), items.Length);
+            var performers = ImmutableDictionary.CreateBuilder<Guid, PoserPerformerTracks>();
+            for (int index = 0; index < count; index++)
+            {
+                stream.ReadExactly(id);
+                PoserPerformerTracks tracks = new()
+                {
+                    Body = ReadSource(reader, directories),
+                    Lips = ReadSource(reader, directories),
+                    Expression = ReadSource(reader, directories),
+                    Gaze = ReadSource(reader, directories)
+                };
+                tracks = (FocusPointState)reader.ReadByte() switch
+                {
+                    FocusPointState.Default => tracks,
+                    FocusPointState.Offset => tracks with { FocusOffset = ReadVector(reader) },
+                    FocusPointState.Excluded => tracks with { ExcludeFromFocus = true },
+                    _ => throw new InvalidDataException("Invalid MMD focus point state.")
+                };
+                if (!performers.TryAdd(new Guid(id), tracks))
+                    throw new InvalidDataException("Duplicate MMD performer.");
+            }
+            performance = new()
+            {
+                Performers = performers.ToImmutable(),
+                AvoidObstructions = avoid,
+                CameraScale = scale,
+                CameraMotion = camera,
+                Audio = audio
+            };
             ValidatePerformance(performance, items);
         }
         if (stream.Position != stream.Length)

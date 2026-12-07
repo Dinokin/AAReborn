@@ -106,6 +106,9 @@ public partial class PoserScreen
         }
         if (_inspectorPanel == InspectorPanel.MmdPlayer && _performance is null)
             _inspectorPanel = InspectorPanel.Selection;
+        PresentCameraFocusPoints();
+        if (_inspectorPanel == InspectorPanel.MmdPlayer)
+            PresentGizmo();
         bool panel = _inspectorPanel != InspectorPanel.Selection;
         _inspector.Visible = panel || _selected is not null;
         _inspectorTitle.Visible = panel;
