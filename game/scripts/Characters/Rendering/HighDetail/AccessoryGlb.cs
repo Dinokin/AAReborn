@@ -11,9 +11,9 @@ internal static class AccessoryGlb
     private const uint JsonChunk = 0x4E4F534A;
     private const uint BinaryChunk = 0x004E4942;
 
-    internal static Node3D? Import(byte[] bytes, string? source = null, Func<string, string>? stageDependency = null)
+    internal static Node3D? Import(byte[] bytes, string? source = null, Func<string, string>? resolveDependency = null)
     {
-        var document = ReadDocument(bytes, ref source, stageDependency);
+        var document = ReadDocument(bytes, resolveDependency is null ? null : SetDependencyOrigin);
         if (document.IsEmpty)
             return null;
 
@@ -33,6 +33,11 @@ internal static class AccessoryGlb
 
         root.Free();
         return null;
+
+        void SetDependencyOrigin(string relative)
+        {
+            source = resolveDependency!(relative);
+        }
 
         Node3D KeepVisuals(Node node)
         {
@@ -57,7 +62,7 @@ internal static class AccessoryGlb
         }
     }
 
-    private static ReadOnlySpan<byte> ReadDocument(ReadOnlySpan<byte> bytes, ref string? source, Func<string, string>? stageDependency)
+    internal static ReadOnlySpan<byte> ReadDocument(ReadOnlySpan<byte> bytes, Action<string>? resolveDependency)
     {
         if (bytes.Length < HeaderSize + ChunkHeaderSize || !bytes.StartsWith("glTF"u8) || BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) != 2 ||
             BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]) != bytes.Length)
@@ -84,26 +89,19 @@ internal static class AccessoryGlb
                     continue;
                 if (reader.CurrentDepth == 1)
                     resourceTable = reader.ValueTextEquals("buffers"u8) || reader.ValueTextEquals("images"u8);
-                if (!reader.ValueTextEquals("uri"u8) || (source is not null && (!resourceTable || reader.CurrentDepth != 3)))
+                if (!reader.ValueTextEquals("uri"u8) || (resolveDependency is not null && (!resourceTable || reader.CurrentDepth != 3)))
                     continue;
                 if (!reader.Read() || reader.TokenType != JsonTokenType.String)
                     return [];
                 if (reader.ValueIsEscaped ? reader.GetString()!.StartsWith("data:", StringComparison.Ordinal) : reader.ValueSpan.StartsWith("data:"u8))
                     continue;
-                if (source is null)
+                if (resolveDependency is null)
                     return [];
 
                 string dependency = Uri.UnescapeDataString(reader.GetString()!).Replace('\\', '/');
                 if (Path.IsPathRooted(dependency) || Uri.TryCreate(dependency, UriKind.Absolute, out _))
                     throw new InvalidDataException($"GLB dependency '{dependency}' must be a relative file path.");
-                if (stageDependency is not null)
-                {
-                    source = stageDependency(dependency);
-                    continue;
-                }
-                string path = Path.GetFullPath(dependency, Path.GetDirectoryName(source)!);
-                if (!File.Exists(path))
-                    throw new FileNotFoundException($"Missing GLB dependency '{dependency}' in '{source}'.", path);
+                resolveDependency(dependency);
             }
 
             // For a JSON-only GLB, Godot otherwise tries to read another chunk header past EOF.

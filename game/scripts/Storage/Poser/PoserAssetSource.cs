@@ -72,6 +72,7 @@ internal sealed class PoserAssetSource : IDisposable
     {
         if (!Virtual)
         {
+            PoserSceneStore.CheckEmbeddedSibling(Reference, relative);
             string local = Path.Combine(Path.GetDirectoryName(Reference)!, relative);
             return File.Exists(local) ? File.ReadAllBytes(local) : null;
         }
@@ -81,8 +82,16 @@ internal sealed class PoserAssetSource : IDisposable
         return _installation.ReadAllBytes(path);
     }
 
-    internal string StageDependency(string relative)
+    internal string ResolveGlbDependency(string relative)
     {
+        if (!Virtual)
+        {
+            PoserSceneStore.CheckEmbeddedSibling(Reference, relative);
+            string dependency = Path.GetFullPath(relative, Path.GetDirectoryName(Reference)!);
+            if (!File.Exists(dependency))
+                throw new FileNotFoundException($"Missing GLB dependency '{relative}' in '{Reference}'.", dependency);
+            return Reference;
+        }
         if (SiblingPath(relative) is not { } path || !_installation!.FileExists(path))
             throw new FileNotFoundException($"Cannot access GLB dependency '{relative}' beside '{Name}'.", relative);
 

@@ -7,7 +7,7 @@ namespace AAReborn.Formats.Reborn;
 
 internal static class PoserSceneFormat
 {
-    internal readonly record struct Directories(string Scene, string Installation);
+    internal readonly record struct Directories(string Scene, string Installation, IReadOnlySet<string>? EmbeddedFiles = null);
 
     private enum SourceLocation : byte
     {
@@ -18,7 +18,7 @@ internal static class PoserSceneFormat
         Document = 4
     }
 
-    private const int MaximumSceneBytes = 64 * 1024 * 1024;
+    internal const int MaximumSceneBytes = 64 * 1024 * 1024;
     private const int MaximumItems = 65536;
     private const int HasPerformance = 1 << 28;
     private const byte AvoidCameraObstructions = 1 << 1; // Bit zero was used by the experimental character physics toggle.
@@ -38,10 +38,10 @@ internal static class PoserSceneFormat
     private const byte HasBuildupSettings = 0x80;
     private const byte HasReflectionResolution = 0x80;
     private const byte SkyHasScreenSpaceReflections = 0x80;
-    private static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
+    internal static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
     private static readonly UTF8Encoding Encoding = new(false, true);
 
-    internal static void Write(Stream stream, PoserScene scene, Directories directories)
+    internal static void Write(Stream stream, PoserScene scene, IReadOnlySet<string> embeddedFiles)
     {
         ValidateWeatherTargets(scene.Items);
         using var writer = new BinaryWriter(stream, Encoding, true);
@@ -82,11 +82,11 @@ internal static class PoserSceneFormat
             switch (item.Kind)
             {
                 case PoserItemKind.Object:
-                    WriteSource(writer, item.Source, directories);
-                    WriteSource(writer, item.HostSource, directories);
+                    WriteSource(writer, item.Source, embeddedFiles);
+                    WriteSource(writer, item.HostSource, embeddedFiles);
                     break;
                 case PoserItemKind.Character:
-                    WriteSource(writer, item.Source, directories);
+                    WriteSource(writer, item.Source, embeddedFiles);
                     if ((kind & HasItemSettings) != 0)
                     {
                         writer.Write(item.StyleIndex);
@@ -142,11 +142,11 @@ internal static class PoserSceneFormat
             writer.Write(scene.Environment.RotationDegrees);
             writer.Write(scene.Environment.Brightness);
             if (scene.Environment.Sky == PoserSkyKind.Panorama)
-                WriteSource(writer, scene.Environment.PanoramaSource, directories);
+                WriteSource(writer, scene.Environment.PanoramaSource, embeddedFiles);
             if (scene.Environment.CubeSources is { } sources)
             {
                 foreach (var face in PoserCubeSources.Faces)
-                    WriteSource(writer, sources[face], directories, preferScene: true);
+                    WriteSource(writer, sources[face], embeddedFiles);
             }
             WriteCelestial(writer, scene.Environment.Sun);
             WriteCelestial(writer, scene.Environment.Moon);
@@ -166,7 +166,7 @@ internal static class PoserSceneFormat
             writer.Write(id);
             writer.Write(performance.AvoidObstructions ? AvoidCameraObstructions : (byte)0);
             foreach (var track in Enum.GetValues<PerformanceTrack>())
-                WriteSource(writer, performance.Source(track), directories, preferScene: true);
+                WriteSource(writer, performance.Source(track), embeddedFiles);
             if (stream.Position > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
         }
@@ -618,65 +618,17 @@ internal static class PoserSceneFormat
         return amount >= 0 && amount <= maximum ? amount : throw new InvalidDataException("Invalid Poser face setting.");
     }
 
-    private static void WriteSource(BinaryWriter writer, string source, Directories directories, bool preferScene = false)
+    private static void WriteSource(BinaryWriter writer, string source, IReadOnlySet<string> embeddedFiles)
     {
         if (source.Length == 0)
         {
             writer.Write((byte)SourceLocation.None);
             return;
         }
-
-        if (PoserItem.IsDocumentSource(source))
-        {
-            writer.Write((byte)SourceLocation.Document);
-            writer.Write(source);
-            return;
-        }
-
-        if (!Path.IsPathFullyQualified(source) && IsForeignAbsolutePath(source))
-        {
-            writer.Write((byte)SourceLocation.Absolute);
-            writer.Write(source);
-            return;
-        }
-
-        if (Path.IsPathFullyQualified(directories.Installation))
-        {
-            source = Path.GetFullPath(source, directories.Installation);
-            if (preferScene)
-            {
-                string local = Path.GetRelativePath(directories.Scene, source);
-                if (IsInside(local))
-                {
-                    WritePath(writer, SourceLocation.Scene, local);
-                    return;
-                }
-            }
-            string relative = Path.GetRelativePath(directories.Installation, source);
-            if (IsInside(relative))
-            {
-                WritePath(writer, SourceLocation.Installation, relative);
-                return;
-            }
-        }
-        else if (!Path.IsPathFullyQualified(source))
-        {
-            string relative = Path.GetRelativePath(directories.Installation, source);
-            if (!IsInside(relative))
-                throw new InvalidDataException("Poser source is outside the AA2 installation.");
-
-            WritePath(writer, SourceLocation.Installation, relative);
-            return;
-        }
-
-        string external = Path.GetRelativePath(directories.Scene, source);
-        WritePath(writer, Path.IsPathFullyQualified(external) ? SourceLocation.Absolute : SourceLocation.Scene, external);
-    }
-
-    private static void WritePath(BinaryWriter writer, SourceLocation location, string path)
-    {
-        writer.Write((byte)location);
-        writer.Write(path.Replace(Path.DirectorySeparatorChar, '/'));
+        if (!embeddedFiles.Contains(source))
+            throw new InvalidDataException($"Missing embedded scene asset '{source}'.");
+        writer.Write((byte)SourceLocation.Scene);
+        writer.Write(source);
     }
 
     private static string ReadSource(BinaryReader reader, Directories directories)
@@ -688,6 +640,12 @@ internal static class PoserSceneFormat
         string source = reader.ReadString();
         if (source.Length == 0)
             throw new InvalidDataException("Empty Poser source reference.");
+        if (directories.EmbeddedFiles is { } files)
+        {
+            if (location != SourceLocation.Scene || !files.Contains(source))
+                throw new InvalidDataException($"Unknown embedded scene asset '{source}'.");
+            return Path.GetFullPath(source, directories.Scene);
+        }
 
         return location switch
         {

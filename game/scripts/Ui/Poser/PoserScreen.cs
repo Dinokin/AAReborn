@@ -427,6 +427,8 @@ public partial class PoserScreen : Control
         EndInteraction();
         GetWindow().FocusExited -= EndInteraction;
         GetWindow().FocusExited -= CloseHierarchyMenu;
+        _sceneAssets?.Delete(recursive: true);
+        _sceneAssets = null;
     }
 
     private static MeshInstance3D Grid()
