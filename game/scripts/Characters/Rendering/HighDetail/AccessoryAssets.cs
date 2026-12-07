@@ -175,7 +175,7 @@ internal static class AccessoryAssets
             {
                 foreach (var surface in frame.Surfaces)
                 {
-                    if (surface.Disabled || surface.MaterialIndex < 0 || surface.Indices.Length == 0 || surface.Vertices.Length == 0)
+                    if (!IsVisibleSurface(surface))
                         continue;
 
                     mesh ??= new ArrayMesh();
@@ -239,6 +239,11 @@ internal static class AccessoryAssets
 
             return texture;
         }
+    }
+
+    internal static bool IsVisibleSurface(XxSurface surface)
+    {
+        return !surface.Disabled && surface.MaterialIndex >= 0 && surface.Indices.Length != 0 && surface.Vertices.Length != 0;
     }
 
     private static AccessoryDyeSlot? NativeDyeSlot(string material)

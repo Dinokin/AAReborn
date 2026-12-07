@@ -9,6 +9,13 @@ namespace AAReborn.Rendering.Poser;
 
 internal static class PoserObjectLoader
 {
+    private enum ObjectFormat
+    {
+        Glb,
+        Model,
+        ReplacementFrame
+    }
+
     private static readonly StringName MissingMaterials = "poser_missing_materials";
     private static readonly StringName SourceName = "poser_source_name";
     private static readonly StringName ReplacementFrame = "poser_replacement_frame";
@@ -16,26 +23,22 @@ internal static class PoserObjectLoader
     internal static Node3D Load(string source, string? hostSource)
     {
         using var asset = new PoserAssetSource(source);
-        string extension = Path.GetExtension(asset.Name).ToLowerInvariant();
-        if (extension is not (".glb" or ".xx" or ".xxo") && !PoserItem.IsDocumentSource(source))
-            throw new InvalidDataException($"Unsupported object format '{extension}'. Choose an XX, XXO, or GLB file.");
+        var format = NamedFormat(asset);
         var bytes = asset.Read();
-        if (extension is not (".glb" or ".xx" or ".xxo"))
-            extension = DetectExtension(bytes);
         Node3D root;
-        switch (extension)
+        switch (format ?? DetectFormat(bytes))
         {
-            case ".glb":
-                var imported = AccessoryGlb.Import(bytes, asset.Reference, asset.Virtual ? asset.StageDependency : null)
+            case ObjectFormat.Glb:
+                var imported = AccessoryGlb.Import(bytes, asset.Reference, asset.ResolveGlbDependency)
                     ?? throw new InvalidDataException($"'{asset.Name}' is not a readable GLB with mesh geometry.");
                 root = new Node3D();
                 root.AddChild(imported);
                 break;
-            case ".xx":
+            case ObjectFormat.Model:
                 var model = ReadModel(asset.Name, bytes);
                 root = LoadNative(model.Root, model, asset, null);
                 break;
-            case ".xxo":
+            case ObjectFormat.ReplacementFrame:
                 var frame = XxModel.DecodeReplacementFrame(bytes, asset.Name);
                 using (var host = string.IsNullOrEmpty(hostSource) ? null : new PoserAssetSource(hostSource))
                     root = LoadNative(frame, host is null ? null : ReadModel(host.Name, host.Read()), asset, host);
@@ -49,14 +52,84 @@ internal static class PoserObjectLoader
         return root;
     }
 
-    private static string DetectExtension(ReadOnlySpan<byte> bytes)
+    private static ObjectFormat? NamedFormat(PoserAssetSource source)
+    {
+        return Path.GetExtension(source.Name).ToLowerInvariant() switch
+        {
+            ".glb" => ObjectFormat.Glb,
+            ".xx" => ObjectFormat.Model,
+            ".xxo" => ObjectFormat.ReplacementFrame,
+            _ when PoserItem.IsDocumentSource(source.Reference) => null,
+            var extension => throw new InvalidDataException($"Unsupported object format '{extension}'. Choose an XX, XXO, or GLB file."),
+        };
+    }
+
+    private static ObjectFormat DetectFormat(ReadOnlySpan<byte> bytes)
     {
         if (bytes.StartsWith("glTF"u8))
-            return ".glb";
+            return ObjectFormat.Glb;
         if (bytes.Length >= 5 && bytes[4] == 0 && BinaryPrimitives.ReadInt32LittleEndian(bytes) is 1 or >= 5 and <= 8)
-            return ".xx";
+            return ObjectFormat.Model;
 
-        return ".xxo";
+        return ObjectFormat.ReplacementFrame;
+    }
+
+    internal static string CollectDependencies(PoserAssetSource source, byte[] bytes, PoserAssetSource? host, Action<PoserAssetSource, string, byte[]> addSibling)
+    {
+        var format = NamedFormat(source) ?? DetectFormat(bytes);
+        var seen = new HashSet<string>(format == ObjectFormat.Glb ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+        XxModel model;
+        XxFrame root;
+        switch (format)
+        {
+            case ObjectFormat.Glb:
+                if (AccessoryGlb.ReadDocument(bytes, CollectGlbSibling).IsEmpty)
+                    throw new InvalidDataException($"'{source.Name}' is not a readable GLB.");
+                return ".glb";
+            case ObjectFormat.Model:
+                model = ReadModel(source.Name, bytes);
+                root = model.Root;
+                host = null;
+                break;
+            case ObjectFormat.ReplacementFrame:
+                if (host is null)
+                    return ".xxo";
+                model = ReadModel(host.Name, host.Read());
+                root = XxModel.DecodeReplacementFrame(bytes, source.Name);
+                break;
+            default:
+                throw new InvalidDataException("Unknown object format.");
+        }
+
+        CollectTextures(root);
+        return format == ObjectFormat.Model ? ".xx" : ".xxo";
+
+        void CollectGlbSibling(string relative)
+        {
+            if (seen.Add(relative))
+            {
+                var contents = source.ReadSibling(relative) ?? throw new FileNotFoundException($"Missing GLB dependency '{relative}' in '{source.Name}'.", relative);
+                addSibling(source, relative, contents);
+            }
+        }
+
+        void CollectTextures(XxFrame frame)
+        {
+            if (!frame.Hidden)
+            {
+                foreach (var surface in frame.Surfaces)
+                {
+                    if (!AccessoryAssets.IsVisibleSurface(surface) || surface.MaterialIndex >= model.Materials.Length)
+                        continue;
+
+                    string texture = model.Materials[surface.MaterialIndex].Texture;
+                    if (texture.Length != 0 && seen.Add(texture) && !model.Textures.ContainsKey(texture))
+                        ReadNativeSibling(source, host, texture, addSibling);
+                }
+            }
+            foreach (var child in frame.Children)
+                CollectTextures(child);
+        }
     }
 
     internal static string DisplayFileName(Node3D? root, string path)
@@ -93,14 +166,28 @@ internal static class PoserObjectLoader
 
         byte[]? ReadMissingTexture(string name)
         {
-            if (Path.IsPathRooted(name))
-                return null;
-
-            string relative = name.Replace('\\', Path.DirectorySeparatorChar);
-            var bytes = source.ReadSibling(relative) ?? host?.ReadSibling(relative);
-            if (bytes is null && (source.Virtual || host?.Virtual == true))
-                throw new FileNotFoundException($"Cannot access native texture '{name}' beside '{host?.Name ?? source.Name}'.", name);
-            return bytes;
+            return ReadNativeSibling(source, host, name, null);
         }
+    }
+
+    private static byte[]? ReadNativeSibling(PoserAssetSource source, PoserAssetSource? host, string name, Action<PoserAssetSource, string, byte[]>? addSibling)
+    {
+        string relative = name.Replace('\\', '/');
+        if (Path.IsPathRooted(relative))
+            return null;
+        if (source.ReadSibling(relative) is { } texture)
+        {
+            addSibling?.Invoke(source, relative, texture);
+            return texture;
+        }
+        if (host?.ReadSibling(relative) is { } hostTexture)
+        {
+            addSibling?.Invoke(host, relative, hostTexture);
+            return hostTexture;
+        }
+        if (addSibling is not null || source.Virtual || host?.Virtual == true)
+            throw new FileNotFoundException($"Cannot access native texture '{name}' beside '{host?.Name ?? source.Name}'.", name);
+
+        return null;
     }
 }
