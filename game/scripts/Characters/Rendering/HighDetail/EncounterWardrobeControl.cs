@@ -6,5 +6,6 @@ internal enum EncounterWardrobeControl
     Skirt = 1,
     Shoes = 2,
     Underwear = 3,
-    Outfit = 4
+    Outfit = 4,
+    PartnerOutfit = 5
 }

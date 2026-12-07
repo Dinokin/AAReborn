@@ -55,6 +55,7 @@ internal static partial class CharacterModel
 
     private sealed class Appearance
     {
+        internal bool IncludeStrapOn { get; init; }
         internal HashSet<string>? CreatorTextureNames { get; init; }
         internal List<CreatorModelTargets>? RuleTargets { get; init; }
         private List<(FaceThroughHair Feature, ShaderMaterial Material)>? _faceHairMaterials;

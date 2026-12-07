@@ -70,7 +70,8 @@ internal static partial class CharacterModel
     private const string CreatorGlassesOffsetMetadata = "creator_glasses_offset";
     private const string GlassesAnchorName = "AS00_N_megane";
     private const string WornCondomFrame = "S00_O_gomu00";
-    private const string WornCondomMetadata = "native_worn_condom";
+    private const string StrapOnFrame = "A00_O_dan00";
+    private const string EncounterAccessoryVisibleMetadata = "encounter_accessory_visible";
 
     internal readonly record struct BuildResult(Node3D Model, WardrobeActions? WardrobeActions, Action<int, CharacterFaceExpression?>? ChangeConversationPose)
     {
@@ -182,6 +183,7 @@ internal static partial class CharacterModel
     internal sealed record EncounterBinding(IReadOnlyDictionary<string, Transform3D> Pose, Action<Skeleton3D, Node3D[], Transform3D, EncounterAnatomyAttachment?> Bind, EncounterOutfit Outfit, Func<float> RelativeMotionFrame)
     {
         internal bool BodyOnly { get; init; }
+        internal bool IncludeStrapOn { get; init; }
     }
 
     private static readonly Transform3D CatalogHeadTransform = new(Basis.Identity, new Vector3(0, ThumbnailHeadHeight, 0));
@@ -569,6 +571,7 @@ internal static partial class CharacterModel
                     KeepHiddenMeshes = bindShape is not null,
                     RuleTargets = ruleTargets,
                     CreatorTextureNames = creatorPreview?.TextureNames,
+                    IncludeStrapOn = !male && encounter?.IncludeStrapOn == true,
                     KeepMouthLiquid = !male && (encounter is not null || conversationClip.HasValue || showMouthLiquid),
                     KeepLip = photoPosing || cardPose is not null
                 };
@@ -642,7 +645,8 @@ internal static partial class CharacterModel
                 }
             }
 
-            if (encounter is not null && male) SetWornCondom(model, false);
+            if (encounter is not null && male)
+                SetEncounterAccessoryVisible(model, male: true, enabled: false);
 
             if (encounter is not null && !male)
             {
@@ -2151,6 +2155,7 @@ internal static partial class CharacterModel
 
             bool? editedVisibility = visibility?.TryGetValue(frame, out var requested) == true ? requested : null;
             var original = visible(frame.Name);
+            bool encounterStrapOn = original && appearance.IncludeStrapOn && frame.Name == StrapOnFrame;
             var selected = editedVisibility ?? original;
             var editablePart = partsByFrame?.GetValueOrDefault(frame);
             var retainHidden = appearance.KeepHiddenMeshes && editablePart is not null;
@@ -2305,15 +2310,14 @@ internal static partial class CharacterModel
                 if (frameFeature != FaceThroughHair.None && instance.Stencil == default && materialSources is null)
                     appearance.TrackFaceHairMesh(frameFeature, instance);
                 // Retained Creator meshes must keep their base visibility when display settings are applied.
-                var applyAccessorySettings = frame.Name switch
-                {
-                    WornCondomFrame => true,
-                    "S00_O_dan01" => original && originalSurface,
-                    _ => original && originalSurface && genitalAccessoryFrames?.Contains(frame) == true
-                };
+                bool encounterAccessory = encounterStrapOn || frame.Name == WornCondomFrame;
+                bool applyAccessorySettings = encounterAccessory || (original && originalSurface && (frame.Name == "S00_O_dan01" || genitalAccessoryFrames?.Contains(frame) == true));
                 if (applyAccessorySettings)
                 {
                     instance.SetMeta(CharacterDisplaySettings.GenitalAccessoryMetadata, true);
+                    if (encounterAccessory)
+                        instance.SetMeta(EncounterAccessoryVisibleMetadata, false);
+
                     instance.Visible = GenitalAccessoryVisible(instance, GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true);
                 }
 
@@ -2333,7 +2337,7 @@ internal static partial class CharacterModel
                 else if (editedVisibility is { } forced)
                 {
                     CharacterMeshVisibility.SetOverride(instance, forced);
-                    instance.Visible = forced;
+                    instance.Visible = forced && !encounterStrapOn;
                 }
 
                 instance.SetMeta(CreatorSourceFrameMetadata, frame.Name);
@@ -2365,19 +2369,21 @@ internal static partial class CharacterModel
         return true;
     }
 
-    internal static void SetWornCondom(Node3D model, bool enabled)
+    internal static void SetEncounterAccessoryVisible(Node3D model, bool male, bool enabled)
     {
-        foreach (var mesh in model.GetChildren().OfType<MeshInstance3D>())
-            if (mesh.GetMeta(CreatorSourceFrameMetadata, "").AsString() == WornCondomFrame)
+        string frame = male ? WornCondomFrame : StrapOnFrame;
+        bool show = GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true;
+        foreach (var child in model.GetChildren())
+            if (child is MeshInstance3D mesh && mesh.GetMeta(CreatorSourceFrameMetadata, "").AsString() == frame)
             {
-                mesh.SetMeta(WornCondomMetadata, enabled);
-                mesh.Visible = GenitalAccessoryVisible(mesh, GameSettings.Instance?.GetValue("system", "show_body_detail").AsBool() ?? true);
+                mesh.SetMeta(EncounterAccessoryVisibleMetadata, enabled);
+                mesh.Visible = GenitalAccessoryVisible(mesh, show);
             }
     }
 
     internal static bool GenitalAccessoryVisible(MeshInstance3D mesh, bool show)
     {
-        return (mesh.GetMeta(CreatorSourceFrameMetadata, mesh.Name).AsString() != WornCondomFrame || mesh.GetMeta(WornCondomMetadata, false).AsBool()) && CharacterMeshVisibility.Visible(mesh, show);
+        return mesh.GetMeta(EncounterAccessoryVisibleMetadata, true).AsBool() && CharacterMeshVisibility.Visible(mesh, show);
     }
 
     private static bool BodyFrame(string name, string prefix, bool male, int slot)
