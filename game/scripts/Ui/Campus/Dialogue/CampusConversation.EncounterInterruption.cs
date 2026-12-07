@@ -290,14 +290,23 @@ internal sealed partial class CampusConversation
 
         bool IsReluctant(int participantSeat)
         {
-            return _session.InterruptedEncounter is { ActionId: (int)CampusAction.ForceEncounter } original &&
-            participantSeat == original.RecipientSeat;
+            if (_session.InterruptedEncounter is not { } original)
+                return false;
+
+            var forcedParticipants = original.GetForcedParticipants(_details.PlayerSeat);
+
+            return participantSeat == original.InitiatorSeat && forcedParticipants.Initiator || participantSeat == original.RecipientSeat && forcedParticipants.Recipient;
         }
 
         bool ReluctantWithoutLove(int participantSeat)
         {
-            return IsReluctant(participantSeat) &&
-            _social.RelationshipLevel(participantSeat, _session.InterruptedEncounter!.InitiatorSeat, EncounterLoveAxis) != StrongestEncounterRelationshipLevel;
+            if (!IsReluctant(participantSeat))
+                return false;
+
+            var original = _session.InterruptedEncounter!;
+            int partner = participantSeat == original.InitiatorSeat ? original.RecipientSeat : original.InitiatorSeat;
+
+            return _social.RelationshipLevel(participantSeat, partner, EncounterLoveAxis) != StrongestEncounterRelationshipLevel;
         }
 
         void Complete()

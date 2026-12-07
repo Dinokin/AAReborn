@@ -34,6 +34,10 @@ internal sealed record CampusMusicSnapshot(
     {
         get; init;
     }
+    internal bool IsEncounterForced
+    {
+        get; init;
+    }
     internal bool ForceMoodSix
     {
         get; init;
@@ -179,10 +183,10 @@ internal static class CampusMusicRules
         CampusMusicReason reason = suppressed ? CampusMusicReason.EvaluationSuppressed : CampusMusicReason.RoomMood;
         if (!suppressed)
         {
-            if (snapshot.IsPlayerEncounterActive)
+            if (snapshot.IsPlayerEncounterActive || snapshot.IsEncounterForced)
             {
                 category = EncounterCategory;
-                immediate = snapshot.PlayerAction == (int)CampusAction.ForceEncounter ? PlayerForceTrack : PlayerEncounterTrack;
+                immediate = snapshot.IsEncounterForced || snapshot.PlayerAction == (int)CampusAction.ForceEncounter ? PlayerForceTrack : PlayerEncounterTrack;
                 reason = CampusMusicReason.PlayerEncounter;
             }
             else if (snapshot.PlayerAiState == ExecutingAiState && snapshot.PlayerAction == (int)CampusAction.Fight)

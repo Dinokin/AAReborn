@@ -77,9 +77,11 @@ internal sealed partial class CampusSocialState
             }
         }
 
-        if (request.ActionId == (int)CampusAction.ForceEncounter)
+        var forcedParticipants = request.GetForcedParticipants(_playerSeat);
+        if (forcedParticipants.Any)
         {
-            int forcedRow = _actors[partner].IsPlayer ? initiator ? forcedInitiatorPlayerRow : forcedRecipientPlayerRow : initiator ? forcedInitiatorNpcRow : forcedRecipientNpcRow;
+            bool forcedRecipient = initiator ? forcedParticipants.Initiator : forcedParticipants.Recipient;
+            int forcedRow = _actors[partner].IsPlayer ? forcedRecipient ? forcedRecipientPlayerRow : forcedInitiatorPlayerRow : forcedRecipient ? forcedRecipientNpcRow : forcedInitiatorNpcRow;
             rows[forcedRow] = true;
         }
 

@@ -133,7 +133,7 @@ public partial class GameRoot
 
             PresentCampusIntro();
             campus.Hide();
-            int encounterTrack = request.ActionId == (int)CampusAction.ForceEncounter ? ForcedEncounterMusic : EncounterMusic;
+            int encounterTrack = request.GetForcedParticipants(actors.PlayerSeat).Any ? ForcedEncounterMusic : EncounterMusic;
             RequestMusic(encounterTrack, EncounterMusicFadeMilliseconds);
             screen.SelectCueRequested += () => PlayClick(_listSound);
             screen.IntroRolesSwapped += PresentCampusIntro;

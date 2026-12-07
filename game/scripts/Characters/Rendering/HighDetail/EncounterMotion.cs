@@ -20,7 +20,7 @@ internal sealed class EncounterMotion
         internal Action? AppearanceLoaded { get; init; }
     }
 
-    internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, CampusEncounterRoute Route)
+    internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, bool Forced)
     {
         internal PreparedPair? Models { get; init; }
     }
@@ -175,7 +175,7 @@ internal sealed class EncounterMotion
         var initiatorPrimary = setup.Roles.InitiatorPrimary;
         var primary = initiatorPrimary ? initiator : recipient;
         var secondary = initiatorPrimary ? recipient : initiator;
-        var intro = LoadIntro(primary.Member, secondary.Member, initiator.Member.Gender, setup.Route);
+        var intro = LoadIntro(primary.Member, secondary.Member, initiator.Member.Gender, setup.Forced);
         var primaryRole = BuildRole(primary, intro.PrimaryMotion, false);
         try
         {
@@ -204,10 +204,10 @@ internal sealed class EncounterMotion
         }
     }
 
-    private static IntroPlayback LoadIntro(RosterMember primary, RosterMember secondary, int initiatorGender, CampusEncounterRoute route)
+    private static IntroPlayback LoadIntro(RosterMember primary, RosterMember secondary, int initiatorGender, bool forced)
     {
         var (stem, heightMask) = OriginalEncounterMotion.ReadFilename("【導入】");
-        var intro = SelectIntro(initiatorGender, secondary, primary.Gender == 1 && secondary.Gender == 1, route);
+        var intro = SelectIntro(initiatorGender, secondary, primary.Gender == 1 && secondary.Gender == 1, forced);
         // 0x4815B0 orders the height digits by the animation roles.
         var primaryHeight = (heightMask & PrimaryRoleFlag) == 0 ? DefaultMotionHeight : Height(primary);
         var secondaryHeight = (heightMask & SecondaryRoleFlag) == 0 ? DefaultMotionHeight : Height(secondary);
@@ -234,11 +234,11 @@ internal sealed class EncounterMotion
         return outfit with { BodyVariant = bodyVariant, LiftSkirt = intro.LiftSkirt };
     }
 
-    internal void SwapIntro(CampusEncounterRoute route, EncounterPlaybackRoles roles)
+    internal void SwapIntro(bool forced, EncounterPlaybackRoles roles)
     {
         var primary = roles.InitiatorPrimary ? _initiator : _recipient;
         var secondary = Opposite(primary);
-        var intro = LoadIntro(primary.Member, secondary.Member, _initiator.Member.Gender, route);
+        var intro = LoadIntro(primary.Member, secondary.Member, _initiator.Member.Gender, forced);
         SetPairMotion(new RoleMotion(primary, new MotionSet(intro.PrimaryMotion), ApplyIntroOutfit(primary.Outfit, intro.Selection, false)),
             new RoleMotion(secondary, new MotionSet(intro.SecondaryMotion), ApplyIntroOutfit(secondary.Outfit, intro.Selection, true)));
         IntroMotionSlot = primary.Slot;
@@ -749,10 +749,9 @@ internal sealed class EncounterMotion
 
     private readonly record struct Intro(int Slot, bool HalfDress, bool LiftSkirt);
 
-    private static Intro SelectIntro(int initiatorGender, RosterMember secondary, bool femalePair, CampusEncounterRoute route)
+    private static Intro SelectIntro(int initiatorGender, RosterMember secondary, bool femalePair, bool forced)
     {
         var personalityGroup = Assets.Instance.Personalities.MotionGroup(secondary.Personality);
-        var forced = route is CampusEncounterRoute.Forced or CampusEncounterRoute.ForcedByLovedOne;
         var rut = GameSettings.Instance?.GetValue("additional", "everyone_in_mood").AsBool() ?? false;
         var highest = -1;
         var candidates = new List<Intro>();
