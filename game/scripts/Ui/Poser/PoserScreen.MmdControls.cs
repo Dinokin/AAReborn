@@ -9,6 +9,7 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
+    private static readonly PerformanceTrack[] FacialTracks = [PerformanceTrack.Lips, PerformanceTrack.Expression, PerformanceTrack.Gaze];
     private readonly PanelContainer _transport = new() { Name = "PerformanceTimeline", Visible = false };
     private readonly Label _performerName = new() { TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };
     private Button _play = null!, _cameraView = null!, _music = null!;
@@ -24,7 +25,7 @@ public partial class PoserScreen
         _stage.AddChild(_performanceCamera);
         _stage.AddChild(_pelvisSupport);
         _stage.AddChild(_cameraSightline);
-        AddChild(_transport);
+        _editorUi.AddChild(_transport);
         _transport.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
         _transport.GrowVertical = GrowDirection.Begin;
         _transport.OffsetLeft = CreatorScreen.FloatingInset;
@@ -111,12 +112,18 @@ public partial class PoserScreen
         _status.OffsetBottom = -CreatorScreen.FloatingInset - (_transport.Visible ? _transport.Size.Y + PanelGap : 0);
         _status.ResetSize();
         if (_performance is null)
+        {
+            _cleanPlay.Hide();
             return;
+        }
         var entry = _byId.GetValueOrDefault(_performance.Performer);
         _performerName.Text = entry?.Item.Name ?? "Performer";
         _play.Icon = CreatorIcons.Get(_playing ? "pause" : "play");
         _play.AccessibilityName = _play.TooltipText = _playing ? "Pause" : "Play";
         _play.Disabled = entry?.Visual is not PoserCharacter || _lastFrame <= 0;
+        _cleanPlay.Visible = !_play.Disabled;
+        _cleanPlay.Icon = _play.Icon;
+        _cleanPlay.AccessibilityName = _cleanPlay.TooltipText = _play.TooltipText;
         _scrubber.Editable = !_play.Disabled;
         _cameraView.Disabled = CameraTrack is null;
         _music.Disabled = _soundtrack.Stream is null;
@@ -171,24 +178,35 @@ public partial class PoserScreen
         if (!performer)
             return;
 
-        var menu = new MenuButton { Text = "Add facial track…" };
-        foreach (var track in PerformanceTracks)
+        bool canAddTrack = false;
+        foreach (var track in FacialTracks)
         {
-            if (track is not (PerformanceTrack.Lips or PerformanceTrack.Expression or PerformanceTrack.Gaze))
-                continue;
             if (settings!.Source(track).Length == 0)
-                menu.GetPopup().AddItem(track.ToString(), (int)track);
+                canAddTrack = true;
             else
                 TrackField(item.Id, track, settings.Source(track));
         }
-        if (menu.GetPopup().ItemCount != 0)
+        if (!canAddTrack)
+            return;
+        var addTrack = new Button { Text = "Add facial track…", Flat = true };
+        _properties.AddChild(addTrack);
+        addTrack.Pressed += OpenFacialTracks;
+
+        void OpenFacialTracks()
         {
-            _properties.AddChild(menu);
-            menu.GetPopup().IdPressed += id => PickTrack(item.Id, (PerformanceTrack)id);
-        }
-        else
-        {
-            menu.Free();
+            foreach (var track in FacialTracks)
+            {
+                if (settings!.Source(track).Length != 0)
+                    continue;
+                MenuAction(_facialTrackActions, track.ToString(), Choose);
+
+                void Choose()
+                {
+                    CloseHierarchyMenu();
+                    PickTrack(item.Id, track);
+                }
+            }
+            OpenMenu(_facialTrackActions, addTrack.GlobalPosition + new Vector2(0, addTrack.Size.Y), addTrack);
         }
     }
 
@@ -196,7 +214,7 @@ public partial class PoserScreen
     {
         string label = track switch
         {
-            PerformanceTrack.Body => "Dance motion",
+            PerformanceTrack.Body => "Motion",
             PerformanceTrack.Camera => "Camera motion",
             PerformanceTrack.Audio => "Soundtrack",
             PerformanceTrack.Lips or PerformanceTrack.Expression or PerformanceTrack.Gaze => track.ToString(),

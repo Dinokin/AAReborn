@@ -110,7 +110,7 @@ public partial class PoserScreen
         if (_ambientDirty)
             UpdateAmbientLight();
         // AA2 alpha sorting changes mesh offsets in the shared world. Draw each view with its own ordering.
-        _drawingPreview = !_drawingPreview && (_previewPending || _reflectionPreviewPending) && _previewImage is not null && _captureCamera is null;
+        _drawingPreview = _editorUi.Visible && !_drawingPreview && (_previewPending || _reflectionPreviewPending) && _previewImage is not null && _captureCamera is null;
         bool suspend = _captureCamera is not null || _drawingPreview;
         if (suspend != _editorDrawSuspended)
         {
