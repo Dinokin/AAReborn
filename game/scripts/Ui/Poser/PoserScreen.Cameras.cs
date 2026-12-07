@@ -256,8 +256,6 @@ public partial class PoserScreen
         _previewImage.CustomMinimumSize = new(0, Mathf.Max(1, Mathf.RoundToInt(item.Output.Y * fitScale)));
         _shotCamera.Transform = _selected.Pivot.GlobalTransform.Orthonormalized();
         ApplyCameraLens(_shotCamera, item);
-        if (item.Id == _performance?.Camera)
-            EvaluateMotionCamera(_shotCamera);
         _previewPending = true;
         _animatePreview = false;
         foreach (var entry in _byId.Values)
@@ -284,8 +282,6 @@ public partial class PoserScreen
         AddChild(capture);
         _captureCamera = new Camera3D { Transform = _selected.Pivot.GlobalTransform.Orthonormalized(), Far = _editor.Far, CullMask = CameraCullMask, Current = true };
         ApplyCameraLens(_captureCamera, item);
-        if (item.Id == _performance?.Camera)
-            EvaluateMotionCamera(_captureCamera);
         capture.AddChild(_captureCamera);
         try
         {

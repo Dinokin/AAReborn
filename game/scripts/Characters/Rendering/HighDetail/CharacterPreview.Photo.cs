@@ -43,6 +43,8 @@ public partial class CharacterPreview
         if (bone is null)
         {
             _ruleGizmo?.Hide();
+            if (_photoMarkers is not null)
+                JointMarkers.Hover(null, _photoMarkers);
             _photoMarkers?.Hide();
             _markerButton = MouseButton.None;
             _markerTouch = null;

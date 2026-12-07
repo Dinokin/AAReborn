@@ -25,7 +25,10 @@ public partial class CharacterPreview
     private void DrawPhotoMarkers()
     {
         if (PhotoBone is { } selected && PhotoSkeleton is { } rig)
+        {
             JointMarkers.Draw(_photoMarkers!, rig, _camera, selected);
+            HoverRuleGizmo(JointMarkers.GizmoPointer);
+        }
     }
 
     private bool PickPhotoBone(InputEvent input)

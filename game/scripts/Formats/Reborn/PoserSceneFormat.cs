@@ -159,8 +159,11 @@ internal static class PoserSceneFormat
         if (scene.Performance is { } performance)
         {
             ValidatePerformance(performance, scene.Items);
-            writer.Write(performance.Performer.ToByteArray());
-            writer.Write(performance.Camera.ToByteArray());
+            performance.Performer.TryWriteBytes(id);
+            writer.Write(id);
+            // Older stages stored a scene camera ID here.
+            id.Clear();
+            writer.Write(id);
             writer.Write(performance.AvoidObstructions ? AvoidCameraObstructions : (byte)0);
             foreach (var track in Enum.GetValues<PerformanceTrack>())
                 WriteSource(writer, performance.Source(track), directories, preferScene: true);
@@ -171,12 +174,13 @@ internal static class PoserSceneFormat
 
     private static void ValidatePerformance(PoserPerformance performance, IReadOnlyList<PoserItem> items)
     {
-        if (!items.Any(item => item.Id == performance.Performer && item.Kind == PoserItemKind.Character))
-            throw new InvalidDataException("Invalid MMD performer.");
-        if (performance.Camera != Guid.Empty && !items.Any(item => item.Id == performance.Camera && item.Kind == PoserItemKind.Camera))
-            throw new InvalidDataException("Invalid MMD camera.");
-        if (performance.Camera == Guid.Empty && performance.CameraMotion.Length != 0)
-            throw new InvalidDataException("The camera motion needs a camera.");
+        for (int index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            if (item.Id == performance.Performer && item.Kind == PoserItemKind.Character)
+                return;
+        }
+        throw new InvalidDataException("Invalid MMD performer.");
     }
 
     internal static PoserScene Read(Stream stream, Directories directories)
@@ -270,8 +274,8 @@ internal static class PoserSceneFormat
         {
             stream.ReadExactly(id);
             performance = new(new Guid(id));
-            stream.ReadExactly(id);
-            performance = performance with { Camera = new Guid(id), AvoidObstructions = (reader.ReadByte() & AvoidCameraObstructions) != 0 };
+            stream.ReadExactly(id); // Discard the former scene camera ID.
+            performance = performance with { AvoidObstructions = (reader.ReadByte() & AvoidCameraObstructions) != 0 };
             foreach (var track in Enum.GetValues<PerformanceTrack>())
                 performance = performance.WithSource(track, ReadSource(reader, directories));
             ValidatePerformance(performance, items);
