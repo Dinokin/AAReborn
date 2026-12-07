@@ -6,7 +6,6 @@ namespace AAReborn.Storage.Installation;
 
 internal sealed class AndroidInstallationFiles : IInstallationFiles
 {
-    internal const string RebornDirectory = "AAReborn";
     private static readonly char[] PathSeparators = ['/', '\\'];
     private const long MenuDirectoryCacheMilliseconds = 1000;
     private static string RememberedFolderPath => ProjectSettings.GlobalizePath("user://aa2-folder.uri");
@@ -79,8 +78,9 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
 
     internal void CompleteMount()
     {
-        CreateDirectory(RebornDirectory);
-        if (Find(RebornDirectory) is not { CanCreateChildren: true })
+        string rebornDirectory = this.GetRebornDirectory();
+        CreateDirectory(rebornDirectory);
+        if (Find(rebornDirectory) is not { CanCreateChildren: true })
             throw new UnauthorizedAccessException("The AAReborn folder must be writable.");
 
         if (_remembered)

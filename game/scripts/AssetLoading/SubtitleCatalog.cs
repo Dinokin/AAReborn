@@ -25,7 +25,7 @@ internal sealed class SubtitleCatalog
         string[] files;
         try
         {
-            files = installation.FilesIn(Path.Combine(Path.GetDirectoryName(installation.DataDirectory) ?? "", "AAReborn", "subtitles")).Where(file => Path.GetExtension(file).Equals(".txt", StringComparison.OrdinalIgnoreCase)).ToArray();
+            files = installation.FilesIn(Path.Combine(installation.GetRebornDirectory(), "subtitles")).Where(file => Path.GetExtension(file).Equals(".txt", StringComparison.OrdinalIgnoreCase)).ToArray();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
