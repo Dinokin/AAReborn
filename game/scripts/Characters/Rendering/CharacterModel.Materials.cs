@@ -1612,7 +1612,7 @@ internal static partial class CharacterModel
             {
                 var decal = style.Id == cachedPattern.Style.Id && style.Hue == cachedPattern.Style.Hue &&
                     style.Lightness == cachedPattern.Style.Lightness ? cachedPattern.Texture?.Decal : null;
-                if (decal is null && Assets.Instance.ReadClothingPattern(_slot, style.Id, skirt) is { } file)
+                if (decal is null && Assets.Instance.ReadClothingPattern(_slot, style.Id, skirt, notifyMissing: true) is { } file)
                 {
                     using var image = CharacterTextureFormat.DecodeImage(file);
                     if (image is not null)

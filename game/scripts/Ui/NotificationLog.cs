@@ -67,6 +67,18 @@ internal sealed partial class NotificationLog : Control
         ShowNotice(message, important: false);
     }
 
+    internal void ShowNoticeIfAbsent(string message)
+    {
+        int noticeCount = GetChildCount();
+        for (int index = 0; index < noticeCount; index++)
+        {
+            if (GetChild<Label>(index).Text == message)
+                return;
+        }
+
+        ShowNotice(message);
+    }
+
     internal void ShowNotice(string message, bool important)
     {
         if (GetChildCount() == 0)

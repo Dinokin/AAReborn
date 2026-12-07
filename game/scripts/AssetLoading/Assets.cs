@@ -49,6 +49,7 @@ public partial class Assets : Node
 
     internal event Action? Closing;
     internal event Action<OriginalSettingsFormat>? Mounted;
+    internal event Action<string>? MissingClothingPattern;
     internal Task<string?> MountTask { get; private set; } = Task.FromResult<string?>(null);
     private sealed record PreparedMount(Installation Reader, byte[]? TitleArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
     private sealed record MountRequest(CancellationTokenSource Stop, Task<PreparedMount> Preparation, AssetByteCache Cache);
@@ -216,12 +217,19 @@ public partial class Assets : Node
         return _installation?.MemberNames(packPrefix) ?? [];
     }
 
-    internal AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt)
+    internal AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt, bool notifyMissing = false)
     {
         var file = _installation?.ReadClothingPattern(slot, pattern, skirt);
         _creatorCapture?.Record("pattern", slot.ToString(), $"{pattern}{(skirt ? 's' : 'u')}", file?.Bytes);
+        if (file is null && notifyMissing && MissingClothingPattern is { } report)
+            report(string.Create(CultureInfo.InvariantCulture, $"Outfit pattern file {pattern:D3} not found in texture/{ClothingPatternDirectoryName(slot, skirt)}."));
 
         return file;
+    }
+
+    private static string ClothingPatternDirectoryName(int slot, bool skirt)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"{(skirt ? "skirt" : "sitagi")}{slot:D2}");
     }
 
     internal IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)
@@ -639,9 +647,7 @@ public partial class Assets : Node
 
         private string ClothingPatternDirectory(int slot, bool skirt)
         {
-            FormattableString patternDirectoryFormat = $"{(skirt ? "skirt" : "sitagi")}{slot:D2}";
-            var patternDirectoryName = FormattableString.Invariant(patternDirectoryFormat);
-
+            var patternDirectoryName = ClothingPatternDirectoryName(slot, skirt);
             var relative = $"texture/{patternDirectoryName}";
 
             return ResolveLoosePath(DataPath, relative) ?? Path.Combine(DataPath, "texture", patternDirectoryName);

@@ -105,6 +105,7 @@ public partial class GameRoot : Control
         GameSession.Instance.CatalogChanged += _menu.RefreshLoadAvailability;
         GameSession.Instance.ModuleNotice += _notifications.ShowNotice;
         GameSession.Instance.ModuleEncounterRequested += OpenModuleEncounter;
+        Assets.Instance.MissingClothingPattern += _notifications.ShowNoticeIfAbsent;
         GameSettings.Instance.ValueChanged += ApplySoundSettings;
         _subscribed = true;
         _menu.RefreshLoadAvailability();
@@ -122,6 +123,7 @@ public partial class GameRoot : Control
             GameSession.Instance.CatalogChanged -= _menu.RefreshLoadAvailability;
             GameSession.Instance.ModuleNotice -= _notifications.ShowNotice;
             GameSession.Instance.ModuleEncounterRequested -= OpenModuleEncounter;
+            Assets.Instance.MissingClothingPattern -= _notifications.ShowNoticeIfAbsent;
             GameSettings.Instance.ValueChanged -= ApplySoundSettings;
         }
         if (_cursor is not null)
