@@ -399,7 +399,7 @@ internal static partial class CharacterModel
 
         bool BodyVisible(string name)
         {
-            return IsConversationAccessory(name) || isBodyFrameVisible(name);
+            return (bodyColors.IncludeStrapOn && name == StrapOnFrame) || IsConversationAccessory(name) || isBodyFrameVisible(name);
         }
 
         bool IsConversationAccessory(string name)

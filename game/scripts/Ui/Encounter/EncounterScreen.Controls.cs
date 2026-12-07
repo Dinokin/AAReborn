@@ -39,7 +39,7 @@ public partial class EncounterScreen
 
     private static readonly string[] PositionCategories =
         ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
-    private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit"];
+    private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit", "Outfit"];
 
     private bool _controlsLooping;
     private Control _positionChoices = null!;
@@ -203,9 +203,14 @@ public partial class EncounterScreen
         for (int wardrobeIndex = 0; wardrobeIndex < wardrobeButtons.Length; wardrobeIndex++)
         {
             var command = (EncounterWardrobeControl)wardrobeIndex;
+            bool mirrored = command == EncounterWardrobeControl.PartnerOutfit;
+            if (mirrored && Session.PairMode != (int)EncounterPairMode.Female)
+                continue;
+
             string wardrobeNodeName = command.ToString();
             string wardrobeLabel = WardrobeLabels[wardrobeIndex];
-            string wardrobeTextureMember = $"sph_99_00_{FirstWardrobeIcon - wardrobeIndex:00}.tga";
+            int icon = FirstWardrobeIcon - (mirrored ? (int)EncounterWardrobeControl.Outfit : wardrobeIndex);
+            string wardrobeTextureMember = $"sph_99_00_{icon:00}.tga";
             var button = AddEncounterButton(
                 wardrobe,
                 wardrobeNodeName,
@@ -223,7 +228,9 @@ public partial class EncounterScreen
             wardrobeButtons[wardrobeIndex] = button;
             if (button is not null)
             {
-                AttachHover(button, wardrobeGlow);
+                button.FlipH = mirrored;
+                if (AttachHover(button, wardrobeGlow) is { } glow)
+                    glow.FlipH = mirrored;
             }
         }
 
@@ -526,7 +533,8 @@ public partial class EncounterScreen
                     float wardrobeX = FrameSize.X - WardrobeRightInset - WardrobeButtonStep * shown++;
                     float wardrobeY = FrameSize.Y - DrawerBottomInset - WardrobeControlSize.Y;
                     button.Position = new Vector2(wardrobeX, wardrobeY);
-                    if (wardrobe.Visible && Session.PairMode == (int)EncounterPairMode.Male)
+                    bool showOutfitActor = Session.PairMode == (int)EncounterPairMode.Female && command is EncounterWardrobeControl.Outfit or EncounterWardrobeControl.PartnerOutfit;
+                    if (wardrobe.Visible && (showOutfitActor || Session.PairMode == (int)EncounterPairMode.Male))
                     {
                         bool initiator = Session.PlaybackRoles.InitiatorFeminine == (command == EncounterWardrobeControl.Outfit);
                         var participant = initiator ? Session.Initiator : Session.Recipient;

@@ -18,6 +18,7 @@ internal sealed class EncounterMotion
     {
         internal Func<CharacterAppearanceState, CharacterAppearanceState>? InitializeAppearance { get; init; }
         internal Action? AppearanceLoaded { get; init; }
+        internal bool IncludeStrapOn { get; init; }
     }
 
     internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, bool Forced)
@@ -174,6 +175,7 @@ internal sealed class EncounterMotion
         if (initiator.Member.Gender is not (0 or 1) || recipient.Member.Gender is not (0 or 1))
             throw new InvalidDataException("The detailed encounter requires supported character rigs.");
 
+        bool femalePair = initiator.Member.Gender == 1 && recipient.Member.Gender == 1;
         var initiatorPrimary = setup.Roles.InitiatorPrimary;
         var primary = initiatorPrimary ? initiator : recipient;
         var secondary = initiatorPrimary ? recipient : initiator;
@@ -195,8 +197,9 @@ internal sealed class EncounterMotion
 
         Role BuildRole(ParticipantModel participant, Motion motion, bool secondary)
         {
-            if (participant.InitializeAppearance?.Invoke(participant.Appearance) is { } appearance)
-                participant = participant with { Appearance = appearance };
+            var appearance = participant.InitializeAppearance?.Invoke(participant.Appearance);
+            if (appearance is not null || femalePair)
+                participant = participant with { Appearance = appearance ?? participant.Appearance, IncludeStrapOn = femalePair };
 
             var prepared = secondary == initiatorPrimary ? setup.Models?.Recipient : setup.Models?.Initiator;
             var role = new Role(participant, motion, InitialOutfit(participant, intro.Selection, secondary), prepared);
@@ -252,7 +255,7 @@ internal sealed class EncounterMotion
         _feminineRole = roles.InitiatorFeminine ? _initiator : _recipient;
 
         ApplyBodyRoleDisplay();
-        ApplyProtection();
+        ApplyPositionAccessories();
     }
 
     private Role Opposite(Role role)
@@ -309,7 +312,7 @@ internal sealed class EncounterMotion
         _style = style;
         _outsideFinish = false;
         ApplyBodyRoleDisplay();
-        ApplyProtection();
+        ApplyPositionAccessories();
 
         MotionSet WithoutPositionTracks(string member, MotionSet? timing)
         {
@@ -452,7 +455,7 @@ internal sealed class EncounterMotion
         SetPairMotion(new RoleMotion(primary, motions, primary.Outfit), new RoleMotion(secondary, motions, secondary.Outfit));
         _primary = primary;
         _outsideFinish = true;
-        ApplyProtection();
+        ApplyPositionAccessories();
         ApplyBodyRoleDisplay();
     }
 
@@ -495,6 +498,8 @@ internal sealed class EncounterMotion
             EncounterWardrobeControl.Shoes => female,
             EncounterWardrobeControl.Underwear => female,
             EncounterWardrobeControl.Outfit => true,
+            // DEVIATION: original uses role swap to retarget Outfit; now female pairs also have a mirrored Outfit button. Reason: direct access to both outfits.
+            EncounterWardrobeControl.PartnerOutfit => female && BodyRole.Member.Gender == 1,
             _ => throw new ArgumentOutOfRangeException(nameof(wardrobeControl), wardrobeControl, null),
         };
         if (wardrobeControl == EncounterWardrobeControl.Underwear)
@@ -573,6 +578,10 @@ internal sealed class EncounterMotion
                 wardrobeRole.CycleOutfit();
 
                 return;
+            case EncounterWardrobeControl.PartnerOutfit:
+                BodyRole.CycleOutfit();
+
+                return;
             case EncounterWardrobeControl.MaleDisplay:
                 return;
             default:
@@ -645,7 +654,7 @@ internal sealed class EncounterMotion
     internal void SetProtection(bool enabled)
     {
         Protection = enabled;
-        ApplyProtection();
+        ApplyPositionAccessories();
     }
 
     internal void ApplyModuleWardrobe(bool initiator, AauAppearanceWardrobeChange change)
@@ -671,9 +680,13 @@ internal sealed class EncounterMotion
         }
     }
 
-    private void ApplyProtection()
+    private void ApplyPositionAccessories()
     {
-        var shouldWearCondom = Protection && !_outsideFinish && _style?.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax;
+        var category = (EncounterStyleCategory?)_style?.Category;
+        bool vaginal = category is EncounterStyleCategory.Vaginal or EncounterStyleCategory.VaginalClimax;
+        bool showCondom = Protection && !_outsideFinish && vaginal;
+        // 482F50 enables the female accessory only in the four insertion categories.
+        bool showStrapOn = !_outsideFinish && (vaginal || category is EncounterStyleCategory.Anal or EncounterStyleCategory.AnalClimax);
         var accessoryRoleMask = _style?.AccessoryRoleMask ?? 0;
         SetRole(_initiator);
         SetRole(_recipient);
@@ -681,8 +694,8 @@ internal sealed class EncounterMotion
         void SetRole(Role role)
         {
             var roleBit = role == _primary ? PrimaryRoleFlag : SecondaryRoleFlag;
-            var enabled = shouldWearCondom && role.Member.Gender == 0 && (accessoryRoleMask & roleBit) != 0;
-            role.SetWornCondom(enabled);
+            bool enabled = (accessoryRoleMask & roleBit) != 0 && (role.Member.Gender == 0 ? showCondom : role.IncludesStrapOn && showStrapOn);
+            role.SetEncounterAccessory(enabled);
         }
     }
 
@@ -787,7 +800,7 @@ internal sealed class EncounterMotion
         private float _secondWeight;
         private float? _variationFrame;
         private bool _bloodVisible;
-        private bool _wornCondom;
+        private bool _encounterAccessoryVisible;
         private GluteAnimationSides _gluteAnimationSides;
         private bool _useUpperCollisionLayers;
         private int _footwearMode;
@@ -1050,7 +1063,8 @@ internal sealed class EncounterMotion
                 ShowMouthLiquid();
 
             CharacterBodyVisibility.SetBloodVisible(_visual.Model, _bloodVisible);
-            CharacterModel.SetWornCondom(_visual.Model, _wornCondom);
+            if (changingClothing && _encounterAccessoryVisible)
+                CharacterModel.SetEncounterAccessoryVisible(_visual.Model, Member.Gender == 0, true);
             if (sameMotion)
             {
                 _visual.UpdatePartTracks(prepared);
@@ -1083,10 +1097,15 @@ internal sealed class EncounterMotion
             CharacterModel.SetMouthLiquidVisible(_visual.Model, Member.ModuleVisuals.Override(ModuleFacePart.MouthLiquid) != false);
         }
 
-        internal void SetWornCondom(bool enabled)
+        internal bool IncludesStrapOn => _participant.IncludeStrapOn;
+
+        internal void SetEncounterAccessory(bool enabled)
         {
-            _wornCondom = enabled;
-            CharacterModel.SetWornCondom(_visual.Model, enabled);
+            if (_encounterAccessoryVisible == enabled)
+                return;
+
+            _encounterAccessoryVisible = enabled;
+            CharacterModel.SetEncounterAccessoryVisible(_visual.Model, Member.Gender == 0, enabled);
         }
 
         internal void ChangeOutfit(CharacterModel.EncounterOutfit outfit)
@@ -1338,7 +1357,7 @@ internal sealed class EncounterMotion
             _card = Member.ModelCard;
             _cardStyle = Member.ActiveAauAppearance;
             var pose = motion.Tracks.ToDictionary(static track => track.Name, track => track.At(motion.InitialFrame), StringComparer.Ordinal);
-            _binding = new CharacterModel.EncounterBinding(pose, BindRig, outfit, () => RelativeMotionFrame);
+            _binding = new CharacterModel.EncounterBinding(pose, BindRig, outfit, () => RelativeMotionFrame) { IncludeStrapOn = participant.IncludeStrapOn };
             var built = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor,
                 CharacterModel.WardrobePreviewMode.ReadOnly, null, _binding, lighting: participant.Lighting, bindFaceAnimation: BindFace, preparedModels: prepared);
             Model = built.Model;
