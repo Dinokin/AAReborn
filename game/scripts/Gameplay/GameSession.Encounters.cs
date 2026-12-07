@@ -233,7 +233,8 @@ public partial class GameSession
             return null;
         }
 
-        if (actors.Initiator.Gender == 0 && actors.Recipient.Gender == 0 || CampusSocialRules.AdditionalFlag("skip_intimate_scene"))
+        // DEVIATION: original 0x47A170 also simulated male pairs on restart; now they can resume interactively. Reason: match AA2Unlimited's default Enable homosex option.
+        if (CampusSocialRules.AdditionalFlag("skip_intimate_scene"))
         {
             SimulatePlayerEncounter(continuation.Restart ? Social.BeginRestartedEncounter(request, day) : Social.BeginEncounter(request, day), styles);
 

@@ -175,7 +175,9 @@ internal static partial class CharacterModel
         internal CharacterConversationAnimation? PreviousAnimation { get; init; }
     }
 
-    internal sealed record EncounterBinding(IReadOnlyDictionary<string, Transform3D> Pose, Action<Skeleton3D, Node3D[], Transform3D> Bind, EncounterOutfit Outfit, Func<float> RelativeMotionFrame)
+    internal readonly record struct EncounterAnatomyAttachment(int Bone, int Pelvis, Transform3D FromPelvis);
+
+    internal sealed record EncounterBinding(IReadOnlyDictionary<string, Transform3D> Pose, Action<Skeleton3D, Node3D[], Transform3D, EncounterAnatomyAttachment?> Bind, EncounterOutfit Outfit, Func<float> RelativeMotionFrame)
     {
         internal bool BodyOnly { get; init; }
     }
@@ -918,7 +920,7 @@ internal static partial class CharacterModel
                 var bindEncounterRig = encounter.Bind;
                 var encounterSkeleton = bodyRig.Skeleton;
                 var encounterHeadAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
-                bindEncounterRig(encounterSkeleton, encounterHeadAttachments, rig["a01_J_Neck_03"]);
+                bindEncounterRig(encounterSkeleton, encounterHeadAttachments, rig["a01_J_Neck_03"], male ? ReadEncounterAnatomyAttachment(skeleton.Root, bodyRig) : null);
             }
 
             if (bindShape is null && (conversationClip.HasValue || encounter is not null) && faceMeshes is not null)
@@ -2039,6 +2041,35 @@ internal static partial class CharacterModel
                 _frames[WaistBone] = fitWaist(waist);
 
             return _frames;
+        }
+    }
+
+    private static EncounterAnatomyAttachment? ReadEncounterAnatomyAttachment(XxFrame root, CharacterRig rig)
+    {
+        const string anatomyFrame = "a00_N_Dankon_01";
+        const string pelvisFrame = "a01_J_Kokan_010";
+        int anatomyBone = rig.Find(anatomyFrame);
+        int pelvisBone = rig.Find(pelvisFrame);
+        if (anatomyBone < 0 || pelvisBone < 0 ||
+            FindRestTransform(root, anatomyFrame, true) is not { } anatomy ||
+            FindRestTransform(root, pelvisFrame, true) is not { } pelvis)
+        {
+            return null;
+        }
+
+        return new(anatomyBone, pelvisBone, pelvis.AffineInverse() * anatomy);
+
+        static Transform3D? FindRestTransform(XxFrame frame, string name, bool isRoot)
+        {
+            bool ignoreRootTransform = isRoot && !frame.AauTransformParent;
+            if (frame.Name == name)
+                return ignoreRootTransform ? Transform3D.Identity : LocalTransform(frame, null);
+
+            foreach (var child in frame.Children)
+                if (FindRestTransform(child, name, isRoot && frame.AauTransformParent) is { } childTransform)
+                    return ignoreRootTransform ? childTransform : LocalTransform(frame, null) * childTransform;
+
+            return null;
         }
     }
 

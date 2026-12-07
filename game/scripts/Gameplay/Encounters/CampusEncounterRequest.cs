@@ -170,8 +170,8 @@ internal static class CampusEncounterLaunch
         if (!request.ModuleStarted && (autoPlayer || !request.Includes(details.PlayerSeat)))
             return CampusEncounterMode.Npc;
 
-        // 0x47A170 also runs the simulation when both participants use the male rig.
-        if (skip || details.Roster[request.InitiatorSeat].Gender == 0 && details.Roster[request.RecipientSeat].Gender == 0)
+        // DEVIATION: original 0x47A170 simulated male pairs; now they can play interactively. Reason: match AA2Unlimited's default Enable homosex option.
+        if (skip)
             return CampusEncounterMode.Skipped;
 
         return CampusEncounterMode.Interactive;

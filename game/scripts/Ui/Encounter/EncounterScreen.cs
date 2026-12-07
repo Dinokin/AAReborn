@@ -38,7 +38,7 @@ public partial class EncounterScreen : Control
     private EncounterMotion _motion = null!;
     private IReadOnlyList<EncounterStyle> _styles = [];
     private int _playerSeat;
-    private Node3D? _male;
+    private CampusEncounterActors _actors = null!;
     private Camera3D _camera = null!;
     private GameCameraPose _resetCamera;
     private GameCameraPose _cameraPose;
@@ -52,6 +52,7 @@ public partial class EncounterScreen : Control
 
     internal event Action? EndRequested;
     internal event Action? SelectCueRequested;
+    internal event Action? IntroRolesSwapped;
     internal event Action<EncounterStyle>? PositionChanged;
     internal event Action<CampusThreeCharacterEncounter>? ThreeCharacterEncounterStarted;
     internal CampusEncounterSession Session
@@ -122,8 +123,7 @@ public partial class EncounterScreen : Control
             _styles = context.Styles,
             _playerSeat = actors.PlayerSeat,
             Session = session,
-            _male = initiator.Gender == 0 ? motion.Initiator : recipient.Gender == 0 ? motion.Recipient : null,
-            _liquidMember = initiator.Gender == 1 ? initiator : recipient,
+            _actors = actors,
             _lighting = lightingState,
         };
         screen.TreeExiting += CloseAppearance;
@@ -469,6 +469,7 @@ public partial class EncounterScreen : Control
 
         ApplyBodyVisibility();
         RefreshPreferenceHearts();
+        IntroRolesSwapped?.Invoke();
 
         return true;
 
