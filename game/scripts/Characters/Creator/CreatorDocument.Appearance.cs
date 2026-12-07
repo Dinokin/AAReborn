@@ -4,6 +4,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
+using AAReborn.Formats.Original.Textures;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Storage.Cards;
@@ -228,13 +229,19 @@ internal sealed partial class CreatorDocument
                 return;
 
             var file = relative[(slash + 1)..];
-            if (file.Length != 6 || file[0] != '0' || file[1] < '0' || file[1] >= '0' + AauCardMetadata.TanComponentCount || !file[2..].Equals(".bmp", StringComparison.OrdinalIgnoreCase))
+            if (file.Length < 3 || file[0] != '0' || file[1] < '0' || file[1] >= '0' + AauCardMetadata.TanComponentCount)
+                return;
+
+            int priority = CharacterTextureFormat.ExtensionPriority(file[2..]);
+            if (priority == CharacterTextureFormat.Extensions.Length)
                 return;
 
             string name = relative[..slash].ToString();
             if (!sets.TryGetValue(name, out var components))
                 sets.Add(name, components = []);
-            components[file[1] - '0'] = new(path, asset);
+            int component = file[1] - '0';
+            if (!components.TryGetValue(component, out var previous) || priority <= CharacterTextureFormat.ExtensionPriority(Path.GetExtension(previous.Path.AsSpan())))
+                components[component] = new(path, asset);
         }
     }
 
@@ -281,12 +288,9 @@ internal sealed partial class CreatorDocument
         bool bitmap = false;
         if (rule.Kind == AauFileOverrideKind.TextureReplacement)
         {
-            bitmap = Path.GetExtension(relative) switch
-            {
-                ".bmp" => true,
-                ".png" or ".tga" => false,
-                _ => throw new InvalidDataException("Mesh overrides accept .bmp, .png, and .tga files.")
-            };
+            if (!CharacterTextureFormat.IsSupported(relative))
+                throw new InvalidDataException("Choose a PNG, JPEG, WebP, BMP, TGA, or DDS texture.");
+            bitmap = Path.GetExtension(relative.AsSpan()).Equals(".bmp", StringComparison.OrdinalIgnoreCase);
         }
         if (Assets.Files.FileExists(path))
         {

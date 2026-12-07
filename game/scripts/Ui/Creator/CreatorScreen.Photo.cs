@@ -5,6 +5,7 @@ using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Ui.Campus;
+using AAReborn.Formats.Original.Textures;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
@@ -439,9 +440,11 @@ public partial class CreatorScreen
         }
     }
 
+    private static readonly string[] ImageFilters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp,*.tga,*.dds ; Images ; image/png,image/jpeg,image/webp,image/bmp,image/x-ms-bmp,image/tga,image/x-tga,image/vnd-ms.dds,image/x-dds,application/octet-stream"];
+
     private void ChooseCardImage()
     {
-        PhotoFileDialog(_photoPortrait ? "Choose portrait image" : "Choose cover image", FileDialog.FileModeEnum.OpenFile, ["*.png,*.jpg,*.jpeg,*.webp ; Images ; image/png,image/jpeg,image/webp"], ImportCardImage);
+        PhotoFileDialog(_photoPortrait ? "Choose portrait image" : "Choose cover image", FileDialog.FileModeEnum.OpenFile, ImageFilters, ImportCardImage);
     }
 
     private void ImportCardImage(string path)
@@ -605,7 +608,7 @@ public partial class CreatorScreen
 
     private void ChooseImage()
     {
-        PhotoFileDialog("Choose background", FileDialog.FileModeEnum.OpenFile, ["*.png,*.jpg,*.jpeg,*.webp ; Images ; image/png,image/jpeg,image/webp"], LoadPhotoBackground);
+        PhotoFileDialog("Choose background", FileDialog.FileModeEnum.OpenFile, ImageFilters, LoadPhotoBackground);
     }
 
     private void LoadPhotoBackground(string path)
@@ -620,31 +623,10 @@ public partial class CreatorScreen
 
     private static Image ReadPhotoImage(string path)
     {
-        if (!path.StartsWith("content://", StringComparison.Ordinal))
-        {
-            var fileImage = Image.LoadFromFile(path);
-            if (fileImage is not null && !fileImage.IsEmpty())
-                return fileImage;
-
-            fileImage?.Dispose();
-            throw new InvalidDataException("Could not read the selected image.");
-        }
-
-        // Android document providers can return an opaque URI without a file extension.
-        var bytes = Godot.FileAccess.GetFileAsBytes(path);
-        var image = new Image();
-        var decoded = bytes.AsSpan() switch
-        {
-            [0x89, 0x50, 0x4e, 0x47, ..] => image.LoadPngFromBuffer(bytes),
-            [0xff, 0xd8, ..] => image.LoadJpgFromBuffer(bytes),
-            [0x52, 0x49, 0x46, 0x46, _, _, _, _, 0x57, 0x45, 0x42, 0x50, ..] => image.LoadWebpFromBuffer(bytes),
-            _ => Error.FileUnrecognized
-        };
-        if (decoded == Error.Ok)
-            return image;
-
-        image.Dispose();
-        throw new InvalidDataException("Choose a PNG, JPEG, or WebP image.");
+        // TGA has no required signature. For opaque Android document URIs, the other five formats identify themselves.
+        string name = path.StartsWith("content://", StringComparison.Ordinal) ? "image.tga" : path;
+        return CharacterTextureFormat.DecodeImage(name, Godot.FileAccess.GetFileAsBytes(path), normalizeDds: true)
+            ?? throw new InvalidDataException("Could not read the selected PNG, JPEG, WebP, BMP, TGA, or DDS image.");
     }
 
     private void PhotoFileDialog(string title, FileDialog.FileModeEnum mode, string[] filters, Action<string> select)

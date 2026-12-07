@@ -1,5 +1,6 @@
 using System.Globalization;
 using AAReborn.AssetLoading;
+using AAReborn.Formats.Original.Textures;
 using AAReborn.Formats.AA2U;
 
 namespace AAReborn.Characters.Appearance;
@@ -69,7 +70,7 @@ internal sealed partial class CardModelOverrides
                 IsReplacement = true
             };
         }
-        byte[]? global = IsTexture(resolved.Member) ? Assets.Instance.ReadGlobalTexture(resolved.Member) : null;
+        byte[]? global = CharacterTextureFormat.IsSupported(resolved.Member) ? Assets.Instance.ReadGlobalTexture(resolved.Member) : null;
         byte[]? bytes = global ?? Assets.Instance.ReadMember(resolved.Pack, resolved.Member);
         bool redirected = !resolved.Pack.Equals(ArchiveName(pack), StringComparison.OrdinalIgnoreCase) ||
             !resolved.Member.Equals(member, StringComparison.OrdinalIgnoreCase);
@@ -83,11 +84,15 @@ internal sealed partial class CardModelOverrides
         {
             return null;
         }
-        string filename = component.ToString("D2", CultureInfo.InvariantCulture) + ".bmp";
-        string path = $"tan/{TanName}/{filename}";
-        byte[] bytes = ReadOverride(path) ?? EmptyTan;
+        string stem = $"tan/{TanName}/{component.ToString("D2", CultureInfo.InvariantCulture)}";
+        foreach (string extension in CharacterTextureFormat.Extensions)
+        {
+            string path = stem + extension;
+            if (ReadOverride(path) is { } bytes)
+                return new AssetFile(path, bytes);
+        }
 
-        return new AssetFile(path, bytes);
+        return new AssetFile(stem + ".bmp", EmptyTan);
     }
 
     private AssetFile? ReadArchiveRule(string pack, string member, bool exact)
@@ -122,11 +127,6 @@ internal sealed partial class CardModelOverrides
         }
 
         return int.TryParse(parts[4], NumberStyles.None, CultureInfo.InvariantCulture, out int component) && component >= 0 && component < AauCardMetadata.TanComponentCount ? component : null;
-    }
-
-    private static bool IsTexture(string name)
-    {
-        return Path.GetExtension(name).ToLowerInvariant() is ".bmp" or ".tga" or ".png" or ".dds";
     }
 
     private static string ArchiveName(string archive)

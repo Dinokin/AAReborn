@@ -159,7 +159,6 @@ internal static partial class CharacterModel
         private const int PaletteLookupLimit = 16;
         private const float TanShadowRed = 140 / 255f;
         private const float TanShadowGreen = 47 / 255f;
-        private static readonly byte[] PngSignature = Convert.FromHexString("89504E470D0A1A0A");
         private const int LipShadeFirstColumn = 108;
         private const int LipShadeLastColumn = 148;
         private const float LipShadeBlend = 0.7f;
@@ -1613,11 +1612,10 @@ internal static partial class CharacterModel
             {
                 var decal = style.Id == cachedPattern.Style.Id && style.Hue == cachedPattern.Style.Hue &&
                     style.Lightness == cachedPattern.Style.Lightness ? cachedPattern.Texture?.Decal : null;
-                if (decal is null && Assets.Instance.ReadClothingPattern(_slot, style.Id, skirt) is { } patternBytes)
+                if (decal is null && Assets.Instance.ReadClothingPattern(_slot, style.Id, skirt) is { } file)
                 {
-                    using var image = new Image();
-                    Error status = patternBytes.AsSpan().StartsWith(PngSignature) ? image.LoadPngFromBuffer(patternBytes) : CharacterBitmap.Load(image, patternBytes);
-                    if (status == Error.Ok)
+                    using var image = CharacterTextureFormat.DecodeImage(file);
+                    if (image is not null)
                     {
                         decal = RecolorPattern(
                             image,
