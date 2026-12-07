@@ -93,6 +93,8 @@ public partial class PoserScreen
 
     private void RefreshInspector()
     {
+        if (_facialTrackActions.IsVisibleInTree())
+            CloseHierarchyMenu();
         CloseLightPicker();
         _jointControls = null;
         _markers.Hide();

@@ -32,6 +32,8 @@ public partial class PoserScreen
     public override void _Process(double delta)
     {
         AdvanceWeather(delta);
+        if (_cleanControls.Visible)
+            FadeCleanControls(delta);
         bool twinkling = _environment.Sky == PoserSkyKind.Night && _environment.StarTwinkle > 0;
         if (twinkling)
         {
@@ -80,6 +82,11 @@ public partial class PoserScreen
 
     public override void _Input(InputEvent input)
     {
+        if (!_editorUi.Visible)
+        {
+            CleanViewInput(input);
+            return;
+        }
         if (_lightPopover is not null)
         {
             if (input.IsActionPressed("ui_cancel"))
@@ -195,6 +202,13 @@ public partial class PoserScreen
 
     private void StageInput(InputEvent input)
     {
+        if (!_editorUi.Visible)
+        {
+            if (input is InputEventScreenTouch { Pressed: true } or InputEventMouseButton { Pressed: true })
+                RevealCleanControls();
+            _view.AcceptEvent();
+            return;
+        }
         if (_watchCamera)
             return;
         if (input is InputEventMouse mouse && mouse.Device != InputEvent.DeviceIdEmulation)
