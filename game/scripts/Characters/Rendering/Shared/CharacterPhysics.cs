@@ -19,6 +19,7 @@ internal partial class CharacterPhysics : Node3D
     private const int NoBone = -1;
     private const int SupportedJointType = 0;
     private const int BpsCollisionLayerCount = 16;
+    private static readonly StringName IndependentContactGroup = new("PoserCharacterPhysics");
     private const float BulletLimitErrorReduction = 0.2f;
     private const float BulletLinearSleepThreshold = 0.8f;
     private const float BulletAngularSleepThreshold = 1f;
@@ -44,6 +45,7 @@ internal partial class CharacterPhysics : Node3D
         int ParentBone,
         Vector3 ParentRestOrigin)
     {
+        internal Rid PhysicsRid { get; } = RigidBody.GetRid();
         internal Vector3? FixedPivot
         {
             get; set;
@@ -97,6 +99,7 @@ internal partial class CharacterPhysics : Node3D
     }
 
     internal bool StaticPose { get; set; }
+    internal bool IsolateContacts { get; init; }
 
     internal bool IsCreatorPreview
     {
@@ -210,6 +213,7 @@ internal partial class CharacterPhysics : Node3D
 
     internal void RebuildForPose(Action setPose, bool clearEncounterSkirt = false)
     {
+        UpdateCharacterContactExceptions(exclude: false);
         // The old joints are anchored to the old pose. Recreate them with the new bodies
         // instead of teleporting the existing colliders and carrying their velocities across.
         ClearJoints();
@@ -234,7 +238,46 @@ internal partial class CharacterPhysics : Node3D
 
     public override void _Ready()
     {
+        if (IsolateContacts)
+            AddToGroup(IndependentContactGroup);
         BindBodies();
+    }
+
+    private void UpdateCharacterContactExceptions(bool exclude)
+    {
+        if (!IsolateContacts || _bodies.Count == 0)
+            return;
+
+        var viewport = GetViewport();
+        ulong instance = GetInstanceId();
+        foreach (var node in GetTree().GetNodesInGroup(IndependentContactGroup))
+        {
+            if (node is not CharacterPhysics other || other == this || other._bodies.Count == 0 || other.GetViewport() != viewport)
+                continue;
+
+            // Godot accepts an exception on either body. Keep one owner so rebuilds remove the same entry.
+            if (instance < other.GetInstanceId())
+                SetCharacterContactExceptions(_bodies, other._bodies, exclude);
+            else
+                SetCharacterContactExceptions(other._bodies, _bodies, exclude);
+        }
+    }
+
+    private static void SetCharacterContactExceptions(List<Body> owners, List<Body> targets, bool exclude)
+    {
+        foreach (var owner in owners)
+        {
+            foreach (var target in targets)
+            {
+                if (((owner.Definition.Group & target.Definition.CollidesWith) | (target.Definition.Group & owner.Definition.CollidesWith)) == 0)
+                    continue;
+
+                if (exclude)
+                    PhysicsServer3D.BodyAddCollisionException(owner.PhysicsRid, target.PhysicsRid);
+                else
+                    PhysicsServer3D.BodyRemoveCollisionException(owner.PhysicsRid, target.PhysicsRid);
+            }
+        }
     }
 
     private void BindBodies()
@@ -251,6 +294,7 @@ internal partial class CharacterPhysics : Node3D
             BindCarrier(carrier);
 
         FinishBinding(0);
+        UpdateCharacterContactExceptions(exclude: true);
     }
 
     internal void ForgetSkirtPose()
@@ -412,6 +456,7 @@ internal partial class CharacterPhysics : Node3D
 
     public override void _ExitTree()
     {
+        UpdateCharacterContactExceptions(exclude: false);
         ClearJoints();
     }
 
@@ -700,16 +745,6 @@ internal partial class CharacterPhysics : Node3D
             frameA.Basis = basis;
         }
 
-        var rid = PhysicsServer3D.JointCreate();
-        Rid bodyARid = bodyA.RigidBody.GetRid();
-        Rid bodyBRid = bodyB.RigidBody.GetRid();
-        PhysicsServer3D.JointMakeGeneric6Dof(
-            rid,
-            bodyARid,
-            frameA,
-            bodyBRid,
-            jointDefinition.Local);
-        PhysicsServer3D.JointDisableCollisionsBetweenBodies(rid, true);
         if (jointDefinition.LinearLower == Vector3.Zero && jointDefinition.LinearUpper == Vector3.Zero)
         {
             if (bodyA.RigidBody.Freeze)
@@ -720,6 +755,45 @@ internal partial class CharacterPhysics : Node3D
 
         bool hasLinearSpring = false;
         float maximumAngularStiffness = 0f;
+        for (int axisIndex = 0; axisIndex < AxisCount; axisIndex++)
+        {
+            if (jointDefinition.LinearLower[axisIndex] != jointDefinition.LinearUpper[axisIndex] && jointDefinition.LinearStiffness[axisIndex] > 0)
+                hasLinearSpring = true;
+            if (jointDefinition.AngularLower[axisIndex] != jointDefinition.AngularUpper[axisIndex])
+                maximumAngularStiffness = Mathf.Max(maximumAngularStiffness, jointDefinition.AngularStiffness[axisIndex]);
+        }
+        bodyA.TotalAngularStiffness += maximumAngularStiffness;
+        bodyB.TotalAngularStiffness += maximumAngularStiffness;
+
+        var initialA = bodyA.RigidRest * frameA;
+        var initialB = bodyB.RigidRest * jointDefinition.Local;
+        var rest = (initialA.Basis.Inverse() * initialB.Basis).GetEuler(EulerOrder.Zyx);
+        var joint = new Joint(
+            PhysicsServer3D.JointCreate(),
+            bodyA,
+            bodyB,
+            jointDefinition,
+            frameA,
+            rest,
+            hasLinearSpring,
+            maximumAngularStiffness);
+        BindNativeJoint(joint);
+        _joints.Add(joint);
+    }
+
+    internal void ReconnectNativeJoints()
+    {
+        // Godot removes each body's constraints when its disabled actor leaves the physics space.
+        foreach (var joint in _joints)
+            BindNativeJoint(joint);
+    }
+
+    private static void BindNativeJoint(Joint joint)
+    {
+        Rid rid = joint.Rid;
+        var jointDefinition = joint.Definition;
+        PhysicsServer3D.JointMakeGeneric6Dof(rid, joint.BodyA.PhysicsRid, joint.FrameA, joint.BodyB.PhysicsRid, jointDefinition.Local);
+        PhysicsServer3D.JointDisableCollisionsBetweenBodies(rid, true);
         for (int axisIndex = 0; axisIndex < AxisCount; axisIndex++)
         {
             var axis = (Vector3.Axis)axisIndex;
@@ -758,27 +832,7 @@ internal partial class CharacterPhysics : Node3D
                 axis,
                 SixDofJointAxisFlag.EnableAngularLimit,
                 enableAngularLimit);
-            if (jointDefinition.LinearLower[axisIndex] != jointDefinition.LinearUpper[axisIndex] && jointDefinition.LinearStiffness[axisIndex] > 0)
-                hasLinearSpring = true;
-            if (jointDefinition.AngularLower[axisIndex] != jointDefinition.AngularUpper[axisIndex])
-                maximumAngularStiffness = Mathf.Max(maximumAngularStiffness, jointDefinition.AngularStiffness[axisIndex]);
         }
-        bodyA.TotalAngularStiffness += maximumAngularStiffness;
-        bodyB.TotalAngularStiffness += maximumAngularStiffness;
-
-        var initialA = bodyA.RigidRest * frameA;
-        var initialB = bodyB.RigidRest * jointDefinition.Local;
-        var rest = (initialA.Basis.Inverse() * initialB.Basis).GetEuler(EulerOrder.Zyx);
-        var joint = new Joint(
-            rid,
-            bodyA,
-            bodyB,
-            jointDefinition,
-            frameA,
-            rest,
-            hasLinearSpring,
-            maximumAngularStiffness);
-        _joints.Add(joint);
     }
 
     private static void ApplySpring(Joint joint, float delta, bool inertiaSynchronized)

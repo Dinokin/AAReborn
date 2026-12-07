@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Formats.Mmd;
 using AAReborn.Rendering.Poser;
 using Godot;
@@ -11,32 +12,76 @@ public partial class PoserScreen
     private const int MaximumSightlinePasses = 3;
     private readonly RayCast3D _cameraSightline = new() { Enabled = false, ExcludeParent = false, CollisionMask = PoserObjectPhysics.ObjectLayer };
     private static readonly string[] CameraSightlineBones = ["a01_J_Neck_03", "a01_J_Spin_020", "a01_J_ArmL_01", "a01_J_ArmR_01", "a01_J_Hip_010", "a01_J_LegL_01", "a01_J_LegR_01"];
-    private readonly int[] _cameraJoints = new int[CameraSightlineBones.Length];
+    private readonly List<Vector3> _cameraSightlinePoints = [];
     private double _cameraSightlineFrame = double.NaN;
     private float _cameraDistanceFraction = 1f;
 
-    private void BindCameraSightlines(Skeleton3D rig)
+    private static int[] BindCameraSightlines(Skeleton3D rig)
     {
-        for (int i = 0; i < CameraSightlineBones.Length; i++)
-            _cameraJoints[i] = rig.FindBone(CameraSightlineBones[i]);
+        var joints = new int[CameraSightlineBones.Length];
+        for (int index = 0; index < joints.Length; index++)
+            joints[index] = rig.FindBone(CameraSightlineBones[index]);
+
+        return joints;
     }
 
-    private void AvoidCameraObstructions(Camera3D camera, VmdMotion.CameraTrack track)
+    private void EvaluateMotionCamera()
+    {
+        if (CameraTrack is not { } track || _performance is not { } performance)
+            return;
+
+        var camera = _performanceCamera;
+        MmdCameraMotion.Apply(camera, track.Sample((float)_frame), performance.CameraScale, Transform3D.Identity);
+        var focus = ResolveGroupFocus();
+        if (focus is { } group)
+            camera.Position += group.Current - group.Rest;
+        if (performance.AvoidObstructions)
+            AvoidCameraObstructions(camera, track, focus?.Current);
+    }
+
+    private void AvoidCameraObstructions(Camera3D camera, VmdMotion.CameraTrack track, Vector3? selectedFocus)
     {
         if (!_propsActive)
             PreparePropColliders(forCameraOnly: true);
-        var rig = _dancer!.Rig;
-        var world = rig.GlobalTransform;
-        Span<Vector3> points = stackalloc Vector3[_cameraJoints.Length];
-        int count = 0;
-        foreach (int joint in _cameraJoints)
-            if (joint >= 0)
-                points[count++] = world * rig.GetBoneGlobalPose(joint).Origin;
-        if (count == 0)
-            return;
 
-        var focus = count > 1 ? (points[0] + points[1]) * 0.5f : points[0];
+        var points = _cameraSightlinePoints;
+        points.Clear();
+        Vector3 fallbackFocus = Vector3.Zero;
+        int performersInShot = 0;
+        foreach (var performer in _performers.Values)
+        {
+            if (!performer.Eligible || performer.Actor?.MotionRig is not { } motion)
+                continue;
+
+            var rig = motion.Body;
+            var world = rig.GlobalTransform;
+            int firstPoint = points.Count;
+            foreach (int joint in performer.SightlineBones)
+            {
+                if (joint < 0)
+                    continue;
+
+                var point = world * rig.GetBoneGlobalPose(joint).Origin;
+                if (camera.IsPositionInFrustum(point))
+                    points.Add(point);
+            }
+            if (points.Count != firstPoint)
+            {
+                int neck = performer.SightlineBones[0];
+                int spine = performer.SightlineBones[1];
+                fallbackFocus += neck < 0 && spine < 0 ? points[firstPoint] : world * UpperBodyAnchor(rig, neck, spine, false);
+                performersInShot++;
+            }
+        }
+        if (performersInShot == 0)
+        {
+            _cameraSightlineFrame = double.NaN;
+            _cameraDistanceFraction = 1f;
+            return;
+        }
+
         var shot = camera.Transform;
+        var focus = selectedFocus is { } target && shot.Basis.Z.Dot(shot.Origin - target) > camera.Near ? target : fallbackFocus / performersInShot;
         var back = shot.Basis.Z;
         float depth = back.Dot(shot.Origin - focus);
         if (depth <= camera.Near)
@@ -47,7 +92,7 @@ public partial class PoserScreen
 
         bool perspective = camera.Projection == Camera3D.ProjectionType.Perspective;
         var travel = perspective ? shot.Origin - focus : back * depth;
-        float clearance = Mathf.Max(camera.Near * 2f, _cameraScale * _dancer.GlobalBasis.Y.Length() * 0.5f);
+        float clearance = Mathf.Max(camera.Near * 2f, _performance!.CameraScale * 0.5f);
         float minimumFraction = Mathf.Min(1f, camera.Near * 2f / depth);
         float fraction = 1f;
         if (_cameraDistanceFraction < 1f && _frame >= _cameraSightlineFrame && !track.CrossesCut(_cameraSightlineFrame, (float)_frame))
@@ -62,7 +107,7 @@ public partial class PoserScreen
         {
             var eye = shot.Origin - travel * (1f - fraction);
             float allowed = fraction;
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < points.Count; i++)
             {
                 var point = points[i];
                 float eyeDepth = back.Dot(eye - point);

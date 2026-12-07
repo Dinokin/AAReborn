@@ -45,11 +45,18 @@ public partial class PoserScreen
 
     private void RemoveForHistory(SceneEdit edit, SceneEntry branch)
     {
-        if (_performance is { } performance && _byId.TryGetValue(performance.Performer, out var performer) && (performer == branch || branch.Pivot.IsAncestorOf(performer.Pivot)))
+        var remaining = _performance;
+        edit.RemovedPerformance = null;
+        if (remaining is { } performance)
         {
-            edit.RemovedPerformance = performance;
-            StopPerformance(false);
-            ApplyPerformance(null);
+            foreach (var actor in performance.Performers.Keys)
+            {
+                var performer = _byId[actor];
+                if (performer == branch || branch.Pivot.IsAncestorOf(performer.Pivot))
+                    remaining = remaining with { Performers = remaining.Performers.Remove(actor) };
+            }
+            if (remaining != performance)
+                edit.RemovedPerformance = performance;
         }
         edit.RemovedRoot = SnapshotItem(branch);
         edit.Descendants = branch.Row.GetFirstChild() is null ? null : SnapshotChildren(branch.Row);
@@ -64,6 +71,8 @@ public partial class PoserScreen
             foreach (var link in edit.UnlinkedWeather)
                 SetWeatherTarget(link.Emitter, Guid.Empty);
         Remove(branch);
+        if (edit.RemovedPerformance is not null)
+            ApplyPerformance(remaining!.HasTracks ? remaining : null);
         RefreshFilteredHierarchy();
         if (_selected?.Item.Effect?.Kind is PoserEffectKind.Rain or PoserEffectKind.Snow)
             RefreshInspector();

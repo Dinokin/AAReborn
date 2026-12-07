@@ -39,8 +39,12 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
         }
         var performance = scene.Performance;
         if (performance is not null)
-            foreach (var track in Enum.GetValues<PerformanceTrack>())
-                performance = performance.WithSource(track, Add(performance.Source(track)));
+        {
+            var performers = performance.Performers.ToBuilder();
+            foreach (var (actor, tracks) in performance.Performers)
+                performers[actor] = tracks with { Body = Add(tracks.Body), Lips = Add(tracks.Lips), Expression = Add(tracks.Expression), Gaze = Add(tracks.Gaze) };
+            performance = performance with { Performers = performers.ToImmutable(), CameraMotion = Add(performance.CameraMotion), Audio = Add(performance.Audio) };
+        }
 
         return new(items, environment, performance);
     }

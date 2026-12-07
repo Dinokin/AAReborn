@@ -4,7 +4,11 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class CharacterFaceAnimation
 {
-    internal readonly record struct Shape(CharacterMorphChannel Channel, int Expression, float Openness, float? RightOpenness = null);
+    internal enum Side { Both, Left, Right }
+    internal readonly record struct Shape(CharacterMorphChannel Channel, int Expression, float Openness, Side Side = Side.Both)
+    {
+        internal float Amount { get; init; } = 1;
+    }
     private readonly record struct PaletteBinding(MeshInstance3D Mesh, int Slot);
 
     internal Shape[]? Palette { private get; init; }
@@ -41,6 +45,8 @@ internal sealed partial class CharacterFaceAnimation
         var mesh = new ArrayMesh { BlendShapeMode = Mesh.BlendShapeMode.Normalized };
         var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
         var target = new MorphTarget(new Vector3[neutral.Positions.Length], new Vector3[neutral.Normals.Length], layout.VertexOwners, surface.Source.MorphNormals);
+        var sampled = new MorphTarget(new Vector3[neutral.Positions.Length], new Vector3[neutral.Normals.Length], layout.VertexOwners, surface.Source.MorphNormals);
+        Shape? sampledShape = null;
         for (int slot = 0; slot < palette.Length; slot++)
         {
             var shape = palette[slot];
@@ -49,22 +55,16 @@ internal sealed partial class CharacterFaceAnimation
                 if (group.Channel != shape.Channel)
                     continue;
 
-                neutral.Positions.CopyTo(target.Positions, 0);
-                neutral.Normals.CopyTo(target.Normals, 0);
-                SampleShape(group, shape, target);
-                if (shape.RightOpenness is { } right && right != shape.Openness)
+                var sampling = shape with { Side = Side.Both, Amount = 1 };
+                if (sampling != sampledShape)
                 {
-                    var rightEye = new MorphTarget((Vector3[])neutral.Positions.Clone(), (Vector3[])neutral.Normals.Clone(), layout.VertexOwners, surface.Source.MorphNormals);
-                    SampleShape(group, shape with { Openness = right }, rightEye);
-                    for (int vertex = 0; vertex < target.Positions.Length; vertex++)
-                    {
-                        if (surface.Positions[vertex].X >= 0)
-                            continue;
-                        target.Positions[vertex] = rightEye.Positions[vertex];
-                        target.Normals[vertex] = rightEye.Normals[vertex];
-                    }
+                    neutral.Positions.CopyTo(sampled.Positions, 0);
+                    neutral.Normals.CopyTo(sampled.Normals, 0);
+                    SampleShape(group, sampling, sampled);
+                    sampledShape = sampling;
                 }
-                if (neutral.Positions.AsSpan().SequenceEqual(target.Positions) && neutral.Normals.AsSpan().SequenceEqual(target.Normals))
+
+                if (!ComposeShape(shape, surface.Positions, neutral, sampled, target))
                     break;
 
                 (_paletteBindings[slot] ??= []).Add(new(surface.Instance, shapes.Count));
@@ -84,6 +84,38 @@ internal sealed partial class CharacterFaceAnimation
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, baseArrays, shapes);
         mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
         surface.Instance.Mesh = mesh;
+    }
+
+    private static bool ComposeShape(Shape shape, Vector3[] fitted, MorphTarget neutral, MorphTarget sampled, MorphTarget target)
+    {
+        bool changed = false;
+        for (int vertex = 0; vertex < fitted.Length; vertex++)
+        {
+            float amount = shape.Side switch
+            {
+                Side.Both => shape.Amount,
+                Side.Left => fitted[vertex].X >= 0 ? shape.Amount : 0,
+                Side.Right => fitted[vertex].X < 0 ? shape.Amount : 0,
+                _ => throw new ArgumentOutOfRangeException(nameof(shape))
+            };
+            var position = amount switch
+            {
+                0 => neutral.Positions[vertex],
+                1 => sampled.Positions[vertex],
+                _ => neutral.Positions[vertex].Lerp(sampled.Positions[vertex], amount)
+            };
+            var normal = amount switch
+            {
+                0 => neutral.Normals[vertex],
+                1 => sampled.Normals[vertex],
+                _ => neutral.Normals[vertex].Lerp(sampled.Normals[vertex], amount).Normalized()
+            };
+            target.Positions[vertex] = position;
+            target.Normals[vertex] = normal;
+            changed |= position != neutral.Positions[vertex] || normal != neutral.Normals[vertex];
+        }
+
+        return changed;
     }
 
     private void SampleShape(ChannelTracks group, Shape shape, MorphTarget target)

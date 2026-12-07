@@ -26,6 +26,7 @@ internal sealed class VmdMotion
     internal IReadOnlyDictionary<string, Track> Bones => _bones;
     internal IReadOnlyDictionary<string, MorphTrack> Morphs => _morphs;
     internal IReadOnlyDictionary<string, IkTrack> Ik => _ik;
+    internal string ModelName { get; private init; } = "";
     internal CameraTrack? Camera { get; private set; }
     internal int LastFrame { get; private set; }
 
@@ -48,14 +49,16 @@ internal sealed class VmdMotion
             Span<byte> header = stackalloc byte[30];
             stream.ReadExactly(header);
             ReadOnlySpan<byte> signature = NullTerminated(header);
+            int modelNameLength;
             if (signature.SequenceEqual("Vocaloid Motion Data 0002"u8))
-                stream.ReadExactly(header[..20]);
+                modelNameLength = 20;
             else if (signature.SequenceEqual("Vocaloid Motion Data file"u8))
-                stream.ReadExactly(header[..10]);
+                modelNameLength = 10;
             else
                 throw new InvalidDataException("Unrecognized VMD signature.");
 
-            var motion = new VmdMotion();
+            stream.ReadExactly(header[..modelNameLength]);
+            var motion = new VmdMotion { ModelName = ShiftJis.GetString(NullTerminated(header[..modelNameLength])) };
             motion.ReadBones(stream);
             motion.ReadMorphs(stream);
             motion.ReadCamera(stream);

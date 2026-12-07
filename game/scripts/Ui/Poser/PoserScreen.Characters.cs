@@ -49,7 +49,7 @@ public partial class PoserScreen
 
     private void ReplaceCharacter(SceneEntry entry, PoserItem item, CreatorDocument? document)
     {
-        var actor = BuildCharacter(item, document);
+        var actor = BuildCharacter(item, document, entry.Visual is PoserCharacter { MotionRig: not null });
         item = actor.ResolveAppearance(item);
         if (entry.Item != item)
             Record(new(entry.Row.GetIndex(), entry.Item, item));
@@ -57,7 +57,7 @@ public partial class PoserScreen
         Select(entry);
     }
 
-    private PoserCharacter BuildCharacter(PoserItem item, CreatorDocument? document = null)
+    private PoserCharacter BuildCharacter(PoserItem item, CreatorDocument? document = null, bool performer = false)
     {
         if (_characterLighting is null)
         {
@@ -65,7 +65,7 @@ public partial class PoserScreen
             _characterLighting = new(profile, profile);
         }
 
-        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item, _characterLighting, _dancer is not null && item.Id == _performance?.Performer);
+        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item, _characterLighting, performer);
     }
 
     private void CharacterAppearanceFields(SceneEntry entry)

@@ -152,7 +152,7 @@ public partial class PoserScreen
             entry.Visual = visual ?? entry.Item.Kind switch
             {
                 PoserItemKind.Object => PoserObjectLoader.Load(entry.Item.Source, entry.Item.HostSource),
-                PoserItemKind.Character => BuildCharacter(entry.Item, reuseCard ? previousActor?.Document : null),
+                PoserItemKind.Character => BuildCharacter(entry.Item, reuseCard ? previousActor?.Document : null, previousActor?.MotionRig is not null),
                 PoserItemKind.Camera => CameraMarker(entry.Item),
                 PoserItemKind.Light => LightVisual(entry.Item),
                 PoserItemKind.Effect => CreateEffectVisual(entry.Item.Effect!),
@@ -368,32 +368,9 @@ public partial class PoserScreen
         else if (item.Kind == PoserItemKind.Camera && (item.Fov != previous.Fov || previous.Output != item.Output) && entry.Visual is MeshInstance3D marker)
             marker.Mesh = Frustum(item);
 
-        if (_performance?.Performer == item.Id)
-        {
-            if (replace && _dancer is not null)
-            {
-                _dancer = entry.Visual as PoserCharacter;
-                if (_dancer?.MotionRig is null)
-                    StopPerformance(false);
-                else
-                {
-                    BindDancer(true, true);
-                    UpdateDuration();
-                    SeekPerformance(_frame);
-                }
-            }
-            RefreshTransport();
-        }
         bool moved = item.Position != previous.Position || item.Rotation != previous.Rotation || item.Scale != previous.Scale || item.Shear != previous.Shear || item.ParentId != previous.ParentId;
         if (moved)
             ApplyTransform(entry);
-        if (_dancer is not null && entry.Pivot.IsAncestorOf(_dancer))
-        {
-            if (previous.ParentId != item.ParentId)
-                SamplePerformanceSeek();
-            else
-                ApplyPerformanceFrame(false);
-        }
         bool visibilityChanged = previous.Hidden != item.Hidden || previous.ParentId != item.ParentId;
         if (visibilityChanged || item.Kind == PoserItemKind.Light && (previous.LightKind == PoserLightKind.Environment || item.LightKind == PoserLightKind.Environment))
             _ambientDirty = true;
@@ -401,6 +378,8 @@ public partial class PoserScreen
             entry.Pivot.Visible = !item.Hidden;
         if (moved || visibilityChanged || item.Movable != previous.Movable || replace && item.Kind == PoserItemKind.Object)
             RebuildPropBranch(entry);
+        if (moved || visibilityChanged || replace)
+            RefreshPerformanceBranch(entry, previous, replace);
         if (visibilityChanged || replace || item.Name != previous.Name)
             UpdateRow(entry);
         if (previous.ParentId != item.ParentId || previous.Name != item.Name)
