@@ -150,7 +150,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive,
             textureBytes = CharacterBitmap.RestoreSignature(textureBytes, requiresInfoHeader: true);
 
         using var image = new Image();
-        var decodeResult = CharacterTextureFormat.Load(image, extension, textureBytes);
+        var decodeResult = extension == ".dds" ? CharacterDds.Load(image, textureBytes, keepCompressed: true) : CharacterTextureFormat.Load(image, extension, textureBytes);
         if (decodeResult != Error.Ok)
         {
             string textureDecodeFailureMessage = $"Could not decode embedded room texture {name} ({decodeResult}).";
