@@ -26,10 +26,18 @@ internal static class PoserSceneFormat
         Excluded = 2
     }
 
+    [Flags]
+    private enum PerformanceFlags : byte
+    {
+        None = 0,
+        AvoidObstructions = 1 << 1, // Bit zero was used by the experimental character physics toggle.
+        CharacterRelativeCamera = 1 << 2,
+        HasFocusReferences = 1 << 3
+    }
+
     internal const int MaximumSceneBytes = 64 * 1024 * 1024;
     private const int MaximumItems = 65536;
     private const int HasPerformance = 1 << 28;
-    private const byte AvoidCameraObstructions = 1 << 1; // Bit zero was used by the experimental character physics toggle.
     private const int HasEnvironment = 1 << 30;
     private const int HasSkyControls = 1 << 29;
     private const int MaximumJoints = 4096;
@@ -167,7 +175,12 @@ internal static class PoserSceneFormat
         if (scene.Performance is { } performance)
         {
             ValidatePerformance(performance, scene.Items);
-            writer.Write(performance.AvoidObstructions ? AvoidCameraObstructions : (byte)0);
+            var flags = PerformanceFlags.HasFocusReferences;
+            if (performance.AvoidObstructions)
+                flags |= PerformanceFlags.AvoidObstructions;
+            if (performance.CharacterRelativeCamera)
+                flags |= PerformanceFlags.CharacterRelativeCamera;
+            writer.Write((byte)flags);
             writer.Write(performance.CameraScale);
             WriteSource(writer, performance.CameraMotion, embeddedFiles);
             WriteSource(writer, performance.Audio, embeddedFiles);
@@ -182,6 +195,9 @@ internal static class PoserSceneFormat
                 writer.Write((byte)focus);
                 if (tracks.FocusOffset is { } offset)
                     WriteVector(writer, offset);
+                writer.Write(tracks.FocusReferencePosition.HasValue);
+                if (tracks.FocusReferencePosition is { } reference)
+                    WriteVector(writer, reference);
             }
             if (stream.Position > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
@@ -198,7 +214,7 @@ internal static class PoserSceneFormat
             if (item.Kind == PoserItemKind.Character)
                 characters.Add(item.Id);
         foreach (var (actor, tracks) in performance.Performers)
-            if (!characters.Contains(actor) || !tracks.HasTracks || tracks.FocusOffset is { } offset && !offset.IsFinite())
+            if (!characters.Contains(actor) || !tracks.HasTracks || tracks.FocusOffset is { } offset && !offset.IsFinite() || tracks.FocusReferencePosition is { } reference && !reference.IsFinite())
                 throw new InvalidDataException("Invalid MMD performer or focus point.");
     }
 
@@ -291,7 +307,7 @@ internal static class PoserSceneFormat
         PoserPerformance? performance = null;
         if ((countAndFlags & HasPerformance) != 0)
         {
-            bool avoid = (reader.ReadByte() & AvoidCameraObstructions) != 0;
+            var flags = (PerformanceFlags)reader.ReadByte();
             float scale = reader.ReadSingle();
             string camera = ReadSource(reader, directories);
             string audio = ReadSource(reader, directories);
@@ -314,13 +330,16 @@ internal static class PoserSceneFormat
                     FocusPointState.Excluded => tracks with { ExcludeFromFocus = true },
                     _ => throw new InvalidDataException("Invalid MMD focus point state.")
                 };
+                if ((flags & PerformanceFlags.HasFocusReferences) != 0 && reader.ReadBoolean())
+                    tracks = tracks with { FocusReferencePosition = ReadVector(reader) };
                 if (!performers.TryAdd(new Guid(id), tracks))
                     throw new InvalidDataException("Duplicate MMD performer.");
             }
             performance = new()
             {
                 Performers = performers.ToImmutable(),
-                AvoidObstructions = avoid,
+                AvoidObstructions = (flags & PerformanceFlags.AvoidObstructions) != 0,
+                CharacterRelativeCamera = (flags & PerformanceFlags.CharacterRelativeCamera) != 0,
                 CameraScale = scale,
                 CameraMotion = camera,
                 Audio = audio

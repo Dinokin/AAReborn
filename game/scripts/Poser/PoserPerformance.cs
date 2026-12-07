@@ -22,6 +22,7 @@ internal sealed record PoserPerformerTracks
     internal string Expression { get; init; } = "";
     internal string Gaze { get; init; } = "";
     internal Vector3? FocusOffset { get; init; }
+    internal Vector3? FocusReferencePosition { get; init; }
     internal bool ExcludeFromFocus { get; init; }
     internal bool HasTracks => Body.Length != 0 || Lips.Length != 0 || Expression.Length != 0 || Gaze.Length != 0;
 
@@ -54,6 +55,7 @@ internal sealed record PoserPerformance
 {
     internal ImmutableDictionary<Guid, PoserPerformerTracks> Performers { get; init; } = ImmutableDictionary<Guid, PoserPerformerTracks>.Empty;
     internal bool AvoidObstructions { get; init; }
+    internal bool CharacterRelativeCamera { get; init; }
     internal float CameraScale { get; init; }
     internal string CameraMotion { get; init; } = "";
     internal string Audio { get; init; } = "";

@@ -94,6 +94,12 @@ public partial class PoserScreen
             ChangePerformance(_performance with { AvoidObstructions = enabled });
     }
 
+    private void SetCharacterRelativeCamera(bool enabled)
+    {
+        if (_performance is not null && SoloCameraActor is not null)
+            ChangePerformance(_performance with { CharacterRelativeCamera = enabled });
+    }
+
     private void BeginScrub()
     {
         _scrubbing = true;
@@ -166,9 +172,21 @@ public partial class PoserScreen
     {
         TrackField(Guid.Empty, PerformanceTrack.Audio, performance.Audio);
         TrackField(Guid.Empty, PerformanceTrack.Camera, performance.CameraMotion);
+        var cameraOptions = new HBoxContainer();
+        _properties.AddChild(cameraOptions);
         var avoid = new CheckBox { Text = "Avoid obstructions", ButtonPressed = performance.AvoidObstructions, TooltipText = "Move the MMD camera in front of scenery that blocks visible MMD performers." };
-        _properties.AddChild(avoid);
+        cameraOptions.AddChild(avoid);
         avoid.Toggled += SetAvoidObstructions;
+        bool canUseCharacterRelative = SoloCameraActor is not null;
+        var relative = new CheckBox
+        {
+            Text = "Character-relative",
+            ButtonPressed = canUseCharacterRelative && performance.CharacterRelativeCamera,
+            Disabled = !canUseCharacterRelative,
+            TooltipText = "Use the character's placement as the camera origin. Available in scenes with one character."
+        };
+        cameraOptions.AddChild(relative);
+        relative.Toggled += SetCharacterRelativeCamera;
         CameraFocusInspector(performance);
     }
 

@@ -7,14 +7,17 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private const float CameraReturnSeconds = 0.18f;
+    private const double CameraClearanceHoldFrames = 0.2 * VmdMotion.FramesPerSecond;
+    private const float CameraReturnSeconds = 0.25f;
     private const float MaximumLensWideningDegrees = 12f;
     private const int MaximumSightlinePasses = 3;
     private readonly RayCast3D _cameraSightline = new() { Enabled = false, ExcludeParent = false, CollisionMask = PoserObjectPhysics.ObjectLayer };
     private static readonly string[] CameraSightlineBones = ["a01_J_Neck_03", "a01_J_Spin_020", "a01_J_ArmL_01", "a01_J_ArmR_01", "a01_J_Hip_010", "a01_J_LegL_01", "a01_J_LegR_01"];
     private readonly List<Vector3> _cameraSightlinePoints = [];
     private double _cameraSightlineFrame = double.NaN;
+    private double _cameraLastObstructedFrame;
     private float _cameraDistanceFraction = 1f;
+    private PoserCharacter? SoloCameraActor => _sceneCharacters.Count == 1 ? _sceneCharacters[0].Visual as PoserCharacter : null;
 
     private static int[] BindCameraSightlines(Skeleton3D rig)
     {
@@ -31,12 +34,23 @@ public partial class PoserScreen
             return;
 
         var camera = _performanceCamera;
-        MmdCameraMotion.Apply(camera, track.Sample((float)_frame), performance.CameraScale, Transform3D.Identity);
-        var focus = ResolveGroupFocus();
+        var relativeActor = performance.CharacterRelativeCamera ? SoloCameraActor : null;
+        MmdCameraMotion.Apply(camera, track.Sample((float)_frame), performance.CameraScale, relativeActor?.GlobalTransform ?? Transform3D.Identity);
+        bool includePlacement = relativeActor is null;
+        var focus = ResolveGroupFocus(includePlacement) ?? ResolveGroupFocus(includePlacement, automatic: true);
         if (focus is { } group)
             camera.Position += group.Current - group.Rest;
         if (performance.AvoidObstructions)
             AvoidCameraObstructions(camera, track, focus?.Current);
+    }
+
+    private void RefreshCharacterRelativeCamera()
+    {
+        if (!_watchCamera || _performance?.CharacterRelativeCamera != true)
+            return;
+
+        _cameraSightlineFrame = double.NaN;
+        EvaluateMotionCamera();
     }
 
     private void AvoidCameraObstructions(Camera3D camera, VmdMotion.CameraTrack track, Vector3? selectedFocus)
@@ -73,16 +87,17 @@ public partial class PoserScreen
                 performersInShot++;
             }
         }
-        if (performersInShot == 0)
+        var shot = camera.Transform;
+        var back = shot.Basis.Z;
+        var forwardFocus = selectedFocus is { } target && back.Dot(shot.Origin - target) > camera.Near ? selectedFocus : null;
+        if (performersInShot == 0 && (forwardFocus is null || _cameraDistanceFraction >= 1f))
         {
             _cameraSightlineFrame = double.NaN;
             _cameraDistanceFraction = 1f;
             return;
         }
 
-        var shot = camera.Transform;
-        var focus = selectedFocus is { } target && shot.Basis.Z.Dot(shot.Origin - target) > camera.Near ? target : fallbackFocus / performersInShot;
-        var back = shot.Basis.Z;
+        var focus = forwardFocus ?? fallbackFocus / performersInShot;
         float depth = back.Dot(shot.Origin - focus);
         if (depth <= camera.Near)
         {
@@ -95,14 +110,17 @@ public partial class PoserScreen
         float clearance = Mathf.Max(camera.Near * 2f, _performance!.CameraScale * 0.5f);
         float minimumFraction = Mathf.Min(1f, camera.Near * 2f / depth);
         float fraction = 1f;
-        if (_cameraDistanceFraction < 1f && _frame >= _cameraSightlineFrame && !track.CrossesCut(_cameraSightlineFrame, (float)_frame))
+        bool continuing = _cameraDistanceFraction < 1f && _frame >= _cameraSightlineFrame && !track.CrossesCut(_cameraSightlineFrame, (float)_frame);
+        if (continuing)
         {
-            float elapsed = (float)((_frame - _cameraSightlineFrame) / VmdMotion.FramesPerSecond);
-            fraction -= (1f - _cameraDistanceFraction) * Mathf.Exp(-elapsed / CameraReturnSeconds);
+            double releaseFrom = Math.Max(_cameraSightlineFrame, _cameraLastObstructedFrame + CameraClearanceHoldFrames);
+            float elapsed = (float)(Math.Max(0, _frame - releaseFrom) / VmdMotion.FramesPerSecond);
+            fraction = Mathf.Max(minimumFraction, 1f - (1f - _cameraDistanceFraction) * Mathf.Exp(-elapsed / CameraReturnSeconds));
             if (Mathf.IsEqualApprox(fraction, 1f))
                 fraction = 1f;
         }
 
+        float releasedFraction = fraction;
         for (int pass = 0; pass < MaximumSightlinePasses; pass++)
         {
             var eye = shot.Origin - travel * (1f - fraction);
@@ -137,6 +155,8 @@ public partial class PoserScreen
                 break;
             fraction = allowed;
         }
+        if (!continuing || fraction < releasedFraction)
+            _cameraLastObstructedFrame = _frame;
         _cameraSightlineFrame = _frame;
         _cameraDistanceFraction = fraction;
         if (fraction >= 1f)

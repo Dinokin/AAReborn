@@ -16,9 +16,10 @@ public partial class PoserScreen
     private Guid _focusSelection;
     private FocusDrag? _focusDrag;
 
-    private static CameraFocus? ResolveFocus(Performer performer)
+    private static CameraFocus? ResolveFocus(Performer performer, bool automatic = false)
     {
-        if (!performer.Eligible || performer.FocusOffset is not { } offset || performer.Entry.Visual is not PoserCharacter actor)
+        var offset = automatic ? Vector3.Zero : performer.FocusOffset;
+        if (!performer.Eligible || offset is not { } localOffset || performer.Entry.Visual is not PoserCharacter actor)
             return null;
 
         var joints = performer.SightlineBones;
@@ -32,7 +33,9 @@ public partial class PoserScreen
 
         var rig = actor.Rig;
         var world = rig.GlobalTransform;
-        Vector3 current = world * UpperBodyAnchor(rig, neck, spine, false) + performer.Entry.Pivot.GlobalBasis * offset;
+        Vector3 current = world * UpperBodyAnchor(rig, neck, spine, false);
+        if (localOffset != Vector3.Zero)
+            current += performer.Entry.Pivot.GlobalBasis * localOffset;
         Vector3 rest = world * UpperBodyAnchor(rig, neck, spine, true);
 
         return new(current, rest);
@@ -48,18 +51,33 @@ public partial class PoserScreen
         return (rig.GetBoneGlobalPose(first).Origin + rig.GetBoneGlobalPose(second).Origin) * 0.5f;
     }
 
-    private CameraFocus? ResolveGroupFocus()
+    private PoserPerformance CaptureCameraFocusReferences(PoserPerformance performance)
+    {
+        if (performance.CameraMotion.Length == 0)
+            return performance;
+
+        var performers = performance.Performers;
+        foreach (var (actor, tracks) in performance.Performers)
+            if (tracks.FocusReferencePosition is null)
+                performers = performers.SetItem(actor, tracks with { FocusReferencePosition = AuthoredWorldTransform(_byId[actor]).Origin });
+
+        return performers == performance.Performers ? performance : performance with { Performers = performers };
+    }
+
+    private CameraFocus? ResolveGroupFocus(bool includePlacement, bool automatic = false)
     {
         var animated = Vector3.Zero;
         var rest = Vector3.Zero;
         int count = 0;
         foreach (var performer in _performers.Values)
         {
-            if (ResolveFocus(performer) is not { } focus)
+            if (ResolveFocus(performer, automatic) is not { } focus)
                 continue;
 
             animated += focus.Current;
             rest += focus.Rest;
+            if (includePlacement && performer.FocusReferencePosition is { } reference)
+                rest += reference - performer.Entry.Pivot.GlobalPosition;
             count++;
         }
         if (count == 0)
@@ -78,7 +96,6 @@ public partial class PoserScreen
         var add = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, AccessibilityName = "Add focus point" };
         var candidates = new List<Guid>();
         add.AddItem("Add focus point…");
-        add.SetItemDisabled(0, true);
         _properties.AddChild(add);
         foreach (var entry in _byId.Values)
         {
@@ -126,6 +143,7 @@ public partial class PoserScreen
                 RefreshInspector();
             }
         }
+        add.SetItemDisabled(0, true);
         add.Disabled = candidates.Count == 0;
         add.ItemSelected += AddFocus;
 

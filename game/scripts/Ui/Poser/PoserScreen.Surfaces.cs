@@ -40,6 +40,8 @@ public partial class PoserScreen
         if (entry.Visual is PoserSurfaceVisual patch)
             _surfaces.Remove(patch);
         _linkedWeather.Remove(entry);
+        if (entry.Item.Kind == PoserItemKind.Character)
+            _sceneCharacters.Remove(entry);
         _byId.Remove(entry.Item.Id);
     }
 
@@ -70,9 +72,18 @@ public partial class PoserScreen
         if (edit.UnlinkedWeather is not null)
             foreach (var link in edit.UnlinkedWeather)
                 SetWeatherTarget(link.Emitter, Guid.Empty);
+        int previousCharacterCount = _sceneCharacters.Count;
         Remove(branch);
         if (edit.RemovedPerformance is not null)
+        {
             ApplyPerformance(remaining!.HasTracks ? remaining : null);
+        }
+        else if (_sceneCharacters.Count != previousCharacterCount)
+        {
+            RefreshCharacterRelativeCamera();
+            if (_inspectorPanel == InspectorPanel.MmdPlayer)
+                RefreshInspector();
+        }
         RefreshFilteredHierarchy();
         if (_selected?.Item.Effect?.Kind is PoserEffectKind.Rain or PoserEffectKind.Snow)
             RefreshInspector();

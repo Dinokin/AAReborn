@@ -25,6 +25,7 @@ public partial class PoserScreen
         internal int EndFrame;
         internal bool FaceBound, HasBinding, Visible, Holding, Running, NeedsReset, PendingHold;
         internal Vector3? FocusOffset;
+        internal Vector3? FocusReferencePosition;
         internal int[] SightlineBones = [];
         internal bool Eligible => Visible && HasBinding;
     }
@@ -96,7 +97,7 @@ public partial class PoserScreen
         }
 
         var previous = _performance;
-        next = next.WithSource(owner, track, path);
+        next = CaptureCameraFocusReferences(next.WithSource(owner, track, path));
         if (previous != next)
             Record(new PerformanceEdit(previous, next));
         ApplyPerformance(next, new(slot, asset));
@@ -251,6 +252,7 @@ public partial class PoserScreen
                     }
                 }
                 performer.FocusOffset = next.CameraFocusOffset(layers);
+                performer.FocusReferencePosition = layers.FocusReferencePosition;
                 if (body || face)
                     BindPerformer(performer, body, face);
             }
@@ -370,8 +372,6 @@ public partial class PoserScreen
 
     private void RefreshPerformanceBranch(SceneEntry branch, PoserItem previous, bool newVisual)
     {
-        if (_performers.Count == 0)
-            return;
         bool changed = false;
         foreach (var performer in _performers.Values)
         {
@@ -393,7 +393,6 @@ public partial class PoserScreen
                 performer.Visible = visible;
                 if (visible)
                     BindPerformer(performer, true, true);
-                _cameraSightlineFrame = double.NaN;
             }
             else if (performer.Visible != visible)
             {
@@ -409,7 +408,6 @@ public partial class PoserScreen
                 {
                     SetPerformerPhysics(performer, false);
                 }
-                _cameraSightlineFrame = double.NaN;
             }
             else if (performer.Eligible && performer.Actor is not null && !performer.Holding)
             {
@@ -421,10 +419,15 @@ public partial class PoserScreen
             changed = true;
         }
         if (!changed)
+        {
+            if (_sceneCharacters.Count == 1 && (branch == _sceneCharacters[0] || branch.Pivot.IsAncestorOf(_sceneCharacters[0].Pivot)))
+                RefreshCharacterRelativeCamera();
             return;
+        }
 
         UpdateDuration();
         SetDancePhysics();
+        _cameraSightlineFrame = double.NaN;
         RefreshPerformanceCamera();
         RefreshTransport();
     }
