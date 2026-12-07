@@ -43,6 +43,7 @@ internal sealed record PoserItem
     internal string HostSource { get; init; } = "";
     internal PoserPose Pose { get; init; } = new();
     internal int StyleIndex { get; init; }
+    internal WardrobeSlot Outfit { get; init; } = WardrobeSlot.Uniform;
     internal ClothingPreviewState Clothing { get; init; } = ClothingPreviewState.Dressed;
     internal PoserLightKind LightKind { get; init; }
     internal Color LightColor { get; init; } = Colors.White;

@@ -326,7 +326,7 @@ public partial class PoserScreen
     {
         var previous = entry.Item;
         entry.Item = item;
-        bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.StyleIndex != item.StyleIndex || previous.Clothing != item.Clothing;
+        bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.StyleIndex != item.StyleIndex || previous.Outfit != item.Outfit || previous.Clothing != item.Clothing;
         if (replace)
             InstallVisual(entry, replacement, previous.Source == item.Source);
         else if (item.Kind == PoserItemKind.Character && previous.Pose != item.Pose && entry.Visual is not null)

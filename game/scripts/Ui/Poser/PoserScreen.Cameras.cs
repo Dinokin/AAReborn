@@ -10,8 +10,9 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
+    private const float CameraFarDistance = 10_000f;
     private readonly SubViewport _shotView = new() { Name = "CameraPreviewViewport", RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
-    private readonly Camera3D _shotCamera = new() { Far = 10000, Current = true, CullMask = CameraCullMask };
+    private readonly Camera3D _shotCamera = new() { Far = CameraFarDistance, Current = true, CullMask = CameraCullMask };
     private const uint CameraCullMask = ((1u << 20) - 1) & ~EditorLayer;
     private TextureRect? _previewImage;
     private Camera3D? _captureCamera;
@@ -264,11 +265,25 @@ public partial class PoserScreen
         AddItem(item, LightVisual(item));
     }
 
+    private static DirectionalLight3D CreateDirectionalLight()
+    {
+        // Keep the first cascades on the cast and set even in shots with a distant background.
+        return new DirectionalLight3D
+        {
+            DirectionalShadowMaxDistance = CameraFarDistance,
+            DirectionalShadowSplit1 = 48f / CameraFarDistance,
+            DirectionalShadowSplit2 = 256f / CameraFarDistance,
+            DirectionalShadowSplit3 = 1_500f / CameraFarDistance,
+            DirectionalShadowBlendSplits = true,
+            DirectionalShadowFadeStart = 0.98f
+        };
+    }
+
     private static Node3D LightVisual(PoserItem item)
     {
         Node3D visual = item.LightKind switch
         {
-            PoserLightKind.Directional => new DirectionalLight3D(),
+            PoserLightKind.Directional => CreateDirectionalLight(),
             PoserLightKind.Point => new OmniLight3D { OmniRange = LocalLightRange },
             PoserLightKind.Spot => new SpotLight3D { SpotRange = LocalLightRange, SpotAngle = item.Fov / 2 },
             PoserLightKind.Environment => new Node3D(),
