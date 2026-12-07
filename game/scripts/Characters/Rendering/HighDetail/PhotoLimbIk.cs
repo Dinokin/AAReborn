@@ -13,39 +13,81 @@ internal sealed class PhotoLimbIk
     private PhotoIkDrag? _mirrorIk;
     private Basis _worldToIkRig;
 
-    private readonly record struct IkBones(string Upper, string Bend, string End);
+    private readonly record struct IkBones(int Upper, int Bend, int End);
 
-    private static IkBones? PhotoIkBones(string? bone)
+    private static IkBones? Resolve(Skeleton3D rig, string? bone, string? opposite)
     {
-        return bone switch
+        int end = bone is null ? -1 : rig.FindBone(bone);
+        if (end < 0)
+            return null;
+
+        // The stock limb chains skip twist helpers between anatomical joints.
+        var limb = bone switch
         {
-            "a01_J_ArmL_01" or "a01_J_UdeL_01" or "a01_J_HijiL_01" or "a01_J_TekubiL_01" or LeftHand => new("a01_J_ArmL_01", "a01_J_UdeL_01", LeftHand),
-            "a01_J_ArmR_01" or "a01_J_UdeR_01" or "a01_J_HijiR_01" or "a01_J_TekubiR_01" or RightHand => new("a01_J_ArmR_01", "a01_J_UdeR_01", RightHand),
-            "a01_J_UplegL_010" or "a01_J_LegL_01" or "a01_J_HizaL_01" or LeftFoot => new("a01_J_UplegL_010", "a01_J_LegL_01", LeftFoot),
-            "a01_J_UplegR_010" or "a01_J_LegR_01" or "a01_J_HizaR_01" or RightFoot => new("a01_J_UplegR_010", "a01_J_LegR_01", RightFoot),
-            _ => null
+            LeftHand => new IkBones(rig.FindBone("a01_J_ArmL_01"), rig.FindBone("a01_J_UdeL_01"), end),
+            RightHand => new IkBones(rig.FindBone("a01_J_ArmR_01"), rig.FindBone("a01_J_UdeR_01"), end),
+            LeftFoot => new IkBones(rig.FindBone("a01_J_UplegL_010"), rig.FindBone("a01_J_LegL_01"), end),
+            RightFoot => new IkBones(rig.FindBone("a01_J_UplegR_010"), rig.FindBone("a01_J_LegR_01"), end),
+            _ => new IkBones(-1, -1, end)
         };
+        if (limb.Upper >= 0 && limb.Bend >= 0 && HasAncestor(end, limb.Bend) && HasAncestor(limb.Bend, limb.Upper))
+            return limb;
+
+        int mirroredEnd = opposite is null ? -1 : rig.FindBone(opposite);
+        int bend = ParentWithLength(end);
+        return new(bend < 0 ? -1 : ParentWithLength(bend), bend, end);
+
+        int ParentWithLength(int index)
+        {
+            var position = rig.GetBoneGlobalRest(index).Origin;
+            for (int parent = rig.GetBoneParent(index); parent >= 0; parent = rig.GetBoneParent(parent))
+            {
+                if (mirroredEnd >= 0 && (parent == mirroredEnd || HasAncestor(mirroredEnd, parent)))
+                    break;
+                if (position.DistanceSquaredTo(rig.GetBoneGlobalRest(parent).Origin) >= MinimumIkDistance * MinimumIkDistance)
+                    return parent;
+            }
+
+            return -1;
+        }
+
+        bool HasAncestor(int index, int ancestor)
+        {
+            for (int parent = rig.GetBoneParent(index); parent >= 0; parent = rig.GetBoneParent(parent))
+                if (parent == ancestor)
+                    return true;
+
+            return false;
+        }
     }
 
-    internal static string? PhotoIkEnd(string bone)
+    internal static void Reset(Skeleton3D? rig, Dictionary<string, Transform3D> joints, string? boneName, string? mirrorName)
     {
-        return PhotoIkBones(bone)?.End;
-    }
-
-    internal static void Reset(Dictionary<string, Transform3D> joints, string? boneName, string? mirrorName)
-    {
-        if (PhotoIkBones(boneName) is not { } chain)
+        if (rig is null)
             return;
 
-        Reset(chain);
-        if (PhotoIkBones(mirrorName) is { } mirror)
-            Reset(mirror);
+        ResetChain(boneName, mirrorName);
+        ResetChain(mirrorName, boneName);
 
-        void Reset(IkBones bones)
+        void ResetChain(string? name, string? opposite)
         {
-            ResetBone(bones.Upper);
-            ResetBone(bones.Bend);
-            ResetBone(bones.End);
+            if (name is null || Resolve(rig, name, opposite) is not { } bones)
+                return;
+            if (bones.Bend < 0)
+            {
+                if (joints.TryGetValue(name, out var adjustment))
+                {
+                    if (adjustment.Basis.IsEqualApprox(Basis.Identity))
+                        joints.Remove(name);
+                    else
+                        joints[name] = adjustment with { Origin = Vector3.Zero };
+                }
+                return;
+            }
+            if (bones.Upper >= 0)
+                ResetBone(rig.GetBoneName(bones.Upper));
+            ResetBone(rig.GetBoneName(bones.Bend));
+            ResetBone(name);
         }
 
         void ResetBone(string bone)
@@ -65,12 +107,12 @@ internal sealed class PhotoLimbIk
     {
         _photoIk = null;
         _mirrorIk = null;
-        if (rig is null || PhotoIkBones(boneName) is not { } chain)
+        if (rig is null || Resolve(rig, boneName, mirrorName) is not { } chain)
             return;
 
         _worldToIkRig = rig.GlobalBasis.Inverse();
         _photoIk = CapturePhotoIk(rig, chain, joints);
-        if (PhotoIkBones(mirrorName) is { } mirror)
+        if (Resolve(rig, mirrorName, boneName) is { } mirror)
             _mirrorIk = CapturePhotoIk(rig, mirror, joints);
     }
 
@@ -86,30 +128,32 @@ internal sealed class PhotoLimbIk
     }
 
     private readonly record struct IkJoint(string Name, Vector3 Position, Basis ToJoint, Transform3D Adjustment);
-    private sealed record PhotoIkDrag(IkJoint Upper, IkJoint Bend, IkJoint End, Basis FromRig)
+    private sealed record PhotoIkDrag(IkJoint Upper, IkJoint? Bend, IkJoint End, Basis FromRig)
     {
-        internal required Vector3 Pole { get; init; }
-        internal required float UpperLength { get; init; }
-        internal required float LowerLength { get; init; }
+        internal Vector3 Pole { get; init; }
+        internal float UpperLength { get; init; }
+        internal float LowerLength { get; init; }
     }
 
     private static PhotoIkDrag? CapturePhotoIk(Skeleton3D rig, IkBones bones, Dictionary<string, Transform3D> joints)
     {
-        int upperIndex = rig.FindBone(bones.Upper);
-        int bendIndex = rig.FindBone(bones.Bend);
-        int endIndex = rig.FindBone(bones.End);
-        if (upperIndex < 0 || bendIndex < 0 || endIndex < 0)
-            return null;
-
-        var upperPose = rig.GetBoneGlobalPose(upperIndex);
-        var upperAdjustment = joints.GetValueOrDefault(bones.Upper, Transform3D.Identity);
+        int anchor = bones.Upper >= 0 ? bones.Upper : bones.Bend >= 0 ? bones.Bend : bones.End;
+        string anchorName = rig.GetBoneName(anchor);
+        var upperPose = rig.GetBoneGlobalPose(anchor);
+        var upperAdjustment = joints.GetValueOrDefault(anchorName, Transform3D.Identity);
         if (Mathf.IsZeroApprox(upperPose.Basis.Determinant()))
             return null;
 
         // Solve before the upper joint adjustment so a scaled character or parent keeps its own reach.
         var fromRig = upperAdjustment.Basis * upperPose.Basis.Inverse();
-        var upper = new IkJoint(bones.Upper, Vector3.Zero, Basis.Identity, upperAdjustment);
-        if (Capture(bones.Bend, bendIndex) is not { } bend || Capture(bones.End, endIndex) is not { } end)
+        var upper = new IkJoint(anchorName, Vector3.Zero, Basis.Identity, upperAdjustment);
+        if (bones.Bend < 0)
+            return new(upper, null, upper, fromRig);
+        if (Capture(bones.End) is not { } end)
+            return null;
+        if (bones.Upper < 0)
+            return new(upper, null, end, fromRig);
+        if (Capture(bones.Bend) is not { } bend)
             return null;
 
         float upperLength = bend.Position.Length();
@@ -121,12 +165,13 @@ internal sealed class PhotoLimbIk
         var pole = direction.IsZeroApprox() ? bend.Position : bend.Position.Slide(direction);
         // AA2 faces +Z. A straight leg bends forward and a straight arm bends backward.
         if (pole.LengthSquared() < MinimumIkDistance * MinimumIkDistance)
-            pole = fromRig * (bones.End is LeftFoot or RightFoot ? Vector3.Back : Vector3.Forward);
+            pole = fromRig * (end.Name is LeftFoot or RightFoot ? Vector3.Back : Vector3.Forward);
 
         return new(upper, bend, end, fromRig) { Pole = pole.Normalized(), UpperLength = upperLength, LowerLength = lowerLength };
 
-        IkJoint? Capture(string name, int index)
+        IkJoint? Capture(int index)
         {
+            string name = rig.GetBoneName(index);
             var pose = rig.GetBoneGlobalPose(index);
             var jointBasis = fromRig * pose.Basis;
             if (Mathf.IsZeroApprox(jointBasis.Determinant()))
@@ -139,9 +184,23 @@ internal sealed class PhotoLimbIk
 
     private static void SolvePhotoIk(PhotoIkDrag drag, Vector3 rigDelta, Dictionary<string, Transform3D> joints)
     {
-        var upperSegment = drag.Bend.Position;
+        var offset = drag.FromRig * rigDelta;
+        if (drag.Upper.Name == drag.End.Name)
+        {
+            joints[drag.End.Name] = drag.End.Adjustment with { Origin = drag.End.Adjustment.Origin + offset };
+            return;
+        }
+        if (drag.Bend is not { } bend)
+        {
+            var goal = drag.End.Position + offset;
+            if (!goal.IsZeroApprox() && !drag.End.Position.IsZeroApprox())
+                KeepEndOrientation(Aim(drag.Upper, drag.End.Position, goal));
+            return;
+        }
+
+        var upperSegment = bend.Position;
         var lowerSegment = drag.End.Position - upperSegment;
-        var target = drag.End.Position + drag.FromRig * rigDelta;
+        var target = drag.End.Position + offset;
         float targetDistance = target.Length();
         var direction = targetDistance < MinimumIkDistance ? drag.End.Position.Normalized() : target / targetDistance;
         if (direction.IsZeroApprox())
@@ -160,10 +219,14 @@ internal sealed class PhotoLimbIk
         var bendTarget = direction * along + pole.Normalized() * away;
 
         var upperTurn = Aim(drag.Upper, upperSegment, bendTarget);
-        var lowerTurn = Aim(drag.Bend, lowerSegment, upperTurn.Inverse() * (direction * reach - bendTarget));
-        var undoTurn = drag.End.ToJoint * (upperTurn * lowerTurn).Inverse() * drag.End.ToJoint.Inverse();
-        var handOrFoot = drag.End.Adjustment;
-        joints[drag.End.Name] = new(undoTurn.Orthonormalized() * handOrFoot.Basis, handOrFoot.Origin);
+        var lowerTurn = Aim(bend, lowerSegment, upperTurn.Inverse() * (direction * reach - bendTarget));
+        KeepEndOrientation(upperTurn * lowerTurn);
+
+        void KeepEndOrientation(Basis turn)
+        {
+            var undoTurn = drag.End.ToJoint * turn.Inverse() * drag.End.ToJoint.Inverse();
+            joints[drag.End.Name] = drag.End.Adjustment with { Basis = undoTurn.Orthonormalized() * drag.End.Adjustment.Basis };
+        }
 
         Basis Aim(IkJoint joint, Vector3 from, Vector3 to)
         {

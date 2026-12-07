@@ -8,7 +8,7 @@ public partial class CharacterPreview
 
     internal void ResetPhotoIk()
     {
-        PhotoLimbIk.Reset(PhotoJoints, PhotoBone, PhotoMirrorBone);
+        PhotoLimbIk.Reset(PhotoSkeleton, PhotoJoints, PhotoBone, PhotoMirrorBone);
         _editorAnimation?.RefreshPose();
         PhotoRotationChanged?.Invoke();
     }

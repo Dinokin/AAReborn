@@ -172,6 +172,43 @@ internal partial class CharacterPhysics : Node3D
             carrier => ReferenceEquals(carrier.Rig, rig));
     }
 
+    internal void CollectSkirtJoints(Dictionary<string, int> joints)
+    {
+        foreach (var carrier in _carriers)
+        {
+            if (!carrier.IsSkirt)
+                continue;
+
+            foreach (var body in carrier.Model.Bodies)
+            {
+                if (!body.Writeback || body.Mass <= 0 || body.MotionState == BpsMotionState.Kinematic)
+                    continue;
+
+                int bone = carrier.Rig.Find(body.Name);
+                if (bone >= 0)
+                    joints[carrier.Rig.Skeleton.GetBoneName(bone)] = bone;
+            }
+        }
+    }
+
+    internal void AlignSkirtBodiesToPose()
+    {
+        foreach (var body in _bodies)
+        {
+            if (!body.IsSkirt)
+                continue;
+
+            var rigid = body.RigidBody;
+            rigid.Transform = RigidTransform(body.Rig.Skeleton.GetBoneGlobalPose(body.Bone), body.Definition.Local);
+            rigid.ForceUpdateTransform();
+            if (!rigid.Freeze)
+            {
+                rigid.LinearVelocity = Vector3.Zero;
+                rigid.AngularVelocity = Vector3.Zero;
+            }
+        }
+    }
+
     internal void RebuildForPose(Action setPose, bool clearEncounterSkirt = false)
     {
         // The old joints are anchored to the old pose. Recreate them with the new bodies

@@ -10,9 +10,9 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private const float CameraFarDistance = 10_000f;
     private readonly SubViewport _shotView = new() { Name = "CameraPreviewViewport", RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
-    private readonly Camera3D _shotCamera = new() { Far = CameraFarDistance, Current = true, CullMask = CameraCullMask };
+    private readonly Camera3D _shotCamera = new() { Far = PoserItem.CameraFarDistance, Current = true, CullMask = CameraCullMask };
+    private static readonly bool SupportsDepthOfField = RenderingServer.GetCurrentRenderingMethod() is "forward_plus" or "mobile";
     private const uint CameraCullMask = ((1u << 20) - 1) & ~EditorLayer;
     private TextureRect? _previewImage;
     private Camera3D? _captureCamera;
@@ -167,6 +167,15 @@ public partial class PoserScreen
     private void CameraInspector(PoserItem item)
     {
         SliderField("Field of view", item.Fov, new(PoserItem.MinimumFov, PoserItem.MaximumFov, 0.1), ChangeLens);
+        if (SupportsDepthOfField)
+        {
+            Number("Focus distance", item.FocusDistance, new(PoserItem.MinimumFocusDistance, PoserItem.CameraFarDistance, 0.05), ChangeFocus);
+            SliderField("Blur strength", item.BlurStrength, new(0, 1, 0.01), ChangeBlur);
+        }
+        else
+        {
+            _properties.AddChild(new Label { Text = "Camera focus requires Forward+ or Mobile rendering.", AutowrapMode = TextServer.AutowrapMode.WordSmart });
+        }
         Number("Output width", item.Output.X, new(PoserItem.MinimumOutputDimension, PoserItem.MaximumOutputDimension, 1), ChangeWidth);
         Number("Output height", item.Output.Y, new(PoserItem.MinimumOutputDimension, PoserItem.MaximumOutputDimension, 1), ChangeHeight);
         _previewImage = new TextureRect
@@ -191,10 +200,40 @@ public partial class PoserScreen
             EditItem(CurrentItem with { Output = CurrentItem.Output with { X = (int)width } });
         }
 
+        void ChangeFocus(double distance)
+        {
+            EditItem(CurrentItem with { FocusDistance = (float)distance });
+        }
+
+        void ChangeBlur(double strength)
+        {
+            EditItem(CurrentItem with { BlurStrength = (float)strength });
+        }
+
         void ChangeHeight(double height)
         {
             EditItem(CurrentItem with { Output = CurrentItem.Output with { Y = (int)height } });
         }
+    }
+
+    private static void ApplyCameraLens(Camera3D camera, PoserItem item)
+    {
+        camera.Fov = item.Fov;
+        if (item.BlurStrength == 0 || !SupportsDepthOfField)
+        {
+            camera.Attributes = null;
+            return;
+        }
+
+        const float sharpHalfWidthRatio = 0.05f;
+        const float blurTransitionRatio = 0.25f;
+        var lens = camera.Attributes as CameraAttributesPractical ?? new CameraAttributesPractical { DofBlurNearEnabled = true, DofBlurFarEnabled = true };
+        lens.DofBlurNearDistance = item.FocusDistance * (1 - sharpHalfWidthRatio);
+        lens.DofBlurFarDistance = item.FocusDistance * (1 + sharpHalfWidthRatio);
+        lens.DofBlurNearTransition = item.FocusDistance * blurTransitionRatio;
+        lens.DofBlurFarTransition = lens.DofBlurNearTransition;
+        lens.DofBlurAmount = item.BlurStrength;
+        camera.Attributes = lens;
     }
 
     private void UpdatePreview()
@@ -211,7 +250,7 @@ public partial class PoserScreen
         _shotView.Size = size;
         _previewImage.CustomMinimumSize = new(0, Mathf.Max(1, Mathf.RoundToInt(item.Output.Y * fitScale)));
         _shotCamera.Transform = _selected.Pivot.GlobalTransform.Orthonormalized();
-        _shotCamera.Fov = item.Fov;
+        ApplyCameraLens(_shotCamera, item);
         _previewPending = true;
         _animatePreview = false;
         foreach (var entry in _byId.Values)
@@ -233,7 +272,8 @@ public partial class PoserScreen
         var capture = new SubViewport { World3D = _stage.World3D, Size = item.Output, RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
         ApplyViewportSettings(capture);
         AddChild(capture);
-        _captureCamera = new Camera3D { Transform = _selected.Pivot.GlobalTransform.Orthonormalized(), Fov = item.Fov, Far = _editor.Far, CullMask = CameraCullMask, Current = true };
+        _captureCamera = new Camera3D { Transform = _selected.Pivot.GlobalTransform.Orthonormalized(), Far = _editor.Far, CullMask = CameraCullMask, Current = true };
+        ApplyCameraLens(_captureCamera, item);
         capture.AddChild(_captureCamera);
         try
         {
@@ -270,10 +310,10 @@ public partial class PoserScreen
         // Keep the first cascades on the cast and set even in shots with a distant background.
         return new DirectionalLight3D
         {
-            DirectionalShadowMaxDistance = CameraFarDistance,
-            DirectionalShadowSplit1 = 48f / CameraFarDistance,
-            DirectionalShadowSplit2 = 256f / CameraFarDistance,
-            DirectionalShadowSplit3 = 1_500f / CameraFarDistance,
+            DirectionalShadowMaxDistance = PoserItem.CameraFarDistance,
+            DirectionalShadowSplit1 = 48f / PoserItem.CameraFarDistance,
+            DirectionalShadowSplit2 = 256f / PoserItem.CameraFarDistance,
+            DirectionalShadowSplit3 = 1_500f / PoserItem.CameraFarDistance,
             DirectionalShadowBlendSplits = true,
             DirectionalShadowFadeStart = 0.98f
         };

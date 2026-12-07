@@ -28,6 +28,9 @@ internal sealed record PoserItem
     internal const int MaximumOutputDimension = 8192;
     internal const float MinimumFov = 1;
     internal const float MaximumFov = 178;
+    internal const float CameraFarDistance = 10_000f;
+    internal const float MinimumFocusDistance = 0.05f;
+    internal const float DefaultFocusDistance = 35f;
 
     internal Guid Id { get; init; } = Guid.NewGuid();
     internal Guid ParentId { get; init; }
@@ -49,6 +52,8 @@ internal sealed record PoserItem
     internal Color LightColor { get; init; } = Colors.White;
     internal float Intensity { get; init; } = 1f;
     internal float Fov { get; init; } = 45f;
+    internal float FocusDistance { get; init; } = DefaultFocusDistance;
+    internal float BlurStrength { get; init; }
     internal Vector2I Output { get; init; } = new(1920, 1080);
     internal PoserEffectSettings? Effect { get; init; }
     internal PoserSurfaceSettings? Surface { get; init; }
