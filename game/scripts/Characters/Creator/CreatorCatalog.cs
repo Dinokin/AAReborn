@@ -5,6 +5,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
+using AAReborn.Formats.Original.Textures;
 using AAReborn.Formats.Original.Models;
 
 namespace AAReborn.Characters.Creator;
@@ -194,8 +195,7 @@ internal static partial class CreatorCatalog
         string directory = highlight ? "texture/hilight" : CharacterExternalTextures.IrisDirectory;
 
         return Assets.Instance.DataFileNames(directory)
-            .Where(
-                name => Path.GetExtension(name).ToLowerInvariant() is ".bmp" or ".png" or ".tga" or ".dds")
+            .Where(CharacterTextureFormat.IsSupported)
             .Order(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

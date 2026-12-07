@@ -7,6 +7,23 @@ internal static class CharacterTextureFormat
 {
     private static readonly byte[] PngSignature = Convert.FromHexString("89504E470D0A1A0A");
 
+    private static readonly string[] SupportedExtensions = [".bmp", ".png", ".tga", ".dds", ".jpg", ".jpeg", ".webp"];
+    internal static ReadOnlySpan<string> Extensions => SupportedExtensions;
+
+    internal static bool IsSupported(string path)
+    {
+        return ExtensionPriority(Path.GetExtension(path.AsSpan())) < Extensions.Length;
+    }
+
+    internal static int ExtensionPriority(ReadOnlySpan<char> extension)
+    {
+        for (int index = 0; index < Extensions.Length; index++)
+            if (extension.Equals(Extensions[index], StringComparison.OrdinalIgnoreCase))
+                return index;
+
+        return Extensions.Length;
+    }
+
     internal static string Extension(string name, ReadOnlySpan<byte> imageBytes)
     {
         if (imageBytes.StartsWith(PngSignature))
@@ -24,6 +41,11 @@ internal static class CharacterTextureFormat
             return ".bmp";
         }
 
+        if (imageBytes is [0xff, 0xd8, 0xff, ..])
+            return ".jpg";
+        if (imageBytes.StartsWith("RIFF"u8) && imageBytes.Length >= 12 && imageBytes.Slice(8, 4).SequenceEqual("WEBP"u8))
+            return ".webp";
+
         return Path.GetExtension(name).ToLowerInvariant();
     }
 
@@ -34,6 +56,8 @@ internal static class CharacterTextureFormat
             ".bmp" => CharacterBitmap.Load(image, imageBytes),
             ".tga" => image.LoadTgaFromBuffer(imageBytes),
             ".png" => image.LoadPngFromBuffer(imageBytes),
+            ".jpg" or ".jpeg" => image.LoadJpgFromBuffer(imageBytes),
+            ".webp" => image.LoadWebpFromBuffer(imageBytes),
             ".dds" => normalizeDds ? CharacterDds.Load(image, imageBytes) : image.LoadDdsFromBuffer(imageBytes),
             _ => Error.FileUnrecognized
         };

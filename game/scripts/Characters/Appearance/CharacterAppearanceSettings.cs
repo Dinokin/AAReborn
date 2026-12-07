@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using AAReborn.Content.Original;
+using AAReborn.Formats.Original.Textures;
 using AAReborn.Formats.AA2U;
 
 namespace AAReborn.Characters.Appearance;
@@ -52,7 +53,7 @@ internal sealed record SkinDecal(string Source, SkinDecalRegion Region, Godot.Ve
 
     internal static bool IsSource(string source)
     {
-        if (source.Length > AauCardMetadata.MaximumTextCharacters || !source.StartsWith(Directory + "/", StringComparison.OrdinalIgnoreCase) || !source.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || source.Contains('\\'))
+        if (source.Length > AauCardMetadata.MaximumTextCharacters || !source.StartsWith(Directory + "/", StringComparison.OrdinalIgnoreCase) || !CharacterTextureFormat.IsSupported(source) || source.Contains('\\'))
             return false;
 
         try
