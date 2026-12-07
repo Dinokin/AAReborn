@@ -51,8 +51,16 @@ internal static class AccessoryAssets
             return null;
         try
         {
-            byte[]? bytes = overrides is null ? Assets.Instance.ReadDataFile(source) : overrides.ReadLooseAsset(source);
-            return bytes ?? (AccessoryCatalog.ArchiveSource(source) is { } archive ? AccessoryCatalog.ReadArchive(archive, overrides) : null);
+            byte[]? bytes = overrides is null ? Assets.Instance.ReadDataFile(source, optional: true) : overrides.ReadLooseAsset(source, optional: true);
+            if (bytes is not null)
+                return bytes;
+
+            if (AccessoryCatalog.ArchiveSource(source) is { } archive)
+                return AccessoryCatalog.ReadArchive(archive, overrides);
+
+            Assets.Instance.ReportMissingAsset(source);
+
+            return null;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
         {

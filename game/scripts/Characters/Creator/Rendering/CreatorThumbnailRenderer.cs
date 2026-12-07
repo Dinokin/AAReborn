@@ -262,7 +262,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             var style = _styles[request.ChoiceId];
             var outfit = document.Wardrobe[(int)WardrobeSlot.Uniform].SelectStyle(style);
             bool male = request.Gender == 0;
-            if (OriginalWardrobeCatalog.DefaultPalette(male, request.ChoiceId, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is { } palette)
+            if (OriginalWardrobeCatalog.DefaultPalette(male, request.ChoiceId, Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember) is { } palette)
                 outfit = outfit.ResetPalette(palette);
 
             document.Wardrobe[(int)WardrobeSlot.Uniform] = outfit;

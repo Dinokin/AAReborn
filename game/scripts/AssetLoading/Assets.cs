@@ -49,7 +49,7 @@ public partial class Assets : Node
 
     internal event Action? Closing;
     internal event Action<OriginalSettingsFormat>? Mounted;
-    internal event Action<string>? MissingClothingPattern;
+    internal event Action<string>? MissingAsset;
     internal Task<string?> MountTask { get; private set; } = Task.FromResult<string?>(null);
     private sealed record PreparedMount(Installation Reader, byte[]? TitleArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
     private sealed record MountRequest(CancellationTokenSource Stop, Task<PreparedMount> Preparation, AssetByteCache Cache);
@@ -119,7 +119,7 @@ public partial class Assets : Node
 
         return GetAsset(textureCache, textureCacheKey, installation =>
         {
-            var textureBytes = installation.Read(pack, name);
+            var textureBytes = ReportIfMissing(installation.Read(pack, name), name, pack);
 
             return DecodeTexture(textureBytes, name);
         });
@@ -157,7 +157,7 @@ public partial class Assets : Node
         {
             var cardArtBytes = installation.Read("jg2e06_00_00", name) ?? installation.ReadRegisteredMember("jg2p05_", name);
 
-            return DecodeTexture(cardArtBytes, name);
+            return DecodeTexture(ReportIfMissing(cardArtBytes, name), name);
         });
     }
 
@@ -178,14 +178,26 @@ public partial class Assets : Node
 
     internal byte[]? ReadMember(string pack, string name)
     {
-        var bytes = _installation?.Read(pack, name);
+        return ReadMember(pack, name, optional: false);
+    }
+
+    internal byte[]? ReadOptionalMember(string pack, string name)
+    {
+        return ReadMember(pack, name, optional: true);
+    }
+
+    internal byte[]? ReadMember(string pack, string name, bool optional)
+    {
+        var bytes = ReportIfMissing(_installation?.Read(pack, name), name, pack, optional);
 
         return TrackCreatorRead("member", pack, name, bytes);
     }
 
     internal byte[]? ReadPackedMember(string pack, string name)
     {
-        return TrackCreatorRead("packedMember", pack, name, _installation?.ReadPackedMember(pack, name));
+        var bytes = ReportIfMissing(_installation?.ReadPackedMember(pack, name), name, pack);
+
+        return TrackCreatorRead("packedMember", pack, name, bytes);
     }
 
     internal IEnumerable<string> PackedMemberNames(string pack, bool exact = true)
@@ -200,7 +212,12 @@ public partial class Assets : Node
 
     internal byte[]? ReadRegisteredMember(string packPrefix, string name)
     {
-        var bytes = _installation?.ReadRegisteredMember(packPrefix, name);
+        return ReadRegisteredMember(packPrefix, name, optional: false);
+    }
+
+    internal byte[]? ReadRegisteredMember(string packPrefix, string name, bool optional)
+    {
+        var bytes = ReportIfMissing(_installation?.ReadRegisteredMember(packPrefix, name), name, optional: optional);
 
         return TrackCreatorRead("registered", packPrefix, name, bytes);
     }
@@ -217,12 +234,12 @@ public partial class Assets : Node
         return _installation?.MemberNames(packPrefix) ?? [];
     }
 
-    internal AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt, bool notifyMissing = false)
+    internal AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt)
     {
         var file = _installation?.ReadClothingPattern(slot, pattern, skirt);
         _creatorCapture?.Record("pattern", slot.ToString(), $"{pattern}{(skirt ? 's' : 'u')}", file?.Bytes);
-        if (file is null && notifyMissing && MissingClothingPattern is { } report)
-            report(string.Create(CultureInfo.InvariantCulture, $"Outfit pattern file {pattern:D3} not found in texture/{ClothingPatternDirectoryName(slot, skirt)}."));
+        if (file is null && MissingAsset is not null)
+            ReportMissingAsset(string.Create(CultureInfo.InvariantCulture, $"texture/{ClothingPatternDirectoryName(slot, skirt)}/tx_{pattern:D3}.*"));
 
         return file;
     }
@@ -230,6 +247,20 @@ public partial class Assets : Node
     private static string ClothingPatternDirectoryName(int slot, bool skirt)
     {
         return string.Create(CultureInfo.InvariantCulture, $"{(skirt ? "skirt" : "sitagi")}{slot:D2}");
+    }
+
+    private byte[]? ReportIfMissing(byte[]? bytes, string name, string? folder = null, bool optional = false)
+    {
+        if (bytes is null && !optional)
+            ReportMissingAsset(name, folder);
+
+        return bytes;
+    }
+
+    internal void ReportMissingAsset(string name, string? folder = null)
+    {
+        if (_installation is not null && MissingAsset is { } report)
+            report(folder is null ? name : $"{folder}/{name}");
     }
 
     internal IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)
@@ -253,7 +284,7 @@ public partial class Assets : Node
         {
             var soundBytes = installation.Read(AudioPack, name) ?? installation.ReadRegisteredMember("jg2p07_", name);
 
-            return installation.Decode(soundBytes, name);
+            return installation.Decode(ReportIfMissing(soundBytes, name), name);
         });
     }
 
@@ -273,6 +304,9 @@ public partial class Assets : Node
 
             var waveName = Path.ChangeExtension(name, ".wav");
             var waveBytes = installation.Read(AudioPack, waveName);
+
+            if (bytes is null && waveBytes is null)
+                ReportMissingAsset(name, AudioPack);
 
             return installation.Decode(waveBytes, waveName);
         });
@@ -304,13 +338,13 @@ public partial class Assets : Node
     internal AudioStream? VoiceAsset(string pack, string member)
     {
         if (_classVoices is { } voices)
-            return voices.LoadClip(_installation!, new(pack, member)).Stream;
+            return voices.LoadClip(_installation!, new(pack, member), reportMissingTo: this).Stream;
 
         return GetAsset(_menuVoices, $"{pack}/{member}", Load);
 
         AudioStream? Load(Installation installation)
         {
-            return installation.Decode(installation.ReadVoice(pack, member), member);
+            return installation.Decode(ReportIfMissing(installation.ReadVoice(pack, member), member, pack), member);
         }
     }
 

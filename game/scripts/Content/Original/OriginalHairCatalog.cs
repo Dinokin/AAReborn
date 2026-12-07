@@ -41,7 +41,7 @@ internal static class OriginalHairCatalog
     {
         foreach (string pack in Assets.Instance.MemberPacks(FormattableString.Invariant($"jg2e02_{kind:D2}_"), Registry))
         {
-            if (Assets.Instance.ReadMember(pack, Registry) is not { } bytes)
+            if (Assets.Instance.ReadMember(pack, Registry, optional: true) is not { } bytes)
                 continue;
 
             foreach (string line in ShiftJis.GetString(bytes).Split('\n'))

@@ -17,9 +17,9 @@ public partial class Assets
         return _installation?.DataFileNames(relative) ?? [];
     }
 
-    internal byte[]? ReadDataFile(string relative)
+    internal byte[]? ReadDataFile(string relative, bool optional = false)
     {
-        var bytes = _installation?.ReadDataFile(relative);
+        var bytes = ReportIfMissing(_installation?.ReadDataFile(relative), relative, optional: optional);
 
         return TrackCreatorRead("loose", "", relative, bytes);
     }
@@ -28,7 +28,7 @@ public partial class Assets
     {
         var path = $"override/Global/{name}";
 
-        return ReadDataFile(path);
+        return ReadDataFile(path, optional: true);
     }
 
     internal XxModel ReadModel(byte[] bytes, CardModelOverrides? overrides = null, string modelName = "")

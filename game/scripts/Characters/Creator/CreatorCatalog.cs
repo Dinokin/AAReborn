@@ -243,7 +243,7 @@ internal static partial class CreatorCatalog
         void AddAvailable(ClothingPreviewState state, string label)
         {
             string file = $"{prefix}_{slot:00}_{bodyType:00}_{(int)state:00}.xx";
-            if (Assets.Instance.ReadMember("jg2p01_00_00", file) is not null || Assets.Instance.ReadRegisteredMember("jg2p01_", file) is not null)
+            if (Assets.Instance.ReadMember("jg2p01_00_00", file, optional: true) is not null || Assets.Instance.ReadRegisteredMember("jg2p01_", file, optional: true) is not null)
                 clothingStates.Add(new((int)state, label));
         }
     }

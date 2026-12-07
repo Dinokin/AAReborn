@@ -351,7 +351,7 @@ internal sealed partial class CreatorDocument
     internal void AddOutfit(WardrobeSlot slot, OriginalWardrobeCatalog.Style style)
     {
         var appearance = Appearance ?? new CharacterAppearanceSettings();
-        var palette = OriginalWardrobeCatalog.DefaultPalette(Gender == 0, style.Id, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) ?? Wardrobe[(int)slot].Palette;
+        var palette = OriginalWardrobeCatalog.DefaultPalette(Gender == 0, style.Id, Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember) ?? Wardrobe[(int)slot].Palette;
         Appearance = appearance.WithOutfits(slot, appearance.OutfitsFor(slot).Add(new(style.Id, palette, []) { Garments = OutfitGarments.ForStyle(style) }));
     }
 
