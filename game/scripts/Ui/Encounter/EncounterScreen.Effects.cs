@@ -20,6 +20,7 @@ public partial class EncounterScreen
     private LiquidEmitter _liquidEmitter = null!;
     private LiquidEmitter? _condomEmitter;
     private RosterMember _liquidMember = null!;
+    private Node3D _liquidTarget = null!;
     private EncounterSpeaker? _liquidSpeaker;
     private bool _outsideFinishEffectActive;
     private bool _outsideFinishCovered;
@@ -34,9 +35,7 @@ public partial class EncounterScreen
         _liquidEmitter = emitter;
         _condomEmitter = condomEmitter;
         _liquidSpeaker = _encounterSpeakers.FirstOrDefault(
-            speaker => speaker.Member.Gender == 1);
-        var participant = Session.Initiator.Gender == 1 ? _motion.Initiator : _motion.Recipient;
-        participant.GetNode<Node3D>("CharacterModel");
+            speaker => ReferenceEquals(speaker.Member, _liquidMember));
         _liquidShotIndex = 0;
         _liquidTime = 0;
         Session.EnterRenderedFinish(style, EncounterClimaxMode.Outside);
@@ -130,8 +129,7 @@ public partial class EncounterScreen
 
     private void LaunchLiquidShot(LiquidEmitter emitter, OriginalEncounterCatalog.LiquidShot shot)
     {
-        var participant = Session.Initiator.Gender == 1 ? _motion.Initiator : _motion.Recipient;
-        var targetModel = participant.GetNode<Node3D>("CharacterModel");
+        var targetModel = _liquidTarget.GetNode<Node3D>("CharacterModel");
         var viewport = (SubViewport)_camera.GetViewport();
         var localMouse = GetLocalMousePosition() / Size * viewport.Size;
         var direction = _camera.ProjectRayNormal(localMouse);

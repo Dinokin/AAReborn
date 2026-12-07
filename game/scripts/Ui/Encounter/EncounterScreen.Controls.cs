@@ -283,8 +283,7 @@ public partial class EncounterScreen
             }
             if (swap is not null)
             {
-                // 47BB50 shows the button for female pairs. The ordinary state disables it on exit.
-                swap.Visible = Session.PairMode == (int)EncounterPairMode.Female;
+                swap.Visible = Session.ShowsRenderedRoleSwap;
                 SetEncounterButtonEnabled(swap, !UsesEncounterAi && Session.CanSwapRenderedRoles(_style));
             }
 
@@ -514,6 +513,14 @@ public partial class EncounterScreen
                     float wardrobeX = FrameSize.X - WardrobeRightInset - WardrobeButtonStep * shown++;
                     float wardrobeY = FrameSize.Y - DrawerBottomInset - WardrobeControlSize.Y;
                     button.Position = new Vector2(wardrobeX, wardrobeY);
+                    if (wardrobe.Visible && Session.PairMode == (int)EncounterPairMode.Male)
+                    {
+                        bool initiator = Session.PlaybackRoles.InitiatorFeminine == (command == EncounterWardrobeControl.Outfit);
+                        var participant = initiator ? Session.Initiator : Session.Recipient;
+                        var label = $"{WardrobeLabels[wardrobeIndex]} ({participant.Actor.EncounterName})";
+                        button.TooltipText = label;
+                        button.AccessibilityName = label;
+                    }
                 }
             }
         }

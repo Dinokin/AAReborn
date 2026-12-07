@@ -121,14 +121,25 @@ internal sealed class CampusEncounterSession
         _compatibility = firstOrderedActor.CompatibilityWith(secondOrderedActor.Seat);
         _reversedCompatibility = secondOrderedActor.CompatibilityWith(firstOrderedActor.Seat);
         PairMode = initiator.Gender != recipient.Gender ? (int)EncounterPairMode.Mixed : initiator.Gender == 1 ? (int)EncounterPairMode.Female : (int)EncounterPairMode.Male;
-        // 48DEE0 chooses the mixed-pair playback order independently of the saved actor order.
-        PlaybackRoles = new(recipient.Gender == 1, recipient.Gender != 1, false);
+        RouteFlags = routeFlags;
+        if (PairMode == (int)EncounterPairMode.Male)
+        {
+            // DEVIATION: AA2Unlimited normally starts the context player in role 1; now role 0 leads by default. Reason: the player should start in the leading role.
+            int contextPlayer = request.ModuleStarted || !recipient.IsPlayer ? initiator.Seat : recipient.Seat;
+            bool initiatorLeads = OriginalFirstIsInitiator(contextPlayer);
+            PlaybackRoles = new(initiatorLeads, !initiatorLeads, false);
+        }
+        else
+        {
+            // 48DEE0 chooses the mixed-pair playback order independently of the saved actor order.
+            PlaybackRoles = new(recipient.Gender == 1, recipient.Gender != 1, false);
+        }
+
         int averageEnergy = (firstOrderedActor.AbilityValues[0] + firstOrderedActor.AbilityValues[1]) / 2;
         InitialEnergy = Math.Clamp(averageEnergy, 0, MaximumInitialEnergy);
         _simulationEnergy = InitialEnergy;
         Condom = protection;
         CycleRisk = cycleRisk;
-        RouteFlags = routeFlags;
         Lovers = firstOrderedActor.HasLover(secondOrderedActor.Seat);
     }
 
@@ -251,9 +262,12 @@ internal sealed class CampusEncounterSession
         return !Ending && !Finishing && !ControlsLocked && !InterruptionPending;
     }
 
+    // DEVIATION: original 47BB50 exposes role swap for female pairs; now male pairs can use it too. Reason: support AA2Unlimited's role-swap unlock for same-gender pairs.
+    internal bool ShowsRenderedRoleSwap => PairMode is (int)EncounterPairMode.Female or (int)EncounterPairMode.Male;
+
     internal bool CanSwapRenderedRoles(EncounterStyle? style)
     {
-        return PairMode == (int)EncounterPairMode.Female && CanChangeRenderedPosition() &&
+        return ShowsRenderedRoleSwap && CanChangeRenderedPosition() &&
             (style is null || style.Category < (int)EncounterStyleCategory.CaressClimax);
     }
 
@@ -643,19 +657,20 @@ internal sealed class CampusEncounterSession
         EndingPhase = EncounterEndingPhase.Initial;
         Finishing = true;
 
-        return PairMode == (int)EncounterPairMode.Mixed && style.Ending == EncounterEndingOption.InternalOrOutside;
+        return PairMode != (int)EncounterPairMode.Female && style.Ending == EncounterEndingOption.InternalOrOutside;
     }
 
-    internal EncounterEndingAdvance? ObserveEndingPlayback(EncounterStyle style, bool voicesFinished, bool motionFinished)
+    internal EncounterEndingAdvance? ObserveEndingPlayback(EncounterStyle style, bool voicesFinished, bool motionFinished, bool useMotionTiming)
     {
         var previous = EndingPhase;
+        // DEVIATION: original uses speech to time the lead-in and recovery; now an unvoiced male phase waits for its motion. Reason: silent playback skipped the completion clip.
         EncounterEndingPhase? next = previous switch
         {
-            EncounterEndingPhase.Initial when voicesFinished => EncounterEndingPhase.Climax,
+            EncounterEndingPhase.Initial when voicesFinished && (!useMotionTiming || motionFinished) => EncounterEndingPhase.Climax,
             // DEVIATION: original can advance when speech ends during the climax clip; now the clip finishes first. Reason: missing or short speech can make the motion nearly invisible.
-            EncounterEndingPhase.Climax when motionFinished && voicesFinished => EncounterEndingPhase.Recovery,
+            EncounterEndingPhase.Climax when motionFinished && voicesFinished && !useMotionTiming => EncounterEndingPhase.Recovery,
             EncounterEndingPhase.Climax when motionFinished => EncounterEndingPhase.Completion,
-            EncounterEndingPhase.Completion when voicesFinished => EncounterEndingPhase.Recovery,
+            EncounterEndingPhase.Completion when voicesFinished && (!useMotionTiming || motionFinished) => EncounterEndingPhase.Recovery,
             EncounterEndingPhase.Initial or EncounterEndingPhase.Climax or EncounterEndingPhase.Completion or EncounterEndingPhase.Recovery => null,
             _ => throw new InvalidOperationException("Unknown encounter ending phase.")
         };
@@ -670,7 +685,7 @@ internal sealed class CampusEncounterSession
 
     internal bool UsesAutomaticOutsideFinish(EncounterStyle style)
     {
-        return PairMode == (int)EncounterPairMode.Mixed && style.Ending == EncounterEndingOption.Outside;
+        return PairMode != (int)EncounterPairMode.Female && style.Ending == EncounterEndingOption.Outside;
     }
 
     internal CampusEncounterEnding EndingForPlayer(int playerSeat)

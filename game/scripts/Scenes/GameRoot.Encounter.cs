@@ -131,11 +131,12 @@ public partial class GameRoot
                 return;
             }
 
-            campus.UpdateEncounterIntro(session.InitiatorPlaysFirstCampusClip);
+            PresentCampusIntro();
             campus.Hide();
             int encounterTrack = request.ActionId == (int)CampusAction.ForceEncounter ? ForcedEncounterMusic : EncounterMusic;
             RequestMusic(encounterTrack, EncounterMusicFadeMilliseconds);
             screen.SelectCueRequested += () => PlayClick(_listSound);
+            screen.IntroRolesSwapped += PresentCampusIntro;
             screen.PositionChanged += PresentCampusPosition;
             screen.ThreeCharacterEncounterStarted += campus.BeginThreeCharacterEncounter;
             screen.PublicReactionStopsEncounter = delta => !_fade.Visible && campus.PublicReactionStopsEncounter(session, delta);
@@ -214,6 +215,12 @@ public partial class GameRoot
             campus.AttachEncounterSpeechBubbles(encounterBackdrop);
             campus.EnableEncounterInterruptions(
                 () => !_fade.Visible);
+
+            void PresentCampusIntro()
+            {
+                if (saves.Social.IsCurrentEncounter(session))
+                    campus.UpdateEncounterIntro(session.InitiatorPlaysFirstCampusClip);
+            }
 
             void PresentCampusPosition(EncounterStyle style)
             {
