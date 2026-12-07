@@ -12,30 +12,28 @@ internal static class ScreenshotFile
     internal static SavedImage Save(Image screenshot)
     {
         string timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture);
-        string filename = $"AAReborn_{timestamp}.png";
-        if (Assets.Files is AndroidInstallationFiles android)
+        IInstallationFiles installation = Assets.Files;
+        string directory = Path.Combine(installation.GetRebornDirectory(), "screenshots");
+        string path = Path.Combine(directory, $"AAReborn_{timestamp}.png");
+        if (installation is AndroidInstallationFiles android)
         {
-            string folder = Path.Combine(AndroidInstallationFiles.RebornDirectory, "screenshots");
-            string target = Path.Combine(folder, filename);
             try
             {
-                android.CreateDirectory(folder);
-                android.WriteNewFile(target, screenshot.SavePngToBuffer());
+                android.CreateDirectory(directory);
+                android.WriteNewFile(path, screenshot.SavePngToBuffer());
 
-                return new(Error.Ok, target);
+                return new(Error.Ok, path);
             }
             catch (UnauthorizedAccessException)
             {
-                return new(Error.FileNoPermission, target);
+                return new(Error.FileNoPermission, path);
             }
             catch (IOException)
             {
-                return new(Error.FileCantWrite, target);
+                return new(Error.FileCantWrite, path);
             }
         }
 
-        string directory = ProjectSettings.GlobalizePath("user://screenshots");
-        string path = Path.Combine(directory, filename);
         Error result = DirAccess.MakeDirRecursiveAbsolute(directory);
         if (result != Error.Ok)
             return new(result, path);
