@@ -15,6 +15,7 @@ internal sealed record PoserEnvironment
     internal PoserCelestialSettings Moon { get; init; } = PoserCelestialSettings.Night;
     internal float StarTwinkle { get; init; } = 0.3f;
     internal float Bloom { get; init; }
+    internal bool ScreenSpaceReflections { get; init; }
     internal float LensFlare { get; init; }
     internal bool IsPreset => Sky is PoserSkyKind.Daylight or PoserSkyKind.Night;
     internal PoserCelestialSettings Celestial => Sky == PoserSkyKind.Night ? Moon : Sun;

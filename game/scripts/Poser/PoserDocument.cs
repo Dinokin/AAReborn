@@ -11,7 +11,8 @@ internal enum PoserItemKind : byte
     Camera = 3,
     Effect = 4,
     Group = 5,
-    Surface = 6
+    Surface = 6,
+    Haze = 7
 }
 
 internal enum PoserLightKind : byte
@@ -36,7 +37,7 @@ internal sealed record PoserItem
     internal Guid ParentId { get; init; }
     internal bool Hidden { get; init; }
     internal PoserItemKind Kind { get; init; }
-    internal bool CanScale => Kind is PoserItemKind.Object or PoserItemKind.Character or PoserItemKind.Group or PoserItemKind.Effect or PoserItemKind.Surface;
+    internal bool CanScale => Kind is PoserItemKind.Object or PoserItemKind.Character or PoserItemKind.Group or PoserItemKind.Effect or PoserItemKind.Surface or PoserItemKind.Haze;
     internal string Name { get; init; } = "";
     internal Vector3 Position { get; init; }
     internal Vector3 Rotation { get; init; }
@@ -54,6 +55,8 @@ internal sealed record PoserItem
     internal float Fov { get; init; } = 45f;
     internal float FocusDistance { get; init; } = DefaultFocusDistance;
     internal float BlurStrength { get; init; }
+    internal const float MaximumHazeDensity = 0.1f;
+    internal float HazeDensity { get; init; } = 0.008f;
     internal Vector2I Output { get; init; } = new(1920, 1080);
     internal PoserEffectSettings? Effect { get; init; }
     internal PoserSurfaceSettings? Surface { get; init; }
