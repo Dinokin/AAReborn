@@ -229,13 +229,13 @@ public partial class PoserScreen
             Select(_byId[id]);
     }
 
-    private void Select(SceneEntry? entry, bool environment = false)
+    private void Select(SceneEntry? entry, InspectorPanel panel = InspectorPanel.Selection)
     {
         FinishDrag();
         if (entry is { Row.Visible: false })
             ClearHierarchySearch();
         _selected = entry;
-        _editingEnvironment = environment;
+        _inspectorPanel = panel;
         _selecting = true;
         if (entry is null)
         {
@@ -387,20 +387,12 @@ public partial class PoserScreen
         bool moved = item.Position != previous.Position || item.Rotation != previous.Rotation || item.Scale != previous.Scale || item.Shear != previous.Shear || item.ParentId != previous.ParentId;
         if (moved)
             ApplyTransform(entry);
-        if (_dancer is not null && _performance is { } performance)
+        if (_dancer is not null && entry.Pivot.IsAncestorOf(_dancer))
         {
-            if (entry.Pivot.IsAncestorOf(_dancer))
-            {
-                if (previous.ParentId != item.ParentId)
-                    SamplePerformanceSeek();
-                else
-                    ApplyPerformanceFrame(false);
-            }
-            if (_watchCamera && item.Id == performance.Camera)
-            {
-                ApplyCameraLens(_performanceCamera, item);
-                EvaluateMotionCamera(_performanceCamera);
-            }
+            if (previous.ParentId != item.ParentId)
+                SamplePerformanceSeek();
+            else
+                ApplyPerformanceFrame(false);
         }
         bool visibilityChanged = previous.Hidden != item.Hidden || previous.ParentId != item.ParentId;
         if (visibilityChanged || item.Kind == PoserItemKind.Light && (previous.LightKind == PoserLightKind.Environment || item.LightKind == PoserLightKind.Environment))

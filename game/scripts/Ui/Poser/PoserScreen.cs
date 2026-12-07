@@ -63,6 +63,7 @@ public partial class PoserScreen : Control
         _view.Texture = _stage.GetTexture();
         _view.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _view.GuiInput += StageInput;
+        _view.MouseExited += ClearStageHover;
         _view.AddChild(_markers);
         _markers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _markers.Draw += DrawJointMarkers;
@@ -104,9 +105,9 @@ public partial class PoserScreen : Control
         _tree.SetDragForwarding(Callable.From<Vector2, Variant>(DragItem), Callable.From<Vector2, Variant, bool>(CanDropItem), Callable.From<Vector2, Variant>(DropItem));
 
         AddChild(_inspector);
-        _environmentTitle.Position = _inspector.Toolbar.Position;
-        _environmentTitle.Size = _inspector.Toolbar.Size;
-        _inspector.AddChild(_environmentTitle);
+        _inspectorTitle.Position = _inspector.Toolbar.Position;
+        _inspectorTitle.Size = _inspector.Toolbar.Size;
+        _inspector.AddChild(_inspectorTitle);
         BuildTransformToolbar();
 
         _status = new Label { MouseFilter = MouseFilterEnum.Ignore, Visible = false };

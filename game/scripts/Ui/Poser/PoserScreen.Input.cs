@@ -157,11 +157,19 @@ public partial class PoserScreen
         if (_dragStart is not null)
         {
             if (input is InputEventMouseMotion move)
+            {
                 DragTo(_view.GetGlobalTransform().AffineInverse() * move.Position);
-            else if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false })
+            }
+            else if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } release)
+            {
                 FinishDrag();
+                if (GetViewport().GuiGetHoveredControl() == _view)
+                    HoverStage(_view.MakeCanvasPositionLocal(release.Position));
+            }
             else
+            {
                 return;
+            }
             GetViewport().SetInputAsHandled();
             return;
         }
@@ -189,6 +197,10 @@ public partial class PoserScreen
     {
         if (_watchCamera)
             return;
+        if (input is InputEventMouse mouse && mouse.Device != InputEvent.DeviceIdEmulation)
+            HoverStage(mouse.ButtonMask == 0 && !_previousMouse.HasValue ? mouse.Position : null);
+        else if (input is InputEventScreenTouch { Pressed: true })
+            ClearStageHover();
         if ((!_previousMouse.HasValue && _dragStart is null && PickJoint(input)) || HandleStageTouch(input))
         {
             _view.AcceptEvent();
@@ -281,7 +293,23 @@ public partial class PoserScreen
     private void DrawJointMarkers()
     {
         if (PosingActor is { } actor)
+        {
             _markerMap.Draw(_markers, actor.Rig, _editor, actor.SelectedJoint);
+            _gizmo.Hover(_markerMap.GizmoPointer);
+        }
+    }
+
+    private void ClearStageHover()
+    {
+        HoverStage(null);
+    }
+
+    private void HoverStage(Vector2? point)
+    {
+        _markerMap.Hover(_markers.Visible ? point : null, _markers);
+        if (_markers.Visible)
+            point = _markerMap.GizmoPointer;
+        _gizmo.Hover(point);
     }
 
     private bool PickJoint(InputEvent input)
@@ -456,6 +484,7 @@ public partial class PoserScreen
 
     private void EndInteraction()
     {
+        ClearStageHover();
         _heldFinger = -1;
         _jointTouch = null;
         _touchView.Reset();

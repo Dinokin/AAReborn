@@ -22,6 +22,8 @@ internal sealed partial class ModelRuleGizmo : Node3D
     private const float OverlaySortOffset = 1_000_000;
     private static readonly Vector3[] Directions = [Vector3.Right, Vector3.Up, Vector3.Back];
     private static readonly Color[] AxisColors = [new("f45054"), new("61d56c"), new("528bff")];
+    internal static readonly Color HoverColor = new("ffe282");
+    internal static readonly Color ActiveColor = new("ffad36");
     private static readonly Vector3[] RingPoints = CreateRingPoints();
     private readonly AxisHandles[] _axes = new AxisHandles[Directions.Length];
     private readonly CylinderMesh _arrow = new() { TopRadius = 0, BottomRadius = 0.085f, Height = 1 - ShaftLength, RadialSegments = 16, Rings = 0 };
@@ -31,6 +33,8 @@ internal sealed partial class ModelRuleGizmo : Node3D
     private bool? _reflected;
     private float _handleSize;
     private ModelRuleTool _tool;
+    private Vector2? _hoverPixel;
+    private int _highlightedAxis = -1;
     private View _dragView;
     private Projection _clipToCamera;
     private Vector3 _localAxis;
@@ -123,7 +127,9 @@ internal sealed partial class ModelRuleGizmo : Node3D
 
     internal void Present(Camera3D camera, Transform3D pose, ModelRuleTool tool, bool? reflected = null)
     {
-        _view = new(camera.GetCameraProjection(), camera.GetCameraTransform(), camera.GetViewport().GetVisibleRect().Size / 2, camera.Projection == Camera3D.ProjectionType.Orthogonal);
+        var view = new View(camera.GetCameraProjection(), camera.GetCameraTransform(), camera.GetViewport().GetVisibleRect().Size / 2, camera.Projection == Camera3D.ProjectionType.Orthogonal);
+        bool refreshHover = _hoverPixel.HasValue && (!Visible || _view != view || _pose != pose || tool != _tool);
+        _view = view;
         float depth = _view.Camera.Basis.Z.Dot(_view.Camera.Origin - pose.Origin);
         Visible = depth > camera.Near;
         if (tool != _tool)
@@ -159,6 +165,26 @@ internal sealed partial class ModelRuleGizmo : Node3D
         var transform = new Transform3D(Basis.FromScale(Vector3.One * _handleSize), pose.Origin);
         if (GlobalTransform != transform)
             GlobalTransform = transform;
+        if (refreshHover && !Dragging && _hoverPixel is { } pixel)
+            Highlight(PickHandle(pixel).Axis);
+    }
+
+    internal void Hover(Vector2? pixel)
+    {
+        if (Dragging || _hoverPixel == pixel)
+            return;
+
+        _hoverPixel = pixel;
+        Highlight(pixel is { } point && IsVisibleInTree() ? PickHandle(point).Axis : -1);
+    }
+
+    private void Highlight(int axis, bool active = false)
+    {
+        if (_highlightedAxis != axis && _highlightedAxis >= 0)
+            ((StandardMaterial3D)_axes[_highlightedAxis].Stem.MaterialOverride).AlbedoColor = AxisColors[_highlightedAxis];
+        if (axis >= 0 && (active || axis != _highlightedAxis))
+            ((StandardMaterial3D)_axes[axis].Stem.MaterialOverride).AlbedoColor = active ? ActiveColor : HoverColor;
+        _highlightedAxis = axis;
     }
 
     private Pick PickHandle(Vector2 pixel)
@@ -273,6 +299,7 @@ internal sealed partial class ModelRuleGizmo : Node3D
             _previousRadius = (contact - _dragOrigin).Normalized();
         }
         Dragging = true;
+        Highlight(hit.Axis, true);
 
         return true;
     }
@@ -320,6 +347,11 @@ internal sealed partial class ModelRuleGizmo : Node3D
 
     internal void EndDrag()
     {
+        if (!Dragging)
+            return;
+
         Dragging = false;
+        _hoverPixel = null;
+        Highlight(-1);
     }
 }

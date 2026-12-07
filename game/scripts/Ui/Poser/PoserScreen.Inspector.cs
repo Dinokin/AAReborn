@@ -11,7 +11,10 @@ public partial class PoserScreen
     private readonly record struct NumberRange(double Minimum, double Maximum, double Step, bool UnboundedEntry = false);
     private enum TransformField { Position, Rotation, Scale }
     private ModelRuleTool _tool;
-    private enum CharacterTab { Properties, Pose, Face }
+    private enum CharacterTab { Properties, Pose, Face, MMD }
+    private enum InspectorPanel { Selection, Environment, MmdPlayer }
+    private InspectorPanel _inspectorPanel;
+    private readonly Label _inspectorTitle = new() { VerticalAlignment = VerticalAlignment.Center, Visible = false };
     private CharacterTab _characterTab;
 
     private void BuildTransformToolbar()
@@ -39,6 +42,7 @@ public partial class PoserScreen
         AddCharacterTab(CharacterTab.Properties, "ModelEdits");
         AddCharacterTab(CharacterTab.Pose, "Body");
         AddCharacterTab(CharacterTab.Face, "Face");
+        AddCharacterTab(CharacterTab.MMD, "motion");
 
         void AddCharacterTab(CharacterTab tab, string icon)
         {
@@ -63,8 +67,10 @@ public partial class PoserScreen
         if (_tool == ModelRuleTool.Scale && !canScale)
             _tool = ModelRuleTool.Move;
         bool character = CurrentItem.Kind == PoserItemKind.Character;
-        bool canPose = _selected?.Visual is PoserCharacter { MotionRig: null };
-        _inspector.Tabs.Visible = character && (_characterTab == CharacterTab.Properties || !canPose);
+        var actor = _selected?.Visual as PoserCharacter;
+        bool canPose = actor is { MotionRig: null };
+        var activeTab = actor is null || (!canPose && _characterTab is CharacterTab.Pose or CharacterTab.Face) ? CharacterTab.Properties : _characterTab;
+        _inspector.Tabs.Visible = character && activeTab == CharacterTab.Properties;
         if (_inspector.Tabs.Visible)
             foreach (Button button in _inspector.Tabs.GetChildren())
             {
@@ -78,8 +84,8 @@ public partial class PoserScreen
             bool characterTab = index > (int)ModelRuleTool.Scale;
             button.Visible = characterTab ? character : !character && (index != (int)ModelRuleTool.Scale || canScale);
             var tab = (CharacterTab)(index - (int)ModelRuleTool.Scale - 1);
-            button.Disabled = characterTab && tab != CharacterTab.Properties && !canPose;
-            bool active = characterTab ? tab == (canPose ? _characterTab : CharacterTab.Properties) : (int)_tool == index;
+            button.Disabled = characterTab && (tab == CharacterTab.MMD ? actor is null : tab != CharacterTab.Properties && !canPose);
+            bool active = characterTab ? tab == activeTab : (int)_tool == index;
             button.SetPressedNoSignal(active);
             button.ThemeTypeVariation = active ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
         }
@@ -96,14 +102,26 @@ public partial class PoserScreen
             _properties.RemoveChild(child);
             child.QueueFree();
         }
-        _inspector.Visible = _editingEnvironment || _selected is not null;
-        _environmentTitle.Visible = _editingEnvironment;
-        _inspector.Toolbar.Visible = !_editingEnvironment;
+        if (_inspectorPanel == InspectorPanel.MmdPlayer && _performance is null)
+            _inspectorPanel = InspectorPanel.Selection;
+        bool panel = _inspectorPanel != InspectorPanel.Selection;
+        _inspector.Visible = panel || _selected is not null;
+        _inspectorTitle.Visible = panel;
+        _inspector.Toolbar.Visible = !panel;
         UpdatePreview();
-        if (_editingEnvironment)
+        if (panel)
         {
             _inspector.Tabs.Hide();
-            EnvironmentInspector();
+            if (_inspectorPanel == InspectorPanel.Environment)
+            {
+                _inspectorTitle.Text = "Environment";
+                EnvironmentInspector();
+            }
+            else
+            {
+                _inspectorTitle.Text = "MMD player";
+                PlayerInspector(_performance!);
+            }
             _inspector.Fit();
             return;
         }
@@ -112,6 +130,12 @@ public partial class PoserScreen
 
         var item = entry.Item;
         UpdateTransformToolbar();
+        if (entry.Visual is PoserCharacter && _characterTab == CharacterTab.MMD)
+        {
+            MotionInspector(item);
+            _inspector.Fit();
+            return;
+        }
         if (entry.Visual is PoserCharacter { MotionRig: null } actor && _characterTab != CharacterTab.Properties)
         {
             CharacterInspector(actor);
@@ -143,15 +167,12 @@ public partial class PoserScreen
                 break;
             case PoserItemKind.Character:
                 CharacterAppearanceFields(entry);
-                if (entry.Visual is PoserCharacter)
-                    MotionInspector(item);
                 ActionButton("Relink…", RelinkCharacter);
                 break;
             case PoserItemKind.Light:
                 LightInspector(item);
                 break;
             case PoserItemKind.Camera:
-                MotionInspector(item);
                 CameraInspector(item);
                 break;
             case PoserItemKind.Effect:

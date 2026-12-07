@@ -3,7 +3,6 @@ using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
-using AAReborn.Settings;
 using AAReborn.Storage.Poser;
 using Godot;
 
@@ -37,8 +36,6 @@ public partial class PoserScreen
         var next = _performance ?? new(owner);
         if (track == PerformanceTrack.Body && next.Performer != owner)
             next = next with { Performer = owner, Lips = "", Expression = "", Gaze = "" };
-        if (track == PerformanceTrack.Camera)
-            next = next with { Camera = owner };
         next = next.WithSource(track, path);
         var asset = LoadTrack(track, path, _performance?.Source(track) == path);
         if (!_byId.TryGetValue(next.Performer, out var entry) || entry.Visual is not PoserCharacter actor)
@@ -133,7 +130,7 @@ public partial class PoserScreen
         _performance = next;
         if (_cameraOnlyColliders && (next?.AvoidObstructions != true || next.CameraMotion.Length == 0))
             StopProps();
-        if (previous?.AvoidObstructions != next?.AvoidObstructions || previous?.Camera != next?.Camera || previous?.CameraMotion != next?.CameraMotion || replaced == PerformanceTrack.Camera)
+        if (previous?.AvoidObstructions != next?.AvoidObstructions || previous?.CameraMotion != next?.CameraMotion || replaced == PerformanceTrack.Camera)
             _cameraSightlineFrame = double.NaN;
         bool bodyChanged = previous?.Body != next?.Body || replaced == PerformanceTrack.Body;
         bool audioChanged = previous?.Audio != next?.Audio || replaced == PerformanceTrack.Audio;
@@ -183,8 +180,6 @@ public partial class PoserScreen
         }
         if (CameraTrack is null)
             WatchPerformance(false);
-        else if (_watchCamera && previous?.Camera != next?.Camera)
-            WatchPerformance(true);
         RefreshTransport();
         RefreshInspector();
         RefreshHistory();
@@ -385,25 +380,19 @@ public partial class PoserScreen
         }
         _danceFace?.Apply((float)_frame);
         if (_watchCamera)
-            EvaluateMotionCamera(_performanceCamera);
-        if (_previewImage is not null)
-        {
-            if (_selected?.Item.Id == _performance?.Camera)
-                EvaluateMotionCamera(_shotCamera);
-            if (!_playing || reset)
-                _previewPending = true;
-        }
+            EvaluateMotionCamera();
+        if (_previewImage is not null && (!_playing || reset))
+            _previewPending = true;
     }
 
-    private bool EvaluateMotionCamera(Camera3D camera)
+    private void EvaluateMotionCamera()
     {
         if (_dancer is null || CameraTrack is not { } track)
-            return false;
+            return;
 
-        MmdCameraMotion.Apply(camera, track.Sample((float)_frame), _cameraScale, _dancer.GlobalTransform);
+        MmdCameraMotion.Apply(_performanceCamera, track.Sample((float)_frame), _cameraScale, _dancer.GlobalTransform);
         if (_performance!.AvoidObstructions)
-            AvoidCameraObstructions(camera, track);
-        return true;
+            AvoidCameraObstructions(_performanceCamera, track);
     }
 
     private void WatchPerformance(bool authored)
@@ -412,8 +401,8 @@ public partial class PoserScreen
         if (_watchCamera)
         {
             EndInteraction();
-            ApplyCameraLens(_performanceCamera, _byId[_performance!.Camera].Item);
-            EvaluateMotionCamera(_performanceCamera);
+            _cameraSightlineFrame = double.NaN;
+            EvaluateMotionCamera();
             _performanceCamera.MakeCurrent();
         }
         else
@@ -427,7 +416,7 @@ public partial class PoserScreen
         if (!_playing || _scrubbing || _capturing || _frame >= _soundLength || _soundtrack.Stream is null)
             return;
 
-        _soundtrack.VolumeDb = GameSettings.Instance.ChannelVolumeDb("bgm");
+        SetMusicEnabled(_music.ButtonPressed);
         _outputLatency = AudioServer.GetOutputLatency();
         _soundFrameRate = VmdMotion.FramesPerSecond;
         _soundtrack.Play((float)(_frame / VmdMotion.FramesPerSecond));

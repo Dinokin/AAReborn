@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
@@ -20,11 +21,24 @@ internal sealed class PhotoJointMarkers
         "a01_J_UplegR_010", "a01_J_LegR_01", "a01_J_FootR_02"
     ];
     private static readonly string[] FingerBones = ["Hito", "Naka", "Kusuri", "Ko", "Oya"];
-    private readonly record struct PhotoMarker(string Bone, int Index, float Radius);
+    private record struct PhotoMarker(string Bone, int Index, float Radius)
+    {
+        internal Vector2 Center = Vector2.Inf;
+
+        internal readonly float HitDistanceSquared(Vector2 point)
+        {
+            float distance = point.DistanceSquaredTo(Center);
+            float radius = Radius + 2;
+            return distance <= radius * radius ? distance : float.PositiveInfinity;
+        }
+    }
     private readonly List<PhotoMarker> _jointMarkers = [];
     private Skeleton3D? _markerRig;
     private ulong _markerVersion;
     private string? _markerSelection;
+    private Vector2? _pointer;
+    private int _hoveredMarker = -1;
+    internal Vector2? GizmoPointer => _hoveredMarker < 0 ? _pointer : null;
     internal bool ShowAll { get; private set; }
 
     internal void SetShowAll(bool enabled)
@@ -114,19 +128,31 @@ internal sealed class PhotoJointMarkers
     {
         CollectPhotoMarkers(rig, selected);
         var view = PhotoMarkerView(rig, camera, canvas.Size);
-        var selectedCenter = Vector2.Inf;
-        float selectedRadius = JointRadius;
+        _hoveredMarker = -1;
+        float nearest = float.PositiveInfinity;
+        int selectedMarker = -1;
         var texture = ShowAll ? _allBonesMarkerTexture ??= CreateAllBonesMarkerTexture() : null;
         var halfSize = new Vector2(MarkerTextureRadius, MarkerTextureRadius);
-        foreach (var marker in _jointMarkers)
+        var markers = CollectionsMarshal.AsSpan(_jointMarkers);
+        for (int index = 0; index < markers.Length; index++)
         {
+            ref var marker = ref markers[index];
             var center = view.Project(rig, marker.Index);
+            marker.Center = center;
             if (!center.IsFinite())
                 continue;
+            if (_pointer is { } point)
+            {
+                float distance = marker.HitDistanceSquared(point);
+                if (distance < nearest)
+                {
+                    nearest = distance;
+                    _hoveredMarker = index;
+                }
+            }
             if (marker.Bone == selected)
             {
-                selectedCenter = center;
-                selectedRadius = marker.Radius;
+                selectedMarker = index;
                 continue;
             }
             if (texture != null)
@@ -139,10 +165,19 @@ internal sealed class PhotoJointMarkers
                 canvas.DrawCircle(center, marker.Radius, MarkerFill, antialiased: true);
             }
         }
-        if (selectedCenter.IsFinite())
+        if (selectedMarker >= 0 && selectedMarker != _hoveredMarker)
         {
-            canvas.DrawCircle(selectedCenter, selectedRadius + 1, MarkerOutline, antialiased: true);
-            canvas.DrawCircle(selectedCenter, selectedRadius, SelectedMarker, antialiased: true);
+            var marker = _jointMarkers[selectedMarker];
+            canvas.DrawCircle(marker.Center, marker.Radius + 1, MarkerOutline, antialiased: true);
+            canvas.DrawCircle(marker.Center, marker.Radius, SelectedMarker, antialiased: true);
+        }
+        if (_hoveredMarker >= 0)
+        {
+            var marker = _jointMarkers[_hoveredMarker];
+            canvas.DrawCircle(marker.Center, marker.Radius + 2, MarkerOutline, antialiased: true);
+            canvas.DrawCircle(marker.Center, marker.Radius + 1, ModelRuleGizmo.HoverColor, antialiased: true);
+            if (_hoveredMarker == selectedMarker)
+                canvas.DrawCircle(marker.Center, marker.Radius - 1, SelectedMarker, antialiased: true);
         }
     }
 
@@ -169,16 +204,38 @@ internal sealed class PhotoJointMarkers
     {
         CollectPhotoMarkers(rig, selected);
         var view = PhotoMarkerView(rig, viewArea.Camera, viewArea.Size);
+        foreach (ref var marker in CollectionsMarshal.AsSpan(_jointMarkers))
+            marker.Center = view.Project(rig, marker.Index);
+        int nearest = NearestMarker(point);
+
+        return nearest < 0 ? null : _jointMarkers[nearest].Bone;
+    }
+
+    internal void Hover(Vector2? point, Control canvas)
+    {
+        if (_pointer == point)
+            return;
+
+        _pointer = point;
+        int hovered = point is { } pixel ? NearestMarker(pixel) : -1;
+        if (_hoveredMarker == hovered)
+            return;
+
+        _hoveredMarker = hovered;
+        canvas.QueueRedraw();
+    }
+
+    private int NearestMarker(Vector2 point)
+    {
         float nearest = float.PositiveInfinity;
-        string? picked = null;
-        foreach (var marker in _jointMarkers)
+        int picked = -1;
+        for (int index = 0; index < _jointMarkers.Count; index++)
         {
-            float distance = point.DistanceSquaredTo(view.Project(rig, marker.Index));
-            float radius = marker.Radius + 2;
-            if (distance <= radius * radius && distance < nearest)
+            float distance = _jointMarkers[index].HitDistanceSquared(point);
+            if (distance < nearest)
             {
                 nearest = distance;
-                picked = marker.Bone;
+                picked = index;
             }
         }
         return picked;

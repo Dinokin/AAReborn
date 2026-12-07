@@ -1,6 +1,7 @@
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
+using AAReborn.Settings;
 using AAReborn.Ui.Creator;
 using Godot;
 
@@ -9,14 +10,11 @@ namespace AAReborn.Ui.Poser;
 public partial class PoserScreen
 {
     private readonly PanelContainer _transport = new() { Name = "PerformanceTimeline", Visible = false };
-    private readonly Label _performerName = new() { TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-    private readonly Button _play = new() { Name = "PlayPerformance" };
-    private readonly Button _cameraView = new() { Text = "Camera view", ToggleMode = true };
-    private readonly CheckBox _avoidObstructions = new() { Text = "Avoid obstructions", TooltipText = "Move the MMD camera in front of scenery that blocks the performer." };
-    private readonly Button _music = new() { Text = "Soundtrack…", CustomMinimumSize = new(100, 0), TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
-    private readonly HSlider _scrubber = new() { Name = "PerformanceFrame", Step = 0, SizeFlagsHorizontal = SizeFlags.ExpandFill, AccessibilityName = "Dance frame" };
-    private readonly Label _timecode = new() { TooltipText = "Time and VMD frame" };
-    private int _displayedFrame = -1;
+    private readonly Label _performerName = new() { TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };
+    private Button _play = null!, _cameraView = null!, _music = null!;
+    private readonly HSlider _scrubber = new() { Name = "PerformanceFrame", Step = 0, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, AccessibilityName = "Playback position" };
+    private readonly Label _timecode = new() { TooltipText = "Elapsed time", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+    private int _displayedSecond = -1;
 
     private void BuildPerformanceTimeline()
     {
@@ -36,25 +34,20 @@ public partial class PoserScreen
         var header = new HBoxContainer();
         stack.AddChild(header);
         header.AddChild(_performerName);
-        header.AddChild(_music);
-        _music.Pressed += PickMusic;
-        var clearMusic = new Button { Name = "RemoveSoundtrack", Text = "×", TooltipText = "Remove soundtrack" };
-        header.AddChild(clearMusic);
-        clearMusic.Pressed += () => ClearTrack(PerformanceTrack.Audio);
-        header.AddChild(_cameraView);
-        _cameraView.Toggled += WatchPerformance;
-        header.AddChild(_avoidObstructions);
-        _avoidObstructions.Toggled += SetAvoidObstructions;
+        _music = CreatorScreen.ToolbarAction(header, "Music", "music", ToggleMusic);
+        _music.ToggleMode = true;
+        _music.Flat = false;
+        _music.SetPressedNoSignal(true);
+        _cameraView = CreatorScreen.ToolbarAction(header, "Camera", "photo", ToggleCamera);
+        _cameraView.ToggleMode = true;
+        _cameraView.Flat = false;
+        CreatorScreen.ToolbarAction(header, "MMD player settings", "settings", OpenPlayerInspector);
         var controls = new HBoxContainer();
         stack.AddChild(controls);
-        var restart = new Button { Text = "↤", TooltipText = "Restart", AccessibilityName = "Restart performance" };
-        controls.AddChild(restart);
-        restart.Pressed += () => SeekPerformance(0);
-        controls.AddChild(_play);
-        _play.Pressed += TogglePerformance;
-        var stop = new Button { Text = "Stop", TooltipText = "Restore the authored pose" };
-        controls.AddChild(stop);
-        stop.Pressed += () => StopPerformance();
+        CreatorScreen.ToolbarAction(controls, "Reset", "restart", () => SeekPerformance(0));
+        _play = CreatorScreen.ToolbarAction(controls, "Play", "play", TogglePerformance);
+        _play.Name = "PlayPerformance";
+        CreatorScreen.ToolbarAction(controls, "Stop", "stop", () => StopPerformance());
         controls.AddChild(_scrubber);
         controls.AddChild(_timecode);
         _scrubber.ValueChanged += SeekPerformance;
@@ -63,11 +56,29 @@ public partial class PoserScreen
         Resized += LayoutTransport;
         LayoutTransport();
 
-        void PickMusic()
+        void ToggleMusic()
         {
-            if (_performance is not null)
-                PickTrack(_performance.Performer, PerformanceTrack.Audio);
+            SetMusicEnabled(_music.ButtonPressed);
         }
+
+        void ToggleCamera()
+        {
+            WatchPerformance(_cameraView.ButtonPressed);
+        }
+    }
+
+    private void SetMusicEnabled(bool enabled)
+    {
+        if (enabled)
+            _soundtrack.VolumeDb = GameSettings.Instance.ChannelVolumeDb("bgm");
+        else
+            _soundtrack.VolumeLinear = 0;
+    }
+
+    private void OpenPlayerInspector()
+    {
+        EndInteraction();
+        Select(null, InspectorPanel.MmdPlayer);
     }
 
     private void LayoutTransport()
@@ -103,32 +114,26 @@ public partial class PoserScreen
             return;
         var entry = _byId.GetValueOrDefault(_performance.Performer);
         _performerName.Text = entry?.Item.Name ?? "Performer";
-        _play.Text = _playing ? "Pause" : "Play";
+        _play.Icon = CreatorIcons.Get(_playing ? "pause" : "play");
+        _play.AccessibilityName = _play.TooltipText = _playing ? "Pause" : "Play";
         _play.Disabled = entry?.Visual is not PoserCharacter || _lastFrame <= 0;
         _scrubber.Editable = !_play.Disabled;
         _cameraView.Disabled = CameraTrack is null;
-        _avoidObstructions.Disabled = CameraTrack is null;
-        _avoidObstructions.SetPressedNoSignal(_performance.AvoidObstructions);
-        _music.Text = _performance.Audio.Length == 0 ? "Soundtrack…" : Path.GetFileName(_performance.Audio);
-        _music.TooltipText = _trackErrors.GetValueOrDefault(PerformanceTrack.Audio, _performance.Audio);
-        if (_trackErrors.ContainsKey(PerformanceTrack.Audio))
-            _music.Text = "Relink soundtrack…";
-        _music.GetParent().GetNode<Button>("RemoveSoundtrack").Visible = _performance.Audio.Length != 0;
+        _music.Disabled = _soundtrack.Stream is null;
         _scrubber.SetValueNoSignal(Math.Min(_frame, _lastFrame));
         _scrubber.MaxValue = _lastFrame;
-        _displayedFrame = -1;
+        _displayedSecond = -1;
         DisplayFrame();
     }
 
     private void DisplayFrame()
     {
         _scrubber.SetValueNoSignal(_frame);
-        int frame = (int)_frame;
-        if (_displayedFrame == frame)
+        int seconds = (int)_frame / VmdMotion.FramesPerSecond;
+        if (_displayedSecond == seconds)
             return;
-        _displayedFrame = frame;
-        int seconds = frame / VmdMotion.FramesPerSecond;
-        _timecode.Text = $"{seconds / 60}:{seconds % 60:00} · {frame}";
+        _displayedSecond = seconds;
+        _timecode.Text = $"{seconds / 60}:{seconds % 60:00}";
     }
 
     private void PickTrack(Guid target, PerformanceTrack track)
@@ -144,24 +149,25 @@ public partial class PoserScreen
         if (_performance is not { } current)
             return;
         var next = current.WithSource(track, "");
-        if (track == PerformanceTrack.Camera)
-            next = next with { Camera = Guid.Empty };
         if (track == PerformanceTrack.Body)
             StopPerformance();
         ChangePerformance(PerformanceTracks.Any(slot => next.Source(slot).Length != 0) ? next : null);
     }
 
+    private void PlayerInspector(PoserPerformance performance)
+    {
+        TrackField(performance.Performer, PerformanceTrack.Audio, performance.Audio);
+        TrackField(performance.Performer, PerformanceTrack.Camera, performance.CameraMotion);
+        var avoid = new CheckBox { Text = "Avoid obstructions", ButtonPressed = performance.AvoidObstructions, TooltipText = "Move the MMD camera in front of scenery that blocks the performer." };
+        _properties.AddChild(avoid);
+        avoid.Toggled += SetAvoidObstructions;
+    }
+
     private void MotionInspector(PoserItem item)
     {
         var settings = _performance;
-        if (item.Kind == PoserItemKind.Camera)
-        {
-            if (settings is not null)
-                TrackField(PerformanceTrack.Camera, settings.Camera == item.Id ? settings.CameraMotion : "");
-            return;
-        }
         bool performer = settings?.Performer == item.Id;
-        TrackField(PerformanceTrack.Body, performer ? settings!.Body : "");
+        TrackField(item.Id, PerformanceTrack.Body, performer ? settings!.Body : "");
         if (!performer)
             return;
 
@@ -173,7 +179,7 @@ public partial class PoserScreen
             if (settings!.Source(track).Length == 0)
                 menu.GetPopup().AddItem(track.ToString(), (int)track);
             else
-                TrackField(track, settings.Source(track));
+                TrackField(item.Id, track, settings.Source(track));
         }
         if (menu.GetPopup().ItemCount != 0)
         {
@@ -181,34 +187,38 @@ public partial class PoserScreen
             menu.GetPopup().IdPressed += id => PickTrack(item.Id, (PerformanceTrack)id);
         }
         else
-            menu.Free();
-
-        void TrackField(PerformanceTrack track, string source)
         {
-            string label = track switch
-            {
-                PerformanceTrack.Body => "Dance motion",
-                PerformanceTrack.Camera => "Camera motion",
-                _ => track.ToString()
-            };
-            var row = new HBoxContainer();
-            _properties.AddChild(row);
-            var choose = new Button
-            {
-                Text = source.Length == 0 ? $"{label}…" : $"{label} · {Path.GetFileName(source)}",
-                TooltipText = source,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-            };
-            row.AddChild(choose);
-            choose.Pressed += () => PickTrack(item.Id, track);
-            if (source.Length == 0)
-                return;
-            var remove = new Button { Text = "×", TooltipText = $"Remove {label.ToLowerInvariant()}" };
-            row.AddChild(remove);
-            remove.Pressed += () => ClearTrack(track);
-            if (_trackErrors.TryGetValue(track, out var error))
-                Wrapped(error);
+            menu.Free();
         }
+    }
+
+    private void TrackField(Guid performer, PerformanceTrack track, string source)
+    {
+        string label = track switch
+        {
+            PerformanceTrack.Body => "Dance motion",
+            PerformanceTrack.Camera => "Camera motion",
+            PerformanceTrack.Audio => "Soundtrack",
+            PerformanceTrack.Lips or PerformanceTrack.Expression or PerformanceTrack.Gaze => track.ToString(),
+            _ => throw new ArgumentOutOfRangeException(nameof(track))
+        };
+        var row = new HBoxContainer();
+        _properties.AddChild(row);
+        var choose = new Button
+        {
+            Text = source.Length == 0 ? $"{label}…" : $"{label} · {Path.GetFileName(source)}",
+            TooltipText = source,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+        row.AddChild(choose);
+        choose.Pressed += () => PickTrack(performer, track);
+        if (source.Length == 0)
+            return;
+        var remove = new Button { Text = "×", TooltipText = $"Remove {label.ToLowerInvariant()}" };
+        row.AddChild(remove);
+        remove.Pressed += () => ClearTrack(track);
+        if (_trackErrors.TryGetValue(track, out var error))
+            Wrapped(error);
     }
 }

@@ -12,7 +12,6 @@ internal enum PerformanceTrack : byte
 
 internal sealed record PoserPerformance(Guid Performer)
 {
-    internal Guid Camera { get; init; }
     internal bool AvoidObstructions { get; init; }
     internal string Body { get; init; } = "";
     internal string Lips { get; init; } = "";

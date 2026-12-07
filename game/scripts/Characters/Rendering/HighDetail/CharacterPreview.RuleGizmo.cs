@@ -19,6 +19,33 @@ public partial class CharacterPreview
     private bool _hasPoseDelta;
     private bool _previewedJoint;
     private int? _dragTouch;
+    private Vector2? _editorHoverPoint;
+
+    private void ClearEditorHover()
+    {
+        HoverEditorHandles(null);
+    }
+
+    private void HoverEditorHandles(Vector2? point)
+    {
+        _editorHoverPoint = point;
+        if (_editingDecal is not null)
+        {
+            HoverSkinDecal();
+            point = null;
+        }
+        if (_photoMarkers is { Visible: true })
+        {
+            JointMarkers.Hover(point, _photoMarkers);
+            point = JointMarkers.GizmoPointer;
+        }
+        HoverRuleGizmo(point);
+    }
+
+    private void HoverRuleGizmo(Vector2? point)
+    {
+        _ruleGizmo?.Hover(point * (Vector2)_viewport.Size / Size);
+    }
 
     internal event Action? RuleDragStarted;
     internal event Action<Vector3>? RuleDragged;

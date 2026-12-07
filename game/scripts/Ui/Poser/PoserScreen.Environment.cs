@@ -10,14 +10,12 @@ public partial class PoserScreen
     private static readonly bool ForwardPlus = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
     private const float HazeViewDistance = 256;
     private PoserEnvironment _environment = PoserEnvironment.Default;
-    private bool _editingEnvironment;
     private string _skyError = "";
-    private readonly Label _environmentTitle = new() { Text = "Environment", VerticalAlignment = VerticalAlignment.Center, Visible = false };
 
     private void OpenEnvironment()
     {
         EndInteraction();
-        Select(null, environment: true);
+        Select(null, InspectorPanel.Environment);
     }
 
     private void EnvironmentInspector()
@@ -109,7 +107,7 @@ public partial class PoserScreen
     private void RestoreEnvironment(PoserEnvironment settings)
     {
         ApplyEnvironment(settings);
-        if (_editingEnvironment)
+        if (_inspectorPanel == InspectorPanel.Environment)
             RefreshInspector();
         RefreshHistory();
     }

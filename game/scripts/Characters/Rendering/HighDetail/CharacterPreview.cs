@@ -316,7 +316,11 @@ public partial class CharacterPreview : TextureRect
     {
         VisibilityChanged += _cameraTouch.Reset;
         if (EditorInput)
+        {
             VisibilityChanged += EndCursorCapture;
+            MouseExited += ClearEditorHover;
+            GetWindow().FocusExited += ClearEditorHover;
+        }
         if (_conversationView != null)
         {
             _conversationView._secondParticipant = this;
@@ -381,6 +385,8 @@ public partial class CharacterPreview : TextureRect
 
     public override void _ExitTree()
     {
+        if (EditorInput)
+            GetWindow().FocusExited -= ClearEditorHover;
         FinishSkinDecalDrag();
         FinishRuleDrag();
         EndCursorCapture();
@@ -984,10 +990,25 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        if (EditorInput && (HandleSkinDecalInput(inputEvent) || PickPhotoBone(inputEvent) || HandleRuleGizmo(inputEvent)))
+        if (EditorInput)
         {
-            AcceptEvent();
-            return;
+            bool handled = HandleSkinDecalInput(inputEvent) || PickPhotoBone(inputEvent) || HandleRuleGizmo(inputEvent);
+            if (inputEvent is InputEventMouse mouse && mouse.Device != InputEvent.DeviceIdEmulation)
+            {
+                if (mouse.ButtonMask == 0 && !_mouseModeBeforeDrag.HasValue && _HasPoint(mouse.Position))
+                    HoverEditorHandles(mouse.Position);
+                else
+                    ClearEditorHover();
+            }
+            else if (inputEvent is InputEventScreenTouch { Pressed: true })
+            {
+                ClearEditorHover();
+            }
+            if (handled)
+            {
+                AcceptEvent();
+                return;
+            }
         }
 
         if (OS.HasFeature("android") && (EditorInput || WardrobeEditor) && HandleCameraTouch(inputEvent))

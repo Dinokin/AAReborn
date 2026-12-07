@@ -72,6 +72,13 @@ public partial class CharacterPreview
         var center = _camera.UnprojectPosition(world) * Size / (Vector2)_viewport.Size;
         _decalGizmo.Position = center;
         _decalGizmo.Visible = _HasPoint(center);
+        HoverSkinDecal();
+    }
+
+    private void HoverSkinDecal()
+    {
+        if (_decalDrag is null && _decalGizmo is { Visible: true })
+            _decalGizmo.Highlight(_editorHoverPoint is { } point ? _decalGizmo.Hit(point - _decalGizmo.Position) : DecalHandle.None);
     }
 
     private bool HandleSkinDecalInput(InputEvent input)
@@ -111,9 +118,6 @@ public partial class CharacterPreview
             case InputEventMouseMotion motion when _decalDrag is not null:
                 QueueSkinDecalSample(motion.Position, motion.ShiftPressed);
                 return true;
-            case InputEventMouseMotion hover when _decalGizmo is { Visible: true }:
-                _decalGizmo.Highlight(_decalGizmo.Hit(hover.Position - _decalGizmo.Position));
-                return false;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right } when _decalDrag is not null:
                 return true;
             default:
@@ -129,6 +133,7 @@ public partial class CharacterPreview
         _decalDrag = new() { Pixel = pixel };
         GetWindow().FocusExited += FinishSkinDecalDrag;
         _decalHandle = _decalGizmo is { Visible: true } ? _decalGizmo.Hit(pixel - _decalGizmo.Position) : DecalHandle.None;
+        _decalGizmo?.Highlight(_decalHandle, true);
         if (_decalHandle == DecalHandle.None)
         {
             SampleSkinDecal(pixel);
@@ -143,7 +148,6 @@ public partial class CharacterPreview
         _dragAngle = _editingDecal.Rotation;
         if (_decalHandle == DecalHandle.Rotate && _decalAnchor is { } anchor)
             _rotationSign = anchor.ScreenRotationSign(_camera);
-        _decalGizmo.Highlight(_decalHandle);
     }
 
     private void QueueSkinDecalSample(Vector2 pixel, bool fine)
