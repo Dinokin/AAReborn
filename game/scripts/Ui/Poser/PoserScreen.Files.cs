@@ -143,7 +143,7 @@ public partial class PoserScreen
         ApplyEnvironment(scene.Environment, reload: true);
         foreach (var item in scene.Items)
             Insert(item, -1);
-        ApplyPerformance(scene.Performance);
+        ApplyPerformance(scene.Performance is { } performance ? CaptureCameraFocusReferences(performance) : null);
     }
 
     private void SaveScene()

@@ -28,6 +28,7 @@ public partial class PoserScreen
     }
     private sealed record EnvironmentEdit(PoserEnvironment PreviousSky, PoserEnvironment NextSky) : SceneEdit(-1, null, null);
     private readonly Dictionary<Guid, SceneEntry> _byId = [];
+    private readonly List<SceneEntry> _sceneCharacters = [];
     private readonly List<SceneEdit> _history = [];
     private int _step;
     private int _savedStep;
@@ -94,6 +95,8 @@ public partial class PoserScreen
             throw new InvalidDataException(entry.Error);
         }
         Record(new(entry.Row.GetIndex(), null, item));
+        if (item.Kind == PoserItemKind.Character)
+            RefreshCharacterRelativeCamera();
         RefreshFilteredHierarchy();
         Select(entry);
     }
@@ -122,6 +125,8 @@ public partial class PoserScreen
         ((Node?)parent?.Pivot ?? _stage).AddChild(pivot);
         var entry = new SceneEntry(item, pivot, row);
         _byId.Add(item.Id, entry);
+        if (item.Kind == PoserItemKind.Character)
+            _sceneCharacters.Add(entry);
         if (item.Kind == PoserItemKind.Haze || item.Kind == PoserItemKind.Light && item.LightKind == PoserLightKind.Environment)
             _ambientDirty = true;
         InstallVisual(entry, visual);
@@ -480,6 +485,7 @@ public partial class PoserScreen
         }
         else
         {
+            int previousCharacterCount = _sceneCharacters.Count;
             var restored = Insert(edit.RemovedRoot ?? state, edit.Index);
             if (edit.Descendants is not null)
                 foreach (var child in edit.Descendants)
@@ -487,6 +493,8 @@ public partial class PoserScreen
             RestoreWeatherLinks(edit.UnlinkedWeather);
             if (edit.RemovedPerformance is not null)
                 ApplyPerformance(edit.RemovedPerformance);
+            else if (_sceneCharacters.Count != previousCharacterCount)
+                RefreshCharacterRelativeCamera();
             RefreshFilteredHierarchy();
             Select(restored);
         }
