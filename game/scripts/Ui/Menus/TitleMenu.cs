@@ -1,7 +1,6 @@
 using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Storage.Saves;
-using AAReborn.Ui.Creator;
 
 namespace AAReborn.Ui.Menus;
 
@@ -19,7 +18,8 @@ public partial class TitleMenu : Control
 {
     private static readonly string[] MenuActions = ["New Game", "Load Game", "Config", "Quit"];
     private static readonly Vector2 CreatorLauncherPosition = new(1224, 8);
-    private static readonly Vector2 CreatorLauncherSize = new(48, 48);
+    private static readonly Vector2 EditorLauncherSize = new(48, 48);
+    private const float EditorLauncherSpacing = 8;
 
     private TextureButton? _returnFocus;
 
@@ -49,49 +49,50 @@ public partial class TitleMenu : Control
 
     internal void AddEditorLaunchers()
     {
-        var button = new TextureButton
+        // Original circular buttons use an additive highlight, shared with the roster.
+        var glowTexture = Assets.Instance.Texture("sp_07_02_00.bmp");
+        var glowMaterial = new CanvasItemMaterial
+        {
+            BlendMode = CanvasItemMaterial.BlendModeEnum.Add
+        };
+
+        AddLauncher(TitleChoice.Creator, new TextureButton
         {
             Name = "CharacterCreator",
             AccessibilityName = "Character Creator",
             Position = CreatorLauncherPosition,
-            Size = CreatorLauncherSize,
-            IgnoreTextureSize = true,
-            StretchMode = TextureButton.StretchModeEnum.Scale,
             TextureNormal = Assets.Instance.Texture("sp_07_01_19.tga")
-        };
-        AddChild(button);
+        });
 
-        // Original circular buttons use an additive highlight, shared with the roster.
-        var glow = new TextureRect
-        {
-            Texture = Assets.Instance.Texture("sp_07_02_00.bmp"),
-            Size = button.Size,
-            Material = new CanvasItemMaterial
-            {
-                BlendMode = CanvasItemMaterial.BlendModeEnum.Add
-            },
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            MouseFilter = MouseFilterEnum.Ignore,
-            Visible = false
-        };
-        button.AddChild(glow);
-        ButtonHighlight.Bind(button, glow);
-
-        button.Pressed += () => Choose(TitleChoice.Creator, button);
-
-        var poser = new TextureButton
+        AddLauncher(TitleChoice.Poser, new TextureButton
         {
             Name = "PoserLauncher",
             AccessibilityName = "Poser",
             TooltipText = "Poser",
-            Position = CreatorLauncherPosition - new Vector2(CreatorLauncherSize.X + 8, 0),
-            Size = CreatorLauncherSize,
-            TextureNormal = CreatorIcons.Get("photo"),
-            IgnoreTextureSize = true,
-            StretchMode = TextureButton.StretchModeEnum.KeepAspectCentered
-        };
-        AddChild(poser);
-        poser.Pressed += () => Choose(TitleChoice.Poser, poser);
+            Position = CreatorLauncherPosition + new Vector2(0, EditorLauncherSize.Y + EditorLauncherSpacing),
+            TextureNormal = Assets.Instance.Texture("sp_07_01_18.tga")
+        });
+
+        void AddLauncher(TitleChoice choice, TextureButton button)
+        {
+            button.IgnoreTextureSize = true;
+            button.StretchMode = TextureButton.StretchModeEnum.Scale;
+            button.Size = EditorLauncherSize;
+            AddChild(button);
+
+            var glow = new TextureRect
+            {
+                Texture = glowTexture,
+                Size = button.Size,
+                Material = glowMaterial,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                MouseFilter = MouseFilterEnum.Ignore,
+                Visible = false
+            };
+            button.AddChild(glow);
+            ButtonHighlight.Bind(button, glow);
+            button.Pressed += () => Choose(choice, button);
+        }
     }
 
     private void Choose(TitleChoice choice, TextureButton button)
