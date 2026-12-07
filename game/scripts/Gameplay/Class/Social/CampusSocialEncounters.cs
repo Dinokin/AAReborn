@@ -72,8 +72,9 @@ internal sealed partial class CampusSocialState
         var recipient = actors.Recipient;
         var woman = initiator.Gender == 1 ? initiator : recipient;
         int risk = initiator.Gender != recipient.Gender ? woman.CycleRisk(cycleDay) : -1;
-        int routeFlags = routeFlagsOverride is null && request.ModuleRoute is { } moduleRoute && moduleRoute.InitiatorId == initiator.CharacterId && moduleRoute.RecipientId == recipient.CharacterId
-            ? moduleRoute.Flags : CampusEncounterLaunch.RouteFlags(request, initiator.IsPlayer, recipient.IsPlayer, routeFlagsOverride);
+        // DEVIATION: 44DC90 replaces the route flags with 1; preserve the module's forced flags on a restart with the same pair.
+        int routeFlags = request.ModuleRoute is { } moduleRoute && moduleRoute.InitiatorId == initiator.CharacterId && moduleRoute.RecipientId == recipient.CharacterId
+            ? moduleRoute.Flags | routeFlagsOverride.GetValueOrDefault() : CampusEncounterLaunch.RouteFlags(request, initiator.IsPlayer, recipient.IsPlayer, routeFlagsOverride);
         bool protection = request.ModuleStarted
             ? initiator.Gender != recipient.Gender && CampusEncounterLaunch.UseProtection(recipient, risk, routeFlags)
             : CampusEncounterLaunch.SelectProtection(initiator, recipient, risk, routeFlags);

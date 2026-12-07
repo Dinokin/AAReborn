@@ -41,6 +41,11 @@ internal enum CampusEncounterReplyFlags
 
 internal sealed record CampusModuleEncounterRoute(int Flags, Guid InitiatorId, Guid RecipientId);
 
+internal readonly record struct CampusEncounterForcedParticipants(bool Initiator, bool Recipient)
+{
+    internal bool Any => Initiator || Recipient;
+}
+
 internal sealed record CampusEncounterRequest(
     int ActionId,
     int InitiatorSeat,
@@ -61,6 +66,43 @@ internal sealed record CampusEncounterRequest(
     internal int ScenePlayerSeat(int classPlayerSeat)
     {
         return ModuleStarted ? InitiatorSeat : classPlayerSeat;
+    }
+
+    internal CampusEncounterForcedParticipants GetForcedParticipants(int classPlayerSeat)
+    {
+        if (ModuleRoute is { } moduleRoute)
+        {
+            bool initiatorIsRoutePlayer = RoutePlayerSeat(classPlayerSeat) == InitiatorSeat;
+            var forcedParticipants = new CampusEncounterForcedParticipants(
+                CampusEncounterSession.GetReceivingRouteFlags(moduleRoute.Flags, initiatorIsRoutePlayer) != 0,
+                CampusEncounterSession.GetReceivingRouteFlags(moduleRoute.Flags, !initiatorIsRoutePlayer) != 0);
+            if (forcedParticipants.Any)
+                return forcedParticipants;
+        }
+
+        return new(false, ActionId == (int)CampusAction.ForceEncounter);
+    }
+
+    internal bool UsesForcedIntro(int classPlayerSeat)
+    {
+        return Route is CampusEncounterRoute.Forced or CampusEncounterRoute.ForcedByLovedOne || ModuleRoute is not null && GetForcedParticipants(classPlayerSeat).Any;
+    }
+
+    internal int ForcedContinuationFlags(CampusEncounterRequest continuation, int classPlayerSeat)
+    {
+        if (ModuleRoute is not { } moduleRoute)
+            return 0;
+
+        int playerFlags = CampusEncounterSession.GetReceivingRouteFlags(moduleRoute.Flags, true);
+        int partnerFlags = CampusEncounterSession.GetReceivingRouteFlags(moduleRoute.Flags, false);
+        bool sameRoutePlayer = RoutePlayerSeat(classPlayerSeat) == continuation.RoutePlayerSeat(classPlayerSeat);
+
+        return sameRoutePlayer ? (playerFlags << CampusEncounterSession.PlayerReceivingRouteShift) | partnerFlags : (partnerFlags << CampusEncounterSession.PlayerReceivingRouteShift) | playerFlags;
+    }
+
+    internal int RoutePlayerSeat(int classPlayerSeat)
+    {
+        return ModuleStarted || !Includes(classPlayerSeat) ? InitiatorSeat : classPlayerSeat;
     }
 }
 

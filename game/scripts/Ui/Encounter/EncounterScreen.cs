@@ -100,7 +100,7 @@ public partial class EncounterScreen : Control
                     InitializeAppearance = recipientAppearance.Initialize,
                     AppearanceLoaded = recipientAppearance.Loaded
                 },
-                new(session.PlaybackRoles, request.Route) { Models = context.PreparedModels });
+                new(session.PlaybackRoles, request.UsesForcedIntro(actors.PlayerSeat)) { Models = context.PreparedModels });
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
             string member = FormattableString.Invariant(cameraName);
@@ -464,7 +464,8 @@ public partial class EncounterScreen : Control
         if (_style is { } style)
             return ChangePosition(style, !Session.RequestedRoleSwap, checkAvailability: false);
 
-        if (!Session.TrySwapRenderedIntroRoles(roles => _motion.SwapIntro(Session.Request.Route, roles), RefreshSwapPresentation))
+        bool forcedIntro = Session.Request.UsesForcedIntro(_playerSeat);
+        if (!Session.TrySwapRenderedIntroRoles(roles => _motion.SwapIntro(forcedIntro, roles), RefreshSwapPresentation))
             return false;
 
         ApplyBodyVisibility();

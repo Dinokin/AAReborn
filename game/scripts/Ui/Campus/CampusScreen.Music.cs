@@ -41,6 +41,7 @@ public partial class CampusScreen
             FightOutcome = ActiveFight?.Outcome,
             FightActive = ActiveFight is not null,
             PlayerBusy = _playerActivity,
+            IsRenderedEncounterForced = _worldEncounter is { ModuleRoute: not null } encounter && encounter.GetForcedParticipants(_details.PlayerSeat).Any,
             ReadPlayback = ReadMusicPlayback
         };
     }

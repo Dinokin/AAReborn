@@ -11,6 +11,7 @@ internal sealed record CampusAmbienceObservation(int PlayerSeat, int PlayerRoom,
     internal CampusSocialOutcome? FightOutcome { get; init; }
     internal bool FightActive { get; init; }
     internal bool PlayerBusy { get; init; }
+    internal bool IsRenderedEncounterForced { get; init; }
     internal Func<CampusMusicPlayback>? ReadPlayback { get; init; }
 }
 
@@ -158,6 +159,7 @@ internal sealed class CampusMusicTiming
             PlayerAction = playerActivity.ActionId,
             PlayerAnimationLocked = observed.ConversationAction.HasValue || observed.PlayerBusy,
             IsPlayerEncounterActive = playerActivity.IsEncounterActive,
+            IsEncounterForced = observed.IsRenderedEncounterForced || playerActivity.IsEncounterActive && (playerActivity.ForcedEncounterAggressor || playerActivity.ForcedEncounterRecipient),
             ForceMoodSix = CampusSocialRules.AdditionalFlag("everyone_in_mood"),
             CurrentTrack = playback.CurrentTrack,
             PendingTrack = playback.PendingTrack,

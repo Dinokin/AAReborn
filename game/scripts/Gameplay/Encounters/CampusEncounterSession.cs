@@ -427,11 +427,17 @@ internal sealed class CampusEncounterSession
     internal int ReceivingRouteFlags(bool initiator, int playerSeat)
     {
         // 0x47A170 passes the PC marker regardless of scene order.
-        const int receivingRouteMask = AcceptingForcedRouteFlag | UnwillingForcedRouteFlag;
         int seat = initiator ? Request.InitiatorSeat : Request.RecipientSeat;
-        int routeShift = seat == playerSeat ? PlayerReceivingRouteShift : 0;
+        int routePlayerSeat = Request.ModuleRoute is not null ? Request.RoutePlayerSeat(playerSeat) : playerSeat;
 
-        return (RouteFlags >> routeShift) & receivingRouteMask;
+        return GetReceivingRouteFlags(RouteFlags, seat == routePlayerSeat);
+    }
+
+    internal static int GetReceivingRouteFlags(int routeFlags, bool routePlayer)
+    {
+        const int receivingRouteMask = AcceptingForcedRouteFlag | UnwillingForcedRouteFlag;
+
+        return (routeFlags >> (routePlayer ? PlayerReceivingRouteShift : 0)) & receivingRouteMask;
     }
 
     internal int? RenderedStyleCost(EncounterStyle style)
