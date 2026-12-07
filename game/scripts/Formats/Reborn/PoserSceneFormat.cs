@@ -31,6 +31,8 @@ internal static class PoserSceneFormat
     private const byte HasShear = 0x40;
     private const byte Hidden = 0x20;
     private const byte HasCharacterAppearance = 0x10;
+    private const int OutfitShift = 4;
+    private const int ClothingMask = (1 << OutfitShift) - 1;
     private const byte HasBuildupSettings = 0x80;
     private const byte HasReflectionResolution = 0x80;
     private static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
@@ -58,7 +60,7 @@ internal static class PoserSceneFormat
                 kind |= HasShear;
             if (item.Hidden)
                 kind |= Hidden;
-            if (item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Clothing != ClothingPreviewState.Dressed))
+            if (item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed))
                 kind |= HasCharacterAppearance;
             writer.Write(kind);
             if (item.ParentId != Guid.Empty)
@@ -83,7 +85,7 @@ internal static class PoserSceneFormat
                     if ((kind & HasCharacterAppearance) != 0)
                     {
                         writer.Write(item.StyleIndex);
-                        writer.Write((byte)item.Clothing);
+                        writer.Write((byte)(((int)item.Outfit << OutfitShift) | (int)item.Clothing));
                     }
                     WritePose(writer, item.Pose);
                     break;
@@ -186,17 +188,11 @@ internal static class PoserSceneFormat
             };
             bool hasAppearance = (kind & HasCharacterAppearance) != 0;
             if (hasAppearance && item.Kind != PoserItemKind.Character)
-                throw new InvalidDataException("Only Poser characters can have a card style and clothing state.");
+                throw new InvalidDataException("Only Poser characters can have appearance settings.");
             items[index] = item.Kind switch
             {
                 PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories) },
-                PoserItemKind.Character => item with
-                {
-                    Source = ReadSource(reader, directories),
-                    StyleIndex = hasAppearance ? reader.ReadInt32() : 0,
-                    Clothing = hasAppearance ? (ClothingPreviewState)reader.ReadByte() : ClothingPreviewState.Dressed,
-                    Pose = ReadPose(reader)
-                },
+                PoserItemKind.Character => ReadCharacter(item, reader, directories, hasAppearance),
                 PoserItemKind.Light => ReadLight(item, reader),
                 PoserItemKind.Camera => item with { Fov = reader.ReadSingle(), Output = new(reader.ReadInt32(), reader.ReadInt32()) },
                 PoserItemKind.Effect => item with { Effect = ReadEffect(reader) },
@@ -323,8 +319,8 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Invalid Poser light settings.");
         if (item.Kind == PoserItemKind.Character && (item.Pose.Clip < 0 || !float.IsFinite(item.Pose.Frame) || item.Pose.Frame < 0))
             throw new InvalidDataException("Invalid Poser character pose or expression.");
-        if (item.Kind == PoserItemKind.Character && (item.StyleIndex < 0 || item.Clothing is not (ClothingPreviewState.Dressed or ClothingPreviewState.PartlyUndressed or ClothingPreviewState.Underwear or ClothingPreviewState.Naked)))
-            throw new InvalidDataException("Invalid Poser character style or clothing state.");
+        if (item.Kind == PoserItemKind.Character && (item.StyleIndex < 0 || !Enum.IsDefined(item.Outfit) || item.Clothing is not (ClothingPreviewState.Dressed or ClothingPreviewState.PartlyUndressed or ClothingPreviewState.Underwear or ClothingPreviewState.Naked)))
+            throw new InvalidDataException("Invalid Poser character style, outfit, or clothing state.");
         if (item.Kind == PoserItemKind.Effect)
             ValidateEffect(item.Effect);
         if (item.Kind == PoserItemKind.Surface)
@@ -474,6 +470,15 @@ internal static class PoserSceneFormat
             Intensity = reader.ReadSingle(),
             Fov = kind == PoserLightKind.Spot ? reader.ReadSingle() : item.Fov
         };
+    }
+
+    private static PoserItem ReadCharacter(PoserItem item, BinaryReader reader, Directories directories, bool hasAppearance)
+    {
+        string source = ReadSource(reader, directories);
+        int styleIndex = hasAppearance ? reader.ReadInt32() : 0;
+        byte wardrobe = hasAppearance ? reader.ReadByte() : (byte)ClothingPreviewState.Dressed;
+
+        return item with { Source = source, StyleIndex = styleIndex, Outfit = (WardrobeSlot)(wardrobe >> OutfitShift), Clothing = (ClothingPreviewState)(wardrobe & ClothingMask), Pose = ReadPose(reader) };
     }
 
     private static void WritePose(BinaryWriter writer, PoserPose pose)

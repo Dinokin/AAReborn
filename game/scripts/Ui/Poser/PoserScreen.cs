@@ -15,7 +15,7 @@ public partial class PoserScreen : Control
     private const int HierarchyMenuWidth = 129;
     private const uint EditorLayer = 1u << 19;
     private readonly SubViewport _stage = new() { World3D = new World3D(), Name = "Stage" };
-    private readonly Camera3D _editor = new() { Name = "EditorCamera", Far = 10000, Current = true };
+    private readonly Camera3D _editor = new() { Name = "EditorCamera", Far = CameraFarDistance, Current = true };
     private readonly TextureRect _view = new() { Name = "EditorView", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
     private readonly Tree _tree = new() { Name = "SceneHierarchy", HideRoot = true, AllowRmbSelect = false };
     private readonly LineEdit _search = new() { PlaceholderText = "Search hierarchy", AccessibilityName = "Search hierarchy", ClearButtonEnabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };

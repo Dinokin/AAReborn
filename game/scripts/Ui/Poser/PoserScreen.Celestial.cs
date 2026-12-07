@@ -117,7 +117,9 @@ public partial class PoserScreen
 
         if (_celestialLight is null)
         {
-            _celestialLight = new() { Name = "CelestialLight", SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly };
+            _celestialLight = CreateDirectionalLight();
+            _celestialLight.Name = "CelestialLight";
+            _celestialLight.SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly;
             _stage.AddChild(_celestialLight);
         }
         float clear = 1 - CloudOpacity(direction, body.Cover);

@@ -73,10 +73,12 @@ public partial class PoserScreen
         var row = new HBoxContainer();
         _properties.AddChild(row);
         var styles = Picker("Style");
+        var outfits = Picker("Outfit");
         var states = Picker("Clothing state");
         if (entry.Visual is not PoserCharacter actor)
         {
             styles.Disabled = true;
+            outfits.Disabled = true;
             states.Disabled = true;
             return;
         }
@@ -85,10 +87,16 @@ public partial class PoserScreen
             styles.AddItem(document.StyleName(index), index);
         styles.Select(entry.Item.StyleIndex);
         styles.Disabled = document.StyleCount == 1;
-        foreach (var choice in CreatorCatalog.ClothingStates(document, WardrobeSlot.Uniform))
+        outfits.AddItem("School", (int)WardrobeSlot.Uniform);
+        outfits.AddItem("Sports", (int)WardrobeSlot.Sports);
+        outfits.AddItem("Swimsuit", (int)WardrobeSlot.Swimsuit);
+        outfits.AddItem("Club", (int)WardrobeSlot.Club);
+        outfits.Select(outfits.GetItemIndex((int)entry.Item.Outfit));
+        foreach (var choice in CreatorCatalog.ClothingStates(document, entry.Item.Outfit))
             states.AddItem(choice.Name, choice.Id);
         states.Select(states.GetItemIndex((int)entry.Item.Clothing));
         styles.ItemSelected += ChangeStyle;
+        outfits.ItemSelected += ChangeOutfit;
         states.ItemSelected += ChangeClothing;
 
         OptionButton Picker(string label)
@@ -104,6 +112,11 @@ public partial class PoserScreen
         void ChangeStyle(long index)
         {
             ChangeAppearance(entry.Item with { StyleIndex = styles.GetItemId((int)index) });
+        }
+
+        void ChangeOutfit(long index)
+        {
+            ChangeAppearance(entry.Item with { Outfit = (WardrobeSlot)outfits.GetItemId((int)index) });
         }
 
         void ChangeClothing(long index)

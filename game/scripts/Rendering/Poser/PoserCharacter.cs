@@ -36,11 +36,11 @@ internal sealed partial class PoserCharacter : Node3D
         var actor = new PoserCharacter { Document = document };
         try
         {
-            actor.Clothing = ResolveClothing(document, item.Clothing);
+            actor.Clothing = ResolveClothing(document, item.Outfit, item.Clothing);
             var member = document.ToMember(Path.GetFileName(item.Source));
             var pose = item.Pose;
             var controls = new CharacterModel.CreatorPreviewBinding(null, null, pose.Clip, null) { BindPhotoFace = setter => actor._setFace = setter };
-            var built = CharacterModel.Build(member, (int)WardrobeSlot.Uniform, false, CharacterModel.WardrobePreviewMode.Poser, null,
+            var built = CharacterModel.Build(member, (int)item.Outfit, false, CharacterModel.WardrobePreviewMode.Poser, null,
                 bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
             actor.AddChild(built.Model);
             actor._animation = built.EditorAnimation ?? throw new InvalidDataException("The character's base pose animation is missing.");
@@ -89,11 +89,11 @@ internal sealed partial class PoserCharacter : Node3D
         return item.StyleIndex == Document.StyleIndex && item.Clothing == Clothing ? item : item with { StyleIndex = Document.StyleIndex, Clothing = Clothing };
     }
 
-    private static ClothingPreviewState ResolveClothing(CreatorDocument document, ClothingPreviewState clothing)
+    private static ClothingPreviewState ResolveClothing(CreatorDocument document, WardrobeSlot outfit, ClothingPreviewState clothing)
     {
         if (clothing is ClothingPreviewState.Dressed or ClothingPreviewState.Naked)
             return clothing;
-        foreach (var choice in CreatorCatalog.ClothingStates(document, WardrobeSlot.Uniform))
+        foreach (var choice in CreatorCatalog.ClothingStates(document, outfit))
             if (choice.Id == (int)clothing)
                 return clothing;
 
