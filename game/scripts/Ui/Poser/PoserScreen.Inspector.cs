@@ -154,12 +154,23 @@ public partial class PoserScreen
             case PoserItemKind.Surface:
                 SurfaceInspector(item.Surface!);
                 break;
+            case PoserItemKind.Haze:
+                if (ForwardPlus)
+                    SliderField("Haze density", item.HazeDensity, new(0, PoserItem.MaximumHazeDensity, .001), ChangeHazeDensity);
+                else
+                    Wrapped("Volumetric stage haze requires Forward+ rendering.");
+                break;
             case PoserItemKind.Group:
                 break;
             default:
                 throw new ArgumentOutOfRangeException();
         }
         _inspector.Fit();
+
+        void ChangeHazeDensity(double density)
+        {
+            EditItem(CurrentItem with { HazeDensity = (float)density });
+        }
 
         void SubmitName(string submitted)
         {

@@ -109,6 +109,7 @@ public partial class PoserScreen
             PoserItemKind.Camera => "photo",
             PoserItemKind.Effect => "light",
             PoserItemKind.Surface => "object",
+            PoserItemKind.Haze => "light",
             PoserItemKind.Group => "load",
             _ => throw new InvalidDataException("Unknown scene item.")
         }));
@@ -119,7 +120,7 @@ public partial class PoserScreen
         ((Node?)parent?.Pivot ?? _stage).AddChild(pivot);
         var entry = new SceneEntry(item, pivot, row);
         _byId.Add(item.Id, entry);
-        if (item.Kind == PoserItemKind.Light && item.LightKind == PoserLightKind.Environment)
+        if (item.Kind == PoserItemKind.Haze || item.Kind == PoserItemKind.Light && item.LightKind == PoserLightKind.Environment)
             _ambientDirty = true;
         InstallVisual(entry, visual);
         if (entry.Visual is PoserSurfaceVisual surface)
@@ -153,6 +154,7 @@ public partial class PoserScreen
                 PoserItemKind.Effect => CreateEffectVisual(entry.Item.Effect!),
                 PoserItemKind.Surface => CreateSurface(entry.Item.Surface!),
                 PoserItemKind.Group => null,
+                PoserItemKind.Haze => ForwardPlus ? new FogVolume { Size = Vector3.One, Shape = RenderingServer.FogVolumeShape.Box, Material = new FogMaterial { Density = entry.Item.HazeDensity } } : null,
                 _ => throw new InvalidDataException("Unknown scene item.")
             };
             if (entry.Visual is null)
@@ -342,6 +344,11 @@ public partial class PoserScreen
                 else
                     _linkedWeather.Add(entry);
             }
+        }
+        else if (entry.Visual is FogVolume { Material: FogMaterial haze } && item.HazeDensity != previous.HazeDensity)
+        {
+            haze.Density = item.HazeDensity;
+            _ambientDirty = true;
         }
         else if (entry.Visual is PoserSurfaceVisual surface && item.Surface != previous.Surface)
         {

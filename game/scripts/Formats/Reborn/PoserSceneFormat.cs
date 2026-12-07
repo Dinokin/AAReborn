@@ -35,6 +35,7 @@ internal static class PoserSceneFormat
     private const int ClothingMask = (1 << OutfitShift) - 1;
     private const byte HasBuildupSettings = 0x80;
     private const byte HasReflectionResolution = 0x80;
+    private const byte SkyHasScreenSpaceReflections = 0x80;
     private static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
     private static readonly UTF8Encoding Encoding = new(false, true);
 
@@ -116,6 +117,9 @@ internal static class PoserSceneFormat
                 case PoserItemKind.Surface:
                     WriteSurface(writer, item.Surface!);
                     break;
+                case PoserItemKind.Haze:
+                    writer.Write(item.HazeDensity);
+                    break;
                 case PoserItemKind.Group:
                     break;
                 default:
@@ -129,7 +133,7 @@ internal static class PoserSceneFormat
         if (hasEnvironment)
         {
             ValidateEnvironment(scene.Environment);
-            writer.Write((byte)scene.Environment.Sky);
+            writer.Write((byte)((byte)scene.Environment.Sky | (scene.Environment.ScreenSpaceReflections ? SkyHasScreenSpaceReflections : 0)));
             writer.Write(scene.Environment.RotationDegrees);
             writer.Write(scene.Environment.Brightness);
             if (scene.Environment.Sky == PoserSkyKind.Panorama)
@@ -210,6 +214,7 @@ internal static class PoserSceneFormat
                 PoserItemKind.Effect => item with { Effect = ReadEffect(reader) },
                 PoserItemKind.Surface => item with { Surface = ReadSurface(reader) },
                 PoserItemKind.Group => item,
+                PoserItemKind.Haze => item with { HazeDensity = reader.ReadSingle() },
                 _ => throw new InvalidDataException("Unknown Poser item type.")
             };
             ValidateItem(items[index]);
@@ -219,10 +224,12 @@ internal static class PoserSceneFormat
         var environment = PoserEnvironment.Default;
         if ((countAndFlags & HasEnvironment) != 0)
         {
-            var sky = (PoserSkyKind)reader.ReadByte();
+            byte skyFlags = reader.ReadByte();
+            var sky = (PoserSkyKind)(skyFlags & ~SkyHasScreenSpaceReflections);
             environment = new()
             {
                 Sky = sky,
+                ScreenSpaceReflections = (skyFlags & SkyHasScreenSpaceReflections) != 0,
                 RotationDegrees = reader.ReadSingle(),
                 Brightness = reader.ReadSingle(),
                 PanoramaSource = sky == PoserSkyKind.Panorama ? ReadSource(reader, directories) : "",
@@ -339,6 +346,8 @@ internal static class PoserSceneFormat
             ValidateEffect(item.Effect);
         if (item.Kind == PoserItemKind.Surface)
             ValidateSurface(item.Surface);
+        if (item.Kind == PoserItemKind.Haze && item.HazeDensity is not (>= 0 and <= PoserItem.MaximumHazeDensity))
+            throw new InvalidDataException("Invalid Poser haze density.");
     }
 
     private static void ValidateEffect(PoserEffectSettings? effect)

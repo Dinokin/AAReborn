@@ -18,6 +18,7 @@ public partial class PoserScreen
     private Camera3D? _captureCamera;
     private bool _capturing;
     private bool _previewPending;
+    private bool _reflectionPreviewPending;
     private const double EffectPreviewInterval = 1.0 / 12;
     private bool _animatePreview;
     private double _previewElapsed;
@@ -109,7 +110,7 @@ public partial class PoserScreen
         if (_ambientDirty)
             UpdateAmbientLight();
         // AA2 alpha sorting changes mesh offsets in the shared world. Draw each view with its own ordering.
-        _drawingPreview = !_drawingPreview && _previewPending && _previewImage is not null && _captureCamera is null;
+        _drawingPreview = !_drawingPreview && (_previewPending || _reflectionPreviewPending) && _previewImage is not null && _captureCamera is null;
         bool suspend = _captureCamera is not null || _drawingPreview;
         if (suspend != _editorDrawSuspended)
         {
@@ -119,6 +120,8 @@ public partial class PoserScreen
         if (_drawingPreview)
         {
             _shotView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+            // Screen-space reflections sample this viewport's previous color buffer.
+            _reflectionPreviewPending = _previewPending && ForwardPlus && _environment.ScreenSpaceReflections;
             _previewPending = false;
         }
         PrepareSurfaceReflections(SortingCamera());
@@ -277,6 +280,13 @@ public partial class PoserScreen
         capture.AddChild(_captureCamera);
         try
         {
+            if (ForwardPlus && _environment.ScreenSpaceReflections)
+            {
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                if (!IsInsideTree() || !IsInstanceValid(capture))
+                    return;
+                capture.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+            }
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             if (!IsInsideTree() || !IsInstanceValid(capture))
                 return;
@@ -403,8 +413,11 @@ public partial class PoserScreen
         _ambientDirty = false;
         double red = 0, green = 0, blue = 0;
         bool authored = false;
+        bool haze = false;
         foreach (var entry in _byId.Values)
         {
+            if (entry.Item.Kind == PoserItemKind.Haze && entry.Item.HazeDensity > 0 && entry.Pivot.IsVisibleInTree())
+                haze = true;
             if (entry.Item.Kind != PoserItemKind.Light || entry.Item.LightKind != PoserLightKind.Environment)
                 continue;
             authored = true;
@@ -418,6 +431,12 @@ public partial class PoserScreen
         double energy = Math.Max(0, Math.Max(red, Math.Max(green, blue)));
         var tint = energy > 0 ? new Color((float)(Math.Max(red, 0) / energy), (float)(Math.Max(green, 0) / energy), (float)(Math.Max(blue, 0) / energy)) : Colors.White;
         var environment = _stage.World3D.Environment;
+        if (ForwardPlus && environment.VolumetricFogEnabled != haze)
+        {
+            environment.VolumetricFogDensity = 0;
+            environment.VolumetricFogLength = HazeViewDistance;
+            environment.VolumetricFogEnabled = haze;
+        }
         environment.AmbientLightColor = tint.LinearToSrgb();
         environment.AmbientLightEnergy = authored ? (float)Math.Min(energy, float.MaxValue) : DefaultAmbientEnergy;
         var characterAmbient = authored ? new Vector3(tint.R, tint.G, tint.B) * (float)Math.Min(energy / DefaultAmbientEnergy, float.MaxValue) : Vector3.One;

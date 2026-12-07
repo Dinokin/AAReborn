@@ -172,6 +172,7 @@ public partial class PoserScreen : Control
             PoserItemKind.Effect => "Effects…",
             PoserItemKind.Surface => "Surfaces…",
             PoserItemKind.Group => "Add group",
+            PoserItemKind.Haze => "Stage haze",
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -221,6 +222,7 @@ public partial class PoserScreen : Control
         MenuAction(_itemActions, "Remove", RemoveFromMenu);
         AddPresets(_effectActions, [PoserEffectKind.Fire, PoserEffectKind.Embers, PoserEffectKind.Smoke, PoserEffectKind.Rain, PoserEffectKind.Snow, PoserEffectKind.Fog, PoserEffectKind.Mist, PoserEffectKind.Sparkles, PoserEffectKind.Fireflies]);
         AddPresets(_fireworkActions, [PoserEffectKind.HandheldSparkler, PoserEffectKind.Fountain, PoserEffectKind.Peony, PoserEffectKind.Ring, PoserEffectKind.Willow]);
+        AddItemAction(_effectActions, PoserItemKind.Haze);
         MenuAction(_effectActions, "Fireworks…", () => DisplayMenu(_fireworkActions, _menu.Position));
         MenuAction(_effectActions, AddCaption(PoserItemKind.Surface), () => DisplayMenu(_surfaceActions, _menu.Position));
         foreach (var kind in Enum.GetValues<PoserSurfaceKind>())
@@ -345,6 +347,9 @@ public partial class PoserScreen : Control
         CloseHierarchyMenu();
         switch (kind)
         {
+            case PoserItemKind.Haze:
+                AddItem(new PoserItem { Kind = kind, Name = AddCaption(kind), ParentId = parent, Position = new(0, 8, 0), Scale = new(32, 16, 32) });
+                break;
             case PoserItemKind.Group:
                 AddItem(new PoserItem { Kind = kind, Name = "Group", ParentId = parent });
                 break;

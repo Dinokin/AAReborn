@@ -7,6 +7,8 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
+    private static readonly bool ForwardPlus = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
+    private const float HazeViewDistance = 256;
     private PoserEnvironment _environment = PoserEnvironment.Default;
     private bool _editingEnvironment;
     private string _skyError = "";
@@ -47,6 +49,14 @@ public partial class PoserScreen
         }
 
         SkyEffectFields();
+        var reflections = new CheckButton { Text = "Screen-space reflections", ButtonPressed = _environment.ScreenSpaceReflections, Disabled = !ForwardPlus, TooltipText = "Reflect visible scene geometry on glossy materials (Forward+)." };
+        _properties.AddChild(reflections);
+        reflections.Toggled += SetReflections;
+
+        void SetReflections(bool enabled)
+        {
+            EditEnvironment(_environment with { ScreenSpaceReflections = enabled });
+        }
 
         void ChooseBackdrop(long index)
         {
@@ -126,6 +136,8 @@ public partial class PoserScreen
         stageEnvironment.BackgroundMode = hasSky ? Godot.Environment.BGMode.Sky : Godot.Environment.BGMode.Color;
         stageEnvironment.BackgroundEnergyMultiplier = hasSky ? settings.Brightness : 1f;
         stageEnvironment.SkyRotation = new(0, Mathf.DegToRad(settings.RotationDegrees), 0);
+        if (ForwardPlus)
+            stageEnvironment.SsrEnabled = settings.ScreenSpaceReflections;
         ApplySkyLighting(settings, stageEnvironment, skyChanged);
         _environment = settings;
         _previewPending = true;
