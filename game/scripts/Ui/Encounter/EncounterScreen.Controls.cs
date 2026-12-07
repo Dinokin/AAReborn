@@ -17,6 +17,7 @@ public partial class EncounterScreen
     private const int FirstWardrobeIcon = 9;
     private const int PositionCategoryGap = 20;
     private const float DisabledControlAlpha = .5f;
+    private const double PositionChoicesRevealSeconds = 0.2;
     private const int CategoryControlHalfHeight = 24;
     private static readonly Vector2 CategoryControlSize = new(48, 48);
     private static readonly Vector2 WardrobeControlSize = new(32, 32);
@@ -41,6 +42,8 @@ public partial class EncounterScreen
     private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit"];
 
     private bool _controlsLooping;
+    private Control _positionChoices = null!;
+    private double _positionChoicesRevealRemaining;
     private Action? _refreshEncounterControls;
     private Action<Func<bool>?>? _setEncounterTerminalChoice;
 
@@ -83,6 +86,7 @@ public partial class EncounterScreen
         var layer = AddControlLayer(this, "EncounterControls");
         var categories = AddControlLayer(layer, "Categories");
         var positions = AddControlLayer(layer, "Positions");
+        _positionChoices = positions;
         var wardrobe = AddControlLayer(layer, "Wardrobe");
         var touchSpeed = OS.HasFeature("android") ? AddTouchSpeedControls(layer) : null;
         VisibilityChanged += _cameraTouch.Reset;
@@ -132,6 +136,15 @@ public partial class EncounterScreen
                     SelectCueRequested?.Invoke();
                     openCategoryIndex = openCategoryIndex == capturedCategoryIndex ? -1 : capturedCategoryIndex;
                     positionPage = 0;
+                    if (openCategoryIndex >= 0)
+                    {
+                        // 47EC50 preserves the buttons' opacity on show; 49CF20 reveals them before 49D150 accepts input.
+                        _positionChoicesRevealRemaining = PositionChoicesRevealSeconds;
+                        positions.Modulate = new Color(1, 1, 1, 0);
+                        positions.MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Disabled;
+                        positions.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
+                    }
+
                     RefreshPositions();
                 });
             if (icon is null)
@@ -296,7 +309,7 @@ public partial class EncounterScreen
 
         void SelectPosition(EncounterStyle candidate)
         {
-            if (!Session.CanChangeRenderedPosition() || !Session.CanSelectPosition(candidate))
+            if (_positionChoicesRevealRemaining > 0 || !Session.CanChangeRenderedPosition() || !Session.CanSelectPosition(candidate))
                 return;
 
             SelectCueRequested?.Invoke();
@@ -564,6 +577,21 @@ public partial class EncounterScreen
     {
         _controlsLooping = looping;
         _refreshEncounterControls?.Invoke();
+    }
+
+    private void TickPositionChoicesReveal(double delta)
+    {
+        if (_positionChoicesRevealRemaining <= 0)
+            return;
+
+        _positionChoicesRevealRemaining = Math.Max(0, _positionChoicesRevealRemaining - delta);
+        float opacity = (float)(1 - _positionChoicesRevealRemaining / PositionChoicesRevealSeconds);
+        _positionChoices.Modulate = new Color(1, 1, 1, opacity);
+        if (_positionChoicesRevealRemaining > 0)
+            return;
+
+        _positionChoices.MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Inherited;
+        _positionChoices.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Inherited;
     }
 
     private static Control AddControlLayer(Control parentControl, string name)

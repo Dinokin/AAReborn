@@ -148,6 +148,8 @@ internal sealed class EncounterMotion
     internal bool PrimaryActionBoundary => _primary.ActionBoundary;
     internal bool PrimarySoundBoundary => _primary.SoundBoundary;
     internal bool PrimarySlapBoundary => _primary.SlapBoundary;
+    // 481F80 checks both authored endpoints after the shared clock samples both actors.
+    internal bool EndingMotionFinished => _initiator.ReachedClipEnd && _recipient.ReachedClipEnd;
 
     internal void AnimateFace(bool initiator, CharacterFaceExpression expression, float eyes, float mouth, double delta)
     {
@@ -853,6 +855,7 @@ internal sealed class EncounterMotion
         internal bool DisplayVisible => Model.IsVisibleInTree() && _visual.Model.Visible;
         internal int WardrobeStyle => MemberOutfit().Style;
         internal int Slot => _motions.Main.Slot;
+        internal bool ReachedClipEnd => _visual.MotionFadeFinished(_elapsed) && _visual.RelativeMotionFrame >= _motions.Main.EndFrame - _motions.Main.MouthMotionOrigin;
 
         internal double Duration
         {
@@ -1582,6 +1585,11 @@ internal sealed class EncounterMotion
                 foreach (var track in previousTracks)
                     Physics.SetAnimationBonePose(_rig, track.Bone, _baseline[track.Bone]);
             }
+        }
+
+        internal bool MotionFadeFinished(double elapsed)
+        {
+            return _fadingMotion is null || elapsed >= _fadeSeconds;
         }
 
         internal void Sample(float frame, float firstFrame, float secondFrame, float firstWeight, float secondWeight, double elapsed)

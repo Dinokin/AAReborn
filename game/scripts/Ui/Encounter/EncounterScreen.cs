@@ -381,6 +381,7 @@ public partial class EncounterScreen : Control
             return;
         }
 
+        TickPositionChoicesReveal(delta);
         SynchronizeEncounterAi();
         ApplyModuleWardrobe();
         TickEncounterAudio();

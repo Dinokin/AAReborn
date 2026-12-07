@@ -30,7 +30,7 @@ public partial class EncounterScreen
         internal EncounterVoiceTable.Entry? Current;
         internal VoiceMouth? Mouth;
         internal HashSet<string>? MissingClips;
-        internal bool RepeatsPreClimaxVoice;
+        internal bool UsesPreClimaxVariantTiming;
     }
 
     private readonly List<EncounterSpeaker> _encounterSpeakers = [];
@@ -246,7 +246,7 @@ public partial class EncounterScreen
                 _hasEndingTimingVoice = true;
 
             if (endingPhase == VoicePreClimaxPhase)
-                speaker.RepeatsPreClimaxVoice = selected is { IsVariant: true } && (!male || startedTimingVoice);
+                speaker.UsesPreClimaxVariantTiming = selected is { IsVariant: true } && (!male || startedTimingVoice);
         }
         // DEVIATION: original uses 4x for the lead-in; now silent male pairs use authored speed. Reason: the motion supplies the timing when no voice does.
         if (endingPhase == VoicePreClimaxPhase && UseEndingMotionTiming)
@@ -287,10 +287,10 @@ public partial class EncounterScreen
         return selected;
     }
 
-    private bool PreClimaxVoicesFinished(EncounterStyle style, double delta)
+    private bool PreClimaxVoicesFinished(EncounterStyle style, double delta, bool useMotionTiming)
     {
-        bool voicesFinished = EncounterVoicesFinished();
-        if (!_encounterSpeakers.Any(speaker => speaker.RepeatsPreClimaxVoice))
+        bool voicesFinished = EncounterVoicesFinished(useMotionTiming);
+        if (!_encounterSpeakers.Any(static speaker => speaker.UsesPreClimaxVariantTiming))
             return voicesFinished;
 
         // 496190 advances once the minimum time has passed and all voices have finished.
@@ -299,19 +299,23 @@ public partial class EncounterScreen
         if (canAdvance)
             return true;
 
+        // 496190 replays lead-in variants only for female actors. AA2Unlimited also starts variants for male actors at 496360.
         foreach (var speaker in _encounterSpeakers)
-        {
-            if (speaker.RepeatsPreClimaxVoice && !speaker.Player.Playing)
+            if (speaker.Member.Gender != MaleVoiceGender && speaker.UsesPreClimaxVariantTiming && !speaker.Player.Playing)
                 DispatchEncounterEndingVoice(speaker, style, VoicePreClimaxPhase);
-        }
 
         return false;
     }
 
-    private bool EncounterVoicesFinished()
+    private bool EncounterVoicesFinished(bool useMotionTiming)
     {
-        return _encounterSpeakers.All(
-            static speaker => !speaker.Player.Playing || (speaker.Member.Gender == MaleVoiceGender && speaker.Current is { Loop: true }));
+        // 481FF0 checks both channels' DirectSound playing status, including loops.
+        // DEVIATION: original waits for loops; now the unvoiced male-pair motion fallback ignores them. Reason: an ambient loop has no ending event.
+        foreach (var speaker in _encounterSpeakers)
+            if (speaker.Player.Playing && (!useMotionTiming || speaker.Current is not { Loop: true }))
+                return false;
+
+        return true;
     }
 
     private void StopEncounterAudio()
