@@ -81,10 +81,7 @@ public partial class CharacterPreview
         if (picked is null)
             return false;
 
-        if (!inverse)
-            PhotoBonePicked?.Invoke(picked, ModelRuleTool.Rotate);
-        else if (PhotoLimbIk.PhotoIkEnd(picked) is { } end)
-            PhotoBonePicked?.Invoke(end, ModelRuleTool.Move);
+        PhotoBonePicked?.Invoke(picked, inverse ? ModelRuleTool.Move : ModelRuleTool.Rotate);
 
         return true;
     }

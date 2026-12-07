@@ -196,9 +196,9 @@ internal static class PhotoCharacterControls
             field.ValueChanged += Rotate;
         }
         var reset = PhotoAction(page, "Reset joint", ResetSelection);
-        var help = Text(page, OS.HasFeature("android") ? "Tap a joint to rotate it (FK). Double-tap a limb to move its hand or foot (IK)." : "Click a joint to rotate it (FK). Right-click a limb to move its hand or foot (IK).");
+        var help = Text(page, OS.HasFeature("android") ? "Tap a joint for FK. Double-tap it for IK, then drag an arrow." : "Click a joint for FK. Right-click it for IK, then drag an arrow.");
         help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        bones.ItemSelected += i => SelectJoint(names[(int)i].Bone, ModelRuleTool.Rotate);
+        bones.ItemSelected += i => SelectJoint(names[(int)i].Bone, state.Tool);
         mirror.Toggled += ToggleMirror;
         showAll.Toggled += ToggleAllBones;
         state.Pick = SelectJoint;
@@ -236,6 +236,7 @@ internal static class PhotoCharacterControls
             state.Mirror = enabled;
             SelectJoint(state.Bone, state.Tool);
         }
+
         void SelectJoint(string bone, ModelRuleTool tool)
         {
             if (names.Count == 0)
@@ -250,7 +251,7 @@ internal static class PhotoCharacterControls
             state.Bone = names[index].Bone;
             state.Tool = tool;
             bones.Select(index);
-            reset.Text = tool == ModelRuleTool.Move ? "Reset limb" : "Reset joint";
+            reset.Text = tool == ModelRuleTool.Move ? "Reset IK chain" : "Reset joint";
             foreach (var field in fields)
                 field.GetParent<Control>().Visible = tool == ModelRuleTool.Rotate;
             string? opposite = names.Find(item => CreatorModelSymmetry.AreOppositeNames(state.Bone, item.Bone)).Bone;

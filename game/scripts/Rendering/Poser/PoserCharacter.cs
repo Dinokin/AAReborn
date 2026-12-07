@@ -12,6 +12,7 @@ namespace AAReborn.Rendering.Poser;
 internal sealed partial class PoserCharacter : Node3D
 {
     internal readonly Dictionary<string, Transform3D> Adjustments = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _skirtJoints = new(StringComparer.Ordinal);
     private CharacterConversationAnimation _animation = null!;
     private CharacterChestPhysics? _chest;
     private Action<CharacterFaceExpression, float?> _setFace = null!;
@@ -57,6 +58,7 @@ internal sealed partial class PoserCharacter : Node3D
                 actor._chest.ProcessMode = ProcessModeEnum.Disabled;
             actor.Rig = built.Model.GetNode<Skeleton3D>("BodyRig");
             actor._physics = built.Model.GetNode<CharacterPhysics>("CharacterPhysics");
+            actor._physics.CollectSkirtJoints(actor._skirtJoints);
             actor._glute = built.Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics");
             actor.MountAccessories(member, built);
             foreach (var mesh in CharacterModel.Meshes(built.Model))
@@ -131,6 +133,34 @@ internal sealed partial class PoserCharacter : Node3D
         return _animation.PhotoFrameRange(clip);
     }
 
+    internal PoserPose PausePhysics(PoserPose pose)
+    {
+        if (_skirtJoints.Count == 0)
+            return pose with { PhysicsPaused = true };
+
+        var joints = new Dictionary<string, Transform3D>(pose.Joints, StringComparer.Ordinal);
+        foreach (var (name, bone) in _skirtJoints)
+            joints[name] = Rig.GetBoneRest(bone).AffineInverse() * Rig.GetBonePose(bone);
+
+        return pose with { PhysicsPaused = true, Joints = joints };
+    }
+
+    private bool ApplySkirtJoints()
+    {
+        // Outfit bones can be absent from the body animation. Apply their saved local offsets after sampling it.
+        bool applied = false;
+        foreach (var (name, bone) in _skirtJoints)
+        {
+            if (Adjustments.TryGetValue(name, out var offset))
+            {
+                Rig.SetBonePose(bone, Rig.GetBoneRest(bone) * offset);
+                applied = true;
+            }
+        }
+
+        return applied;
+    }
+
     internal void Apply(PoserPose pose)
     {
         bool jointsChanged = _applied?.Joints != pose.Joints;
@@ -141,6 +171,8 @@ internal sealed partial class PoserCharacter : Node3D
                 Adjustments.Add(bone, transform);
         }
         bool startSimulation = !pose.PhysicsPaused && _physics.StaticPose;
+        bool pausing = pose.PhysicsPaused && _applied is { PhysicsPaused: false };
+        bool resuming = !pose.PhysicsPaused && (_applied is { PhysicsPaused: true } || startSimulation);
         if (_applied?.PhysicsPaused != pose.PhysicsPaused)
         {
             if (startSimulation)
@@ -157,10 +189,16 @@ internal sealed partial class PoserCharacter : Node3D
             _animation.SelectClip(pose.Clip, restorePhotoPose: true, frame: pose.Frame);
             _chest?.ApplyPose();
         }
-        else if (jointsChanged)
+        else if (jointsChanged && !pausing)
         {
             _animation.RefreshPose(resetPoses: true);
             _chest?.ApplyPose();
+        }
+        if ((pose.PhysicsPaused || resuming) && Adjustments.Count != 0)
+        {
+            bool posedSkirt = ApplySkirtJoints();
+            if (resuming && posedSkirt)
+                _physics.AlignSkirtBodiesToPose();
         }
         if (_applied?.Face != pose.Face)
             _setFace(pose.Face.Expression with { PhotoRightEye = pose.Face.RightEye }, pose.Face.Tongue);
@@ -171,6 +209,8 @@ internal sealed partial class PoserCharacter : Node3D
     internal void PreviewJoints()
     {
         _animation.RefreshPose(resetPoses: true);
+        if (_applied?.PhysicsPaused == true)
+            ApplySkirtJoints();
         _chest?.ApplyPose();
         if (_applied is { } pose)
             _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);

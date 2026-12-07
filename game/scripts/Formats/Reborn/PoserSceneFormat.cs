@@ -30,7 +30,7 @@ internal static class PoserSceneFormat
     private const byte HasParent = 0x80;
     private const byte HasShear = 0x40;
     private const byte Hidden = 0x20;
-    private const byte HasCharacterAppearance = 0x10;
+    private const byte HasItemSettings = 0x10;
     private const int OutfitShift = 4;
     private const int ClothingMask = (1 << OutfitShift) - 1;
     private const byte HasBuildupSettings = 0x80;
@@ -60,8 +60,9 @@ internal static class PoserSceneFormat
                 kind |= HasShear;
             if (item.Hidden)
                 kind |= Hidden;
-            if (item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed))
-                kind |= HasCharacterAppearance;
+            if (item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed) ||
+                item.Kind == PoserItemKind.Camera && (item.FocusDistance != PoserItem.DefaultFocusDistance || item.BlurStrength != 0))
+                kind |= HasItemSettings;
             writer.Write(kind);
             if (item.ParentId != Guid.Empty)
             {
@@ -82,7 +83,7 @@ internal static class PoserSceneFormat
                     break;
                 case PoserItemKind.Character:
                     WriteSource(writer, item.Source, directories);
-                    if ((kind & HasCharacterAppearance) != 0)
+                    if ((kind & HasItemSettings) != 0)
                     {
                         writer.Write(item.StyleIndex);
                         writer.Write((byte)(((int)item.Outfit << OutfitShift) | (int)item.Clothing));
@@ -103,6 +104,11 @@ internal static class PoserSceneFormat
                     writer.Write(item.Fov);
                     writer.Write(item.Output.X);
                     writer.Write(item.Output.Y);
+                    if ((kind & HasItemSettings) != 0)
+                    {
+                        writer.Write(item.FocusDistance);
+                        writer.Write(item.BlurStrength);
+                    }
                     break;
                 case PoserItemKind.Effect:
                     WriteEffect(writer, item.Effect!);
@@ -178,7 +184,7 @@ internal static class PoserSceneFormat
             {
                 Id = identity,
                 ParentId = parent,
-                Kind = (PoserItemKind)(kind & ~(HasParent | HasShear | Hidden | HasCharacterAppearance)),
+                Kind = (PoserItemKind)(kind & ~(HasParent | HasShear | Hidden | HasItemSettings)),
                 Hidden = (kind & Hidden) != 0,
                 Shear = (kind & HasShear) != 0 ? ReadVector(reader) : Vector3.Zero,
                 Name = reader.ReadString(),
@@ -186,15 +192,21 @@ internal static class PoserSceneFormat
                 Rotation = ReadVector(reader),
                 Scale = ReadVector(reader)
             };
-            bool hasAppearance = (kind & HasCharacterAppearance) != 0;
-            if (hasAppearance && item.Kind != PoserItemKind.Character)
-                throw new InvalidDataException("Only Poser characters can have appearance settings.");
+            bool hasSettings = (kind & HasItemSettings) != 0;
+            if (hasSettings && item.Kind is not (PoserItemKind.Character or PoserItemKind.Camera))
+                throw new InvalidDataException("Unexpected settings for this Poser item type.");
             items[index] = item.Kind switch
             {
                 PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories) },
-                PoserItemKind.Character => ReadCharacter(item, reader, directories, hasAppearance),
+                PoserItemKind.Character => ReadCharacter(item, reader, directories, hasSettings),
                 PoserItemKind.Light => ReadLight(item, reader),
-                PoserItemKind.Camera => item with { Fov = reader.ReadSingle(), Output = new(reader.ReadInt32(), reader.ReadInt32()) },
+                PoserItemKind.Camera => item with
+                {
+                    Fov = reader.ReadSingle(),
+                    Output = new(reader.ReadInt32(), reader.ReadInt32()),
+                    FocusDistance = hasSettings ? reader.ReadSingle() : PoserItem.DefaultFocusDistance,
+                    BlurStrength = hasSettings ? reader.ReadSingle() : 0
+                },
                 PoserItemKind.Effect => item with { Effect = ReadEffect(reader) },
                 PoserItemKind.Surface => item with { Surface = ReadSurface(reader) },
                 PoserItemKind.Group => item,
@@ -314,6 +326,8 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Invalid Poser item transform.");
         if (item.Kind == PoserItemKind.Camera && (!(item.Fov is >= PoserItem.MinimumFov and <= PoserItem.MaximumFov) || item.Output.X is < PoserItem.MinimumOutputDimension or > PoserItem.MaximumOutputDimension || item.Output.Y is < PoserItem.MinimumOutputDimension or > PoserItem.MaximumOutputDimension))
             throw new InvalidDataException("Invalid Poser camera lens or output dimensions.");
+        if (item.Kind == PoserItemKind.Camera && (item.FocusDistance is not (>= PoserItem.MinimumFocusDistance and <= PoserItem.CameraFarDistance) || item.BlurStrength is not (>= 0 and <= 1)))
+            throw new InvalidDataException("Invalid Poser camera focus settings.");
         if (item.Kind == PoserItemKind.Light && (!Enum.IsDefined(item.LightKind) || !float.IsFinite(item.Intensity) || !new Vector4(item.LightColor.R, item.LightColor.G, item.LightColor.B, item.LightColor.A).IsFinite() ||
             item.LightKind == PoserLightKind.Spot && !(item.Fov is >= PoserItem.MinimumFov and <= PoserItem.MaximumFov)))
             throw new InvalidDataException("Invalid Poser light settings.");

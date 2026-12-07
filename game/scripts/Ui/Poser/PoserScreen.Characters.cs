@@ -223,13 +223,14 @@ public partial class PoserScreen
 
         void ResetLimb()
         {
-            PhotoLimbIk.Reset(actor.Adjustments, actor.SelectedJoint, _mirrorBone);
+            PhotoLimbIk.Reset(actor.Rig, actor.Adjustments, actor.SelectedJoint, _mirrorBone);
             SaveJointChanges(actor);
         }
 
         void TogglePhysics()
         {
-            SetCharacterPose(CurrentItem.Pose with { PhysicsPaused = !CurrentItem.Pose.PhysicsPaused });
+            var pose = CurrentItem.Pose;
+            SetCharacterPose(pose.PhysicsPaused ? pose with { PhysicsPaused = false } : actor.PausePhysics(pose));
             physics.Text = CurrentItem.Pose.PhysicsPaused ? "Resume physics" : "Pause physics";
         }
     }

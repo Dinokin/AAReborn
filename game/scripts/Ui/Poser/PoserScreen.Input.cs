@@ -315,10 +315,7 @@ public partial class PoserScreen
             return false;
         if (input is InputEventScreenTouch finger)
             _jointTouch = finger.Index;
-        if (!inverse)
-            _jointControls!.Pick?.Invoke(bone, ModelRuleTool.Rotate);
-        else if (PhotoLimbIk.PhotoIkEnd(bone) is { } end)
-            _jointControls!.Pick?.Invoke(end, ModelRuleTool.Move);
+        _jointControls!.Pick?.Invoke(bone, inverse ? ModelRuleTool.Move : ModelRuleTool.Rotate);
 
         return true;
     }
