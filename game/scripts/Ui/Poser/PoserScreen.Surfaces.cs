@@ -36,6 +36,7 @@ public partial class PoserScreen
 
     private void ForgetItem(SceneEntry entry)
     {
+        RemoveProp(entry);
         if (entry.Visual is PoserSurfaceVisual patch)
             _surfaces.Remove(patch);
         _linkedWeather.Remove(entry);
@@ -44,6 +45,17 @@ public partial class PoserScreen
 
     private void RemoveForHistory(SceneEdit edit, SceneEntry branch)
     {
+        if (_performance is { } performance)
+        {
+            bool removesPerformer = InBranch(performance.Performer);
+            if (removesPerformer || InBranch(performance.Camera))
+            {
+                edit.RemovedPerformance = performance;
+                if (removesPerformer)
+                    StopPerformance(false);
+                ApplyPerformance(removesPerformer ? null : performance with { Camera = Guid.Empty, CameraMotion = "" });
+            }
+        }
         edit.RemovedRoot = SnapshotItem(branch);
         edit.Descendants = branch.Row.GetFirstChild() is null ? null : SnapshotChildren(branch.Row);
         edit.UnlinkedWeather = null;
@@ -60,6 +72,11 @@ public partial class PoserScreen
         RefreshFilteredHierarchy();
         if (_selected?.Item.Effect?.Kind is PoserEffectKind.Rain or PoserEffectKind.Snow)
             RefreshInspector();
+
+        bool InBranch(Guid id)
+        {
+            return _byId.TryGetValue(id, out var target) && (target == branch || branch.Pivot.IsAncestorOf(target.Pivot));
+        }
     }
 
     private void RestoreWeatherLinks(List<WeatherLink>? links)

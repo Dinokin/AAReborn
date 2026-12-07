@@ -177,6 +177,28 @@ internal partial class CharacterChestPhysics : Node
         UpdateSides(0);
     }
 
+    internal void ResetForPose()
+    {
+        _time = 0;
+        foreach (var side in _sides)
+        {
+            foreach (var chain in side)
+            {
+                var pose = _skeleton.GetBonePose(chain.Bone);
+                if (pose.IsEqualApprox(chain.LastPose))
+                    _skeleton.SetBonePose(chain.Bone, chain.BasePose);
+                else
+                    chain.BasePose = pose;
+
+                chain.History.Clear();
+                chain.Displacement = Vector3.Zero;
+                chain.Velocity = Vector3.Zero;
+            }
+        }
+
+        UpdateSides(0);
+    }
+
     internal void KeepSpringMotion(CharacterChestPhysics previous)
     {
         if (_perChain != previous._perChain)

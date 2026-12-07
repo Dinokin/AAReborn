@@ -36,13 +36,21 @@ internal sealed class PoserAssetSource : IDisposable
         }
     }
 
+    internal Stream OpenRead()
+    {
+        if (!_document)
+            return _installationPath is null ? File.OpenRead(Reference) : _installation!.OpenRead(_installationPath);
+
+        using var resolver = ContentResolver();
+        using var uri = ParseDocument(Reference);
+        return AndroidDocuments.OpenRead(resolver, uri, Name);
+    }
+
     internal byte[] Read()
     {
         if (_document)
         {
-            using var resolver = ContentResolver();
-            using var uri = ParseDocument(Reference);
-            using var input = AndroidDocuments.OpenRead(resolver, uri, Name);
+            using var input = OpenRead();
             if (input.CanSeek)
             {
                 if (input.Length > Array.MaxLength)

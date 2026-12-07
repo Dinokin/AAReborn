@@ -26,7 +26,7 @@ public partial class PoserScreen
     private bool _editorDrawSuspended;
     private const float DefaultAmbientEnergy = 0.8f;
     private static readonly StringName PoserAmbientLight = "poser_ambient_light";
-    private const float LocalLightRange = 35;
+    private const float MaximumIntensitySlider = 1000;
     private bool _ambientDirty = true;
     private Control? _lightPopover;
     private Button? _colorSwatch;
@@ -221,6 +221,8 @@ public partial class PoserScreen
 
     private static void ApplyCameraLens(Camera3D camera, PoserItem item)
     {
+        camera.Projection = Camera3D.ProjectionType.Perspective;
+        camera.KeepAspect = Camera3D.KeepAspectEnum.Height;
         camera.Fov = item.Fov;
         if (item.BlurStrength == 0 || !SupportsDepthOfField)
         {
@@ -254,6 +256,8 @@ public partial class PoserScreen
         _previewImage.CustomMinimumSize = new(0, Mathf.Max(1, Mathf.RoundToInt(item.Output.Y * fitScale)));
         _shotCamera.Transform = _selected.Pivot.GlobalTransform.Orthonormalized();
         ApplyCameraLens(_shotCamera, item);
+        if (item.Id == _performance?.Camera)
+            EvaluateMotionCamera(_shotCamera);
         _previewPending = true;
         _animatePreview = false;
         foreach (var entry in _byId.Values)
@@ -272,11 +276,16 @@ public partial class PoserScreen
             return;
 
         _capturing = true;
+        SetDancePhysics();
+        if (_playing)
+            _soundtrack.Stop();
         var capture = new SubViewport { World3D = _stage.World3D, Size = item.Output, RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
         ApplyViewportSettings(capture);
         AddChild(capture);
         _captureCamera = new Camera3D { Transform = _selected.Pivot.GlobalTransform.Orthonormalized(), Far = _editor.Far, CullMask = CameraCullMask, Current = true };
         ApplyCameraLens(_captureCamera, item);
+        if (item.Id == _performance?.Camera)
+            EvaluateMotionCamera(_captureCamera);
         capture.AddChild(_captureCamera);
         try
         {
@@ -304,6 +313,9 @@ public partial class PoserScreen
         {
             _captureCamera = null;
             _capturing = false;
+            SetDancePhysics();
+            if (_playing)
+                SyncMusic();
             if (IsInstanceValid(capture))
                 capture.QueueFree();
         }
@@ -334,8 +346,8 @@ public partial class PoserScreen
         Node3D visual = item.LightKind switch
         {
             PoserLightKind.Directional => CreateDirectionalLight(),
-            PoserLightKind.Point => new OmniLight3D { OmniRange = LocalLightRange },
-            PoserLightKind.Spot => new SpotLight3D { SpotRange = LocalLightRange, SpotAngle = item.Fov / 2 },
+            PoserLightKind.Point => new OmniLight3D(),
+            PoserLightKind.Spot => new SpotLight3D { SpotAngle = item.Fov / 2 },
             PoserLightKind.Environment => new Node3D(),
             _ => throw new InvalidDataException("Unknown light type.")
         };
@@ -406,6 +418,10 @@ public partial class PoserScreen
         light.LightColor = item.LightColor;
         light.LightNegative = item.Intensity < 0;
         light.LightEnergy = Mathf.Abs(item.Intensity);
+        if (light is SpotLight3D spot)
+            spot.SpotRange = item.LightRange;
+        else if (light is OmniLight3D point)
+            point.OmniRange = item.LightRange;
     }
 
     private void UpdateAmbientLight()
@@ -453,7 +469,9 @@ public partial class PoserScreen
         _properties.AddChild(kind);
         kind.ItemSelected += ChangeKind;
         CreatorScreen.BuildColorField(_properties, "Light color", new("Light color", item.LightColor, ChangeColor), OpenLightPicker);
-        SliderField("Intensity", item.Intensity, new(0, 10, .01, true), ChangeIntensity);
+        SliderField("Intensity", item.Intensity, new(0, MaximumIntensitySlider, .01, true), ChangeIntensity);
+        if (item.LightKind is PoserLightKind.Spot or PoserLightKind.Point)
+            Number("Range", item.LightRange, new(.01, PoserItem.CameraFarDistance, .01), ChangeRange);
         if (item.LightKind == PoserLightKind.Spot)
             SliderField("Field of view", item.Fov, new(PoserItem.MinimumFov, PoserItem.MaximumFov, .1), ChangeCone);
 
@@ -466,6 +484,11 @@ public partial class PoserScreen
         void ChangeCone(double fov)
         {
             EditItem(CurrentItem with { Fov = (float)fov });
+        }
+
+        void ChangeRange(double distance)
+        {
+            EditItem(CurrentItem with { LightRange = (float)distance });
         }
 
         void ChangeColor(Color tint)

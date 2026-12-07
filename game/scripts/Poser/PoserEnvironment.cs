@@ -41,4 +41,4 @@ internal readonly record struct PoserCelestialSettings
     internal const float MaximumStrength = 8;
 }
 
-internal sealed record PoserScene(IReadOnlyList<PoserItem> Items, PoserEnvironment Environment);
+internal sealed record PoserScene(IReadOnlyList<PoserItem> Items, PoserEnvironment Environment, PoserPerformance? Performance = null);

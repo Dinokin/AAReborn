@@ -65,6 +65,7 @@ internal sealed class CharacterRig
         get;
         init;
     }
+    internal float DynamicContactSolverBias { get; init; }
 
     public int Find(string bone)
     {

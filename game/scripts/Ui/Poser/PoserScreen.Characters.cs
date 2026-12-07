@@ -65,7 +65,7 @@ public partial class PoserScreen
             _characterLighting = new(profile, profile);
         }
 
-        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item, _characterLighting);
+        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item, _characterLighting, _dancer is not null && item.Id == _performance?.Performer);
     }
 
     private void CharacterAppearanceFields(SceneEntry entry)

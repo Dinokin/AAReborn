@@ -63,7 +63,7 @@ public partial class PoserScreen
         if (_tool == ModelRuleTool.Scale && !canScale)
             _tool = ModelRuleTool.Move;
         bool character = CurrentItem.Kind == PoserItemKind.Character;
-        bool canPose = _selected?.Visual is PoserCharacter;
+        bool canPose = _selected?.Visual is PoserCharacter { MotionRig: null };
         _inspector.Tabs.Visible = character && (_characterTab == CharacterTab.Properties || !canPose);
         if (_inspector.Tabs.Visible)
             foreach (Button button in _inspector.Tabs.GetChildren())
@@ -112,7 +112,7 @@ public partial class PoserScreen
 
         var item = entry.Item;
         UpdateTransformToolbar();
-        if (entry.Visual is PoserCharacter actor && _characterTab != CharacterTab.Properties)
+        if (entry.Visual is PoserCharacter { MotionRig: null } actor && _characterTab != CharacterTab.Properties)
         {
             CharacterInspector(actor);
             _inspector.Fit();
@@ -133,6 +133,9 @@ public partial class PoserScreen
         switch (item.Kind)
         {
             case PoserItemKind.Object:
+                var movable = new CheckButton { Text = "Movable during playback", ButtonPressed = item.Movable, TooltipText = "Let this object fall and collide while an animation plays." };
+                _properties.AddChild(movable);
+                movable.Toggled += ChangeMovable;
                 if (entry.Visual is not null && PoserObjectLoader.MaterialNotice(entry.Visual) is { Length: > 0 } notice)
                     Wrapped(notice);
                 if (item.HostSource.Length != 0 || PoserObjectLoader.IsReplacement(entry.Visual, item.Source))
@@ -140,12 +143,15 @@ public partial class PoserScreen
                 break;
             case PoserItemKind.Character:
                 CharacterAppearanceFields(entry);
+                if (entry.Visual is PoserCharacter)
+                    MotionInspector(item);
                 ActionButton("Relink…", RelinkCharacter);
                 break;
             case PoserItemKind.Light:
                 LightInspector(item);
                 break;
             case PoserItemKind.Camera:
+                MotionInspector(item);
                 CameraInspector(item);
                 break;
             case PoserItemKind.Effect:
@@ -166,6 +172,11 @@ public partial class PoserScreen
                 throw new ArgumentOutOfRangeException();
         }
         _inspector.Fit();
+
+        void ChangeMovable(bool enabled)
+        {
+            EditItem(entry.Item with { Movable = enabled });
+        }
 
         void ChangeHazeDensity(double density)
         {
