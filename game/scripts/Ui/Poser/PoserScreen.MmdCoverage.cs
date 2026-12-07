@@ -12,9 +12,7 @@ public partial class PoserScreen
     {
         Unrecognized,
         MissingChannel,
-        UnassignedSlot,
-        ConflictingAliases,
-        PhysicsOwned
+        ConflictingAliases
     }
 
     private sealed class MmdSourceCoverage
@@ -75,9 +73,7 @@ public partial class PoserScreen
             {
                 MmdCoverageKind.Unrecognized => "Unrecognized tracks",
                 MmdCoverageKind.MissingChannel => "No compatible character channel",
-                MmdCoverageKind.UnassignedSlot => "Tracks for an unassigned MMD slot",
                 MmdCoverageKind.ConflictingAliases => "Conflicting aliases",
-                MmdCoverageKind.PhysicsOwned => "Tracks left to Poser physics",
                 _ => throw new ArgumentOutOfRangeException(nameof(kind))
             };
             report.Add($"{label} in {file}: {string.Join(", ", names)}");
@@ -88,12 +84,12 @@ public partial class PoserScreen
             MmdCoverageKind kind;
             if (source.Conflicts.Contains(channel))
                 kind = MmdCoverageKind.ConflictingAliases;
-            else if (source.Used.Contains(channel))
+            else if (source.Used.Contains(channel) || (channel.Kind != MmdChannelKind.Morph && IsPhysicsChannel(channel.Name)))
                 return;
-            else if (channel.Kind != MmdChannelKind.Morph && IsPhysicsChannel(channel.Name))
-                kind = MmdCoverageKind.PhysicsOwned;
+            else if (ClassifyUnbound(channel, source.Assigned) is { } unbound)
+                kind = unbound;
             else
-                kind = ClassifyUnbound(channel, source.Assigned);
+                return;
 
             if (!grouped.TryGetValue(kind, out var names))
             {
@@ -111,7 +107,7 @@ public partial class PoserScreen
         }
     }
 
-    private static MmdCoverageKind ClassifyUnbound(MmdSourceChannel channel, HashSet<PerformanceTrack> assigned)
+    private static MmdCoverageKind? ClassifyUnbound(MmdSourceChannel channel, HashSet<PerformanceTrack> assigned)
     {
         if (channel.Kind == MmdChannelKind.Morph)
         {
@@ -120,12 +116,12 @@ public partial class PoserScreen
             if (lip && assigned.Contains(PerformanceTrack.Lips) || expression && assigned.Contains(PerformanceTrack.Expression))
                 return MmdCoverageKind.MissingChannel;
 
-            return lip || expression ? MmdCoverageKind.UnassignedSlot : MmdCoverageKind.Unrecognized;
+            return lip || expression ? null : MmdCoverageKind.Unrecognized;
         }
         if (channel.Kind == MmdChannelKind.Bone && MmdFaceMotion.IsKnownGaze(channel.Name))
-            return assigned.Contains(PerformanceTrack.Gaze) ? MmdCoverageKind.MissingChannel : MmdCoverageKind.UnassignedSlot;
+            return assigned.Contains(PerformanceTrack.Gaze) ? MmdCoverageKind.MissingChannel : null;
         if (channel.Kind == MmdChannelKind.Ik ? MmdTrackLookup.IsKnownIk(channel.Name) : MmdTrackLookup.IsKnownBody(channel.Name))
-            return assigned.Contains(PerformanceTrack.Body) ? MmdCoverageKind.MissingChannel : MmdCoverageKind.UnassignedSlot;
+            return assigned.Contains(PerformanceTrack.Body) ? MmdCoverageKind.MissingChannel : null;
 
         return MmdCoverageKind.Unrecognized;
     }
@@ -133,7 +129,7 @@ public partial class PoserScreen
     private static bool IsPhysicsChannel(string name)
     {
         string normalized = MmdTrackLookup.Normalize(name);
-        if (normalized.AsSpan().IndexOfAny("髪袖") >= 0)
+        if (normalized == "タイ" || normalized.AsSpan().IndexOfAny("髪袖") >= 0)
             return true;
 
         ReadOnlySpan<string> japanese = ["スカート", "リボン", "ケープ", "マント", "アクセサリ"];
