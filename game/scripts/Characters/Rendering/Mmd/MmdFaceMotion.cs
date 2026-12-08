@@ -22,6 +22,9 @@ internal sealed class MmdFaceMotion
     }
 
     private const float MaximumNativeOpenness = 9;
+    private const float VowelStrengthBoost = 0.5f;
+    private const float SpreadVowelWidth = 0.35f;
+    private const float OpenSmileTongueDrop = .65f;
     private const float WideEyeExpansion = -.12f;
     private const float IrisContraction = .2f;
     private const string KawakazeModel = "江風";
@@ -39,8 +42,10 @@ internal sealed class MmdFaceMotion
         internal required Basis TranslationAxes { get; init; }
     }
     private readonly record struct IrisJoint(int Bone, Transform3D Rest);
-    private readonly record struct MouthState(float Openness, float Tongue, Transform3D? TongueMotion);
+    private readonly record struct MouthState(float Openness, float Tongue, Transform3D? TongueMotion, CharacterTongue.VowelPose Vowel);
     private readonly record struct EyeMotion(Vector3 Offset, Basis Rotation);
+
+    private static readonly float[] VowelTongueDrop = [1.33f, .38f, .18f, .65f, 1, 1.33f, .38f, .28f, .65f, 1];
 
     private static readonly Mapping[] LipMappings =
     [
@@ -123,11 +128,16 @@ internal sealed class MmdFaceMotion
         const CharacterMorphChannel mouth = CharacterMorphChannel.Mouth;
         const CharacterMorphChannel eyes = CharacterMorphChannel.Eyes;
         const CharacterMorphChannel brows = CharacterMorphChannel.Brows;
+        const int openMouth = 5;
+        const int spreadMouth = 14;
+        const int pursedMouth = 10;
+        const int smileMouth = 1;
+        const int roundedMouth = 9;
 
         return
         [
-            new(mouth, 5, 8), new(mouth, 14, 3), new(mouth, 9, 3), new(mouth, 1, 5), new(mouth, 9, 8),
-            new(mouth, 5, 9), new(mouth, 14, 6), new(mouth, 9, 5), new(mouth, 1, 8), new(mouth, 10, 9),
+            new(mouth, openMouth, 8), new(mouth, spreadMouth, 5), new(mouth, pursedMouth, 3), new(mouth, smileMouth, 6), new(mouth, roundedMouth, 7.5f),
+            new(mouth, openMouth, 9), new(mouth, spreadMouth, 7), new(mouth, pursedMouth, 5), new(mouth, smileMouth, 7), new(mouth, roundedMouth, 9),
             new(mouth, 11, 8), new(mouth, 1, 2), new(mouth, 14, 0), new(mouth, 10, 2), new(mouth, 8, 4),
             new(mouth, 4, 0), new(mouth, 4, 5), new(mouth, 5, 4),
             new(mouth, 1, 0, Left), new(mouth, 1, 0, Right), new(mouth, 2, 0, Left), new(mouth, 2, 0, Right),
@@ -259,10 +269,22 @@ internal sealed class MmdFaceMotion
     internal bool BindExpression(MmdTrackLookup lookup)
     {
         _expressions = Bind(lookup, ExpressionMappings);
-        _hasTongueCue = _expressions.Any(static morph => morph.Pose == Pose.TongueOut);
+        _hasTongueCue = Array.Exists(_expressions, HasTongueCue);
         ExpressionLastFrame = LastFrame(_expressions);
 
         return _expressions.Length != 0;
+    }
+
+    private static bool HasTongueCue(BoundMorph morph)
+    {
+        if (morph.Pose != Pose.TongueOut)
+            return false;
+
+        foreach (var key in morph.Track.Keys)
+            if (key.Sample > 0)
+                return true;
+
+        return false;
     }
 
     internal bool BindGaze(MmdTrackLookup lookup)
@@ -337,30 +359,60 @@ internal sealed class MmdFaceMotion
     {
         float closed = weights[(int)Pose.ClosedMouth];
         var vowels = weights[(int)Pose.OpenA..(int)Pose.OpenSmile];
-        float vowelStrength = Normalize(vowels, 1 - closed);
+        float vowelLimit = 1 - closed;
+        float vowelStrength = Normalize(vowels, vowelLimit);
+        if (vowelStrength > 0f && vowelStrength < vowelLimit)
+        {
+            // DEVIATION: MMD uses the sampled weights directly; give partial vowel shapes more travel on the AA2 face.
+            float scale = 1 + VowelStrengthBoost * (vowelLimit - vowelStrength);
+            foreach (ref float vowel in vowels)
+                vowel *= scale;
+
+            vowelStrength *= scale;
+        }
+
         float tongue = weights[(int)Pose.TongueOut];
         weights[(int)Pose.TongueMouth] = tongue * (1 - vowelStrength);
         float expression = Normalize(weights[(int)Pose.OpenSmile..(int)Pose.RaisedLeftCorner], 1);
+        // The native width shape exposes the upper teeth on spread vowels without widening rounded vowels.
+        float spreadVowels = weights[(int)Pose.SpreadI] + weights[(int)Pose.StrongI];
+        float addedWidth = Mathf.Min(spreadVowels * SpreadVowelWidth, Mathf.Min(vowelLimit - vowelStrength, 1 - expression));
+        weights[(int)Pose.MouthWide] = Mathf.Max(weights[(int)Pose.MouthWide], addedWidth);
+
         for (int side = 0; side < 2; side++)
         {
             float corners = Normalize(weights[((int)Pose.RaisedLeftCorner + side)..(int)Pose.BlinkLeft], 1, 2);
             float movement = Math.Max(closed, Math.Max(vowelStrength, Math.Max(expression, corners)));
             weights[(int)Pose.AuthoredLeftMouth + side] = _lips.Length == 0 ? 1 - movement : 0;
         }
-        if (!_hasTongueCue && _tongueBone is null)
+        if (_tongue is null)
             return;
 
+        bool authoredTongue = _hasTongueCue || _tongueBone is not null;
+        float vowelWeight = authoredTongue ? 0 : Math.Max(vowelStrength, weights[(int)Pose.OpenSmile] * vowelLimit);
+        if (!authoredTongue && vowelWeight == 0 && !_lastTongue.HasValue)
+            return;
+
+        float tongueDrop = 0;
+        if (vowelWeight > 0)
+        {
+            for (int index = 0; index < vowels.Length; index++)
+                tongueDrop += vowels[index] * VowelTongueDrop[index];
+
+            tongueDrop = Math.Min(1, Math.Max(tongueDrop, weights[(int)Pose.OpenSmile] * vowelLimit * OpenSmileTongueDrop));
+        }
+        var vowelPose = new CharacterTongue.VowelPose(vowelWeight, tongueDrop);
         float authoredMouth = _baseFace.Expression.PhotoTongueSample ?? Math.Min(_baseFace.Mouth, MaximumNativeOpenness);
-        float mouth = Mathf.Lerp(authoredMouth, MaximumNativeOpenness, vowelStrength);
+        float mouth = authoredTongue ? Mathf.Lerp(authoredMouth, MaximumNativeOpenness, vowelStrength) : authoredMouth;
         Transform3D? motion = _tongueBone?.Sample(frame) is { } authored
             ? new(new Basis(MmdBodyMotion.ToSceneRotation(authored.Rotation)), MmdBodyMotion.ToScenePosition(authored.Position) * _translationScale)
             : null;
-        var state = new MouthState(Mathf.Lerp(mouth, Math.Max(mouth, MaximumNativeOpenness * .5f), tongue), Mathf.Lerp(_baseFace.Tongue / MaximumNativeOpenness, 1, tongue), motion);
+        var state = new MouthState(Mathf.Lerp(mouth, Math.Max(mouth, MaximumNativeOpenness * .5f), tongue), Mathf.Lerp(_baseFace.Tongue / MaximumNativeOpenness, 1, tongue), motion, vowelPose);
         if (_lastTongue == state)
             return;
 
         _lastTongue = state;
-        _tongue?.Apply(state.Openness, state.Tongue, state.TongueMotion);
+        _tongue.Apply(state.Openness, state.Tongue, state.TongueMotion, state.Vowel);
     }
 
     private static float ComposeEyelid(Span<float> weights, int side)

@@ -11,6 +11,7 @@ internal sealed partial class MmdBodyMotion
     private const float ReferenceArmSlopeDegrees = 37f;
     private const float WaistThighFraction = 0.6f;
     private const float WaistDepthRatio = 0.02f;
+    private const float NeckPitchAtHeadFraction = 0.5f;
     private const float MinimumReach = 0.00001f;
     private readonly record struct Side(string Japanese, string Native, int LateralSign);
     private readonly Skeleton3D _rig;
@@ -21,10 +22,14 @@ internal sealed partial class MmdBodyMotion
     private readonly List<ArmIk> _armIk = [];
     private readonly Joint _root;
     private readonly Joint _hip;
+    private readonly Joint _neck;
+    private readonly Joint _head;
     private readonly Channel _parent;
     private readonly Channel _center;
     private readonly Channel _groove;
     private readonly Channel _waist;
+    private readonly Channel _neckMotion;
+    private readonly Channel _headMotion;
     private readonly Vector3 _centerPivot;
     private readonly Vector3 _groovePivot;
     private readonly Vector3 _waistPivot;
@@ -55,8 +60,11 @@ internal sealed partial class MmdBodyMotion
         var upperSpine = upperChest is null ? Channel.Neutral : Read("上半身3", "上半身３");
         if (upperSpine != Channel.Neutral)
             Bind(upperChest, upperSpine);
-        Bind(Bone("Neck_01"), Read("首"));
-        Bind(Bone("Neck_03"), Read("頭"));
+
+        _neck = Bone("Neck_01");
+        _head = Bone("Neck_03");
+        _neckMotion = Read("首");
+        _headMotion = Read("頭");
         var left = new Side("左", "L", 1);
         var right = new Side("右", "R", -1);
         BindArm(left);
@@ -181,6 +189,7 @@ internal sealed partial class MmdBodyMotion
         _hip.Apply(_rig, new(center * _hip.Origin - _hip.Origin, center.Basis.GetRotationQuaternion()));
         foreach (var binding in _bindings)
             binding.Apply(_rig);
+        ApplyNeck();
 
         if (stageSupport is not null)
             SupportPelvis(stageSupport);
@@ -188,6 +197,26 @@ internal sealed partial class MmdBodyMotion
             leg.Apply(frame);
         foreach (var arm in _armIk)
             arm.Apply(frame);
+    }
+
+    private void ApplyNeck()
+    {
+        var neck = _neckMotion.Pose;
+        var head = _headMotion.Pose;
+        if (Mathf.Abs(neck.Rotation.X) > MinimumReach)
+        {
+            // DEVIATION: MMD applies all keyed neck pitch at its neck pivot; split it on AA2 to shorten the head's arc around the lower neck.
+            var pitch = new Quaternion(neck.Rotation.X, 0f, 0f, neck.Rotation.W).Normalized();
+            if (pitch.W == 0f && pitch.X < 0f)
+                pitch = -pitch;
+
+            var headPitch = Quaternion.Identity.Slerp(pitch, NeckPitchAtHeadFraction);
+            neck = neck with { Rotation = neck.Rotation * headPitch.Inverse() };
+            head = new Pose(Vector3.Zero, headPitch) * head;
+        }
+
+        _neck.Apply(_rig, neck);
+        _head.Apply(_rig, head);
     }
 
     private void SupportPelvis(RayCast3D support)

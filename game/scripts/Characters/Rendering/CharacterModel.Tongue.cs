@@ -113,6 +113,8 @@ internal sealed partial class CharacterTongue : Node3D
 {
     private const int ChannelSampleCount = 10;
     private const int NoBone = -1;
+    private const float MaximumVowelDrop = .45f;
+    private const float VowelDepthClearance = .1f;
     private Skeleton3D _rig = null!;
     private CharacterAppearanceMotion.BoneAnimation _animation = null!;
     private Dictionary<string, Transform3D> _locals = null!;
@@ -122,13 +124,17 @@ internal sealed partial class CharacterTongue : Node3D
     private float _mouth;
     private float _width = 1;
     private int _widthBone;
+    private Transform3D _widthPose;
     private Vector3 _extensionTravel;
+    private Vector3 _forwardTravel;
+    private Vector3 _downwardTravel;
     private float _extension;
     private Basis _motionAxes = Basis.Identity;
     private Basis _motionTranslationAxes = Basis.Identity;
     private Transform3D? _motion;
 
     private readonly record struct TongueJoint(string Name, bool Root);
+    internal readonly record struct VowelPose(float Weight, float DropWeight);
 
     internal bool SupportsMotion => _widthBone >= 0;
 
@@ -162,7 +168,10 @@ internal sealed partial class CharacterTongue : Node3D
             {
                 var root = _rig.GetBoneGlobalRest(_widthBone);
                 float length = root.Origin.DistanceTo(_rig.GetBoneGlobalRest(tip).Origin);
-                _extensionTravel = parent.Basis.Inverse() * (_head.Basis * new Vector3(0, -.30f, 1) * length);
+                var tongueAxes = parent.Basis.Inverse() * _head.Basis;
+                _forwardTravel = tongueAxes.Z * length;
+                _downwardTravel = -tongueAxes.Y * length;
+                _extensionTravel = _forwardTravel + _downwardTravel * .30f;
             }
         }
     }
@@ -174,7 +183,7 @@ internal sealed partial class CharacterTongue : Node3D
         Apply(mouth);
     }
 
-    internal void Apply(float mouth, float extension = 0, Transform3D? motion = null)
+    internal void Apply(float mouth, float extension = 0, Transform3D? motion = null, VowelPose vowel = default)
     {
         _motion = motion;
         _extension = extension;
@@ -182,10 +191,17 @@ internal sealed partial class CharacterTongue : Node3D
         float coordinate = _state.TimedMouthStart.HasValue ? mouth
             : _state.Mouth * ChannelSampleCount + CharacterFaceAnimation.Coordinate(mouth, _state.MouthOpenness, _state.MouthMinimum);
         _animation.Sample(coordinate, _locals);
+        // The native resting shape already sits behind the teeth. Lower it without curling the tip toward the chin.
+        var vowelOffset = _downwardTravel * (MaximumVowelDrop * vowel.DropWeight) - _forwardTravel * (VowelDepthClearance * vowel.Weight);
         for (int bone = 0; bone < _joints.Length; bone++)
         {
             var joint = _joints[bone];
             var local = _locals[joint.Name];
+            if (bone == _widthBone)
+            {
+                local.Origin += vowelOffset;
+                _widthPose = local;
+            }
             if (joint.Root)
                 local = _head * local;
 
@@ -202,7 +218,7 @@ internal sealed partial class CharacterTongue : Node3D
             return;
         }
 
-        var pose = _locals[_joints[_widthBone].Name];
+        var pose = _widthPose;
         // DEVIATION: the native XA seats the tongue inside the mouth. Photo mode can extend it along the head's forward axis.
         pose.Origin += _extensionTravel * _extension;
         if (_motion is { } motion)
