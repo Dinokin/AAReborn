@@ -616,19 +616,37 @@ public partial class CampusScreen : Control
 
     private bool QueueRoomRoute(int destination)
     {
-        if (Travel.PlanRoute(_currentRoom, destination) is not { } path)
-            return false;
+        return Travel.PlanRoute(_currentRoom, destination) is { } path && QueueRoomRoute(path);
+    }
 
+    private bool QueueRoomRoute(IReadOnlyList<int> path)
+    {
         StopWalking();
         Travel.QueueRoute(path);
 
         return StartNextLeg();
     }
 
+    private CampusActorLocation? ReadPursuitTarget(int seat)
+    {
+        if (_world.Location(seat) is not { } location || _playerGroupEncounterApproach?.RecipientSeat != seat && CampusRoomId.IsPrivateRoom(location.Room))
+            return null;
+
+        return location;
+    }
+
+    private void StopPursuit(int seat)
+    {
+        if (Travel.PursuitSeat == seat || Travel.QueuedPursuitSeat == seat)
+            StopWalking();
+    }
+
     private void StartPursuit(int seat)
     {
-        if (_world.Location(seat) is not { } targetLocation)
+        if (ReadPursuitTarget(seat) is not { } targetLocation)
         {
+            StopPursuit(seat);
+
             return;
         }
 
@@ -642,28 +660,26 @@ public partial class CampusScreen : Control
             return;
         }
 
-        if (targetLocation.Room != _currentRoom && Travel.PlanRoute(_currentRoom, targetLocation.Room) is null)
+        bool sameRoom = targetLocation.Room == _currentRoom;
+        var path = sameRoom ? null : Travel.PlanRoute(_currentRoom, targetLocation.Room);
+        if (!sameRoom && path is null)
         {
+            StopPursuit(seat);
             ShowNotice("There is no walkable route to that classmate.");
 
             return;
         }
+
         _autonomy?.TakeManualPlayerControl();
 
-        if (targetLocation.Room == _currentRoom)
-        {
+        if (path is null)
             StopWalking();
-        }
-        else if (!QueueRoomRoute(targetLocation.Room))
-        {
-            ShowNotice("There is no walkable route to that classmate.");
-
+        else if (!QueueRoomRoute(path))
             return;
-        }
 
         Travel.BeginPursuit(seat);
         SelectRoomClassmate(seat);
-        if (targetLocation.Room == _currentRoom)
+        if (sameRoom)
         {
             ApproachClassmate(targetLocation.Pose.Origin);
         }
@@ -712,8 +728,15 @@ public partial class CampusScreen : Control
     private void RefreshPursuit(double delta)
     {
         // Finish the last doorway segment before automatically rerouting. Manual input can replace it.
-        if (!Travel.CanRefreshPursuit || Travel.PursuitSeat is not { } seat || _world.Location(seat) is not { } targetLocation)
+        if (!Travel.CanRefreshPursuit || Travel.PursuitSeat is not { } seat)
             return;
+
+        if (ReadPursuitTarget(seat) is not { } targetLocation)
+        {
+            StopWalking();
+
+            return;
+        }
 
         switch (Travel.RefreshPursuit(delta, ReadPlayerLocation(), targetLocation))
         {
@@ -1518,8 +1541,15 @@ public partial class CampusScreen : Control
         {
             StartPursuit(queued);
         }
-        else if (Travel.PursuitSeat is { } seat && _world.Location(seat) is { } targetLocation)
+        else if (Travel.PursuitSeat is { } seat)
         {
+            if (ReadPursuitTarget(seat) is not { } targetLocation)
+            {
+                StopWalking();
+
+                return;
+            }
+
             if (targetLocation.Room != _currentRoom)
             {
                 if (Travel.DestinationRoom == targetLocation.Room)
