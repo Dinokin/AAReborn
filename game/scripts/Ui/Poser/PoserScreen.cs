@@ -29,6 +29,7 @@ public partial class PoserScreen : Control
     private readonly VBoxContainer _fireworkActions = new();
     private readonly VBoxContainer _surfaceActions = new();
     private readonly VBoxContainer _facialTrackActions = new();
+    private Button _dissolveGroupAction = null!;
     private readonly StyleBoxEmpty _menuNormal = new();
     private StyleBox _menuHover = null!;
     private Control _menuFocusOwner = null!;
@@ -229,6 +230,7 @@ public partial class PoserScreen : Control
         AddItemAction(_itemActions, PoserItemKind.Group);
         MenuAction(_itemActions, AddCaption(PoserItemKind.Effect), OpenEffectsMenu);
         MenuAction(_itemActions, "Duplicate", DuplicateFromMenu);
+        _dissolveGroupAction = MenuAction(_itemActions, "Dissolve Group", DissolveFromMenu);
         MenuAction(_itemActions, "Remove", RemoveFromMenu);
         AddPresets(_effectActions, [PoserEffectKind.Fire, PoserEffectKind.Embers, PoserEffectKind.Smoke, PoserEffectKind.Rain, PoserEffectKind.Snow, PoserEffectKind.Fog, PoserEffectKind.Mist, PoserEffectKind.Sparkles, PoserEffectKind.Fireflies]);
         AddPresets(_fireworkActions, [PoserEffectKind.HandheldSparkler, PoserEffectKind.Fountain, PoserEffectKind.Peony, PoserEffectKind.Ring, PoserEffectKind.Willow]);
@@ -262,7 +264,7 @@ public partial class PoserScreen : Control
         }
     }
 
-    private void MenuAction(VBoxContainer choices, string caption, Action action)
+    private Button MenuAction(VBoxContainer choices, string caption, Action action)
     {
         var button = new Button { Text = caption, Alignment = HorizontalAlignment.Left };
         button.AddThemeStyleboxOverride("normal", _menuNormal);
@@ -270,6 +272,8 @@ public partial class PoserScreen : Control
         button.AddThemeStyleboxOverride("pressed", _menuHover);
         choices.AddChild(button);
         button.Pressed += action;
+
+        return button;
     }
 
     private void OpenHierarchyMenu(Vector2 treePosition)
@@ -302,6 +306,8 @@ public partial class PoserScreen : Control
     private void ShowHierarchyMenu(Vector2 globalPosition, Guid target)
     {
         _menuParent = target;
+        bool group = _byId.TryGetValue(target, out var entry) && entry.Item.Kind == PoserItemKind.Group;
+        _dissolveGroupAction.Visible = group;
         OpenMenu(target == Guid.Empty ? _addActions : _itemActions, globalPosition, _tree);
     }
 

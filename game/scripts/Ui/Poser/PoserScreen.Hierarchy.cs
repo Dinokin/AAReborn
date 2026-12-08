@@ -334,7 +334,7 @@ public partial class PoserScreen
         entry.Pivot.Transform = entry.Item.LocalTransform;
     }
 
-    private void UpdateEntry(SceneEntry entry, PoserItem item, Node3D? replacement = null)
+    private void UpdateEntry(SceneEntry entry, PoserItem item, Node3D? replacement = null, bool refreshHierarchy = true)
     {
         var previous = entry.Item;
         entry.Item = item;
@@ -390,7 +390,7 @@ public partial class PoserScreen
             RefreshPerformanceBranch(entry, previous, replace);
         if (visibilityChanged || replace || item.Name != previous.Name)
             UpdateRow(entry);
-        if (previous.ParentId != item.ParentId || previous.Name != item.Name)
+        if (refreshHierarchy && (previous.ParentId != item.ParentId || previous.Name != item.Name))
             RefreshFilteredHierarchy();
         if (visibilityChanged && entry.Row.GetFirstChild() is not null)
             foreach (var child in DescendantRows(entry.Row))
@@ -421,8 +421,8 @@ public partial class PoserScreen
                 _history[^1] = firstSky with { NextSky = sky.NextSky };
                 return;
             }
-            if (edit.Before is not null && edit.After is not null && edit.Before.ParentId == edit.After.ParentId &&
-                _history[^1] is { Before: { } first, After: { } last } && first.ParentId == last.ParentId && last.Id == edit.Before.Id)
+            if (edit is not MovedBranchEdit && edit.Before is not null && edit.After is not null && edit.Before.ParentId == edit.After.ParentId &&
+                _history[^1] is not MovedBranchEdit and { Before: { } first, After: { } last } && first.ParentId == last.ParentId && last.Id == edit.Before.Id)
             {
                 _history[^1] = _history[^1] with { After = edit.After };
                 return;
@@ -452,7 +452,7 @@ public partial class PoserScreen
             else if (edit is CreatedSurfaceEdit surface)
                 RestoreCreatedSurface(surface, false);
             else
-                RestoreEdit(edit, edit.Before);
+                RestoreEdit(edit, edit.Before, undo: true);
         }
     }
 
@@ -473,17 +473,27 @@ public partial class PoserScreen
         }
     }
 
-    private void RestoreEdit(SceneEdit edit, PoserItem? state)
+    private void RestoreEdit(SceneEdit edit, PoserItem? state, bool undo = false)
     {
-        if (state is null)
+        if (edit is DissolvedGroupEdit group)
+        {
+            ApplyDissolve(group, undo);
+        }
+        else if (state is null)
         {
             RemoveForHistory(edit, _byId[(edit.Before ?? edit.After)!.Id]);
         }
         else if (_byId.TryGetValue(state.Id, out var entry))
         {
-            if (entry.Item.ParentId != state.ParentId)
-                MoveBranch(entry, _byId.GetValueOrDefault(state.ParentId), state == edit.Before ? edit.Index : -1);
-            UpdateEntry(entry, state);
+            if (edit is MovedBranchEdit moved)
+            {
+                ApplyBranchMove(entry, _byId.GetValueOrDefault(state.ParentId), state, undo ? moved.Index : moved.NextIndex);
+                RefreshFilteredHierarchy();
+            }
+            else
+            {
+                UpdateEntry(entry, state);
+            }
             Select(entry);
         }
         else
