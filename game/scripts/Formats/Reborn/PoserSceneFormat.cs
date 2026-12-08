@@ -49,6 +49,7 @@ internal static class PoserSceneFormat
     private const byte HasShear = 0x40;
     private const byte Hidden = 0x20;
     private const byte HasItemSettings = 0x10;
+    private const byte LightShadowsDisabled = 0x80;
     private const int OutfitShift = 4;
     private const int ClothingMask = (1 << OutfitShift) - 1;
     private const byte HasBuildupSettings = 0x80;
@@ -111,7 +112,7 @@ internal static class PoserSceneFormat
                     WritePose(writer, item.Pose);
                     break;
                 case PoserItemKind.Light:
-                    writer.Write((byte)item.LightKind);
+                    writer.Write((byte)((byte)item.LightKind | (item.CastShadows ? 0 : LightShadowsDisabled)));
                     writer.Write(item.LightColor.R);
                     writer.Write(item.LightColor.G);
                     writer.Write(item.LightColor.B);
@@ -592,12 +593,14 @@ internal static class PoserSceneFormat
 
     private static PoserItem ReadLight(PoserItem item, BinaryReader reader, bool hasRange)
     {
-        var kind = (PoserLightKind)reader.ReadByte();
+        byte kindAndFlags = reader.ReadByte();
+        var kind = (PoserLightKind)(kindAndFlags & ~LightShadowsDisabled);
         if (hasRange && kind is not (PoserLightKind.Point or PoserLightKind.Spot))
             throw new InvalidDataException("Unexpected range for this Poser light type.");
         return item with
         {
             LightKind = kind,
+            CastShadows = (kindAndFlags & LightShadowsDisabled) == 0,
             LightColor = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
             Intensity = reader.ReadSingle(),
             Fov = kind == PoserLightKind.Spot ? reader.ReadSingle() : item.Fov,

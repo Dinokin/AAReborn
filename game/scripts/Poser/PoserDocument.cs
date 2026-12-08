@@ -52,6 +52,7 @@ internal sealed record PoserItem
     internal WardrobeSlot Outfit { get; init; } = WardrobeSlot.Uniform;
     internal ClothingPreviewState Clothing { get; init; } = ClothingPreviewState.Dressed;
     internal PoserLightKind LightKind { get; init; }
+    internal bool CastShadows { get; init; } = true;
     internal Color LightColor { get; init; } = Colors.White;
     internal float Intensity { get; init; } = 1f;
     internal float LightRange { get; init; } = DefaultLightRange;

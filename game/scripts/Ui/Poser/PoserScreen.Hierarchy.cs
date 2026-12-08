@@ -1,5 +1,6 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
+using AAReborn.Settings;
 using AAReborn.Ui.Creator;
 using Godot;
 
@@ -365,6 +366,8 @@ public partial class PoserScreen
         }
         else if (entry.Visual is Light3D light)
         {
+            if (previous.CastShadows != item.CastShadows)
+                light.ShadowEnabled = item.CastShadows && GameSettings.ShadowsEnabled;
             if (previous.Intensity != item.Intensity || previous.LightColor != item.LightColor || previous.LightRange != item.LightRange)
                 ApplyLight(light, item);
             if (light is SpotLight3D spot && item.Fov != previous.Fov)

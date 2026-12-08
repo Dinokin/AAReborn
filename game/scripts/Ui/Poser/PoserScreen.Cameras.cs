@@ -91,7 +91,7 @@ public partial class PoserScreen
                 _celestialLight.ShadowEnabled = shadows;
             foreach (var entry in _byId.Values)
                 if (entry.Visual is Light3D light)
-                    light.ShadowEnabled = shadows;
+                    light.ShadowEnabled = shadows && entry.Item.CastShadows;
         }
         else if ((group, key) != ("additional", GameSettings.AntialiasingKey))
         {
@@ -349,7 +349,7 @@ public partial class PoserScreen
         };
         if (visual is Light3D light)
         {
-            light.ShadowEnabled = GameSettings.ShadowsEnabled;
+            light.ShadowEnabled = item.CastShadows && GameSettings.ShadowsEnabled;
             ApplyLight(light, item);
         }
         var marker = new MeshInstance3D
@@ -466,6 +466,12 @@ public partial class PoserScreen
         kind.ItemSelected += ChangeKind;
         CreatorScreen.BuildColorField(_properties, "Light color", new("Light color", item.LightColor, ChangeColor), OpenLightPicker);
         SliderField("Intensity", item.Intensity, new(0, MaximumIntensitySlider, .01, true), ChangeIntensity);
+        if (item.LightKind != PoserLightKind.Environment)
+        {
+            var shadows = new CheckButton { Text = "Cast shadows", ButtonPressed = item.CastShadows, TooltipText = "Light shadows also require shadows to be enabled in graphics settings." };
+            _properties.AddChild(shadows);
+            shadows.Toggled += ChangeShadows;
+        }
         if (item.LightKind is PoserLightKind.Spot or PoserLightKind.Point)
             Number("Range", item.LightRange, new(.01, PoserItem.CameraFarDistance, .01), ChangeRange);
         if (item.LightKind == PoserLightKind.Spot)
@@ -480,6 +486,11 @@ public partial class PoserScreen
         void ChangeCone(double fov)
         {
             EditItem(CurrentItem with { Fov = (float)fov });
+        }
+
+        void ChangeShadows(bool enabled)
+        {
+            EditItem(CurrentItem with { CastShadows = enabled });
         }
 
         void ChangeRange(double distance)
