@@ -5,7 +5,7 @@ namespace AAReborn.Characters.Rendering.Mmd;
 
 internal sealed partial class MmdBodyMotion
 {
-    private readonly record struct LegSample(Transform3D FootController, Vector3 Target, LegChain? Chain);
+    private readonly record struct LegSample(Transform3D FootController, Vector3 Target, LegChain? Chain, float Weight, float Lift);
 
     private readonly record struct LegChain(Transform3D ParentInverse, Transform3D Thigh, Vector3 Knee, Vector3 Ankle)
     {
@@ -100,8 +100,17 @@ internal sealed partial class MmdBodyMotion
     {
         private const float FullToeAimReach = 0.65f;
         private const float FullToeHeadingProjection = 0.85f;
+        private const float KeyedToeHeadingMiss = 0.65f;
+        private const float ReliableToeHeading = 0.85f;
+        private const float AmbiguousToeHeading = 0.50f;
+        private static readonly Vector2 ToeConfidence = new(AmbiguousToeHeading, ReliableToeHeading);
         private const float GroundedLiftFraction = 0.025f;
         private const float AirborneLiftFraction = 0.14f;
+        private const float FullSlideSpeedFraction = 0.09f;
+        private const float MaximumSlidingLiftFraction = 0.055f;
+        private const float SlidingContactWeight = 0.65f;
+        private const float MinimumFitReachSquaredFraction = 0.95f;
+        private const float ContactSampleHalfFrame = 0.5f;
 
         private readonly MmdBodyMotion _body;
         private readonly Joint _thigh;
@@ -126,9 +135,12 @@ internal sealed partial class MmdBodyMotion
         private readonly Vector3 _ankleToToe;
         private readonly Basis _ankleRestInverse;
         private readonly Basis _thighParentRest;
+        private readonly bool _hasFootTarget;
         private readonly bool _hasFootOrientation;
         private readonly Vector3 _restForward;
         private readonly Vector3 _restLateral;
+        private readonly Func<float, Vector3> _bendSample;
+        private readonly Func<float, Vector3> _toeHeadingSample;
 
         internal int SwitchCount => (_footSwitch is null ? 0 : 1) + (_toeSwitch is null ? 0 : 1);
         internal Vector3 HipPosition => _body._rig.GetBoneGlobalPose(_thigh.Index).Origin;
@@ -148,9 +160,12 @@ internal sealed partial class MmdBodyMotion
             var thighInverse = _thigh.WorldRest.Inverse();
             _restForward = thighInverse * Vector3.Back;
             _restLateral = thighInverse * Vector3.Right;
+            _bendSample = BendAt;
+            _toeHeadingSample = ToeHeadingAt;
             _ikParentOrigin = new(_ankle.Origin.X, body._root.Origin.Y, _ankle.Origin.Z);
             _ikParent = read(side.Japanese + "足IK親", side.Japanese + "足ＩＫ親");
             _footIk = read(side.Japanese + "足ＩＫ", side.Japanese + "足IK");
+            _hasFootTarget = _footIk != Channel.Neutral || _ikParent.HasMotion(includeTranslation: true);
             _hasFootOrientation = _footIk.HasMotion(includeTranslation: false) || _ikParent.HasMotion(includeTranslation: false);
             _footSwitch = Switch("足");
             _ankleFk = read(side.Japanese + "足首", null);
@@ -182,8 +197,10 @@ internal sealed partial class MmdBodyMotion
         {
             var footController = root * _ikParent.Pose.Around(_ikParentOrigin) * _footIk.Pose.Around(_ankle.Origin);
             var target = footController * _ankle.Origin;
-            if (_footSwitch?.Sample(frame) == false)
-                return new(footController, target, null);
+            float lift = target.Y - (root * _ankle.Origin).Y;
+            float weight = _hasFootTarget ? _footSwitch?.FitWeight(frame) ?? 1f : 0f;
+            if (weight <= 0f)
+                return new(footController, target, null, 0f, lift);
 
             var rig = _body._rig;
             var inverse = rig.GetBoneGlobalPose(_thigh.Parent).AffineInverse();
@@ -191,22 +208,34 @@ internal sealed partial class MmdBodyMotion
             Vector3 knee = inverse * rig.GetBoneGlobalPose(_shin.Index).Origin;
             Vector3 ankle = inverse * rig.GetBoneGlobalPose(_ankle.Index).Origin;
 
-            return new(footController, target, new(inverse, thigh, knee, ankle));
+            return new(footController, target, new(inverse, thigh, knee, ankle), weight, lift);
         }
 
-        internal LegReach MeasureReach(in LegSample sample, Transform3D root)
+        private static float ContactWeight(float lift, float legLength)
+        {
+            return 1f - Mathf.SmoothStep(legLength * GroundedLiftFraction, legLength * AirborneLiftFraction, lift);
+        }
+
+        internal LegReach MeasureReach(in LegSample sample, Transform3D root, float frame)
         {
             if (sample.Chain is not { } chain)
                 return default;
 
             float legLength = chain.UpperLength + chain.LowerLength;
             Vector3 reach = chain.ParentInverse * sample.Target - chain.Thigh.Origin;
-            float contact = 0f;
-            if (_footIk != Channel.Neutral || _ikParent != Channel.Neutral)
+            float units = (chain.ParentInverse.Basis * Vector3.Up).Length();
+            float clearance = sample.Lift * units;
+            float contact = sample.Weight * ContactWeight(clearance, legLength);
+            if (contact > 0f && reach.LengthSquared() > legLength * legLength * MinimumFitReachSquaredFraction)
             {
-                float units = (chain.ParentInverse.Basis * Vector3.Up).Length();
-                float clearance = (sample.Target.Y - (root * _ankle.Origin).Y) * units;
-                contact = 1f - Mathf.SmoothStep(legLength * GroundedLiftFraction, legLength * AirborneLiftFraction, clearance);
+                var before = FootTargetAt(Mathf.Max(0f, frame - ContactSampleHalfFrame), root);
+                var after = FootTargetAt(frame + ContactSampleHalfFrame, root);
+                var movement = (after - before) * units;
+                float highest = clearance + (Mathf.Max(before.Y, after.Y) - sample.Target.Y) * units;
+                float nearFloor = 1f - Mathf.SmoothStep(legLength * GroundedLiftFraction, legLength * MaximumSlidingLiftFraction, highest);
+                float level = 1f - Mathf.SmoothStep(0f, legLength * GroundedLiftFraction, Mathf.Abs(movement.Y));
+                float slide = nearFloor * level * Mathf.SmoothStep(0f, legLength * FullSlideSpeedFraction, movement.Slide(Vector3.Up).Length());
+                contact *= Mathf.Lerp(1f, SlidingContactWeight, slide);
             }
 
             return new(chain.ParentInverse.Basis, reach, legLength, contact);
@@ -216,12 +245,20 @@ internal sealed partial class MmdBodyMotion
         {
             var rig = _body._rig;
             if (sample.Chain is { } chain)
-                Solve(chain, sample.Target);
+            {
+                var kneeRotation = rig.GetBonePoseRotation(_shin.Index);
+                Solve(chain, sample.Target, frame);
+                if (sample.Weight < 1f)
+                {
+                    BlendJoint(rig, _thigh, chain.Thigh.Basis.GetRotationQuaternion(), sample.Weight);
+                    BlendJoint(rig, _shin, kneeRotation, sample.Weight);
+                }
+            }
 
-            bool footEnabled = sample.Chain.HasValue;
-            Joint? aimToe = _toeSwitch?.Sample(frame) == false ? null : _toe;
-            if ((footEnabled && _hasFootOrientation) || aimToe is not null)
-                PoseAnkle(sample.FootController, footEnabled, aimToe);
+            float footWeight = _hasFootOrientation ? sample.Weight : 0f;
+            float toeWeight = _toeIk == Channel.Neutral ? 0f : _toeSwitch?.FitWeight(frame) ?? 1f;
+            if (footWeight > 0f || toeWeight > 0f)
+                PoseAnkle(sample.FootController, new(footWeight, toeWeight, sample.Weight, ContactWeight(sample.Lift, _body._scale * ReferenceLegLength)), frame);
 
             _toe?.Apply(rig, _toeDeformation.Pose);
             Vector3 thighShift = _thighOffset == Channel.Neutral ? Vector3.Zero : _thigh.ApplyOffset(rig, _thighOffset.Pose);
@@ -242,14 +279,22 @@ internal sealed partial class MmdBodyMotion
             _kneecap?.Apply(rig, new(Vector3.Zero, Quaternion.Identity.Slerp(_shin.ReadRotationDelta(rig), 0.5f)));
         }
 
-        private void PoseAnkle(Transform3D footController, bool footEnabled, Joint? aimToe)
+        private readonly record struct AnkleFit(float FootWeight, float ToeWeight, float ChainWeight, float Grounding);
+
+        private void PoseAnkle(Transform3D footController, AnkleFit fit, float frame)
         {
             var rig = _body._rig;
             var parent = rig.GetBoneGlobalPose(_ankle.Parent);
             // DEVIATION: standard foot IK constrains the ankle position only; Poser also preserves keyed foot orientation on the fitted AA2 rig.
-            Quaternion rotation = footEnabled && _hasFootOrientation ? _ankle.LocalRotation(parent.Basis, footController.Basis.GetRotationQuaternion() * _ankleFk.Pose.Rotation) : rig.GetBonePoseRotation(_ankle.Index);
-            if (aimToe is { } toe)
+            Quaternion rotation = rig.GetBonePoseRotation(_ankle.Index);
+            if (fit.FootWeight > 0f)
             {
+                var keyed = _ankle.LocalRotation(parent.Basis, footController.Basis.GetRotationQuaternion() * _ankleFk.Pose.Rotation);
+                rotation = fit.FootWeight == 1f ? keyed : rotation.Slerp(keyed, fit.FootWeight);
+            }
+            if (fit.ToeWeight > 0f && _toe is { } toe)
+            {
+                var beforeToe = rotation;
                 Vector3 endpoint = _ankleToToe + _ankleRestInverse * _toeEnd.Pose.Position;
                 Vector3 current = rotation * (rig.GetBonePoseScale(_ankle.Index) * endpoint);
                 var inverse = parent.AffineInverse();
@@ -258,11 +303,13 @@ internal sealed partial class MmdBodyMotion
                 float currentLength = current.Length();
                 float targetLength = target.Length();
                 float fullReach = FullToeAimReach * currentLength;
-                if (footEnabled && targetLength < fullReach)
+                if (fit.ChainWeight > 0f)
                 {
-                    // A leg that cannot reach its target can pull the solved ankle too close to the toe control.
                     Vector3 keyedTarget = inverse.Basis * (footController.Basis * (toePosition - _ankle.Origin));
-                    target = keyedTarget.Lerp(target, Mathf.SmoothStep(0f, fullReach, targetLength));
+                    // Favor the authored ankle-to-toe vector when ankle reach error dominates it.
+                    float miss = (keyedTarget - target).Length();
+                    float agreement = 1f - Mathf.SmoothStep(0f, currentLength * KeyedToeHeadingMiss, miss);
+                    target = keyedTarget.Lerp(target, Mathf.Lerp(1f, agreement, fit.Grounding) * Mathf.SmoothStep(0f, fullReach, targetLength));
                     targetLength = target.Length();
                 }
 
@@ -280,13 +327,24 @@ internal sealed partial class MmdBodyMotion
                         Vector3 currentDirection = currentHeading / currentRun;
                         // Nearly vertical toe targets can set pitch, but their heading is poorly determined.
                         float headingWeight = Mathf.Min(1f, targetRun / (FullToeHeadingProjection * targetLength)) * Mathf.SmoothStep(0f, fullReach, targetRun);
-                        if (headingWeight < 1f)
+                        Vector3 fallback = ToeHeadingFallback(currentDirection, inverse.Basis, up, fit.ChainWeight > 0f);
+                        var instantaneous = fallback.Lerp(targetHeading.Normalized(), headingWeight);
+                        float yaw = currentDirection.SignedAngleTo(instantaneous, up);
+                        if (fit.Grounding > 0f && fit.ChainWeight > 0f)
                         {
-                            Vector3 fallback = ToeHeadingFallback(currentDirection, inverse.Basis, up, footEnabled);
-                            targetHeading = fallback.Lerp(targetHeading.Normalized(), headingWeight);
+                            var stable = targetHeading;
+                            float stableWeight = Mathf.SmoothStep(0f, FullToeHeadingProjection * targetLength, targetRun) * Mathf.SmoothStep(0f, fullReach, targetRun);
+                            if (targetRun < ReliableToeHeading * currentLength)
+                            {
+                                var bend = new BendPlane(up, targetHeading / currentLength, fallback, parent.Basis.GetRotationQuaternion());
+                                stable = FitBendPlane(bend, frame, _toeHeadingSample, ToeConfidence);
+                                float ambiguity = 1f - Mathf.SmoothStep(AmbiguousToeHeading, ReliableToeHeading, targetRun / currentLength);
+                                float lengthWeight = Mathf.SmoothStep(0f, AmbiguousToeHeading * currentLength, targetLength);
+                                stableWeight = Mathf.Lerp(stableWeight, lengthWeight, ambiguity);
+                            }
+                            float fitted = currentDirection.SignedAngleTo(fallback, up) + fallback.SignedAngleTo(stable, up) * stableWeight;
+                            yaw = Mathf.LerpAngle(yaw, fitted, fit.Grounding * fit.ChainWeight);
                         }
-
-                        float yaw = Mathf.Atan2(up.Dot(currentHeading.Cross(targetHeading)), currentHeading.Dot(targetHeading));
                         var heading = new Quaternion(up, yaw);
                         float pitch = Mathf.Atan2(target.Dot(up), targetRun) - Mathf.Atan2(current.Dot(up), currentRun);
                         Vector3 pitchAxis = currentDirection.Cross(up);
@@ -298,6 +356,8 @@ internal sealed partial class MmdBodyMotion
                         rotation = Quaternion.Identity.Slerp(correction, pitchWeight) * rotation;
                     }
                 }
+                if (fit.ToeWeight < 1f)
+                    rotation = beforeToe.Slerp(rotation, fit.ToeWeight);
             }
 
             rig.SetBonePoseRotation(_ankle.Index, rotation.Normalized());
@@ -322,7 +382,7 @@ internal sealed partial class MmdBodyMotion
             helper.Apply(_body._rig, new(thighShift + rotation * offset - offset, rotation));
         }
 
-        private void Solve(in LegChain chain, Vector3 target)
+        private void Solve(in LegChain chain, Vector3 target, float frame)
         {
             var rig = _body._rig;
             var parent = rig.GetBoneGlobalPose(_thigh.Parent);
@@ -335,16 +395,38 @@ internal sealed partial class MmdBodyMotion
             float bounded = Mathf.Clamp(distance, Mathf.Max(Mathf.Abs(upperLength - lowerLength), MinimumReach), upperLength + lowerLength);
             float along = (upperLength * upperLength - lowerLength * lowerLength + bounded * bounded) / (2f * bounded);
             float perpendicular = Mathf.Sqrt(Mathf.Max(upperLength * upperLength - along * along, 0f));
-            Vector3 bend = direction.Cross(thigh.Basis * _restLateral);
-            if (bend.LengthSquared() < MinimumReach)
-            {
-                Vector3 forward = thigh.Basis * _restForward;
-                bend = forward - direction * forward.Dot(direction);
-            }
+            Vector3 bend = direction.Cross((thigh.Basis * _restLateral).Normalized());
+            if (perpendicular > MinimumReach && bend.LengthSquared() < ReliableBend * ReliableBend)
+                bend = FitBendPlane(new(direction, bend, thigh.Basis * _restForward, parent.Basis.GetRotationQuaternion()), frame, _bendSample, BendConfidence);
 
             Vector3 desiredKnee = thigh.Origin + direction * along + bend.Normalized() * perpendicular;
             Aim(rig, _thigh.Index, parent * chain.Knee, parent * desiredKnee);
             Aim(rig, _shin.Index, rig.GetBoneGlobalPose(_ankle.Index).Origin, parent * (thigh.Origin + direction * bounded));
+        }
+
+        private Vector3 BendAt(float frame)
+        {
+            var parent = _body.BaseBoneAt(_thigh.Parent, frame);
+            var thigh = _body.LocalBoneAt(_thigh.Index, frame, parent.Basis);
+            var root = _body._parent.At(frame, _body._scale).Around(_body._root.Origin);
+            var target = FootTargetAt(frame, root);
+            var reach = parent.AffineInverse() * target - thigh.Origin;
+
+            return parent.Basis.GetRotationQuaternion() * reach.Normalized().Cross((thigh.Basis * _restLateral).Normalized());
+        }
+
+        private Vector3 FootTargetAt(float frame, Transform3D root)
+        {
+            return root * _ikParent.At(frame, _body._scale).Around(_ikParentOrigin) * (_ankle.Origin + _footIk.At(frame, _body._scale).Position);
+        }
+
+        private Vector3 ToeHeadingAt(float frame)
+        {
+            var offset = _toe!.Value.Origin - _ankle.Origin;
+            var direction = offset + _toeIk.At(frame, _body._scale).Position;
+            var rotation = _body._parent.At(frame, _body._scale).Rotation * _ikParent.At(frame, _body._scale).Rotation * _footIk.At(frame, _body._scale).Rotation;
+
+            return (rotation * direction).Slide(Vector3.Up) / offset.Length();
         }
     }
 }

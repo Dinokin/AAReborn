@@ -171,7 +171,7 @@ internal sealed class VmdMotion
         }
 
         foreach (var track in _ik.Values)
-            track.Sort();
+            track.Prepare();
     }
 
     private static int ReadCount(Stream stream, int recordBytes, bool required = false)
@@ -420,10 +420,55 @@ internal sealed class VmdMotion
 
     internal sealed class IkTrack : Timeline<bool>
     {
+        private const float HandoffFrames = 3f;
+        private int[] _changes = [];
+        private bool _initiallyEnabled = true;
+
+        internal void Prepare()
+        {
+            Sort();
+            var changes = new List<int>();
+            bool enabled = true;
+            foreach (var key in Keys)
+            {
+                if (key.Frame == 0)
+                    _initiallyEnabled = key.Sample;
+                else if (enabled != key.Sample)
+                    changes.Add(key.Frame);
+
+                enabled = key.Sample;
+            }
+            _changes = [.. changes];
+        }
+
         internal bool Sample(float frame)
         {
             int index = FindPrevious(frame);
             return index < 0 || Keys[index].Sample;
+        }
+
+        internal float FitWeight(float frame)
+        {
+            int next = 0;
+            int end = _changes.Length;
+            while (next < end)
+            {
+                int middle = next + (end - next) / 2;
+                if (_changes[middle] <= (double)frame)
+                    next = middle + 1;
+                else
+                    end = middle;
+            }
+            if (_initiallyEnabled == (next % 2 == 0))
+                return 1f;
+
+            float since = next > 0 ? frame - _changes[next - 1] : float.PositiveInfinity;
+            float until = next < _changes.Length ? _changes[next] - frame : float.PositiveInfinity;
+            float width = HandoffFrames;
+            if (float.IsFinite(since) && float.IsFinite(until))
+                width = Mathf.Min(width, (since + until) * 0.5f);
+
+            return 1f - Mathf.SmoothStep(0f, width, Mathf.Min(since, until));
         }
     }
 

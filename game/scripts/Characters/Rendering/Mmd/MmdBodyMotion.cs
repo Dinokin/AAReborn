@@ -8,20 +8,43 @@ internal sealed partial class MmdBodyMotion
     private const float ReferenceLegLength = 9.42f;
     private const float ReferenceCenterHeight = 8f;
     private const float ReferenceGrooveOffset = 0.2f;
-    private const float ReferenceArmSlopeDegrees = 37f;
+    private const float ReferenceUpperArmSlopeDegrees = 30f;
+    private const float ReferenceForearmSlopeDegrees = 40f;
+    private const float ReferencePalmSlopeDegrees = 41f;
+    private const float ReferencePalmYawDegrees = 2f;
+    private const float ReferencePalmRollDegrees = 12.5f;
+    private const float ReferenceFingerSlopeDegrees = 5f;
+    private const float IndexSplayDegrees = -8f;
+    private const float IndexSplayFullCurlDegrees = 55f;
+    private const float ReferenceArmIkSlopeDegrees = 37f;
     private const float WaistThighFraction = 0.6f;
     private const float WaistDepthRatio = 0.02f;
     private const float NeckPitchAtHeadFraction = 0.5f;
     private const float WaistBlendFraction = 1f / 3f;
     private const float FullWaistBlendAlignmentSquared = 0.0625f;
     private const float MinimumReach = 0.00001f;
+    private const float ReliableBend = 0.24f;
+    private const float AmbiguousBend = 0.11f;
+    private static readonly Vector2 BendConfidence = new(AmbiguousBend, ReliableBend);
+    private const float ArmReachReserve = 0.99f;
+    private const float MaximumShoulderSwing = 0.24f;
+    private const float MaximumChestReachFraction = 0.10f;
+    private const float ReferenceUpperArmFraction = 0.585f;
+    private const float CloseWristDistanceFraction = 0.15f;
+    private const float OpenWristDistanceFraction = 0.37f;
+    private const float CrossedWristFadeFraction = 0.035f;
+    private const float HandSeparationFit = 0.5f;
     private readonly record struct Side(string Japanese, string Native, int LateralSign);
     private readonly Skeleton3D _rig;
     private readonly float _scale;
     private readonly Channel[] _channels;
     private readonly List<Binding> _bindings = [];
+    private readonly Binding?[] _bindingByBone;
     private readonly Leg[] _legs;
     private readonly List<ArmIk> _armIk = [];
+    private readonly ArmChain _leftArm;
+    private readonly ArmChain _rightArm;
+    private readonly float _armLength;
     private readonly Joint _root;
     private readonly Joint _hip;
     private readonly Joint _spine;
@@ -81,9 +104,13 @@ internal sealed partial class MmdBodyMotion
         _headMotion = Read("頭");
         var left = new Side("左", "L", 1);
         var right = new Side("右", "R", -1);
-        BindArm(left);
-        BindArm(right);
+        _leftArm = BindArm(left);
+        _rightArm = BindArm(right);
+        _armLength = (_leftArm.RestLength + _rightArm.RestLength) * 0.5f;
         _legs = [new(this, left, Read, lookup), new(this, right, Read, lookup)];
+        _bindingByBone = new Binding[skeleton.GetBoneCount()];
+        foreach (var binding in _bindings)
+            _bindingByBone[binding.Index] = binding;
         _channels = [.. channels.Values];
         BoundTrackCount = _channels.Length;
         foreach (var track in channels.Keys)
@@ -115,7 +142,7 @@ internal sealed partial class MmdBodyMotion
             return channel;
         }
 
-        void BindArm(Side side)
+        ArmChain BindArm(Side side)
         {
             Channel shoulderParent = Read(side.Japanese + "肩P", side.Japanese + "肩Ｐ");
             Channel shoulder = Read(side.Japanese + "肩");
@@ -128,50 +155,108 @@ internal sealed partial class MmdBodyMotion
             var forearm = Bone($"Ude{side.Native}_01");
             var elbowSkin = OptionalBone($"Hiji{side.Native}_01");
             var hand = Bone($"Hand{side.Native}_01");
-            float slope = Mathf.DegToRad(ReferenceArmSlopeDegrees);
-            var referenceDirection = new Vector3(side.LateralSign * Mathf.Cos(slope), -Mathf.Sin(slope), 0f);
-            var armCorrection = new Quaternion((forearm.Origin - arm.Origin).Normalized(), referenceDirection);
+            var upperDirection = (forearm.Origin - arm.Origin).Normalized();
+            var upperCorrection = ArmCorrection(upperDirection, ReferenceUpperArmSlopeDegrees);
+            var forearmCorrection = ArmCorrection((hand.Origin - forearm.Origin).Normalized(), ReferenceForearmSlopeDegrees);
+            var referencePalm = ReferencePalm(side);
+            var handCorrection = PalmCorrection(hand, side, referencePalm, forearmCorrection);
             var collar = Bone($"Arm{side.Native}_00");
             // The neck and shoulder skin already descend from the upper chest, but the arm sockets are its siblings.
             PivotMotion? collarSpine = upperChest is { } chest && upperSpine != Channel.Neutral ? new(upperSpine, collar.Origin - chest.Origin) : null;
             _bindings.Add(new(collar, new(Quaternion.Identity, Quaternion.Identity), [shoulderParent, shoulder], collarSpine));
             Bind(OptionalBone($"Kata{side.Native}_01"), shoulderParent, shoulder);
-            Bind(arm, new Calibration(Quaternion.Identity, armCorrection), new Influence(shoulderParent, -1f), shoulderChild, upperArm, upperTwist);
-            var calibrated = new Calibration(armCorrection, armCorrection);
+            Bind(arm, new Calibration(Quaternion.Identity, upperCorrection), new Influence(shoulderParent, -1f), shoulderChild, upperArm, upperTwist);
+            var calibratedUpper = new Calibration(upperCorrection, upperCorrection);
+            var calibratedForearm = new Calibration(forearmCorrection, forearmCorrection);
+            var calibratedElbow = new Calibration(upperCorrection, forearmCorrection);
             if (OptionalBone($"Arm{side.Native}_02") is { } upperArmSkin)
-                Bind(upperArmSkin, calibrated, new Influence(upperTwist, -0.5f), Read(side.Japanese + "腕捩2", side.Japanese + "腕捻2"));
-            Bind(forearm, calibrated, elbow);
-            Bind(elbowSkin, calibrated, new Influence(elbow, 0.5f));
+                Bind(upperArmSkin, calibratedUpper, new Influence(upperTwist, -0.5f), Read(side.Japanese + "腕捩2", side.Japanese + "腕捻2"));
+            Bind(forearm, calibratedElbow, elbow);
+            Bind(elbowSkin, new Calibration(upperCorrection, upperCorrection.Slerp(forearmCorrection, 0.5f)), new Influence(elbow, 0.5f));
             if (OptionalBone($"Ude{side.Native}_02") is { } forearmSkin)
-                Bind(forearmSkin, calibrated, new Influence(wristTwist, 0.5f), Read(side.Japanese + "手捩2", side.Japanese + "手捻2"));
+                Bind(forearmSkin, calibratedForearm, new Influence(wristTwist, 0.5f), Read(side.Japanese + "手捩2", side.Japanese + "手捻2"));
             if (OptionalBone($"Tekubi{side.Native}_01") is { } wristSkin)
-                Bind(wristSkin, calibrated, new Influence(wristTwist, 0.5f), Read(side.Japanese + "手捩3", side.Japanese + "手捻3"));
-            Bind(hand, calibrated, wristTwist, Read(side.Japanese + "手首"));
+                Bind(wristSkin, calibratedForearm, new Influence(wristTwist, 0.5f), Read(side.Japanese + "手捩3", side.Japanese + "手捻3"));
+            Bind(hand, new Calibration(forearmCorrection, handCorrection), wristTwist, Read(side.Japanese + "手首"));
             // mmd_tools_helper names the root-level two-link wrist target after the last link, the elbow.
             string armTarget = $"elbow_IK_{side.Native}";
             Channel target = Read(armTarget);
+            var chain = new ArmChain(collar, arm, forearm, hand, elbowSkin);
             if (target != Channel.Neutral)
-                _armIk.Add(new(skeleton, new(arm, forearm, hand, elbowSkin), new(arm.Origin + armCorrection * (hand.Origin - arm.Origin), target), lookup.Ik(armTarget)));
+                _armIk.Add(new(this, chain, new(arm.Origin + ArmCorrection(upperDirection, ReferenceArmIkSlopeDegrees) * (hand.Origin - arm.Origin), target), lookup.Ik(armTarget)));
             BindFinger("親指", "Oya", 0);
-            BindFinger("人指", "Hito", 1);
+            BindFinger("人指", "Hito", 1, splayWithCurl: true);
             BindFinger("中指", "Naka", 1);
             BindFinger("薬指", "Kusuri", 1);
             BindFinger("小指", "Ko", 1);
 
-            void BindFinger(string finger, string native, int firstSegment)
+            return chain;
+
+            void BindFinger(string finger, string native, int firstSegment, bool splayWithCurl = false)
             {
                 const string fullWidthDigits = "０１２３";
                 var name = side.Japanese + finger;
-                for (int segment = 0; segment < 3; segment++)
+                var first = OptionalBone($"{native}{side.Native}_01");
+                var second = OptionalBone($"{native}{side.Native}_02");
+                var third = OptionalBone($"{native}{side.Native}_03");
+                var firstMotion = ReadSegment(first, firstSegment);
+                var secondMotion = ReadSegment(second, firstSegment + 1);
+                var thirdMotion = ReadSegment(third, firstSegment + 2);
+                var correction = handCorrection;
+                if (firstSegment != 0 && first is { } knuckle && second is not null && third is { } distal && (firstMotion.HasMotion(includeTranslation: false) || secondMotion.HasMotion(includeTranslation: false) || thirdMotion.HasMotion(includeTranslation: false)))
                 {
-                    if (OptionalBone($"{native}{side.Native}_0{segment + 1}") is not { } fingerJoint)
-                        continue;
+                    var nativeDirection = (distal.Origin - knuckle.Origin).Normalized();
+                    var referenceDirection = referencePalm.X.Rotated(referencePalm.Y, side.LateralSign * Mathf.DegToRad(ReferenceFingerSlopeDegrees));
+                    correction = new Quaternion(handCorrection * nativeDirection, referenceDirection) * handCorrection;
+                }
 
-                    int digit = firstSegment + segment;
-                    Bind(fingerJoint, calibrated, Read(name + fullWidthDigits[digit], name + digit));
+                var calibratedKnuckle = new Calibration(handCorrection, correction);
+                // The longer AA2 index needs room to pass the opposite palm as it curls.
+                if (splayWithCurl && secondMotion != Channel.Neutral)
+                    Bind(first, calibratedKnuckle, new Influence(secondMotion, 1f, referencePalm.Z * side.LateralSign), firstMotion);
+                else
+                    Bind(first, calibratedKnuckle, firstMotion);
+                var calibratedFinger = new Calibration(correction, correction);
+                Bind(second, calibratedFinger, secondMotion);
+                Bind(third, calibratedFinger, thirdMotion);
+
+                Channel ReadSegment(Joint? joint, int digit)
+                {
+                    return joint is null ? Channel.Neutral : Read(name + fullWidthDigits[digit], name + digit);
                 }
             }
+
+            Quaternion ArmCorrection(Vector3 direction, float slopeDegrees)
+            {
+                float slope = Mathf.DegToRad(slopeDegrees);
+                var referenceDirection = new Vector3(side.LateralSign * Mathf.Cos(slope), -Mathf.Sin(slope), 0f);
+
+                return new(direction, referenceDirection);
+            }
         }
+    }
+
+    private Quaternion PalmCorrection(Joint wrist, Side side, Basis referencePalm, Quaternion forearmCorrection)
+    {
+        if (OptionalBone($"Hito{side.Native}_01") is not { } index || OptionalBone($"Naka{side.Native}_01") is not { } middle || OptionalBone($"Ko{side.Native}_01") is not { } little)
+            return forearmCorrection;
+
+        // Use the knuckles to recover the palm plane independently of the forearm.
+        var along = (middle.Origin - wrist.Origin).Normalized();
+        var across = (index.Origin - little.Origin).Slide(along).Normalized();
+        var nativePalm = new Basis(along, across, along.Cross(across));
+
+        return (referencePalm * nativePalm.Transposed()).GetRotationQuaternion();
+    }
+
+    private static Basis ReferencePalm(Side side)
+    {
+        var slope = Mathf.DegToRad(ReferencePalmSlopeDegrees);
+        var yaw = Mathf.DegToRad(ReferencePalmYawDegrees);
+        var referenceAlong = new Vector3(side.LateralSign * Mathf.Cos(slope) * Mathf.Cos(yaw), -Mathf.Sin(slope) * Mathf.Cos(yaw), Mathf.Sin(yaw));
+        var referenceAcross = Vector3.Back.Slide(referenceAlong).Normalized().Rotated(referenceAlong, -side.LateralSign * Mathf.DegToRad(ReferencePalmRollDegrees));
+
+        return new Basis(referenceAlong, referenceAcross, referenceAlong.Cross(referenceAcross));
     }
 
     internal static float TranslationScale(Skeleton3D rig)
@@ -199,8 +284,7 @@ internal sealed partial class MmdBodyMotion
             channel.Sample(frame, _scale);
 
         _root.Apply(_rig, _parent.Pose);
-        var center = _center.Pose.Around(_centerPivot) * _groove.Pose.Around(_groovePivot) * _waist.Pose.Around(_waistPivot);
-        _hip.Apply(_rig, new(center * _hip.Origin - _hip.Origin, center.Basis.GetRotationQuaternion()));
+        _hip.Apply(_rig, HipPose(_center.Pose, _groove.Pose, _waist.Pose));
         foreach (var binding in _bindings)
             binding.Apply(_rig);
         ApplyNeck();
@@ -210,37 +294,201 @@ internal sealed partial class MmdBodyMotion
         var leftFoot = _legs[0].Sample(frame, root);
         var rightFoot = _legs[1].Sample(frame, root);
         // DEVIATION: move the AA2 pelvis toward near-ground targets before its knees run out of reach.
-        var pelvisShift = FitPelvis(_legs[0].MeasureReach(leftFoot, root), _legs[1].MeasureReach(rightFoot, root));
+        var pelvisShift = FitPelvis(_legs[0].MeasureReach(leftFoot, root, frame), _legs[1].MeasureReach(rightFoot, root, frame));
         if (pelvisShift != Vector3.Zero)
             ShiftPelvis(pelvisShift);
         if (stageSupport is not null)
             SupportPelvis(stageSupport, pelvisShift);
         _legs[0].Apply(frame, leftFoot);
         _legs[1].Apply(frame, rightFoot);
+        if (_armIk.Count != 0)
+            ApplyArms(frame, root);
+        else
+            FitCloseHands();
+    }
+
+    private void FitCloseHands()
+    {
+        var leftWrist = _rig.GetBoneGlobalPose(_leftArm.Wrist.Index);
+        var rightWrist = _rig.GetBoneGlobalPose(_rightArm.Wrist.Index);
+        var gap = leftWrist.Origin - rightWrist.Origin;
+        float openWristDistance = _armLength * OpenWristDistanceFraction;
+        if (gap.LengthSquared() >= openWristDistance * openWristDistance)
+            return;
+
+        var leftShoulder = _rig.GetBoneGlobalPose(_leftArm.Arm.Index).Origin;
+        var rightShoulder = _rig.GetBoneGlobalPose(_rightArm.Arm.Index).Origin;
+        var across = (leftShoulder - rightShoulder).Normalized();
+        float order = Mathf.SmoothStep(0f, _armLength * CrossedWristFadeFraction, gap.Dot(across));
+        if (order <= 0f)
+            return;
+
+        var leftElbow = _rig.GetBoneGlobalPose(_leftArm.Elbow.Index).Origin;
+        var rightElbow = _rig.GetBoneGlobalPose(_rightArm.Elbow.Index).Origin;
+        var difference = WristProportionOffset(leftElbow - leftShoulder, leftWrist.Origin - leftElbow) -
+            WristProportionOffset(rightElbow - rightShoulder, rightWrist.Origin - rightElbow);
+        float outward = difference.Dot(across);
+        if (outward <= 0f)
+            return;
+
+        // Leave crossed wrists and isolated hand gestures to their keys. A close pair can overrun when AA2 has proportionally longer forearms.
+        float proximity = 1f - Mathf.SmoothStep(_armLength * CloseWristDistanceFraction, openWristDistance, gap.Length());
+        var shift = across * (outward * HandSeparationFit * 0.5f * order * proximity);
+        FitWrist(_leftArm, leftWrist, shift);
+        FitWrist(_rightArm, rightWrist, -shift);
+    }
+
+    private static Vector3 WristProportionOffset(Vector3 upper, Vector3 lower)
+    {
+        float upperLength = upper.Length();
+        float lowerLength = lower.Length();
+        float difference = (upperLength + lowerLength) * ReferenceUpperArmFraction - upperLength;
+
+        return (upper / upperLength - lower / lowerLength) * difference;
+    }
+
+    private void FitWrist(ArmChain chain, Transform3D wrist, Vector3 shift)
+    {
+        var parent = _rig.GetBoneGlobalPose(chain.Arm.Parent);
+        var inverse = parent.AffineInverse();
+        var shoulder = _rig.GetBonePosePosition(chain.Arm.Index);
+        var elbow = inverse * _rig.GetBoneGlobalPose(chain.Elbow.Index).Origin;
+        var hand = inverse * wrist.Origin;
+        var offset = inverse.Basis * shift;
+        var reach = hand + offset - shoulder;
+        var direction = reach.Normalized();
+        float upperLength = shoulder.DistanceTo(elbow);
+        float lowerLength = elbow.DistanceTo(hand);
+        float distance = Mathf.Clamp(reach.Length(), Mathf.Max(Mathf.Abs(upperLength - lowerLength), MinimumReach), upperLength + lowerLength);
+        float along = (upperLength * upperLength - lowerLength * lowerLength + distance * distance) / (2f * distance);
+        float radius = Mathf.Sqrt(Mathf.Max(0f, upperLength * upperLength - along * along));
+        var bend = (elbow - shoulder).Slide(direction);
+        if (bend.LengthSquared() < MinimumReach)
+            return;
+
+        AimArm(chain, parent, new(elbow, shoulder + direction * along + bend.Normalized() * radius, shoulder + direction * distance), 1f);
+        var wristParent = _rig.GetBoneGlobalPose(chain.Wrist.Parent).Basis.GetRotationQuaternion();
+        _rig.SetBonePoseRotation(chain.Wrist.Index, (wristParent.Inverse() * wrist.Basis.GetRotationQuaternion()).Normalized());
+    }
+
+    private readonly record struct ArmTargets(Vector3 CurrentElbow, Vector3 FittedElbow, Vector3 Wrist);
+
+    private void AimArm(ArmChain chain, Transform3D parent, ArmTargets targets, float weight)
+    {
+        var armBefore = _rig.GetBonePoseRotation(chain.Arm.Index);
+        var elbowBefore = _rig.GetBonePoseRotation(chain.Elbow.Index);
+        Aim(_rig, chain.Arm.Index, parent * targets.CurrentElbow, parent * targets.FittedElbow);
+        Aim(_rig, chain.Elbow.Index, _rig.GetBoneGlobalPose(chain.Wrist.Index).Origin, parent * targets.Wrist);
+        if (weight < 1f)
+        {
+            BlendJoint(_rig, chain.Arm, armBefore, weight);
+            BlendJoint(_rig, chain.Elbow, elbowBefore, weight);
+        }
+        if (chain.ElbowSkin is { } skin)
+        {
+            var turn = _rig.GetBonePoseRotation(chain.Elbow.Index) * elbowBefore.Inverse();
+            _rig.SetBonePoseRotation(skin.Index, (Quaternion.Identity.Slerp(turn, 0.5f) * _rig.GetBonePoseRotation(skin.Index)).Normalized());
+        }
+    }
+
+    private void ApplyArms(float frame, Transform3D root)
+    {
+        Vector3 chestReach = Vector3.Zero;
+        int count = 0;
+        foreach (var arm in _armIk)
+        {
+            var shift = arm.Prepare(frame, root);
+            if (arm.Weight <= 0f)
+                continue;
+
+            chestReach += shift;
+            count++;
+        }
+        if (chestReach != Vector3.Zero)
+        {
+            var parent = _rig.GetBoneGlobalPose(_chest.Parent).Basis;
+            var offset = parent.Inverse() * (chestReach / count);
+            _rig.SetBonePosePosition(_chest.Index, _rig.GetBonePosePosition(_chest.Index) + offset);
+        }
         foreach (var arm in _armIk)
             arm.Apply(frame);
+    }
+
+    private Pose HipPose(Pose center, Pose groove, Pose waist)
+    {
+        var transform = center.Around(_centerPivot) * groove.Around(_groovePivot) * waist.Around(_waistPivot);
+
+        return new(transform * _hip.Origin - _hip.Origin, transform.Basis.GetRotationQuaternion());
+    }
+
+    private Transform3D BaseBoneAt(int index, float frame)
+    {
+        int parentIndex = _rig.GetBoneParent(index);
+        var parent = parentIndex < 0 ? Transform3D.Identity : BaseBoneAt(parentIndex, frame);
+
+        return parent * LocalBoneAt(index, frame, parent.Basis);
+    }
+
+    private Transform3D LocalBoneAt(int index, float frame, Basis parentBasis)
+    {
+        Pose local;
+        if (index == _root.Index)
+            local = _root.LocalPose(_parent.At(frame, _scale));
+        else if (index == _hip.Index)
+            local = _hip.LocalPose(HipPose(_center.At(frame, _scale), _groove.At(frame, _scale), _waist.At(frame, _scale)));
+        else if (index == _spine.Index)
+        {
+            var spine = _spineMotion.At(frame, _scale);
+            local = _spine.LocalPose(FittedWaist(spine, _lowerBodyMotion.At(frame, _scale).Rotation));
+        }
+        else if (index == _chest.Index)
+        {
+            var spine = _spineMotion.At(frame, _scale);
+            var waist = FittedWaist(spine, _lowerBodyMotion.At(frame, _scale).Rotation);
+            local = _chest.LocalPose(_chestMotion.At(frame, _scale));
+            if (waist.Rotation != spine.Rotation)
+            {
+                var fitted = _spine.PoseRotation(waist.Rotation);
+                var scale = _rig.GetBonePoseScale(_spine.Index);
+                var waistBasis = new Basis(fitted) * Basis.FromScale(scale);
+                local = PreserveChestPose(new(parentBasis * waistBasis.Inverse(), scale), _spine.PoseRotation(spine.Rotation), fitted, local);
+            }
+        }
+        else if (_bindingByBone[index] is { } binding)
+            local = binding.LocalAt(frame, _scale);
+        else
+            return _rig.GetBonePose(index);
+
+        return new(new Basis(local.Rotation) * Basis.FromScale(_rig.GetBonePoseScale(index)), local.Position);
     }
 
     private void ApplySpine()
     {
         var spine = _spineMotion.Pose;
         var chest = _chestMotion.Pose;
-        var waistRotation = _fitWaist ? FitWaistRotation(spine.Rotation) : spine.Rotation;
-        var localWaist = _spine.LocalPose(spine with { Rotation = waistRotation });
+        var waist = FittedWaist(spine, _lowerBodyMotion.Pose.Rotation);
+        var localWaist = _spine.LocalPose(waist);
         var localChest = _chest.LocalPose(chest);
-        if (waistRotation != spine.Rotation)
-            localChest = PreserveChestPose(_spine.PoseRotation(spine.Rotation), localWaist.Rotation, localChest);
+        if (waist.Rotation != spine.Rotation)
+        {
+            var geometry = new WaistGeometry(_rig.GetBoneGlobalPose(_spine.Parent).Basis, _rig.GetBonePoseScale(_spine.Index));
+            localChest = PreserveChestPose(geometry, _spine.PoseRotation(spine.Rotation), localWaist.Rotation, localChest);
+        }
 
         _spine.ApplyLocal(_rig, localWaist);
         _chest.ApplyLocal(_rig, localChest);
     }
 
-    private Quaternion FitWaistRotation(Quaternion upper)
+    private Pose FittedWaist(Pose spine, Quaternion lower)
+    {
+        return _fitWaist ? spine with { Rotation = FitWaistRotation(spine.Rotation, lower) } : spine;
+    }
+
+    private Quaternion FitWaistRotation(Quaternion upper, Quaternion lower)
     {
         if (_hasLowerBodyRotation)
         {
             // DEVIATION: the AA2 waist connects the independently keyed MMD hips and chest.
-            var lower = _lowerBodyMotion.Pose.Rotation;
             float alignment = upper.Dot(lower);
             // The shortest route between the two rotations changes at a half turn.
             float weight = WaistBlendFraction * Mathf.SmoothStep(0f, FullWaistBlendAlignmentSquared, alignment * alignment);
@@ -260,12 +508,13 @@ internal sealed partial class MmdBodyMotion
         return yaw * bend.Slerp(Quaternion.Identity, bendWeight);
     }
 
-    private Pose PreserveChestPose(Quaternion authoredWaistRotation, Quaternion fittedWaistRotation, Pose chest)
+    private readonly record struct WaistGeometry(Basis ParentBasis, Vector3 Scale);
+
+    private static Pose PreserveChestPose(WaistGeometry geometry, Quaternion authoredWaistRotation, Quaternion fittedWaistRotation, Pose chest)
     {
-        var parentBasis = _rig.GetBoneGlobalPose(_spine.Parent).Basis;
-        var waistScale = Basis.FromScale(_rig.GetBonePoseScale(_spine.Index));
-        var authoredWaist = parentBasis * new Basis(authoredWaistRotation) * waistScale;
-        var posedWaist = parentBasis * new Basis(fittedWaistRotation) * waistScale;
+        var waistScale = Basis.FromScale(geometry.Scale);
+        var authoredWaist = geometry.ParentBasis * new Basis(authoredWaistRotation) * waistScale;
+        var posedWaist = geometry.ParentBasis * new Basis(fittedWaistRotation) * waistScale;
         var inverse = posedWaist.Inverse();
 
         // Changing the waist pivot must preserve the chest's path through the character's nonuniform figure scale.
@@ -389,8 +638,16 @@ internal sealed partial class MmdBodyMotion
     {
         internal Pose Sample()
         {
-            var pose = Channel.Pose;
+            return WithPivot(Channel.Pose);
+        }
 
+        internal Pose At(float frame, float scale)
+        {
+            return WithPivot(Channel.At(frame, scale));
+        }
+
+        private Pose WithPivot(Pose pose)
+        {
             return pose with { Position = pose.Position + pose.Rotation * Offset - Offset };
         }
     }
@@ -432,12 +689,21 @@ internal sealed partial class MmdBodyMotion
 
         internal void Sample(float frame, float scale)
         {
-            var pose = track!.Sample(frame);
-            Pose = new(ToScenePosition(pose.Position) * scale, ToSceneRotation(pose.Rotation));
+            Pose = At(frame, scale);
+        }
+
+        internal Pose At(float frame, float scale)
+        {
+            if (track is null)
+                return Pose.Identity;
+
+            var pose = track.Sample(frame);
+
+            return new(ToScenePosition(pose.Position) * scale, ToSceneRotation(pose.Rotation));
         }
     }
 
-    private readonly record struct Influence(Channel Channel, float Weight)
+    private readonly record struct Influence(Channel Channel, float Weight, Vector3 CurlSplayAxis = default)
     {
         public static implicit operator Influence(Channel channel)
         {
@@ -446,7 +712,24 @@ internal sealed partial class MmdBodyMotion
 
         internal Pose Sample()
         {
-            var pose = Channel.Pose;
+            return Weighted(Channel.Pose);
+        }
+
+        internal Pose At(float frame, float scale)
+        {
+            return Weighted(Channel.At(frame, scale));
+        }
+
+        private Pose Weighted(Pose pose)
+        {
+            if (CurlSplayAxis != Vector3.Zero)
+            {
+                float curl = 2f * Mathf.Atan2(Mathf.Abs(pose.Rotation.Z), Mathf.Abs(pose.Rotation.W));
+                float amount = Mathf.Min(1f, curl / Mathf.DegToRad(IndexSplayFullCurlDegrees));
+
+                return new(Vector3.Zero, new Quaternion(CurlSplayAxis, Mathf.DegToRad(IndexSplayDegrees) * (Weight * amount)));
+            }
+
             if (Weight == 1f)
                 return pose;
 
@@ -460,6 +743,7 @@ internal sealed partial class MmdBodyMotion
     private sealed class Binding(Joint joint, Calibration calibration, Influence[] influences, PivotMotion? upstream = null)
     {
         private readonly Quaternion _parentInverse = calibration.Parent.Inverse();
+        internal int Index => joint.Index;
 
         internal void Apply(Skeleton3D rig)
         {
@@ -467,7 +751,21 @@ internal sealed partial class MmdBodyMotion
             foreach (var influence in influences)
                 pose *= influence.Sample();
 
-            joint.Apply(rig, new(_parentInverse * pose.Position, _parentInverse * pose.Rotation * calibration.Bone));
+            joint.ApplyLocal(rig, CalibratedLocal(pose));
+        }
+
+        internal Pose LocalAt(float frame, float scale)
+        {
+            var pose = upstream?.At(frame, scale) ?? Pose.Identity;
+            foreach (var influence in influences)
+                pose *= influence.At(frame, scale);
+
+            return CalibratedLocal(pose);
+        }
+
+        private Pose CalibratedLocal(Pose pose)
+        {
+            return joint.LocalPose(new(_parentInverse * pose.Position, _parentInverse * pose.Rotation * calibration.Bone));
         }
     }
 
@@ -573,24 +871,146 @@ internal sealed partial class MmdBodyMotion
         rig.SetBonePoseRotation(joint, (correction * rig.GetBonePoseRotation(joint)).Normalized());
     }
 
-    private readonly record struct ArmChain(Joint Arm, Joint Elbow, Joint Wrist, Joint? ElbowSkin);
+    private static void BlendJoint(Skeleton3D rig, Joint joint, Quaternion direct, float weight)
+    {
+        rig.SetBonePoseRotation(joint.Index, direct.Slerp(rig.GetBonePoseRotation(joint.Index), weight).Normalized());
+    }
+
+    private readonly record struct BendPlane(Vector3 Axis, Vector3 Keyed, Vector3 Forward, Quaternion ParentRotation);
+
+    private static Vector3 FitBendPlane(BendPlane plane, float frame, Func<float, Vector3> sample, Vector2 confidence)
+    {
+        const float interval = 0.25f;
+        const int searchSteps = 12;
+        float strength = plane.Keyed.Length();
+        if (strength >= confidence.Y)
+            return plane.Keyed / strength;
+
+        var inverse = plane.ParentRotation.Inverse();
+        float beforeFrame = frame;
+        float afterFrame = frame;
+        float grid = Mathf.Floor(frame / interval) * interval;
+        Vector3 before = Find(grid, -interval);
+        Vector3 after = Find(grid + interval, interval);
+        Vector3 stable;
+        if (before != Vector3.Zero && after != Vector3.Zero)
+        {
+            float t = Mathf.SmoothStep(beforeFrame, afterFrame, frame);
+            stable = before.Rotated(plane.Axis, before.SignedAngleTo(after, plane.Axis) * t);
+        }
+        else if (before != Vector3.Zero || after != Vector3.Zero)
+        {
+            stable = before != Vector3.Zero ? before : after;
+        }
+        else
+        {
+            stable = plane.Forward.Slide(plane.Axis).Normalized();
+            if (stable == Vector3.Zero)
+            {
+                stable[(int)plane.Axis.Abs().MinAxisIndex()] = 1f;
+                stable = stable.Slide(plane.Axis).Normalized();
+            }
+        }
+
+        float weight = Mathf.SmoothStep(confidence.X, confidence.Y, strength);
+
+        return weight <= 0f ? stable : stable.Rotated(plane.Axis, stable.SignedAngleTo(plane.Keyed / strength, plane.Axis) * weight);
+
+        Vector3 Find(float first, float delta)
+        {
+            for (int step = 0; step < searchSteps; step++)
+            {
+                float candidateFrame = first + delta * step;
+                if (candidateFrame < 0f)
+                    break;
+
+                var candidate = sample(candidateFrame);
+                if (candidate.LengthSquared() < confidence.Y * confidence.Y)
+                    continue;
+
+                var projected = (inverse * candidate).Slide(plane.Axis);
+                if (projected.LengthSquared() < MinimumReach)
+                    continue;
+
+                if (delta < 0f)
+                    beforeFrame = candidateFrame;
+                else
+                    afterFrame = candidateFrame;
+
+                return projected.Normalized();
+            }
+
+            return Vector3.Zero;
+        }
+    }
+
+    private readonly record struct ArmChain(Joint Collar, Joint Arm, Joint Elbow, Joint Wrist, Joint? ElbowSkin)
+    {
+        internal float RestLength => Arm.Origin.DistanceTo(Elbow.Origin) + Elbow.Origin.DistanceTo(Wrist.Origin);
+    }
     private readonly record struct ArmTarget(Vector3 Origin, Channel Channel);
 
-    private sealed class ArmIk(Skeleton3D rig, ArmChain chain, ArmTarget target, VmdMotion.IkTrack? enabled)
+    private sealed class ArmIk(MmdBodyMotion body, ArmChain chain, ArmTarget target, VmdMotion.IkTrack? enabled)
     {
+        private readonly Skeleton3D _rig = body._rig;
+        private Func<float, Vector3>? _bendSample;
+        private Vector3 _targetPosition;
+        internal float Weight { get; private set; }
         internal int SwitchCount => enabled is null ? 0 : 1;
         internal int LastSwitchFrame => enabled?.LastFrame ?? 0;
+        internal Vector3 Prepare(float frame, Transform3D root)
+        {
+            Weight = enabled?.FitWeight(frame) ?? 1f;
+            if (Weight <= 0f)
+                return Vector3.Zero;
+
+            var rig = _rig;
+            _targetPosition = root * (target.Origin + target.Channel.Pose.Position);
+            var parent = rig.GetBoneGlobalPose(chain.Arm.Parent);
+            var inverse = parent.AffineInverse();
+            var shoulder = rig.GetBonePosePosition(chain.Arm.Index);
+            var elbow = inverse * rig.GetBoneGlobalPose(chain.Elbow.Index).Origin;
+            var wrist = inverse * rig.GetBoneGlobalPose(chain.Wrist.Index).Origin;
+            float length = shoulder.DistanceTo(elbow) + elbow.DistanceTo(wrist);
+            var reach = inverse * _targetPosition - shoulder;
+            float distance = reach.Length();
+            float excess = distance - length * ArmReachReserve;
+            if (excess <= 0f)
+                return Vector3.Zero;
+
+            var clavicleParent = rig.GetBoneGlobalPose(chain.Collar.Parent).AffineInverse();
+            var pivot = rig.GetBonePosePosition(chain.Collar.Index);
+            var current = clavicleParent * (parent * shoulder) - pivot;
+            var motion = parent.Basis * (reach * (excess / distance));
+            var desired = current + clavicleParent.Basis * motion;
+            var swing = new Quaternion(current.Normalized(), desired.Normalized());
+            float angle = Quaternion.Identity.AngleTo(swing);
+            if (angle > MinimumReach)
+            {
+                float fit = Mathf.Min(1f, MaximumShoulderSwing / angle) * Weight;
+                var rotation = Quaternion.Identity.Slerp(swing, fit) * rig.GetBonePoseRotation(chain.Collar.Index);
+                rig.SetBonePoseRotation(chain.Collar.Index, rotation.Normalized());
+            }
+
+            var fittedParent = rig.GetBoneGlobalPose(chain.Arm.Parent);
+            var remaining = fittedParent.AffineInverse() * _targetPosition - shoulder;
+            float residual = Mathf.Max(0f, remaining.Length() - length);
+
+            return fittedParent.Basis * (remaining.Normalized() * (Mathf.Min(residual, length * MaximumChestReachFraction) * Weight));
+        }
+
         internal void Apply(float frame)
         {
-            if (enabled?.Sample(frame) == false)
+            if (Weight <= 0f)
                 return;
 
+            var rig = _rig;
             var parent = rig.GetBoneGlobalPose(chain.Arm.Parent);
             var inverse = parent.AffineInverse();
             var arm = rig.GetBonePosePosition(chain.Arm.Index);
             var elbow = inverse * rig.GetBoneGlobalPose(chain.Elbow.Index).Origin;
             var wrist = inverse * rig.GetBoneGlobalPose(chain.Wrist.Index).Origin;
-            var reach = inverse * (target.Origin + target.Channel.Pose.Position) - arm;
+            var reach = inverse * _targetPosition - arm;
             float distance = reach.Length();
             Vector3 direction = distance > MinimumReach ? reach / distance : (wrist - arm).Normalized();
             float armLength = arm.DistanceTo(elbow);
@@ -598,22 +1018,24 @@ internal sealed partial class MmdBodyMotion
             float bounded = Mathf.Clamp(distance, Mathf.Max(Mathf.Abs(armLength - forearmLength), MinimumReach), armLength + forearmLength);
             float along = (armLength * armLength - forearmLength * forearmLength + bounded * bounded) / (2f * bounded);
             float perpendicular = Mathf.Sqrt(Mathf.Max(armLength * armLength - along * along, 0f));
-            Vector3 bend = (elbow - arm).Slide(direction);
-            if (bend.LengthSquared() < MinimumReach)
-            {
-                bend = (inverse.Basis * Vector3.Forward).Slide(direction);
-                if (bend.LengthSquared() < MinimumReach)
-                    bend[(int)direction.Abs().MinAxisIndex()] = 1f;
-            }
+            Vector3 bend = (elbow - arm).Normalized().Slide(direction);
+            if (bend.LengthSquared() < ReliableBend * ReliableBend)
+                bend = FitBendPlane(new(direction, bend, inverse.Basis * Vector3.Forward, parent.Basis.GetRotationQuaternion()), frame, _bendSample ??= BendAt, BendConfidence);
 
-            Aim(rig, chain.Arm.Index, parent * elbow, parent * (arm + direction * along + bend.Normalized() * perpendicular));
-            var elbowBefore = rig.GetBonePoseRotation(chain.Elbow.Index);
-            Aim(rig, chain.Elbow.Index, rig.GetBoneGlobalPose(chain.Wrist.Index).Origin, parent * (arm + direction * bounded));
-            if (chain.ElbowSkin is { } skin)
-            {
-                var turn = rig.GetBonePoseRotation(chain.Elbow.Index) * elbowBefore.Inverse();
-                rig.SetBonePoseRotation(skin.Index, (Quaternion.Identity.Slerp(turn, 0.5f) * rig.GetBonePoseRotation(skin.Index)).Normalized());
-            }
+            var targets = new ArmTargets(elbow, arm + direction * along + bend.Normalized() * perpendicular, arm + direction * bounded);
+            body.AimArm(chain, parent, targets, Weight);
+        }
+
+        private Vector3 BendAt(float frame)
+        {
+            var parent = body.BaseBoneAt(chain.Arm.Parent, frame);
+            var inverse = parent.AffineInverse();
+            var arm = body.LocalBoneAt(chain.Arm.Index, frame, parent.Basis).Origin;
+            var elbow = inverse * body.BaseBoneAt(chain.Elbow.Index, frame).Origin;
+            var root = body._parent.At(frame, body._scale).Around(body._root.Origin);
+            var reach = inverse * (root * (target.Origin + target.Channel.At(frame, body._scale).Position)) - arm;
+
+            return parent.Basis.GetRotationQuaternion() * (elbow - arm).Normalized().Slide(reach.Normalized());
         }
     }
 }
