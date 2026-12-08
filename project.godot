@@ -57,3 +57,15 @@ menu_back={
 rendering_device/fallback_to_opengl3=false
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=3
+
+[shader_globals]
+
+poser_star_phase={
+"type": "float",
+"value": 0.0
+}
+
+poser_ambient_light={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
+}

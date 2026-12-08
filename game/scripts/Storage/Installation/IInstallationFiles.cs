@@ -25,6 +25,11 @@ internal interface IInstallationFiles
 
 internal static class InstallationFileExtensions
 {
+    internal static string GetRebornDirectory(this IInstallationFiles files)
+    {
+        return Path.Combine(Path.GetDirectoryName(files.DataDirectory) ?? "", "AAReborn");
+    }
+
     internal static IEnumerable<string> FilesIn(this IInstallationFiles files, string directory)
     {
         return files.List(directory).Where(entry => !entry.IsDirectory).Select(entry => entry.Path);

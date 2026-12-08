@@ -1,0 +1,8 @@
+Poser moon texture
+
+NASA's Scientific Visualization Studio, Ernie Wright
+Moon Phase and Libration, 2025, frame 0311 (north up).
+https://svs.gsfc.nasa.gov/5415/
+https://svs.gsfc.nasa.gov/vis/a000000/a005400/a005415/frames/730x730_1x1_30p/moon.0311.jpg
+
+The lunar disc was cropped and resized for use in the Poser sky.

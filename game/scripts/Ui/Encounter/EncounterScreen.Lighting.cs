@@ -30,7 +30,8 @@ public partial class EncounterScreen
 
         GameSettings.Instance.ValueChanged -= ApplyLiveSettings;
         // 483F70 unloads the actor rigs through 514810, which clears their hit effects.
-        _liquidMember.Liquid.Clear();
+        _actors.Initiator.Liquid.Clear();
+        _actors.Recipient.Liquid.Clear();
         _lighting.Source.Changed -= ApplyShadowLight;
     }
 }

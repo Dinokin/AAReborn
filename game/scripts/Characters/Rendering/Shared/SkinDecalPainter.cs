@@ -127,7 +127,7 @@ internal sealed class SkinDecalPainter(CardModelOverrides? overrides)
         foreach (string name in names)
         {
             _sources.Add(name, default);
-            if (SkinDecalCatalog.Read(name, overrides) is not { } bytes || CharacterTextureFormat.DecodeImage(name, bytes) is not { } source)
+            if (SkinDecalCatalog.Read(name, overrides) is not { } bytes || CharacterTextureFormat.DecodeImage(name, bytes, normalizeDds: true) is not { } source)
                 continue;
 
             var size = source.GetSize();

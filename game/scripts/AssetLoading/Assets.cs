@@ -4,6 +4,7 @@ using AAReborn.Audio;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Archives;
+using AAReborn.Formats.Original.Textures;
 using AAReborn.Settings;
 using AAReborn.Storage.Installation;
 using AAReborn.Storage.Settings;
@@ -48,6 +49,7 @@ public partial class Assets : Node
 
     internal event Action? Closing;
     internal event Action<OriginalSettingsFormat>? Mounted;
+    internal event Action<string>? MissingAsset;
     internal Task<string?> MountTask { get; private set; } = Task.FromResult<string?>(null);
     private sealed record PreparedMount(Installation Reader, byte[]? TitleArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
     private sealed record MountRequest(CancellationTokenSource Stop, Task<PreparedMount> Preparation, AssetByteCache Cache);
@@ -117,7 +119,7 @@ public partial class Assets : Node
 
         return GetAsset(textureCache, textureCacheKey, installation =>
         {
-            var textureBytes = installation.Read(pack, name);
+            var textureBytes = ReportIfMissing(installation.Read(pack, name), name, pack);
 
             return DecodeTexture(textureBytes, name);
         });
@@ -155,7 +157,7 @@ public partial class Assets : Node
         {
             var cardArtBytes = installation.Read("jg2e06_00_00", name) ?? installation.ReadRegisteredMember("jg2p05_", name);
 
-            return DecodeTexture(cardArtBytes, name);
+            return DecodeTexture(ReportIfMissing(cardArtBytes, name), name);
         });
     }
 
@@ -176,14 +178,26 @@ public partial class Assets : Node
 
     internal byte[]? ReadMember(string pack, string name)
     {
-        var bytes = _installation?.Read(pack, name);
+        return ReadMember(pack, name, optional: false);
+    }
+
+    internal byte[]? ReadOptionalMember(string pack, string name)
+    {
+        return ReadMember(pack, name, optional: true);
+    }
+
+    internal byte[]? ReadMember(string pack, string name, bool optional)
+    {
+        var bytes = ReportIfMissing(_installation?.Read(pack, name), name, pack, optional);
 
         return TrackCreatorRead("member", pack, name, bytes);
     }
 
     internal byte[]? ReadPackedMember(string pack, string name)
     {
-        return TrackCreatorRead("packedMember", pack, name, _installation?.ReadPackedMember(pack, name));
+        var bytes = ReportIfMissing(_installation?.ReadPackedMember(pack, name), name, pack);
+
+        return TrackCreatorRead("packedMember", pack, name, bytes);
     }
 
     internal IEnumerable<string> PackedMemberNames(string pack, bool exact = true)
@@ -198,7 +212,12 @@ public partial class Assets : Node
 
     internal byte[]? ReadRegisteredMember(string packPrefix, string name)
     {
-        var bytes = _installation?.ReadRegisteredMember(packPrefix, name);
+        return ReadRegisteredMember(packPrefix, name, optional: false);
+    }
+
+    internal byte[]? ReadRegisteredMember(string packPrefix, string name, bool optional)
+    {
+        var bytes = ReportIfMissing(_installation?.ReadRegisteredMember(packPrefix, name), name, optional: optional);
 
         return TrackCreatorRead("registered", packPrefix, name, bytes);
     }
@@ -215,13 +234,33 @@ public partial class Assets : Node
         return _installation?.MemberNames(packPrefix) ?? [];
     }
 
-    internal byte[]? ReadClothingPattern(int slot, int pattern, bool skirt)
+    internal AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt)
     {
-        var patternStyleKey = slot.ToString();
-        var patternDependencyName = $"{pattern}{(skirt ? 's' : 'u')}";
-        var bytes = _installation?.ReadClothingPattern(slot, pattern, skirt);
+        var file = _installation?.ReadClothingPattern(slot, pattern, skirt);
+        _creatorCapture?.Record("pattern", slot.ToString(), $"{pattern}{(skirt ? 's' : 'u')}", file?.Bytes);
+        if (file is null && MissingAsset is not null)
+            ReportMissingAsset(string.Create(CultureInfo.InvariantCulture, $"texture/{ClothingPatternDirectoryName(slot, skirt)}/tx_{pattern:D3}.*"));
 
-        return TrackCreatorRead("pattern", patternStyleKey, patternDependencyName, bytes);
+        return file;
+    }
+
+    private static string ClothingPatternDirectoryName(int slot, bool skirt)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"{(skirt ? "skirt" : "sitagi")}{slot:D2}");
+    }
+
+    private byte[]? ReportIfMissing(byte[]? bytes, string name, string? folder = null, bool optional = false)
+    {
+        if (bytes is null && !optional)
+            ReportMissingAsset(name, folder);
+
+        return bytes;
+    }
+
+    internal void ReportMissingAsset(string name, string? folder = null)
+    {
+        if (_installation is not null && MissingAsset is { } report)
+            report(folder is null ? name : $"{folder}/{name}");
     }
 
     internal IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)
@@ -245,7 +284,7 @@ public partial class Assets : Node
         {
             var soundBytes = installation.Read(AudioPack, name) ?? installation.ReadRegisteredMember("jg2p07_", name);
 
-            return installation.Decode(soundBytes, name);
+            return installation.Decode(ReportIfMissing(soundBytes, name), name);
         });
     }
 
@@ -265,6 +304,9 @@ public partial class Assets : Node
 
             var waveName = Path.ChangeExtension(name, ".wav");
             var waveBytes = installation.Read(AudioPack, waveName);
+
+            if (bytes is null && waveBytes is null)
+                ReportMissingAsset(name, AudioPack);
 
             return installation.Decode(waveBytes, waveName);
         });
@@ -296,13 +338,13 @@ public partial class Assets : Node
     internal AudioStream? VoiceAsset(string pack, string member)
     {
         if (_classVoices is { } voices)
-            return voices.LoadClip(_installation!, new(pack, member)).Stream;
+            return voices.LoadClip(_installation!, new(pack, member), reportMissingTo: this).Stream;
 
         return GetAsset(_menuVoices, $"{pack}/{member}", Load);
 
         AudioStream? Load(Installation installation)
         {
-            return installation.Decode(installation.ReadVoice(pack, member), member);
+            return installation.Decode(ReportIfMissing(installation.ReadVoice(pack, member), member, pack), member);
         }
     }
 
@@ -511,15 +553,8 @@ public partial class Assets : Node
 
         try
         {
-            var extension = Path.GetExtension(name).ToLowerInvariant();
-            var error = extension switch
-            {
-                ".bmp" => image.LoadBmpFromBuffer(bytes),
-                ".tga" => image.LoadTgaFromBuffer(bytes),
-                ".png" => image.LoadPngFromBuffer(bytes),
-                ".dds" => image.LoadDdsFromBuffer(bytes),
-                _ => Error.FileUnrecognized
-            };
+            string extension = CharacterTextureFormat.Extension(name, bytes);
+            var error = extension == ".bmp" ? image.LoadBmpFromBuffer(bytes) : CharacterTextureFormat.Load(image, extension, bytes, normalizeDds: true);
             if (error != Error.Ok)
                 throw new InvalidDataException($"Could not decode {name} ({error}).");
 
@@ -646,9 +681,7 @@ public partial class Assets : Node
 
         private string ClothingPatternDirectory(int slot, bool skirt)
         {
-            FormattableString patternDirectoryFormat = $"{(skirt ? "skirt" : "sitagi")}{slot:D2}";
-            var patternDirectoryName = FormattableString.Invariant(patternDirectoryFormat);
-
+            var patternDirectoryName = ClothingPatternDirectoryName(slot, skirt);
             var relative = $"texture/{patternDirectoryName}";
 
             return ResolveLoosePath(DataPath, relative) ?? Path.Combine(DataPath, "texture", patternDirectoryName);
@@ -659,30 +692,53 @@ public partial class Assets : Node
             return skirt ? "スカート_" : "下着_";
         }
 
-        public byte[]? ReadClothingPattern(int slot, int pattern, bool skirt)
+        public AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt)
         {
-            var directory = ClothingPatternDirectory(slot, skirt);
-            FormattableString pngPattern = $"tx_{pattern:D3}.png";
-            var pngName = FormattableString.Invariant(pngPattern);
-            var bitmapPrefix = ClothingPatternPrefix(skirt);
-            FormattableString bitmapPattern = $"{bitmapPrefix}{pattern:D3}.bmp";
-            var bitmapName = FormattableString.Invariant(bitmapPattern);
-            string[] names = [pngName, bitmapName];
-            foreach (var name in names)
-            {
-                var path = Path.Combine(directory, name);
-                if (Files.FileExists(path))
-                    return ReadLoose(path);
+            string directory = ClothingPatternDirectory(slot, skirt);
+            string digits = pattern.ToString("D3", CultureInfo.InvariantCulture);
+            string modStem = "tx_" + digits;
+            string nativeStem = ClothingPatternPrefix(skirt) + digits;
+            string png = Path.Combine(directory, modStem + ".png");
+            if (ReadLoose(png) is { } pngBytes)
+                return new(png, pngBytes);
 
-                if (!OperatingSystem.IsWindows() && Files.DirectoryExists(directory))
+            string bitmap = Path.Combine(directory, nativeStem + ".bmp");
+            if (OperatingSystem.IsWindows() && ReadLoose(bitmap) is { } bitmapBytes)
+                return new(bitmap, bitmapBytes);
+            if (!Files.DirectoryExists(directory))
+                return null;
+
+            const int legacyPngPriority = -2;
+            const int legacyBitmapPriority = -1;
+            string? selected = null;
+            int bestPriority = int.MaxValue;
+            foreach (string path in Files.FilesIn(directory))
+            {
+                var stem = Path.GetFileNameWithoutExtension(path.AsSpan());
+                bool mod = stem.Equals(modStem, StringComparison.OrdinalIgnoreCase);
+                if (!mod && !stem.Equals(nativeStem, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var extension = Path.GetExtension(path.AsSpan());
+                int priority = CharacterTextureFormat.ExtensionPriority(extension);
+                if (priority == CharacterTextureFormat.Extensions.Length)
+                    continue;
+
+                if (mod && extension.Equals(".png", StringComparison.OrdinalIgnoreCase))
+                    priority = legacyPngPriority;
+                else if (!mod && extension.Equals(".bmp", StringComparison.OrdinalIgnoreCase))
+                    priority = legacyBitmapPriority;
+                else if (!mod)
+                    priority += CharacterTextureFormat.Extensions.Length;
+
+                if (priority < bestPriority)
                 {
-                    var match = Files.FilesIn(directory).FirstOrDefault(file => Path.GetFileName(file).Equals(name, StringComparison.OrdinalIgnoreCase));
-                    if (match is not null)
-                        return ReadLoose(match);
+                    selected = path;
+                    bestPriority = priority;
                 }
             }
 
-            return null;
+            return selected is not null && ReadLoose(selected) is { } bytes ? new(selected, bytes) : null;
         }
 
         public IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)
@@ -695,19 +751,10 @@ public partial class Assets : Node
             foreach (var path in Files.FilesIn(directory))
             {
                 var stem = Path.GetFileNameWithoutExtension(path);
-                var extension = Path.GetExtension(path).ToLowerInvariant();
-                string prefix;
-                switch (extension)
-                {
-                    case ".png":
-                        prefix = "tx_";
-                        break;
-                    case ".bmp":
-                        prefix = ClothingPatternPrefix(skirt);
-                        break;
-                    default:
-                        continue;
-                }
+                if (!CharacterTextureFormat.IsSupported(path))
+                    continue;
+
+                string prefix = stem.StartsWith("tx_", StringComparison.OrdinalIgnoreCase) ? "tx_" : ClothingPatternPrefix(skirt);
 
                 if (stem.Length == prefix.Length + PatternIdDigits && stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 {

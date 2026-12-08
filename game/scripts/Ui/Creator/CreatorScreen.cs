@@ -55,9 +55,9 @@ public partial class CreatorScreen : Control
     private const int PreviewUnderwearPart = 6;
     private const int DefaultTextFontSize = 12;
     private const int ThumbnailCaptionFontSize = 11;
-    private const int TitleFontSize = 15;
+    internal const int TitleFontSize = 15;
     private const int PanelCornerRadius = 6;
-    private const int PanelHorizontalMargin = 8;
+    internal const int PanelHorizontalMargin = 8;
     private const int PanelVerticalMargin = 4;
     private const int PanelBorderWidth = 1;
     private static readonly Vector2I UnsavedDialogSize = new(300, 90);
@@ -74,7 +74,7 @@ public partial class CreatorScreen : Control
     }
 
     private CharacterPreview _preview = null!;
-    private Panel _inspectorPanel = null!;
+    private EditorInspector _inspectorPanel = null!;
     private VBoxContainer _properties = null!;
     private TextureRect _previewBackdrop = null!;
     private GradientTexture2D _previewBackdropFallback = null!;
@@ -109,13 +109,13 @@ public partial class CreatorScreen : Control
     private static readonly Color Surface = new("242426");
     private static readonly Color ControlFill = new("303033");
     private static readonly Color SubtleBorder = new("454446");
-    private static readonly Color InputFill = new("1b1b1d");
+    internal static readonly Color InputFill = new("1b1b1d");
     private static readonly Color ControlBorder = new("585653");
     private static readonly Color SelectionFill = new("584834");
-    private static readonly Color Accent = new(AccentHex);
-    private static readonly Color Ink = new(InkHex);
+    internal static readonly Color Accent = new(AccentHex);
+    internal static readonly Color Ink = new(InkHex);
     private static readonly Color InkOnAccent = new("241d16");
-    private static readonly Color Muted = new("bdbab5");
+    internal static readonly Color Muted = new("bdbab5");
     private static readonly Color DisabledInk = new("908e8c");
     private static readonly Color Track = new("5d5a57");
     private static readonly Color SectionHeader = new("1a191b");
@@ -123,28 +123,33 @@ public partial class CreatorScreen : Control
 
     public override void _Ready()
     {
-        var window = GetWindow();
-        float previousScale = window.ContentScaleFactor;
-        UpdateUiScale(window);
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         BuildChrome();
-        Resized += Layout;
-        window.SizeChanged += ResizeCreator;
-        TreeExiting += RestoreWindowScale;
+        BindEditorLayout(this, Layout);
         TreeExiting += ReleaseThumbnailResources;
         TreeExiting += () => CloseCreatorPopover(false);
-        Layout();
+    }
 
-        void ResizeCreator()
+    internal static void BindEditorLayout(Control screen, Action layout)
+    {
+        var window = screen.GetWindow();
+        float previousScale = window.ContentScaleFactor;
+        UpdateUiScale(window);
+        screen.Resized += layout;
+        window.SizeChanged += ResizeEditor;
+        screen.TreeExiting += RestoreWindowScale;
+        layout();
+
+        void ResizeEditor()
         {
             UpdateUiScale(window);
-            Layout();
+            layout();
         }
 
         void RestoreWindowScale()
         {
-            window.SizeChanged -= ResizeCreator;
-            Resized -= Layout;
+            window.SizeChanged -= ResizeEditor;
+            screen.Resized -= layout;
             window.ContentScaleFactor = previousScale;
         }
     }
@@ -321,7 +326,7 @@ public partial class CreatorScreen : Control
         var appearance = VisibleSkinDecals(member.Appearance);
         if (!ReferenceEquals(appearance, member.Appearance))
             member = member with { Appearance = appearance };
-        _preview.Display(member, _useCase, reset, outdoorShoes: _previewOutdoorShoes, previewOutfit: PreviewOutfit());
+        _preview.Display(member, _useCase, reset, outdoorShoes: _previewOutdoorShoes, previewOutfit: CharacterModel.EncounterOutfit.ForPreview((ClothingPreviewState)_clothingState));
         for (int index = 0; index < _outfitGroups.Count; index++)
             if (!_outfitGroups[index].ShowInPreview)
                 _preview.SetOutfitPreviewVisible(index, false);
@@ -501,7 +506,7 @@ public partial class CreatorScreen : Control
         }
     }
 
-    private static Label Text(Node parent, string text, int? fontSize = null)
+    internal static Label Text(Node parent, string text, int? fontSize = null)
     {
         var label = new Label
         {
@@ -514,7 +519,7 @@ public partial class CreatorScreen : Control
         return label;
     }
 
-    private static StyleBoxFlat Box(Color color, Color? border = null)
+    internal static StyleBoxFlat Box(Color color, Color? border = null)
     {
         var style = new StyleBoxFlat
         {

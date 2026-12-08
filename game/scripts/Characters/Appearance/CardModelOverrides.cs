@@ -125,15 +125,17 @@ internal sealed partial class CardModelOverrides
 
         string folder = kind == ExternalTextureKind.Highlight ? "hilight" : "eye";
         string path = $"texture/{folder}/{name}";
-        byte[]? bytes = ReadLooseAsset(path) ?? CharacterExternalTextures.ReadPackedIris(path);
+        byte[]? bytes = ReadLooseAsset(path, optional: true) ?? CharacterExternalTextures.ReadPackedIris(path);
+        if (bytes is null)
+            Assets.Instance?.ReportMissingAsset(path);
 
         return bytes is null ? null : new AssetFile(name, bytes);
     }
 
-    private byte[]? ReadOverride(string name)
+    private byte[]? ReadOverride(string name, bool optional = false)
     {
         string path = $"override/{name}";
 
-        return ReadLooseAsset(path);
+        return ReadLooseAsset(path, optional);
     }
 }

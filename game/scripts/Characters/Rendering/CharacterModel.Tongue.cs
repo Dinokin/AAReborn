@@ -118,11 +118,19 @@ internal sealed partial class CharacterTongue : Node3D
     private Dictionary<string, Transform3D> _locals = null!;
     private Transform3D _head;
     private CharacterFaceExpression _state;
+    private TongueJoint[] _joints = [];
     private float _mouth;
     private float _width = 1;
     private int _widthBone;
     private Vector3 _extensionTravel;
     private float _extension;
+    private Basis _motionAxes = Basis.Identity;
+    private Basis _motionTranslationAxes = Basis.Identity;
+    private Transform3D? _motion;
+
+    private readonly record struct TongueJoint(string Name, bool Root);
+
+    internal bool SupportsMotion => _widthBone >= 0;
 
     internal void Configure(
         Skeleton3D rig,
@@ -135,17 +143,25 @@ internal sealed partial class CharacterTongue : Node3D
         _locals = locals;
         _head = head;
         int boneCount = rig.GetBoneCount();
-        _widthBone = Enumerable.Range(0, boneCount).FirstOrDefault(
-            bone => rig.GetBoneName(bone).ToString().EndsWith("_J_sita00", StringComparison.Ordinal),
-            NoBone);
+        _joints = new TongueJoint[boneCount];
+        _widthBone = NoBone;
+        for (int bone = 0; bone < boneCount; bone++)
+        {
+            string name = rig.GetBoneName(bone);
+            _joints[bone] = new(name, rig.GetBoneParent(bone) < 0);
+            if (name.EndsWith("_J_sita00", StringComparison.Ordinal))
+                _widthBone = bone;
+        }
         if (_widthBone >= 0)
         {
-            int tip = _rig.FindBone(_rig.GetBoneName(_widthBone).ToString().Replace("sita00", "sita06", StringComparison.Ordinal));
+            var parent = _rig.GetBoneGlobalRest(_rig.GetBoneParent(_widthBone));
+            _motionAxes = parent.Basis.Orthonormalized().Transposed() * head.Basis.Orthonormalized();
+            _motionTranslationAxes = parent.Basis.Inverse() * head.Basis.Orthonormalized();
+            int tip = _rig.FindBone(_joints[_widthBone].Name.Replace("sita00", "sita06", StringComparison.Ordinal));
             if (tip >= 0)
             {
                 var root = _rig.GetBoneGlobalRest(_widthBone);
                 float length = root.Origin.DistanceTo(_rig.GetBoneGlobalRest(tip).Origin);
-                var parent = _rig.GetBoneGlobalRest(_rig.GetBoneParent(_widthBone));
                 _extensionTravel = parent.Basis.Inverse() * (_head.Basis * new Vector3(0, -.30f, 1) * length);
             }
         }
@@ -158,21 +174,21 @@ internal sealed partial class CharacterTongue : Node3D
         Apply(mouth);
     }
 
-    internal void Apply(float mouth, float extension = 0)
+    internal void Apply(float mouth, float extension = 0, Transform3D? motion = null)
     {
+        _motion = motion;
         _extension = extension;
         _mouth = mouth;
         float coordinate = _state.TimedMouthStart.HasValue ? mouth
             : _state.Mouth * ChannelSampleCount + CharacterFaceAnimation.Coordinate(mouth, _state.MouthOpenness, _state.MouthMinimum);
         _animation.Sample(coordinate, _locals);
-        for (int bone = 0, boneCount = _rig.GetBoneCount(); bone < boneCount; bone++)
+        for (int bone = 0; bone < _joints.Length; bone++)
         {
-            string name = _rig.GetBoneName(bone);
-            var local = _locals[name];
-            if (_rig.GetBoneParent(bone) < 0)
-            {
+            var joint = _joints[bone];
+            var local = _locals[joint.Name];
+            if (joint.Root)
                 local = _head * local;
-            }
+
             _rig.SetBonePose(bone, local);
         }
         SetWidth(_width);
@@ -186,10 +202,14 @@ internal sealed partial class CharacterTongue : Node3D
             return;
         }
 
-        string name = _rig.GetBoneName(_widthBone);
-        var pose = _locals[name];
+        var pose = _locals[_joints[_widthBone].Name];
         // DEVIATION: the native XA seats the tongue inside the mouth. Photo mode can extend it along the head's forward axis.
         pose.Origin += _extensionTravel * _extension;
+        if (_motion is { } motion)
+        {
+            pose.Origin += _motionTranslationAxes * motion.Origin;
+            pose.Basis = _motionAxes * motion.Basis * _motionAxes.Transposed() * pose.Basis;
+        }
         var scale = new Vector3(width, 1, 1);
         pose.Basis *= Basis.FromScale(scale);
         _rig.SetBonePose(_widthBone, pose);

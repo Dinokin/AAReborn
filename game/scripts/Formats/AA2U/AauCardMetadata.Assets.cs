@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Formats.Original.Textures;
 
 namespace AAReborn.Formats.AA2U;
 
@@ -219,8 +220,12 @@ internal sealed partial class AauCardMetadata
         }
         for (int component = 0; component < TanComponentCount; component++)
         {
-            string name = $"tan/{tan}/{component:D2}.bmp";
-            (_optionalTanComponents ?? _assetReferences).Add(AssetPath(BlobKind.Override, name));
+            string stem = AssetPath(BlobKind.Override, $"tan/{tan}/{component:D2}");
+            if (_optionalTanComponents is null)
+                _assetReferences.Add(stem + ".bmp");
+            else
+                foreach (string extension in CharacterTextureFormat.Extensions)
+                    _optionalTanComponents.Add(stem + extension);
         }
     }
 }

@@ -93,7 +93,7 @@ internal sealed partial class CampusSocialState
         rows[131] = HasRecentAcceptedIgnoreRequestAboutSeat(firstObservedSeat) || HasRecentAcceptedIgnoreRequestAboutSeat(secondObservedSeat);
         rows[132] = firstObservedActor.HasTrait(26) || firstObservedActor.HasTrait(34) || secondObservedActor.HasTrait(26) || secondObservedActor.HasTrait(34);
         rows[134] = request.GroupActionId == (int)CampusAction.GroupEncounter;
-        rows[135] = request.ActionId == (int)CampusAction.ForceEncounter;
+        rows[135] = request.GetForcedParticipants(_playerSeat).Any;
 
         return CampusEncounterObserverRules.Evaluate(_encounterObserverFactors, rows);
 

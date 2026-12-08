@@ -231,7 +231,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     private static ILookup<(int Action, string Role), OriginalDialogueCondition> DialogueConditions(string file = "TalkCondition.lst")
     {
-        return OriginalConversationTables.ReadConditions(Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember, file).ToLookup(static condition => (condition.Action, condition.Role));
+        return OriginalConversationTables.ReadConditions(Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember, file).ToLookup(static condition => (condition.Action, condition.Role));
     }
 
     private static CampusEncounterReplyFlags EncounterFlags(int dialogueRowIndex)

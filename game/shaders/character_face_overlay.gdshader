@@ -1,5 +1,10 @@
 shader_type spatial;
+#ifdef CHARACTER_STAGE_LIGHTING
+#include "res://game/shaders/poser_character_lighting.gdshaderinc"
+render_mode blend_mix, depth_draw_never, cull_disabled;
+#else
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+#endif
 
 // The source face atlas supplies both the blush and cheek-line masks.
 // The native cheek materials are white with saturated ambient illumination.
@@ -25,6 +30,13 @@ void fragment() {
 	vec3 tinted_rgb = pixel.rgb * diffuse;
 	vec3 minimum_rgb = vec3(0.0);
 	vec3 maximum_rgb = vec3(1.0);
+#ifdef CHARACTER_STAGE_LIGHTING
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+	poser_surface(clamp(tinted_rgb, minimum_rgb, maximum_rgb), ALBEDO, METALLIC, EMISSION);
+#else
 	ALBEDO = clamp(tinted_rgb, minimum_rgb, maximum_rgb);
+#endif
 	ALPHA = alpha;
 }

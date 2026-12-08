@@ -204,14 +204,14 @@ internal sealed partial class CampusAutonomy
                 CanBeContacted: false);
         }
 
-        if (_observedEncounter is { } encounter && _encounterParticipants.Contains(actorSeat))
+        if (_observedEncounter is { } encounter && encounter.Includes(actorSeat) && _encounterParticipants.Contains(actorSeat))
         {
-            int encounterPartner = actorSeat == encounter.InitiatorSeat ? encounter.RecipientSeat : encounter.InitiatorSeat;
+            bool actorIsInitiator = actorSeat == encounter.InitiatorSeat;
+            int encounterPartner = actorIsInitiator ? encounter.RecipientSeat : encounter.InitiatorSeat;
+            var forcedParticipants = encounter.GetForcedParticipants(_class.PlayerSeat);
 
             int observedEncounterAction = encounter.ActionId;
             int? observedEncounterMotion = _world.NativeGesture(actorSeat);
-            bool forcedEncounterAggressor = encounter.ActionId == (int)CampusAction.ForceEncounter && actorSeat == encounter.InitiatorSeat;
-            bool forcedEncounterRecipient = encounter.ActionId == (int)CampusAction.ForceEncounter && actorSeat == encounter.RecipientSeat;
             bool hasGroupEncounterPairContext = encounter.GroupActionId == EncounterGroupAction;
 
             return new(
@@ -220,8 +220,8 @@ internal sealed partial class CampusAutonomy
                 PartnerSeat: encounterPartner,
                 ControllerTargetSeat: encounterPartner,
                 GestureId: observedEncounterMotion,
-                ForcedEncounterAggressor: forcedEncounterAggressor,
-                ForcedEncounterRecipient: forcedEncounterRecipient,
+                ForcedEncounterAggressor: actorIsInitiator ? forcedParticipants.Recipient : forcedParticipants.Initiator,
+                ForcedEncounterRecipient: actorIsInitiator ? forcedParticipants.Initiator : forcedParticipants.Recipient,
                 IsEncounterActive: true,
                 CanBeContacted: false,
                 HasGroupEncounterPairContext: hasGroupEncounterPairContext);
@@ -235,12 +235,12 @@ internal sealed partial class CampusAutonomy
                 continue;
             }
 
-            int npcPartner = actorSeat == request.InitiatorSeat ? request.RecipientSeat : request.InitiatorSeat;
+            bool actorIsInitiator = actorSeat == request.InitiatorSeat;
+            int npcPartner = actorIsInitiator ? request.RecipientSeat : request.InitiatorSeat;
+            var forcedParticipants = request.GetForcedParticipants(_class.PlayerSeat);
 
             int npcEncounterAction = request.ActionId;
             int? npcEncounterMotion = _world.NativeGesture(actorSeat);
-            bool forcedEncounterAggressor = request.ActionId == (int)CampusAction.ForceEncounter && actorSeat == request.InitiatorSeat;
-            bool forcedEncounterRecipient = request.ActionId == (int)CampusAction.ForceEncounter && actorSeat == request.RecipientSeat;
             bool hasGroupEncounterPairContext = request.GroupActionId == EncounterGroupAction;
             bool activeEncounter = !encounterState.Ending;
 
@@ -250,8 +250,8 @@ internal sealed partial class CampusAutonomy
                 PartnerSeat: npcPartner,
                 ControllerTargetSeat: npcPartner,
                 GestureId: npcEncounterMotion,
-                ForcedEncounterAggressor: forcedEncounterAggressor,
-                ForcedEncounterRecipient: forcedEncounterRecipient,
+                ForcedEncounterAggressor: actorIsInitiator ? forcedParticipants.Recipient : forcedParticipants.Initiator,
+                ForcedEncounterRecipient: actorIsInitiator ? forcedParticipants.Initiator : forcedParticipants.Recipient,
                 IsEncounterActive: activeEncounter,
                 CanBeContacted: false,
                 HasGroupEncounterPairContext: hasGroupEncounterPairContext);

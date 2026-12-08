@@ -1,0 +1,252 @@
+using AAReborn.Characters.Rendering.Mmd;
+using AAReborn.Formats.Mmd;
+using AAReborn.Rendering.Poser;
+using Godot;
+
+namespace AAReborn.Ui.Poser;
+
+public partial class PoserScreen
+{
+    private const double CameraClearanceHoldFrames = 0.2 * VmdMotion.FramesPerSecond;
+    private const float CameraReturnSeconds = 0.25f;
+    private const float CameraFloorClearance = 0.3f;
+    private const float MinimumFloorNormalY = 0.7f;
+    private const float MaximumLensWideningDegrees = 12f;
+    private const int MaximumSightlinePasses = 3;
+    private readonly RayCast3D _cameraSightline = new() { Enabled = false, ExcludeParent = false, CollisionMask = PoserObjectPhysics.ObjectLayer };
+    private readonly RayCast3D _cameraFloorProbe = new() { Enabled = false, ExcludeParent = false, CollisionMask = PoserObjectPhysics.ObjectLayer, HitBackFaces = false };
+    private static readonly string[] CameraSightlineBones = ["a01_J_Neck_03", "a01_J_Spin_020", "a01_J_ArmL_01", "a01_J_ArmR_01", "a01_J_Hip_010", "a01_J_LegL_01", "a01_J_LegR_01"];
+    private readonly List<Vector3> _cameraSightlinePoints = [];
+    private double _cameraSightlineFrame = double.NaN;
+    private double _cameraLastObstructedFrame;
+    private float _cameraDistanceFraction = 1f;
+    private PoserCharacter? SoloCameraActor => _sceneCharacters.Count == 1 ? _sceneCharacters[0].Visual as PoserCharacter : null;
+
+    private static int[] BindCameraSightlines(Skeleton3D rig)
+    {
+        var joints = new int[CameraSightlineBones.Length];
+        for (int index = 0; index < joints.Length; index++)
+            joints[index] = rig.FindBone(CameraSightlineBones[index]);
+
+        return joints;
+    }
+
+    private void EvaluateMotionCamera()
+    {
+        if (CameraTrack is not { } track || _performance is not { } performance)
+            return;
+
+        var camera = _performanceCamera;
+        var relativeActor = performance.CharacterRelativeCamera ? SoloCameraActor : null;
+        MmdCameraMotion.Apply(camera, track.Sample((float)_frame), performance.CameraScale, relativeActor?.GlobalTransform ?? Transform3D.Identity);
+        bool includePlacement = relativeActor is null;
+        var focus = ResolveGroupFocus(includePlacement) ?? ResolveGroupFocus(includePlacement, automatic: true);
+        if (focus is { } group)
+            camera.Position += group.Current - group.Rest;
+        if (performance.AvoidObstructions)
+        {
+            var authoredEye = camera.Position;
+            AvoidCameraObstructions(camera, track, focus?.Current);
+            ClearCameraFloor(camera, authoredEye, Mathf.Max(camera.Near * 2f, performance.CameraScale * CameraFloorClearance));
+        }
+    }
+
+    private void RefreshCharacterRelativeCamera()
+    {
+        if (!_watchCamera || _performance?.CharacterRelativeCamera != true)
+            return;
+
+        _cameraSightlineFrame = double.NaN;
+        EvaluateMotionCamera();
+    }
+
+    private void AvoidCameraObstructions(Camera3D camera, VmdMotion.CameraTrack track, Vector3? selectedFocus)
+    {
+        if (!_propsActive)
+            PreparePropColliders(forCameraOnly: true);
+
+        var points = _cameraSightlinePoints;
+        points.Clear();
+        Vector3 fallbackFocus = Vector3.Zero;
+        int performersInShot = 0;
+        foreach (var performer in _performers.Values)
+        {
+            if (!performer.Eligible || performer.Actor?.MotionRig is not { } motion)
+                continue;
+
+            var rig = motion.Body;
+            var world = rig.GlobalTransform;
+            int firstPoint = points.Count;
+            foreach (int joint in performer.SightlineBones)
+            {
+                if (joint < 0)
+                    continue;
+
+                var point = world * rig.GetBoneGlobalPose(joint).Origin;
+                if (camera.IsPositionInFrustum(point))
+                    points.Add(point);
+            }
+            if (points.Count != firstPoint)
+            {
+                int neck = performer.SightlineBones[0];
+                int spine = performer.SightlineBones[1];
+                fallbackFocus += neck < 0 && spine < 0 ? points[firstPoint] : world * UpperBodyAnchor(rig, neck, spine, false);
+                performersInShot++;
+            }
+        }
+        var shot = camera.Transform;
+        var back = shot.Basis.Z;
+        var forwardFocus = selectedFocus is { } target && back.Dot(shot.Origin - target) > camera.Near ? selectedFocus : null;
+        if (performersInShot == 0 && (forwardFocus is null || _cameraDistanceFraction >= 1f))
+        {
+            _cameraSightlineFrame = double.NaN;
+            _cameraDistanceFraction = 1f;
+            return;
+        }
+
+        var focus = forwardFocus ?? fallbackFocus / performersInShot;
+        float depth = back.Dot(shot.Origin - focus);
+        if (depth <= camera.Near)
+        {
+            _cameraSightlineFrame = double.NaN;
+            return;
+        }
+
+        bool perspective = camera.Projection == Camera3D.ProjectionType.Perspective;
+        var travel = perspective ? shot.Origin - focus : back * depth;
+        float clearance = Mathf.Max(camera.Near * 2f, _performance!.CameraScale * 0.5f);
+        float minimumFraction = Mathf.Min(1f, camera.Near * 2f / depth);
+        float fraction = 1f;
+        bool continuing = _cameraDistanceFraction < 1f && _frame >= _cameraSightlineFrame && !track.CrossesCut(_cameraSightlineFrame, (float)_frame);
+        if (continuing)
+        {
+            double releaseFrom = Math.Max(_cameraSightlineFrame, _cameraLastObstructedFrame + CameraClearanceHoldFrames);
+            float elapsed = (float)(Math.Max(0, _frame - releaseFrom) / VmdMotion.FramesPerSecond);
+            fraction = Mathf.Max(minimumFraction, 1f - (1f - _cameraDistanceFraction) * Mathf.Exp(-elapsed / CameraReturnSeconds));
+            if (Mathf.IsEqualApprox(fraction, 1f))
+                fraction = 1f;
+        }
+
+        float releasedFraction = fraction;
+        for (int pass = 0; pass < MaximumSightlinePasses; pass++)
+        {
+            var eye = shot.Origin - travel * (1f - fraction);
+            float allowed = fraction;
+            for (int i = 0; i < points.Count; i++)
+            {
+                var point = points[i];
+                float eyeDepth = back.Dot(eye - point);
+                if (eyeDepth <= camera.Near)
+                    continue;
+                var ray = perspective ? eye - point : back * eyeDepth;
+                if (!CameraSightlineBlocked(point, ray))
+                    continue;
+
+                // Move the eye to the performer's side of the hit plane, including room for the near clip plane.
+                var normal = _cameraSightline.GetCollisionNormal();
+                if (normal.Dot(ray) > 0f)
+                    normal = -normal;
+                float incidence = -normal.Dot(travel);
+                var hit = _cameraSightline.GetCollisionPoint();
+                float gap = clearance - normal.Dot(point + ray - hit);
+                // A knee can be inside the floor. Ignore planes the camera would have to cross the performer to clear.
+                if (incidence * fraction <= gap)
+                    continue;
+                float retreat = gap / incidence;
+                allowed = Mathf.Min(allowed, Mathf.Max(minimumFraction, fraction - retreat));
+            }
+            if (allowed >= fraction)
+                break;
+            fraction = allowed;
+        }
+        if (!continuing || fraction < releasedFraction)
+            _cameraLastObstructedFrame = _frame;
+        _cameraSightlineFrame = _frame;
+        _cameraDistanceFraction = fraction;
+        if (fraction >= 1f)
+            return;
+
+        camera.Position = shot.Origin - travel * (1f - fraction);
+        if (perspective)
+        {
+            float fov = camera.Fov;
+            float compensated = Mathf.RadToDeg(2f * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(fov) * 0.5f) / fraction));
+            camera.Fov = Mathf.Min(compensated, Mathf.Min(fov + MaximumLensWideningDegrees, 179f));
+        }
+    }
+
+    private void ClearCameraFloor(Camera3D camera, Vector3 authoredEye, float clearance)
+    {
+        var eye = camera.Position;
+        var floorEye = LiftCameraAboveFloor(eye, clearance);
+        if (floorEye == eye)
+            return;
+
+        int fewestBlocked = CountObstructedCameraSightlines(camera, floorEye);
+        if (fewestBlocked == 0)
+        {
+            camera.Position = floorEye;
+            return;
+        }
+
+        var right = camera.Basis.X;
+        var sideways = new Vector3(right.X, 0, right.Z).Normalized() * clearance;
+        ReadOnlySpan<Vector3> offsets = [-sideways, sideways, Vector3.Up * clearance, Vector3.Up * (2f * clearance)];
+        float bestDistance = floorEye.DistanceSquaredTo(authoredEye);
+        Vector3? bestAlternative = null;
+        foreach (var offset in offsets)
+        {
+            var candidate = LiftCameraAboveFloor(floorEye + offset, clearance);
+            int blocked = CountObstructedCameraSightlines(camera, candidate);
+            float distance = candidate.DistanceSquaredTo(authoredEye);
+            if (blocked > fewestBlocked || (blocked == fewestBlocked && distance >= bestDistance))
+                continue;
+
+            bestAlternative = candidate;
+            bestDistance = distance;
+            fewestBlocked = blocked;
+        }
+        camera.Position = bestAlternative ?? floorEye;
+    }
+
+    private Vector3 LiftCameraAboveFloor(Vector3 eye, float clearance)
+    {
+        float reach = clearance / MinimumFloorNormalY;
+        _cameraFloorProbe.Position = eye + Vector3.Up * (2f * reach);
+        _cameraFloorProbe.TargetPosition = Vector3.Down * (3f * reach);
+        _cameraFloorProbe.ForceRaycastUpdate();
+        if (!_cameraFloorProbe.IsColliding())
+            return eye;
+
+        float normalY = _cameraFloorProbe.GetCollisionNormal().Y;
+        if (normalY >= MinimumFloorNormalY)
+            eye.Y = Mathf.Max(eye.Y, _cameraFloorProbe.GetCollisionPoint().Y + clearance / normalY);
+
+        return eye;
+    }
+
+    private int CountObstructedCameraSightlines(Camera3D camera, Vector3 eye)
+    {
+        var back = camera.Basis.Z;
+        bool perspective = camera.Projection == Camera3D.ProjectionType.Perspective;
+        int blocked = 0;
+        foreach (var point in _cameraSightlinePoints)
+        {
+            var toEye = eye - point;
+            float depth = back.Dot(toEye);
+            if (depth <= camera.Near || CameraSightlineBlocked(point, perspective ? toEye : back * depth))
+                blocked++;
+        }
+
+        return blocked;
+    }
+
+    private bool CameraSightlineBlocked(Vector3 point, Vector3 ray)
+    {
+        _cameraSightline.Position = point;
+        _cameraSightline.TargetPosition = ray;
+        _cameraSightline.ForceRaycastUpdate();
+
+        return _cameraSightline.IsColliding();
+    }
+}

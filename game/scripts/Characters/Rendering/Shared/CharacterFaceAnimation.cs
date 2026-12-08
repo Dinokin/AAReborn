@@ -260,6 +260,13 @@ internal sealed partial class CharacterFaceAnimation
             if (tracks.Length > 0)
             {
                 var surface = new SkinnedSurface(instance, original, surfaces[0], tracks);
+                if (Palette is { } palette)
+                {
+                    AttachPalette(surface, palette);
+
+                    return;
+                }
+
                 if (ExpressionMotion is not null)
                     surface.Keyframes = KeyframeMesh.Create(surface, _browStyle);
                 _skinnedSurfaces.Add(surface);
@@ -653,6 +660,24 @@ internal sealed partial class CharacterFaceAnimation
         }
 
         return shapes;
+    }
+
+    private readonly record struct MorphTarget(Vector3[] Positions, Vector3[] Normals, CharacterMorphChannel[] VertexOwners, bool MorphNormals);
+
+    private static void WriteInterval(MorphTrack track, MorphInterval interval, MorphTarget target)
+    {
+        var channel = Channel(track.MorphMode);
+        for (int mapping = 0; mapping < track.MeshIndices.Length; mapping++)
+        {
+            int vertex = track.MeshIndices[mapping];
+            int morph = track.MorphIndices[mapping];
+            if (vertex >= target.Positions.Length || target.VertexOwners[vertex] != channel || morph >= interval.First.Positions.Length || morph >= interval.Last.Positions.Length)
+                continue;
+
+            target.Positions[vertex] = interval.First.Positions[morph].Lerp(interval.Last.Positions[morph], interval.Blend);
+            if (target.MorphNormals)
+                target.Normals[vertex] = interval.First.Normals[morph].Lerp(interval.Last.Normals[morph], interval.Blend).Normalized();
+        }
     }
 
     internal XxVertex[] Sample(string mesh, float eyeOpenness, float mouthOpenness)

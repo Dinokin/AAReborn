@@ -1,6 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.AA2U;
+using AAReborn.Formats.Original.Textures;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Storage.Cards;
 
@@ -56,7 +57,7 @@ internal sealed partial class CreatorDocument
                 string name = relative + Path.GetFileName(entry.Path);
                 if (entry.IsDirectory)
                     AddDirectory(entry.Path, name + "/");
-                else if (IsHighlightImage(name))
+                else if (CharacterTextureFormat.IsSupported(name))
                     sources.TryAdd(name, null);
             }
         }
@@ -75,13 +76,8 @@ internal sealed partial class CreatorDocument
 
         static bool IsHighlightPath(string path)
         {
-            return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && IsHighlightImage(path);
+            return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && CharacterTextureFormat.IsSupported(path);
         }
-    }
-
-    private static bool IsHighlightImage(string name)
-    {
-        return Path.GetExtension(name).ToLowerInvariant() is ".bmp" or ".tga" or ".png";
     }
 
     private static string HighlightLabel(string name)

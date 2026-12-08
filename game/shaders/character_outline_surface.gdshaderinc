@@ -1,4 +1,9 @@
+#ifdef CHARACTER_STAGE_LIGHTING
+#include "res://game/shaders/poser_character_lighting.gdshaderinc"
+render_mode cull_back;
+#else
 render_mode unshaded, fog_disabled, cull_back;
+#endif
 #if defined(CHARACTER_STENCIL_READ) || defined(CHARACTER_ORDERED_DRAW)
 render_mode depth_draw_always;
 #endif
@@ -34,6 +39,12 @@ void vertex() {
 		// DEVIATION: original stopped at the model's width limits; now applies a screen-space minimum. Reason: thin outlines break up at a distance.
 		float clip_w = PROJECTION_MATRIX[2].w * p.z + PROJECTION_MATRIX[3].w;
 		float pixel_width = 2.0 * clip_w / (abs(PROJECTION_MATRIX[1].y) * VIEWPORT_SIZE.y);
+#ifdef CHARACTER_STAGE_LIGHTING
+		// Express the pixel minimum in model units before the Poser item's scale is applied.
+		float normal_scale = length(n.xyz);
+		if (normal_scale > 0.0)
+			pixel_width /= normal_scale;
+#endif
 		extrusion = max(extrusion, MIN_OUTLINE_WIDTH_PIXELS * pixel_width);
 	}
 	POSITION = (IN_SHADOW_PASS || !outline_enabled) ? vec4(
@@ -50,5 +61,9 @@ void fragment() {
 #endif
 	if (alpha_cutoff > 0.0 && texture(decal, UV).a < alpha_cutoff)
 		discard;
+#ifdef CHARACTER_STAGE_LIGHTING
+	poser_surface(edge_color.rgb, ALBEDO, METALLIC, EMISSION);
+#else
 	ALBEDO = edge_color.rgb;
+#endif
 }

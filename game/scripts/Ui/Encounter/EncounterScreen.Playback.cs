@@ -389,7 +389,7 @@ public partial class EncounterScreen
 
     private void UpdateEndingPlaybackSpeed(double delta)
     {
-        if (_style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } || Session.EndingPhase != EncounterEndingPhase.Completion || OutsideFinishEffectActive)
+        if (_style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } || Session.EndingPhase != EncounterEndingPhase.Completion || OutsideFinishEffectActive || UseEndingMotionTiming)
         {
             return;
         }
@@ -508,7 +508,6 @@ public partial class EncounterScreen
         bool offerOutsideFinish = Session.BeginRenderedEnding(_style!, Session.PlaybackRoles.InitiatorPrimary);
         _endingSlots = slots;
         _paused = false;
-        // 495D60 uses 4x for the pre-climax clip until its dialogue ends.
         _speed = InitialEndingPlaybackSpeed;
         RefreshPlayerEndButton();
         Func<bool>? outsideFinishChoice = offerOutsideFinish ? TryOutsideFinish : null;
@@ -522,8 +521,11 @@ public partial class EncounterScreen
             return;
         }
 
-        bool voicesFinished = Session.EndingPhase == EncounterEndingPhase.Initial ? PreClimaxVoicesFinished(style, delta) : EncounterVoicesFinished();
-        var advance = Session.ObserveEndingPlayback(style, voicesFinished, _elapsed >= _motion.Duration);
+        var phase = Session.EndingPhase;
+        bool useMotionTiming = UseEndingMotionTiming;
+        bool voicesFinished = phase == EncounterEndingPhase.Initial ? PreClimaxVoicesFinished(style, delta, useMotionTiming) : EncounterVoicesFinished(useMotionTiming);
+        bool motionFinished = useMotionTiming ? _elapsed >= _motion.Duration : phase == EncounterEndingPhase.Climax && _motion.EndingMotionFinished;
+        var advance = Session.ObserveEndingPlayback(style, voicesFinished, motionFinished, useMotionTiming);
         if (advance is null)
             return;
 
@@ -650,19 +652,24 @@ public partial class EncounterScreen
             }
             // 0x497130 and 0x497510 index the ordinary and alternate slots as pairs.
             int firstSlot = (variant - 1) * OutsideFinishSlotsPerVariant;
-            _outsideFinishCovered = _liquidMember.Liquid.Covered;
-            _outsideFinishAlternateSlot = slots[firstSlot + 1];
-            int slot = slots[firstSlot + (_outsideFinishCovered ? 1 : 0)];
+            var roles = Session.PlanOutsideFinishRoles();
+            bool initiatorReceives = !roles.InitiatorPrimary;
+            var receiver = initiatorReceives ? _actors.Initiator : _actors.Recipient;
+            bool covered = receiver.Liquid.Covered;
+            int slot = slots[firstSlot + (covered ? 1 : 0)];
             FormattableString cameraName = $"cam_bkk_{slot:00}.icf";
             string cameraMember = FormattableString.Invariant(cameraName);
             var camera = LoadCamera(cameraMember);
             var placement = EncounterProps.FinishPlacement(slot);
             var emitter = PrepareLiquidEmitter(condom: false);
             var condomEmitter = Session.Condom && style.Category == (int)EncounterStyleCategory.VaginalClimax ? PrepareLiquidEmitter(condom: true) : null;
-            var roles = Session.PlanOutsideFinishRoles();
             _motion.StartOutsideFinish(slot, roles);
             Session.MotionLoaded(roles);
-            _male?.Hide();
+            (initiatorReceives ? _motion.Recipient : _motion.Initiator).Hide();
+            _liquidMember = receiver;
+            _liquidTarget = initiatorReceives ? _motion.Initiator : _motion.Recipient;
+            _outsideFinishCovered = covered;
+            _outsideFinishAlternateSlot = slots[firstSlot + 1];
             if (placement is { } position)
             {
                 _stage.Transform = position;

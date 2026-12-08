@@ -41,12 +41,22 @@ internal static class CreatorIcons
             "load" => "<path d='M2 6h8l2 3h10v12H2z'/>",
             "save" => "<path d='M3 2h15l3 3v17H3zM7 2v7h10V2M7 22v-9h10v9'/>",
             "photo" => "<path d='M3 6h4l2-3h6l2 3h4v14H3z'/><circle cx='12' cy='13' r='4'/>",
+            "object" => "<path d='m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10'/>",
+            "eye" => "<path d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/><circle cx='12' cy='12' r='3'/>",
+            "eye-off" => "<path d='m3 3 18 18M9 5.5q8-2.5 13 6.5-1 2-3 4M6 7.5q-2.5 2-4 4.5s3.5 7 10 7q2 0 4-1'/>",
+            "light" => "<circle cx='12' cy='12' r='4'/><path d='M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'/>",
             "edit" => "<path d='m3 21 5-1L21 7l-4-4L4 16zM14 6l4 4M4 16l4 4'/>",
             "copy" => "<rect x='6' y='6' width='15' height='16' rx='1'/><path d='M3 18H1V1h16v2M10 6v6h7V6'/>",
             "back" => "<path d='m10 3-9 9 9 9M2 12h20'/>",
             "undo" => "<path d='M5 7a9 9 0 1 1-1 10M5 1v7h7'/>",
             "redo" => "<path d='M19 7a9 9 0 1 0 1 10M19 1v7h-7'/>",
             "play" => "<path d='M7 3v18l14-9z'/>",
+            "pause" => "<path d='M7 4v16m10-16v16' stroke-width='3.5'/>",
+            "stop" => "<rect x='5' y='5' width='14' height='14' rx='1'/>",
+            "restart" => "<path d='M5 4v16M19 4 7 12l12 8z'/>",
+            "music" => "<path d='M9 17V5l11-2v12M9 9l11-2'/><ellipse cx='6' cy='18' rx='3' ry='2.5'/><ellipse cx='17' cy='16' rx='3' ry='2.5'/>",
+            "settings" => "<path d='m10 2-.5 2.5-2 .9-2.2-1.2-2.2 3.7L5 9.5l-.2 2.5L2.5 13l1.2 4.1 2.5-.2 1.7 1.7-.2 2.5 4.1 1.2 1-2.3 2.5-.2 1.6 1.9 3.7-2.2-1.2-2.2.9-2L23 15v-4l-2.5-.6-.9-2L21 6.3l-3.3-2.6-2 1.6-2.2-.7L13 2z'/><circle cx='12.5' cy='12' r='3.5'/>",
+            "motion" => "<rect x='2' y='5' width='20' height='15' rx='2'/><path d='M6 5v15m12-15v15M2 10h4m-4 5h4m12-5h4m-4 5h4m-12-6v7l6-3.5z'/>",
             "dropdown" => "<path d='m5 9 7 7 7-7' stroke-width='3'/>",
             "selected" => $"<path d='m3 12 6 6 12-13' stroke='#{CreatorScreen.AccentHex}' stroke-width='3'/>",
             "empty" => "",
@@ -63,6 +73,10 @@ internal static class CreatorIcons
         };
         image.LoadSvgFromString(svgText, rasterScale);
 
-        return Cache[name] = ImageTexture.CreateFromImage(image);
+        var icon = ImageTexture.CreateFromImage(image);
+        if (name is "eye" or "eye-off")
+            icon.SetSizeOverride(new(16, 16));
+
+        return Cache[name] = icon;
     }
 }

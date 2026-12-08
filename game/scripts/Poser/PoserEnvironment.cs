@@ -1,0 +1,44 @@
+namespace AAReborn.Poser;
+
+internal enum PoserSkyKind : byte
+{
+    Solid = 0,
+    Daylight = 1,
+    Night = 2,
+    Panorama = 3,
+    Cubemap = 4
+}
+
+internal sealed record PoserEnvironment
+{
+    internal PoserCelestialSettings Sun { get; init; } = PoserCelestialSettings.Daylight;
+    internal PoserCelestialSettings Moon { get; init; } = PoserCelestialSettings.Night;
+    internal float StarTwinkle { get; init; } = 0.3f;
+    internal float Bloom { get; init; }
+    internal bool ScreenSpaceReflections { get; init; }
+    internal float LensFlare { get; init; }
+    internal bool IsPreset => Sky is PoserSkyKind.Daylight or PoserSkyKind.Night;
+    internal PoserCelestialSettings Celestial => Sky == PoserSkyKind.Night ? Moon : Sun;
+    internal const float MaximumBrightness = 8f;
+    internal static readonly PoserEnvironment Default = new();
+    internal PoserSkyKind Sky { get; init; }
+    internal string PanoramaSource { get; init; } = "";
+    internal PoserCubeSources? CubeSources { get; init; }
+    internal float RotationDegrees { get; init; }
+    internal float Brightness { get; init; } = 1f;
+}
+
+internal readonly record struct PoserCelestialSettings
+{
+    internal static readonly PoserCelestialSettings Daylight = new() { Azimuth = 24, Elevation = 32, Diameter = 2, Cover = 0.38f, Strength = 0.85f };
+    internal static readonly PoserCelestialSettings Night = new() { Azimuth = 338, Elevation = 24, Diameter = 3.2f, Cover = 0.24f, Strength = 0.22f };
+    internal float Azimuth { get; init; }
+    internal float Elevation { get; init; }
+    internal float Diameter { get; init; }
+    internal float Cover { get; init; }
+    internal float Strength { get; init; }
+    internal const float MaximumDiameter = 45;
+    internal const float MaximumStrength = 8;
+}
+
+internal sealed record PoserScene(IReadOnlyList<PoserItem> Items, PoserEnvironment Environment, PoserPerformance? Performance = null);

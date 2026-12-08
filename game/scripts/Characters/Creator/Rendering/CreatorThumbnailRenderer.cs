@@ -262,7 +262,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             var style = _styles[request.ChoiceId];
             var outfit = document.Wardrobe[(int)WardrobeSlot.Uniform].SelectStyle(style);
             bool male = request.Gender == 0;
-            if (OriginalWardrobeCatalog.DefaultPalette(male, request.ChoiceId, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is { } palette)
+            if (OriginalWardrobeCatalog.DefaultPalette(male, request.ChoiceId, Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember) is { } palette)
                 outfit = outfit.ResetPalette(palette);
 
             document.Wardrobe[(int)WardrobeSlot.Uniform] = outfit;
@@ -295,7 +295,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
                     if (component is null)
                         continue;
 
-                    using var source = CharacterTextureFormat.DecodeImage(mask.Path, component);
+                    using var source = CharacterTextureFormat.DecodeImage(mask.Path, component, normalizeDds: true);
                     if (source is null)
                         continue;
 
@@ -322,12 +322,21 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             throw new InvalidDataException($"Could not read tan masks from {request.FileName}.");
         }
 
-        string name = request.FileName ?? "pattern.png";
+        if (CreatorCatalog.IsPattern(request.CatalogField))
+        {
+            var pattern = Assets.Instance.ReadClothingPattern(request.PatternSlot, request.ChoiceId, request.CatalogField == "skirtPattern");
+            using var patternImage = pattern is null ? null : CharacterTextureFormat.DecodeImage(pattern);
+            if (patternImage is null)
+                throw new InvalidDataException($"Could not read {request.CatalogField} pattern {request.ChoiceId}.");
+
+            return FitSwatch(patternImage, request.RenderSize);
+        }
+
+        string name = request.FileName ?? throw new InvalidDataException($"Missing {request.CatalogField} texture name.");
         byte[]? bytes = request.CatalogField switch
         {
             CreatorCatalog.SkinDecalField => request.EmbeddedTexture?.Bytes ?? SkinDecalCatalog.Read(name, null),
             CreatorCatalog.HairHighlightField => request.EmbeddedTexture?.Bytes ?? Assets.Instance.ReadDataFile(CardModelOverrides.HairHighlightDirectory + "/" + name),
-            "skirtPattern" or "underwearPattern" => Assets.Instance.ReadClothingPattern(request.PatternSlot, request.ChoiceId, request.CatalogField == "skirtPattern"),
             "tanType" => Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(CreatorCatalog.BodyTextureArchive, name),
             "nippleType" or "nippleColor" or "pubicShape" or "mosaic" => Assets.Instance.ReadPackedMember(CreatorCatalog.BodyTextureArchive, name),
             _ => throw new ArgumentOutOfRangeException(nameof(request))

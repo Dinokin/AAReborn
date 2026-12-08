@@ -142,6 +142,6 @@ public partial class Assets
         var pattern = int.Parse(patternName);
         var skirt = dependency.Member[^1] == 's';
 
-        return installation.ReadClothingPattern(slot, pattern, skirt);
+        return installation.ReadClothingPattern(slot, pattern, skirt)?.Bytes;
     }
 }

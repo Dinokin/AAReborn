@@ -41,7 +41,7 @@ internal static class CreatorCardFile
         return Save(document, directory, asNew || changedFolder ? null : previousPath);
     }
 
-    private static bool IsReservedFolderName(string author)
+    internal static bool IsReservedFolderName(string author)
     {
         int extension = author.IndexOf('.');
         var stem = (extension < 0 ? author.AsSpan() : author.AsSpan(0, extension)).TrimEnd();
@@ -69,7 +69,7 @@ internal static class CreatorCardFile
 
     internal static byte[] ReadBytes(string path)
     {
-        using var stream = Assets.Files.OpenRead(path);
+        using var stream = Path.IsPathFullyQualified(path) ? File.OpenRead(path) : Assets.Files.OpenRead(path);
         if (stream.Length > MaximumBytes)
         {
             throw new InvalidDataException("Character card is too large.");
@@ -79,6 +79,17 @@ internal static class CreatorCardFile
         stream.ReadExactly(bytes);
 
         return bytes;
+    }
+
+    internal static byte[] ReadPortableCard(string path)
+    {
+        var document = Read(path);
+        document.EmbedCharacterAssets = true;
+        var card = CharacterCardAssets.BuildCard(document, Assets.DataDirectory, document.ImportedCard, packImportedCard: true);
+        if (card.Bytes.Length > MaximumBytes)
+            throw new InvalidDataException("Character card is too large.");
+
+        return card.Bytes;
     }
 
     internal static string Save(CreatorDocument document, string directory, string? overwrite = null)
