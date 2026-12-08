@@ -95,7 +95,7 @@ public partial class PoserScreen
         }
         else if ((group, key) != ("additional", GameSettings.AntialiasingKey))
         {
-            if (group == "system" && key is "show_outlines" or "show_body_detail")
+            if ((group, key) is ("system", "show_outlines" or "show_body_detail") or ("additional", GameSettings.ReflectionResolutionKey))
                 _previewPending = true;
             return;
         }

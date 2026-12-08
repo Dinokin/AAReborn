@@ -53,7 +53,7 @@ internal static class PoserSceneFormat
     private const int OutfitShift = 4;
     private const int ClothingMask = (1 << OutfitShift) - 1;
     private const byte HasBuildupSettings = 0x80;
-    private const byte HasReflectionResolution = 0x80;
+    private const byte HasLegacyReflectionResolution = 0x80;
     private const byte SkyHasScreenSpaceReflections = 0x80;
     internal static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
     private static readonly UTF8Encoding Encoding = new(false, true);
@@ -538,7 +538,7 @@ internal static class PoserSceneFormat
 
     private static void ValidateSurface(PoserSurfaceSettings? surface)
     {
-        if (surface is null || !Enum.IsDefined(surface.Kind) || !Enum.IsDefined(surface.ReflectionResolution) || (!surface.IsWater && surface.ReflectionResolution != PoserReflectionResolution.Pixels512) ||
+        if (surface is null || !Enum.IsDefined(surface.Kind) ||
             surface.Coverage is not (>= 0 and <= 1) || surface.Reflection is not (>= 0 and <= 1) ||
             surface.RippleStrength is not (>= 0 and <= 1) || surface.RippleScale is not (>= PoserSurfaceSettings.MinimumRippleScale and <= PoserSurfaceSettings.MaximumRippleScale) ||
             surface.RippleSpeed is not (>= 0 and <= PoserSurfaceSettings.MaximumRippleSpeed) || !float.IsFinite(surface.Phase) || surface.Phase < 0 ||
@@ -549,10 +549,7 @@ internal static class PoserSceneFormat
 
     private static void WriteSurface(BinaryWriter writer, PoserSurfaceSettings surface)
     {
-        bool customResolution = surface.ReflectionResolution != PoserReflectionResolution.Pixels512;
-        writer.Write((byte)((int)surface.Kind | (customResolution ? HasReflectionResolution : 0)));
-        if (customResolution)
-            writer.Write((ushort)surface.ReflectionResolution);
+        writer.Write((byte)surface.Kind);
         writer.Write(surface.Tint.R);
         writer.Write(surface.Tint.G);
         writer.Write(surface.Tint.B);
@@ -571,9 +568,11 @@ internal static class PoserSceneFormat
     private static PoserSurfaceSettings ReadSurface(BinaryReader reader)
     {
         byte kind = reader.ReadByte();
-        var surface = new PoserSurfaceSettings((PoserSurfaceKind)(kind & ~HasReflectionResolution))
+        if ((kind & HasLegacyReflectionResolution) != 0)
+            reader.ReadUInt16();
+
+        var surface = new PoserSurfaceSettings((PoserSurfaceKind)(kind & ~HasLegacyReflectionResolution))
         {
-            ReflectionResolution = (kind & HasReflectionResolution) != 0 ? (PoserReflectionResolution)reader.ReadUInt16() : PoserReflectionResolution.Pixels512,
             Tint = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
             Coverage = reader.ReadSingle(),
             Reflection = reader.ReadSingle(),

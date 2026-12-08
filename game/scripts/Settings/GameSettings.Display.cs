@@ -22,6 +22,18 @@ internal enum ShadowResolution
     Pixels1024 = 3,
     Pixels2048 = 4,
     Pixels4096 = 5,
+    Pixels8192 = 6,
+}
+
+internal enum ReflectionResolution
+{
+    Pixels128 = 0,
+    Pixels256 = 1,
+    Pixels512 = 2,
+    Pixels1024 = 3,
+    Pixels2048 = 4,
+    Pixels4096 = 5,
+    Pixels8192 = 6,
 }
 
 public partial class GameSettings
@@ -33,11 +45,13 @@ public partial class GameSettings
     internal const string VSyncKey = "vsync";
     internal const string AntialiasingKey = "antialiasing";
     internal const string ShadowResolutionKey = "shadow_resolution";
+    internal const string ReflectionResolutionKey = "reflection_resolution";
     private const int MinimumResolutionWidth = 1280;
     private const int MinimumResolutionHeight = 720;
     private const int MinimumFramerate = 30;
     internal const AntialiasingMode DefaultAntialiasing = AntialiasingMode.Off;
     private const ShadowResolution DefaultShadowResolution = ShadowResolution.Pixels1024;
+    private const ReflectionResolution DefaultReflectionResolution = ReflectionResolution.Pixels512;
     internal static readonly Vector2I MinimumResolution = new(MinimumResolutionWidth, MinimumResolutionHeight);
     internal static bool HasDesktopResolution => OS.HasFeature("pc");
     internal static bool ShadowsEnabled => EnabledShadowMapSize > 0;
@@ -84,6 +98,22 @@ public partial class GameSettings
             ShadowResolution.Pixels1024 => 1024,
             ShadowResolution.Pixels2048 => 2048,
             ShadowResolution.Pixels4096 => 4096,
+            ShadowResolution.Pixels8192 => 8192,
+            _ => throw new ArgumentOutOfRangeException(nameof(resolution), resolution, null),
+        };
+    }
+
+    internal static int ReflectionPixels(ReflectionResolution resolution)
+    {
+        return resolution switch
+        {
+            ReflectionResolution.Pixels128 => 128,
+            ReflectionResolution.Pixels256 => 256,
+            ReflectionResolution.Pixels512 => 512,
+            ReflectionResolution.Pixels1024 => 1024,
+            ReflectionResolution.Pixels2048 => 2048,
+            ReflectionResolution.Pixels4096 => 4096,
+            ReflectionResolution.Pixels8192 => 8192,
             _ => throw new ArgumentOutOfRangeException(nameof(resolution), resolution, null),
         };
     }

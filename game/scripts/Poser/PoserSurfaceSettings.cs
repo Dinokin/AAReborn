@@ -10,16 +10,6 @@ internal enum PoserSurfaceKind : byte
     Ice = 3
 }
 
-internal enum PoserReflectionResolution : ushort
-{
-    Pixels128 = 128,
-    Pixels256 = 256,
-    Pixels512 = 512,
-    Pixels1024 = 1024,
-    Pixels2048 = 2048,
-    Pixels4096 = 4096
-}
-
 internal sealed record PoserSurfaceSettings(PoserSurfaceKind Kind)
 {
     internal const int MapSize = 32;
@@ -30,7 +20,6 @@ internal sealed record PoserSurfaceSettings(PoserSurfaceKind Kind)
     internal float Coverage { get; init; } = 1;
     internal Color Tint { get; init; }
     internal float Reflection { get; init; } = .8f;
-    internal PoserReflectionResolution ReflectionResolution { get; init; } = PoserReflectionResolution.Pixels512;
     internal float RippleStrength { get; init; } = .2f;
     internal float RippleScale { get; init; } = 1;
     internal float RippleSpeed { get; init; } = 1;

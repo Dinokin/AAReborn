@@ -1,5 +1,6 @@
 using System.Globalization;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Rendering.Poser;
 using Godot;
 using AAReborn.Settings;
 
@@ -28,7 +29,9 @@ public partial class SettingsScreen
     private const int SaveAntialiasingPickerLeft = 120;
     private const int SaveAntialiasingPickerWidth = 123;
     private const int SaveShadowPickerLeft = 169;
-    private const int SaveShadowLabelFontSize = 18;
+    private const int SaveReflectionPickerLeft = 184;
+    private const int SaveQualityPickerWidth = SaveHalfColumnWidth - SaveShadowPickerLeft;
+    private const int SaveQualityLabelFontSize = 18;
     private const int SavePanelBorder = 10;
     private const int SaveFocusWidth = 2;
     private const int SaveLabelOutline = 1;
@@ -124,6 +127,7 @@ public partial class SettingsScreen
         var master = AddOption(AddSettingsCell(aiRow, 0), EncounterAiOptions.Group, EncounterAiOptions.MasterKey, "H AI");
         var evilLovers = AddOption(AddSettingsCell(aiRow, SaveHalfColumnWidth), EncounterAiOptions.Group, EncounterAiOptions.EvilLoversKey, "Evil Lover");
         AddOption(AddSettingsCell(AddRow(right), 0), "additional", GameSettings.SubtitlesEnabledKey, "Subtitles");
+        BuildReflectionResolutionPicker(AddRow(right));
         AddSaveNumber(AddRow(right), GameSettings.AssetCacheSizeKey, "Asset cache size (MiB)", SaveTrailingNumberLeft);
         Bind(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, UpdateEvilLoversAvailability);
 
@@ -281,25 +285,52 @@ public partial class SettingsScreen
     private void BuildShadowResolutionPicker(Control cell)
     {
         const string label = "Shadow Resolution";
-        AddSaveLabel(cell, label, new Rect2(0, SaveLabelTopOffset, SaveShadowPickerLeft, SaveLabelSize.Y), SaveShadowLabelFontSize);
-        var picker = AddDisplayPicker(cell, GameSettings.ShadowResolutionKey, label, new Rect2(SaveShadowPickerLeft, 0, SaveHalfColumnWidth - SaveShadowPickerLeft, SettingsCheckboxSize.Y));
+        var picker = AddQualityPicker(cell, GameSettings.ShadowResolutionKey, label, SaveShadowPickerLeft);
         foreach (var resolution in Enum.GetValues<ShadowResolution>())
         {
             string option = resolution == ShadowResolution.Off ? "Off" : GameSettings.ShadowPixels(resolution).ToString(CultureInfo.InvariantCulture);
             picker.AddItem(option, (int)resolution);
         }
-        Bind("additional", GameSettings.ShadowResolutionKey, RefreshShadowResolution);
-        picker.ItemSelected += SelectShadowResolution;
+        BindQualityPicker(picker, GameSettings.ShadowResolutionKey);
+    }
 
-        void RefreshShadowResolution()
+    private void BuildReflectionResolutionPicker(Control row)
+    {
+        var picker = AddQualityPicker(row, GameSettings.ReflectionResolutionKey, "Reflection Resolution", SaveReflectionPickerLeft);
+        picker.TooltipText = "Longest edge of Poser water and puddle reflections in pixels. Requires Forward+ or Mobile rendering.";
+        foreach (var resolution in Enum.GetValues<ReflectionResolution>())
+            picker.AddItem(GameSettings.ReflectionPixels(resolution).ToString(CultureInfo.InvariantCulture), (int)resolution);
+
+        if (!PoserSurfaceVisual.SupportsSceneReflection)
         {
-            int id = _settings.GetValue("additional", GameSettings.ShadowResolutionKey).AsInt32();
+            picker.Disabled = true;
+            picker.FocusMode = FocusModeEnum.None;
+        }
+
+        BindQualityPicker(picker, GameSettings.ReflectionResolutionKey);
+    }
+
+    private static OptionButton AddQualityPicker(Control cell, string key, string label, int pickerLeft)
+    {
+        AddSaveLabel(cell, label, new Rect2(0, SaveLabelTopOffset, pickerLeft, SaveLabelSize.Y), SaveQualityLabelFontSize);
+
+        return AddDisplayPicker(cell, key, label, new Rect2(pickerLeft, 0, SaveQualityPickerWidth, SettingsCheckboxSize.Y));
+    }
+
+    private void BindQualityPicker(OptionButton picker, string key)
+    {
+        Bind("additional", key, Refresh);
+        picker.ItemSelected += Select;
+
+        void Refresh()
+        {
+            int id = _settings.GetValue("additional", key).AsInt32();
             picker.Select(picker.GetItemIndex(id));
         }
 
-        void SelectShadowResolution(long index)
+        void Select(long index)
         {
-            _settings.SetValue("additional", GameSettings.ShadowResolutionKey, picker.GetItemId((int)index));
+            _settings.SetValue("additional", key, picker.GetItemId((int)index));
             PlayCue();
         }
     }

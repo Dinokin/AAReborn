@@ -128,7 +128,7 @@ internal sealed partial class PoserSurfaceVisual : MeshInstance3D
         }
     }
 
-    internal void PrepareReflection(Camera3D eye, uint sceneLayers, ReadOnlySpan<Plane> frustum)
+    internal void PrepareReflection(Camera3D eye, uint sceneLayers, ReadOnlySpan<Plane> frustum, int longEdge)
     {
         if (!_settings.IsWater || _settings.Reflection == 0 || (_settings.Coverage == 0 && _deposit.Length == 0) || !SupportsSceneReflection || !IsVisibleInTree())
             return;
@@ -153,7 +153,6 @@ internal sealed partial class PoserSurfaceVisual : MeshInstance3D
         float halfWidth = (plane.Basis.X.Length() + Mathf.Abs(shear)) * 1.05f;
         float halfHeight = Mathf.Abs(up.Dot(plane.Basis.Z)) * 1.05f;
         float aspect = halfWidth / halfHeight;
-        int longEdge = (int)_settings.ReflectionResolution;
         var size = aspect > 1 ? new Vector2I(longEdge, Math.Clamp(Mathf.RoundToInt(longEdge / aspect), 2, longEdge)) :
             new Vector2I(Math.Clamp(Mathf.RoundToInt(longEdge * aspect), 2, longEdge), longEdge);
         float textureAspect = size.Aspect();

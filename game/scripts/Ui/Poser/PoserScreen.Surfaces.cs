@@ -1,5 +1,6 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
+using AAReborn.Settings;
 using AAReborn.Ui.Creator;
 using Godot;
 
@@ -125,8 +126,9 @@ public partial class PoserScreen
         Span<Plane> frustum = stackalloc Plane[6];
         for (int index = 0; index < frustum.Length; index++)
             frustum[index] = camera * projection.GetProjectionPlane((Projection.Planes)index);
+        int reflectionPixels = GameSettings.ReflectionPixels((ReflectionResolution)GameSettings.Instance.GetValue("additional", GameSettings.ReflectionResolutionKey).AsInt32());
         foreach (var surface in _surfaces)
-            surface.PrepareReflection(eye, CameraCullMask & ~OpticsLayer, frustum);
+            surface.PrepareReflection(eye, CameraCullMask & ~OpticsLayer, frustum, reflectionPixels);
     }
 
     private void AdvanceWeather(double delta)
@@ -164,21 +166,6 @@ public partial class PoserScreen
         if (!settings.IsWater)
             return;
         SliderField("Reflection strength", settings.Reflection, new(0, 1, .01), amount => EditSurface(CurrentSurface with { Reflection = (float)amount }));
-        if (PoserSurfaceVisual.SupportsSceneReflection)
-        {
-            _properties.AddChild(new Label { Text = "Reflection resolution" });
-            var resolutions = new OptionButton { AccessibilityName = "Reflection resolution", TooltipText = "Pixels along the longest edge of this surface’s reflection." };
-            foreach (var resolution in Enum.GetValues<PoserReflectionResolution>())
-                resolutions.AddItem($"{(int)resolution} px", (int)resolution);
-            resolutions.Select(resolutions.GetItemIndex((int)settings.ReflectionResolution));
-            _properties.AddChild(resolutions);
-            resolutions.ItemSelected += ChangeResolution;
-
-            void ChangeResolution(long index)
-            {
-                EditSurface(CurrentSurface with { ReflectionResolution = (PoserReflectionResolution)resolutions.GetItemId((int)index) });
-            }
-        }
         Wrapped(PoserSurfaceVisual.SupportsSceneReflection ? "Reflections include the sky, characters and props." : "This renderer reflects the sky only.");
         SliderField("Ripple strength", settings.RippleStrength, new(0, 1, .01), amount => EditSurface(CurrentSurface with { RippleStrength = (float)amount }));
         SliderField("Ripple scale", settings.RippleScale, new(PoserSurfaceSettings.MinimumRippleScale, PoserSurfaceSettings.MaximumRippleScale, .05), amount => EditSurface(CurrentSurface with { RippleScale = (float)amount }));
