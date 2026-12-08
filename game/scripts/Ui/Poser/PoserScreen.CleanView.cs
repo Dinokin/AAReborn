@@ -13,6 +13,7 @@ public partial class PoserScreen
 
     private void BuildCleanViewControls()
     {
+        _editorUi.VisibilityChanged += RefreshPausedFacePreview;
         AddChild(_cleanControls);
         _cleanControls.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide);
         _cleanControls.GrowVertical = GrowDirection.Begin;

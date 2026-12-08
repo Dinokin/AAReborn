@@ -158,7 +158,7 @@ public partial class PoserScreen
         var pose = CurrentItem.Pose;
         if (_characterTab == CharacterTab.Face)
         {
-            PhotoCharacterControls.BuildFace(_properties, pose.Face, ChangeFace);
+            FaceInspector(actor.MotionRig is not null);
             return;
         }
 
@@ -184,11 +184,6 @@ public partial class PoserScreen
         Number("Base pose", pose.Clip, new(0, actor.LastClip, 1), ChangeClip);
         var range = actor.FrameRange(pose.Clip);
         SliderField("Still frame", pose.Frame, new(range.X, range.Y, .1), ChangeFrame);
-
-        void ChangeFace(PhotoFaceSettings face)
-        {
-            SetCharacterPose(CurrentItem.Pose with { Face = face });
-        }
 
         void ChangeFrame(double frame)
         {
@@ -232,6 +227,43 @@ public partial class PoserScreen
             var pose = CurrentItem.Pose;
             SetCharacterPose(pose.PhysicsPaused ? pose with { PhysicsPaused = false } : actor.PausePhysics(pose));
             physics.Text = CurrentItem.Pose.PhysicsPaused ? "Resume physics" : "Pause physics";
+        }
+    }
+
+    private void FaceInspector(bool hasMotionRig)
+    {
+        bool dragging = false;
+        PhotoFaceSettings? pendingFace = null;
+        PhotoCharacterControls.BuildFace(_properties, CurrentItem.Pose.Face, ChangeFace, hasMotionRig ? BindFaceSlider : null);
+
+        void ChangeFace(PhotoFaceSettings face)
+        {
+            if (dragging)
+                pendingFace = face;
+            else
+                SetCharacterPose(CurrentItem.Pose with { Face = face });
+        }
+
+        void BindFaceSlider(Slider slider)
+        {
+            // The MMD palette is built for the saved face, so rebuild it once per drag.
+            slider.DragStarted += BeginSlide;
+            slider.DragEnded += EndSlide;
+        }
+
+        void BeginSlide()
+        {
+            dragging = true;
+        }
+
+        void EndSlide(bool changed)
+        {
+            dragging = false;
+            if (pendingFace is { } face)
+            {
+                pendingFace = null;
+                ChangeFace(face);
+            }
         }
     }
 

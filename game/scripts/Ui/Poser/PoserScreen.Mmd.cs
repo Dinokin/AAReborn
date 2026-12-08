@@ -39,6 +39,7 @@ public partial class PoserScreen
     private readonly RayCast3D _pelvisSupport = new() { Enabled = false, ExcludeParent = false, CollisionMask = PoserObjectPhysics.ObjectLayer };
     private readonly Camera3D _performanceCamera = new() { Name = "PerformanceCamera", Far = PoserItem.CameraFarDistance, CullMask = CameraCullMask };
     private PoserPerformance? _performance;
+    private Performer? _pausedFacePreview;
     private double _frame, _lastFrame, _lastMotionFrame, _soundLength, _outputLatency;
     private double _soundFrameRate;
     private const double ClockResponseSeconds = 0.10;
@@ -426,6 +427,7 @@ public partial class PoserScreen
         }
 
         UpdateDuration();
+        RefreshPausedFacePreview();
         SetDancePhysics();
         _cameraSightlineFrame = double.NaN;
         RefreshPerformanceCamera();
@@ -503,6 +505,7 @@ public partial class PoserScreen
 
         _playing = !_playing;
         SetPhysicsProcess(_playing);
+        RefreshPausedFacePreview();
         SetDancePhysics();
         SyncMusic();
         RefreshTransport();
@@ -513,6 +516,7 @@ public partial class PoserScreen
         _playing = false;
         SetPhysicsProcess(false);
         _soundtrack.Stop();
+        RefreshPausedFacePreview();
         SetDancePhysics(finishCurrentTick);
         RefreshTransport();
     }
@@ -623,9 +627,25 @@ public partial class PoserScreen
             body.Apply(frame, _propsActive && !_cameraOnlyColliders ? _pelvisSupport : null);
             performer.Actor!.MotionRig!.MoveHead(reset);
         }
-        performer.Face?.Apply(frame, reset);
+        performer.Face?.Apply(frame, reset, performer == _pausedFacePreview);
         if (_previewImage is not null && (!_playing || reset))
             _previewPending = true;
+    }
+
+    private void RefreshPausedFacePreview()
+    {
+        Performer? preview = null;
+        if (!_playing && _editorUi.Visible && _inspectorPanel == InspectorPanel.Selection && _characterTab == CharacterTab.Face &&
+            _selected is { } entry && _performers.TryGetValue(entry.Item.Id, out var selected) && selected is { Eligible: true, Actor: not null })
+            preview = selected;
+        if (_pausedFacePreview == preview)
+            return;
+
+        if (_pausedFacePreview is { Eligible: true, Actor: not null } previous)
+            previous.Face?.Apply((float)Math.Min(_frame, previous.EndFrame));
+        _pausedFacePreview = preview;
+        if (preview is not null)
+            preview.Face?.Apply((float)Math.Min(_frame, preview.EndFrame), previewDefault: true);
     }
 
     private void RefreshPerformanceCamera()

@@ -134,7 +134,7 @@ internal sealed partial class CharacterTongue : Node3D
     private Transform3D? _motion;
 
     private readonly record struct TongueJoint(string Name, bool Root);
-    internal readonly record struct VowelPose(float Weight, float DropWeight);
+    internal readonly record struct VowelPose(float Weight, float DropWeight, bool KeyedMouth);
 
     internal bool SupportsMotion => _widthBone >= 0;
 
@@ -188,7 +188,7 @@ internal sealed partial class CharacterTongue : Node3D
         _motion = motion;
         _extension = extension;
         _mouth = mouth;
-        float coordinate = _state.TimedMouthStart.HasValue ? mouth
+        float coordinate = vowel.KeyedMouth ? CharacterFaceAnimation.Coordinate(mouth) : _state.TimedMouthStart.HasValue ? mouth
             : _state.Mouth * ChannelSampleCount + CharacterFaceAnimation.Coordinate(mouth, _state.MouthOpenness, _state.MouthMinimum);
         _animation.Sample(coordinate, _locals);
         // The native resting shape already sits behind the teeth. Lower it without curling the tip toward the chin.

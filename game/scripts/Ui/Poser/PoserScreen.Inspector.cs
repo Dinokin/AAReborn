@@ -69,7 +69,7 @@ public partial class PoserScreen
         bool character = CurrentItem.Kind == PoserItemKind.Character;
         var actor = _selected?.Visual as PoserCharacter;
         bool canPose = actor is { MotionRig: null };
-        var activeTab = actor is null || (!canPose && _characterTab is CharacterTab.Pose or CharacterTab.Face) ? CharacterTab.Properties : _characterTab;
+        var activeTab = actor is null || (!canPose && _characterTab == CharacterTab.Pose) ? CharacterTab.Properties : _characterTab;
         _inspector.Tabs.Visible = character && activeTab == CharacterTab.Properties;
         if (_inspector.Tabs.Visible)
             foreach (Button button in _inspector.Tabs.GetChildren())
@@ -84,7 +84,7 @@ public partial class PoserScreen
             bool characterTab = index > (int)ModelRuleTool.Scale;
             button.Visible = characterTab ? character : !character && (index != (int)ModelRuleTool.Scale || canScale);
             var tab = (CharacterTab)(index - (int)ModelRuleTool.Scale - 1);
-            button.Disabled = characterTab && (tab == CharacterTab.MMD ? actor is null : tab != CharacterTab.Properties && !canPose);
+            button.Disabled = characterTab && (tab == CharacterTab.Pose ? !canPose : tab != CharacterTab.Properties && actor is null);
             bool active = characterTab ? tab == activeTab : (int)_tool == index;
             button.SetPressedNoSignal(active);
             button.ThemeTypeVariation = active ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
@@ -106,6 +106,7 @@ public partial class PoserScreen
         }
         if (_inspectorPanel == InspectorPanel.MmdPlayer && _performance is null)
             _inspectorPanel = InspectorPanel.Selection;
+        RefreshPausedFacePreview();
         PresentCameraFocusPoints();
         if (_inspectorPanel == InspectorPanel.MmdPlayer)
             PresentGizmo();
@@ -141,7 +142,7 @@ public partial class PoserScreen
             _inspector.Fit();
             return;
         }
-        if (entry.Visual is PoserCharacter { MotionRig: null } actor && _characterTab != CharacterTab.Properties)
+        if (entry.Visual is PoserCharacter actor && (_characterTab == CharacterTab.Face || _characterTab == CharacterTab.Pose && actor.MotionRig is null))
         {
             CharacterInspector(actor);
             _inspector.Fit();

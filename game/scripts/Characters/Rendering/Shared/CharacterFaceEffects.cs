@@ -224,8 +224,8 @@ internal sealed class CharacterFaceEffects
         internal void Apply(CharacterFaceExpression authored, Weights weights)
         {
             bool showTears = TearsVisible(authored.TearMode) || authored.TearMode == (int)TearMode.None && authored.Tears;
-            var state = new Weights(Mathf.Lerp(authored.Blush, 1, weights.Blush), Mathf.Lerp(authored.BlushLines, 1, weights.BlushLines),
-                showTears ? 1 : weights.Tears, authored.EyeHighlights ? weights.HideHighlights : 1);
+            var state = new Weights(weights.Blush > 0 ? weights.Blush : authored.Blush, weights.BlushLines > 0 ? weights.BlushLines : authored.BlushLines,
+                weights.Tears > 0 ? weights.Tears : showTears ? 1 : 0, weights.HideHighlights > 0 || authored.EyeHighlights ? weights.HideHighlights : 1);
             if (_applied == state)
                 return;
 

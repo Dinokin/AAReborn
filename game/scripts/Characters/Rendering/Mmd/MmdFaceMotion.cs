@@ -323,12 +323,15 @@ internal sealed class MmdFaceMotion
         return last;
     }
 
-    internal void Apply(float frame, bool reset = false)
+    internal void Apply(float frame, bool reset = false, bool previewDefault = false)
     {
         Span<float> weights = stackalloc float[(int)Pose.Count];
         weights.Clear();
-        Accumulate(_lips, weights, frame);
-        Accumulate(_expressions, weights, frame);
+        if (!previewDefault)
+        {
+            Accumulate(_lips, weights, frame);
+            Accumulate(_expressions, weights, frame);
+        }
         float surprise = weights[(int)Pose.Surprise];
         if (surprise > 0)
         {
@@ -338,7 +341,7 @@ internal sealed class MmdFaceMotion
             weights[(int)Pose.WideRight] = Math.Max(weights[(int)Pose.WideRight], surprise);
         }
 
-        ApplyMouth(weights, frame);
+        ApplyMouth(weights, frame, previewDefault);
         float leftClosed = ComposeEyelid(weights, 0);
         float rightClosed = ComposeEyelid(weights, 1);
         ComposeBrow(weights, 0);
@@ -352,10 +355,10 @@ internal sealed class MmdFaceMotion
 
         ApplyIris((1 - surprise * IrisContraction) * (1 - weights[(int)Pose.SmallPupils] * IrisContraction), reset);
         _effects?.Apply(_baseFace.Expression, new(weights[(int)Pose.Blush], weights[(int)Pose.BlushLines], weights[(int)Pose.Tears], weights[(int)Pose.HideHighlights]));
-        ApplyGaze(frame);
+        ApplyGaze(frame, previewDefault);
     }
 
-    private void ApplyMouth(Span<float> weights, float frame)
+    private void ApplyMouth(Span<float> weights, float frame, bool previewDefault)
     {
         float closed = weights[(int)Pose.ClosedMouth];
         var vowels = weights[(int)Pose.OpenA..(int)Pose.OpenSmile];
@@ -379,18 +382,16 @@ internal sealed class MmdFaceMotion
         float addedWidth = Mathf.Min(spreadVowels * SpreadVowelWidth, Mathf.Min(vowelLimit - vowelStrength, 1 - expression));
         weights[(int)Pose.MouthWide] = Mathf.Max(weights[(int)Pose.MouthWide], addedWidth);
 
-        for (int side = 0; side < 2; side++)
-        {
-            float corners = Normalize(weights[((int)Pose.RaisedLeftCorner + side)..(int)Pose.BlinkLeft], 1, 2);
-            float movement = Math.Max(closed, Math.Max(vowelStrength, Math.Max(expression, corners)));
-            weights[(int)Pose.AuthoredLeftMouth + side] = _lips.Length == 0 ? 1 - movement : 0;
-        }
+        float leftCorners = Normalize(weights[(int)Pose.RaisedLeftCorner..(int)Pose.BlinkLeft], 1, 2);
+        float rightCorners = Normalize(weights[(int)Pose.RaisedRightCorner..(int)Pose.BlinkLeft], 1, 2);
+        bool keyedMouth = closed > 0 || vowelStrength > 0 || expression > 0 || leftCorners > 0 || rightCorners > 0;
+        weights[(int)Pose.AuthoredLeftMouth] = weights[(int)Pose.AuthoredRightMouth] = keyedMouth ? 0 : 1;
         if (_tongue is null)
             return;
 
-        bool authoredTongue = _hasTongueCue || _tongueBone is not null;
+        bool authoredTongue = !previewDefault && (_hasTongueCue || _tongueBone is not null);
         float vowelWeight = authoredTongue ? 0 : Math.Max(vowelStrength, weights[(int)Pose.OpenSmile] * vowelLimit);
-        if (!authoredTongue && vowelWeight == 0 && !_lastTongue.HasValue)
+        if (!authoredTongue && !keyedMouth && !_lastTongue.HasValue)
             return;
 
         float tongueDrop = 0;
@@ -401,13 +402,13 @@ internal sealed class MmdFaceMotion
 
             tongueDrop = Math.Min(1, Math.Max(tongueDrop, weights[(int)Pose.OpenSmile] * vowelLimit * OpenSmileTongueDrop));
         }
-        var vowelPose = new CharacterTongue.VowelPose(vowelWeight, tongueDrop);
-        float authoredMouth = _baseFace.Expression.PhotoTongueSample ?? Math.Min(_baseFace.Mouth, MaximumNativeOpenness);
+        var vowelPose = new CharacterTongue.VowelPose(vowelWeight, tongueDrop, keyedMouth);
+        float authoredMouth = keyedMouth ? 0 : _baseFace.Expression.PhotoTongueSample ?? Math.Min(_baseFace.Mouth, MaximumNativeOpenness);
         float mouth = authoredTongue ? Mathf.Lerp(authoredMouth, MaximumNativeOpenness, vowelStrength) : authoredMouth;
-        Transform3D? motion = _tongueBone?.Sample(frame) is { } authored
+        Transform3D? motion = !previewDefault && _tongueBone?.Sample(frame) is { } authored
             ? new(new Basis(MmdBodyMotion.ToSceneRotation(authored.Rotation)), MmdBodyMotion.ToScenePosition(authored.Position) * _translationScale)
             : null;
-        var state = new MouthState(Mathf.Lerp(mouth, Math.Max(mouth, MaximumNativeOpenness * .5f), tongue), Mathf.Lerp(_baseFace.Tongue / MaximumNativeOpenness, 1, tongue), motion, vowelPose);
+        var state = new MouthState(Mathf.Lerp(mouth, Math.Max(mouth, MaximumNativeOpenness * .5f), tongue), keyedMouth ? tongue : _baseFace.Tongue / MaximumNativeOpenness, motion, vowelPose);
         if (_lastTongue == state)
             return;
 
@@ -419,7 +420,7 @@ internal sealed class MmdFaceMotion
     {
         float blink = weights[(int)Pose.BlinkLeft + side];
         float expression = Normalize(weights[((int)Pose.SmileLeft + side)..(int)Pose.RaisedLeftBrow], 1 - blink, 2);
-        weights[(int)Pose.AuthoredLeftEye + side] = 1 - blink - expression;
+        weights[(int)Pose.AuthoredLeftEye + side] = blink + expression > 0 ? 0 : 1;
 
         return blink + weights[(int)Pose.SmileLeft + side] + weights[(int)Pose.WinkLeft + side];
     }
@@ -427,7 +428,7 @@ internal sealed class MmdFaceMotion
     private static void ComposeBrow(Span<float> weights, int side)
     {
         float expression = Normalize(weights[((int)Pose.RaisedLeftBrow + side)..(int)Pose.AuthoredLeftMouth], 1, 2);
-        weights[(int)Pose.AuthoredLeftBrow + side] = 1 - expression;
+        weights[(int)Pose.AuthoredLeftBrow + side] = expression > 0 ? 0 : 1;
     }
 
     private void ApplyIris(float scale, bool reset = false)
@@ -444,9 +445,9 @@ internal sealed class MmdFaceMotion
         }
     }
 
-    private void ApplyGaze(float frame)
+    private void ApplyGaze(float frame, bool previewDefault)
     {
-        if (_bothEyes is null && _leftEye is null && _rightEye is null)
+        if (previewDefault || (_bothEyes is null && _leftEye is null && _rightEye is null))
         {
             foreach (var eye in _eyes)
             {
