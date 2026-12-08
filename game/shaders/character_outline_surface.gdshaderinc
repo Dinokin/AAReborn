@@ -14,6 +14,7 @@ uniform vec2 edge_limits;
 uniform float edge_rate;
 uniform float alpha_cutoff;
 uniform bool outline_enabled = true;
+instance uniform float deformed_outline_depth = 0.0;
 
 const float OUTLINE_WIDTH_SCALE = 1.6;
 const float CHARACTER_OUTLINE_NATIVE_RATE_SCALE = 2.0;
@@ -47,12 +48,19 @@ void vertex() {
 #endif
 		extrusion = max(extrusion, MIN_OUTLINE_WIDTH_PIXELS * pixel_width);
 	}
+	vec4 expanded = PROJECTION_MATRIX * (p + extrusion * n);
+	if (deformed_outline_depth > 0.0) {
+		// Keep the expanded silhouette under adjacent cloth faces as the skirt deforms.
+		float depth_bias = (extrusion + deformed_outline_depth) * length(n.xyz);
+		vec4 biased_depth = PROJECTION_MATRIX * (p - vec4(0.0, 0.0, depth_bias, 0.0));
+		expanded.z = biased_depth.z * expanded.w / biased_depth.w;
+	}
 	POSITION = (IN_SHADOW_PASS || !outline_enabled) ? vec4(
 		0.0,
 		0.0,
 		0.0,
 		1.0)
-		: PROJECTION_MATRIX * (p + extrusion * n);
+		: expanded;
 }
 
 void fragment() {

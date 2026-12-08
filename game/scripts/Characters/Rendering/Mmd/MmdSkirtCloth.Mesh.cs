@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using AAReborn.Characters.Rendering.Shared;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.Mmd;
@@ -35,6 +36,7 @@ internal sealed partial class MmdSkirtCloth
 
     private sealed record Fabric(ArrayMesh Mesh, int Index, Surface Surface, float[] Mobility)
     {
+        internal OrderedCharacterMesh? Ordered { get; init; }
         internal readonly Vector3[] Corrected = (Vector3[])Surface.Original.Clone();
         internal readonly float[] RestOverlap = new float[Surface.Original.Length + Surface.Triangles.Length / 3];
         internal readonly float[] Displacement = new float[Surface.Original.Length];
@@ -76,6 +78,7 @@ internal sealed partial class MmdSkirtCloth
 
     private void BindFabric(List<MeshInstance3D> garments)
     {
+        _rowHeight = _rig.GetBoneGlobalPose(_left.Hip).Origin.DistanceTo(_rig.GetBoneGlobalPose(_left.Knee).Origin) / LegSlices;
         float top = float.NegativeInfinity;
         foreach (var chain in _chains)
             top = Mathf.Max(top, _springs.GetBoneGlobalRest(chain.Root).Origin.Y);
@@ -136,7 +139,7 @@ internal sealed partial class MmdSkirtCloth
                 if (garment)
                 {
                     copy ??= (ArrayMesh)source.Duplicate();
-                    _cloth.Add(new(copy, surface, new(palette, original, bones, weights, triangles), mobility));
+                    _cloth.Add(new(copy, surface, new(palette, original, bones, weights, triangles), mobility) { Ordered = mesh as OrderedCharacterMesh });
                 }
                 else
                 {
@@ -166,6 +169,8 @@ internal sealed partial class MmdSkirtCloth
                 if (!_fabricPalettes.Contains(palette))
                     _fabricPalettes.Add(palette);
                 mesh.Mesh = copy;
+                if (copy.GetSurfaceCount() > 1 && mesh is OrderedCharacterMesh ordered)
+                    ordered.DeformedOutlineDepth = _rowHeight * LegSlices * MaximumContactThighFraction;
             }
             else if (!garment && !_legPalettes.Contains(palette))
                 _legPalettes.Add(palette);
@@ -177,12 +182,10 @@ internal sealed partial class MmdSkirtCloth
         foreach (var leg in _legs)
             for (int i = 0; i < leg.Triangles.Length; i += 3)
                 _legFaces[face++] = new(leg, i);
-        _rowHeight = _rig.GetBoneGlobalPose(_left.Hip).Origin.DistanceTo(_rig.GetBoneGlobalPose(_left.Knee).Origin) / LegSlices;
         PoseLegSurface();
         UpdateSurfaceContact(true);
         float kneeHeight = (_rig.GetBoneGlobalPose(_left.Knee).Origin.Y + _rig.GetBoneGlobalPose(_right.Knee).Origin.Y) * 0.5f - _contactCenter.Y;
-        foreach (var surfaces in _cloth.GroupBy(static garment => garment.Mesh))
-            _panels.Add(new(surfaces.ToArray(), _rowHeight, kneeHeight, _contactBasis.Y));
+        _fabricPanel = new(_cloth.ToArray(), _rowHeight, kneeHeight, _contactBasis.Y);
     }
 
     private void PoseLegSurface()
@@ -269,8 +272,7 @@ internal sealed partial class MmdSkirtCloth
         {
             float retention = _contactStep > 0f ? Mathf.Exp(-_contactStep / ContactSettleTime) : 0f;
             var transport = _waistToContact * _previousWaistToContact.Transposed();
-            foreach (var panel in _panels)
-                panel.Resolve(this, transport, retention);
+            _fabricPanel!.Resolve(this, transport, retention);
             _previousWaistToContact = _waistToContact;
             foreach (var garment in _cloth)
                 UploadFabric(garment);
@@ -318,7 +320,11 @@ internal sealed partial class MmdSkirtCloth
             changed = true;
         }
         if (changed || garment.Changed)
-            garment.Mesh.SurfaceUpdateVertexRegion(garment.Index, 0, MemoryMarshal.AsBytes(garment.Corrected.AsSpan()));
+        {
+            var vertices = MemoryMarshal.AsBytes(garment.Corrected.AsSpan());
+            garment.Mesh.SurfaceUpdateVertexRegion(garment.Index, 0, vertices);
+            garment.Ordered?.UpdateSurfaceDrawVertices(garment.Mesh, garment.Index, vertices);
+        }
         garment.Changed = changed;
     }
 

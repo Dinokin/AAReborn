@@ -13,6 +13,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
     private static readonly StringName UseSharpDecal = "use_sharp_decal";
     private static readonly StringName SharpDecal = "sharp_decal";
     private static readonly StringName Decal = "decal";
+    private static readonly StringName DeformedOutlineDepthParameter = "deformed_outline_depth";
     private readonly List<SurfaceDraws> _draws = [];
     private ArrayMesh? _submittedMesh;
     private MeshInstance3D? _shadowCaster;
@@ -45,6 +46,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
     {
         get; init;
     }
+    internal float DeformedOutlineDepth { get; set; }
 
     public override void _Notification(int what)
     {
@@ -147,6 +149,8 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
             var material = source.SurfaceGetMaterial(surface);
             var color = CreateDraw(geometry);
             var outline = Outline(material) is null ? null : CreateDraw(geometry);
+            if (outline is not null && DeformedOutlineDepth > 0f)
+                outline.SetInstanceShaderParameter(DeformedOutlineDepthParameter, DeformedOutlineDepth);
             _draws.Add(new(color, outline));
         }
 
@@ -178,6 +182,13 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         geometry.AddSurfaceFromArrays(source.SurfaceGetPrimitiveType(surface), arrays, source.SurfaceGetBlendShapeArrays(surface), flags: skinFormat);
 
         return geometry;
+    }
+
+    internal void UpdateSurfaceDrawVertices(ArrayMesh source, int surface, ReadOnlySpan<byte> vertices)
+    {
+        // Multi-surface meshes draw from separate copies shared by the color and outline passes.
+        if (_submittedMesh == source && _draws[surface].Color.Mesh is ArrayMesh geometry && geometry != source)
+            geometry.SurfaceUpdateVertexRegion(0, 0, vertices);
     }
 
     private void UpdateShadowCaster(ArrayMesh source, bool meshChanged, bool directionalShadows)

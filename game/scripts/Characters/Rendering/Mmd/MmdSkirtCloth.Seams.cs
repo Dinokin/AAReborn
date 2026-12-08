@@ -4,7 +4,7 @@ namespace AAReborn.Characters.Rendering.Mmd;
 
 internal sealed partial class MmdSkirtCloth
 {
-    private readonly List<FabricPanel> _panels = [];
+    private FabricPanel? _fabricPanel;
 
     private sealed class FabricPanel
     {
@@ -21,6 +21,9 @@ internal sealed partial class MmdSkirtCloth
         }
 
         private readonly record struct BoundaryPair(Edge First, Edge Second, int Count);
+        private readonly record struct MeshEdge(ArrayMesh Mesh, Edge Points);
+        private readonly record struct FabricVertex(Fabric Garment, int Index);
+        private readonly record struct Face(int A, int B, int C);
         private readonly record struct Topology(int NodeCount, Edge[] Edges);
         private readonly record struct Neighbor(int Node, int EdgeIndex);
 
@@ -85,12 +88,19 @@ internal sealed partial class MmdSkirtCloth
             int vertexCount = surfaces.Sum(static garment => garment.Surface.Original.Length);
             var parents = new int[vertexCount];
             var pointIds = new int[vertexCount];
+            var vertices = new FabricVertex[vertexCount];
             var points = new Dictionary<Vector3I, int>(vertexCount);
             var incidence = new Dictionary<Edge, int>();
+            var meshFaces = new Dictionary<ArrayMesh, HashSet<Face>>();
             int start = 0;
             foreach (var garment in surfaces)
             {
                 var surface = garment.Surface;
+                if (!meshFaces.TryGetValue(garment.Mesh, out var faces))
+                {
+                    faces = [];
+                    meshFaces.Add(garment.Mesh, faces);
+                }
                 for (int i = 0; i < surface.Posed.Length; i++)
                 {
                     var fitted = surface.Posed[i] * precision;
@@ -102,10 +112,15 @@ internal sealed partial class MmdSkirtCloth
                     }
                     parents[start + i] = start + i;
                     pointIds[start + i] = point;
+                    vertices[start + i] = new(garment, i);
                 }
                 for (int t = 0; t < surface.Triangles.Length; t += 3)
                 {
                     int a = start + surface.Triangles[t], b = start + surface.Triangles[t + 1], c = start + surface.Triangles[t + 2];
+                    int pointA = pointIds[a], pointB = pointIds[b], pointC = pointIds[c];
+                    int first = Math.Min(pointA, Math.Min(pointB, pointC));
+                    int last = Math.Max(pointA, Math.Max(pointB, pointC));
+                    faces.Add(new(first, pointA + pointB + pointC - first - last, last));
                     AddEdge(a, b);
                     AddEdge(b, c);
                     AddEdge(c, a);
@@ -114,17 +129,16 @@ internal sealed partial class MmdSkirtCloth
             }
 
             // A UV or material split duplicates both ends of an edge. A single touching point is insufficient to sew two panels.
-            var seams = new Dictionary<Edge, BoundaryPair>();
+            var seams = new Dictionary<MeshEdge, BoundaryPair>();
+            var boundaries = new List<Edge>();
             foreach (var (edge, winding) in incidence)
             {
                 if (winding == 0 || pointIds[edge.A] == pointIds[edge.B])
                     continue;
-                var key = Edge.Ordered(pointIds[edge.A], pointIds[edge.B]);
                 var directed = winding > 0 ? edge : new Edge(edge.B, edge.A);
-                if (seams.TryGetValue(key, out var pair))
-                    seams[key] = new(pair.First, directed, pair.Count + 1);
-                else
-                    seams.Add(key, new(directed, default, 1));
+                boundaries.Add(pointIds[directed.A] < pointIds[directed.B] ? directed : new(directed.B, directed.A));
+                var key = new MeshEdge(vertices[edge.A].Garment.Mesh, Edge.Ordered(pointIds[edge.A], pointIds[edge.B]));
+                AddBoundary(seams, key, directed);
             }
             foreach (var pair in seams.Values)
             {
@@ -132,6 +146,39 @@ internal sealed partial class MmdSkirtCloth
                     continue;
                 parents[Root(pair.First.A)] = Root(pair.Second.B);
                 parents[Root(pair.First.B)] = Root(pair.Second.A);
+            }
+
+            // The inner and outer faces of a hem can share one sewn edge with a separate trim mesh.
+            // Count those faces as one edge after joining the seams within each mesh.
+            var meshSeams = new Dictionary<Edge, BoundaryPair>();
+            var distinctBoundaries = new HashSet<Edge>();
+            foreach (var edge in boundaries)
+            {
+                if (distinctBoundaries.Add(new(Root(edge.A), Root(edge.B))))
+                    AddBoundary(meshSeams, new(pointIds[edge.A], pointIds[edge.B]), edge);
+            }
+            var overlappingMeshes = new Dictionary<(ArrayMesh, ArrayMesh), bool>();
+            foreach (var pair in meshSeams.Values)
+            {
+                if (pair.Count != 2)
+                    continue;
+                var firstMesh = vertices[pair.First.A].Garment.Mesh;
+                var secondMesh = vertices[pair.Second.A].Garment.Mesh;
+                if (firstMesh == secondMesh)
+                    continue;
+                var meshes = firstMesh.GetInstanceId() < secondMesh.GetInstanceId() ? (firstMesh, secondMesh) : (secondMesh, firstMesh);
+                if (!overlappingMeshes.TryGetValue(meshes, out bool overlaps))
+                {
+                    // Coincident faces belong to overlapping layers or alternate lengths that need separate contact.
+                    overlaps = meshFaces[firstMesh].Overlaps(meshFaces[secondMesh]);
+                    overlappingMeshes.Add(meshes, overlaps);
+                }
+                if (overlaps)
+                    continue;
+                if (!SameSkin(vertices[pair.First.A], vertices[pair.Second.A]) || !SameSkin(vertices[pair.First.B], vertices[pair.Second.B]))
+                    continue;
+                parents[Root(pair.First.A)] = Root(pair.Second.A);
+                parents[Root(pair.First.B)] = Root(pair.Second.B);
             }
 
             var nodes = new Dictionary<int, int>(vertexCount);
@@ -175,6 +222,47 @@ internal sealed partial class MmdSkirtCloth
 
                 return vertex;
             }
+        }
+
+        private static void AddBoundary<TKey>(Dictionary<TKey, BoundaryPair> seams, TKey key, Edge edge) where TKey : notnull
+        {
+            if (seams.TryGetValue(key, out var pair))
+                seams[key] = new(pair.First, edge, pair.Count + 1);
+            else
+                seams.Add(key, new(edge, default, 1));
+        }
+
+        private static bool SameSkin(FabricVertex first, FabricVertex second)
+        {
+            var a = first.Garment.Surface;
+            var b = second.Garment.Surface;
+            int firstBind = first.Index * a.Stride;
+            int secondBind = second.Index * b.Stride;
+            int matched = 0;
+            for (int i = firstBind, end = i + a.Stride; i < end; i++)
+            {
+                float weight = a.Weights[i];
+                if (weight <= 0f)
+                    continue;
+                int bind = a.Bones[i];
+                int j = secondBind, last = j + b.Stride;
+                for (; j < last; j++)
+                {
+                    int other = b.Bones[j];
+                    if (!Mathf.IsEqualApprox(weight, b.Weights[j]) || a.Palette.Bones[bind] != b.Palette.Bones[other])
+                        continue;
+                    if (a.Palette.Offsets[bind].IsEqualApprox(b.Palette.Offsets[other]))
+                        break;
+                }
+                if (j == last)
+                    return false;
+                matched++;
+            }
+            for (int i = secondBind, end = i + b.Stride; i < end; i++)
+                if (b.Weights[i] > 0f)
+                    matched--;
+
+            return matched == 0;
         }
 
         internal void Resolve(MmdSkirtCloth cloth, Basis transport, float retention)
