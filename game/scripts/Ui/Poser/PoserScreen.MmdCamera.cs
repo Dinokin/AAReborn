@@ -31,22 +31,35 @@ public partial class PoserScreen
         return joints;
     }
 
+    private Transform3D MotionCameraPlacement()
+    {
+        return _performance?.CharacterRelativeCamera == true && SoloCameraActor is { } actor ? actor.GlobalTransform : Transform3D.Identity;
+    }
+
     private void EvaluateMotionCamera()
     {
         if (CameraTrack is not { } track || _performance is not { } performance)
             return;
 
         var camera = _performanceCamera;
-        var relativeActor = performance.CharacterRelativeCamera ? SoloCameraActor : null;
-        MmdCameraMotion.Apply(camera, track.Sample((float)_frame), performance.CameraScale, relativeActor?.GlobalTransform ?? Transform3D.Identity);
-        bool includePlacement = relativeActor is null;
-        var focus = ResolveGroupFocus(includePlacement) ?? ResolveGroupFocus(includePlacement, automatic: true);
-        if (focus is { } group)
+        var placement = MotionCameraPlacement();
+        MmdCameraMotion.Apply(camera, track.Sample((float)_frame), performance.CameraScale, placement);
+        Vector3? groupFocus = null;
+        if (FindSoloFocusPerformer() is { } solo)
+        {
+            if (solo.FocusOffset is { } offset)
+                camera.Position += placement.Basis * offset;
+        }
+        else if ((ResolveGroupFocus() ?? ResolveGroupFocus(automatic: true)) is { } group)
+        {
             camera.Position += group.Current - group.Rest;
+            groupFocus = group.Current;
+        }
+
         if (performance.AvoidObstructions)
         {
             var authoredEye = camera.Position;
-            AvoidCameraObstructions(camera, track, focus?.Current);
+            AvoidCameraObstructions(camera, track, groupFocus);
             ClearCameraFloor(camera, authoredEye, Mathf.Max(camera.Near * 2f, performance.CameraScale * CameraFloorClearance));
         }
     }

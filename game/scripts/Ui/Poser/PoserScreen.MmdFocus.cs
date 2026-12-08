@@ -16,7 +16,27 @@ public partial class PoserScreen
     private Guid _focusSelection;
     private FocusDrag? _focusDrag;
 
-    private static CameraFocus? ResolveFocus(Performer performer, bool automatic = false)
+    private Performer? FindSoloFocusPerformer()
+    {
+        Performer? solo = null;
+        foreach (var performer in _performers.Values)
+        {
+            if (!performer.Eligible)
+                continue;
+            if (solo is not null)
+                return null;
+            solo = performer;
+        }
+
+        return solo;
+    }
+
+    private Basis FocusOffsetBasis(Performer performer, Performer? solo)
+    {
+        return performer == solo ? MotionCameraPlacement().Basis : performer.Entry.Pivot.GlobalBasis;
+    }
+
+    private static CameraFocus? ResolveFocus(Performer performer, bool automatic = false, Basis? offsetBasis = null)
     {
         var offset = automatic ? Vector3.Zero : performer.FocusOffset;
         if (!performer.Eligible || offset is not { } localOffset || performer.Entry.Visual is not PoserCharacter actor)
@@ -35,7 +55,7 @@ public partial class PoserScreen
         var world = rig.GlobalTransform;
         Vector3 current = world * UpperBodyAnchor(rig, neck, spine, false);
         if (localOffset != Vector3.Zero)
-            current += performer.Entry.Pivot.GlobalBasis * localOffset;
+            current += (offsetBasis ?? performer.Entry.Pivot.GlobalBasis) * localOffset;
         Vector3 rest = world * UpperBodyAnchor(rig, neck, spine, true);
 
         return new(current, rest);
@@ -64,7 +84,7 @@ public partial class PoserScreen
         return performers == performance.Performers ? performance : performance with { Performers = performers };
     }
 
-    private CameraFocus? ResolveGroupFocus(bool includePlacement, bool automatic = false)
+    private CameraFocus? ResolveGroupFocus(bool automatic = false)
     {
         var animated = Vector3.Zero;
         var rest = Vector3.Zero;
@@ -76,7 +96,7 @@ public partial class PoserScreen
 
             animated += focus.Current;
             rest += focus.Rest;
-            if (includePlacement && performer.FocusReferencePosition is { } reference)
+            if (performer.FocusReferencePosition is { } reference)
                 rest += reference - performer.Entry.Pivot.GlobalPosition;
             count++;
         }
@@ -252,9 +272,10 @@ public partial class PoserScreen
         if (!visible)
             return;
 
+        var solo = FindSoloFocusPerformer();
         foreach (var (actor, marker) in _focusMarkersByActor)
         {
-            if (_performers.TryGetValue(actor, out var performer) && ResolveFocus(performer) is { } focus)
+            if (_performers.TryGetValue(actor, out var performer) && ResolveFocus(performer, offsetBasis: FocusOffsetBasis(performer, solo)) is { } focus)
             {
                 marker.GlobalPosition = focus.Current;
                 marker.Show();

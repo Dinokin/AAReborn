@@ -371,7 +371,7 @@ public partial class PoserScreen
             if (_performance is null || !_performers.TryGetValue(_focusSelection, out var performer) || !performer.Eligible || performer.FocusOffset is not { } offset || !_gizmo.BeginDrag(point))
                 return false;
 
-            _focusDrag = new(_performance, offset, performer.Entry.Pivot.GlobalBasis.Inverse());
+            _focusDrag = new(_performance, offset, FocusOffsetBasis(performer, FindSoloFocusPerformer()).Inverse());
             return true;
         }
         if (_selected is null || !_gizmo.BeginDrag(point))
@@ -395,7 +395,7 @@ public partial class PoserScreen
         var actor = PosingActor;
         _markers.Visible = actor is not null;
         if (!_watchCamera && _inspectorPanel == InspectorPanel.MmdPlayer &&
-            _performers.TryGetValue(_focusSelection, out var performer) && ResolveFocus(performer) is { } focus)
+            _performers.TryGetValue(_focusSelection, out var performer) && ResolveFocus(performer, offsetBasis: FocusOffsetBasis(performer, FindSoloFocusPerformer())) is { } focus)
         {
             _gizmo.Present(_editor, new(Basis.Identity, focus.Current), ModelRuleTool.Move);
             return;
