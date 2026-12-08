@@ -7,6 +7,9 @@ internal sealed partial class MmdBodyMotion
 {
     private sealed class Leg
     {
+        private const float FullToeAimReach = 0.65f;
+        private const float FullToeHeadingProjection = 0.85f;
+
         private readonly MmdBodyMotion _body;
         private readonly Joint _thigh;
         private readonly Joint _shin;
@@ -90,10 +93,9 @@ internal sealed partial class MmdBodyMotion
             if (footEnabled)
                 Solve(footController * _ankle.Origin);
 
-            bool useFootOrientation = footEnabled && _hasFootOrientation;
             Joint? aimToe = _toeSwitch?.Sample(frame) == false ? null : _toe;
-            if (useFootOrientation || aimToe is not null)
-                PoseAnkle(footController, useFootOrientation, aimToe);
+            if ((footEnabled && _hasFootOrientation) || aimToe is not null)
+                PoseAnkle(footController, footEnabled, aimToe);
 
             _toe?.Apply(rig, _toeDeformation.Pose);
             Vector3 thighShift = _thighOffset == Channel.Neutral ? Vector3.Zero : _thigh.ApplyOffset(rig, _thighOffset.Pose);
@@ -114,22 +116,77 @@ internal sealed partial class MmdBodyMotion
             _kneecap?.Apply(rig, new(Vector3.Zero, Quaternion.Identity.Slerp(_shin.ReadRotationDelta(rig), 0.5f)));
         }
 
-        private void PoseAnkle(Transform3D footController, bool useFootOrientation, Joint? aimToe)
+        private void PoseAnkle(Transform3D footController, bool footEnabled, Joint? aimToe)
         {
             var rig = _body._rig;
             var parent = rig.GetBoneGlobalPose(_ankle.Parent);
             // DEVIATION: standard foot IK constrains the ankle position only; Poser also preserves keyed foot orientation on the fitted AA2 rig.
-            Quaternion rotation = useFootOrientation ? _ankle.LocalRotation(parent.Basis, footController.Basis.GetRotationQuaternion() * _ankleFk.Pose.Rotation) : rig.GetBonePoseRotation(_ankle.Index);
+            Quaternion rotation = footEnabled && _hasFootOrientation ? _ankle.LocalRotation(parent.Basis, footController.Basis.GetRotationQuaternion() * _ankleFk.Pose.Rotation) : rig.GetBonePoseRotation(_ankle.Index);
             if (aimToe is { } toe)
             {
                 Vector3 endpoint = _ankleToToe + _ankleRestInverse * _toeEnd.Pose.Position;
                 Vector3 current = rotation * (rig.GetBonePoseScale(_ankle.Index) * endpoint);
-                Vector3 target = parent.AffineInverse() * (footController * (toe.Origin + _toeIk.Pose.Position)) - rig.GetBonePosePosition(_ankle.Index);
-                if (current.LengthSquared() > MinimumReach * MinimumReach && target.LengthSquared() > MinimumReach * MinimumReach)
-                    rotation = new Quaternion(current.Normalized(), target.Normalized()) * rotation;
+                var inverse = parent.AffineInverse();
+                Vector3 toePosition = toe.Origin + _toeIk.Pose.Position;
+                Vector3 target = inverse * (footController * toePosition) - rig.GetBonePosePosition(_ankle.Index);
+                float currentLength = current.Length();
+                float targetLength = target.Length();
+                float fullReach = FullToeAimReach * currentLength;
+                if (footEnabled && targetLength < fullReach)
+                {
+                    // A leg that cannot reach its target can pull the solved ankle too close to the toe control.
+                    Vector3 keyedTarget = inverse.Basis * (footController.Basis * (toePosition - _ankle.Origin));
+                    target = keyedTarget.Lerp(target, Mathf.SmoothStep(0f, fullReach, targetLength));
+                    targetLength = target.Length();
+                }
+
+                if (currentLength > MinimumReach && targetLength > MinimumReach)
+                {
+                    Vector3 up = (inverse.Basis * Vector3.Up).Normalized();
+                    Vector3 currentHeading = current.Slide(up);
+                    Vector3 targetHeading = target.Slide(up);
+                    float currentRun = currentHeading.Length();
+                    float targetRun = targetHeading.Length();
+                    float pitchWeight = Mathf.SmoothStep(0f, fullReach, targetLength);
+                    // DEVIATION: solve heading and pitch separately so a 180-degree turn does not roll the fitted foot over.
+                    if (currentRun > MinimumReach)
+                    {
+                        Vector3 currentDirection = currentHeading / currentRun;
+                        // Nearly vertical toe targets can set pitch, but their heading is poorly determined.
+                        float headingWeight = Mathf.Min(1f, targetRun / (FullToeHeadingProjection * targetLength)) * Mathf.SmoothStep(0f, fullReach, targetRun);
+                        if (headingWeight < 1f)
+                        {
+                            Vector3 fallback = ToeHeadingFallback(currentDirection, inverse.Basis, up, footEnabled);
+                            targetHeading = fallback.Lerp(targetHeading.Normalized(), headingWeight);
+                        }
+
+                        float yaw = Mathf.Atan2(up.Dot(currentHeading.Cross(targetHeading)), currentHeading.Dot(targetHeading));
+                        var heading = new Quaternion(up, yaw);
+                        float pitch = Mathf.Atan2(target.Dot(up), targetRun) - Mathf.Atan2(current.Dot(up), currentRun);
+                        Vector3 pitchAxis = currentDirection.Cross(up);
+                        rotation = heading * new Quaternion(pitchAxis, pitchWeight * pitch) * rotation;
+                    }
+                    else
+                    {
+                        var correction = new Quaternion(current / currentLength, target / targetLength);
+                        rotation = Quaternion.Identity.Slerp(correction, pitchWeight) * rotation;
+                    }
+                }
             }
 
             rig.SetBonePoseRotation(_ankle.Index, rotation.Normalized());
+        }
+
+        private Vector3 ToeHeadingFallback(Vector3 keyedHeading, Basis parentInverse, Vector3 up, bool footEnabled)
+        {
+            if (!footEnabled || Mathf.Abs(_footIk.Pose.Rotation.W) < 1f || Mathf.Abs(_ikParent.Pose.Rotation.W) < 1f || Mathf.Abs(_ankleFk.Pose.Rotation.W) < 1f)
+                return keyedHeading;
+
+            // Use the body's turn to resolve an ambiguous toe heading when the foot has no keyed rotation.
+            var turn = _body._parent.Pose.Rotation * _body._center.Pose.Rotation;
+            Vector3 bodyHeading = (parentInverse * (turn * Vector3.Back)).Slide(up);
+
+            return bodyHeading.LengthSquared() > MinimumReach * MinimumReach ? bodyHeading.Normalized() : keyedHeading;
         }
 
         private void PoseHipHelper(Joint helper, Quaternion rotation, Vector3 thighShift)
