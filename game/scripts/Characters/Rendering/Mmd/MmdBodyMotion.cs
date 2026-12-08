@@ -12,6 +12,8 @@ internal sealed partial class MmdBodyMotion
     private const float WaistThighFraction = 0.6f;
     private const float WaistDepthRatio = 0.02f;
     private const float NeckPitchAtHeadFraction = 0.5f;
+    private const float WaistBlendFraction = 1f / 3f;
+    private const float FullWaistBlendAlignmentSquared = 0.0625f;
     private const float MinimumReach = 0.00001f;
     private readonly record struct Side(string Japanese, string Native, int LateralSign);
     private readonly Skeleton3D _rig;
@@ -22,14 +24,21 @@ internal sealed partial class MmdBodyMotion
     private readonly List<ArmIk> _armIk = [];
     private readonly Joint _root;
     private readonly Joint _hip;
+    private readonly Joint _spine;
+    private readonly Joint _chest;
     private readonly Joint _neck;
     private readonly Joint _head;
     private readonly Channel _parent;
     private readonly Channel _center;
     private readonly Channel _groove;
     private readonly Channel _waist;
+    private readonly Channel _lowerBodyMotion;
+    private readonly Channel _spineMotion;
+    private readonly Channel _chestMotion;
     private readonly Channel _neckMotion;
     private readonly Channel _headMotion;
+    private readonly bool _fitWaist;
+    private readonly bool _hasLowerBodyRotation;
     private readonly Vector3 _centerPivot;
     private readonly Vector3 _groovePivot;
     private readonly Vector3 _waistPivot;
@@ -53,11 +62,16 @@ internal sealed partial class MmdBodyMotion
         var lowerBody = new Joint(skeleton, "a01_J_Kosi_010");
         var thigh = new Joint(skeleton, "a01_J_UplegL_010");
         _waistPivot = new(_hip.Origin.X, Mathf.Lerp(lowerBody.Origin.Y, thigh.Origin.Y, WaistThighFraction), lowerBody.Origin.Z - (lowerBody.Origin.Y - _root.Origin.Y) * WaistDepthRatio);
-        Bind(lowerBody, Read("下半身"));
-        Bind(Bone("Spin_010"), Read("上半身"));
-        Bind(Bone("Spin_020"), Read("上半身2", "上半身２"));
+        _lowerBodyMotion = Read("下半身");
+        Bind(lowerBody, _lowerBodyMotion);
+        _spine = Bone("Spin_010");
+        _chest = Bone("Spin_020");
+        _spineMotion = Read("上半身");
+        _chestMotion = Read("上半身2", "上半身２");
         var upperChest = OptionalBone("Spin_021");
         var upperSpine = upperChest is null ? Channel.Neutral : Read("上半身3", "上半身３");
+        _hasLowerBodyRotation = _lowerBodyMotion.HasMotion(includeTranslation: false);
+        _fitWaist = _chest.Parent == _spine.Index && (_hasLowerBodyRotation || _spineMotion.HasMotion(includeTranslation: false)) && !_chestMotion.HasMotion(includeTranslation: true) && !upperSpine.HasMotion(includeTranslation: true);
         if (upperSpine != Channel.Neutral)
             Bind(upperChest, upperSpine);
 
@@ -190,13 +204,74 @@ internal sealed partial class MmdBodyMotion
         foreach (var binding in _bindings)
             binding.Apply(_rig);
         ApplyNeck();
+        ApplySpine();
 
+        var root = _parent.Pose.Around(_root.Origin);
+        var leftFoot = _legs[0].Sample(frame, root);
+        var rightFoot = _legs[1].Sample(frame, root);
+        // DEVIATION: move the AA2 pelvis toward near-ground targets before its knees run out of reach.
+        var pelvisShift = FitPelvis(_legs[0].MeasureReach(leftFoot, root), _legs[1].MeasureReach(rightFoot, root));
+        if (pelvisShift != Vector3.Zero)
+            ShiftPelvis(pelvisShift);
         if (stageSupport is not null)
-            SupportPelvis(stageSupport);
-        foreach (var leg in _legs)
-            leg.Apply(frame);
+            SupportPelvis(stageSupport, pelvisShift);
+        _legs[0].Apply(frame, leftFoot);
+        _legs[1].Apply(frame, rightFoot);
         foreach (var arm in _armIk)
             arm.Apply(frame);
+    }
+
+    private void ApplySpine()
+    {
+        var spine = _spineMotion.Pose;
+        var chest = _chestMotion.Pose;
+        var waistRotation = _fitWaist ? FitWaistRotation(spine.Rotation) : spine.Rotation;
+        var localWaist = _spine.LocalPose(spine with { Rotation = waistRotation });
+        var localChest = _chest.LocalPose(chest);
+        if (waistRotation != spine.Rotation)
+            localChest = PreserveChestPose(_spine.PoseRotation(spine.Rotation), localWaist.Rotation, localChest);
+
+        _spine.ApplyLocal(_rig, localWaist);
+        _chest.ApplyLocal(_rig, localChest);
+    }
+
+    private Quaternion FitWaistRotation(Quaternion upper)
+    {
+        if (_hasLowerBodyRotation)
+        {
+            // DEVIATION: the AA2 waist connects the independently keyed MMD hips and chest.
+            var lower = _lowerBodyMotion.Pose.Rotation;
+            float alignment = upper.Dot(lower);
+            // The shortest route between the two rotations changes at a half turn.
+            float weight = WaistBlendFraction * Mathf.SmoothStep(0f, FullWaistBlendAlignmentSquared, alignment * alignment);
+
+            return upper.Slerp(lower, weight);
+        }
+
+        float twistSquared = upper.Y * upper.Y + upper.W * upper.W;
+        if ((upper.X == 0f && upper.Z == 0f) || twistSquared <= MinimumReach)
+            return upper;
+
+        // Without a lower-body rotation the waist carries the turn and shares the bend with the chest.
+        var yaw = new Quaternion(0f, upper.Y, 0f, upper.W).Normalized();
+        var bend = yaw.Inverse() * upper;
+        float bendWeight = WaistBlendFraction * Mathf.SmoothStep(0f, FullWaistBlendAlignmentSquared, twistSquared);
+
+        return yaw * bend.Slerp(Quaternion.Identity, bendWeight);
+    }
+
+    private Pose PreserveChestPose(Quaternion authoredWaistRotation, Quaternion fittedWaistRotation, Pose chest)
+    {
+        var parentBasis = _rig.GetBoneGlobalPose(_spine.Parent).Basis;
+        var waistScale = Basis.FromScale(_rig.GetBonePoseScale(_spine.Index));
+        var authoredWaist = parentBasis * new Basis(authoredWaistRotation) * waistScale;
+        var posedWaist = parentBasis * new Basis(fittedWaistRotation) * waistScale;
+        var inverse = posedWaist.Inverse();
+
+        // Changing the waist pivot must preserve the chest's path through the character's nonuniform figure scale.
+        var authoredChestRotation = (authoredWaist * new Basis(chest.Rotation)).GetRotationQuaternion();
+
+        return new(inverse * (authoredWaist * chest.Position), (inverse * new Basis(authoredChestRotation)).GetRotationQuaternion());
     }
 
     private void ApplyNeck()
@@ -219,22 +294,64 @@ internal sealed partial class MmdBodyMotion
         _head.Apply(_rig, head);
     }
 
-    private void SupportPelvis(RayCast3D support)
+    private static Vector3 FitPelvis(in LegReach left, in LegReach right)
+    {
+        var lowering = Vector3.Down * Mathf.Max(left.Lowering(), right.Lowering());
+        var towardLeft = left.RemainingShift(lowering);
+        var towardRight = right.RemainingShift(lowering);
+        float leftWeight = towardLeft.LengthSquared();
+        float rightWeight = towardRight.LengthSquared();
+        float weight = leftWeight + rightWeight;
+        if (weight <= MinimumReach * MinimumReach)
+            return lowering;
+
+        var adjustment = (towardLeft * leftWeight + towardRight * rightWeight) / weight;
+        float allowed = Mathf.Min(left.LimitShift(lowering, adjustment), right.LimitShift(lowering, adjustment));
+
+        return lowering + adjustment * allowed;
+    }
+
+    private void SupportPelvis(RayCast3D support, Vector3 pelvisShift)
     {
         var left = _rig.ToGlobal(_legs[0].HipPosition);
         var right = _rig.ToGlobal(_legs[1].HipPosition);
         var center = (left + right) * 0.5f;
         float radius = left.DistanceTo(right) * 0.5f;
-        support.GlobalPosition = center + Vector3.Up * radius;
-        support.TargetPosition = Vector3.Down * (2f * radius);
+        var rigBasis = _rig.GlobalBasis;
+        float lift = ProbeSupport(support, center, radius, -(rigBasis * pelvisShift).Y);
+        var slide = pelvisShift.Slide(Vector3.Up);
+        if (slide != Vector3.Zero)
+        {
+            float originalLift = ProbeSupport(support, center - rigBasis * slide, radius, -pelvisShift.Y * rigBasis.Y.Y);
+            if (originalLift > Mathf.Max(0f, lift))
+            {
+                // Keep the original support when the lateral shift would carry the hips off a seat edge.
+                ShiftPelvis(-slide);
+                lift = originalLift;
+            }
+        }
+
+        if (lift > 0f)
+            ShiftPelvis(rigBasis.Inverse() * (Vector3.Up * lift));
+    }
+
+    private static float ProbeSupport(RayCast3D support, Vector3 center, float radius, float drop)
+    {
+        // Keep the uncorrected probe's upper reach so the pelvis can still find a raised seat.
+        float extension = Mathf.Max(0f, drop);
+        support.GlobalPosition = center + Vector3.Up * (radius + extension);
+        support.TargetPosition = Vector3.Down * (2f * radius + extension);
         support.ForceRaycastUpdate();
         if (!support.IsColliding() || support.GetCollisionNormal().Y <= 0f)
-            return;
+            return 0f;
 
-        // A retargeted deep sit can drive both hip sockets into the deck. Lift the pelvis before solving the planted feet.
-        float lift = support.GetCollisionPoint().Y - (center.Y - radius);
-        var parent = _rig.GlobalBasis * _rig.GetBoneGlobalPose(_rig.GetBoneParent(_hip.Index)).Basis;
-        _rig.SetBonePosePosition(_hip.Index, _rig.GetBonePosePosition(_hip.Index) + parent.Inverse() * (Vector3.Up * lift));
+        return support.GetCollisionPoint().Y - (center.Y - radius);
+    }
+
+    private void ShiftPelvis(Vector3 shift)
+    {
+        var parent = _rig.GetBoneGlobalPose(_hip.Parent).Basis;
+        _rig.SetBonePosePosition(_hip.Index, _rig.GetBonePosePosition(_hip.Index) + parent.Inverse() * shift);
     }
 
     private Joint Bone(string native)
@@ -298,14 +415,14 @@ internal sealed partial class MmdBodyMotion
         internal static readonly Channel Neutral = new(null);
         internal Pose Pose { get; private set; } = Pose.Identity;
 
-        internal bool HasRotation()
+        internal bool HasMotion(bool includeTranslation)
         {
             if (track is not null)
             {
                 foreach (var key in track.Keys)
                 {
-                    var rotation = key.Sample.Pose.Rotation;
-                    if (rotation.X != 0 || rotation.Y != 0 || rotation.Z != 0)
+                    var pose = key.Sample.Pose;
+                    if (pose.Rotation.X != 0f || pose.Rotation.Y != 0f || pose.Rotation.Z != 0f || (includeTranslation && pose.Position != Vector3.Zero))
                         return true;
                 }
             }
@@ -398,8 +515,23 @@ internal sealed partial class MmdBodyMotion
 
         internal void Apply(Skeleton3D rig, Pose pose)
         {
-            rig.SetBonePosePosition(Index, _restPosition + _parentInverse * pose.Position);
-            rig.SetBonePoseRotation(Index, (_parentInverseRotation * pose.Rotation * _restRotation).Normalized());
+            ApplyLocal(rig, LocalPose(pose));
+        }
+
+        internal void ApplyLocal(Skeleton3D rig, Pose pose)
+        {
+            rig.SetBonePosePosition(Index, pose.Position);
+            rig.SetBonePoseRotation(Index, pose.Rotation);
+        }
+
+        internal Pose LocalPose(Pose pose)
+        {
+            return new(_restPosition + _parentInverse * pose.Position, PoseRotation(pose.Rotation));
+        }
+
+        internal Quaternion PoseRotation(Quaternion rotation)
+        {
+            return (_parentInverseRotation * rotation * _restRotation).Normalized();
         }
 
         internal Quaternion ReadRotationDelta(Skeleton3D rig)
