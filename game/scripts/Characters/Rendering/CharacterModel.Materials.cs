@@ -55,6 +55,7 @@ internal static partial class CharacterModel
 
     private sealed class Appearance
     {
+        internal bool IncludeStrapOn { get; init; }
         internal HashSet<string>? CreatorTextureNames { get; init; }
         internal List<CreatorModelTargets>? RuleTargets { get; init; }
         private List<(FaceThroughHair Feature, ShaderMaterial Material)>? _faceHairMaterials;
@@ -159,7 +160,6 @@ internal static partial class CharacterModel
         private const int PaletteLookupLimit = 16;
         private const float TanShadowRed = 140 / 255f;
         private const float TanShadowGreen = 47 / 255f;
-        private static readonly byte[] PngSignature = Convert.FromHexString("89504E470D0A1A0A");
         private const int LipShadeFirstColumn = 108;
         private const int LipShadeLastColumn = 148;
         private const float LipShadeBlend = 0.7f;
@@ -1613,11 +1613,10 @@ internal static partial class CharacterModel
             {
                 var decal = style.Id == cachedPattern.Style.Id && style.Hue == cachedPattern.Style.Hue &&
                     style.Lightness == cachedPattern.Style.Lightness ? cachedPattern.Texture?.Decal : null;
-                if (decal is null && Assets.Instance.ReadClothingPattern(_slot, style.Id, skirt) is { } patternBytes)
+                if (decal is null && Assets.Instance.ReadClothingPattern(_slot, style.Id, skirt) is { } file)
                 {
-                    using var image = new Image();
-                    Error status = patternBytes.AsSpan().StartsWith(PngSignature) ? image.LoadPngFromBuffer(patternBytes) : CharacterBitmap.Load(image, patternBytes);
-                    if (status == Error.Ok)
+                    using var image = CharacterTextureFormat.DecodeImage(file);
+                    if (image is not null)
                     {
                         decal = RecolorPattern(
                             image,
@@ -1768,23 +1767,31 @@ internal static partial class CharacterModel
             byte[]? textureBytes;
             if (_overrides is not null)
             {
-                var file = _overrides.ReadArchive(pack, name);
+                var file = _overrides.ReadArchive(pack, name, optional: true);
                 if (file is not null)
                     return file;
 
                 var resolved = _overrides.ResolveArchive(pack, name);
                 if (!resolved.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase) || !resolved.Member.Equals(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (resolved.Pack.Length != 0 && resolved.Member.Length != 0)
+                        Assets.Instance.ReportMissingAsset(resolved.Member, resolved.Pack);
+
                     return null;
+                }
 
                 textureBytes = null;
             }
             else
             {
-                textureBytes = Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(pack, name);
+                textureBytes = Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(pack, name, optional: true);
             }
-            textureBytes ??= pack == "jg2p03_00_00" ? Assets.Instance.ReadRegisteredMember("jg2p03_", name) : null;
+            textureBytes ??= pack == "jg2p03_00_00" ? Assets.Instance.ReadRegisteredMember("jg2p03_", name, optional: true) : null;
             if (textureBytes is null && pack == MakerTextures && (name.Contains("_14_00_00_", StringComparison.Ordinal) || name.Contains("_12_00_00_", StringComparison.Ordinal)))
-                textureBytes = Assets.Instance.ReadRegisteredMember("jg2e03_", name);
+                textureBytes = Assets.Instance.ReadRegisteredMember("jg2e03_", name, optional: true);
+
+            if (textureBytes is null)
+                Assets.Instance.ReportMissingAsset(name, pack);
 
             return textureBytes is null ? null : new AssetFile(name, textureBytes);
         }

@@ -174,7 +174,8 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
             geometry.AddBlendShape(source.GetBlendShapeName(shape));
 
         using var arrays = source.SurfaceGetArrays(surface);
-        geometry.AddSurfaceFromArrays(source.SurfaceGetPrimitiveType(surface), arrays, source.SurfaceGetBlendShapeArrays(surface));
+        var skinFormat = source.SurfaceGetFormat(surface) & Mesh.ArrayFormat.FlagUse8BoneWeights;
+        geometry.AddSurfaceFromArrays(source.SurfaceGetPrimitiveType(surface), arrays, source.SurfaceGetBlendShapeArrays(surface), flags: skinFormat);
 
         return geometry;
     }

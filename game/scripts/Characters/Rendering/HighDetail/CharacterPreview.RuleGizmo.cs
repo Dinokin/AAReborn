@@ -19,6 +19,33 @@ public partial class CharacterPreview
     private bool _hasPoseDelta;
     private bool _previewedJoint;
     private int? _dragTouch;
+    private Vector2? _editorHoverPoint;
+
+    private void ClearEditorHover()
+    {
+        HoverEditorHandles(null);
+    }
+
+    private void HoverEditorHandles(Vector2? point)
+    {
+        _editorHoverPoint = point;
+        if (_editingDecal is not null)
+        {
+            HoverSkinDecal();
+            point = null;
+        }
+        if (_photoMarkers is { Visible: true })
+        {
+            JointMarkers.Hover(point, _photoMarkers);
+            point = JointMarkers.GizmoPointer;
+        }
+        HoverRuleGizmo(point);
+    }
+
+    private void HoverRuleGizmo(Vector2? point)
+    {
+        _ruleGizmo?.Hover(point * (Vector2)_viewport.Size / Size);
+    }
 
     internal event Action? RuleDragStarted;
     internal event Action<Vector3>? RuleDragged;
@@ -188,10 +215,7 @@ public partial class CharacterPreview
             case ModelRuleTool.Move:
                 break;
             case ModelRuleTool.Rotate:
-                // Each AA2U Euler component turns about the axis left by the preceding Y-X-Z rotations.
-                var yaw = pose.Basis * new Basis(Vector3.Up, rotation.Y);
-                var pitch = yaw * new Basis(Vector3.Right, rotation.X);
-                pose.Basis = new Basis(yaw.X, pose.Basis.Y, pitch.Z);
+                pose.Basis = ModelRuleGizmo.RotationAxes(pose.Basis, rotation);
                 break;
             case ModelRuleTool.Scale:
                 pose.Basis *= Basis.FromEuler(rotation, EulerOrder.Yxz);

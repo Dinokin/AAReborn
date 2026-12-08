@@ -11,14 +11,16 @@ internal static class AccessoryGlb
     private const uint JsonChunk = 0x4E4F534A;
     private const uint BinaryChunk = 0x004E4942;
 
-    internal static Node3D? Import(byte[] bytes)
+    internal static Node3D? Import(byte[] bytes, string? source = null, Func<string, string>? resolveDependency = null)
     {
-        if (!IsSelfContained(bytes))
+        var document = ReadDocument(bytes, resolveDependency is null ? null : SetDependencyOrigin);
+        if (document.IsEmpty)
             return null;
 
         using var importer = new GltfDocument();
         using var state = new GltfState { HandleBinaryImageMode = GltfState.HandleBinaryImageModeEnum.EmbedAsUncompressed, CreateAnimations = false };
-        if (importer.AppendFromBuffer(bytes, "", state) != Error.Ok)
+        // Godot takes the base directory of this argument when resolving relative buffer and image URIs.
+        if (importer.AppendFromBuffer(document, source?.Replace('\\', '/') ?? "", state, 0) != Error.Ok)
             return null;
 
         if (importer.GenerateScene(state) is not { } imported)
@@ -31,6 +33,11 @@ internal static class AccessoryGlb
 
         root.Free();
         return null;
+
+        void SetDependencyOrigin(string relative)
+        {
+            source = resolveDependency!(relative);
+        }
 
         Node3D KeepVisuals(Node node)
         {
@@ -55,41 +62,54 @@ internal static class AccessoryGlb
         }
     }
 
-    private static bool IsSelfContained(ReadOnlySpan<byte> bytes)
+    internal static ReadOnlySpan<byte> ReadDocument(ReadOnlySpan<byte> bytes, Action<string>? resolveDependency)
     {
         if (bytes.Length < HeaderSize + ChunkHeaderSize || !bytes.StartsWith("glTF"u8) || BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) != 2 ||
             BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]) != bytes.Length)
-            return false;
+            return [];
 
         var chunks = bytes[HeaderSize..];
         uint jsonLength = BinaryPrimitives.ReadUInt32LittleEndian(chunks);
         if (BinaryPrimitives.ReadUInt32LittleEndian(chunks[4..]) != JsonChunk || jsonLength > chunks.Length - ChunkHeaderSize)
-            return false;
+            return [];
 
         var json = chunks.Slice(ChunkHeaderSize, (int)jsonLength);
         var binary = chunks[(ChunkHeaderSize + json.Length)..];
         if (!binary.IsEmpty && (binary.Length < ChunkHeaderSize || BinaryPrimitives.ReadUInt32LittleEndian(binary[4..]) != BinaryChunk ||
             BinaryPrimitives.ReadUInt32LittleEndian(binary) != binary.Length - ChunkHeaderSize))
-            return false;
+            return [];
 
         try
         {
             var reader = new Utf8JsonReader(json);
+            bool resourceTable = false;
             while (reader.Read())
             {
-                if (reader.TokenType != JsonTokenType.PropertyName || !reader.ValueTextEquals("uri"u8))
+                if (reader.TokenType != JsonTokenType.PropertyName)
+                    continue;
+                if (reader.CurrentDepth == 1)
+                    resourceTable = reader.ValueTextEquals("buffers"u8) || reader.ValueTextEquals("images"u8);
+                if (!reader.ValueTextEquals("uri"u8) || (resolveDependency is not null && (!resourceTable || reader.CurrentDepth != 3)))
                     continue;
                 if (!reader.Read() || reader.TokenType != JsonTokenType.String)
-                    return false;
-                if (reader.ValueIsEscaped ? !reader.GetString()!.StartsWith("data:", StringComparison.Ordinal) : !reader.ValueSpan.StartsWith("data:"u8))
-                    return false;
+                    return [];
+                if (reader.ValueIsEscaped ? reader.GetString()!.StartsWith("data:", StringComparison.Ordinal) : reader.ValueSpan.StartsWith("data:"u8))
+                    continue;
+                if (resolveDependency is null)
+                    return [];
+
+                string dependency = Uri.UnescapeDataString(reader.GetString()!).Replace('\\', '/');
+                if (Path.IsPathRooted(dependency) || Uri.TryCreate(dependency, UriKind.Absolute, out _))
+                    throw new InvalidDataException($"GLB dependency '{dependency}' must be a relative file path.");
+                resolveDependency(dependency);
             }
 
-            return true;
+            // For a JSON-only GLB, Godot otherwise tries to read another chunk header past EOF.
+            return binary.IsEmpty ? json : bytes;
         }
         catch (JsonException)
         {
-            return false;
+            return [];
         }
     }
 }

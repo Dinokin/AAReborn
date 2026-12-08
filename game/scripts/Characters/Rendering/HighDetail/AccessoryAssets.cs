@@ -15,6 +15,12 @@ internal static class AccessoryAssets
     private static readonly Dictionary<int, Transform3D> NoBones = [];
     internal static readonly StringName DyeSlots = "accessory_dye_slots";
     internal static readonly StringName DyeSlot = "accessory_dye_slot";
+    internal sealed record NativeMaterials(XxModel? Model, Func<string, AssetFile?>? FindTexture = null, List<TextureDependency>? Dependencies = null)
+    {
+        internal Func<string, byte[]?>? ReadMissingTexture { get; init; }
+        internal SortedSet<int>? MissingSlots { get; init; }
+    }
+
     internal sealed record TextureDependency(string Texture, string? Replacement, string Checksum)
     {
         internal static TextureDependency From(string texture, AssetFile? replacement)
@@ -45,8 +51,16 @@ internal static class AccessoryAssets
             return null;
         try
         {
-            byte[]? bytes = overrides is null ? Assets.Instance.ReadDataFile(source) : overrides.ReadLooseAsset(source);
-            return bytes ?? (AccessoryCatalog.ArchiveSource(source) is { } archive ? AccessoryCatalog.ReadArchive(archive, overrides) : null);
+            byte[]? bytes = overrides is null ? Assets.Instance.ReadDataFile(source, optional: true) : overrides.ReadLooseAsset(source, optional: true);
+            if (bytes is not null)
+                return bytes;
+
+            if (AccessoryCatalog.ArchiveSource(source) is { } archive)
+                return AccessoryCatalog.ReadArchive(archive, overrides);
+
+            Assets.Instance.ReportMissingAsset(source);
+
+            return null;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -64,7 +78,7 @@ internal static class AccessoryAssets
             {
                 case ".xxo":
                     var frame = XxModel.DecodeReplacementFrame(bytes, filename);
-                    root = EarPosition(source) is { } ear ? CreateJewelry(frame, ear) : CreateNative(frame, null, null, null);
+                    root = EarPosition(source) is { } ear ? CreateJewelry(frame, ear) : CreateNative(frame, new(null));
                     break;
                 case ".xx":
                     var model = XxModel.DecodeNative(bytes, filename);
@@ -72,7 +86,7 @@ internal static class AccessoryAssets
                     var rootFrame = AccessoryCatalog.ArchiveSource(source) is { } packed
                         ? CharacterModel.Attachment(model, packed.Anchor)
                         : model.Root;
-                    root = CreateNative(rootFrame, model, overrides, dependencies);
+                    root = CreateNative(rootFrame, new(model, overrides is null ? null : overrides.FindTexture, dependencies));
                     break;
                 case ".glb":
                     root = AccessoryGlb.Import(bytes);
@@ -137,7 +151,7 @@ internal static class AccessoryAssets
         return null;
     }
 
-    private static Node3D? CreateNative(XxFrame rootFrame, XxModel? model, CardModelOverrides? overrides, List<TextureDependency>? dependencies)
+    internal static Node3D? CreateNative(XxFrame rootFrame, NativeMaterials materials)
     {
         var root = new Node3D();
         var textures = new Dictionary<string, ImageTexture?>(StringComparer.OrdinalIgnoreCase);
@@ -169,12 +183,12 @@ internal static class AccessoryAssets
             {
                 foreach (var surface in frame.Surfaces)
                 {
-                    if (surface.Disabled || surface.MaterialIndex < 0 || surface.Indices.Length == 0 || surface.Vertices.Length == 0)
+                    if (!IsVisibleSurface(surface))
                         continue;
 
                     mesh ??= new ArrayMesh();
                     var material = new StandardMaterial3D { DisableReceiveShadows = !(frame.ShadowReceiver && surface.ShadowReceiver) };
-                    if (model is not null)
+                    if (materials.Model is { } model && surface.MaterialIndex < model.Materials.Length)
                     {
                         var native = model.Materials[surface.MaterialIndex];
                         material.ResourceName = native.Name;
@@ -189,6 +203,10 @@ internal static class AccessoryAssets
                         material.EmissionEnabled = native.Emissive.R != 0 || native.Emissive.G != 0 || native.Emissive.B != 0;
                         material.Emission = native.Emissive;
                         ApplyBlend(material, surface);
+                    }
+                    else
+                    {
+                        materials.MissingSlots?.Add(surface.MaterialIndex);
                     }
                     AddNativeSurface(mesh, surface, Transform3D.Identity, material);
                 }
@@ -212,9 +230,9 @@ internal static class AccessoryAssets
             if (textures.TryGetValue(name, out var texture))
                 return texture;
 
-            var replacement = overrides?.FindTexture(name);
-            dependencies?.Add(TextureDependency.From(name, replacement));
-            byte[]? bytes = replacement?.Bytes ?? model!.Textures.GetValueOrDefault(name);
+            var replacement = materials.FindTexture?.Invoke(name);
+            materials.Dependencies?.Add(TextureDependency.From(name, replacement));
+            byte[]? bytes = replacement?.Bytes ?? materials.Model!.Textures.GetValueOrDefault(name) ?? materials.ReadMissingTexture?.Invoke(name);
             if (bytes is not null)
             {
                 using var image = CharacterTextureFormat.DecodeImage(replacement?.Name ?? name, bytes, normalizeDds: true);
@@ -229,6 +247,11 @@ internal static class AccessoryAssets
 
             return texture;
         }
+    }
+
+    internal static bool IsVisibleSurface(XxSurface surface)
+    {
+        return !surface.Disabled && surface.MaterialIndex >= 0 && surface.Indices.Length != 0 && surface.Vertices.Length != 0;
     }
 
     private static AccessoryDyeSlot? NativeDyeSlot(string material)

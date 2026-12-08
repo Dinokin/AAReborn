@@ -1,0 +1,728 @@
+using AAReborn.Characters.Rendering;
+using AAReborn.Characters.Rendering.Mmd;
+using AAReborn.Formats.Mmd;
+using AAReborn.Poser;
+using AAReborn.Rendering.Poser;
+using AAReborn.Storage.Poser;
+using Godot;
+
+namespace AAReborn.Ui.Poser;
+
+public partial class PoserScreen
+{
+    private sealed record PerformanceEdit(PoserPerformance? Previous, PoserPerformance? Next) : SceneEdit(-1, null, null);
+    private readonly record struct TrackSlot(Guid Actor, PerformanceTrack Kind);
+    private sealed record PickedTrack(TrackSlot Slot, PoserTrackAsset Asset);
+
+    private sealed class Performer(SceneEntry entry)
+    {
+        internal readonly SceneEntry Entry = entry;
+        internal PoserCharacter? Actor;
+        internal MmdBodyMotion? Body;
+        internal MmdFaceMotion? Face;
+        internal readonly Dictionary<PerformanceTrack, MmdBindingUsage> TrackUsage = [];
+        internal string[] Coverage = [];
+        internal int EndFrame;
+        internal bool FaceBound, HasBinding, Visible, Holding, Running, NeedsReset, PendingHold;
+        internal Vector3? FocusOffset;
+        internal Vector3? FocusReferencePosition;
+        internal int[] SightlineBones = [];
+        internal bool Eligible => Visible && HasBinding;
+    }
+
+    private static readonly TrackSlot CameraSlot = new(Guid.Empty, PerformanceTrack.Camera);
+    private static readonly TrackSlot AudioSlot = new(Guid.Empty, PerformanceTrack.Audio);
+    private readonly Dictionary<Guid, Performer> _performers = [];
+    private readonly Dictionary<TrackSlot, PoserTrackAsset> _tracks = [];
+    private readonly Dictionary<TrackSlot, string> _trackErrors = [];
+    private readonly AudioStreamPlayer _soundtrack = new();
+    private readonly RayCast3D _pelvisSupport = new() { Enabled = false, ExcludeParent = false, CollisionMask = PoserObjectPhysics.ObjectLayer };
+    private readonly Camera3D _performanceCamera = new() { Name = "PerformanceCamera", Far = PoserItem.CameraFarDistance, CullMask = CameraCullMask };
+    private PoserPerformance? _performance;
+    private double _frame, _lastFrame, _lastMotionFrame, _soundLength, _outputLatency;
+    private double _soundFrameRate;
+    private const double ClockResponseSeconds = 0.10;
+    private const double ClockResyncSeconds = 0.5;
+    private bool _playing, _scrubbing, _watchCamera;
+    private bool AnimationRunning => _playing && !_scrubbing && !_capturing && _frame < _lastMotionFrame;
+    private VmdMotion.CameraTrack? CameraTrack => _tracks.GetValueOrDefault(CameraSlot)?.Motion?.Camera;
+
+    private void AssignTrack(Guid owner, PerformanceTrack track, string path)
+    {
+        var next = _performance ?? new();
+        var slot = new TrackSlot(owner, track);
+        var asset = LoadTrack(slot, path, next.Source(owner, track) == path);
+        if (slot == CameraSlot && next.CameraScale == 0)
+        {
+            foreach (var performer in _performers.Values)
+            {
+                if (!performer.Eligible || performer.Entry.Visual is not PoserCharacter actor)
+                    continue;
+                next = next with { CameraScale = MmdBodyMotion.TranslationScale(actor.Rig) };
+                break;
+            }
+            if (next.CameraScale == 0)
+                throw new InvalidDataException("Assign a visible character motion before adding a camera VMD.");
+        }
+        if (owner != Guid.Empty)
+        {
+            var entry = _byId[owner];
+            if (entry.Visual is not PoserCharacter actor)
+                throw new InvalidDataException("Relink the performer first.");
+
+            var candidate = actor.MotionRig is null ? PoserCharacter.Create(actor.Document, entry.Item, _characterLighting!, true) : null;
+            try
+            {
+                var rig = (candidate ?? actor).MotionRig!;
+                var lookup = new MmdTrackLookup(asset.Motion!);
+                if (track == PerformanceTrack.Body)
+                    BindBody(rig, lookup);
+                else
+                    BindFace(new(rig.Face, rig.FaceAnimation, entry.Item.Pose.Face, rig), track, lookup);
+                PoserAssetSource.RememberPick(path);
+                if (candidate is not null)
+                {
+                    InstallVisual(entry, candidate);
+                    candidate = null;
+                }
+            }
+            finally
+            {
+                candidate?.Free();
+            }
+        }
+        else
+        {
+            PoserAssetSource.RememberPick(path);
+        }
+
+        var previous = _performance;
+        next = CaptureCameraFocusReferences(next.WithSource(owner, track, path));
+        if (previous != next)
+            Record(new PerformanceEdit(previous, next));
+        ApplyPerformance(next, new(slot, asset));
+    }
+
+    private PoserTrackAsset LoadTrack(TrackSlot slot, string path, bool reload)
+    {
+        if (slot != AudioSlot && !reload)
+        {
+            foreach (var loaded in _tracks.Values)
+                if (loaded.Source == path && loaded.Motion is not null)
+                    return ValidateTrack(slot, loaded);
+        }
+
+        return slot == AudioSlot ? PoserTrackAsset.LoadSound(path) : ValidateTrack(slot, PoserTrackAsset.LoadMotion(path));
+    }
+
+    private static PoserTrackAsset ValidateTrack(TrackSlot slot, PoserTrackAsset loaded)
+    {
+        if (slot == CameraSlot && loaded.Motion?.Camera is null)
+            throw new InvalidDataException("The VMD contains no camera keys.");
+
+        return loaded;
+    }
+
+    private static MmdBodyMotion BindBody(CharacterModel.MotionRig rig, MmdTrackLookup lookup)
+    {
+        var body = new MmdBodyMotion(rig.Body, lookup);
+        if (body.BoundTrackCount == 0)
+            throw new InvalidDataException("No supported body tracks in this VMD.");
+
+        return body;
+    }
+
+    private static void BindFace(MmdFaceMotion face, PerformanceTrack track, MmdTrackLookup lookup)
+    {
+        bool bound = track switch
+        {
+            PerformanceTrack.Lips => face.BindLip(lookup),
+            PerformanceTrack.Expression => face.BindExpression(lookup),
+            PerformanceTrack.Gaze => face.BindGaze(lookup),
+            _ => throw new ArgumentOutOfRangeException(nameof(track))
+        };
+        if (!bound)
+            throw new InvalidDataException($"No supported {track.ToString().ToLowerInvariant()} tracks for this face.");
+    }
+
+    private void ChangePerformance(PoserPerformance? next)
+    {
+        if (_performance == next)
+            return;
+
+        Record(new PerformanceEdit(_performance, next));
+        ApplyPerformance(next);
+    }
+
+    private bool SyncTrack(TrackSlot slot, string source, PickedTrack? picked, Dictionary<string, PoserTrackAsset> motions)
+    {
+        if (picked is not null && picked.Slot == slot)
+        {
+            _tracks[slot] = picked.Asset;
+            _trackErrors.Remove(slot);
+
+            return true;
+        }
+        if (_tracks.TryGetValue(slot, out var loaded) && loaded.Source == source)
+            return false;
+
+        bool removed = _tracks.Remove(slot);
+        removed |= _trackErrors.Remove(slot);
+        if (source.Length == 0)
+            return removed;
+
+        try
+        {
+            if (slot == AudioSlot)
+            {
+                _tracks[slot] = PoserTrackAsset.LoadSound(source);
+            }
+            else
+            {
+                if (!motions.TryGetValue(source, out var motion))
+                {
+                    motion = PoserTrackAsset.LoadMotion(source);
+                    motions.Add(source, motion);
+                }
+                _tracks[slot] = ValidateTrack(slot, motion);
+            }
+        }
+        catch (Exception error) when (IsFileError(error))
+        {
+            _trackErrors[slot] = error.Message;
+        }
+
+        return true;
+    }
+
+    private void ApplyPerformance(PoserPerformance? next, PickedTrack? picked = null)
+    {
+        var previous = _performance;
+        _performance = next;
+        if (_cameraOnlyColliders && (next?.AvoidObstructions != true || next.CameraMotion.Length == 0))
+            StopProps();
+        _cameraSightlineFrame = double.NaN;
+        var motions = new Dictionary<string, PoserTrackAsset>(StringComparer.Ordinal);
+        foreach (var asset in _tracks.Values)
+            if (asset.Motion is not null)
+                motions.TryAdd(asset.Source, asset);
+
+        foreach (var id in _performers.Keys.ToArray())
+        {
+            if (next?.Performers.ContainsKey(id) == true)
+                continue;
+            if (_byId.ContainsKey(id))
+                ReleasePerformer(_performers[id]);
+            _performers.Remove(id);
+            foreach (var layer in PoserPerformerTracks.Layers)
+            {
+                var slot = new TrackSlot(id, layer);
+                _tracks.Remove(slot);
+                _trackErrors.Remove(slot);
+            }
+        }
+        bool audioChanged = SyncTrack(AudioSlot, next?.Audio ?? "", picked, motions);
+        SyncTrack(CameraSlot, next?.CameraMotion ?? "", picked, motions);
+        if (audioChanged)
+        {
+            _soundtrack.Stream = _tracks.GetValueOrDefault(AudioSlot)?.Sound;
+            _soundLength = (_soundtrack.Stream?.GetLength() ?? 0) * VmdMotion.FramesPerSecond;
+        }
+        if (next is not null)
+        {
+            foreach (var (id, layers) in next.Performers)
+            {
+                if (!_performers.TryGetValue(id, out var performer))
+                {
+                    performer = new(_byId[id]);
+                    _performers.Add(id, performer);
+                }
+                var oldLayers = previous?.Performers.GetValueOrDefault(id);
+                bool body = false;
+                bool face = false;
+                foreach (var layer in PoserPerformerTracks.Layers)
+                {
+                    var slot = new TrackSlot(id, layer);
+                    if (picked?.Slot != slot && oldLayers?.Source(layer) == layers.Source(layer))
+                        continue;
+                    if (SyncTrack(slot, layers.Source(layer), picked, motions))
+                    {
+                        body |= layer == PerformanceTrack.Body;
+                        face |= layer != PerformanceTrack.Body;
+                    }
+                }
+                performer.FocusOffset = next.CameraFocusOffset(layers);
+                performer.FocusReferencePosition = layers.FocusReferencePosition;
+                if (body || face)
+                    BindPerformer(performer, body, face);
+            }
+        }
+        UpdateDuration();
+        SetDancePhysics();
+        RefreshFocusMarkers();
+        if (CameraTrack is null && _watchCamera)
+            WatchPerformance(false);
+        RefreshPerformanceCamera();
+        if (audioChanged)
+            SyncMusic();
+        RefreshTransport();
+        RefreshInspector();
+        RefreshHistory();
+    }
+
+    private void BindPerformer(Performer performer, bool body, bool face)
+    {
+        if (performer.Entry.Visual is not PoserCharacter actor)
+            return;
+
+        bool newRig = performer.Actor != actor || actor.MotionRig is null;
+        if (actor.MotionRig is null)
+        {
+            var id = performer.Entry.Item.Id;
+            bool hasMotion = false;
+            foreach (var layer in PoserPerformerTracks.Layers)
+                hasMotion |= _tracks.ContainsKey(new(id, layer));
+            if (!hasMotion)
+                return;
+
+            actor = PoserCharacter.Create(actor.Document, performer.Entry.Item, _characterLighting!, true);
+            InstallVisual(performer.Entry, actor);
+        }
+        performer.Actor = actor;
+        var rig = actor.MotionRig!;
+        var owner = performer.Entry.Item.Id;
+        if (newRig)
+        {
+            body = face = true;
+            performer.SightlineBones = BindCameraSightlines(rig.Body);
+        }
+
+        if (body)
+        {
+            performer.Body = null;
+            performer.TrackUsage.Remove(PerformanceTrack.Body);
+            var slot = new TrackSlot(owner, PerformanceTrack.Body);
+            if (_tracks.GetValueOrDefault(slot)?.Motion is { } motion)
+            {
+                var lookup = new MmdTrackLookup(motion);
+                try
+                {
+                    performer.Body = BindBody(rig, lookup);
+                    _trackErrors.Remove(slot);
+                }
+                catch (InvalidDataException error)
+                {
+                    _trackErrors[slot] = error.Message;
+                }
+                performer.TrackUsage[PerformanceTrack.Body] = new(lookup.Resolved, lookup.Conflicts);
+            }
+        }
+        if (face)
+        {
+            if (!newRig)
+                performer.Face?.Release();
+            performer.Face = new(rig.Face, rig.FaceAnimation, performer.Entry.Item.Pose.Face, rig);
+            performer.FaceBound = false;
+            foreach (var track in FacialTracks)
+            {
+                performer.TrackUsage.Remove(track);
+                var slot = new TrackSlot(owner, track);
+                if (_tracks.GetValueOrDefault(slot)?.Motion is not { } motion)
+                    continue;
+                var lookup = new MmdTrackLookup(motion);
+                try
+                {
+                    BindFace(performer.Face, track, lookup);
+                    performer.FaceBound = true;
+                    _trackErrors.Remove(slot);
+                }
+                catch (InvalidDataException error)
+                {
+                    _trackErrors[slot] = error.Message;
+                }
+                performer.TrackUsage[track] = new(lookup.Resolved, lookup.Conflicts);
+            }
+        }
+        UpdateMmdCoverage(performer);
+        performer.HasBinding = performer.Body is not null || performer.FaceBound;
+        performer.EndFrame = Math.Max(performer.Body?.LastFrame ?? 0, Math.Max(performer.Face?.ExpressionLastFrame ?? 0, Math.Max(performer.Face?.LipLastFrame ?? 0, performer.Face?.GazeLastFrame ?? 0)));
+        performer.Visible = performer.Entry.Pivot.IsVisibleInTree();
+        if (performer.Visible)
+        {
+            if (body || newRig)
+                SeekPerformer(performer);
+            else
+                SamplePerformer(performer, (float)Math.Min(_frame, performer.EndFrame), false);
+        }
+        performer.Holding = _frame >= performer.EndFrame;
+    }
+
+    private void UpdateDuration()
+    {
+        _lastMotionFrame = CameraTrack?.LastFrame ?? 0;
+        foreach (var performer in _performers.Values)
+            if (performer.Eligible)
+                _lastMotionFrame = Math.Max(_lastMotionFrame, performer.EndFrame);
+        _lastFrame = Math.Max(_soundLength, _lastMotionFrame);
+        if (_frame > _lastFrame)
+            _frame = _lastFrame;
+        if (_playing && _frame >= _lastFrame)
+            FinishPerformance();
+    }
+
+    private void RefreshPerformanceBranch(SceneEntry branch, PoserItem previous, bool newVisual)
+    {
+        bool changed = false;
+        foreach (var performer in _performers.Values)
+        {
+            var pivot = performer.Entry.Pivot;
+            if (pivot != branch.Pivot && !branch.Pivot.IsAncestorOf(pivot))
+                continue;
+
+            bool visible = pivot.IsVisibleInTree();
+            if (newVisual && performer.Entry == branch)
+            {
+                performer.Actor = null;
+                performer.Body = null;
+                performer.Face = null;
+                performer.TrackUsage.Clear();
+                performer.Coverage = [];
+                performer.FaceBound = false;
+                performer.HasBinding = false;
+                performer.Running = false;
+                performer.Visible = visible;
+                if (visible)
+                    BindPerformer(performer, true, true);
+            }
+            else if (performer.Visible != visible)
+            {
+                performer.Visible = visible;
+                if (visible)
+                {
+                    if (performer.Actor is null)
+                        BindPerformer(performer, true, true);
+                    else
+                        SeekPerformer(performer);
+                }
+                else
+                {
+                    SetPerformerPhysics(performer, false);
+                }
+            }
+            else if (performer.Eligible && performer.Actor is not null && !performer.Holding)
+            {
+                if (previous.ParentId != branch.Item.ParentId)
+                    SeekPerformer(performer);
+                else
+                    SamplePerformer(performer, (float)_frame, false);
+            }
+            changed = true;
+        }
+        if (!changed)
+        {
+            if (_sceneCharacters.Count == 1 && (branch == _sceneCharacters[0] || branch.Pivot.IsAncestorOf(_sceneCharacters[0].Pivot)))
+                RefreshCharacterRelativeCamera();
+            return;
+        }
+
+        UpdateDuration();
+        SetDancePhysics();
+        _cameraSightlineFrame = double.NaN;
+        RefreshPerformanceCamera();
+        RefreshTransport();
+    }
+
+    private bool ActivatePerformance()
+    {
+        if (_performance is null)
+            return false;
+        var selectedVisual = _selected?.Visual;
+        foreach (var performer in _performers.Values)
+            if (performer.Actor is null && performer.Entry.Pivot.IsVisibleInTree())
+                BindPerformer(performer, true, true);
+        UpdateDuration();
+        if (selectedVisual != _selected?.Visual)
+        {
+            RefreshInspector();
+            PresentGizmo();
+        }
+
+        return _lastFrame != 0 || CameraTrack is not null || _performers.Values.Any(static performer => performer.Eligible);
+    }
+
+    private void ReleasePerformer(Performer performer)
+    {
+        if (performer.Actor is not { } actor)
+            return;
+
+        SetPerformerPhysics(performer, false);
+        performer.Actor = null;
+        performer.Body = null;
+        performer.Face = null;
+        if (performer.Entry.Visual == actor)
+        {
+            var still = BuildCharacter(performer.Entry.Item, actor.Document);
+            InstallVisual(performer.Entry, still);
+            performer.SightlineBones = BindCameraSightlines(still.Rig);
+        }
+    }
+
+    private void StopPerformance(bool restore = true)
+    {
+        StopProps();
+        _playing = false;
+        _scrubbing = false;
+        _frame = 0;
+        _cameraSightlineFrame = double.NaN;
+        _soundtrack.Stop();
+        SetPhysicsProcess(false);
+        WatchPerformance(false);
+        foreach (var performer in _performers.Values)
+        {
+            if (restore)
+            {
+                ReleasePerformer(performer);
+            }
+            else
+            {
+                SetPerformerPhysics(performer, false);
+                performer.Actor = null;
+            }
+        }
+        PresentCameraFocusPoints();
+        RefreshTransport();
+        RefreshInspector();
+    }
+
+    private void TogglePerformance()
+    {
+        if (!ActivatePerformance() || _lastFrame <= 0)
+            return;
+        if (!_playing && _frame >= _lastFrame)
+            SeekPerformance(0);
+
+        _playing = !_playing;
+        SetPhysicsProcess(_playing);
+        SetDancePhysics();
+        SyncMusic();
+        RefreshTransport();
+    }
+
+    private void FinishPerformance(bool finishCurrentTick = false)
+    {
+        _playing = false;
+        SetPhysicsProcess(false);
+        _soundtrack.Stop();
+        SetDancePhysics(finishCurrentTick);
+        RefreshTransport();
+    }
+
+    private void SetDancePhysics(bool finishCurrentTick = false)
+    {
+        bool advance = AnimationRunning;
+        SetPropPlayback(advance);
+        foreach (var performer in _performers.Values)
+        {
+            if (performer.Actor is null || finishCurrentTick && performer.PendingHold)
+                continue;
+
+            bool running = advance && performer.Eligible && _frame < performer.EndFrame;
+            SetPerformerPhysics(performer, running);
+            if (running && performer.NeedsReset)
+                SeekPerformer(performer);
+        }
+    }
+
+    private void SetPerformerPhysics(Performer performer, bool running)
+    {
+        if (performer.Actor?.MotionRig is not { } rig)
+            return;
+
+        bool reconnectJoints = running && !performer.Running && !performer.NeedsReset;
+        performer.PendingHold = false;
+        performer.Running = running;
+        performer.Actor.ProcessMode = running ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+        if (reconnectJoints)
+            rig.Physics.ReconnectNativeJoints();
+        foreach (var skirt in rig.Skirts)
+        {
+            skirt.StageCollisionMask = PoserObjectPhysics.ObjectLayer;
+            skirt.SetRunning(running);
+        }
+    }
+
+    private void HoldAfterPhysics(Performer performer)
+    {
+        performer.PendingHold = true;
+        // Let secondary motion read the final body sample in its usual physics callbacks.
+        Callable.From(CompleteHold).CallDeferred();
+
+        void CompleteHold()
+        {
+            if (IsInsideTree() && performer.PendingHold)
+                SetPerformerPhysics(performer, false);
+        }
+    }
+
+    private void SeekPerformance(double frame)
+    {
+        if (!ActivatePerformance())
+            return;
+
+        _frame = Math.Clamp(frame, 0, _lastFrame);
+        ResetPropPositions();
+        _cameraSightlineFrame = double.NaN;
+        SetPropPlayback(AnimationRunning);
+        foreach (var performer in _performers.Values)
+            if (performer.Eligible && performer.Actor is not null)
+                SeekPerformer(performer);
+        SetDancePhysics();
+        RefreshPerformanceCamera();
+        SyncMusic();
+        DisplayFrame();
+    }
+
+    private void SeekPerformer(Performer performer)
+    {
+        var rig = performer.Actor!.MotionRig!;
+        performer.Holding = _frame >= performer.EndFrame;
+        float frame = (float)Math.Min(_frame, performer.EndFrame);
+        bool rebuildPhysics = AnimationRunning && !performer.Holding;
+        performer.NeedsReset = !rebuildPhysics && !performer.Holding;
+        if (_scrubbing)
+        {
+            SamplePerformer(performer, frame, false);
+        }
+        else if (rebuildPhysics)
+        {
+            rig.Physics.RebuildForPose(ResetPose);
+        }
+        else
+        {
+            ResetPose();
+        }
+        foreach (var skirt in rig.Skirts)
+            skirt.ResetPose();
+
+        void ResetPose()
+        {
+            if (performer.Body is null)
+                performer.Actor.ApplyStillBody(performer.Entry.Item.Pose);
+            else
+                rig.Body.ResetBonePoses();
+            SamplePerformer(performer, frame, true);
+            rig.ResetSprings();
+            performer.Actor.ResetAccessoryMotion();
+        }
+    }
+
+    private void SamplePerformer(Performer performer, float frame, bool reset)
+    {
+        if (performer.Body is { } body)
+        {
+            body.Apply(frame, _propsActive && !_cameraOnlyColliders ? _pelvisSupport : null);
+            performer.Actor!.MotionRig!.MoveHead(reset);
+        }
+        performer.Face?.Apply(frame, reset);
+        if (_previewImage is not null && (!_playing || reset))
+            _previewPending = true;
+    }
+
+    private void RefreshPerformanceCamera()
+    {
+        if (_watchCamera)
+            EvaluateMotionCamera();
+        PresentCameraFocusPoints();
+    }
+
+    private void WatchPerformance(bool authored)
+    {
+        _watchCamera = authored && CameraTrack is not null && ActivatePerformance();
+        if (_watchCamera)
+        {
+            EndInteraction();
+            _cameraSightlineFrame = double.NaN;
+            EvaluateMotionCamera();
+            _performanceCamera.MakeCurrent();
+        }
+        else
+        {
+            _editor.MakeCurrent();
+        }
+        _cameraView.SetPressedNoSignal(_watchCamera);
+        PresentCameraFocusPoints();
+        PresentGizmo();
+    }
+
+    private void SyncMusic()
+    {
+        _soundtrack.Stop();
+        if (!_playing || _scrubbing || _capturing || _frame >= _soundLength || _soundtrack.Stream is null)
+            return;
+
+        SetMusicEnabled(_music.ButtonPressed);
+        _outputLatency = AudioServer.GetOutputLatency();
+        _soundFrameRate = VmdMotion.FramesPerSecond;
+        _soundtrack.Play((float)(_frame / VmdMotion.FramesPerSecond));
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (!_playing || _scrubbing || _capturing)
+            return;
+
+        double next = _frame + delta * VmdMotion.FramesPerSecond;
+        bool discontinuity = false;
+        CopyPropTransforms();
+        if (_frame < _soundLength && _soundtrack.Playing)
+        {
+            double audible = _soundtrack.GetPlaybackPosition() + AudioServer.GetTimeSinceLastMix() - _outputLatency;
+            double clock = Math.Clamp(audible * VmdMotion.FramesPerSecond, 0, _soundLength);
+            next = _frame + delta * _soundFrameRate;
+            double error = clock - next;
+            discontinuity = error > ClockResyncSeconds * VmdMotion.FramesPerSecond;
+            if (discontinuity)
+            {
+                next = clock;
+                _soundFrameRate = VmdMotion.FramesPerSecond;
+            }
+            else
+            {
+                // Follow the audio clock without passing its block-sized jumps into the springs.
+                double response = 1 - Math.Exp(-delta / ClockResponseSeconds);
+                next += response * error;
+                _soundFrameRate = Math.Clamp(_soundFrameRate + response * response * error / (4 * delta), 0, VmdMotion.FramesPerSecond * Engine.MaxPhysicsStepsPerFrame);
+            }
+            next = Math.Clamp(next, _frame, _soundLength);
+        }
+        _frame = Math.Min(next, _lastFrame);
+        if (discontinuity)
+            _cameraSightlineFrame = double.NaN;
+        foreach (var performer in _performers.Values)
+        {
+            if (!performer.Eligible || performer.Holding || performer.Actor is null)
+                continue;
+            if (discontinuity)
+            {
+                SeekPerformer(performer);
+                if (performer.Holding)
+                    SetPerformerPhysics(performer, false);
+                continue;
+            }
+
+            SamplePerformer(performer, (float)Math.Min(_frame, performer.EndFrame), false);
+            if (_frame < performer.EndFrame)
+                continue;
+
+            performer.Holding = true;
+            if (performer.Running)
+                HoldAfterPhysics(performer);
+        }
+        RefreshPerformanceCamera();
+        if (_frame >= _lastFrame)
+            FinishPerformance(finishCurrentTick: true);
+        else if (_propsRunning && _frame >= _lastMotionFrame)
+            SetPropPlayback(false);
+        DisplayFrame();
+    }
+}

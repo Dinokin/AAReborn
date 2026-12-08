@@ -142,7 +142,7 @@ internal sealed partial class CreatorDocument
         return RosterCard.WriteCreator(snapshot, Fields, look.Card, look.ImportedHair);
     }
 
-    internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris, byte[]? existingCard)
+    internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris, byte[]? existingCard, bool packImportedCard)
     {
         AauCardMetadata.ValidateCardAssets(EmbeddedAssets);
         var member = ToMember(_defaultLook, saving: true);
@@ -215,6 +215,14 @@ internal sealed partial class CreatorDocument
             }
         }
 
+        if (packImportedCard)
+        {
+            if (tanComponents.Count == 0 && (references.Count == 0 || unchangedBlob && packedAssets is not null && references.All(packedAssets.ContainsKey)))
+                return new(ImportedCard, []);
+
+            unchangedBlob = false;
+        }
+
         CharacterEmbeddedAsset[] looseAssets = [];
         if (!unchangedBlob)
         {
@@ -251,12 +259,15 @@ internal sealed partial class CreatorDocument
                         {
                             assets.Add(path, new(path, asset));
                         }
-                        else if (!tanComponents.Contains(path) && (blob.IsEmpty || !originalReferences.Contains(path)))
+                        else if (!tanComponents.Contains(path) && (packImportedCard || blob.IsEmpty || !originalReferences.Contains(path)))
                         {
                             throw new InvalidDataException($"Character asset is missing: {path}");
                         }
                     }
                 }
+                if (packImportedCard && assets.Count == originalAssetCount)
+                    return new(ImportedCard, []);
+
                 if (blob.IsEmpty || assets.Count != originalAssetCount || EmbeddedAssets.Length > 0 || removedPackedDecal)
                 {
                     var block = AauCardMetadata.BuildAssetBlock(aauChunk, assets.Values);

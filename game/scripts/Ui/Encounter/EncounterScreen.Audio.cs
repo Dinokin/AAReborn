@@ -16,6 +16,7 @@ public partial class EncounterScreen
     private const int VoicePreClimaxPhase = 0;
     private const int VoiceClimaxPhase = 1;
     private const int VoiceRecoveryStartPhase = 3;
+    private const int MaleVoiceGender = 0;
     private const int MinimumPreferenceVoicePriority = 4;
     private const double MinimumPreClimaxVariantSeconds = 10;
 
@@ -28,7 +29,8 @@ public partial class EncounterScreen
         internal readonly Queue<QueuedEncounterVoice> Queued = [];
         internal EncounterVoiceTable.Entry? Current;
         internal VoiceMouth? Mouth;
-        internal bool RepeatsPreClimaxVoice;
+        internal HashSet<string>? MissingClips;
+        internal bool UsesPreClimaxVariantTiming;
     }
 
     private readonly List<EncounterSpeaker> _encounterSpeakers = [];
@@ -36,6 +38,9 @@ public partial class EncounterScreen
     private EncounterVoiceTable? _encounterVoices;
     private EncounterPreferenceVoices? _preferenceVoices;
     private double _preClimaxVoiceElapsed;
+    private bool _hasEndingTimingVoice;
+
+    private bool UseEndingMotionTiming => Session.PairMode == (int)EncounterPairMode.Male && !_hasEndingTimingVoice;
 
     private void AddEncounterSubtitles()
     {
@@ -79,8 +84,8 @@ public partial class EncounterScreen
 
         void Add(RosterMember member, bool isInitiator)
         {
-            // 483160 dispatches these voice requests only for the female actor rig.
-            if (member.Gender != 1 || Assets.Instance.Personalities.Find(member.Personality) is null)
+            // DEVIATION: retail excludes male actors; now any known personality can speak. Reason: AA2Unlimited and voice packs supply male clips.
+            if (Assets.Instance.Personalities.Find(member.Personality) is null)
                 return;
 
             var player = new AudioStreamPlayer
@@ -221,12 +226,32 @@ public partial class EncounterScreen
             StopEncounterLoopEffects();
         }
 
+        bool startsTimingPhase = endingPhase is VoicePreClimaxPhase or VoiceClimaxPhase;
+        if (startsTimingPhase)
+            _hasEndingTimingVoice = false;
+
         foreach (var speaker in _encounterSpeakers)
         {
+            bool male = speaker.Member.Gender == MaleVoiceGender;
+            if (startsTimingPhase && male)
+            {
+                DiscardQueuedEncounterVoices(speaker);
+                if (endingPhase == VoiceClimaxPhase)
+                    StopEncounterVoice(speaker);
+            }
+
             var selected = DispatchEncounterEndingVoice(speaker, style, endingPhase);
+            bool startedTimingVoice = selected is { Loop: false } && speaker.Player.Playing;
+            if (startsTimingPhase && startedTimingVoice)
+                _hasEndingTimingVoice = true;
+
             if (endingPhase == VoicePreClimaxPhase)
-                speaker.RepeatsPreClimaxVoice = selected is { IsVariant: true };
+                speaker.UsesPreClimaxVariantTiming = selected is { IsVariant: true } && (!male || startedTimingVoice);
         }
+        // DEVIATION: original uses 4x for the lead-in; now silent male pairs use authored speed. Reason: the motion supplies the timing when no voice does.
+        if (endingPhase == VoicePreClimaxPhase && UseEndingMotionTiming)
+            _speed = StandardPlaybackSpeed;
+
         var faceState = endingPhase >= VoiceRecoveryStartPhase ? EncounterExpressionState.Recovery : EncounterExpressionState.Action;
         RefreshEncounterFaces(faceState, clearVoice: false);
     }
@@ -262,10 +287,10 @@ public partial class EncounterScreen
         return selected;
     }
 
-    private bool PreClimaxVoicesFinished(EncounterStyle style, double delta)
+    private bool PreClimaxVoicesFinished(EncounterStyle style, double delta, bool useMotionTiming)
     {
-        bool voicesFinished = EncounterVoicesFinished();
-        if (!_encounterSpeakers.Any(speaker => speaker.RepeatsPreClimaxVoice))
+        bool voicesFinished = EncounterVoicesFinished(useMotionTiming);
+        if (!_encounterSpeakers.Any(static speaker => speaker.UsesPreClimaxVariantTiming))
             return voicesFinished;
 
         // 496190 advances once the minimum time has passed and all voices have finished.
@@ -274,19 +299,23 @@ public partial class EncounterScreen
         if (canAdvance)
             return true;
 
+        // 496190 replays lead-in variants only for female actors. AA2Unlimited also starts variants for male actors at 496360.
         foreach (var speaker in _encounterSpeakers)
-        {
-            if (speaker.RepeatsPreClimaxVoice && !speaker.Player.Playing)
+            if (speaker.Member.Gender != MaleVoiceGender && speaker.UsesPreClimaxVariantTiming && !speaker.Player.Playing)
                 DispatchEncounterEndingVoice(speaker, style, VoicePreClimaxPhase);
-        }
 
         return false;
     }
 
-    private bool EncounterVoicesFinished()
+    private bool EncounterVoicesFinished(bool useMotionTiming)
     {
-        return _encounterSpeakers.All(
-            speaker => !speaker.Player.Playing);
+        // 481FF0 checks both channels' DirectSound playing status, including loops.
+        // DEVIATION: original waits for loops; now the unvoiced male-pair motion fallback ignores them. Reason: an ambient loop has no ending event.
+        foreach (var speaker in _encounterSpeakers)
+            if (speaker.Player.Playing && (!useMotionTiming || speaker.Current is not { Loop: true }))
+                return false;
+
+        return true;
     }
 
     private void StopEncounterAudio()
@@ -348,7 +377,15 @@ public partial class EncounterScreen
         // 49B260 keeps the selection even when the audio resource is unavailable.
         speaker.Current = voiceEntry;
         speaker.Played.Add(voiceEntry.SourceRecord);
-        if ((prepared?.Stream ?? CharacterVoice.LoadLine(Assets.Instance, speaker.Member.Personality, "_" + voiceEntry.Stem)) is not { } stream)
+        var stream = prepared?.Stream;
+        // Unvoiced personalities can request the same breathing clip on every frame.
+        if (stream is null && speaker.MissingClips?.Contains(voiceEntry.Stem) != true)
+        {
+            stream = CharacterVoice.LoadLine(Assets.Instance, speaker.Member.Personality, "_" + voiceEntry.Stem);
+            if (stream is null && speaker.Member.Gender == MaleVoiceGender)
+                (speaker.MissingClips ??= []).Add(voiceEntry.Stem);
+        }
+        if (stream is null)
         {
             StopEncounterVoice(speaker);
             speaker.Mouth = null;

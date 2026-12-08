@@ -13,7 +13,7 @@ public partial class CreatorScreen
         var style = Document.CoverStyle;
         AddPropertyDivider(section);
         var frameRow = PhotoRow(section, $"Frame ({CreatorCoverOverlay.RenderSize.X} × {CreatorCoverOverlay.RenderSize.Y})");
-        var chooseFrame = PhotoAction(frameRow, "Choose PNG…", ChooseCoverFrame);
+        var chooseFrame = PhotoAction(frameRow, "Choose image…", ChooseCoverFrame);
         chooseFrame.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _removeFrame = PhotoAction(frameRow, "Remove", RemoveCoverFrame);
         _removeFrame.AccessibilityName = "Remove cover frame";
@@ -106,12 +106,13 @@ public partial class CreatorScreen
 
     private void ChooseCoverFrame()
     {
-        PhotoFileDialog("Choose cover frame", FileDialog.FileModeEnum.OpenFile, ["*.png ; PNG frame ; image/png"], ImportCoverFrame);
+        PhotoFileDialog("Choose cover frame", FileDialog.FileModeEnum.OpenFile, ImageFilters, ImportCoverFrame);
     }
 
     private void ImportCoverFrame(string path)
     {
-        StyleCover(Document.CoverStyle with { Frame = CoverFrame.Import(path) });
+        using var image = ReadPhotoImage(path);
+        StyleCover(Document.CoverStyle with { Frame = CoverFrame.Import(image) });
     }
 
     private void RemoveCoverFrame()

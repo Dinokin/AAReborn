@@ -18,9 +18,10 @@ internal sealed class EncounterMotion
     {
         internal Func<CharacterAppearanceState, CharacterAppearanceState>? InitializeAppearance { get; init; }
         internal Action? AppearanceLoaded { get; init; }
+        internal bool IncludeStrapOn { get; init; }
     }
 
-    internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, CampusEncounterRoute Route)
+    internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, bool Forced)
     {
         internal PreparedPair? Models { get; init; }
     }
@@ -148,6 +149,8 @@ internal sealed class EncounterMotion
     internal bool PrimaryActionBoundary => _primary.ActionBoundary;
     internal bool PrimarySoundBoundary => _primary.SoundBoundary;
     internal bool PrimarySlapBoundary => _primary.SlapBoundary;
+    // 481F80 checks both authored endpoints after the shared clock samples both actors.
+    internal bool EndingMotionFinished => _initiator.ReachedClipEnd && _recipient.ReachedClipEnd;
 
     internal void AnimateFace(bool initiator, CharacterFaceExpression expression, float eyes, float mouth, double delta)
     {
@@ -169,13 +172,14 @@ internal sealed class EncounterMotion
 
     internal static EncounterMotion Build(ParticipantModel initiator, ParticipantModel recipient, IntroSetup setup)
     {
-        if (initiator.Member.Gender is not (0 or 1) || recipient.Member.Gender is not (0 or 1) || (initiator.Member.Gender == 0 && recipient.Member.Gender == 0))
-            throw new InvalidDataException("The original detailed encounter requires a female participant.");
+        if (initiator.Member.Gender is not (0 or 1) || recipient.Member.Gender is not (0 or 1))
+            throw new InvalidDataException("The detailed encounter requires supported character rigs.");
 
+        bool femalePair = initiator.Member.Gender == 1 && recipient.Member.Gender == 1;
         var initiatorPrimary = setup.Roles.InitiatorPrimary;
         var primary = initiatorPrimary ? initiator : recipient;
         var secondary = initiatorPrimary ? recipient : initiator;
-        var intro = LoadIntro(primary.Member, secondary.Member, initiator.Member.Gender, setup.Route);
+        var intro = LoadIntro(primary.Member, secondary.Member, initiator.Member.Gender, setup.Forced);
         var primaryRole = BuildRole(primary, intro.PrimaryMotion, false);
         try
         {
@@ -193,8 +197,9 @@ internal sealed class EncounterMotion
 
         Role BuildRole(ParticipantModel participant, Motion motion, bool secondary)
         {
-            if (participant.InitializeAppearance?.Invoke(participant.Appearance) is { } appearance)
-                participant = participant with { Appearance = appearance };
+            var appearance = participant.InitializeAppearance?.Invoke(participant.Appearance);
+            if (appearance is not null || femalePair)
+                participant = participant with { Appearance = appearance ?? participant.Appearance, IncludeStrapOn = femalePair };
 
             var prepared = secondary == initiatorPrimary ? setup.Models?.Recipient : setup.Models?.Initiator;
             var role = new Role(participant, motion, InitialOutfit(participant, intro.Selection, secondary), prepared);
@@ -204,10 +209,10 @@ internal sealed class EncounterMotion
         }
     }
 
-    private static IntroPlayback LoadIntro(RosterMember primary, RosterMember secondary, int initiatorGender, CampusEncounterRoute route)
+    private static IntroPlayback LoadIntro(RosterMember primary, RosterMember secondary, int initiatorGender, bool forced)
     {
         var (stem, heightMask) = OriginalEncounterMotion.ReadFilename("【導入】");
-        var intro = SelectIntro(initiatorGender, secondary, primary.Gender == secondary.Gender, route);
+        var intro = SelectIntro(initiatorGender, secondary, primary.Gender == 1 && secondary.Gender == 1, forced);
         // 0x4815B0 orders the height digits by the animation roles.
         var primaryHeight = (heightMask & PrimaryRoleFlag) == 0 ? DefaultMotionHeight : Height(primary);
         var secondaryHeight = (heightMask & SecondaryRoleFlag) == 0 ? DefaultMotionHeight : Height(secondary);
@@ -234,11 +239,11 @@ internal sealed class EncounterMotion
         return outfit with { BodyVariant = bodyVariant, LiftSkirt = intro.LiftSkirt };
     }
 
-    internal void SwapIntro(CampusEncounterRoute route, EncounterPlaybackRoles roles)
+    internal void SwapIntro(bool forced, EncounterPlaybackRoles roles)
     {
         var primary = roles.InitiatorPrimary ? _initiator : _recipient;
         var secondary = Opposite(primary);
-        var intro = LoadIntro(primary.Member, secondary.Member, _initiator.Member.Gender, route);
+        var intro = LoadIntro(primary.Member, secondary.Member, _initiator.Member.Gender, forced);
         SetPairMotion(new RoleMotion(primary, new MotionSet(intro.PrimaryMotion), ApplyIntroOutfit(primary.Outfit, intro.Selection, false)),
             new RoleMotion(secondary, new MotionSet(intro.SecondaryMotion), ApplyIntroOutfit(secondary.Outfit, intro.Selection, true)));
         IntroMotionSlot = primary.Slot;
@@ -250,7 +255,7 @@ internal sealed class EncounterMotion
         _feminineRole = roles.InitiatorFeminine ? _initiator : _recipient;
 
         ApplyBodyRoleDisplay();
-        ApplyProtection();
+        ApplyPositionAccessories();
     }
 
     private Role Opposite(Role role)
@@ -307,7 +312,7 @@ internal sealed class EncounterMotion
         _style = style;
         _outsideFinish = false;
         ApplyBodyRoleDisplay();
-        ApplyProtection();
+        ApplyPositionAccessories();
 
         MotionSet WithoutPositionTracks(string member, MotionSet? timing)
         {
@@ -450,7 +455,7 @@ internal sealed class EncounterMotion
         SetPairMotion(new RoleMotion(primary, motions, primary.Outfit), new RoleMotion(secondary, motions, secondary.Outfit));
         _primary = primary;
         _outsideFinish = true;
-        ApplyProtection();
+        ApplyPositionAccessories();
         ApplyBodyRoleDisplay();
     }
 
@@ -485,13 +490,16 @@ internal sealed class EncounterMotion
         // 47F9A0 keeps visibility separate from enabled state. The selected female
         // role may change in a same-gender pair, so query it after each role swap.
         var female = _feminineRole.Member.Gender == 1;
+        // DEVIATION: original 47F9A0 limits dress controls by pair and gender; now male pairs can use display and outfit controls. Reason: each actor needs a working clothing control.
         var visible = wardrobeControl switch
         {
-            EncounterWardrobeControl.MaleDisplay => _initiator.Member.Gender != _recipient.Member.Gender,
+            EncounterWardrobeControl.MaleDisplay => BodyRole.Member.Gender == 0,
             EncounterWardrobeControl.Skirt => female && _feminineRole.HasSkirt,
             EncounterWardrobeControl.Shoes => female,
             EncounterWardrobeControl.Underwear => female,
-            EncounterWardrobeControl.Outfit => female,
+            EncounterWardrobeControl.Outfit => true,
+            // DEVIATION: original uses role swap to retarget Outfit; now female pairs also have a mirrored Outfit button. Reason: direct access to both outfits.
+            EncounterWardrobeControl.PartnerOutfit => female && BodyRole.Member.Gender == 1,
             _ => throw new ArgumentOutOfRangeException(nameof(wardrobeControl), wardrobeControl, null),
         };
         if (wardrobeControl == EncounterWardrobeControl.Underwear)
@@ -538,8 +546,8 @@ internal sealed class EncounterMotion
             return;
         }
 
-        var female = _feminineRole;
-        var outfit = female.Outfit;
+        var wardrobeRole = _feminineRole;
+        var outfit = wardrobeRole.Outfit;
         switch (wardrobeControl)
         {
             case EncounterWardrobeControl.Skirt:
@@ -549,7 +557,7 @@ internal sealed class EncounterMotion
                 };
                 break;
             case EncounterWardrobeControl.Shoes:
-                female.CycleFootwear();
+                wardrobeRole.CycleFootwear();
 
                 return;
             case EncounterWardrobeControl.Underwear:
@@ -567,7 +575,11 @@ internal sealed class EncounterMotion
                 };
                 break;
             case EncounterWardrobeControl.Outfit:
-                female.CycleOutfit();
+                wardrobeRole.CycleOutfit();
+
+                return;
+            case EncounterWardrobeControl.PartnerOutfit:
+                BodyRole.CycleOutfit();
 
                 return;
             case EncounterWardrobeControl.MaleDisplay:
@@ -576,7 +588,7 @@ internal sealed class EncounterMotion
                 throw new ArgumentOutOfRangeException(nameof(wardrobeControl), wardrobeControl, null);
         }
 
-        female.ChangeOutfit(outfit);
+        wardrobeRole.ChangeOutfit(outfit);
     }
 
     internal Vector3? FocusPoint(CameraFocusPoint point, bool initiatorFirst)
@@ -642,7 +654,7 @@ internal sealed class EncounterMotion
     internal void SetProtection(bool enabled)
     {
         Protection = enabled;
-        ApplyProtection();
+        ApplyPositionAccessories();
     }
 
     internal void ApplyModuleWardrobe(bool initiator, AauAppearanceWardrobeChange change)
@@ -668,9 +680,13 @@ internal sealed class EncounterMotion
         }
     }
 
-    private void ApplyProtection()
+    private void ApplyPositionAccessories()
     {
-        var shouldWearCondom = Protection && !_outsideFinish && _style?.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax;
+        var category = (EncounterStyleCategory?)_style?.Category;
+        bool vaginal = category is EncounterStyleCategory.Vaginal or EncounterStyleCategory.VaginalClimax;
+        bool showCondom = Protection && !_outsideFinish && vaginal;
+        // 482F50 enables the female accessory only in the four insertion categories.
+        bool showStrapOn = !_outsideFinish && (vaginal || category is EncounterStyleCategory.Anal or EncounterStyleCategory.AnalClimax);
         var accessoryRoleMask = _style?.AccessoryRoleMask ?? 0;
         SetRole(_initiator);
         SetRole(_recipient);
@@ -678,8 +694,8 @@ internal sealed class EncounterMotion
         void SetRole(Role role)
         {
             var roleBit = role == _primary ? PrimaryRoleFlag : SecondaryRoleFlag;
-            var enabled = shouldWearCondom && role.Member.Gender == 0 && (accessoryRoleMask & roleBit) != 0;
-            role.SetWornCondom(enabled);
+            bool enabled = (accessoryRoleMask & roleBit) != 0 && (role.Member.Gender == 0 ? showCondom : role.IncludesStrapOn && showStrapOn);
+            role.SetEncounterAccessory(enabled);
         }
     }
 
@@ -748,10 +764,9 @@ internal sealed class EncounterMotion
 
     private readonly record struct Intro(int Slot, bool HalfDress, bool LiftSkirt);
 
-    private static Intro SelectIntro(int initiatorGender, RosterMember secondary, bool femalePair, CampusEncounterRoute route)
+    private static Intro SelectIntro(int initiatorGender, RosterMember secondary, bool femalePair, bool forced)
     {
         var personalityGroup = Assets.Instance.Personalities.MotionGroup(secondary.Personality);
-        var forced = route is CampusEncounterRoute.Forced or CampusEncounterRoute.ForcedByLovedOne;
         var rut = GameSettings.Instance?.GetValue("additional", "everyone_in_mood").AsBool() ?? false;
         var highest = -1;
         var candidates = new List<Intro>();
@@ -785,7 +800,7 @@ internal sealed class EncounterMotion
         private float _secondWeight;
         private float? _variationFrame;
         private bool _bloodVisible;
-        private bool _wornCondom;
+        private bool _encounterAccessoryVisible;
         private GluteAnimationSides _gluteAnimationSides;
         private bool _useUpperCollisionLayers;
         private int _footwearMode;
@@ -853,6 +868,7 @@ internal sealed class EncounterMotion
         internal bool DisplayVisible => Model.IsVisibleInTree() && _visual.Model.Visible;
         internal int WardrobeStyle => MemberOutfit().Style;
         internal int Slot => _motions.Main.Slot;
+        internal bool ReachedClipEnd => _visual.MotionFadeFinished(_elapsed) && _visual.RelativeMotionFrame >= _motions.Main.EndFrame - _motions.Main.MouthMotionOrigin;
 
         internal double Duration
         {
@@ -1047,7 +1063,8 @@ internal sealed class EncounterMotion
                 ShowMouthLiquid();
 
             CharacterBodyVisibility.SetBloodVisible(_visual.Model, _bloodVisible);
-            CharacterModel.SetWornCondom(_visual.Model, _wornCondom);
+            if (changingClothing && _encounterAccessoryVisible)
+                CharacterModel.SetEncounterAccessoryVisible(_visual.Model, Member.Gender == 0, true);
             if (sameMotion)
             {
                 _visual.UpdatePartTracks(prepared);
@@ -1080,10 +1097,15 @@ internal sealed class EncounterMotion
             CharacterModel.SetMouthLiquidVisible(_visual.Model, Member.ModuleVisuals.Override(ModuleFacePart.MouthLiquid) != false);
         }
 
-        internal void SetWornCondom(bool enabled)
+        internal bool IncludesStrapOn => _participant.IncludeStrapOn;
+
+        internal void SetEncounterAccessory(bool enabled)
         {
-            _wornCondom = enabled;
-            CharacterModel.SetWornCondom(_visual.Model, enabled);
+            if (_encounterAccessoryVisible == enabled)
+                return;
+
+            _encounterAccessoryVisible = enabled;
+            CharacterModel.SetEncounterAccessoryVisible(_visual.Model, Member.Gender == 0, enabled);
         }
 
         internal void ChangeOutfit(CharacterModel.EncounterOutfit outfit)
@@ -1143,7 +1165,15 @@ internal sealed class EncounterMotion
         internal void CycleOutfit()
         {
             var wardrobeOutfit = MemberOutfit();
-            var nextOuterwearMode = (_outerwearMode + 1) % OuterwearModeCount;
+            // The male display button may have changed this actor's clothing before a role swap.
+            var currentOuterwearMode = Member.Gender == 0 ? (BodyVariant)Outfit.BodyVariant switch
+            {
+                BodyVariant.Naked => (int)OuterwearMode.Naked,
+                BodyVariant.Dressed or BodyVariant.ReducedDressed => (int)OuterwearMode.Dressed,
+                BodyVariant.Underwear or BodyVariant.ReducedUnderwear => _outerwearMode,
+                _ => throw new ArgumentOutOfRangeException(nameof(Outfit)),
+            } : _outerwearMode;
+            var nextOuterwearMode = (currentOuterwearMode + 1) % OuterwearModeCount;
             if (wardrobeOutfit.UnderwearFlag == 0 && nextOuterwearMode is (int)OuterwearMode.FirstUnderwear or (int)OuterwearMode.SecondUnderwear)
                 nextOuterwearMode = (nextOuterwearMode + 1) % OuterwearModeCount;
 
@@ -1316,6 +1346,8 @@ internal sealed class EncounterMotion
         private readonly Dictionary<int, Transform3D> _fadingPose = [];
         private int _neck;
         private Transform3D _neckInverse;
+        private CharacterModel.EncounterAnatomyAttachment? _anatomyAttachment;
+        private bool _anatomyFollowsPelvis;
 
         internal Visual(ParticipantModel participant, Motion motion, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared)
         {
@@ -1325,7 +1357,7 @@ internal sealed class EncounterMotion
             _card = Member.ModelCard;
             _cardStyle = Member.ActiveAauAppearance;
             var pose = motion.Tracks.ToDictionary(static track => track.Name, track => track.At(motion.InitialFrame), StringComparer.Ordinal);
-            _binding = new CharacterModel.EncounterBinding(pose, BindRig, outfit, () => RelativeMotionFrame);
+            _binding = new CharacterModel.EncounterBinding(pose, BindRig, outfit, () => RelativeMotionFrame) { IncludeStrapOn = participant.IncludeStrapOn };
             var built = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor,
                 CharacterModel.WardrobePreviewMode.ReadOnly, null, _binding, lighting: participant.Lighting, bindFaceAnimation: BindFace, preparedModels: prepared);
             Model = built.Model;
@@ -1340,12 +1372,13 @@ internal sealed class EncounterMotion
                 _animateFace = animate;
             }
 
-            void BindRig(Skeleton3D rig, Node3D[] attachments, Transform3D initialNeck)
+            void BindRig(Skeleton3D rig, Node3D[] attachments, Transform3D initialNeck, CharacterModel.EncounterAnatomyAttachment? anatomyAttachment)
             {
                 _rig = rig;
                 _neck = rig.FindBone(Neck);
                 _neckInverse = initialNeck.AffineInverse();
                 _attachments = attachments;
+                _anatomyAttachment = anatomyAttachment;
                 var boneCount = rig.GetBoneCount();
                 _baseline = Enumerable.Range(0, boneCount)
                     .Select(rig.GetBonePose)
@@ -1550,6 +1583,19 @@ internal sealed class EncounterMotion
             _tracks = tracks;
             _firstVariationTracks = firstVariationTracks;
             _secondVariationTracks = secondVariationTracks;
+            _anatomyFollowsPelvis = _anatomyAttachment is not null;
+            if (_anatomyAttachment is { } anatomy)
+            {
+                foreach (ref readonly var track in tracks.AsSpan())
+                {
+                    if (track.Bone != anatomy.Bone)
+                        continue;
+
+                    _anatomyFollowsPelvis = false;
+                    break;
+                }
+            }
+
             if (transition.Reset != PhysicsReset.Keep)
                 _pendingPhysicsReset = transition.Reset;
 
@@ -1558,6 +1604,11 @@ internal sealed class EncounterMotion
                 foreach (var track in previousTracks)
                     Physics.SetAnimationBonePose(_rig, track.Bone, _baseline[track.Bone]);
             }
+        }
+
+        internal bool MotionFadeFinished(double elapsed)
+        {
+            return _fadingMotion is null || elapsed >= _fadeSeconds;
         }
 
         internal void Sample(float frame, float firstFrame, float secondFrame, float firstWeight, float secondWeight, double elapsed)
@@ -1603,6 +1654,10 @@ internal sealed class EncounterMotion
 
                     Physics.SetAnimationBonePose(_rig, track.Bone, sampledLocalPose, resetPhysics);
                 }
+
+                // Receiving-role clips may omit the anatomy root and otherwise leave it at the unposed model position.
+                if (_anatomyFollowsPelvis && _anatomyAttachment is { } anatomy)
+                    _rig.SetBoneGlobalPose(anatomy.Bone, _rig.GetBoneGlobalPose(anatomy.Pelvis) * anatomy.FromPelvis);
 
                 Blend(_firstVariationTracks, firstFrame, firstWeight);
                 Blend(_secondVariationTracks, secondFrame, secondWeight);

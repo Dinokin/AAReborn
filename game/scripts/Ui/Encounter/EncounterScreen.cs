@@ -38,7 +38,7 @@ public partial class EncounterScreen : Control
     private EncounterMotion _motion = null!;
     private IReadOnlyList<EncounterStyle> _styles = [];
     private int _playerSeat;
-    private Node3D? _male;
+    private CampusEncounterActors _actors = null!;
     private Camera3D _camera = null!;
     private GameCameraPose _resetCamera;
     private GameCameraPose _cameraPose;
@@ -52,6 +52,7 @@ public partial class EncounterScreen : Control
 
     internal event Action? EndRequested;
     internal event Action? SelectCueRequested;
+    internal event Action? IntroRolesSwapped;
     internal event Action<EncounterStyle>? PositionChanged;
     internal event Action<CampusThreeCharacterEncounter>? ThreeCharacterEncounterStarted;
     internal CampusEncounterSession Session
@@ -99,7 +100,7 @@ public partial class EncounterScreen : Control
                     InitializeAppearance = recipientAppearance.Initialize,
                     AppearanceLoaded = recipientAppearance.Loaded
                 },
-                new(session.PlaybackRoles, request.Route) { Models = context.PreparedModels });
+                new(session.PlaybackRoles, request.UsesForcedIntro(actors.PlayerSeat)) { Models = context.PreparedModels });
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
             string member = FormattableString.Invariant(cameraName);
@@ -122,8 +123,7 @@ public partial class EncounterScreen : Control
             _styles = context.Styles,
             _playerSeat = actors.PlayerSeat,
             Session = session,
-            _male = initiator.Gender == 0 ? motion.Initiator : recipient.Gender == 0 ? motion.Recipient : null,
-            _liquidMember = initiator.Gender == 1 ? initiator : recipient,
+            _actors = actors,
             _lighting = lightingState,
         };
         screen.TreeExiting += CloseAppearance;
@@ -381,6 +381,7 @@ public partial class EncounterScreen : Control
             return;
         }
 
+        TickPositionChoicesReveal(delta);
         SynchronizeEncounterAi();
         ApplyModuleWardrobe();
         TickEncounterAudio();
@@ -464,11 +465,13 @@ public partial class EncounterScreen : Control
         if (_style is { } style)
             return ChangePosition(style, !Session.RequestedRoleSwap, checkAvailability: false);
 
-        if (!Session.TrySwapRenderedIntroRoles(roles => _motion.SwapIntro(Session.Request.Route, roles), RefreshSwapPresentation))
+        bool forcedIntro = Session.Request.UsesForcedIntro(_playerSeat);
+        if (!Session.TrySwapRenderedIntroRoles(roles => _motion.SwapIntro(forcedIntro, roles), RefreshSwapPresentation))
             return false;
 
         ApplyBodyVisibility();
         RefreshPreferenceHearts();
+        IntroRolesSwapped?.Invoke();
 
         return true;
 

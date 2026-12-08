@@ -156,7 +156,7 @@ public partial class Assets
             }
         }
 
-        internal PreparedCharacterVoice LoadClip(Installation reader, PersonalityResource resource, CancellationToken cancellation = default)
+        internal PreparedCharacterVoice LoadClip(Installation reader, PersonalityResource resource, CancellationToken cancellation = default, Assets? reportMissingTo = null)
         {
             string key = $"{resource.Pack}/{resource.Member}";
             if (_closed || cancellation.IsCancellationRequested)
@@ -165,7 +165,11 @@ public partial class Assets
             AudioStream? stream;
             try
             {
-                stream = reader.ReadVoice(resource.Pack, resource.Member) is { } bytes && !_closed && !cancellation.IsCancellationRequested ? AudioDecoder.Decode(bytes, resource.Member) : null;
+                var bytes = reader.ReadVoice(resource.Pack, resource.Member);
+                if (bytes is null && !_closed && !cancellation.IsCancellationRequested)
+                    reportMissingTo?.ReportMissingAsset(resource.Member, resource.Pack);
+
+                stream = bytes is not null && !_closed && !cancellation.IsCancellationRequested ? AudioDecoder.Decode(bytes, resource.Member) : null;
             }
             catch (Exception error) when (IsAssetError(error))
             {

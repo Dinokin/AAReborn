@@ -5,17 +5,22 @@ namespace AAReborn.Characters.Appearance;
 
 internal sealed partial class CardModelOverrides
 {
-    internal byte[]? ReadLooseAsset(string dataRelative)
+    internal byte[]? ReadLooseAsset(string dataRelative, bool optional = false)
     {
         string path = AauCardMetadata.NormalizeAssetPath(dataRelative);
         if (_attachedAssets.TryGetValue(path, out var bytes))
         {
             return bytes;
         }
-        if (Assets.Instance?.ReadDataFile(path) is { } looseBytes)
+        var assets = Assets.Instance;
+        if (assets?.ReadDataFile(path, optional: true) is { } looseBytes)
             return looseBytes;
 
-        return ReadPackedAsset(path);
+        var embedded = ReadPackedAsset(path);
+        if (embedded is null && !optional)
+            assets?.ReportMissingAsset(path);
+
+        return embedded;
     }
 
     internal byte[]? ReadEmbeddedAsset(string path)

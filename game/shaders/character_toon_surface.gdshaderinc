@@ -1,4 +1,8 @@
+#ifdef CHARACTER_STAGE_LIGHTING
+#include "res://game/shaders/poser_character_lighting.gdshaderinc"
+#else
 render_mode ambient_light_disabled, specular_disabled, fog_disabled;
+#endif
 #ifdef CHARACTER_CULL_FRONT
 render_mode cull_front;
 #else
@@ -281,12 +285,19 @@ void fragment() {
 			highlight = gloss.rgb * color * (base.a * gloss_uv_and_weight.z);
 		}
 	}
-#ifdef CHARACTER_DIRECT_TOON_LIGHTING
+#ifdef CHARACTER_STAGE_LIGHTING
+	// AA2 exterior faces wind backwards. Restore the authored normal after Godot flips it on back faces.
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+	vec3 color = character_toon_color(1.0, FRAGCOORD.xy);
+	poser_surface(color, ALBEDO, METALLIC, EMISSION);
+#elif defined(CHARACTER_DIRECT_TOON_LIGHTING)
 	ALBEDO = character_toon_color(1.0, FRAGCOORD.xy);
 #endif
 }
 
-#ifndef CHARACTER_DIRECT_TOON_LIGHTING
+#if !defined(CHARACTER_DIRECT_TOON_LIGHTING) && !defined(CHARACTER_STAGE_LIGHTING)
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		DIFFUSE_LIGHT += character_toon_color(ATTENUATION, FRAGCOORD.xy);

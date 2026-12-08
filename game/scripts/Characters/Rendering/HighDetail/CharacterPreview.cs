@@ -316,7 +316,11 @@ public partial class CharacterPreview : TextureRect
     {
         VisibilityChanged += _cameraTouch.Reset;
         if (EditorInput)
+        {
             VisibilityChanged += EndCursorCapture;
+            MouseExited += ClearEditorHover;
+            GetWindow().FocusExited += ClearEditorHover;
+        }
         if (_conversationView != null)
         {
             _conversationView._secondParticipant = this;
@@ -381,6 +385,8 @@ public partial class CharacterPreview : TextureRect
 
     public override void _ExitTree()
     {
+        if (EditorInput)
+            GetWindow().FocusExited -= ClearEditorHover;
         FinishSkinDecalDrag();
         FinishRuleDrag();
         EndCursorCapture();
@@ -736,7 +742,7 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        var table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_02.lst") ??
+        var table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_02.lst", optional: true) ??
             Assets.Instance.ReadRegisteredMember("jg2p00_", "jg2_00_00_02.lst");
         if (table is null)
         {
@@ -752,7 +758,7 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        var cameraBytes = Assets.Instance.ReadMember("jg2p01_00_00", name) ??
+        var cameraBytes = Assets.Instance.ReadMember("jg2p01_00_00", name, optional: true) ??
             Assets.Instance.ReadRegisteredMember("jg2p01_", name);
         if (cameraBytes is null || CharacterConversationCamera.Read(cameraBytes) is not { } native ||
             native.Fov <= 0 || native.Fov >= Mathf.Pi)
@@ -984,10 +990,25 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        if (EditorInput && (HandleSkinDecalInput(inputEvent) || PickPhotoBone(inputEvent) || HandleRuleGizmo(inputEvent)))
+        if (EditorInput)
         {
-            AcceptEvent();
-            return;
+            bool handled = HandleSkinDecalInput(inputEvent) || PickPhotoBone(inputEvent) || HandleRuleGizmo(inputEvent);
+            if (inputEvent is InputEventMouse mouse && mouse.Device != InputEvent.DeviceIdEmulation)
+            {
+                if (mouse.ButtonMask == 0 && !_mouseModeBeforeDrag.HasValue && _HasPoint(mouse.Position))
+                    HoverEditorHandles(mouse.Position);
+                else
+                    ClearEditorHover();
+            }
+            else if (inputEvent is InputEventScreenTouch { Pressed: true })
+            {
+                ClearEditorHover();
+            }
+            if (handled)
+            {
+                AcceptEvent();
+                return;
+            }
         }
 
         if (OS.HasFeature("android") && (EditorInput || WardrobeEditor) && HandleCameraTouch(inputEvent))

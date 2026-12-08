@@ -10,7 +10,15 @@ internal sealed class DesktopInstallationFiles(string dataDirectory) : IInstalla
         if (!Directory.Exists(directory))
             return [];
 
-        return new DirectoryInfo(directory).EnumerateFileSystemInfos().Select(ToEntry).ToArray();
+        try
+        {
+            return new DirectoryInfo(directory).EnumerateFileSystemInfos().Select(ToEntry).ToArray();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Directory.Exists can return true for a junction with a missing target.
+            return [];
+        }
 
         static InstallationEntry ToEntry(FileSystemInfo entry)
         {

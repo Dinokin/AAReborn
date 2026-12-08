@@ -28,9 +28,9 @@ internal sealed partial class SkinDecalGizmo : Control
     private static readonly Color VerticalColor = new("61d56c");
     private static readonly Color RotationColor = new("85adff");
     private static readonly Color ScaleColor = new("e9aaff");
-    private static readonly Color HighlightColor = new("ffe282");
     private static readonly Rect2 ScaleSquare = new(Vector2.One * (ScaleOffset - SquareHalfSize), Vector2.One * (2 * SquareHalfSize));
     private DecalHandle _highlighted;
+    private bool _active;
 
     public SkinDecalGizmo()
     {
@@ -54,12 +54,13 @@ internal sealed partial class SkinDecalGizmo : Control
         return DecalHandle.None;
     }
 
-    internal void Highlight(DecalHandle handle)
+    internal void Highlight(DecalHandle handle, bool active = false)
     {
-        if (_highlighted == handle)
+        if (_highlighted == handle && _active == active)
             return;
 
         _highlighted = handle;
+        _active = active;
         QueueRedraw();
     }
 
@@ -79,7 +80,9 @@ internal sealed partial class SkinDecalGizmo : Control
 
     private Color Tint(DecalHandle handle, Color normal)
     {
-        return _highlighted == handle ? HighlightColor : normal;
+        if (_highlighted != handle)
+            return normal;
+        return _active ? ModelRuleGizmo.ActiveColor : ModelRuleGizmo.HoverColor;
     }
 
     private void DrawArrow(Vector2 direction, Color color)

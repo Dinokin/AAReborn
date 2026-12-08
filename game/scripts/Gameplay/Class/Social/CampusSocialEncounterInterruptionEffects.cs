@@ -74,16 +74,16 @@ internal sealed partial class CampusSocialState
                     1 => 0,
                     var unchangedChoice => unchangedChoice
                 };
-            bool originalEncounterForced = original?.ActionId == (int)CampusAction.ForceEncounter;
+            var forcedParticipants = original?.GetForcedParticipants(_playerSeat) ?? default;
+            bool originalEncounterForced = forcedParticipants.Any;
 
-            bool OtherAggressor()
-            {
-                return originalEncounterForced && original!.InitiatorSeat == otherActor.Seat;
-            }
+            bool otherWasForcedInitiator = originalEncounterForced &&
+                (otherActor.Seat == original!.InitiatorSeat && forcedParticipants.Recipient || otherActor.Seat == original.RecipientSeat && forcedParticipants.Initiator);
 
             bool Reluctant(Actor actor)
             {
-                return originalEncounterForced && original!.RecipientSeat == actor.Seat;
+                return originalEncounterForced &&
+                    (actor.Seat == original!.InitiatorSeat && forcedParticipants.Initiator || actor.Seat == original.RecipientSeat && forcedParticipants.Recipient);
             }
             // Native order is three moods first, then six directed relationships.
             for (int moodOwnerRole = 0; moodOwnerRole < roles.Length; moodOwnerRole++)
@@ -104,7 +104,6 @@ internal sealed partial class CampusSocialState
                 // change the pair's levels before the next owner's row is chosen.
                 bool targetStronglyLovesOther = RelationshipLevel(targetActor.Seat, otherActor.Seat, 0) == 0;
                 bool otherStronglyLovesTarget = RelationshipLevel(otherActor.Seat, targetActor.Seat, 0) == 0;
-                bool otherWasForcedInitiator = OtherAggressor();
                 int contestRelationshipRow = CampusEncounterInterruptionEffects.EndRelationshipRow(
                     contestEffectOutcome,
                     originalEncounterForced,

@@ -56,6 +56,8 @@ internal partial class CharacterConversationAnimation : Node
     private int _appliedClip;
     private CondomPackage? _condomPackage;
     private readonly Dictionary<string, Transform3D> _skirtLocals = new(StringComparer.Ordinal);
+    private readonly record struct PhotoBoneOverride(int Index, Transform3D BasePose, Transform3D AppliedPose);
+    private readonly List<PhotoBoneOverride> _photoOverrides = [];
     private int _breathingPeriodMilliseconds;
     private double _breathingClockMilliseconds;
 
@@ -162,10 +164,26 @@ internal partial class CharacterConversationAnimation : Node
     }
 
     internal IReadOnlyDictionary<string, Transform3D>? PhotoJoints { get; set; }
+    internal Vector2 PhotoFrameRange(int clip)
+    {
+        return _timeline.FrameRange(clip);
+    }
+
     internal float PhotoFrame => _timeline.Frame;
 
     private void AdvancePose(double delta, bool resetPoses, bool rebuildPhysics = false)
     {
+        if (_photoOverrides.Count > 0)
+        {
+            // Restore bones outside the animation before resampling, unless physics or a rig rebuild replaced their pose.
+            if (_boneNamesVersion == _rig.GetVersion())
+            {
+                foreach (var joint in _photoOverrides)
+                    if (_rig.GetBonePose(joint.Index).IsEqualApprox(joint.AppliedPose))
+                        _rig.SetBonePose(joint.Index, joint.BasePose);
+            }
+            _photoOverrides.Clear();
+        }
         if (PhotoJoints is null)
         {
             _timeline.Advance(delta);
@@ -177,9 +195,11 @@ internal partial class CharacterConversationAnimation : Node
         {
             foreach (var (bone, adjustment) in PhotoJoints)
             {
+                int index = _rig.FindBone(bone);
+                if (index >= 0 && _rig.GetBoneParent(index) < 0)
+                    continue;
                 if (!_pose.Locals.TryGetValue(bone, out var local))
                 {
-                    int index = _rig.FindBone(bone);
                     if (index < 0)
                         continue;
                     local = _rig.GetBoneRest(index);
@@ -265,8 +285,23 @@ internal partial class CharacterConversationAnimation : Node
         }
 
         ApplySkirtFrames(resetPoses);
+        if (PhotoJoints is { Count: > 0 })
+        {
+            foreach (var (name, offset) in PhotoJoints)
+            {
+                int bone = _rig.FindBone(name);
+                if (bone < 0 || offset == Transform3D.Identity || _rig.GetBoneParent(bone) >= 0 && frames.ContainsKey(name))
+                    continue;
+
+                var basePose = _rig.GetBonePose(bone);
+                _rig.SetBonePose(bone, basePose * offset);
+                _photoOverrides.Add(new(bone, basePose, _rig.GetBonePose(bone)));
+            }
+        }
         if (frames.TryGetValue("a01_J_Neck_03", out var neck))
         {
+            if (_photoOverrides.Count > 0 && _rig.FindBone("a01_J_Neck_03") is >= 0 and var neckIndex)
+                neck = _rig.GetBoneGlobalPose(neckIndex);
             Node3D[] headAttachments = _attachments;
             Transform3D headDelta = neck * _initialNeckInverse * _headAdjustment;
             CharacterModel.MoveHead(headAttachments, headDelta, resetPoses);
@@ -473,6 +508,11 @@ internal partial class CharacterConversationAnimation : Node
             var clip = _clips[initialClip];
             float frame = phaseSource is null ? clip.InitialFrame : Mathf.Lerp(clip.InitialFrame, clip.Reverse ? clip.StartFrame : clip.EndFrame, phaseSource.Progress);
             _currentPlayback = new ClipPlaybackState(initialClip, frame);
+        }
+
+        internal Vector2 FrameRange(int clip)
+        {
+            return new(_clips[clip].StartFrame, _clips[clip].EndFrame);
         }
 
         internal void Seek(float frame)

@@ -7,35 +7,37 @@ namespace AAReborn.Storage.Screenshots;
 
 internal static class ScreenshotFile
 {
-    internal static Error Save(Image screenshot)
+    internal readonly record struct SavedImage(Error Status, string Path);
+
+    internal static SavedImage Save(Image screenshot)
     {
         string timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture);
-        string filename = $"AAReborn_{timestamp}.png";
-        if (Assets.Files is AndroidInstallationFiles android)
+        IInstallationFiles installation = Assets.Files;
+        string directory = Path.Combine(installation.GetRebornDirectory(), "screenshots");
+        string path = Path.Combine(directory, $"AAReborn_{timestamp}.png");
+        if (installation is AndroidInstallationFiles android)
         {
             try
             {
-                string folder = Path.Combine(AndroidInstallationFiles.RebornDirectory, "screenshots");
-                android.CreateDirectory(folder);
-                android.WriteNewFile(Path.Combine(folder, filename), screenshot.SavePngToBuffer());
+                android.CreateDirectory(directory);
+                android.WriteNewFile(path, screenshot.SavePngToBuffer());
 
-                return Error.Ok;
+                return new(Error.Ok, path);
             }
             catch (UnauthorizedAccessException)
             {
-                return Error.FileNoPermission;
+                return new(Error.FileNoPermission, path);
             }
             catch (IOException)
             {
-                return Error.FileCantWrite;
+                return new(Error.FileCantWrite, path);
             }
         }
 
-        string directory = ProjectSettings.GlobalizePath("user://screenshots");
         Error result = DirAccess.MakeDirRecursiveAbsolute(directory);
         if (result != Error.Ok)
-            return result;
+            return new(result, path);
 
-        return screenshot.SavePng(Path.Combine(directory, filename));
+        return new(screenshot.SavePng(path), path);
     }
 }

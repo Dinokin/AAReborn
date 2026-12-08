@@ -132,6 +132,26 @@ internal partial class CharacterGlutePhysics : Node
         UpdateChains(0);
     }
 
+    internal void ResetForPose()
+    {
+        _fractionalMilliseconds = 0;
+        foreach (var chain in _chains)
+        {
+            if (chain is null)
+                continue;
+
+            if (chain.LastOutput is { } last && _skeleton.GetBonePose(chain.Bone).IsEqualApprox(last))
+                _skeleton.SetBonePose(chain.Bone, chain.AuthoredPose);
+
+            chain.LastOutput = null;
+            chain.History.Clear();
+            chain.HistoryTime = 0;
+            chain.Spring = default;
+        }
+
+        UpdateChains(0);
+    }
+
     private void UpdateChains(int milliseconds)
     {
         for (int side = 0; side < SideCount; side++)

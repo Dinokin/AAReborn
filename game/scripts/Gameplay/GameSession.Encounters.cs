@@ -213,6 +213,9 @@ public partial class GameSession
         bool forced = originalPair && previous.ActionId == (int)CampusAction.ForceEncounter;
         var action = forced ? CampusAction.ForceEncounter : CampusAction.InviteToEncounter;
         var request = new CampusEncounterRequest((int)action, winner, other, previous.EncounterRoom, forced ? previous.Route : CampusEncounterRoute.Invitation);
+        int forcedFlags = originalPair ? previous.ForcedContinuationFlags(request, details.PlayerSeat) : 0;
+        if (forcedFlags != 0)
+            request = request with { ModuleRoute = Social.BindModuleEncounterRoute(winner, other, forcedFlags) };
 
         return new(request, details, new(winnerMember, partner, details.PlayerSeat), result.Restart);
     }
@@ -233,7 +236,8 @@ public partial class GameSession
             return null;
         }
 
-        if (actors.Initiator.Gender == 0 && actors.Recipient.Gender == 0 || CampusSocialRules.AdditionalFlag("skip_intimate_scene"))
+        // DEVIATION: original 0x47A170 also simulated male pairs on restart; now they can resume interactively. Reason: match AA2Unlimited's default Enable homosex option.
+        if (CampusSocialRules.AdditionalFlag("skip_intimate_scene"))
         {
             SimulatePlayerEncounter(continuation.Restart ? Social.BeginRestartedEncounter(request, day) : Social.BeginEncounter(request, day), styles);
 

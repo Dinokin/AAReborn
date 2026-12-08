@@ -613,7 +613,7 @@ public partial class CampusRoomView : Control
         {
             var alternateAssets = Assets.Instance;
             string variantFile = "U_" + file;
-            alternate = alternateAssets.ReadMember(Artwork, variantFile);
+            alternate = alternateAssets.ReadMember(Artwork, variantFile, optional: true);
         }
         if (alternate is not null)
         {

@@ -132,7 +132,7 @@ The startup screen checks the installation and opens `Title.tscn`, which attache
 | `Storage/Modules` | Finds loose AA2Unlimited modules under `data/override/module` and loads them through the format reader. |
 | `Storage/Presets` | Locates and writes clothing preset files. |
 | `Storage/Saves` | Lists, reads, writes, and deletes class saves. It handles original AA2 and AA2Unlimited saves and Reborn resume data through the format layer. |
-| `Storage/Screenshots` | Writes PNG screenshots to `user://screenshots` on desktop and to `AAReborn/screenshots` inside the selected AA2 folder on Android. |
+| `Storage/Screenshots` | Writes PNG screenshots to `AAReborn/screenshots` alongside `AAReborn/subtitles` in the selected AA2 installation. |
 | `Storage/Settings` | Reads and writes the installation's `setting.ini`. |
 
 ## Ownership across features

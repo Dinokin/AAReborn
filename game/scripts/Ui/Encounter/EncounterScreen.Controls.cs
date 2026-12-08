@@ -17,6 +17,7 @@ public partial class EncounterScreen
     private const int FirstWardrobeIcon = 9;
     private const int PositionCategoryGap = 20;
     private const float DisabledControlAlpha = .5f;
+    private const double PositionChoicesRevealSeconds = 0.2;
     private const int CategoryControlHalfHeight = 24;
     private static readonly Vector2 CategoryControlSize = new(48, 48);
     private static readonly Vector2 WardrobeControlSize = new(32, 32);
@@ -38,9 +39,11 @@ public partial class EncounterScreen
 
     private static readonly string[] PositionCategories =
         ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
-    private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit"];
+    private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit", "Outfit"];
 
     private bool _controlsLooping;
+    private Control _positionChoices = null!;
+    private double _positionChoicesRevealRemaining;
     private Action? _refreshEncounterControls;
     private Action<Func<bool>?>? _setEncounterTerminalChoice;
 
@@ -83,6 +86,7 @@ public partial class EncounterScreen
         var layer = AddControlLayer(this, "EncounterControls");
         var categories = AddControlLayer(layer, "Categories");
         var positions = AddControlLayer(layer, "Positions");
+        _positionChoices = positions;
         var wardrobe = AddControlLayer(layer, "Wardrobe");
         var touchSpeed = OS.HasFeature("android") ? AddTouchSpeedControls(layer) : null;
         VisibilityChanged += _cameraTouch.Reset;
@@ -132,6 +136,15 @@ public partial class EncounterScreen
                     SelectCueRequested?.Invoke();
                     openCategoryIndex = openCategoryIndex == capturedCategoryIndex ? -1 : capturedCategoryIndex;
                     positionPage = 0;
+                    if (openCategoryIndex >= 0)
+                    {
+                        // 47EC50 preserves the buttons' opacity on show; 49CF20 reveals them before 49D150 accepts input.
+                        _positionChoicesRevealRemaining = PositionChoicesRevealSeconds;
+                        positions.Modulate = new Color(1, 1, 1, 0);
+                        positions.MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Disabled;
+                        positions.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
+                    }
+
                     RefreshPositions();
                 });
             if (icon is null)
@@ -190,9 +203,14 @@ public partial class EncounterScreen
         for (int wardrobeIndex = 0; wardrobeIndex < wardrobeButtons.Length; wardrobeIndex++)
         {
             var command = (EncounterWardrobeControl)wardrobeIndex;
+            bool mirrored = command == EncounterWardrobeControl.PartnerOutfit;
+            if (mirrored && Session.PairMode != (int)EncounterPairMode.Female)
+                continue;
+
             string wardrobeNodeName = command.ToString();
             string wardrobeLabel = WardrobeLabels[wardrobeIndex];
-            string wardrobeTextureMember = $"sph_99_00_{FirstWardrobeIcon - wardrobeIndex:00}.tga";
+            int icon = FirstWardrobeIcon - (mirrored ? (int)EncounterWardrobeControl.Outfit : wardrobeIndex);
+            string wardrobeTextureMember = $"sph_99_00_{icon:00}.tga";
             var button = AddEncounterButton(
                 wardrobe,
                 wardrobeNodeName,
@@ -210,7 +228,9 @@ public partial class EncounterScreen
             wardrobeButtons[wardrobeIndex] = button;
             if (button is not null)
             {
-                AttachHover(button, wardrobeGlow);
+                button.FlipH = mirrored;
+                if (AttachHover(button, wardrobeGlow) is { } glow)
+                    glow.FlipH = mirrored;
             }
         }
 
@@ -283,8 +303,7 @@ public partial class EncounterScreen
             }
             if (swap is not null)
             {
-                // 47BB50 shows the button for female pairs. The ordinary state disables it on exit.
-                swap.Visible = Session.PairMode == (int)EncounterPairMode.Female;
+                swap.Visible = Session.ShowsRenderedRoleSwap;
                 SetEncounterButtonEnabled(swap, !UsesEncounterAi && Session.CanSwapRenderedRoles(_style));
             }
 
@@ -297,7 +316,7 @@ public partial class EncounterScreen
 
         void SelectPosition(EncounterStyle candidate)
         {
-            if (!Session.CanChangeRenderedPosition() || !Session.CanSelectPosition(candidate))
+            if (_positionChoicesRevealRemaining > 0 || !Session.CanChangeRenderedPosition() || !Session.CanSelectPosition(candidate))
                 return;
 
             SelectCueRequested?.Invoke();
@@ -514,6 +533,15 @@ public partial class EncounterScreen
                     float wardrobeX = FrameSize.X - WardrobeRightInset - WardrobeButtonStep * shown++;
                     float wardrobeY = FrameSize.Y - DrawerBottomInset - WardrobeControlSize.Y;
                     button.Position = new Vector2(wardrobeX, wardrobeY);
+                    bool showOutfitActor = Session.PairMode == (int)EncounterPairMode.Female && command is EncounterWardrobeControl.Outfit or EncounterWardrobeControl.PartnerOutfit;
+                    if (wardrobe.Visible && (showOutfitActor || Session.PairMode == (int)EncounterPairMode.Male))
+                    {
+                        bool initiator = Session.PlaybackRoles.InitiatorFeminine == (command == EncounterWardrobeControl.Outfit);
+                        var participant = initiator ? Session.Initiator : Session.Recipient;
+                        var label = $"{WardrobeLabels[wardrobeIndex]} ({participant.Actor.EncounterName})";
+                        button.TooltipText = label;
+                        button.AccessibilityName = label;
+                    }
                 }
             }
         }
@@ -557,6 +585,21 @@ public partial class EncounterScreen
     {
         _controlsLooping = looping;
         _refreshEncounterControls?.Invoke();
+    }
+
+    private void TickPositionChoicesReveal(double delta)
+    {
+        if (_positionChoicesRevealRemaining <= 0)
+            return;
+
+        _positionChoicesRevealRemaining = Math.Max(0, _positionChoicesRevealRemaining - delta);
+        float opacity = (float)(1 - _positionChoicesRevealRemaining / PositionChoicesRevealSeconds);
+        _positionChoices.Modulate = new Color(1, 1, 1, opacity);
+        if (_positionChoicesRevealRemaining > 0)
+            return;
+
+        _positionChoices.MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Inherited;
+        _positionChoices.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Inherited;
     }
 
     private static Control AddControlLayer(Control parentControl, string name)

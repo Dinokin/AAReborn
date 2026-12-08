@@ -303,7 +303,7 @@ public partial class WardrobeScreen : ClassMenuScreen
     {
         bool male = Member.Gender == 0;
         int style = CurrentOutfit.Style;
-        if (OriginalWardrobeCatalog.DefaultPalette(male, style, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is not { } palette)
+        if (OriginalWardrobeCatalog.DefaultPalette(male, style, Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember) is not { } palette)
         {
             return;
         }
@@ -348,7 +348,7 @@ public partial class WardrobeScreen : ClassMenuScreen
             game?.ModuleHighDetailLoaded(Seat, Member.CharacterId);
         bool male = Member.Gender == 0;
         int style = CurrentOutfit.Style;
-        _reset.Disabled = OriginalWardrobeCatalog.DefaultPalette(male, style, Assets.Instance.ReadMember, Assets.Instance.ReadRegisteredMember) is null;
+        _reset.Disabled = OriginalWardrobeCatalog.DefaultPalette(male, style, Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember) is null;
         RefreshButtonArt(_reset);
     }
 

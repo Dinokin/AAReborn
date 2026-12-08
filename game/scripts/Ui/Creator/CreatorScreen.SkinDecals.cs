@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
+using AAReborn.Formats.Original.Textures;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
@@ -349,9 +350,9 @@ public partial class CreatorScreen
 
                 if (tile.Icon is null)
                 {
-                    var png = Document.EmbeddedDecal(source)?.Bytes ?? SkinDecalCatalog.Read(source, null);
-                    using var probe = new Image();
-                    if (png is null || probe.LoadPngFromBuffer(png) != Error.Ok)
+                    var bytes = Document.EmbeddedDecal(source)?.Bytes ?? SkinDecalCatalog.Read(source, null);
+                    using var probe = bytes is null ? null : CharacterTextureFormat.DecodeImage(source, bytes, normalizeDds: true);
+                    if (probe is null)
                     {
                         ShowError($"Could not read decal image {source}.");
                         return;
@@ -360,7 +361,7 @@ public partial class CreatorScreen
                 choose(source);
             }
         }
-        var empty = Text(content, sources.Length == 0 ? "Place PNG images in override/decals." : "No matching decals.");
+        var empty = Text(content, sources.Length == 0 ? "Place PNG, JPEG, WebP, BMP, TGA, or DDS images in override/decals." : "No matching decals.");
         empty.Visible = sources.Length == 0;
         search.TextChanged += Filter;
         search.GrabFocus();

@@ -15,17 +15,14 @@ public partial class CreatorScreen
     private static readonly CreatorSection[] FemaleBodySections = [CreatorSection.Figure, CreatorSection.Chest, CreatorSection.Skin, CreatorSection.Details];
     private static readonly CreatorSection[] MaleBodySections = [CreatorSection.Figure, CreatorSection.Skin, CreatorSection.Details];
     private const int StageGradientDimension = 512;
-    private const int FloatingInset = 14;
-    private const int InspectorWidth = 304;
-    private const int InspectorPadding = 12;
-    private const int InspectorScrollbarGap = 3;
-    private const int CategoryButtonHeight = 32;
-    private const int CategorySeparatorTop = InspectorPadding + CategoryButtonHeight + PropertiesSeparation;
-    private const int SectionTabsTop = CategorySeparatorTop + PropertiesSeparation * 2;
-    private const int SectionTabHeight = 26;
-    private const int PropertiesSeparation = 6;
-    private const int ToolbarIconSize = 16;
-    private const int ToolbarButtonSize = 30;
+    internal const int FloatingInset = 14;
+    internal const int InspectorWidth = 304;
+    internal const int InspectorPadding = 12;
+    internal const int CategoryButtonHeight = 32;
+    internal const int SectionTabHeight = 26;
+    internal const int PropertiesSeparation = 6;
+    internal const int ToolbarIconSize = 16;
+    internal const int ToolbarButtonSize = 30;
     private const int ToolbarGap = 3;
     private const int ThumbnailSelectedBorderWidth = 3;
     private const int ThumbnailBorderWidth = 1;
@@ -36,9 +33,8 @@ public partial class CreatorScreen
     private static readonly Vector2 StageGradientStart = new(.5f, .38f);
     private static readonly Vector2I CreatorRenderSize = new(880, 620);
     private static readonly Vector2I ThumbnailRenderSize = new(160, 160);
-    private HBoxContainer _sectionTabs = null!;
-    private ScrollContainer _propertyScroll = null!;
-    private MarginContainer _propertyMargin = null!;
+    private HBoxContainer _sectionTabs => _inspectorPanel.Tabs;
+    private ScrollContainer _propertyScroll => _inspectorPanel.Scroll;
     private readonly Dictionary<CreatorCategory, CreatorSection> _sections = [];
     private CreatorSection Section
     {
@@ -105,56 +101,24 @@ public partial class CreatorScreen
         _undo = ToolbarAction(files, "Undo", "undo", Undo);
         _redo = ToolbarAction(files, "Redo", "redo", Redo);
 
-        _inspectorPanel = new Panel { Name = "CreatorInspector", Visible = false };
+        _inspectorPanel = new EditorInspector { Name = "CreatorInspector", Visible = false };
         AddChild(_inspectorPanel);
-        var categories = ToolbarRow(_inspectorPanel);
-        categories.Position = new(InspectorPadding, InspectorPadding);
-        categories.Size = new(InspectorWidth - InspectorPadding * 2, CategoryButtonHeight);
         foreach (var category in Enum.GetValues<CreatorCategory>())
         {
             string name = category.ToString();
-            var button = ToolbarAction(categories, category == CreatorCategory.ModelEdits ? "Model edits" : name, name, () => SelectCategory(category));
+            var button = ToolbarAction(_inspectorPanel.Toolbar, category == CreatorCategory.ModelEdits ? "Model edits" : name, name, () => SelectCategory(category));
             button.Flat = false;
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             _categories.Add(category, button);
         }
-        _inspectorPanel.AddChild(new HSeparator
-        {
-            Position = new(InspectorPadding, CategorySeparatorTop),
-            Size = new(InspectorWidth - InspectorPadding * 2, PropertiesSeparation)
-        });
         _voicePreview = new AudioStreamPlayer
         {
             Name = "CreatorVoicePreview"
         };
         AddChild(_voicePreview);
-        _sectionTabs = new HBoxContainer
-        {
-            Position = new(InspectorPadding, SectionTabsTop),
-            Size = new(InspectorWidth - InspectorPadding * 2, SectionTabHeight)
-        };
-        _sectionTabs.AddThemeConstantOverride("separation", PropertiesSeparation);
-        _inspectorPanel.AddChild(_sectionTabs);
-        _propertyScroll = new ScrollContainer
-        {
-            Name = "PropertiesScroll",
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
-        };
-        _propertyScroll.AddThemeConstantOverride("scrollbar_h_separation", InspectorScrollbarGap);
-        _inspectorPanel.AddChild(_propertyScroll);
+        _sectionTabs.Visible = true;
         _propertyScroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
-        _properties = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
-        };
-        _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
-        _propertyMargin = new MarginContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
-        };
-        _propertyScroll.AddChild(_propertyMargin);
-        _propertyMargin.AddChild(_properties);
-        _propertyMargin.MinimumSizeChanged += FitInspector;
+        _properties = _inspectorPanel.Properties;
         var previewTools = new VBoxContainer
         {
             MouseFilter = MouseFilterEnum.Ignore,
@@ -289,27 +253,11 @@ public partial class CreatorScreen
     private void Layout()
     {
         CloseCreatorPopover(false);
-        float inspectorLeft = Size.X - InspectorWidth - FloatingInset;
-        _inspectorPanel.Position = new(inspectorLeft, FloatingInset);
         _preview.Size = Size;
         _preview.ResizeEditorViewport(InspectorWidth + FloatingInset);
-        FitInspector();
+        _inspectorPanel.Fit();
         LayoutModuleVariables();
         LayoutPhoto();
-    }
-
-    private void FitInspector()
-    {
-        float propertyTop = _sectionTabs.Visible ? SectionTabsTop + SectionTabHeight + PropertiesSeparation : SectionTabsTop;
-        float availableHeight = Mathf.Max(0, Size.Y - FloatingInset * 2 - propertyTop - InspectorPadding);
-        float contentHeight = _propertyMargin.GetCombinedMinimumSize().Y;
-        float propertyHeight = Mathf.Min(contentHeight, availableHeight);
-        float propertyWidth = InspectorWidth - InspectorPadding * 2;
-        if (contentHeight > availableHeight)
-            propertyWidth += _propertyScroll.GetVScrollBar().GetCombinedMinimumSize().X + InspectorScrollbarGap;
-        _propertyScroll.Position = new(InspectorPadding, propertyTop);
-        _propertyScroll.Size = new(propertyWidth, propertyHeight);
-        _inspectorPanel.Size = new(InspectorWidth, propertyTop + propertyHeight + InspectorPadding);
     }
 
     private void BuildSections()
@@ -357,7 +305,7 @@ public partial class CreatorScreen
         }
     }
 
-    private static HBoxContainer ToolbarRow(Control parent)
+    internal static HBoxContainer ToolbarRow(Control parent)
     {
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", ToolbarGap);
@@ -366,7 +314,7 @@ public partial class CreatorScreen
         return row;
     }
 
-    private static Button ToolbarAction(HBoxContainer row, string label, string icon, Action pressed)
+    internal static Button ToolbarAction(HBoxContainer row, string label, string icon, Action pressed)
     {
         var button = new Button
         {
@@ -391,12 +339,12 @@ public partial class CreatorScreen
     }
 
     private const string AccentButtonTheme = "CreatorAccentButton";
-    private const string ActiveNavigationTheme = "CreatorActiveNavigation";
-    private const string InactiveNavigationTheme = "CreatorNavigation";
+    internal const string ActiveNavigationTheme = "CreatorActiveNavigation";
+    internal const string InactiveNavigationTheme = "CreatorNavigation";
     private const string ThumbnailTheme = "CreatorThumbnail";
     private const string SelectedThumbnailTheme = "CreatorSelectedThumbnail";
 
-    private static StyleBoxFlat NavigationStyle(bool selected)
+    internal static StyleBoxFlat NavigationStyle(bool selected)
     {
         Color background = selected ? SelectionFill : Surface;
         return Box(background, background);
@@ -423,7 +371,7 @@ public partial class CreatorScreen
         return box;
     }
 
-    private static Theme MakeTheme()
+    internal static Theme MakeTheme()
     {
         var theme = new Theme
         {
