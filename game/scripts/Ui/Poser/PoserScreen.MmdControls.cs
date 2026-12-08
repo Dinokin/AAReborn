@@ -25,6 +25,7 @@ public partial class PoserScreen
         _stage.AddChild(_performanceCamera);
         _stage.AddChild(_pelvisSupport);
         _stage.AddChild(_cameraSightline);
+        _stage.AddChild(_cameraFloorProbe);
         _stage.AddChild(_focusMarkers);
         _editorUi.AddChild(_transport);
         _transport.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
