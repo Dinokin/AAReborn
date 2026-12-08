@@ -13,6 +13,7 @@ internal static partial class CharacterModel
 
     internal static CardRenderPose ReadCardPose(RosterMember member, bool portrait)
     {
+        using var assetContext = new Assets.CharacterAssetContext(member);
         var cardBytes = member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         int personality = member.Personality;
         int height = RosterCard.ReadStoredCampusHeight(cardBytes);

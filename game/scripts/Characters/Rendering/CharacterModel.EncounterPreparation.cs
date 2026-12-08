@@ -36,6 +36,7 @@ internal static partial class CharacterModel
         private static PreparedEncounterModels Read(EncounterModelRequest request, CancellationToken cancellation)
         {
             var (member, style, wardrobe, bodyVariant) = request;
+            using var assetContext = new Assets.CharacterAssetContext(member);
             var card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
             var fields = RosterCard.NativeFields(card);
             var hairSlots = member.HairForStyle(style);

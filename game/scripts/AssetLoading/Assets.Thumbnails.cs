@@ -58,11 +58,12 @@ public partial class Assets
     {
         private readonly Assets _assets;
 
-        internal BackgroundReadScope(Assets source)
+        internal BackgroundReadScope(Assets source, bool suppressMissingAssetLog = false)
         {
             _assets = new Assets
             {
-                _installation = source.CopyInstallation()
+                _installation = source.CopyInstallation(),
+                _suppressMissingAssetLog = suppressMissingAssetLog
             };
             _backgroundAssets = _assets;
         }

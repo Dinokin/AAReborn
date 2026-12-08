@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
@@ -111,6 +112,7 @@ internal sealed partial class PoserCharacter : Node3D
         if (accessories.IsEmpty)
             return;
 
+        using var assetContext = new Assets.CharacterAssetContext(member);
         var scenes = new Dictionary<string, PackedScene?>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in accessories)
         {

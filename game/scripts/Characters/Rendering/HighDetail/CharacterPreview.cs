@@ -467,6 +467,7 @@ public partial class CharacterPreview : TextureRect
         CharacterModel.ConversationClothing? conversationClothing = null,
         CharacterModel.PreparedEncounterModels? preparedModels = null)
     {
+        using var assetContext = new Assets.CharacterAssetContext(selected);
         var previousChest = EditorInput && !resetCamera ? _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics") : null;
         int editorPoseNumber = EditorInput && !resetCamera ? EditorPoseNumber : 0;
         bool resetView = resetCamera && (_conversationView ?? _secondParticipant)?.PreviewAvailable != true;

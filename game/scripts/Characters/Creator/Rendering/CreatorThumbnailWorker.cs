@@ -360,7 +360,7 @@ internal sealed class CreatorThumbnailWorker
                     if (!IsCurrentRequest(request) || Fulfilled(request))
                         continue;
 
-                    assets ??= new Assets.BackgroundReadScope(_source);
+                    assets ??= new Assets.BackgroundReadScope(_source, suppressMissingAssetLog: true);
                     CreatorAssetDependency[] dependencies;
                     ValueTask queuedWrite = default;
                     if (cache.ReadImage(request.Request.CacheKey, checksums) is { } cached)
@@ -474,7 +474,7 @@ internal sealed class CreatorThumbnailWorker
                         continue;
                     }
 
-                    assets ??= new Assets.BackgroundReadScope(_source);
+                    assets ??= new Assets.BackgroundReadScope(_source, suppressMissingAssetLog: true);
                     renderer ??= new CreatorThumbnailRenderer(
                         _msaa,
                         WaitForFrame);

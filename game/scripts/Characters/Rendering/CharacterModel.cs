@@ -195,6 +195,7 @@ internal static partial class CharacterModel
 
     internal static void AddCatalogHair(Node3D model, RosterMember member, int part)
     {
+        using var assetContext = new Assets.CharacterAssetContext(member);
         var card = member.ModelCard!;
         var fields = card.AsSpan(RosterCard.PreviewLength(card));
         if (ReadHair(HairKey.FromCard(fields, member.ModelHair, part) with { Flip = 0 }, null) is not { } hair)
@@ -209,6 +210,7 @@ internal static partial class CharacterModel
 
     internal static CatalogModel BuildCatalogHead(RosterMember member, CharacterLightingBinding lighting, string field)
     {
+        using var assetContext = new Assets.CharacterAssetContext(member);
         var nativeCardBytes = member.ModelCard!;
         var previewLength = RosterCard.PreviewLength(nativeCardBytes);
         var cardFields = nativeCardBytes.AsSpan(previewLength);
@@ -339,6 +341,7 @@ internal static partial class CharacterModel
         Action<Action<byte[], AauTanEdits>>? bindPalette = null, EncounterOutfit? previewOutfit = null, CreatorPreviewBinding? creatorPreview = null, CardRenderPose? cardPose = null,
         ConversationPresentation conversation = default, PreparedEncounterModels? preparedModels = null)
     {
+        using var assetContext = new Assets.CharacterAssetContext(member);
         var motionPalette = creatorPreview?.PerformanceFace is { } performanceFace ? MmdFaceMotion.Palette(performanceFace) : null;
         bool catalog = wardrobeMode == WardrobePreviewMode.Catalog;
         WardrobeActions? wardrobeActions = null;
@@ -706,6 +709,7 @@ internal static partial class CharacterModel
 
             bindPalette?.Invoke((updatedCardFields, tanEdits) =>
             {
+                using var paletteAssetContext = new Assets.CharacterAssetContext(member);
                 bool tanChanged = overrides!.TanEdits != tanEdits;
                 overrides.TanEdits = tanEdits;
                 colors.RefreshPalette(updatedCardFields, tanChanged);
@@ -726,6 +730,7 @@ internal static partial class CharacterModel
 
             bindAppearance?.Invoke(appearanceSettings =>
             {
+                using var appearanceAssetContext = new Assets.CharacterAssetContext(member);
                 var previous = overrides!.Appearance;
                 overrides.SetAppearance(appearanceSettings);
                 var changedFaceMask = (previous?.VisibleThroughHair ?? FaceThroughHair.None) ^ (appearanceSettings?.VisibleThroughHair ?? FaceThroughHair.None);
@@ -1048,6 +1053,7 @@ internal static partial class CharacterModel
                 updateAauSliders = UpdateAauSliders;
                 bindShape((updatedCardFields, updatedMember) =>
                 {
+                    using var shapeAssetContext = new Assets.CharacterAssetContext(updatedMember);
                     var changes = new OriginalCardFields.Changes(currentShape, updatedCardFields);
                     var previousHairSlots = hairSlots;
                     hairSlots = updatedMember.ModelHair;
@@ -1492,18 +1498,21 @@ internal static partial class CharacterModel
 
             void UpdateWardrobePart(int part)
             {
+                using var wardrobeAssetContext = new Assets.CharacterAssetContext(member);
                 outfits[0].Outfit = wardrobe![(int)activeUseCase];
                 outfits[0].RefreshPart(part);
             }
 
             void SelectSkirt()
             {
+                using var skirtAssetContext = new Assets.CharacterAssetContext(member);
                 outfits[0].Outfit = wardrobe![(int)activeUseCase];
                 outfits[0].SelectSkirt?.Invoke();
             }
 
             void SelectLegs(bool outdoor)
             {
+                using var legAssetContext = new Assets.CharacterAssetContext(member);
                 outfits[0].Outfit = wardrobe![(int)activeUseCase];
                 foreach (var garment in outfits)
                     garment.SelectLegs?.Invoke(outdoor);

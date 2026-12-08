@@ -18,6 +18,7 @@ internal interface IInstallationFiles
     }
 
     FileStream CreateNewFile(string path);
+    FileStream OpenOrCreateFile(string path);
     void CreateDirectory(string path);
     void MoveFile(string source, string destination, bool overwrite = false);
     void DeleteFile(string path);

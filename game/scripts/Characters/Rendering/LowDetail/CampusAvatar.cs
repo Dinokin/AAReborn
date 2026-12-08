@@ -1,5 +1,6 @@
 using AAReborn.Content.Original;
 using Godot;
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
@@ -198,6 +199,7 @@ public partial class CampusAvatar : Node3D
 
     internal static Prepared Prepare(RosterMember member, CharacterAppearanceState state, AauMemberAppearance? style)
     {
+        using var assetContext = new Assets.CharacterAssetContext(member);
         var selection = new OutfitSelection(member, state, style);
         var appearance = selection.Fields;
         var hairSlots = member.HairForStyle(style);

@@ -65,6 +65,11 @@ internal sealed class DesktopInstallationFiles(string dataDirectory) : IInstalla
         return new FileStream(path, FileMode.CreateNew, FileAccess.Write);
     }
 
+    public FileStream OpenOrCreateFile(string path)
+    {
+        return new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+    }
+
     public void CreateDirectory(string path)
     {
         Directory.CreateDirectory(path);

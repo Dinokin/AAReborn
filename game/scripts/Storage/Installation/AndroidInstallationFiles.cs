@@ -205,6 +205,14 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
         }
     }
 
+    public FileStream OpenOrCreateFile(string path)
+    {
+        lock (_sync)
+        {
+            return Find(path) is { IsDirectory: false } document ? _documents.OpenWrite(document) : CreateNewFile(path);
+        }
+    }
+
     public void CreateDirectory(string path)
     {
         lock (_sync)

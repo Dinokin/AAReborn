@@ -381,6 +381,7 @@ public partial class EncounterScreen
         // Unvoiced personalities can request the same breathing clip on every frame.
         if (stream is null && speaker.MissingClips?.Contains(voiceEntry.Stem) != true)
         {
+            using var assetContext = new Assets.CharacterAssetContext(speaker.Member);
             stream = CharacterVoice.LoadLine(Assets.Instance, speaker.Member.Personality, "_" + voiceEntry.Stem);
             if (stream is null && speaker.Member.Gender == MaleVoiceGender)
                 (speaker.MissingClips ??= []).Add(voiceEntry.Stem);

@@ -1,11 +1,13 @@
 using System.Globalization;
 using Godot;
 using AAReborn.Audio;
+using AAReborn.Characters;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Archives;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Settings;
+using AAReborn.Storage;
 using AAReborn.Storage.Installation;
 using AAReborn.Storage.Settings;
 
@@ -24,6 +26,7 @@ public partial class Assets : Node
 
     private static Assets _instance = null!;
     [ThreadStatic] private static Assets? _backgroundAssets;
+    [ThreadStatic] private static RosterMember? _assetCharacter;
 
     public static Assets Instance
     {
@@ -34,6 +37,7 @@ public partial class Assets : Node
     internal static IInstallationFiles Files => Instance?._installation?.Files ?? _configuredFiles ?? DefaultFiles;
     internal static string DataDirectory => Files.DataDirectory;
     internal IInstallationFiles? OpenedFiles => _installation?.Files;
+    internal EngineLog? Log => _installation?.Log;
     public string? InstallationPath => OpenedFiles?.Identity;
 
     internal OriginalPersonalityCatalog Personalities => _installation?.Personalities.Value ?? OriginalPersonalityCatalog.Empty;
@@ -45,16 +49,32 @@ public partial class Assets : Node
     private readonly Dictionary<string, AudioStream?> _sounds = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _installationGate = new();
     private Installation? _installation;
+    private bool _suppressMissingAssetLog;
     private static string _installationConfigurationError = "";
 
     internal event Action? Closing;
     internal event Action<OriginalSettingsFormat>? Mounted;
-    internal event Action<string>? MissingAsset;
     internal Task<string?> MountTask { get; private set; } = Task.FromResult<string?>(null);
     private sealed record PreparedMount(Installation Reader, byte[]? TitleArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
     private sealed record MountRequest(CancellationTokenSource Stop, Task<PreparedMount> Preparation, AssetByteCache Cache);
     private MountRequest? _opening;
     private readonly List<Task> _retiringMounts = [];
+
+    internal readonly struct CharacterAssetContext : IDisposable
+    {
+        private readonly RosterMember? _previous;
+
+        internal CharacterAssetContext(RosterMember member)
+        {
+            _previous = _assetCharacter;
+            _assetCharacter = member;
+        }
+
+        public void Dispose()
+        {
+            _assetCharacter = _previous;
+        }
+    }
 
     public override void _EnterTree()
     {
@@ -238,7 +258,7 @@ public partial class Assets : Node
     {
         var file = _installation?.ReadClothingPattern(slot, pattern, skirt);
         _creatorCapture?.Record("pattern", slot.ToString(), $"{pattern}{(skirt ? 's' : 'u')}", file?.Bytes);
-        if (file is null && MissingAsset is not null)
+        if (file is null && !_suppressMissingAssetLog)
             ReportMissingAsset(string.Create(CultureInfo.InvariantCulture, $"texture/{ClothingPatternDirectoryName(slot, skirt)}/tx_{pattern:D3}.*"));
 
         return file;
@@ -259,8 +279,19 @@ public partial class Assets : Node
 
     internal void ReportMissingAsset(string name, string? folder = null)
     {
-        if (_installation is not null && MissingAsset is { } report)
-            report(folder is null ? name : $"{folder}/{name}");
+        if (_suppressMissingAssetLog || Log is not { } log)
+            return;
+
+        string? character = null;
+        if (_assetCharacter is { } member)
+        {
+            character = $"{member.Family} {member.Given}".Trim();
+            if (character.Length == 0)
+                character = member.CardFilename;
+        }
+
+        string path = folder is null ? name : $"{folder}/{name}";
+        log.Write($"Asset not found: {path}", character);
     }
 
     internal IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)
@@ -582,6 +613,7 @@ public partial class Assets : Node
         private readonly bool _ownsArchiveFiles;
         private readonly ArchiveFileCache _archiveFiles;
         internal AssetByteCache Cache { get; }
+        internal EngineLog Log { get; }
         internal Lazy<OriginalPersonalityCatalog> Personalities { get; }
         internal Lazy<SubtitleCatalog> Subtitles { get; }
 
@@ -597,6 +629,7 @@ public partial class Assets : Node
         {
             Files = files;
             Cache = cache;
+            Log = source?.Log ?? new(files);
             if (source is null)
             {
                 _ownsArchiveFiles = true;

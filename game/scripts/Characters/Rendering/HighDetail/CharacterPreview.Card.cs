@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using Godot;
 
@@ -26,6 +27,7 @@ public partial class CharacterPreview
             throw new InvalidOperationException("Add the card preview to the scene before rendering.");
         }
 
+        using var assetContext = new Assets.CharacterAssetContext(selected);
         var pose = CharacterModel.ReadCardPose(selected, portrait);
         ClearModel();
         _cardRender = true;
