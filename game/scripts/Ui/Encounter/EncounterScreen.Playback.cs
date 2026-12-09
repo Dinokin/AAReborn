@@ -389,7 +389,7 @@ public partial class EncounterScreen
 
     private void UpdateEndingPlaybackSpeed(double delta)
     {
-        if (_style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } || Session.EndingPhase != EncounterEndingPhase.Completion || OutsideFinishEffectActive || UseEndingMotionTiming)
+        if (_style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } || Session.EndingPhase != EncounterEndingPhase.Completion || OutsideFinishEffectActive)
         {
             return;
         }
@@ -522,10 +522,9 @@ public partial class EncounterScreen
         }
 
         var phase = Session.EndingPhase;
-        bool useMotionTiming = UseEndingMotionTiming;
-        bool voicesFinished = phase == EncounterEndingPhase.Initial ? PreClimaxVoicesFinished(style, delta, useMotionTiming) : EncounterVoicesFinished(useMotionTiming);
-        bool motionFinished = useMotionTiming ? _elapsed >= _motion.Duration : phase == EncounterEndingPhase.Climax && _motion.EndingMotionFinished;
-        var advance = Session.ObserveEndingPlayback(style, voicesFinished, motionFinished, useMotionTiming);
+        bool voicesFinished = phase == EncounterEndingPhase.Initial ? PreClimaxVoicesFinished(style, delta) : EncounterVoicesFinished();
+        bool motionFinished = phase == EncounterEndingPhase.Climax && _motion.EndingMotionFinished;
+        var advance = Session.ObserveEndingPlayback(style, voicesFinished, motionFinished);
         if (advance is null)
             return;
 

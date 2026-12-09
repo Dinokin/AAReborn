@@ -183,10 +183,8 @@ public partial class EncounterScreen
             DrawerControlSize,
             () =>
             {
-                if (Session.Ending || Session.ControlsLocked)
-                {
+                if (!CanUseWardrobe())
                     return;
-                }
 
                 SelectCueRequested?.Invoke();
                 drawerOpen = !drawerOpen;
@@ -219,7 +217,7 @@ public partial class EncounterScreen
                 WardrobeControlSize,
                 () =>
                 {
-                    if (!Session.Ending && !Session.ControlsLocked && TryWardrobe(command))
+                    if (CanUseWardrobe() && TryWardrobe(command))
                     {
                         SelectCueRequested?.Invoke();
                         RefreshWardrobe();
@@ -500,6 +498,11 @@ public partial class EncounterScreen
             }
         }
 
+        bool CanUseWardrobe()
+        {
+            return _style is { Category: < (int)EncounterStyleCategory.CaressClimax } && !Session.Ending && !Session.ControlsLocked && !UsesEncounterAi;
+        }
+
         void RefreshWardrobe()
         {
             if (drawer is null)
@@ -507,7 +510,7 @@ public partial class EncounterScreen
                 return;
             }
 
-            SetEncounterButtonEnabled(drawer, !UsesEncounterAi && _controlsLooping && !Session.ControlsLocked);
+            SetEncounterButtonEnabled(drawer, CanUseWardrobe());
             drawer.TextureNormal = drawerOpen ? closeDrawer : openDrawer;
             drawer.TextureDisabled = drawer.TextureNormal;
             drawer.AccessibilityName = drawerOpen ? "Hide wardrobe controls" : "Show wardrobe controls";

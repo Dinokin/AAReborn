@@ -666,16 +666,15 @@ internal sealed class CampusEncounterSession
         return PairMode != (int)EncounterPairMode.Female && style.Ending == EncounterEndingOption.InternalOrOutside;
     }
 
-    internal EncounterEndingAdvance? ObserveEndingPlayback(EncounterStyle style, bool voicesFinished, bool motionFinished, bool useMotionTiming)
+    internal EncounterEndingAdvance? ObserveEndingPlayback(EncounterStyle style, bool voicesFinished, bool motionFinished)
     {
         var previous = EndingPhase;
-        // DEVIATION: original uses speech to time the lead-in and recovery; now an unvoiced male phase waits for its motion. Reason: silent playback skipped the completion clip.
         EncounterEndingPhase? next = previous switch
         {
-            EncounterEndingPhase.Initial when voicesFinished && (!useMotionTiming || motionFinished) => EncounterEndingPhase.Climax,
-            EncounterEndingPhase.Climax when voicesFinished && !useMotionTiming => EncounterEndingPhase.Recovery,
+            EncounterEndingPhase.Initial when voicesFinished => EncounterEndingPhase.Climax,
+            // 4967D0 enters completion at the motion endpoint before it checks the voices.
             EncounterEndingPhase.Climax when motionFinished => EncounterEndingPhase.Completion,
-            EncounterEndingPhase.Completion when voicesFinished && (!useMotionTiming || motionFinished) => EncounterEndingPhase.Recovery,
+            EncounterEndingPhase.Climax or EncounterEndingPhase.Completion when voicesFinished => EncounterEndingPhase.Recovery,
             EncounterEndingPhase.Initial or EncounterEndingPhase.Climax or EncounterEndingPhase.Completion or EncounterEndingPhase.Recovery => null,
             _ => throw new InvalidOperationException("Unknown encounter ending phase.")
         };
