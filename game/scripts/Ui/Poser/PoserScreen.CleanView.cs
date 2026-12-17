@@ -8,8 +8,8 @@ public partial class PoserScreen
     private const double CleanControlsIdleSeconds = 2;
     private const double CleanControlsFadeSeconds = 0.25;
     private readonly HBoxContainer _cleanControls = new() { Name = "CleanViewControls", Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
-    private Button _cleanPlay = null!;
     private double _cleanControlsTime;
+    private Button _cleanPlay = null!;
 
     private void BuildCleanViewControls()
     {
@@ -20,7 +20,7 @@ public partial class PoserScreen
         _cleanControls.OffsetTop = _cleanControls.OffsetBottom = -CreatorScreen.FloatingInset;
         var panel = new PanelContainer();
         _cleanControls.AddChild(panel);
-        var row = CreatorScreen.ToolbarRow(panel);
+        HBoxContainer row = CreatorScreen.ToolbarRow(panel);
         _cleanPlay = CreatorScreen.ToolbarAction(row, "Play", "play", TogglePerformance);
         _cleanPlay.Visible = false;
         CreatorScreen.ToolbarAction(row, "Show UI", "eye", ShowEditorUi);
@@ -47,6 +47,7 @@ public partial class PoserScreen
     {
         if (_cleanControlsTime < CleanControlsFadeSeconds)
             _cleanControls.Modulate = Colors.White;
+
         _cleanControlsTime = CleanControlsIdleSeconds + CleanControlsFadeSeconds;
         _cleanControls.Show();
     }
@@ -54,6 +55,7 @@ public partial class PoserScreen
     private void FadeCleanControls(double delta)
     {
         _cleanControlsTime -= delta;
+
         if (_cleanControlsTime <= 0)
             _cleanControls.Hide();
         else if (_cleanControlsTime < CleanControlsFadeSeconds)
@@ -65,14 +67,18 @@ public partial class PoserScreen
         if (input is InputEventMouseMotion)
         {
             RevealCleanControls();
+
             return;
         }
+
         if (input is not InputEventKey { Keycode: Key.Escape or Key.Space } key)
             return;
 
         GetViewport().SetInputAsHandled();
+
         if (!key.Pressed || key.Echo)
             return;
+
         if (key.Keycode == Key.Escape)
         {
             ShowEditorUi();

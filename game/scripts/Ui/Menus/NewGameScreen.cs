@@ -1,16 +1,16 @@
-using Godot;
 using AAReborn.Gameplay.Class;
+using Godot;
 
 namespace AAReborn.Ui.Menus;
 
 public partial class NewGameScreen : ClassMenuScreen
 {
-    public event Action? ConfirmRequested;
+    private LineEdit _classNumber = null!;
+    private TextureButton _done = null!;
 
     private LineEdit _university = null!;
     private LineEdit _year = null!;
-    private LineEdit _classNumber = null!;
-    private TextureButton _done = null!;
+    public event Action? ConfirmRequested;
 
     public override void _Ready()
     {
@@ -22,22 +22,20 @@ public partial class NewGameScreen : ClassMenuScreen
         _university.TextChanged += _ => UpdateForm();
         _year.TextChanged += yearText => FilterNumber(yearText, _year);
         _classNumber.TextChanged += classNumberText => FilterNumber(classNumberText, _classNumber);
+
         _done.Pressed += () =>
         {
             if (!_done.Disabled)
-            {
                 ConfirmRequested?.Invoke();
-            }
         };
+
         UpdateForm();
     }
 
     private void FilterNumber(string numberText, LineEdit numberInput)
     {
         if (numberText.Length > 0 && !"123456789".Contains(numberText, StringComparison.Ordinal))
-        {
             numberInput.Text = "";
-        }
 
         UpdateForm();
     }
@@ -54,10 +52,6 @@ public partial class NewGameScreen : ClassMenuScreen
         int year = _year.Text[0] - '0';
         int classNumber = _classNumber.Text[0] - '0';
 
-        return new(
-            universityName,
-            year,
-            classNumber,
-            clubs);
+        return new ClassData(universityName, year, classNumber, clubs);
     }
 }

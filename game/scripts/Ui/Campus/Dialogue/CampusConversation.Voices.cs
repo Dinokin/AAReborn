@@ -20,7 +20,8 @@ internal sealed partial class CampusConversation
             return;
 
         _currentLineVoice?.Discard();
-        var current = Resolve(lineIndex);
+        PersonalityResource? current = Resolve(lineIndex);
+
         if (_nextLineVoice is { } next && (lineIndex == 0 || next.Resource != current))
         {
             next.Discard();
@@ -40,10 +41,7 @@ internal sealed partial class CampusConversation
             return CharacterVoice.ResolveMember(Assets.Instance, personality, _lines[index].File, _teacherDismissalFinished is not null ? _teacherDismissalIdentity.VoiceCode : null);
         }
 
-        QueuedDialogueVoice? Queue(PersonalityResource? resource)
-        {
-            return resource is null ? null : new(resource, _teacherDismissalFinished is null);
-        }
+        QueuedDialogueVoice? Queue(PersonalityResource? resource) => resource is null ? null : new QueuedDialogueVoice(resource, _teacherDismissalFinished is null);
     }
 
     private bool TickPreparedLineVoice()
@@ -62,14 +60,15 @@ internal sealed partial class CampusConversation
         if (_currentLineVoice is { Ready: false } || _pendingObserverChallenge is { Ready: false })
             return true;
 
-        var challenge = _pendingObserverChallenge?.Take();
+        PreparedDialogueVoice? challenge = _pendingObserverChallenge?.Take();
         _pendingObserverChallenge = null;
+
         if (challenge is not null)
             StartObserverChallenge(challenge);
 
-        var voice = _currentLineVoice?.Take();
+        PreparedDialogueVoice? voice = _currentLineVoice?.Take();
         _currentLineVoice = null;
-        var present = _presentLineVoice;
+        Action<PreparedDialogueVoice?>? present = _presentLineVoice;
         _presentLineVoice = null;
         present?.Invoke(voice);
 
@@ -84,6 +83,7 @@ internal sealed partial class CampusConversation
         _currentLineVoice = null;
         _nextLineVoice = null;
         _presentLineVoice = null;
+
         if (!keepObserverChallenge)
             DiscardObserverChallenge();
     }

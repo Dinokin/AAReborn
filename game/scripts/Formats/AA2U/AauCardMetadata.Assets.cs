@@ -11,7 +11,6 @@ internal sealed partial class AauCardMetadata
     private const int VersionTagBytes = 2 * sizeof(int);
     internal sealed record AssetBlock(byte[] Chunk, byte[] Compressed);
     private readonly HashSet<string> _assetReferences = new(StringComparer.OrdinalIgnoreCase);
-    private HashSet<string>? _omittedBlobReferences;
     private int _assetVersion;
     private bool _hasInlineAssets;
     private RosterCard.AssetFooter? _assetFooter;
@@ -75,7 +74,7 @@ internal sealed partial class AauCardMetadata
         int payloadBytes = (int)metadata.Length - TagPrefixBytes;
         var contents = metadata.GetBuffer().AsSpan(0, (int)metadata.Length);
         BinaryPrimitives.WriteInt32BigEndian(contents, payloadBytes);
-        uint checksum = RosterCard.AppearanceChecksum(contents[TagBytes..]);
+        uint checksum = RosterCard.PngChecksum(contents[TagBytes..]);
         writer.Write(checksum);
 
         byte[] compressed = Godot.GD.Compress(payload, Godot.FileAccess.CompressionMode.Zstd);
@@ -85,43 +84,6 @@ internal sealed partial class AauCardMetadata
         }
 
         return new(metadata.ToArray(), compressed);
-    }
-
-    internal static byte[] RemoveBlobPaths(byte[] chunk, HashSet<string> paths)
-    {
-        if (chunk.Length == 0)
-            return chunk;
-
-        var metadata = chunk.AsMemory(TagPrefixBytes, chunk.Length - PngChunkOverheadBytes);
-        if (metadata.Length < VersionTagBytes + TagBytes || !metadata.Span[VersionTagBytes..].StartsWith("bolB"u8))
-            return chunk;
-
-        using var reader = new BinaryReader(BinaryFormat.Open(metadata));
-        reader.BaseStream.Position = VersionTagBytes + TagBytes;
-        int count = ReadCount(reader);
-        using var retained = new MemoryStream();
-        retained.Write(metadata.Span[..(int)reader.BaseStream.Position]);
-        int retainedCount = 0;
-        for (int index = 0; index < count; index++)
-        {
-            int start = (int)reader.BaseStream.Position;
-            var kind = (BlobKind)reader.ReadInt32();
-            string name = ReadText(reader, skip: false);
-            reader.ReadUInt32();
-            if (paths.Contains(AssetPath(kind, name)))
-                continue;
-
-            retained.Write(metadata.Span[start..(int)reader.BaseStream.Position]);
-            retainedCount++;
-        }
-        if (retainedCount == count)
-            return chunk;
-
-        retained.Write(metadata.Span[(int)reader.BaseStream.Position..]);
-        var payload = retained.GetBuffer().AsSpan(0, (int)retained.Length);
-        BinaryPrimitives.WriteInt32LittleEndian(payload[(VersionTagBytes + TagBytes)..], retainedCount);
-
-        return CreateMetadataChunk(payload);
     }
 
     private static int EndOfBlobList(ReadOnlySpan<byte> payload, bool allowLegacy = false)

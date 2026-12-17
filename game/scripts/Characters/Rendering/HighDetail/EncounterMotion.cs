@@ -1335,6 +1335,7 @@ internal sealed class EncounterMotion
         private Transform3D[] _baseline = [];
         private readonly Dictionary<int, Transform3D> _fit = [];
         private BoundTrack[] _tracks = [];
+        private NativeAnimation.Bone[] _batch = [];
         private BoundTrack[] _firstVariationTracks = [];
         private BoundTrack[] _secondVariationTracks = [];
         private BoundTrack[] _fadingTracks = [];
@@ -1556,10 +1557,6 @@ internal sealed class EncounterMotion
                     bound.Add(boundTrack);
                 }
             }
-            foreach (var outfit in rig.OutfitRigs)
-                foreach (var track in motion.Tracks)
-                    if (outfit.LocalBones.TryGetValue(track.Name, out var garmentBone))
-                        bound.Add(new(garmentBone, track, null));
 
             if (_neck < 0 || bound.Count == 0)
             {
@@ -1581,6 +1578,9 @@ internal sealed class EncounterMotion
             ResetTracks(_secondVariationTracks);
 
             _tracks = tracks;
+            if (_batch.Length < tracks.Length)
+                _batch = new NativeAnimation.Bone[tracks.Length];
+
             _firstVariationTracks = firstVariationTracks;
             _secondVariationTracks = secondVariationTracks;
             _anatomyFollowsPelvis = _anatomyAttachment is not null;
@@ -1626,12 +1626,11 @@ internal sealed class EncounterMotion
             }
 
             var resetPhysics = _pendingPhysicsReset != PhysicsReset.Keep && (_fadingTracks.Length == 0 || elapsed >= _fadeSeconds);
-            if (resetPhysics && Model.IsInsideTree())
-                Physics.RebuildForPose(ApplyPose, _pendingPhysicsReset == PhysicsReset.ClearSkirt);
-            else if (_skirtCarrierChanged && Model.IsInsideTree())
-                Physics.RebuildSkirtForPose(ApplyPose);
+            var sample = new PoseSample(frame, fadeWeight, new(firstFrame, firstWeight), new(secondFrame, secondWeight));
+            if ((resetPhysics || _skirtCarrierChanged) && Model.IsInsideTree())
+                RebuildPose(sample, resetPhysics);
             else
-                ApplyPose();
+                ApplyPose(sample, resetPhysics);
 
             _skirtCarrierChanged = false;
             if (resetPhysics)
@@ -1640,45 +1639,66 @@ internal sealed class EncounterMotion
             // Render-frame samples can run after the physics tick. Apply its current result to the fresh pose.
             if (Model.IsInsideTree())
                 _chestPhysics?.ApplyPose();
+        }
 
-            void ApplyPose()
+        private readonly record struct Variation(float Frame, float Weight);
+        private readonly record struct PoseSample(float Frame, float FadeWeight, Variation First, Variation Second);
+
+        private void RebuildPose(PoseSample sample, bool resetPhysics)
+        {
+            if (resetPhysics)
+                Physics.RebuildForPose(Apply, _pendingPhysicsReset == PhysicsReset.ClearSkirt);
+            else
+                Physics.RebuildSkirtForPose(Apply);
+
+            void Apply()
             {
-                if (resetPhysics)
-                    _rig.ResetBonePoses();
+                ApplyPose(sample, resetPhysics);
+            }
+        }
 
-                foreach (ref var track in _tracks.AsSpan())
-                {
-                    var sampledLocalPose = track.At(frame);
-                    if (_fadingPose.TryGetValue(track.Bone, out var fading))
-                        sampledLocalPose = fading.InterpolateWith(sampledLocalPose, fadeWeight);
+        private void ApplyPose(PoseSample sample, bool resetPhysics)
+        {
+            if (resetPhysics)
+                _rig.ResetBonePoses();
 
-                    Physics.SetAnimationBonePose(_rig, track.Bone, sampledLocalPose, resetPhysics);
-                }
+            int count = 0;
+            foreach (ref var track in _tracks.AsSpan())
+            {
+                var sampledLocalPose = track.At(sample.Frame);
+                if (_fadingPose.TryGetValue(track.Bone, out var fading))
+                    sampledLocalPose = fading.InterpolateWith(sampledLocalPose, sample.FadeWeight);
 
-                // Receiving-role clips may omit the anatomy root and otherwise leave it at the unposed model position.
-                if (_anatomyFollowsPelvis && _anatomyAttachment is { } anatomy)
-                    _rig.SetBoneGlobalPose(anatomy.Bone, _rig.GetBoneGlobalPose(anatomy.Pelvis) * anatomy.FromPelvis);
-
-                Blend(_firstVariationTracks, firstFrame, firstWeight);
-                Blend(_secondVariationTracks, secondFrame, secondWeight);
-                if (Model.IsInsideTree())
-                    _glutePhysics?.ApplyPose();
-
-                var headDelta = _rig.GetBoneGlobalPose(_neck) * _neckInverse;
-                CharacterModel.MoveHead(_attachments, headDelta, resetPhysics);
+                if (Physics.PrepareAnimationBone(_rig, track.Bone, sampledLocalPose, resetPhysics))
+                    _batch[count++] = new NativeAnimation.Bone { Index = track.Bone, Frame = -1, Pose = sampledLocalPose };
             }
 
-            void Blend(BoundTrack[] tracks, float overlayFrame, float variationWeight)
-            {
-                if (variationWeight <= 0)
-                    return;
+            if (count > 0)
+                NativeAnimation.Submit(_rig, _batch.AsSpan(0, count));
 
-                foreach (ref var track in tracks.AsSpan())
-                {
-                    var pose = track.At(overlayFrame);
-                    var basePose = resetPhysics ? _rig.GetBonePose(track.Bone) : Physics.GetAnimationBonePose(_rig, track.Bone);
-                    Physics.SetAnimationBonePose(_rig, track.Bone, basePose.InterpolateWith(pose, variationWeight), resetPhysics);
-                }
+            // Receiving-role clips may omit the anatomy root and otherwise leave it at the unposed model position.
+            if (_anatomyFollowsPelvis && _anatomyAttachment is { } anatomy)
+                _rig.SetBoneGlobalPose(anatomy.Bone, _rig.GetBoneGlobalPose(anatomy.Pelvis) * anatomy.FromPelvis);
+
+            Blend(_firstVariationTracks, sample.First, resetPhysics);
+            Blend(_secondVariationTracks, sample.Second, resetPhysics);
+            if (Model.IsInsideTree())
+                _glutePhysics?.ApplyPose();
+
+            var headDelta = _rig.GetBoneGlobalPose(_neck) * _neckInverse;
+            CharacterModel.MoveHead(_attachments, headDelta, resetPhysics);
+        }
+
+        private void Blend(BoundTrack[] tracks, Variation variation, bool resetPhysics)
+        {
+            if (variation.Weight <= 0)
+                return;
+
+            foreach (ref var track in tracks.AsSpan())
+            {
+                var pose = track.At(variation.Frame);
+                var basePose = resetPhysics ? _rig.GetBonePose(track.Bone) : Physics.GetAnimationBonePose(_rig, track.Bone);
+                Physics.SetAnimationBonePose(_rig, track.Bone, basePose.InterpolateWith(pose, variation.Weight), resetPhysics);
             }
         }
     }

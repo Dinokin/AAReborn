@@ -87,12 +87,11 @@ internal sealed class CampusMotion
 
     internal readonly record struct Playback(int Slot, float Frame, int Loops = 0);
     private sealed record BoneTrack(string Name, CharacterPose.QuaternionKey[] Keys);
-    private readonly record struct BoneBinding(int Index, List<int>? OutfitBones);
 
     private readonly CharacterPose.ClipFields[] _clips;
     private readonly BoneTrack[] _tracks;
     private Skeleton3D _rig = null!;
-    private BoneBinding[] _bones = [];
+    private int[] _bones = [];
     private Transform3D[]? _heldPose;
     private float _heldFrame = float.NaN;
     private int _spineIndex;
@@ -157,16 +156,13 @@ internal sealed class CampusMotion
         return new(clips, new(standing, walking, running), [.. tracks]);
     }
 
-    internal void Bind(Skeleton3D rig, string rigPrefix, Dictionary<int, List<int>>? outfitBones)
+    internal void Bind(Skeleton3D rig, string rigPrefix)
     {
         _rig = rig;
         _heldFrame = float.NaN;
-        _bones = new BoneBinding[_tracks.Length];
+        _bones = new int[_tracks.Length];
         for (int index = 0; index < _tracks.Length; index++)
-        {
-            int bone = rig.FindBone(_tracks[index].Name);
-            _bones[index] = new(bone, outfitBones?.GetValueOrDefault(bone));
-        }
+            _bones[index] = rig.FindBone(_tracks[index].Name);
 
         _spineIndex = rig.FindBone(rigPrefix + "_N_spin");
     }
@@ -349,8 +345,7 @@ internal sealed class CampusMotion
         float weight = pending.HasValue ? FadeWeight(clip) : 0;
         for (int index = 0; index < _bones.Length; index++)
         {
-            var binding = _bones[index];
-            if (binding.Index < 0)
+            if (_bones[index] < 0)
                 continue;
 
             var keys = _tracks[index].Keys;
@@ -358,10 +353,10 @@ internal sealed class CampusMotion
             if (pending is { } next)
                 pose = pose.InterpolateWith(Sample(keys, next.Frame), weight);
 
-            if (breathes && binding.Index == _spineIndex)
+            if (breathes && _bones[index] == _spineIndex)
                 pose = pose.TranslatedLocal(Vector3.Up * spineOffset);
 
-            SetPose(binding, pose);
+            _rig.SetBonePose(_bones[index], pose);
         }
     }
 
@@ -371,7 +366,7 @@ internal sealed class CampusMotion
         if (_heldFrame != _current.Frame)
         {
             for (int index = 0; index < _bones.Length; index++)
-                if (_bones[index].Index >= 0)
+                if (_bones[index] >= 0)
                     poses[index] = Sample(_tracks[index].Keys, _current.Frame);
 
             _heldFrame = _current.Frame;
@@ -379,24 +374,16 @@ internal sealed class CampusMotion
 
         for (int index = 0; index < _bones.Length; index++)
         {
-            var binding = _bones[index];
-            if (binding.Index < 0)
+            int bone = _bones[index];
+            if (bone < 0)
                 continue;
 
             var pose = poses[index];
-            if (breathes && binding.Index == _spineIndex)
+            if (breathes && bone == _spineIndex)
                 pose = pose.TranslatedLocal(Vector3.Up * spineOffset);
 
-            SetPose(binding, pose);
+            _rig.SetBonePose(bone, pose);
         }
-    }
-
-    private void SetPose(BoneBinding binding, Transform3D pose)
-    {
-        _rig.SetBonePose(binding.Index, pose);
-        if (binding.OutfitBones is { } bones)
-            foreach (int bone in bones)
-                _rig.SetBonePose(bone, pose);
     }
 
     private float FadeWeight(CharacterPose.ClipFields outgoing)

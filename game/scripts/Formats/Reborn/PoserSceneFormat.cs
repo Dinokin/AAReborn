@@ -52,15 +52,11 @@ internal static class PoserSceneFormat
     private const byte LightShadowsDisabled = 0x80;
     private const int OutfitShift = 4;
     private const int ClothingMask = (1 << OutfitShift) - 1;
-    private const byte HasBuildupSettings = 0x80;
-    private const byte HasLegacyReflectionResolution = 0x80;
-    private const byte SkyHasScreenSpaceReflections = 0x80;
     internal static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
     private static readonly UTF8Encoding Encoding = new(false, true);
 
     internal static void Write(Stream stream, PoserScene scene, IReadOnlySet<string> embeddedFiles)
     {
-        ValidateWeatherTargets(scene.Items);
         using var writer = new BinaryWriter(stream, Encoding, true);
         writer.Write(Signature);
         bool hasEnvironment = scene.Environment != PoserEnvironment.Default;
@@ -133,15 +129,6 @@ internal static class PoserSceneFormat
                         writer.Write(item.BlurStrength);
                     }
                     break;
-                case PoserItemKind.Effect:
-                    WriteEffect(writer, item.Effect!);
-                    break;
-                case PoserItemKind.Surface:
-                    WriteSurface(writer, item.Surface!);
-                    break;
-                case PoserItemKind.Haze:
-                    writer.Write(item.HazeDensity);
-                    break;
                 case PoserItemKind.Group:
                     break;
                 default:
@@ -155,7 +142,7 @@ internal static class PoserSceneFormat
         if (hasEnvironment)
         {
             ValidateEnvironment(scene.Environment);
-            writer.Write((byte)((byte)scene.Environment.Sky | (scene.Environment.ScreenSpaceReflections ? SkyHasScreenSpaceReflections : 0)));
+            writer.Write((byte)scene.Environment.Sky);
             writer.Write(scene.Environment.RotationDegrees);
             writer.Write(scene.Environment.Brightness);
             if (scene.Environment.Sky == PoserSkyKind.Panorama)
@@ -277,25 +264,19 @@ internal static class PoserSceneFormat
                     FocusDistance = hasSettings ? reader.ReadSingle() : PoserItem.DefaultFocusDistance,
                     BlurStrength = hasSettings ? reader.ReadSingle() : 0
                 },
-                PoserItemKind.Effect => item with { Effect = ReadEffect(reader) },
-                PoserItemKind.Surface => item with { Surface = ReadSurface(reader) },
                 PoserItemKind.Group => item,
-                PoserItemKind.Haze => item with { HazeDensity = reader.ReadSingle() },
                 _ => throw new InvalidDataException("Unknown Poser item type.")
             };
             ValidateItem(items[index]);
         }
 
-        ValidateWeatherTargets(items);
         var environment = PoserEnvironment.Default;
         if ((countAndFlags & HasEnvironment) != 0)
         {
-            byte skyFlags = reader.ReadByte();
-            var sky = (PoserSkyKind)(skyFlags & ~SkyHasScreenSpaceReflections);
+            var sky = (PoserSkyKind)reader.ReadByte();
             environment = new()
             {
                 Sky = sky,
-                ScreenSpaceReflections = (skyFlags & SkyHasScreenSpaceReflections) != 0,
                 RotationDegrees = reader.ReadSingle(),
                 Brightness = reader.ReadSingle(),
                 PanoramaSource = sky == PoserSkyKind.Panorama ? ReadSource(reader, directories) : "",
@@ -416,25 +397,6 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Invalid or duplicate Poser item ID.");
     }
 
-    private static void ValidateWeatherTargets(IReadOnlyList<PoserItem> items)
-    {
-        Dictionary<Guid, PoserSurfaceKind>? patches = null;
-        for (int index = 0; index < items.Count; index++)
-        {
-            if (items[index].Effect is not { } weather || weather.SurfaceTarget == Guid.Empty)
-                continue;
-            if (patches is null)
-            {
-                patches = [];
-                for (int patch = 0; patch < items.Count; patch++)
-                    if (items[patch] is { Kind: PoserItemKind.Surface, Surface: { } surface } item)
-                        patches[item.Id] = surface.Kind;
-            }
-            if (!patches.TryGetValue(weather.SurfaceTarget, out var kind) || !PoserSurfaceSettings.CanAccumulate(weather.Kind, kind))
-                throw new InvalidDataException("Invalid Poser weather accumulation target.");
-        }
-    }
-
     private static void ValidateItem(PoserItem item)
     {
         if (!item.Position.IsFinite() || !item.Rotation.IsFinite() || !item.Scale.IsFinite() || !item.Shear.IsFinite() || item.Scale.X == 0 || item.Scale.Y == 0 || item.Scale.Z == 0)
@@ -450,144 +412,6 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Invalid Poser character pose or expression.");
         if (item.Kind == PoserItemKind.Character && (item.StyleIndex < 0 || !Enum.IsDefined(item.Outfit) || item.Clothing is not (ClothingPreviewState.Dressed or ClothingPreviewState.PartlyUndressed or ClothingPreviewState.Underwear or ClothingPreviewState.Naked)))
             throw new InvalidDataException("Invalid Poser character style, outfit, or clothing state.");
-        if (item.Kind == PoserItemKind.Effect)
-            ValidateEffect(item.Effect);
-        if (item.Kind == PoserItemKind.Surface)
-            ValidateSurface(item.Surface);
-        if (item.Kind == PoserItemKind.Haze && item.HazeDensity is not (>= 0 and <= PoserItem.MaximumHazeDensity))
-            throw new InvalidDataException("Invalid Poser haze density.");
-    }
-
-    private static void ValidateEffect(PoserEffectSettings? effect)
-    {
-        if (effect is null || !Enum.IsDefined(effect.Kind) || effect.Count < 1 || effect.Count > effect.MaximumCount ||
-            effect.BuildupRate is not (>= 0 and <= 1) || (effect.SurfaceTarget != Guid.Empty && effect.Kind is not (PoserEffectKind.Rain or PoserEffectKind.Snow)) ||
-            effect.Size is not (>= PoserEffectSettings.MinimumSize and <= PoserEffectSettings.MaximumSize) ||
-            !(effect.Spread >= PoserEffectSettings.MinimumExtent && effect.Spread <= effect.MaximumExtent) ||
-            !(effect.Height >= PoserEffectSettings.MinimumExtent && effect.Height <= effect.MaximumExtent) ||
-            effect.Speed is not (>= 0 and <= PoserEffectSettings.MaximumSpeed) || effect.Wind is not (>= -PoserEffectSettings.MaximumWind and <= PoserEffectSettings.MaximumWind) ||
-            effect.Lifetime is not (>= PoserEffectSettings.MinimumLifetime and <= PoserEffectSettings.MaximumLifetime) ||
-            effect.Pulse is not (>= 0 and <= PoserEffectSettings.MaximumPulse) || effect.Flicker is not (>= 0 and <= 1) ||
-            effect.GlowBrightness is not (>= 0 and <= PoserEffectSettings.MaximumGlowBrightness) ||
-            effect.LightEnergy is not (>= 0 and <= PoserEffectSettings.MaximumLightEnergy) || !float.IsFinite(effect.Time) || effect.Time < 0 ||
-            !float.IsFinite(effect.MotionTime) || effect.MotionTime < 0 ||
-            effect.Tint.R is not (>= 0 and <= 1) || effect.Tint.G is not (>= 0 and <= 1) || effect.Tint.B is not (>= 0 and <= 1) || effect.Tint.A is not (>= 0 and <= 1))
-            throw new InvalidDataException("Invalid Poser effect settings.");
-    }
-
-    private static void WriteEffect(BinaryWriter writer, PoserEffectSettings effect)
-    {
-        bool hasBuildup = effect.SurfaceTarget != Guid.Empty || effect.BuildupRate != PoserEffectSettings.DefaultBuildupRate;
-        writer.Write((byte)((byte)effect.Kind | (hasBuildup ? HasBuildupSettings : 0)));
-        writer.Write(effect.Seed);
-        writer.Write(effect.Count);
-        writer.Write(effect.Size);
-        writer.Write(effect.Spread);
-        writer.Write(effect.Height);
-        writer.Write(effect.Speed);
-        writer.Write(effect.Wind);
-        writer.Write(effect.Lifetime);
-        writer.Write(effect.Pulse);
-        writer.Write(effect.Flicker);
-        writer.Write(effect.GlowBrightness);
-        writer.Write(effect.LightEnergy);
-        writer.Write(effect.Tint.R);
-        writer.Write(effect.Tint.G);
-        writer.Write(effect.Tint.B);
-        writer.Write(effect.Tint.A);
-        writer.Write(effect.Frozen);
-        writer.Write(effect.Time);
-        writer.Write(effect.MotionTime);
-        if (hasBuildup)
-        {
-            Span<byte> target = stackalloc byte[GuidBytes];
-            effect.SurfaceTarget.TryWriteBytes(target);
-            writer.Write(target);
-            writer.Write(effect.BuildupRate);
-        }
-    }
-
-    private static PoserEffectSettings ReadEffect(BinaryReader reader)
-    {
-        byte flags = reader.ReadByte();
-        var effect = new PoserEffectSettings((PoserEffectKind)(flags & ~HasBuildupSettings), reader.ReadInt32())
-        {
-            Count = reader.ReadInt32(),
-            Size = reader.ReadSingle(),
-            Spread = reader.ReadSingle(),
-            Height = reader.ReadSingle(),
-            Speed = reader.ReadSingle(),
-            Wind = reader.ReadSingle(),
-            Lifetime = reader.ReadSingle(),
-            Pulse = reader.ReadSingle(),
-            Flicker = reader.ReadSingle(),
-            GlowBrightness = reader.ReadSingle(),
-            LightEnergy = reader.ReadSingle(),
-            Tint = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
-            Frozen = reader.ReadBoolean(),
-            Time = reader.ReadSingle(),
-            MotionTime = reader.ReadSingle()
-        };
-        if ((flags & HasBuildupSettings) == 0)
-            return effect;
-        Span<byte> target = stackalloc byte[GuidBytes];
-        reader.BaseStream.ReadExactly(target);
-
-        return effect with { SurfaceTarget = new Guid(target), BuildupRate = reader.ReadSingle() };
-    }
-
-    private static void ValidateSurface(PoserSurfaceSettings? surface)
-    {
-        if (surface is null || !Enum.IsDefined(surface.Kind) ||
-            surface.Coverage is not (>= 0 and <= 1) || surface.Reflection is not (>= 0 and <= 1) ||
-            surface.RippleStrength is not (>= 0 and <= 1) || surface.RippleScale is not (>= PoserSurfaceSettings.MinimumRippleScale and <= PoserSurfaceSettings.MaximumRippleScale) ||
-            surface.RippleSpeed is not (>= 0 and <= PoserSurfaceSettings.MaximumRippleSpeed) || !float.IsFinite(surface.Phase) || surface.Phase < 0 ||
-            surface.Deposit.Length is not (0 or PoserSurfaceSettings.MapBytes) || surface.Tint.R is not (>= 0 and <= 1) ||
-            surface.Tint.G is not (>= 0 and <= 1) || surface.Tint.B is not (>= 0 and <= 1) || surface.Tint.A is not (>= 0 and <= 1))
-            throw new InvalidDataException("Invalid Poser surface settings.");
-    }
-
-    private static void WriteSurface(BinaryWriter writer, PoserSurfaceSettings surface)
-    {
-        writer.Write((byte)surface.Kind);
-        writer.Write(surface.Tint.R);
-        writer.Write(surface.Tint.G);
-        writer.Write(surface.Tint.B);
-        writer.Write(surface.Tint.A);
-        writer.Write(surface.Coverage);
-        writer.Write(surface.Reflection);
-        writer.Write(surface.RippleStrength);
-        writer.Write(surface.RippleScale);
-        writer.Write(surface.RippleSpeed);
-        writer.Write(surface.Frozen);
-        writer.Write(surface.Phase);
-        writer.Write(surface.Deposit.Length != 0);
-        writer.Write(surface.Deposit);
-    }
-
-    private static PoserSurfaceSettings ReadSurface(BinaryReader reader)
-    {
-        byte kind = reader.ReadByte();
-        if ((kind & HasLegacyReflectionResolution) != 0)
-            reader.ReadUInt16();
-
-        var surface = new PoserSurfaceSettings((PoserSurfaceKind)(kind & ~HasLegacyReflectionResolution))
-        {
-            Tint = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
-            Coverage = reader.ReadSingle(),
-            Reflection = reader.ReadSingle(),
-            RippleStrength = reader.ReadSingle(),
-            RippleScale = reader.ReadSingle(),
-            RippleSpeed = reader.ReadSingle(),
-            Frozen = reader.ReadBoolean(),
-            Phase = reader.ReadSingle()
-        };
-        if (!reader.ReadBoolean())
-            return surface;
-        var deposit = new byte[PoserSurfaceSettings.MapBytes];
-        reader.BaseStream.ReadExactly(deposit);
-
-        return surface with { Deposit = deposit };
     }
 
     private static PoserItem ReadLight(PoserItem item, BinaryReader reader, bool hasRange)

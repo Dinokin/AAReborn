@@ -1,9 +1,10 @@
-using Godot;
 using AAReborn.AssetLoading;
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Settings;
+using Godot;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
@@ -31,17 +32,11 @@ internal sealed partial class CampusConversation
     private bool StartIncoming()
     {
         if (!_session.Incoming)
-        {
             return false;
-        }
 
         InitializeConversationContact(_session.Partner, _details.PlayerSeat);
         _session.BeginIncoming(RoomId);
-        var question = _dialogue.Opening(
-            _session.Action,
-            _session.Partner,
-            _details.PlayerSeat,
-            _session.Subject);
+        CampusConversationLine[] question = _dialogue.Opening(_session.Action, _session.Partner, _details.PlayerSeat, _session.Subject);
         DisplayParticipant(_preview, _session.Partner, NoInterruptionClip);
         BeginLines(Phase.IncomingQuestion, question);
 
@@ -58,6 +53,7 @@ internal sealed partial class CampusConversation
         }
 
         _session.CancelPendingGust();
+
         if (_phase == Phase.IncomingReply)
         {
             _session.FinishIncomingTalk();
@@ -81,99 +77,48 @@ internal sealed partial class CampusConversation
         _session.ResetIncomingTimer();
 
         bool deaf = _session.CanPardon;
-        _incomingChoices = new Control
-        {
-            Name = "IncomingChoices",
-            MouseFilter = MouseFilterEnum.Ignore
-        };
+        _incomingChoices = new Control { Name = "IncomingChoices", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_incomingChoices);
 
         // The option layout and original textures come from TriSelect.lst and 0x46e470.
         bool isFight = _session.Action == (int)CampusAction.Fight;
         string acceptChoiceName = isFight ? "Fight" : "Yes";
         int acceptChoiceArtIndex = isFight ? FightInterruptionChoiceSpriteIndex : NormalIncomingChoiceSpriteIndex;
-        AddIncomingChoice(
-            acceptChoiceName,
-            (int)CampusResponse.Accepted,
-            InterruptionFirstChoiceGroup,
-            acceptChoiceArtIndex,
-            InterruptionFirstChoiceBounds);
+        AddIncomingChoice(acceptChoiceName, (int)CampusResponse.Accepted, InterruptionFirstChoiceGroup, acceptChoiceArtIndex, InterruptionFirstChoiceBounds);
         string refuseChoiceName = isFight ? "Avoid" : "No";
         int refuseChoiceArtIndex = isFight ? FightInterruptionChoiceSpriteIndex : NormalIncomingChoiceSpriteIndex;
-        AddIncomingChoice(
-            refuseChoiceName,
-            (int)CampusResponse.Refused,
-            InterruptionSecondChoiceGroup,
-            refuseChoiceArtIndex,
-            InterruptionSecondChoiceBounds);
+        AddIncomingChoice(refuseChoiceName, (int)CampusResponse.Refused, InterruptionSecondChoiceGroup, refuseChoiceArtIndex, InterruptionSecondChoiceBounds);
+
         if (deaf)
-        {
-            AddIncomingChoice(
-                "Pardon",
-                (int)CampusResponse.Pardon,
-                InterruptionThirdChoiceGroup,
-                NormalIncomingChoiceSpriteIndex,
-                InterruptionThirdChoiceBounds);
-        }
+            AddIncomingChoice("Pardon", (int)CampusResponse.Pardon, InterruptionThirdChoiceGroup, NormalIncomingChoiceSpriteIndex, InterruptionThirdChoiceBounds);
     }
 
-    private void AddIncomingChoice(
-        string name,
-        int response,
-        int artGroup,
-        int artIndex,
-        Rect2 bounds)
+    private void AddIncomingChoice(string name, int response, int artGroup, int artIndex, Rect2 bounds)
     {
-        AddDialogueChoice(
-            _incomingChoices!,
-            name,
-            artGroup,
-            artIndex,
-            bounds).Pressed += () =>
+        AddDialogueChoice(_incomingChoices!, name, artGroup, artIndex, bounds).Pressed += () =>
         {
             if (_phase == Phase.IncomingChoice)
-            {
                 _session.PendingIncomingAnswer ??= response;
-            }
         };
     }
 
-    private static TextureButton AddDialogueChoice(
-        Control parent,
-        string name,
-        int artGroup,
-        int artIndex,
-        Rect2 bounds)
+    private static TextureButton AddDialogueChoice(Control parent, string name, int artGroup, int artIndex, Rect2 bounds)
     {
         Assets normalTextureAssets = Assets.Instance;
         FormattableString normalTextureFormat = $"sp_05_{artGroup:D2}_{artIndex:D2}.tga";
         string normalTextureFile = FormattableString.Invariant(normalTextureFormat);
-        var normal = normalTextureAssets.Texture(normalTextureFile);
+        Texture2D? normal = normalTextureAssets.Texture(normalTextureFile);
         Assets highlightTextureAssets = Assets.Instance;
         FormattableString highlightTextureFormat = $"sp_05_{artGroup:D2}_{artIndex + 1:D2}.tga";
         string highlightTextureFile = FormattableString.Invariant(highlightTextureFormat);
-        var highlight = highlightTextureAssets.Texture(highlightTextureFile);
-        var button = new TextureButton
-        {
-            Name = name,
-            AccessibilityName = name,
-            TextureNormal = normal,
-            TextureHover = highlight,
-            TextureFocused = highlight,
-            IgnoreTextureSize = true,
-            StretchMode = TextureButton.StretchModeEnum.Scale,
-            Position = bounds.Position,
-            Size = bounds.Size,
-        };
+        Texture2D? highlight = highlightTextureAssets.Texture(highlightTextureFile);
+        var button = new TextureButton { Name = name, AccessibilityName = name, TextureNormal = normal, TextureHover = highlight, TextureFocused = highlight, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, Position = bounds.Position, Size = bounds.Size };
         parent.AddChild(button);
+
         if (normal is null)
         {
             var labelBounds = new Rect2(Vector2.Zero, bounds.Size);
-            var label = AddLabel(
-                button,
-                "Text",
-                labelBounds,
-                IncomingChoiceFallbackFontSize);
+            Label label = AddLabel(button, "Text", labelBounds, IncomingChoiceFallbackFontSize);
             label.Text = name;
             label.HorizontalAlignment = HorizontalAlignment.Center;
         }
@@ -200,6 +145,7 @@ internal sealed partial class CampusConversation
         _session.ResetIncomingTimer();
         CueRequested?.Invoke(CampusCue.Confirm);
         _session.ResolveIncoming(ActionContext(), (CampusResponse)response, outcome => ActionResolved?.Invoke(outcome));
+
         if (_session.Action == (int)CampusAction.Fight && _session.Outcome?.Response == (int)CampusResponse.Accepted)
         {
             // 0x458d70 switches to the fight controller on acceptance.
@@ -207,13 +153,8 @@ internal sealed partial class CampusConversation
 
             return;
         }
-        global::AAReborn.Gameplay.Actions.Dialogue.CampusConversationLine[] replyLines = _dialogue.IncomingReply(
-            _session.Action,
-            _session.Partner,
-            _session.Subject,
-            response,
-            outcome: _session.Outcome);
+
+        CampusConversationLine[] replyLines = _dialogue.IncomingReply(_session.Action, _session.Partner, _session.Subject, response, _session.Outcome);
         BeginLines(Phase.IncomingReply, replyLines);
     }
-
 }

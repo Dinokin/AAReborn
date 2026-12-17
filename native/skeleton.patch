@@ -1,0 +1,122 @@
+diff --git a/scene/3d/skeleton_3d.cpp b/scene/3d/skeleton_3d.cpp
+index 4f87d01..950f0fb 100644
+--- a/scene/3d/skeleton_3d.cpp
++++ b/scene/3d/skeleton_3d.cpp
+@@ -401,7 +401,8 @@ void Skeleton3D::_notification(int p_what) {
+ 					E->skin_bone_indices_ptrs = E->skin_bone_indices.ptrw();
+ 				}
+ 
+-				if (E->skeleton_version != version) {
++				const bool rebind = E->skeleton_version != version;
++				if (rebind) {
+ 					for (uint32_t i = 0; i < bind_count; i++) {
+ 						StringName bind_name = skin->get_bind_name(i);
+ 
+@@ -440,6 +441,9 @@ void Skeleton3D::_notification(int p_what) {
+ 				for (uint32_t i = 0; i < bind_count; i++) {
+ 					uint32_t bone_index = E->skin_bone_indices_ptrs[i];
+ 					ERR_CONTINUE(bone_index >= (uint32_t)len);
++					if (!rebind && !bonesptr[bone_index].palette_dirty) {
++						continue;
++					}
+ 					Transform3D bind_pose_transform = skin->get_bind_pose(i);
+ 					if (bonesptr[bone_index].is_skin_scaled) {
+ 						bind_pose_transform = bind_pose_transform.scaled(bonesptr[bone_index].skin_scale);
+@@ -448,6 +452,10 @@ void Skeleton3D::_notification(int p_what) {
+ 				}
+ 			}
+ 
++			for (int i = 0; i < len; i++) {
++				bonesptr[i].palette_dirty = !modifiers.is_empty();
++			}
++
+ 			if (!modifiers.is_empty()) {
+ 				// Restore unmodified bone poses.
+ 				for (uint32_t i = 0; i < bones.size(); i++) {
+@@ -603,6 +611,7 @@ void Skeleton3D::_update_bone_global_pose(int p_bone) const {
+ 		}
+ #endif // _DISABLE_DEPRECATED
+ 
++		bone.palette_dirty |= bone.global_pose != global_pose;
+ 		bone.global_pose = global_pose;
+ 		bone_global_pose_dirty[bone.nested_set_offset] = false;
+ 	}
+@@ -890,9 +899,15 @@ void Skeleton3D::set_bone_pose(int p_bone, const Transform3D &p_pose) {
+ 	if (modifier_updating) {
+ 		bones[p_bone].make_bone_modified();
+ 	}
+-	bones[p_bone].pose_position = p_pose.origin;
+-	bones[p_bone].pose_rotation = p_pose.basis.get_rotation_quaternion();
+-	bones[p_bone].pose_scale = p_pose.basis.get_scale();
++	Bone &bone = bones[p_bone];
++	const Quaternion rotation = p_pose.basis.get_rotation_quaternion();
++	const Vector3 scale = p_pose.basis.get_scale();
++	if (bone.pose_position == p_pose.origin && bone.pose_rotation == rotation && bone.pose_scale == scale) {
++		return;
++	}
++	bone.pose_position = p_pose.origin;
++	bone.pose_rotation = rotation;
++	bone.pose_scale = scale;
+ 	bones[p_bone].pose_cache_dirty = true;
+ 	if (is_inside_tree()) {
+ 		_make_dirty();
+@@ -961,6 +976,7 @@ Vector3 Skeleton3D::get_bone_pose_scale(int p_bone) const {
+ void Skeleton3D::set_bone_skin_scale(int p_bone, const Vector3 &p_skin_scale) {
+ 	const int bone_size = bones.size();
+ 	ERR_FAIL_INDEX(p_bone, bone_size);
++	bones[p_bone].palette_dirty |= bones[p_bone].skin_scale != p_skin_scale;
+ 	bones[p_bone].skin_scale = p_skin_scale;
+ 	bones[p_bone].is_skin_scaled = !bones[p_bone].skin_scale.is_equal_approx(DEFAULT_SKIN_SCALE);
+ 	if (is_inside_tree()) {
+@@ -1176,6 +1192,7 @@ void Skeleton3D::_force_update_bone_children_transforms(int p_bone_idx) const {
+ 
+ 		int current_bone_idx = nested_set_offset_to_bone_index[offset];
+ 		Bone &b = bonesptr[current_bone_idx];
++		const Transform3D previous_global = b.global_pose;
+ 		bool bone_enabled = b.enabled && !show_rest_only;
+ 
+ 		if (bone_enabled) {
+@@ -1218,6 +1235,7 @@ void Skeleton3D::_force_update_bone_children_transforms(int p_bone_idx) const {
+ 		}
+ #endif // _DISABLE_DEPRECATED
+ 
++		b.palette_dirty |= previous_global != b.global_pose;
+ 		bone_global_pose_dirty[offset] = false;
+ 	}
+ }
+diff --git a/scene/3d/skeleton_3d.h b/scene/3d/skeleton_3d.h
+index 4fab715..eb096d7 100644
+--- a/scene/3d/skeleton_3d.h
++++ b/scene/3d/skeleton_3d.h
+@@ -116,6 +116,7 @@ private:
+ 		Transform3D global_pose;
+ 		Vector3 skin_scale = Vector3(1, 1, 1);
+ 		bool is_skin_scaled = false;
++		bool palette_dirty = true;
+ 		int nested_set_offset = 0; // Offset in nested set of bone hierarchy.
+ 		int nested_set_span = 0; // Subtree span in nested set of bone hierarchy.
+ 
+diff --git a/servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp b/servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp
+index 8577ffb..2675fae 100644
+--- a/servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp
++++ b/servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp
+@@ -581,6 +581,9 @@ void MeshStorage::mesh_surface_update_vertex_region(RID p_mesh, int p_surface, i
+ 	const uint8_t *r = p_data.ptr();
+ 
+ 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->vertex_buffer, p_offset, data_size, r);
++	for (MeshInstance *mi : mesh->instances) {
++		mi->dirty = true;
++	}
+ }
+ 
+ void MeshStorage::mesh_surface_update_attribute_region(RID p_mesh, int p_surface, int p_offset, const Vector<uint8_t> &p_data) {
+@@ -607,6 +610,9 @@ void MeshStorage::mesh_surface_update_skin_region(RID p_mesh, int p_surface, int
+ 	const uint8_t *r = p_data.ptr();
+ 
+ 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->skin_buffer, p_offset, data_size, r);
++	for (MeshInstance *mi : mesh->instances) {
++		mi->dirty = true;
++	}
+ }
+ 
+ void RendererRD::MeshStorage::mesh_surface_update_index_region(RID p_mesh, int p_surface, int p_offset, const Vector<uint8_t> &p_data) {

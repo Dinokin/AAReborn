@@ -1,6 +1,7 @@
-using Godot;
+using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Campus;
+using Godot;
 
 namespace AAReborn.Ui.Campus;
 
@@ -12,28 +13,28 @@ public partial class CampusScreen
     private void SyncAutoPlayerControl()
     {
         if (_autonomy is not { } autonomy)
-        {
             return;
-        }
 
         bool changed = _autoPlayerControl != AutoPlayer;
+
         if (AutoPlayer && !_autoPlayerControl)
         {
             StopWalking();
+
             if (_map.Visible)
             {
                 _map.Close();
                 PauseRoomActors(false);
             }
         }
+
         _autoPlayerControl = AutoPlayer;
         autonomy.SyncAutoPlayer(AutoPlayer);
         _population.SetAutoPlayerAvatar(_avatar);
         SetMeta("auto_player", AutoPlayer);
+
         if (changed)
-        {
             RefreshHud();
-        }
     }
 
     private void RefreshModulePlayerAppearance(int seat)
@@ -52,15 +53,16 @@ public partial class CampusScreen
         if (HasPrivateDoorConversation)
             return;
 
-        var location = _world.PlayerLocation;
+        CampusActorLocation location = _world.PlayerLocation;
         bool wasPending = RoomProjectionPending;
+
         if (!force && (_autonomy is null || !_world.HasAutoPlayer) && !wasPending && location.Room == _room.PresentedRoom)
             return;
 
         // DEVIATION: original AAReborn acknowledged entry before the room could be shown. The view now confirms entry. Reason: missing art needs a retry.
         if (location.Room != _room.PresentedRoom && _room.CanShowRoom(location.Room) && _room.ShowRoom(location.Room, Period == CampusPeriod.Evening))
         {
-            FinishRoomEntry(location.Room, crossing: null, projectingPlayerLocation: true);
+            FinishRoomEntry(location.Room, null, true);
             ShowClassmates();
         }
         else if (location.Room != _currentRoom)
@@ -73,12 +75,15 @@ public partial class CampusScreen
         _actor.Visible = _room.PresentedRoom == location.Room && (location.Room != (int)CampusRoom.Karaoke || !_hideKaraokePlayer);
         RefreshPlayerAppearance();
         _avatar?.SetRoomFootwear(location.Room);
+
         if (_avatar is { } avatar)
         {
             bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
             avatar.SetCarryingBag(carryingBag);
         }
+
         _population.SetAutoPlayerAvatar(_avatar);
+
         if (wasPending != RoomProjectionPending)
             RefreshHud();
 
@@ -88,26 +93,28 @@ public partial class CampusScreen
 
     private void RefreshPlayerAppearance(bool force = false)
     {
-        var appearance = _world.SchoolDay.Appearance(_details.PlayerSeat);
+        CharacterAppearanceState appearance = _world.SchoolDay.Appearance(_details.PlayerSeat);
+
         if (!force && _avatar?.Appearance == appearance)
-        {
             return;
-        }
 
         try
         {
-            var replacement = !force && TakePreparedPlayer(appearance) is { } prepared ? CampusAvatar.Build(prepared) : CampusAvatar.Build(_player, appearance);
+            CampusAvatar replacement = !force && TakePreparedPlayer(appearance) is { } prepared ? CampusAvatar.Build(prepared) : CampusAvatar.Build(_player, appearance);
             replacement.UsesRosterClock = true;
+
             if (_avatar is { } prior)
             {
                 replacement.KeepStandingPhase(prior);
                 prior.QueueFree();
             }
+
             _avatar = replacement;
             _actor.AddChild(replacement);
             replacement.SetRoomFootwear(_currentRoom);
             bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
             replacement.SetCarryingBag(carryingBag);
+
             if (_world.HasAutoPlayer)
             {
                 replacement.ApplyMotion(_world.Motion(_details.PlayerSeat));
@@ -120,7 +127,7 @@ public partial class CampusScreen
         }
         catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
         {
-            string modelLoadWarning = $"Could not load the player's campus model. {error.Message}";
+            var modelLoadWarning = $"Could not load the player's campus model. {error.Message}";
             GD.PushWarning(modelLoadWarning);
         }
     }

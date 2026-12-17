@@ -25,12 +25,11 @@ internal partial class CharacterPhysics
         AddCarrier(rig, ignoresLiquidProjectiles ? WithoutLiquidProjectiles(model) : model, isSkirt);
     }
 
-    internal void ReplaceEncounterSkirts(CharacterRig rig, EncounterClothing.SkirtCarrier[] skirts)
+    internal void ReplaceEncounterSkirt(CharacterRig rig, BpsModel? skirt)
     {
         _carriers.RemoveAll(static carrier => carrier.IsSkirt);
-        var insertion = _bodyCollisionAsset is null ? 0 : 1;
-        foreach (var skirt in skirts)
-            _carriers.Insert(insertion++, new(rig.ForOutfit(skirt.OutfitIndex), WithoutLiquidProjectiles(skirt.Physics)!, true));
+        if (skirt is not null)
+            _carriers.Insert(_bodyCollisionAsset is null ? 0 : 1, new(rig, WithoutLiquidProjectiles(skirt)!, true));
     }
 
     private static BpsModel? WithoutLiquidProjectiles(BpsModel? model)

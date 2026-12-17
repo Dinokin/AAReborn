@@ -13,6 +13,7 @@ public partial class CampusScreen
         if (Travel.DismissalRoom(outcome, _currentRoom) is { } destination)
         {
             _autonomy?.TakeManualPlayerControl();
+
             if (Travel.StartDismissal(destination, QueueRoomRoute))
             {
                 RefreshSimulationReservations();

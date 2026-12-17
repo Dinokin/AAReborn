@@ -12,25 +12,13 @@ internal sealed partial class CardModelOverrides
 
     internal static CardModelOverrides? FromMember(RosterMember member, AauMemberAppearance? style)
     {
-        var appearance = member.Appearance;
         var overrideCardBytes = member.ImportedCardData ?? member.NativeCard;
         CardModelOverrides? overrides = null;
         if (overrideCardBytes is { Length: > 0 })
         {
             var previewByteCount = RosterCard.PreviewLength(overrideCardBytes);
-            if (AauCardMetadata.Read(overrideCardBytes, previewByteCount, styleIndex: style?.Index) is { } metadata)
-            {
-                if (member.ExtendedHairPieces?.GetValueOrDefault(style?.Index ?? 0) is { } extendedPieces)
-                    metadata.ApplyExtendedHairPieces(extendedPieces);
-
+            if (AauCardMetadata.ReadForModel(overrideCardBytes, previewByteCount, styleIndex: style?.Index) is { } metadata)
                 overrides = new(metadata);
-            }
-        }
-
-        if (appearance is not null)
-        {
-            overrides ??= new CardModelOverrides();
-            overrides.SetAppearance(appearance);
         }
 
         if (member.EditedAauSliders is { } sliders)

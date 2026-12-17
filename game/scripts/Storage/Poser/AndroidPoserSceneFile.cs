@@ -1,5 +1,4 @@
 using AAReborn.Poser;
-using AAReborn.Storage.Cards;
 using AAReborn.Storage.Installation;
 using Godot;
 
@@ -13,7 +12,7 @@ internal static class AndroidPoserSceneFile
     {
         name = name.Trim();
         string stem = name.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase) ? name[..^PoserSceneStore.Extension.Length] : name;
-        if (stem.Length == 0 || stem.StartsWith('.') || stem.EndsWith('.') || stem.EndsWith(' ') || stem.AsSpan().ContainsAny("<>:\"/\\|?*") || stem.Any(char.IsControl) || CreatorCardFile.IsReservedFolderName(stem))
+        if (stem.Length == 0 || stem.StartsWith('.') || stem.EndsWith('.') || stem.EndsWith(' ') || stem.AsSpan().ContainsAny("<>:\"/\\|?*") || stem.Any(char.IsControl))
             throw new InvalidDataException("Enter a filename that can be shared between devices.");
 
         return Path.Combine(Directory, stem.Length == name.Length ? name + PoserSceneStore.Extension : name);

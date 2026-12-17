@@ -13,13 +13,10 @@ internal static partial class CharacterModel
 {
     internal sealed partial class EditorOutfitMeshes : Node3D
     {
-        internal static string NodeName(int outfitIndex)
-        {
-            return $"Outfit{outfitIndex + 1}";
-        }
+        internal const string NodeName = "Outfit";
     }
 
-    private readonly record struct OutfitSource(int Index, WardrobeOutfit Outfit, XxModel Body, XxModel? Skirt);
+    private readonly record struct OutfitSource(WardrobeOutfit Outfit, XxModel Body, XxModel? Skirt);
     private sealed record OutfitBuildContext
     {
         public required EncounterClothing.Target Target { get; init; }
@@ -43,11 +40,9 @@ internal static partial class CharacterModel
         public PreparedEncounterModels? Prepared { get; set; }
     }
 
-    private sealed class OutfitGeometry(int index, WardrobeOutfit outfit, Appearance colors)
+    private sealed class OutfitGeometry(WardrobeOutfit outfit, Appearance colors)
     {
-        public int Index { get; } = index;
         public WardrobeOutfit Outfit { get; set; } = outfit;
-        public OutfitGarments StyleGarments { get; set; }
         public Appearance Colors { get; } = colors;
         internal CreatorModelTargets? BodyRuleTargets { get; set; }
         public EditableLegs? VisibleLegs { get; set; }
@@ -66,58 +61,23 @@ internal static partial class CharacterModel
             Colors.RefreshPart(Outfit, part);
             VisibleLegs?.Colors.RefreshPart(Outfit, part);
         }
-
-        public void RefreshVisibility()
-        {
-            Colors.RefreshMeshVisibility();
-            VisibleLegs?.Colors.RefreshMeshVisibility();
-        }
-
-        public bool RefreshEntry(AdditionalOutfit entry, bool outdoor)
-        {
-            var previous = Outfit;
-            var garments = entry.Garments ?? StyleGarments;
-            if (previous.Garments == garments && previous.Palette == entry.Palette)
-                return false;
-
-            Outfit = previous with { Garments = garments, Palette = entry.Palette };
-            bool legwearChanged = previous.Socks != garments.Socks || (outdoor ? previous.OutdoorShoes != garments.OutdoorShoes : previous.IndoorShoes != garments.IndoorShoes);
-            if (legwearChanged)
-                SelectLegs?.Invoke(outdoor);
-            if (previous.SkirtLength != garments.SkirtLength)
-                SelectSkirt?.Invoke();
-            if (previous.Palette != entry.Palette)
-                for (int part = 0; part < entry.Palette.Length; part++)
-                    if (previous.Palette[part] != entry.Palette[part])
-                        RefreshPart(part);
-
-            return legwearChanged;
-        }
     }
 
     private readonly record struct LegChoice(int Socks, int Shoes, bool Outdoor);
     private sealed record EditableLegs(Appearance Colors, List<MeshInstance3D> Meshes);
 
-    private static OutfitGeometry BuildOutfitGeometry(OutfitBuildContext context, OutfitSource layer, Appearance bodyColors, List<CharacterMeshPart> meshParts)
+    private static OutfitGeometry BuildOutfitGeometry(OutfitBuildContext context, OutfitSource layer, Appearance bodyColors)
     {
-        var result = new OutfitGeometry(layer.Index, layer.Outfit, bodyColors) { HasSkirt = layer.Skirt is not null };
+        var result = new OutfitGeometry(layer.Outfit, bodyColors) { HasSkirt = layer.Skirt is not null };
         var bodyModel = layer.Body;
-        var bodyParts = CharacterMeshVisibility.Describe(bodyModel, layer.Index);
-        var legParts = CharacterMeshVisibility.Describe(context.Legs, layer.Index);
-        var skirtParts = layer.Skirt is null || !context.Encounter && bodyColors.DisplayOutfit?.HideSkirt == true ? null : CharacterMeshVisibility.Describe(layer.Skirt, layer.Index);
-        meshParts.AddRange(bodyParts);
-        meshParts.AddRange(legParts);
-        if (skirtParts is not null)
-            meshParts.AddRange(skirtParts);
-
-        var garmentTarget = context.Target.ForOutfit(layer.Index);
+        var garmentTarget = context.Target;
         bodyColors.RuleTargets?.Add(result.BodyRuleTargets = CreatorModelTargets.Defer(bodyModel, garmentTarget.Rig));
         if (layer.Skirt is { } skirtModel)
             bodyColors.RuleTargets?.Add(CreatorModelTargets.Defer(skirtModel, garmentTarget.Rig));
 
         if (bodyColors.KeepHiddenMeshes)
         {
-            var meshes = new EditorOutfitMeshes { Name = EditorOutfitMeshes.NodeName(layer.Index) };
+            var meshes = new EditorOutfitMeshes { Name = EditorOutfitMeshes.NodeName };
             garmentTarget.Model.AddChild(meshes);
             garmentTarget = garmentTarget with { Model = meshes };
         }
@@ -161,13 +121,13 @@ internal static partial class CharacterModel
         var bodyMeshes = preparedMaleConversation ? new List<MeshInstance3D>() : null;
         IReadOnlySet<string>? hiddenBodyMaterials = !context.Encounter ? OriginalBodyVisibility.TransparentMaterials(context.Male) : null;
         AddMeshes(garmentTarget.Model, bodyModel, bodyModel.Root, Transform3D.Identity, bodyColors, BodyVisible, context.Rig,
-            skinRig: garmentTarget.Rig, created: bodyMeshes, hiddenMaterials: hiddenBodyMaterials, editableMeshes: bodyParts, skinRigidFrames: context.DanceSkirts is not null || bodyColors.KeepHiddenMeshes || layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(bodyModel));
+            skinRig: garmentTarget.Rig, created: bodyMeshes, hiddenMaterials: hiddenBodyMaterials, skinRigidFrames: context.DanceSkirts is not null || bodyColors.KeepHiddenMeshes, preparedMeshes: context.Prepared?.Meshes(bodyModel));
         var conversationAccessoryMeshes = bodyMeshes?.Where(mesh => IsConversationAccessory(mesh.GetMeta(CreatorSourceFrameMetadata).AsString())).ToArray();
         if (conversationAccessoryMeshes is { Length: > 0 })
         {
             if (conversationAccessoryOverlay is { } overlay && !conversationAccessoryFrames!.Contains(overlay.Name))
                 foreach (var mesh in conversationAccessoryMeshes.Where(mesh => mesh.GetMeta(CreatorSourceFrameMetadata).AsString() == overlay.Name))
-                    mesh.Visible = CharacterMeshVisibility.Visible(mesh, !overlay.Hidden);
+                    mesh.Visible = !overlay.Hidden;
             SelectConversationAccessory(context.InitialClip);
             result.SelectAccessory = SelectConversationAccessory;
         }
@@ -210,7 +170,7 @@ internal static partial class CharacterModel
 
             var meshes = new List<MeshInstance3D>();
             AddMeshes(garmentTarget.Model, skirt, skirt.Root, Transform3D.Identity, bodyColors, buildVisibility, context.Rig,
-                skinRig: garmentTarget.Rig, created: meshes, editableMeshes: skirtParts, skinRigidFrames: context.DanceSkirts is not null || bodyColors.KeepHiddenMeshes || layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(skirt));
+                skinRig: garmentTarget.Rig, created: meshes, skinRigidFrames: context.DanceSkirts is not null || bodyColors.KeepHiddenMeshes, preparedMeshes: context.Prepared?.Meshes(skirt));
             if (meshes.Count > 0)
             {
                 if (context.DanceSkirts is { } skirts)
@@ -271,8 +231,7 @@ internal static partial class CharacterModel
                 foreach (var mesh in meshes)
                 {
                     var original = skirtVisibility(mesh.GetMeta(CreatorSourceFrameMetadata).AsString());
-                    bodyColors.SetOriginalMeshVisibility(mesh, original);
-                    mesh.Visible = CharacterMeshVisibility.Visible(mesh, original);
+                    mesh.Visible = original;
                 }
             }
         }
@@ -292,7 +251,6 @@ internal static partial class CharacterModel
             {
                 choice = new(new Appearance(context.CardFields, selectedOutfit, context.Male, context.Height, bodyColors.Style, context.Overrides, outdoor, true)
                 {
-                    SharedSkin = bodyColors.SharedSkin ?? bodyColors,
                     UseCase = bodyColors.UseCase,
                     MosaicAnimation = bodyColors.MosaicAnimation,
                     KeepHiddenMeshes = bodyColors.KeepHiddenMeshes
@@ -312,11 +270,8 @@ internal static partial class CharacterModel
             for (int part = 0; part < WardrobeOutfit.PaletteColorCount; part++)
                 choice.Colors.RefreshPart(selectedOutfit, part);
 
-            if (choice.Colors.KeepHiddenMeshes)
-                choice.Colors.RefreshMeshVisibility();
-            else
-                foreach (var mesh in choice.Meshes)
-                    mesh.Visible = CharacterMeshVisibility.Visible(mesh, true);
+            foreach (var mesh in choice.Meshes)
+                mesh.Visible = true;
 
             result.VisibleLegs = choice;
         }
@@ -335,7 +290,7 @@ internal static partial class CharacterModel
             var skirtFrames = skirtBranches ??= GetSkirtFrames(skirtModel.Root);
             var selected = skirtFrames.ByLength[branch < 0 ? Math.Min(result.Outfit.SkirtLength, (byte)MaximumSkirtLength) : branch];
             var meshes = new List<MeshInstance3D>();
-            AddMeshes(target.Model, skirtModel, skirtModel.Root, Transform3D.Identity, bodyColors, ModelVisibility(skirtModel, SelectedSkirtFrame, SelectedReplacement), context.Rig, skinRig: target.Rig, created: meshes, editableMeshes: skirtParts, skinRigidFrames: layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(skirtModel));
+            AddMeshes(target.Model, skirtModel, skirtModel.Root, Transform3D.Identity, bodyColors, ModelVisibility(skirtModel, SelectedSkirtFrame, SelectedReplacement), context.Rig, skinRig: target.Rig, created: meshes, preparedMeshes: context.Prepared?.Meshes(skirtModel));
             if (meshes.Count == 0)
                 return new([]);
 
@@ -345,7 +300,7 @@ internal static partial class CharacterModel
                 skirtCarrierRead = true;
             }
 
-            return new(meshes.ToArray(), skirtCarrier is null ? [] : [new(layer.Index, skirtCarrier)]);
+            return new(meshes.ToArray(), skirtCarrier);
 
             bool SelectedSkirtFrame(string name)
             {
@@ -363,7 +318,7 @@ internal static partial class CharacterModel
             var names = context.LegSelection.Frames(choice.Socks, choice.Shoes) ?? context.LegSelection.Frames(0, 0);
 
             var legVisibility = ModelVisibility(context.Legs, IsSelected, ShowReplacement);
-            AddMeshes(target.Model, context.Legs, context.Legs.Root, Transform3D.Identity, legColors, legVisibility, context.Rig, skinRig: target.Rig, created: meshes, editableMeshes: legParts, skinRigidFrames: context.DanceSkirts is not null || bodyColors.KeepHiddenMeshes || layer.Index > 0, preparedMeshes: context.Prepared?.Meshes(context.Legs));
+            AddMeshes(target.Model, context.Legs, context.Legs.Root, Transform3D.Identity, legColors, legVisibility, context.Rig, skinRig: target.Rig, created: meshes, skinRigidFrames: context.DanceSkirts is not null || bodyColors.KeepHiddenMeshes, preparedMeshes: context.Prepared?.Meshes(context.Legs));
 
             bool IsSelected(string name)
             {
@@ -384,7 +339,7 @@ internal static partial class CharacterModel
             var visible = clip == ShowThatConversationClip;
             foreach (var mesh in conversationAccessoryMeshes)
                 if (visible || conversationAccessoryFrames!.Contains(mesh.GetMeta(CreatorSourceFrameMetadata).AsString()))
-                    mesh.Visible = CharacterMeshVisibility.Visible(mesh, visible);
+                    mesh.Visible = visible;
         }
 
         bool StockBodyVisible(string name)

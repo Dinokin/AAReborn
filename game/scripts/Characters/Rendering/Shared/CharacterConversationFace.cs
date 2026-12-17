@@ -34,7 +34,12 @@ internal sealed class CharacterConversationFace
     private readonly CharacterGazeFormat.LookTargets _neckTargets;
     private OriginalGazeRouting.Row _route;
     private readonly CharacterFaceEffects _effects;
-    private readonly MeshInstance3D[] _meshes;
+    private readonly MeshInstance3D[] _highlightMeshes;
+    private readonly Func<int, Vector3?> _resolveOtherFrame;
+    private ulong _neckRigVersion = ulong.MaxValue;
+    private int _neckBone;
+    private int _neckParent;
+    private string _neckParentName = "";
     private readonly EyeHighlightShimmer _highlight = new();
     private float _highlightOffset;
     private readonly CharacterMouthVariation _mouth = new();
@@ -64,12 +69,19 @@ internal sealed class CharacterConversationFace
                 _expressionBones.Add(new(index, ExpressionBoneKind.Highlight));
         }
         _body = body;
-        _meshes = meshes.ToArray();
-        _effects = new CharacterFaceEffects(_meshes);
+        _resolveOtherFrame = OtherFrame;
+        var faceMeshes = meshes.ToArray();
+        _effects = new CharacterFaceEffects(faceMeshes);
+        _highlightMeshes = Array.FindAll(faceMeshes, IsHighlight);
         _gaze = gaze;
         _routing = routing;
         _eyeTargets = eyeTargets;
         _neckTargets = neckTargets;
+    }
+
+    private static bool IsHighlight(MeshInstance3D mesh)
+    {
+        return mesh.Name.ToString().Contains("_O_mehi", StringComparison.Ordinal);
     }
 
     internal void Select(CharacterFaceExpression expressionState)
@@ -105,9 +117,9 @@ internal sealed class CharacterConversationFace
 
         _effects.Apply(blushIntensity, blushLineIntensity, tearMode);
         ModuleVisuals?.Observe(ModuleFacePart.Highlights, _expressionState.EyeHighlights);
-        foreach (var mesh in _meshes)
-            if (mesh.Name.ToString().Contains("_O_mehi", StringComparison.Ordinal))
-                mesh.Visible = ModuleVisuals?.Override(ModuleFacePart.Highlights) ?? _expressionState.EyeHighlights;
+        bool highlights = ModuleVisuals?.Override(ModuleFacePart.Highlights) ?? _expressionState.EyeHighlights;
+        foreach (var mesh in _highlightMeshes)
+            mesh.Visible = highlights;
     }
 
     internal void DisableEditorCameraTracking()
@@ -195,21 +207,24 @@ internal sealed class CharacterConversationFace
         if (!_gazeEnabled || _gaze is null || !TryTarget(out var neckTarget))
             return;
 
-        var bone = _body.FindBone(_gaze.NeckName);
-        if (bone < 0 || pose.Frame(_gaze.NeckName) is not { } global)
-            return;
-
-        var parentBoneIndex = _body.GetBoneParent(bone);
-        var parentGlobal = Transform3D.Identity;
-        if (parentBoneIndex >= 0)
+        ulong version = _body.GetVersion();
+        if (_neckRigVersion != version)
         {
-            var parentName = _body.GetBoneName(parentBoneIndex);
-            parentGlobal = pose.Frame(parentName) ?? _body.GetBoneGlobalPose(parentBoneIndex);
+            _neckBone = _body.FindBone(_gaze.NeckName);
+            _neckParent = _neckBone < 0 ? NoBone : _body.GetBoneParent(_neckBone);
+            if (_neckParent >= 0)
+                _neckParentName = _body.GetBoneName(_neckParent);
+
+            _neckRigVersion = version;
         }
 
+        if (_neckBone < 0 || pose.Frame(_gaze.NeckName) is not { } global)
+            return;
+
+        var parentGlobal = _neckParent < 0 ? Transform3D.Identity : pose.Frame(_neckParentName) ?? _body.GetBoneGlobalPose(_neckParent);
         var authored = parentGlobal.AffineInverse() * global;
         var anchor = pose.Frame("a01_J_Spin_020") ?? Transform3D.Identity;
-        neckTarget = CharacterConversationGaze.ResolveTarget(_route.NeckTarget, neckTarget, _neckTargets, anchor, OtherFrame);
+        neckTarget = CharacterConversationGaze.ResolveTarget(_route.NeckTarget, neckTarget, _neckTargets, anchor, _resolveOtherFrame);
         pose.SetLocal(_gaze.NeckName, _gaze.UpdateNeck(authored, parentGlobal, neckTarget, delta));
     }
 
@@ -276,7 +291,7 @@ internal sealed class CharacterConversationFace
                     anchor = parentTransform * new Transform3D(Basis.Identity, centerOrigin);
                 }
 
-                eyeTarget = CharacterConversationGaze.ResolveTarget(_route.EyeTarget, eyeTarget, _eyeTargets, anchor, OtherFrame);
+                eyeTarget = CharacterConversationGaze.ResolveTarget(_route.EyeTarget, eyeTarget, _eyeTargets, anchor, _resolveOtherFrame);
                 var rightEyeRestPose = _rig.GetBoneRest(rightEyeBoneIndex);
                 var rightParentPose = ParentBonePose(rightEyeBoneIndex);
                 var leftEyeRestPose = _rig.GetBoneRest(leftEyeBoneIndex);

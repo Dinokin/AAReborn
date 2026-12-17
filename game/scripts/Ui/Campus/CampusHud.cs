@@ -1,9 +1,9 @@
 using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
-using Godot;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
+using Godot;
 
 namespace AAReborn.Ui.Campus;
 
@@ -29,33 +29,21 @@ public partial class CampusHud : ClassMenuScreen
     private static readonly Vector2 CommandSize = new(136, 24);
     private static readonly Vector2 ToolbarButtonSize = new(48, 48);
 
-    private enum AdvanceButtonArt
-    {
-        Class = 3,
-        Lessons = 4,
-        Club = 5,
-        Home = 6,
-        Evening = 7,
-    }
+    private static readonly string[] CommandLabels = ["Let's study", "Let's do sports", "Let's do club stuff", "Let's have lunch", "Let's rest", "Let's have fun", "Let's go eat", "Let's go to karaoke", "Be friends with…", "Gather around", "Let's have sex"];
 
-    private static readonly string[] CommandLabels =
-    [
-        "Let's study", "Let's do sports", "Let's do club stuff", "Let's have lunch", "Let's rest",
-        "Let's have fun", "Let's go eat", "Let's go to karaoke", "Be friends with…", "Gather around", "Let's have sex",
-    ];
+    private readonly List<TextureButton> _commandChoices = [];
+    private TextureButton _advance = null!;
+    private int _classSize;
+    private Control _commandList = null!;
+    private TextureButton _commands = null!;
 
     private DayOfWeek _day;
-    private int _classSize;
-    private CampusPeriod _period;
     private TextureButton _mapButton = null!;
-    private TextureButton _advance = null!;
+    private CampusPeriod _period;
     private TextureButton _roster = null!;
-    private TextureButton _commands = null!;
-    private Control _commandList = null!;
-    private readonly List<TextureButton> _commandChoices = [];
+    private string _selectedTargetName = "";
     private TextureRect _targetBackground = null!;
     private Label _targetName = null!;
-    private string _selectedTargetName = "";
     private TextureRect _weekday = null!;
 
     internal event Action? MapRequested;
@@ -76,115 +64,52 @@ public partial class CampusHud : ClassMenuScreen
         MouseFilter = MouseFilterEnum.Ignore;
         PrepareButtonArt();
 
-        _targetBackground = new TextureRect
-        {
-            Name = "TargetBackground",
-            Texture = Assets.Instance.Texture("sp_06_01_01.tga"),
-            Size = TargetBackgroundSize,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        _targetBackground = new TextureRect { Name = "TargetBackground", Texture = Assets.Instance.Texture("sp_06_01_01.tga"), Size = TargetBackgroundSize, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_targetBackground);
-        _targetName = new Label
-        {
-            Name = "TargetName",
-            Position = TargetNamePosition,
-            Size = TargetNameSize,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        _targetName = new Label { Name = "TargetName", Position = TargetNamePosition, Size = TargetNameSize, VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Ignore };
         _targetName.AddThemeColorOverride("font_color", Colors.White);
         AddChild(_targetName);
 
-        string weekdayArt = $"sp_06_02_{(int)_day:00}.tga";
-        _weekday = new TextureRect
-        {
-            Name = "Weekday",
-            AccessibilityName = _day.ToString(),
-            Texture = Assets.Instance.Texture(weekdayArt),
-            Position = WeekdayPosition,
-            Size = WeekdaySize,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        var weekdayArt = $"sp_06_02_{(int)_day:00}.tga";
+        _weekday = new TextureRect { Name = "Weekday", AccessibilityName = _day.ToString(), Texture = Assets.Instance.Texture(weekdayArt), Position = WeekdayPosition, Size = WeekdaySize, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_weekday);
 
         // These slots and their original hit bounds are defined by AA2Play 0x561480.
-        _commands = AddButton(
-            "Commands",
-            "Commands",
-            "sp_03_00_00.tga",
-            CommandsButtonY,
-            ToggleCommands);
-        _mapButton = AddButton(
-            "Map",
-            "Map",
-            "sp_03_00_01.tga",
-            MapButtonY,
-            () => MapRequested?.Invoke());
-        _roster = AddButton(
-            "Roster",
-            "Roster",
-            "sp_03_00_02.tga",
-            RosterButtonY,
-            () => RosterRequested?.Invoke());
-        _advance = AddButton(
-            "AdvancePeriod",
-            "Go to class",
-            "sp_03_00_03.tga",
-            AdvanceButtonY,
-            () => AdvanceRequested?.Invoke());
+        _commands = AddButton("Commands", "Commands", "sp_03_00_00.tga", CommandsButtonY, ToggleCommands);
+        _mapButton = AddButton("Map", "Map", "sp_03_00_01.tga", MapButtonY, () => MapRequested?.Invoke());
+        _roster = AddButton("Roster", "Roster", "sp_03_00_02.tga", RosterButtonY, () => RosterRequested?.Invoke());
+        _advance = AddButton("AdvancePeriod", "Go to class", "sp_03_00_03.tga", AdvanceButtonY, () => AdvanceRequested?.Invoke());
 
-        _commandList = new Control
-        {
-            Name = "CommandList",
-            MouseFilter = MouseFilterEnum.Ignore,
-            Visible = false
-        };
+        _commandList = new Control { Name = "CommandList", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
         AddChild(_commandList);
-        for (int commandIndex = 0; commandIndex < CommandLabels.Length; commandIndex++)
+
+        for (var commandIndex = 0; commandIndex < CommandLabels.Length; commandIndex++)
         {
             int actionId = commandIndex < RegularCommandCount ? commandIndex + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
-            string commandArt = $"sp_03_01_{commandIndex:00}.tga";
-            var art = Assets.Instance.Texture(commandArt);
-            var commandButton = new TextureButton
-            {
-                Name = $"Command{commandIndex:00}",
-                Size = CommandSize,
-                TextureNormal = art,
-                TextureDisabled = art,
-                IgnoreTextureSize = true,
-                StretchMode = TextureButton.StretchModeEnum.Scale,
-                AccessibilityName = CommandLabels[commandIndex],
-                Disabled = !CampusGroupRules.Supports(actionId) || actionId == (int)CampusAction.GroupBefriend && _classSize < MinimumBefriendClassSize,
-            };
+            var commandArt = $"sp_03_01_{commandIndex:00}.tga";
+            Texture2D? art = Assets.Instance.Texture(commandArt);
+            var commandButton = new TextureButton { Name = $"Command{commandIndex:00}", Size = CommandSize, TextureNormal = art, TextureDisabled = art, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, AccessibilityName = CommandLabels[commandIndex], Disabled = !CampusGroupRules.Supports(actionId) || (actionId == (int)CampusAction.GroupBefriend && _classSize < MinimumBefriendClassSize) };
             _commandList.AddChild(commandButton);
             _commandChoices.Add(commandButton);
             StyleButton(commandButton, "sp_03_02_00.bmp", "sp_03_02_01.bmp");
+
             commandButton.Pressed += () =>
             {
                 if (!commandButton.IsVisibleInTree() || commandButton.Disabled)
-                {
                     return;
-                }
 
                 _commandList.Hide();
                 CommandSelected?.Invoke(actionId);
             };
         }
-
     }
 
-    internal void Refresh(
-        CampusPeriod period,
-        bool interactive,
-        bool canAdvance,
-        bool forcedTravel)
+    internal void Refresh(CampusPeriod period, bool interactive, bool canAdvance, bool forcedTravel)
     {
         bool freeTime = CampusSchedule.IsFreeTime(period);
+
         if (!interactive || _period != period)
-        {
             _commandList.Hide();
-        }
 
         _period = period;
         bool autoPlayerEnabled = GameSession.EffectiveAutoPlayer;
@@ -199,18 +124,18 @@ public partial class CampusHud : ClassMenuScreen
         _roster.Visible = freeTime && !forcedTravel;
         _advance.Visible = freeTime;
 
-        var (asset, advanceLabel) = (period, _day) switch
+        (AdvanceButtonArt asset, string advanceLabel) = (period, _day) switch
         {
             (CampusPeriod.BeforeClass, DayOfWeek.Sunday) => (AdvanceButtonArt.Evening, "Evening"),
             (CampusPeriod.BeforeClass, _) => (AdvanceButtonArt.Class, "Go to class"),
             (CampusPeriod.Lunch, DayOfWeek.Saturday) => (AdvanceButtonArt.Club, "Club time"),
             (CampusPeriod.Lunch, _) => (AdvanceButtonArt.Lessons, "Lessons"),
             (CampusPeriod.BeforeClubs, _) => (AdvanceButtonArt.Club, "Club time"),
-            (CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or CampusPeriod.ClubActivity or
-                CampusPeriod.Evening or CampusPeriod.Home or CampusPeriod.Exam, _) => (AdvanceButtonArt.Home, "Go home"),
-            _ => (AdvanceButtonArt.Home, "Go home"),
+            (CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or CampusPeriod.ClubActivity or CampusPeriod.Evening or CampusPeriod.Home or CampusPeriod.Exam, _) => (AdvanceButtonArt.Home, "Go home"),
+            _ => (AdvanceButtonArt.Home, "Go home")
         };
-        string advanceArt = $"sp_03_00_{(int)asset:00}.tga";
+
+        var advanceArt = $"sp_03_00_{(int)asset:00}.tga";
         _advance.TextureNormal = Assets.Instance.Texture(advanceArt);
         _advance.AccessibilityName = advanceLabel;
 
@@ -226,15 +151,17 @@ public partial class CampusHud : ClassMenuScreen
     internal void SetTarget(string name)
     {
         _selectedTargetName = name;
+
         if (!GameSession.EffectiveAutoPlayer)
             _targetName.Text = name;
     }
 
     internal CampusHudCheckpoint CaptureCheckpoint()
     {
-        var focusOwner = GetViewport().GuiGetFocusOwner();
+        Control? focusOwner = GetViewport().GuiGetFocusOwner();
         int commandIndex = focusOwner is TextureButton button ? _commandChoices.IndexOf(button) : -1;
-        var focus = focusOwner switch
+
+        CampusHudFocus focus = focusOwner switch
         {
             null => CampusHudFocus.None,
             _ when focusOwner == _mapButton => CampusHudFocus.Map,
@@ -245,16 +172,14 @@ public partial class CampusHud : ClassMenuScreen
             _ => CampusHudFocus.None
         };
 
-        return new(_selectedTargetName.Length != 0, _commandList.Visible, focus, commandIndex)
-        {
-            FocusHidden = focusOwner?.HasFocus(ignoreHiddenFocus: true) != true
-        };
+        return new CampusHudCheckpoint(_selectedTargetName.Length != 0, _commandList.Visible, focus, commandIndex) { FocusHidden = focusOwner?.HasFocus(true) != true };
     }
 
     internal void RestoreCheckpoint(CampusHudCheckpoint checkpoint)
     {
         _commandList.Visible = checkpoint.CommandMenuOpen && _commands.Visible && !_commands.Disabled;
-        var button = checkpoint.Focus switch
+
+        TextureButton? button = checkpoint.Focus switch
         {
             CampusHudFocus.None => null,
             CampusHudFocus.Map => _mapButton,
@@ -265,6 +190,7 @@ public partial class CampusHud : ClassMenuScreen
             CampusHudFocus.CommandChoice => null,
             _ => throw new InvalidOperationException($"Unknown campus HUD focus '{checkpoint.Focus}'.")
         };
+
         if (button is { Disabled: false } && button.IsVisibleInTree())
             button.GrabFocus(checkpoint.FocusHidden);
     }
@@ -272,30 +198,22 @@ public partial class CampusHud : ClassMenuScreen
     internal void RestoreMapFocus(bool hideFocus)
     {
         if (_mapButton.Visible && !_mapButton.Disabled)
-        {
             _mapButton.GrabFocus(hideFocus);
-        }
     }
 
     internal void RestoreRosterFocus(bool hideFocus)
     {
         if (_roster.IsVisibleInTree() && !_roster.Disabled)
-        {
             _roster.GrabFocus(hideFocus);
-        }
     }
 
     public override void _Input(InputEvent input)
     {
         if (MenuShortcuts.IsQuitShortcut(input))
-        {
             return;
-        }
 
         if (_commandList is not { Visible: true } || !IsVisibleInTree())
-        {
             return;
-        }
 
         if (input.IsActionPressed("ui_cancel"))
         {
@@ -304,69 +222,54 @@ public partial class CampusHud : ClassMenuScreen
         }
         else if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
         {
-            var pointer = GetGlobalMousePosition();
-            if (!_commands.GetGlobalRect().HasPoint(pointer) &&
-                !_commandChoices.Any(
-                    choice => choice.Visible && choice.GetGlobalRect().HasPoint(pointer)))
-            {
+            Vector2 pointer = GetGlobalMousePosition();
+
+            if (!_commands.GetGlobalRect().HasPoint(pointer) && !_commandChoices.Any(choice => choice.Visible && choice.GetGlobalRect().HasPoint(pointer)))
                 _commandList.Hide();
-            }
         }
     }
 
     private void ToggleCommands()
     {
         _commandList.Visible = !_commandList.Visible;
+
         if (_commandList.Visible)
         {
             // The native notebook adds lunch or rest to the regular command list in those periods.
             int rowY = CommandListTop;
-            for (int commandIndex = 0; commandIndex < _commandChoices.Count; commandIndex++)
+
+            for (var commandIndex = 0; commandIndex < _commandChoices.Count; commandIndex++)
             {
-                var choice = _commandChoices[commandIndex];
+                TextureButton choice = _commandChoices[commandIndex];
+
                 choice.Visible = commandIndex switch
                 {
                     LunchCommandIndex => _period == CampusPeriod.Lunch,
                     RestCommandIndex => _period == CampusPeriod.BeforeClubs,
-                    _ => true,
+                    _ => true
                 };
+
                 if (!choice.Visible)
-                {
                     continue;
-                }
 
                 choice.Position = new Vector2(CommandListX, rowY);
                 rowY += CommandRowHeight;
             }
         }
+
         CommandsRequested?.Invoke();
     }
 
-    private TextureButton AddButton(
-        string name,
-        string label,
-        string file,
-        int y,
-        Action pressed)
+    private TextureButton AddButton(string name, string label, string file, int y, Action pressed)
     {
-        var button = new TextureButton
-        {
-            Name = name,
-            AccessibilityName = label,
-            Position = new Vector2(ToolbarX, y),
-            Size = ToolbarButtonSize,
-            TextureNormal = Assets.Instance.Texture(file),
-            IgnoreTextureSize = true,
-            StretchMode = TextureButton.StretchModeEnum.Scale,
-        };
+        var button = new TextureButton { Name = name, AccessibilityName = label, Position = new Vector2(ToolbarX, y), Size = ToolbarButtonSize, TextureNormal = Assets.Instance.Texture(file), IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale };
         AddChild(button);
         StyleButton(button, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
+
         button.Pressed += () =>
         {
             if (button.IsVisibleInTree() && !button.Disabled)
-            {
                 pressed();
-            }
         };
 
         return button;
@@ -376,5 +279,14 @@ public partial class CampusHud : ClassMenuScreen
     {
         button.Disabled = !enabled;
         RefreshButtonArt(button);
+    }
+
+    private enum AdvanceButtonArt
+    {
+        Class = 3,
+        Lessons = 4,
+        Club = 5,
+        Home = 6,
+        Evening = 7
     }
 }

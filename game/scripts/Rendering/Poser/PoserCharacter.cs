@@ -25,7 +25,6 @@ internal sealed partial class PoserCharacter : Node3D
     internal bool MirrorJoints { get; set; }
     private CharacterPhysics _physics = null!;
     private CharacterGlutePhysics? _glute;
-    private readonly List<CharacterPreview.AccessoryMount> _mounts = [];
 
     internal string SelectedJoint { get; set; } = "a01_J_Neck_03";
     internal int LastClip { get; private set; }
@@ -42,7 +41,7 @@ internal sealed partial class PoserCharacter : Node3D
             actor.Clothing = ResolveClothing(document, item.Outfit, item.Clothing);
             var member = document.ToMember(Path.GetFileName(item.Source));
             var pose = item.Pose;
-            var controls = new CharacterModel.CreatorPreviewBinding(null, null, pose.Clip, null) { BindPhotoFace = setter => actor._setFace = setter, PerformanceFace = performer ? pose.Face : null };
+            var controls = new CharacterModel.CreatorPreviewBinding(null, pose.Clip, null) { BindPhotoFace = setter => actor._setFace = setter, PerformanceFace = performer ? pose.Face : null };
             var built = CharacterModel.Build(member, (int)item.Outfit, false, CharacterModel.WardrobePreviewMode.Poser, null,
                 bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
             actor.AddChild(built.Model);
@@ -64,7 +63,6 @@ internal sealed partial class PoserCharacter : Node3D
             if (!performer)
                 actor._physics.CollectSkirtJoints(actor._skirtJoints);
             actor._glute = built.Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics");
-            actor.MountAccessories(member, built);
             foreach (var mesh in CharacterModel.Meshes(built.Model))
             {
                 // Ordered color draws have their own instances. Keep the source out of the shared light lists from the start.
@@ -104,33 +102,6 @@ internal sealed partial class PoserCharacter : Node3D
                 return clothing;
 
         return ClothingPreviewState.Dressed;
-    }
-
-    private void MountAccessories(RosterMember member, CharacterModel.BuildResult built)
-    {
-        var accessories = member.AccessoriesForLook(0);
-        if (accessories.IsEmpty)
-            return;
-
-        using var assetContext = new Assets.CharacterAssetContext(member);
-        var scenes = new Dictionary<string, PackedScene?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in accessories)
-        {
-            if (CharacterPreview.FindAccessoryBone(built.Model, item.Bone) is not { } target)
-                continue;
-            if (!scenes.TryGetValue(item.Source, out var scene))
-            {
-                scene = AccessoryAssets.Load(item.Source, built.CreatorRuleOverrides);
-                scenes.Add(item.Source, scene);
-            }
-            if (scene is null)
-                continue;
-
-            var mount = new CharacterPreview.AccessoryMount { BoneName = target.Skeleton.GetBoneName(target.Index), ProcessMode = MotionRig is null ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit };
-            mount.Build(item, scene.Instantiate<Node3D>());
-            target.Skeleton.AddChild(mount);
-            _mounts.Add(mount);
-        }
     }
 
     internal Vector2 FrameRange(int clip)
@@ -197,8 +168,6 @@ internal sealed partial class PoserCharacter : Node3D
             if (_chest is not null)
                 _chest.ProcessMode = pose.PhysicsPaused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
             _glute?.SetPhysicsProcess(!pose.PhysicsPaused);
-            foreach (var mount in _mounts)
-                mount.ProcessMode = pose.PhysicsPaused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
         }
         if (_applied?.Clip != pose.Clip || _applied.Frame != pose.Frame || startSimulation)
         {
@@ -220,12 +189,6 @@ internal sealed partial class PoserCharacter : Node3D
             _setFace(pose.Face.Expression with { PhotoRightEye = pose.Face.RightEye }, pose.Face.Tongue);
         _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
         _applied = pose;
-    }
-
-    internal void ResetAccessoryMotion()
-    {
-        foreach (var mount in _mounts)
-            mount.ResetSwing();
     }
 
     internal void ApplyStillBody(PoserPose pose)

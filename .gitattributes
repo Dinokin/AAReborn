@@ -1,3 +1,4 @@
+native/skeleton.patch text eol=lf -whitespace
 *.png filter=lfs diff=lfs merge=lfs -text
 *.svg filter=lfs diff=lfs merge=lfs -text
 *.jpg filter=lfs diff=lfs merge=lfs -text

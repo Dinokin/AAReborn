@@ -10,8 +10,8 @@ public partial class TitlePrompt : ColorRect
     internal void BindArt(Texture2D panel, Texture2D yesArt, Texture2D noArt)
     {
         GetNode<TextureRect>("PanelArt").Texture = panel;
-        var yes = GetNode<TextureButton>("Yes");
-        var no = GetNode<TextureButton>("No");
+        TextureButton yes = GetNode<TextureButton>("Yes");
+        TextureButton no = GetNode<TextureButton>("No");
         yes.TextureHover = yes.TextureFocused = yesArt;
         no.TextureHover = no.TextureFocused = noArt;
         yes.Pressed += () => Confirmed?.Invoke();

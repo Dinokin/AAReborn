@@ -75,7 +75,7 @@ internal sealed partial class AauCardMetadata
         return CreateMetadataChunk(stream.GetBuffer().AsSpan(0, (int)stream.Length));
     }
 
-    internal readonly record struct CardAssetReferences(HashSet<string> Paths, HashSet<string> TanComponents, HashSet<string>? RemovedDecals);
+    internal readonly record struct CardAssetReferences(HashSet<string> Paths, HashSet<string> TanComponents);
 
     internal static AauCardMetadata? AddReferencedAssetPaths(ReadOnlyMemory<byte> chunk, IReadOnlyList<string> nativeEyes, CardAssetReferences references)
     {
@@ -85,20 +85,15 @@ internal sealed partial class AauCardMetadata
             return null;
         }
 
-        var parsed = new AauCardMetadata { _optionalTanComponents = references.TanComponents, _omittedBlobReferences = references.RemovedDecals };
+        var parsed = new AauCardMetadata { _optionalTanComponents = references.TanComponents };
         using var reader = new BinaryReader(BinaryFormat.Open(chunk[TagPrefixBytes..^TagBytes]));
-        if (references.RemovedDecals is { Count: > 0 })
-            parsed._moduleReader = new(reader, discardPrograms: true);
         try
         {
             parsed.ReadTags(reader);
-            if (parsed._parsedEnd < reader.BaseStream.Length)
-                references.RemovedDecals?.Clear();
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
         {
             references.Paths.UnionWith(nativeEyes);
-            references.RemovedDecals?.Clear();
             return null;
         }
         foreach (string path in parsed._assetReferences)

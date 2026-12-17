@@ -190,7 +190,7 @@ internal static class PhotoCharacterControls
         var fields = new SpinBox[3];
         for (int axis = 0; axis < fields.Length; axis++)
         {
-            var field = new SpinBox { MinValue = -180, MaxValue = 180, Step = 1, Suffix = "°", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, AccessibilityName = $"Rotate {"XYZ"[axis]}" };
+            var field = new SpinBox { MinValue = -180, MaxValue = 180, Step = 1, Format = "%s °", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, AccessibilityName = $"Rotate {"XYZ"[axis]}" };
             PhotoRow(page, $"Rotate {"XYZ"[axis]}").AddChild(field);
             fields[axis] = field;
             field.ValueChanged += Rotate;

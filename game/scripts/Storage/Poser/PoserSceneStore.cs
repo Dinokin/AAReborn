@@ -1,7 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Reborn;
 using AAReborn.Poser;
-using AAReborn.Storage.Cards;
 using System.Buffers;
 using System.Text;
 
@@ -147,7 +146,7 @@ internal static class PoserSceneStore
 
         foreach (var part in parts)
         {
-            if (part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ') || part.AsSpan().ContainsAny("<>:\"\\|?*") || part.Any(char.IsControl) || CreatorCardFile.IsReservedFolderName(part))
+            if (part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ') || part.AsSpan().ContainsAny("<>:\"\\|?*") || part.Any(char.IsControl))
                 throw new InvalidDataException($"Invalid embedded asset name '{part}'.");
         }
     }

@@ -10,22 +10,13 @@ internal sealed class CharacterRig
     private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
 
     private readonly CharacterRig? _owner;
-    private readonly string? _bonePrefix;
     private readonly int _catalogBoneStart = NoBone;
-    private Dictionary<int, CharacterRig>? _outfits;
     internal int SharedBoneCount { private get; set; }
     public Skeleton3D Skeleton { get; }
 
     internal CharacterRig(Node3D model, string name)
     {
         Skeleton = Create(model, name);
-    }
-
-    private CharacterRig(CharacterRig owner, int outfitIndex)
-    {
-        Skeleton = owner.Skeleton;
-        _owner = owner;
-        _bonePrefix = $"~outfit{outfitIndex}~";
     }
 
     private CharacterRig(CharacterRig mannequin)
@@ -43,21 +34,6 @@ internal sealed class CharacterRig
     internal void ResetCatalogOutfit()
     {
         _indices.Clear();
-    }
-
-    internal CharacterRig ForOutfit(int outfitIndex)
-    {
-        if (outfitIndex == 0)
-            return this;
-
-        _outfits ??= [];
-        if (!_outfits.TryGetValue(outfitIndex, out var rig))
-        {
-            rig = new(this, outfitIndex);
-            _outfits.Add(outfitIndex, rig);
-        }
-
-        return rig;
     }
 
     internal bool UseAnimatedGravity
@@ -96,7 +72,6 @@ internal sealed class CharacterRig
         {
             Skeleton.ClearBones();
             _indices.Clear();
-            _outfits?.Clear();
         }
 
         SharedBoneCount = source.SharedBoneCount;
@@ -111,14 +86,6 @@ internal sealed class CharacterRig
             Skeleton.SetBoneRest(bone, rest);
             Skeleton.SetBonePose(bone, rest);
         }
-        if (source._outfits is not null)
-            foreach (var (index, outfit) in source._outfits)
-            {
-                var target = ForOutfit(index);
-                foreach (var (name, bone) in outfit._indices)
-                    if (bone >= firstBone)
-                        target._indices.Add(name, bone);
-            }
     }
 
     public void AddFrames(XxFrame root, IReadOnlyDictionary<string, Transform3D> world, Transform3D? origin = null)
@@ -149,9 +116,7 @@ internal sealed class CharacterRig
                 else
                 {
                     boneIndex = boneCount;
-                    var boneName = _owner is null ? frame.Name : _bonePrefix + frame.Name;
-                    Skeleton.AddBone(boneName);
-                    _owner?._indices.Add(boneName, boneIndex);
+                    Skeleton.AddBone(frame.Name);
                 }
                 _indices.Add(frame.Name, boneIndex);
                 var parentInverse = parentBoneIndex >= 0 ? Skeleton.GetBoneGlobalRest(parentBoneIndex).AffineInverse() : Transform3D.Identity;
@@ -168,8 +133,6 @@ internal sealed class CharacterRig
         }
     }
 
-    internal IReadOnlyDictionary<string, int> LocalBones => _indices;
-    internal IEnumerable<CharacterRig> OutfitRigs => _outfits is null ? [] : _outfits.Values;
 
     internal static void ApplyModelPose(Skeleton3D rig, IReadOnlyDictionary<string, Transform3D> frames)
     {

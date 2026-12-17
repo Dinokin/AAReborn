@@ -1,3 +1,5 @@
+using AAReborn.Gameplay.Actions.Dialogue;
+
 namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
@@ -5,9 +7,9 @@ internal sealed partial class CampusConversation
     private const int GameEndingDialogueRowOffset = 339;
     private const double GameEndingDialogueTimeout = 10;
     private int? _gameEndingActionId;
-    private Action? _gameEndingFinished;
-    private double _gameEndingElapsed;
     private bool _gameEndingComplete;
+    private double _gameEndingElapsed;
+    private Action? _gameEndingFinished;
 
     internal void ConfigureGameEnding(int actionId, Action finished)
     {
@@ -19,12 +21,10 @@ internal sealed partial class CampusConversation
     private bool StartGameEnding()
     {
         if (_gameEndingActionId is not { } actionId)
-        {
             return false;
-        }
 
         int endingDialogueRow = actionId + GameEndingDialogueRowOffset;
-        var lines = _dialogue.Interruption(_session.Partner, endingDialogueRow);
+        CampusConversationLine[] lines = _dialogue.Interruption(_session.Partner, endingDialogueRow);
         int clip = lines.Length == 0 ? NoInterruptionClip : lines[0].Clip;
         DisplayParticipant(_preview, _session.Partner, clip);
         BeginLines(Phase.Reply, lines);
@@ -35,13 +35,10 @@ internal sealed partial class CampusConversation
     private bool TickGameEnding(double delta)
     {
         if (_gameEndingActionId is null)
-        {
             return false;
-        }
+
         if (_gameEndingComplete)
-        {
             return true;
-        }
 
         if (!_voice.Playing && _lineIndex + 1 < _lines.Length)
         {
@@ -50,13 +47,13 @@ internal sealed partial class CampusConversation
 
             return true;
         }
+
         if (_lineIndex + 1 >= _lines.Length)
         {
             _gameEndingElapsed += delta;
+
             if (_gameEndingElapsed >= GameEndingDialogueTimeout && !_voice.Playing)
-            {
                 AdvanceGameEnding();
-            }
         }
 
         return true;
@@ -65,9 +62,7 @@ internal sealed partial class CampusConversation
     private void AdvanceGameEnding()
     {
         if (_gameEndingComplete)
-        {
             return;
-        }
 
         _gameEndingComplete = true;
         StopLineVoice();
@@ -77,12 +72,8 @@ internal sealed partial class CampusConversation
     internal void AdvanceTerminalMessage()
     {
         if (_gameEndingActionId is not null)
-        {
             AdvanceGameEnding();
-        }
         else
-        {
             AdvanceTeacherDismissal();
-        }
     }
 }

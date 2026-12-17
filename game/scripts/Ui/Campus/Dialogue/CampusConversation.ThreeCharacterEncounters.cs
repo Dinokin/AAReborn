@@ -1,7 +1,9 @@
 using AAReborn.Content.Original;
-using Godot;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.Encounters;
 using AAReborn.Gameplay.Modules;
+using Godot;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
@@ -9,14 +11,6 @@ internal sealed partial class CampusConversation
 {
     private const int ThreeCharacterJoinAction = (int)CampusAction.JoinThreeCharacterEncounter;
     private const int ThreeCharacterBackdropLayer = 1;
-
-    private enum ThreeCharacterEncounterStep
-    {
-        Opening = 0,
-        Reply = 1,
-        Begin = 2,
-        Outro = 3,
-    }
     private string _encounterPhaseCaption = "";
 
     private void AdvanceThreeCharacterEncounter(ThreeCharacterEncounterStep step, Action complete)
@@ -26,8 +20,9 @@ internal sealed partial class CampusConversation
         const int playerJoinReplyRow = 373;
         const int playerJoinOtherRow = 374;
         const int partnerOutroRow = 498;
-        var task = _encounterInterruption!;
+        CampusEncounterInterruption task = _encounterInterruption!;
         bool playerJoins = task.ObserverSeat == _details.PlayerSeat;
+
         switch (step)
         {
             case ThreeCharacterEncounterStep.Opening:
@@ -36,23 +31,28 @@ internal sealed partial class CampusConversation
                 int firstSpeaker = playerJoins ? task.TargetSeat : task.ObserverSeat;
                 int firstRow = playerJoins ? playerJoinReplyRow : npcJoinOpeningRow;
                 SayEncounterInterruptionPhase(firstSpeaker, firstRow);
+
                 break;
             case ThreeCharacterEncounterStep.Reply:
                 _interruptionTalkState = playerJoins ? AauPlayerTalkState.Reply : AauPlayerTalkState.Choosing;
                 int secondSpeaker = playerJoins ? task.OtherSeat : task.TargetSeat;
                 int secondRow = playerJoins ? playerJoinOtherRow : npcJoinReplyRow;
                 SayEncounterInterruptionPhase(secondSpeaker, secondRow);
+
                 break;
             case ThreeCharacterEncounterStep.Begin:
                 _interruptionTalkState = AauPlayerTalkState.Opening;
                 BeginThreeCharacterEncounter();
+
                 break;
             case ThreeCharacterEncounterStep.Outro:
                 _interruptionTalkState = AauPlayerTalkState.Choosing;
                 SayEncounterInterruptionPhase(task.TargetSeat, partnerOutroRow);
+
                 break;
             default:
                 complete();
+
                 break;
         }
     }
@@ -61,12 +61,7 @@ internal sealed partial class CampusConversation
     {
         const int additionalOutroRow = 451;
         int additional = _session.BeginThreeCharacterEncounter(_encounterInterruption!, ThreeCharacterEncounterStarted);
-        var backdrop = new ColorRect
-        {
-            Name = "ThreeCharacterBackdrop",
-            Color = Colors.Black,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        var backdrop = new ColorRect { Name = "ThreeCharacterBackdrop", Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(backdrop);
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MoveChild(backdrop, ThreeCharacterBackdropLayer);
@@ -85,7 +80,8 @@ internal sealed partial class CampusConversation
         }
 
         int personality = _details.Roster[speakerSeat].Personality;
-        var script = ReadEncounterPhaseScript(personality, scriptRow);
+        EncounterPhaseScript script = ReadEncounterPhaseScript(personality, scriptRow);
+
         if (script.Lines.Length == 0)
         {
             AdvanceEncounterInterruption();
@@ -94,17 +90,12 @@ internal sealed partial class CampusConversation
         }
 
         if (contestWinner is { } winner)
-        {
-            ApplyContestDecisionPresentation(
-                speakerSeat,
-                winner,
-                _encounterInterruption!.TargetSeat,
-                script.Lines);
-        }
+            ApplyContestDecisionPresentation(speakerSeat, winner, _encounterInterruption!.TargetSeat, script.Lines);
+
         if (contestChallenge)
             SetContestGaze(script.Lines);
 
-        var captions = OriginalEncounterDialogue.PhaseCaptions(script.Captions);
+        IEnumerable<string> captions = OriginalEncounterDialogue.PhaseCaptions(script.Captions);
         _encounterPhaseCaption = string.Join('\n', captions);
         _encounterInterruptionSpeaker = speakerSeat;
         _phase = Phase.EncounterInterruptionReply;
@@ -118,11 +109,10 @@ internal sealed partial class CampusConversation
     private void TickEncounterInterruptionVoices(double delta)
     {
         if (_encounterInterruptionComplete || _voice.Playing)
-        {
             return;
-        }
 
         _remaining -= delta;
+
         if (_remaining > 0)
             return;
 
@@ -144,5 +134,13 @@ internal sealed partial class CampusConversation
 
         StopLineVoice();
         AdvanceEncounterInterruption();
+    }
+
+    private enum ThreeCharacterEncounterStep
+    {
+        Opening = 0,
+        Reply = 1,
+        Begin = 2,
+        Outro = 3
     }
 }

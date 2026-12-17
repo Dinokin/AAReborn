@@ -1,6 +1,6 @@
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Storage.Saves;
+using Godot;
 
 namespace AAReborn.Ui.Menus;
 
@@ -11,15 +11,15 @@ internal enum TitleChoice
     Config = 2,
     Quit = 3,
     Creator = 4,
-    Poser = 5,
+    Poser = 5
 }
 
 public partial class TitleMenu : Control
 {
+    private const float EditorLauncherSpacing = 8;
     private static readonly string[] MenuActions = ["New Game", "Load Game", "Config", "Quit"];
     private static readonly Vector2 CreatorLauncherPosition = new(1224, 8);
     private static readonly Vector2 EditorLauncherSize = new(48, 48);
-    private const float EditorLauncherSpacing = 8;
 
     private TextureButton? _returnFocus;
 
@@ -27,11 +27,12 @@ public partial class TitleMenu : Control
 
     internal bool BindButtons()
     {
-        for (int choiceIndex = 0; choiceIndex < MenuActions.Length; choiceIndex++)
+        for (var choiceIndex = 0; choiceIndex < MenuActions.Length; choiceIndex++)
         {
-            var button = GetChild<TextureButton>(choiceIndex);
-            var normal = Assets.Instance.Texture($"sp_14_01_{choiceIndex:00}.tga");
-            var hover = Assets.Instance.Texture($"sp_14_02_{choiceIndex:00}.tga");
+            TextureButton button = GetChild<TextureButton>(choiceIndex);
+            Texture2D? normal = Assets.Instance.Texture($"sp_14_01_{choiceIndex:00}.tga");
+            Texture2D? hover = Assets.Instance.Texture($"sp_14_02_{choiceIndex:00}.tga");
+
             if (normal is null || hover is null)
                 return false;
 
@@ -50,28 +51,12 @@ public partial class TitleMenu : Control
     internal void AddEditorLaunchers()
     {
         // Original circular buttons use an additive highlight, shared with the roster.
-        var glowTexture = Assets.Instance.Texture("sp_07_02_00.bmp");
-        var glowMaterial = new CanvasItemMaterial
-        {
-            BlendMode = CanvasItemMaterial.BlendModeEnum.Add
-        };
+        Texture2D? glowTexture = Assets.Instance.Texture("sp_07_02_00.bmp");
+        var glowMaterial = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
 
-        AddLauncher(TitleChoice.Creator, new TextureButton
-        {
-            Name = "CharacterCreator",
-            AccessibilityName = "Character Creator",
-            Position = CreatorLauncherPosition,
-            TextureNormal = Assets.Instance.Texture("sp_07_01_19.tga")
-        });
+        AddLauncher(TitleChoice.Creator, new TextureButton { Name = "CharacterCreator", AccessibilityName = "Character Creator", Position = CreatorLauncherPosition, TextureNormal = Assets.Instance.Texture("sp_07_01_19.tga") });
 
-        AddLauncher(TitleChoice.Poser, new TextureButton
-        {
-            Name = "PoserLauncher",
-            AccessibilityName = "Poser",
-            TooltipText = "Poser",
-            Position = CreatorLauncherPosition + new Vector2(0, EditorLauncherSize.Y + EditorLauncherSpacing),
-            TextureNormal = Assets.Instance.Texture("sp_07_01_18.tga")
-        });
+        AddLauncher(TitleChoice.Poser, new TextureButton { Name = "PoserLauncher", AccessibilityName = "Poser", TooltipText = "Poser", Position = CreatorLauncherPosition + new Vector2(0, EditorLauncherSize.Y + EditorLauncherSpacing), TextureNormal = Assets.Instance.Texture("sp_07_01_18.tga") });
 
         void AddLauncher(TitleChoice choice, TextureButton button)
         {
@@ -80,15 +65,7 @@ public partial class TitleMenu : Control
             button.Size = EditorLauncherSize;
             AddChild(button);
 
-            var glow = new TextureRect
-            {
-                Texture = glowTexture,
-                Size = button.Size,
-                Material = glowMaterial,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                MouseFilter = MouseFilterEnum.Ignore,
-                Visible = false
-            };
+            var glow = new TextureRect { Texture = glowTexture, Size = button.Size, Material = glowMaterial, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
             button.AddChild(glow);
             ButtonHighlight.Bind(button, glow);
             button.Pressed += () => Choose(choice, button);
@@ -100,6 +77,7 @@ public partial class TitleMenu : Control
         if (choice == TitleChoice.LoadGame)
         {
             RefreshLoadAvailability();
+
             if (button.Disabled)
                 return;
         }
@@ -130,7 +108,7 @@ public partial class TitleMenu : Control
 
         if (_returnFocus is not null && IsInstanceValid(_returnFocus))
         {
-            var focusButton = _returnFocus.Disabled ? GetNode<TextureButton>("NewGame") : _returnFocus;
+            TextureButton focusButton = _returnFocus.Disabled ? GetNode<TextureButton>("NewGame") : _returnFocus;
             focusButton.GrabFocus();
             _returnFocus = null;
         }
@@ -145,11 +123,8 @@ public partial class TitleMenu : Control
 
     internal bool TryFocusNavigation(InputEvent input)
     {
-        if (!Visible || ProcessMode != ProcessModeEnum.Inherit || GetViewport().GuiGetFocusOwner() is not null ||
-            (!input.IsActionPressed("ui_focus_next") && !input.IsActionPressed("ui_left") && !input.IsActionPressed("ui_right")))
-        {
+        if (!Visible || ProcessMode != ProcessModeEnum.Inherit || GetViewport().GuiGetFocusOwner() is not null || (!input.IsActionPressed("ui_focus_next") && !input.IsActionPressed("ui_left") && !input.IsActionPressed("ui_right")))
             return false;
-        }
 
         GetNode<TextureButton>("NewGame").GrabFocus();
 

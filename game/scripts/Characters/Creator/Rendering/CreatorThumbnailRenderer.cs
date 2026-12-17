@@ -120,9 +120,8 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     private PreviewBase CatalogModel(CreatorThumbnailRequest request, RosterMember member, CharacterLightingBinding lighting, Assets.CreatorDependencyCapture capture)
     {
         string field = CreatorCatalog.HairPart(request.CatalogField).HasValue ? "hair" : CreatorCatalog.ThumbnailField(request.CatalogField);
-        bool layeredPreset = field == "outfit" && member.Appearance?.OutfitsFor(WardrobeSlot.Uniform) is { Length: > 0 };
         int face = field == "face" ? request.ChoiceId : request.FaceSlot;
-        if (!layeredPreset && _base is { } cached && cached.Field == field && cached.Gender == request.Gender && cached.FaceSlot == face)
+        if (_base is { } cached && cached.Field == field && cached.Gender == request.Gender && cached.FaceSlot == face)
         {
             capture.Include(cached.Dependencies);
             CharacterLighting.ForModel(cached.Catalog.Model)!.Configure(lighting);
@@ -137,8 +136,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         CharacterModel.CatalogModel catalog;
         if (request.RenderKind == CatalogThumbnailKind.Outfit)
         {
-            var mode = layeredPreset ? CharacterModel.WardrobePreviewMode.KeepEditPose : CharacterModel.WardrobePreviewMode.Catalog;
-            var mannequin = CharacterModel.Build(member, (int)WardrobeSlot.Uniform, false, mode, null, lighting: lighting);
+            var mannequin = CharacterModel.Build(member, (int)WardrobeSlot.Uniform, false, CharacterModel.WardrobePreviewMode.Catalog, null, lighting: lighting);
             catalog = new(mannequin.Model, mannequin.DressCatalogModel);
         }
         else
@@ -335,7 +333,6 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         string name = request.FileName ?? throw new InvalidDataException($"Missing {request.CatalogField} texture name.");
         byte[]? bytes = request.CatalogField switch
         {
-            CreatorCatalog.SkinDecalField => request.EmbeddedTexture?.Bytes ?? SkinDecalCatalog.Read(name, null),
             CreatorCatalog.HairHighlightField => request.EmbeddedTexture?.Bytes ?? Assets.Instance.ReadDataFile(CardModelOverrides.HairHighlightDirectory + "/" + name),
             "tanType" => Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(CreatorCatalog.BodyTextureArchive, name),
             "nippleType" or "nippleColor" or "pubicShape" or "mosaic" => Assets.Instance.ReadPackedMember(CreatorCatalog.BodyTextureArchive, name),

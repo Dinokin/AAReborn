@@ -25,7 +25,6 @@ internal static partial class CharacterModel
     private readonly record struct MaterialOptions(bool Toon, XxOutline? Outline, Transform3D GlossFrame, CharacterDrawPass DrawPass)
     {
         internal bool Track { get; init; } = true;
-        internal FaceThroughHair FaceHairFeature { get; init; }
     }
 
     internal static Color ReadAppearanceColor(ReadOnlySpan<byte> card, int offset)
@@ -58,46 +57,6 @@ internal static partial class CharacterModel
         internal bool IncludeStrapOn { get; init; }
         internal HashSet<string>? CreatorTextureNames { get; init; }
         internal List<CreatorModelTargets>? RuleTargets { get; init; }
-        private List<(FaceThroughHair Feature, ShaderMaterial Material)>? _faceHairMaterials;
-        private List<(FaceThroughHair Feature, OrderedCharacterMesh Mesh)>? _faceHairMeshes;
-
-        internal void TrackFaceHairMaterial(FaceThroughHair feature, ShaderMaterial material)
-        {
-            (_faceHairMaterials ??= []).Add((feature, material));
-        }
-
-        internal void TrackFaceHairMesh(FaceThroughHair feature, OrderedCharacterMesh mesh)
-        {
-            (_faceHairMeshes ??= []).Add((feature, mesh));
-            mesh.Stencil = FaceHairStencil(feature);
-        }
-
-        private XxMeshStencil FaceHairStencil(FaceThroughHair feature)
-        {
-            return ((AppearanceSettings?.VisibleThroughHair ?? FaceThroughHair.None) & feature) != 0 ? XxMeshStencil.FaceHairWriter : default;
-        }
-
-        internal void RefreshFaceHairMask(FaceThroughHair changed)
-        {
-            if (_faceHairMaterials is not null)
-            {
-                foreach (var (feature, material) in _faceHairMaterials)
-                {
-                    if ((changed & feature) == 0)
-                        continue;
-
-                    var stencil = FaceHairStencil(feature);
-                    CharacterStencil.SetFaceHairStencil(material, stencil);
-                    if (OrderedCharacterMesh.Outline(material) is { } outline)
-                        CharacterStencil.SetFaceHairStencil(outline, stencil);
-                }
-            }
-            if (_faceHairMeshes is not null)
-                foreach (var (feature, mesh) in _faceHairMeshes)
-                    if ((changed & feature) != 0)
-                        mesh.Stencil = FaceHairStencil(feature);
-        }
-
         private static readonly string[] MoleNames = ["hokuroLU", "hokuroRU", "hokuroLS", "hokuroRS"];
         private static readonly string[] HairUniforms = ["hair_mask", "sharp_hair_mask", "use_sharp_hair_mask", "card_tint", "two_sided"];
         private static readonly string[] DecalUniforms = ["decal", "tint"];
@@ -178,9 +137,8 @@ internal static partial class CharacterModel
         private readonly record struct HairGlossProjection(ulong Material, ulong Skeleton, int Bone, XxHairGloss Settings);
 
         private readonly Dictionary<string, ImageTexture?> _textures = new(StringComparer.OrdinalIgnoreCase);
+        internal bool StageLighting { get; init; }
         internal Appearance? SharedSkin { get; init; }
-        internal bool EditSkinDecals { get; init; }
-        private SkinDecalPainter? _decalPainter;
         private readonly record struct GeneratedSkin(string Name, Color Tint, ImageTexture Texture);
         private Dictionary<string, GeneratedSkin>? _generatedSkin;
         private readonly Dictionary<string, (AssetFile? AssetSource, Color Tint, ImageTexture? Texture)> _garmentTextures =
@@ -228,7 +186,6 @@ internal static partial class CharacterModel
             get; set;
         }
         internal OriginalSkinTextures SkinTextures => _skinTextures;
-        internal CharacterAppearanceSettings? AppearanceSettings => _overrides?.Appearance;
         internal int Style => _slot;
         internal EncounterOutfit? DisplayOutfit { get; init; }
         internal WardrobeSlot UseCase
@@ -246,69 +203,6 @@ internal static partial class CharacterModel
         internal bool KeepMouthLiquid
         {
             get; init;
-        }
-        private sealed record EditableMesh(CharacterMeshPart Part, bool Original, IReadOnlyList<int> HiddenSurfaces);
-        private readonly Dictionary<MeshInstance3D, EditableMesh> _editableMeshes = [];
-        private StandardMaterial3D? _hiddenSurfaceMaterial;
-
-        internal void RegisterMeshVisibility(
-            MeshInstance3D mesh,
-            CharacterMeshPart part,
-            bool original,
-            IReadOnlyList<int> hiddenSurfaces)
-        {
-            var binding = new EditableMesh(part, original, hiddenSurfaces);
-            _editableMeshes.Add(mesh, binding);
-            ApplyMeshVisibility(mesh, binding);
-        }
-
-        internal void SetOriginalMeshVisibility(MeshInstance3D mesh, bool original)
-        {
-            if (_editableMeshes.TryGetValue(mesh, out var binding))
-            {
-                _editableMeshes[mesh] = binding with
-                {
-                    Original = original
-                };
-            }
-        }
-
-        internal void RefreshMeshVisibility()
-        {
-            foreach (var (mesh, binding) in _editableMeshes)
-            {
-                ApplyMeshVisibility(mesh, binding);
-            }
-        }
-
-        private void ApplyMeshVisibility(MeshInstance3D mesh, EditableMesh binding)
-        {
-            var rule = AppearanceSettings?.MeshOverride(UseCase, binding.Part);
-            if (rule is { } visible)
-            {
-                CharacterMeshVisibility.SetOverride(mesh, visible);
-            }
-            else if (mesh.HasMeta("character_mesh_visibility_override"))
-            {
-                mesh.RemoveMeta("character_mesh_visibility_override");
-            }
-            mesh.Visible = rule ?? binding.Original;
-            foreach (int surface in binding.HiddenSurfaces)
-            {
-                if (rule == true)
-                {
-                    mesh.SetSurfaceOverrideMaterial(surface, null);
-                }
-                else
-                {
-                    _hiddenSurfaceMaterial ??= new StandardMaterial3D
-                    {
-                        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                        AlbedoColor = new Color(1, 1, 1, 0)
-                    };
-                    mesh.SetSurfaceOverrideMaterial(surface, _hiddenSurfaceMaterial);
-                }
-            }
         }
         internal CharacterSkinLiquidTextures? SkinLiquid
         {
@@ -428,27 +322,6 @@ internal static partial class CharacterModel
             return previous is null || current is null || previous.Name != current.Name || !previous.Bytes.AsSpan().SequenceEqual(current.Bytes);
         }
 
-        private Dictionary<ShaderMaterial, int>? _hairDyeMaterials;
-
-        internal void RefreshHairDye(CharacterAppearanceSettings? previous)
-        {
-            if (_hairDyeMaterials is null)
-                return;
-
-            foreach (var (shader, part) in _hairDyeMaterials)
-            {
-                var before = previous?.HairDyes.GetValueOrDefault(part);
-                var after = AppearanceSettings?.HairDyes.GetValueOrDefault(part);
-                if (ReferenceEquals(before, after))
-                    continue;
-
-                if (before is { Stops.Length: > 1 } && after is { Stops.Length: > 1 })
-                    shader.SetShaderParameter("hair_dye", HairDyeTexture(after));
-                else
-                    foreach (var update in _paletteMaterialUpdates[shader])
-                        update();
-            }
-        }
 
         private void RefreshPaletteChannel(int offset)
         {
@@ -473,7 +346,6 @@ internal static partial class CharacterModel
                     var material = mesh.Mesh.SurfaceGetMaterial(surface);
                     if (material is ShaderMaterial shader)
                     {
-                        _hairDyeMaterials?.Remove(shader);
                         highlights?.Remove(shader);
                     }
                     if (!_paletteMaterialUpdates.Remove(material, out var removed))
@@ -497,36 +369,6 @@ internal static partial class CharacterModel
             _textures.Clear();
             _generatedSkin?.Clear();
             RefreshPaletteChannel(CardSkinColorOffset);
-        }
-
-        internal void RefreshSkinDecals(ImmutableArray<SkinDecal> previous, ImmutableArray<SkinDecal> current)
-        {
-            if (previous != current)
-                _decalPainter?.Update(current);
-        }
-
-        private SkinDecalPainter? SkinDecals(SkinDecalRegion region)
-        {
-            if (SharedSkin is not null)
-                return SharedSkin.SkinDecals(region);
-
-            var layers = AppearanceSettings?.Decals ?? [];
-            if (!EditSkinDecals && !ContainsRegion())
-                return null;
-
-            _decalPainter ??= new(_overrides);
-            _decalPainter.Update(layers);
-
-            return _decalPainter;
-
-            bool ContainsRegion()
-            {
-                foreach (var layer in layers)
-                    if (layer.Region == region)
-                        return true;
-
-                return false;
-            }
         }
 
         public void RefreshPalette(ReadOnlySpan<byte> cardFields, bool tanChanged)
@@ -646,9 +488,8 @@ internal static partial class CharacterModel
         {
             var (textures, surface) = source;
             var (toon, outline, glossFrame, drawPass) = options;
-            var stencil = options.FaceHairFeature == FaceThroughHair.None ? surface.Stencil : FaceHairStencil(options.FaceHairFeature);
+            var stencil = surface.Stencil;
             bool track = options.Track;
-            var dye = surface.DyePart < 0 ? null : AppearanceSettings?.HairDyes.GetValueOrDefault(surface.DyePart);
             if (CharacterFaceEffects.IsEffectMaterial(native.Name))
             {
                 ImageTexture? effectTexture = null;
@@ -712,6 +553,8 @@ internal static partial class CharacterModel
                             using StringName parameter = uniform;
                             detail.SetShaderParameter(parameter, fresh.GetShaderParameter(parameter));
                         }
+
+                        OrderedCharacterMesh.InvalidatePasses();
                     });
                 }
 
@@ -726,7 +569,7 @@ internal static partial class CharacterModel
             {
                 _ when skinTexture is not null => (skinTexture, _skin, Palette.Skin),
                 // AAU archive rules match the original member name case-sensitively.
-                "kami" => ("A00_20_00_00_00.tga", HairTint(dye), Palette.Hair),
+                "kami" => ("A00_20_00_00_00.tga", _hair, Palette.Hair),
                 "kutibil" => ($"{_prefix}_14_00_00_{_lipColor:D2}.tga", Colors.White, Palette.None),
                 "megane_00" when native.Name.StartsWith("AS00_", StringComparison.Ordinal) => ("", _glasses, Palette.None),
                 "mayu" => ("", _brows, Palette.None),
@@ -819,16 +662,8 @@ internal static partial class CharacterModel
                 }
             }
 
-            var region = layer.Palette == Palette.Skin ? SkinDecal.RegionForPart(part) : null;
-            var skinDecals = texture is not null && region.HasValue ? SkinDecals(region.Value) : null;
-            ImageTexture? skinLiquidOverlay = null;
             if (texture is not null && layer.Palette == Palette.Skin)
-            {
-                if (skinDecals is null)
-                    texture = ApplySkinLiquid(part, texture);
-                else if (SkinLiquid is not null)
-                    skinLiquidOverlay = ApplySkinLiquid(part, texture, overlay: true);
-            }
+                texture = ApplySkinLiquid(part, texture);
 
             int surfaceBlend = surface.Flags & SurfaceBlendMask;
             bool materialAlpha = surfaceBlend == SurfaceDefaultBlend && native.Color.A != 1f;
@@ -872,22 +707,8 @@ internal static partial class CharacterModel
                 : UnlitMaterial());
 
             CharacterStencil.ApplyCharacterPass(material, stencil, drawPass);
-            if (skinDecals is not null && material is ShaderMaterial skinShader)
-            {
-                CharacterStencil.EnableSkinDecals(skinShader);
-                skinDecals.Bind(skinShader, texture!, region!.Value);
-                if (skinLiquidOverlay is not null)
-                {
-                    skinShader.SetShaderParameter("skin_decal_liquid", skinLiquidOverlay);
-                    skinShader.SetShaderParameter("use_skin_decal_liquid", true);
-                }
-            }
-            if (dye is { Stops.Length: > 1 } && material is ShaderMaterial dyed && layered is null)
-            {
-                dyed.SetShaderParameter("use_hair_dye", true);
-                dyed.SetShaderParameter("hair_dye", HairDyeTexture(dye));
-            }
-
+            if (StageLighting && material is ShaderMaterial stageMaterial)
+                stageMaterial.SetShaderParameter("poser_response", PoserResponse(part, layer.Palette, garment));
             if (outline is { } edge && native.Color.A == 1f && (edge.Rate > 0 || edge.Limits.X > 0))
             {
                 var pass = new ShaderMaterial
@@ -994,8 +815,6 @@ internal static partial class CharacterModel
                         _paletteMaterialUpdates.Add(material, materialUpdates);
                     }
                     materialUpdates.Add(update);
-                    if (surface.DyePart >= 0 && layered is null && material is ShaderMaterial hairShader)
-                        (_hairDyeMaterials ??= [])[hairShader] = surface.DyePart;
                 }
             }
 
@@ -1022,6 +841,28 @@ internal static partial class CharacterModel
 
         private static readonly string[] GarmentShaderParameters =
             ["toon_ramp", "base_color", "sharp_decal", "decal", "use_sharp_decal", "alpha_cutoff", "opacity", "tint"];
+
+        private static readonly Vector2 PoserEyes = new(0.75f, 0);
+        private static readonly Vector2 PoserFace = new(0.45f, 0);
+        private static readonly Vector2 PoserHair = new(0.4f, 0);
+        private static readonly Vector2 PoserSkin = new(0.35f, 0);
+        private static readonly Vector2 PoserFabric = new(0.2f, 0);
+        private static readonly Vector2 PoserAccessory = new(0.2f, 0.5f);
+
+        private static Vector2 PoserResponse(string part, Palette palette, int garment)
+        {
+            return part switch
+            {
+                "mehi" or "meref" or "sirome" => PoserEyes,
+                "kao" or "kutibil" or "kuti" or "sita" or "ha" or "mayu" or "Brow" or "mege" or "matugeU" or "matugeS" or "mabuta" => PoserFace,
+                "megane_00" => PoserAccessory,
+                _ when palette == Palette.Iris => PoserEyes,
+                _ when palette == Palette.Hair => PoserHair,
+                _ when palette == Palette.Skin => PoserSkin,
+                _ when garment >= 0 => PoserFabric,
+                _ => PoserAccessory
+            };
+        }
 
         private ImageTexture? MosaicTexture(int slot)
         {
@@ -1088,11 +929,6 @@ internal static partial class CharacterModel
             {
                 foreach (StringName parameter in GarmentShaderParameters)
                     shader.SetShaderParameter(parameter, replacement.GetShaderParameter(parameter));
-                if (source.Surface.DyePart >= 0)
-                {
-                    shader.SetShaderParameter("use_hair_dye", replacement.GetShaderParameter("use_hair_dye"));
-                    shader.SetShaderParameter("hair_dye", replacement.GetShaderParameter("hair_dye"));
-                }
             }
             OrderedCharacterMesh.SetOutline(currentMaterial, OrderedCharacterMesh.Outline(updated));
         }
@@ -1164,7 +1000,7 @@ internal static partial class CharacterModel
             return OrderedUnlitMaterial(native.Name, texture, texture is null ? Colors.Transparent : tint, new(UnlitDrawMode.Alpha, false, surface.TwoSided, 0f));
         }
 
-        private ImageTexture ApplySkinLiquid(string part, ImageTexture texture, float opacity = 1, bool overlay = false)
+        private ImageTexture ApplySkinLiquid(string part, ImageTexture texture, float opacity = 1)
         {
             if (SkinLiquid is null)
             {
@@ -1178,7 +1014,7 @@ internal static partial class CharacterModel
             return SkinLiquid.Texture(
                 part,
                 texture,
-                new(skin, shadow, opacity, overlay));
+                new(skin, shadow, opacity));
         }
 
         private ShaderMaterial? ReflectionMaterial(XxMaterial native, XxSurface surface, ImageTexture? mask, Dictionary<string, byte[]> textures)
@@ -1283,8 +1119,7 @@ internal static partial class CharacterModel
                     ramp = SkinRamp(material, native.Name);
                     break;
                 case Palette.Hair:
-                    var dye = surface.DyePart < 0 ? null : AppearanceSettings?.HairDyes.GetValueOrDefault(surface.DyePart);
-                    var hairTint = RampFloor(HairTint(dye));
+                    var hairTint = RampFloor(_hair);
                     ramp = ArchiveTexture(
                         MakerTextures,
                         "aa00_20_00_00.bmp",
@@ -1358,11 +1193,6 @@ internal static partial class CharacterModel
             return material;
         }
 
-        private Color HairTint(HairDye? dye)
-        {
-            return dye is null ? _hair : dye.Stops.Length == 1 ? ReadAppearanceColor(dye.Stops[0].Color) : Colors.White;
-        }
-
         private ImageTexture? SkinRamp(ShaderMaterial material, string materialName)
         {
             var tint = RampFloor(_skin, skin: true);
@@ -1407,7 +1237,7 @@ internal static partial class CharacterModel
                 return;
             }
 
-            var gloss = _overrides?.FindTexture(native.Gloss) is { } glossReplacement ? Decode(glossReplacement.Name, glossReplacement.Bytes) : null;
+            var gloss = _overrides?.FindTexture(native.Gloss) is { } glossReplacement ? DecodeGloss(glossReplacement.Name, glossReplacement.Bytes) : null;
             bool useHairHighlight = gloss is null && native.Gloss.StartsWith("Asp00_20_00_00_00", StringComparison.OrdinalIgnoreCase);
             bool editable = useHairHighlight && _overrides?.HasLiveSliders == true;
             var shared = SharedSkin ?? this;
@@ -1416,7 +1246,7 @@ internal static partial class CharacterModel
 
             if (gloss is null || editable)
             {
-                var original = textures.TryGetValue(native.Gloss, out var embedded) ? Decode(native.Gloss, embedded) : null;
+                var original = textures.TryGetValue(native.Gloss, out var embedded) ? DecodeGloss(native.Gloss, embedded) : null;
                 if (editable)
                     (shared._hairHighlightMaterials ??= []).Add(material, original);
                 gloss ??= original;
@@ -1426,7 +1256,7 @@ internal static partial class CharacterModel
                 return;
 
             if (gloss is not null)
-                material.SetShaderParameter("gloss_map", gloss);
+                BindGlossMap(material, gloss);
             material.SetShaderParameter("gloss_mode", (int)ShaderGlossMode.Specular);
             material.SetShaderParameter("gloss_color", Rgb(native.Specular));
             material.SetShaderParameter("gloss_power", MathF.Max(native.Power, MinimumGlossPower));
@@ -1439,11 +1269,29 @@ internal static partial class CharacterModel
             }
         }
 
+        private const string UnusedBitmapAlpha = "unused_bitmap_alpha";
+
+        private ImageTexture? DecodeGloss(string name, byte[] pixels)
+        {
+            var texture = Decode(name, pixels);
+            if (StageLighting && texture is not null && CharacterBitmap.HasUnusedAlpha(pixels))
+                texture.SetMeta(UnusedBitmapAlpha, true);
+
+            return texture;
+        }
+
+        private void BindGlossMap(ShaderMaterial material, ImageTexture? texture)
+        {
+            material.SetShaderParameter("gloss_map", texture is null ? default(Variant) : texture);
+            if (StageLighting)
+                material.SetShaderParameter("poser_opaque_gloss", texture?.HasMeta(UnusedBitmapAlpha) == true);
+        }
+
         private ImageTexture? HairHighlight()
         {
             if (!_hairGlossRead)
             {
-                _hairGloss = _overrides?.FindHairHighlight() is { } replacement ? Decode(replacement.Name, replacement.Bytes) : null;
+                _hairGloss = _overrides?.FindHairHighlight() is { } replacement ? DecodeGloss(replacement.Name, replacement.Bytes) : null;
                 _hairGlossRead = true;
             }
 
@@ -1460,7 +1308,7 @@ internal static partial class CharacterModel
 
             var highlight = HairHighlight();
             foreach (var (material, original) in _hairHighlightMaterials)
-                material.SetShaderParameter("gloss_map", (highlight ?? original) is { } texture ? texture : default(Variant));
+                BindGlossMap(material, highlight ?? original);
         }
 
         internal void BindHairGlossProjection(Material material, CharacterRig rig, XxHairGloss settings)

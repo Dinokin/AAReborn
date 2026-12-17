@@ -15,13 +15,12 @@ public static partial class RosterCard
 
     internal sealed record AssetFooter(int BlobStart, int CompressedLength);
 
-    internal static byte[] WriteStandalone(RosterMember member, ReadOnlySpan<byte> preview, ReadOnlySpan<byte> aauChunk, ReadOnlySpan<byte> compressedAssets)
+    internal static byte[] WriteStandalone(ReadOnlySpan<byte> preview, ReadOnlySpan<byte> native, ReadOnlySpan<byte> aauChunk, ReadOnlySpan<byte> compressedAssets)
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        WriteAppearancePreview(writer, member, preview, aauChunk);
+        WriteCardPreview(writer, preview, aauChunk);
         int nativeStart = (int)stream.Length;
-        var native = member.NativeCard!.AsSpan(preview.Length);
         writer.Write(native);
         if (!aauChunk.IsEmpty)
         {

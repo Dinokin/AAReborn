@@ -7,7 +7,7 @@ public partial class CreatorScreen
 {
     private static readonly CreatorSection[] FaceSections = [CreatorSection.Shape, CreatorSection.Eyes, CreatorSection.Brows, CreatorSection.Details];
     private static readonly CreatorSection[] HairSections = [CreatorSection.Style];
-    private static readonly CreatorSection[] ClothingSections = [CreatorSection.Outfit, CreatorSection.Colors, CreatorSection.Meshes, CreatorSection.Accessories];
+    private static readonly CreatorSection[] ClothingSections = [CreatorSection.Outfit, CreatorSection.Colors];
     private static readonly CreatorSection[] PersonalitySections = [CreatorSection.Character, CreatorSection.Traits, CreatorSection.Preferences];
     private static readonly CreatorSection[] AauSections = [CreatorSection.Sliders, CreatorSection.FileOverrides, CreatorSection.Styles, CreatorSection.Modules];
     private static readonly CreatorSection[] IdentitySections = [CreatorSection.Profile];
@@ -85,8 +85,6 @@ public partial class CreatorScreen
             StretchMode = TextureRect.StretchModeEnum.Scale
         };
         AddChild(_preview);
-        _preview.SkinDecalEdited += PlaceSkinDecal;
-        _preview.SkinDecalDragEnded += EndContinuousEdit;
         _previewBackdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var filePanel = new PanelContainer { Position = new(FloatingInset, FloatingInset) };
         AddChild(filePanel);
@@ -130,13 +128,6 @@ public partial class CreatorScreen
         previewTools.OffsetTop = -FloatingInset;
         previewTools.OffsetBottom = -FloatingInset;
         previewTools.AddThemeConstantOverride("separation", PropertiesSeparation);
-        _decalPlacementHint = Text(previewTools, "");
-        _decalPlacementHint.Name = "DecalPlacementHint";
-        _decalPlacementHint.Visible = false;
-        _decalPlacementHint.MouseFilter = MouseFilterEnum.Ignore;
-        _decalPlacementHint.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
-        _decalPlacementHint.AddThemeStyleboxOverride("normal", Chrome());
-        _decalPlacementHint.AddThemeColorOverride("font_color", Accent);
         var cameraPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
         previewTools.AddChild(cameraPanel);
         var camera = ToolbarRow(cameraPanel);
@@ -171,10 +162,6 @@ public partial class CreatorScreen
             _clothingState = _clothingStatePicker.GetItemId(selectedIndex);
             PhotoChanged();
             QueuePreview();
-            if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
-            {
-                RefreshClothingOptions();
-            }
         };
         BuildPreviewMotionControls(footer);
         _status = Text(this, "");

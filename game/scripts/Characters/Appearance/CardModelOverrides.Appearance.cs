@@ -14,19 +14,10 @@ internal sealed partial class CardModelOverrides
     private const string SkinTextureArchive = "jg2e03_00_00";
     private static readonly byte[] EmptyTan = Convert.FromHexString("424D7E000000000000007A0000006C0000000100000001000000010018000000000004000000130B0000130B00000000000000000000424752730000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000");
 
-    internal CharacterAppearanceSettings? Appearance
-    {
-        get; private set;
-    }
     internal const uint DefaultTanColor = 0xff8c4b2a;
     internal AauTanEdits TanEdits { get; set; }
     private string TanName => TanEdits.Name ?? _metadata.Tan;
     internal uint CustomTanColor => TanEdits.Color ?? (_metadata.HasTanColor ? _metadata.TanColor : DefaultTanColor);
-
-    internal void SetAppearance(CharacterAppearanceSettings? appearance)
-    {
-        Appearance = appearance;
-    }
 
     internal ArchiveMember ResolveArchive(string pack, string member)
     {

@@ -6,7 +6,6 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 public partial class CharacterPreview
 {
     private ModelRuleGizmo? _ruleGizmo;
-    private int _accessoryGizmoIndex = -1;
     private CreatorRuleTarget? _gizmoTarget;
     private CreatorRuleTarget? _mirrorDragTarget;
     private List<CreatorRuleTarget>? _wildcardSources;
@@ -29,11 +28,6 @@ public partial class CharacterPreview
     private void HoverEditorHandles(Vector2? point)
     {
         _editorHoverPoint = point;
-        if (_editingDecal is not null)
-        {
-            HoverSkinDecal();
-            point = null;
-        }
         if (_photoMarkers is { Visible: true })
         {
             JointMarkers.Hover(point, _photoMarkers);
@@ -55,7 +49,6 @@ public partial class CharacterPreview
     internal bool ConfigureRuleGizmo(AauModelRule? rule, ModelRuleTool tool)
     {
         FinishRuleDrag();
-        _accessoryGizmoIndex = -1;
         _gizmoTarget = rule is null || _model is null ? null : ResolveRuleTarget(rule);
         _gizmoTool = tool;
         if (_gizmoTarget is null)
@@ -78,21 +71,6 @@ public partial class CharacterPreview
 
         _ruleGizmo = new() { Name = "ModelRuleGizmo" };
         _viewport.AddChild(_ruleGizmo);
-    }
-
-    internal void ConfigureAccessoryGizmo(int index, ModelRuleTool tool)
-    {
-        FinishRuleDrag();
-        _gizmoTarget = null;
-        _accessoryGizmoIndex = index;
-        _gizmoTool = tool;
-        EnsureRuleGizmo();
-        UpdateRuleGizmo();
-    }
-
-    internal void PreviewAccessoryTransform(CharacterAccessory item)
-    {
-        AccessoryAt(_accessoryGizmoIndex)?.Apply(item);
     }
 
     internal void SetMirrorDragTarget(AauModelRule source, string counterpart, Func<CreatorRuleTarget?> renderPair)
@@ -159,21 +137,6 @@ public partial class CharacterPreview
             PresentTransformGizmo(anchor, current.GetEuler());
             return;
         }
-        if (_accessoryGizmoIndex >= 0)
-        {
-            if (AccessoryAt(_accessoryGizmoIndex) is { } mount)
-            {
-                FlushRuleDrag();
-                PresentTransformGizmo(mount.GizmoTransform, mount.Item.Rotation * (Mathf.Pi / 180f));
-            }
-            else
-            {
-                FinishRuleDrag();
-                _ruleGizmo!.Hide();
-            }
-            return;
-        }
-
         if (_gizmoTarget is null || _ruleGizmo is null)
             return;
 
@@ -266,7 +229,7 @@ public partial class CharacterPreview
         var pixel = position * (Vector2)_viewport.Size / Size;
         if (pressed)
         {
-            if ((_gizmoTarget is null && _accessoryGizmoIndex < 0 && PhotoBone is null) || !_ruleGizmo!.BeginDrag(pixel))
+            if ((_gizmoTarget is null && PhotoBone is null) || !_ruleGizmo!.BeginDrag(pixel))
                 return false;
 
             _dragDelta = Vector3.Zero;

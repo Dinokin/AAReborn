@@ -235,7 +235,7 @@ internal sealed class OriginalPersonalityCatalog
         int minimumColumns = registered ? RegisteredColumnCount : BaseColumnCount;
         foreach (string[] columns in Rows(bytes))
         {
-            if (columns.Length < minimumColumns || ReadId(columns[idColumn]) is not { } id ||
+            if (columns.Length < minimumColumns || ReadId(columns[idColumn]) is not { } id || id > byte.MaxValue ||
                 registered != (id >= BasePersonalityCount) || ReadId(columns[genderColumn]) is not { } gender || gender is not (0 or 1) ||
                 registered && (ReadId(columns[2]) != 0 || ReadId(columns[3]) != 0) ||
                 !IsFileName(columns[voiceColumn]))

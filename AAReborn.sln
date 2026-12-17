@@ -4,18 +4,28 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AAReborn", "AAReborn.csproj", "{335AC6BD-43C1-45B6-85A2-60AB82C44031}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "AAReborn.Native", "native\aareborn\AAReborn.Native.vcxproj", "{96D58398-7626-4DB2-B239-B52E45D22DBC}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
+		Debug|x64 = Debug|x64
 		ExportDebug|Any CPU = ExportDebug|Any CPU
 		ExportRelease|Any CPU = ExportRelease|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{335AC6BD-43C1-45B6-85A2-60AB82C44031}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{335AC6BD-43C1-45B6-85A2-60AB82C44031}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{335AC6BD-43C1-45B6-85A2-60AB82C44031}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{335AC6BD-43C1-45B6-85A2-60AB82C44031}.Debug|x64.Build.0 = Debug|Any CPU
 		{335AC6BD-43C1-45B6-85A2-60AB82C44031}.ExportDebug|Any CPU.ActiveCfg = ExportDebug|Any CPU
 		{335AC6BD-43C1-45B6-85A2-60AB82C44031}.ExportDebug|Any CPU.Build.0 = ExportDebug|Any CPU
 		{335AC6BD-43C1-45B6-85A2-60AB82C44031}.ExportRelease|Any CPU.ActiveCfg = ExportRelease|Any CPU
 		{335AC6BD-43C1-45B6-85A2-60AB82C44031}.ExportRelease|Any CPU.Build.0 = ExportRelease|Any CPU
+		{96D58398-7626-4DB2-B239-B52E45D22DBC}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{96D58398-7626-4DB2-B239-B52E45D22DBC}.Debug|x64.ActiveCfg = Debug|x64
+		{96D58398-7626-4DB2-B239-B52E45D22DBC}.Debug|x64.Build.0 = Debug|x64
+		{96D58398-7626-4DB2-B239-B52E45D22DBC}.ExportDebug|Any CPU.ActiveCfg = Debug|x64
+		{96D58398-7626-4DB2-B239-B52E45D22DBC}.ExportRelease|Any CPU.ActiveCfg = Debug|x64
 	EndGlobalSection
 EndGlobal

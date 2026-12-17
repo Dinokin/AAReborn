@@ -114,9 +114,6 @@ public partial class CharacterPreview
         PhotoPhysicsPaused = paused;
         PhysicsServer3D.SpaceSetActive(_viewport.FindWorld3D().Space, !paused);
         SetModelPhysicsPaused(paused);
-        if (_accessoryMounts is not null)
-            foreach (var mount in _accessoryMounts)
-                mount?.SetPhysicsProcess(!paused && mount.Item.Physics);
     }
 
     private void SetModelPhysicsPaused(bool paused)

@@ -1,7 +1,7 @@
 using System.Globalization;
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
+using Godot;
 
 namespace AAReborn.Ui.Campus;
 
@@ -17,23 +17,19 @@ public partial class CampusMap : Control
     private const float MarkerPivotFraction = 0.5f;
     private const float MarkerPulseAmplitude = 0.25f;
     private const float MarkerPulseFrequency = 5.0f;
-    private static readonly Color UnavailableRoomShade = new(
-        0,
-        0,
-        0,
-        0.55f);
-    private static readonly Color UnavailableRoomName = new(0.5f, 0.5f, 0.5f);
 
-    private sealed record RoomTile(TextureButton Button, ColorRect Shade, OriginalCampusSprite Sprite);
+    private static readonly Color UnavailableRoomShade = new(0, 0, 0, 0.55f);
+
+    private static readonly Color UnavailableRoomName = new(0.5f, 0.5f, 0.5f);
+    private readonly Dictionary<int, TextureRect> _meetingMarkers = [];
 
     private readonly Dictionary<int, RoomTile> _rooms = [];
-    private readonly Dictionary<int, TextureRect> _meetingMarkers = [];
+    private bool _built;
     private TextureRect? _focusBackground;
-    private TextureRect? _roomName;
     private TextureRect? _focusGlow;
     private TextureRect? _marker;
-    private bool _built;
     private float _markerTime;
+    private TextureRect? _roomName;
 
     internal event Action<int>? RoomSelected;
     internal event Action<bool>? Closed;
@@ -47,12 +43,11 @@ public partial class CampusMap : Control
     internal void Open(int currentRoomId, Func<int, bool> canNavigate, Func<int, bool> hasMeeting, bool allowCurrent = false)
     {
         if (!_built)
-        {
             Build();
-        }
 
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
-        foreach (var (room, tile) in _rooms)
+
+        foreach ((int room, RoomTile tile) in _rooms)
         {
             bool isCurrentRoom = room == currentRoomId;
             bool unavailable = (!isCurrentRoom || allowCurrent) && !canNavigate(room);
@@ -62,17 +57,16 @@ public partial class CampusMap : Control
             tile.Shade.Visible = unavailable;
         }
 
-        foreach (var (room, marker) in _meetingMarkers)
+        foreach ((int room, TextureRect marker) in _meetingMarkers)
             marker.Visible = hasMeeting(room);
 
         if (_marker is not null)
         {
             _markerTime = 0;
-            _marker.Visible = _rooms.TryGetValue(currentRoomId, out var tile);
+            _marker.Visible = _rooms.TryGetValue(currentRoomId, out RoomTile? tile);
+
             if (tile is not null)
-            {
                 _marker.Position = tile.Sprite.Bounds.GetCenter() - _marker.PivotOffset;
-            }
 
             _marker.Scale = Vector2.One * MarkerInitialScale;
         }
@@ -91,14 +85,10 @@ public partial class CampusMap : Control
     public override void _Input(InputEvent inputEvent)
     {
         if (MenuShortcuts.IsQuitShortcut(inputEvent))
-        {
             return;
-        }
 
         if (!IsVisibleInTree() || (!inputEvent.IsActionPressed("menu_back") && !inputEvent.IsActionPressed("ui_cancel")))
-        {
             return;
-        }
 
         GetViewport().SetInputAsHandled();
         Cancel(inputEvent is InputEventMouse);
@@ -108,8 +98,8 @@ public partial class CampusMap : Control
     {
         // The native map pulses its location star around the center of the room tile.
         _markerTime += (float)delta;
-        var marker = _marker!;
-        var scale = Vector2.One;
+        TextureRect marker = _marker!;
+        Vector2 scale = Vector2.One;
         float phase = _markerTime * MarkerPulseFrequency;
         float pulse = 1.0f + MarkerPulseAmplitude * Mathf.Sin(phase);
         marker.Scale = scale * pulse;
@@ -118,25 +108,14 @@ public partial class CampusMap : Control
     private void Build()
     {
         _built = true;
-        var sprites = OriginalCampusLayouts.ReadMap(Assets.Instance.ReadMember);
-        if (!sprites.TryGetValue("BG", out var background) ||
-            !sprites.TryGetValue("SEL_RETURN", out var back) ||
-            Assets.Instance.Texture(background.File) is not { } backgroundTexture)
+        Dictionary<string, OriginalCampusSprite> sprites = OriginalCampusLayouts.ReadMap(Assets.Instance.ReadMember);
+
+        if (!sprites.TryGetValue("BG", out OriginalCampusSprite? background) || !sprites.TryGetValue("SEL_RETURN", out OriginalCampusSprite? back) || Assets.Instance.Texture(background.File) is not { } backgroundTexture)
         {
-            var notice = new Label
-            {
-                Text = "The campus map could not be loaded.",
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
+            var notice = new Label { Text = "The campus map could not be loaded.", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             AddChild(notice);
             notice.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            var close = new Button
-            {
-                Text = "Back",
-                Position = new Vector2(FallbackBackX, FallbackBackY),
-                Size = new Vector2(FallbackBackWidth, FallbackBackHeight)
-            };
+            var close = new Button { Text = "Back", Position = new Vector2(FallbackBackX, FallbackBackY), Size = new Vector2(FallbackBackWidth, FallbackBackHeight) };
             AddChild(close);
             close.Pressed += CancelFromButton;
 
@@ -144,48 +123,36 @@ public partial class CampusMap : Control
         }
 
         AddArt("Background", background.Bounds).Texture = backgroundTexture;
-        foreach (var (name, sprite) in sprites)
+
+        foreach ((string name, OriginalCampusSprite sprite) in sprites)
         {
             if (name.Length != RoomSpriteKeyLength || !name.StartsWith(RoomSpritePrefix, StringComparison.Ordinal))
-            {
                 continue;
-            }
 
-            var roomText = name.AsSpan(RoomSpritePrefix.Length);
+            ReadOnlySpan<char> roomText = name.AsSpan(RoomSpritePrefix.Length);
+
             if (!int.TryParse(roomText, CultureInfo.InvariantCulture, out int room))
-            {
                 continue;
-            }
 
-            var button = AddButton(name, sprite.Bounds);
-            var shade = new ColorRect
-            {
-                Color = UnavailableRoomShade,
-                Size = sprite.Bounds.Size,
-                MouseFilter = MouseFilterEnum.Ignore,
-                Visible = false,
-            };
+            TextureButton button = AddButton(name, sprite.Bounds);
+            var shade = new ColorRect { Color = UnavailableRoomShade, Size = sprite.Bounds.Size, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
             button.AddChild(shade);
             var tile = new RoomTile(button, shade, sprite);
             _rooms.Add(room, tile);
             button.Draw += RefreshRoomPreview;
+
             button.Pressed += () =>
             {
                 if (IsVisibleInTree() && !button.Disabled)
-                {
                     RoomSelected?.Invoke(room);
-                }
             };
         }
 
-        var backButton = AddButton("Back", back.Bounds);
+        TextureButton backButton = AddButton("Back", back.Bounds);
         backButton.AccessibilityName = "Back";
         backButton.Pressed += CancelFromButton;
-        var glow = new CanvasItemMaterial
-        {
-            BlendMode = CanvasItemMaterial.BlendModeEnum.Add
-        };
-        var backGlow = AddArt("BackGlow", back.Bounds);
+        var glow = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+        TextureRect backGlow = AddArt("BackGlow", back.Bounds);
         backGlow.Texture = Assets.Instance.Texture(back.File);
         backGlow.Material = glow;
         ButtonHighlight.Bind(backButton, backGlow);
@@ -195,17 +162,14 @@ public partial class CampusMap : Control
         _roomName = AddArt("RoomName", emptyBounds);
         _focusGlow = AddArt("FocusGlow", emptyBounds);
         _focusGlow.Material = glow;
-        if (sprites.TryGetValue("FOCUSBG", out var focus))
-        {
+
+        if (sprites.TryGetValue("FOCUSBG", out OriginalCampusSprite? focus))
             _focusBackground.Texture = Assets.Instance.Texture(focus.File);
-        }
 
-        if (sprites.TryGetValue("SEL_MAP", out var highlight))
-        {
+        if (sprites.TryGetValue("SEL_MAP", out OriginalCampusSprite? highlight))
             _focusGlow.Texture = Assets.Instance.Texture(highlight.File);
-        }
 
-        if (sprites.TryGetValue("NOW_MAP", out var now))
+        if (sprites.TryGetValue("NOW_MAP", out OriginalCampusSprite? now))
         {
             _marker = AddArt("CurrentRoom", now.Bounds);
             _marker.Texture = Assets.Instance.Texture(now.File);
@@ -215,11 +179,12 @@ public partial class CampusMap : Control
         // 4B9B20 shows the authored COMEHERE sprite for each active reservation room.
         foreach (int room in _rooms.Keys)
         {
-            string markerName = $"COMEHERE_{room:D2}";
-            if (!sprites.TryGetValue(markerName, out var sprite))
+            var markerName = $"COMEHERE_{room:D2}";
+
+            if (!sprites.TryGetValue(markerName, out OriginalCampusSprite? sprite))
                 continue;
 
-            var marker = AddArt(markerName, sprite.Bounds);
+            TextureRect marker = AddArt(markerName, sprite.Bounds);
             marker.Texture = Assets.Instance.Texture(sprite.File);
             _meetingMarkers.Add(room, marker);
         }
@@ -227,15 +192,13 @@ public partial class CampusMap : Control
 
     private void CancelFromButton()
     {
-        Cancel(hideFocus: GetViewport().GuiGetFocusOwner()?.HasFocus(ignoreHiddenFocus: true) != true);
+        Cancel(GetViewport().GuiGetFocusOwner()?.HasFocus(true) != true);
     }
 
     private void Cancel(bool hideFocus)
     {
         if (!IsVisibleInTree())
-        {
             return;
-        }
 
         Close();
         Closed?.Invoke(hideFocus);
@@ -244,30 +207,31 @@ public partial class CampusMap : Control
     private void RefreshRoomPreview()
     {
         if (_roomName is null)
-        {
             return;
-        }
 
         RoomTile? tile = null;
-        foreach (var candidate in _rooms.Values)
+
+        foreach (RoomTile candidate in _rooms.Values)
         {
             if (candidate.Button.IsHovered())
             {
                 tile = candidate;
+
                 break;
             }
-            if (tile is null && candidate.Button.HasFocus(ignoreHiddenFocus: true))
+
+            if (tile is null && candidate.Button.HasFocus(true))
                 tile = candidate;
         }
+
         _focusBackground!.Visible = tile is not null;
         _roomName.Visible = tile is not null;
         _focusGlow!.Visible = tile is not null && !tile.Shade.Visible;
-        if (tile is null)
-        {
-            return;
-        }
 
-        var bounds = tile.Sprite.Bounds;
+        if (tile is null)
+            return;
+
+        Rect2 bounds = tile.Sprite.Bounds;
         _focusBackground.Position = _roomName.Position = _focusGlow.Position = bounds.Position;
         _focusBackground.Size = _roomName.Size = _focusGlow.Size = bounds.Size;
         _roomName.Texture = Assets.Instance.Texture(tile.Sprite.File);
@@ -276,15 +240,7 @@ public partial class CampusMap : Control
 
     private TextureRect AddArt(string name, Rect2 bounds)
     {
-        var art = new TextureRect
-        {
-            Name = name,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            MouseFilter = MouseFilterEnum.Ignore,
-            Position = bounds.Position,
-            Size = bounds.Size,
-        };
+        var art = new TextureRect { Name = name, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore, Position = bounds.Position, Size = bounds.Size };
         AddChild(art);
 
         return art;
@@ -292,15 +248,11 @@ public partial class CampusMap : Control
 
     private TextureButton AddButton(string name, Rect2 bounds)
     {
-        var button = new TextureButton
-        {
-            Name = name,
-            IgnoreTextureSize = true,
-            Position = bounds.Position,
-            Size = bounds.Size,
-        };
+        var button = new TextureButton { Name = name, IgnoreTextureSize = true, Position = bounds.Position, Size = bounds.Size };
         AddChild(button);
 
         return button;
     }
+
+    private sealed record RoomTile(TextureButton Button, ColorRect Shade, OriginalCampusSprite Sprite);
 }

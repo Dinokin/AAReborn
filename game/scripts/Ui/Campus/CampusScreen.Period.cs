@@ -26,14 +26,23 @@ public partial class CampusScreen
         }
     }
 
-    internal bool CanSaveSnapshot()
-    {
+    internal bool CanSaveSnapshot() =>
         // DEVIATION: AAU can save during period changes; AAReborn waits for the campus controls. Reason: resume a playable state.
-        return IsVisibleInTree() && CanProcess() && ReadControlAvailability() is { RoomReady: true, Locks: CampusControlLock.None } &&
-            _world.PlayerLocation.Room == _room.PresentedRoom && !RoomProjectionPending && !ForcedTravel && !_terminalRequestPending && _clubPicker is null && _clothesSelector is null &&
-            _activities.IncomingGroup is null && _activities.Outing is null && _activityPresentation is null && _manualFight is null &&
-            _autonomy is { IsPlayerSlapRecovering: false, CanCaptureCheckpoint: true } && GameSession.Instance.Modules?.HasActiveInteraction != true;
-    }
+        IsVisibleInTree() &&
+        CanProcess() &&
+        ReadControlAvailability() is { RoomReady: true, Locks: CampusControlLock.None } &&
+        _world.PlayerLocation.Room == _room.PresentedRoom &&
+        !RoomProjectionPending &&
+        !ForcedTravel &&
+        !_terminalRequestPending &&
+        _clubPicker is null &&
+        _clothesSelector is null &&
+        _activities.IncomingGroup is null &&
+        _activities.Outing is null &&
+        _activityPresentation is null &&
+        _manualFight is null &&
+        _autonomy is { IsPlayerSlapRecovering: false, CanCaptureCheckpoint: true } &&
+        GameSession.Instance.Modules?.HasActiveInteraction != true;
 
     private void StartPeriod(CampusPeriod period)
     {
@@ -43,7 +52,7 @@ public partial class CampusScreen
 
     private bool TickPeriodClock(double delta)
     {
-        var timing = ReadPeriodTiming();
+        CampusPeriodTiming timing = ReadPeriodTiming();
         bool playerEncounterActive = !timing.Timed && _autonomy?.ReadAiActivity(_details.PlayerSeat).IsEncounterActive == true;
 
         return _periodClock.Tick(delta, timing, playerEncounterActive);
@@ -53,6 +62,6 @@ public partial class CampusScreen
     {
         double deadline = CampusPeriodClock.SecondsPerMinute * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble();
 
-        return new(TimedPeriod, deadline);
+        return new CampusPeriodTiming(TimedPeriod, deadline);
     }
 }

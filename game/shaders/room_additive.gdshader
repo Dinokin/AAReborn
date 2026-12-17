@@ -13,5 +13,5 @@ void fragment() {
 	vec3 additive_source = room_rgb + overlay_rgb;
 	vec3 maximum_rgb = vec3(1.0);
 	vec3 lit = min(additive_source, maximum_rgb);
-	ALBEDO = OUTPUT_IS_SRGB ? lit : srgb_to_linear(lit);
+	ALBEDO = srgb_to_linear(lit);
 }

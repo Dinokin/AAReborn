@@ -15,14 +15,25 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
     private static readonly StringName Decal = "decal";
     private static readonly StringName DeformedOutlineDepthParameter = "deformed_outline_depth";
     private readonly List<SurfaceDraws> _draws = [];
+    private static int _materialRevision;
+    private int _submittedRevision;
+    private float _submittedDepth;
+    private int _submittedIndex;
+    private Skin? _submittedSkin;
+    private Skeleton3D? _sortRig;
     private ArrayMesh? _submittedMesh;
     private MeshInstance3D? _shadowCaster;
     private ShaderMaterial?[] _shadowMaterials = [];
     private float[] _blendWeights = [];
+    internal static readonly StringName DrawGroup = "_aa_ordered_meshes";
+    internal static ulong TreeRevision { get; private set; }
     private bool _hasHardwareCullMaterials;
     private bool _mirrored;
 
-    private sealed record SurfaceDraws(MeshInstance3D Color, MeshInstance3D? Outline);
+    private sealed record SurfaceDraws(MeshInstance3D Color, MeshInstance3D? Outline)
+    {
+        internal Material? Material { get; set; }
+    }
 
     internal XxSortedDraw? SortedDraw
     {
@@ -40,7 +51,7 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
     }
     internal XxMeshStencil Stencil
     {
-        get; set;
+        get; init;
     }
     internal bool CastsNativeShadow
     {
@@ -50,6 +61,15 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
 
     public override void _Notification(int what)
     {
+        if (what == NotificationEnterTree)
+            AddToGroup(DrawGroup);
+
+        if ((long)what is NotificationEnterTree or NotificationExitTree)
+        {
+            _sortRig = null;
+            TreeRevision++;
+        }
+
         if (_hasHardwareCullMaterials && (long)what is NotificationTransformChanged or NotificationEnterTree)
             _mirrored = GlobalBasis.Determinant() < 0;
     }
@@ -59,8 +79,14 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         return material?.HasMeta(OrderedOutline) == true ? material.GetMeta(OrderedOutline).As<ShaderMaterial>() : material?.NextPass as ShaderMaterial;
     }
 
+    internal static void InvalidatePasses()
+    {
+        _materialRevision++;
+    }
+
     internal static void SetOutline(Material material, ShaderMaterial? outline)
     {
+        InvalidatePasses();
         if (outline is null)
             material.RemoveMeta(OrderedOutline);
         else
@@ -72,7 +98,10 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         if (SortedDraw is not { } sorted)
             return 0f;
 
-        var frame = RigFrame >= 0 && GetNodeOrNull<Skeleton3D>(Skeleton) is { } rig ? rig.GetBoneGlobalPose(RigFrame) : FrameTransform;
+        if (RigFrame >= 0 && _sortRig is null)
+            _sortRig = GetNodeOrNull<Skeleton3D>(Skeleton);
+
+        var frame = _sortRig is null ? FrameTransform : _sortRig.GetBoneGlobalPose(RigFrame);
         var boundsWorld = world * frame;
 
         return eye.DistanceTo(boundsWorld * sorted.BoundsMin) + eye.DistanceTo(boundsWorld * sorted.BoundsMax);
@@ -82,24 +111,33 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
     {
         var mesh = (ArrayMesh)Mesh;
         bool meshChanged = _submittedMesh != mesh;
+
         if (meshChanged)
             SplitSurfaces(mesh);
 
+        bool hadCaster = _shadowCaster is not null;
         UpdateShadowCaster(mesh, meshChanged, directionalShadows);
-        var skin = Skin;
-        for (int shape = 0; shape < _blendWeights.Length; shape++)
-            _blendWeights[shape] = GetBlendShapeValue(shape);
+        bool newCaster = !hadCaster && _shadowCaster is not null;
+        bool refreshMaterials = meshChanged || newCaster || _submittedRevision != _materialRevision;
+        bool reposition = meshChanged || rendererDepth != _submittedDepth || drawIndex != _submittedIndex;
+        _submittedRevision = _materialRevision;
+        _submittedDepth = rendererDepth;
+        _submittedIndex = drawIndex;
+        SyncDeformation(meshChanged || newCaster);
 
         // Godot flips the hardware cull mode for mirrored instances, while FRONT_FACING retains the rasterized orientation.
         bool useFragmentCulling = _hasHardwareCullMaterials && (detachedThumbnail || _mirrored);
-        for (int surface = 0; surface < _draws.Count; surface++)
+
+        for (var surface = 0; surface < _draws.Count; surface++)
         {
-            var draws = _draws[surface];
-            var material = GetActiveMaterial(surface);
-            bool materialChanged = draws.Color.MaterialOverride != material;
+            SurfaceDraws draws = _draws[surface];
+            Material material = GetActiveMaterial(surface);
+            bool materialChanged = draws.Material != material;
+
             if (materialChanged && !_hasHardwareCullMaterials && CharacterStencil.HasHardwareToonCulling(material))
             {
                 _hasHardwareCullMaterials = true;
+
                 if (!detachedThumbnail)
                 {
                     _mirrored = GlobalBasis.Determinant() < 0;
@@ -111,20 +149,37 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
 
             if (useFragmentCulling)
                 CharacterStencil.UseFragmentToonCulling(material);
-            if (materialChanged)
+
+            if (materialChanged || refreshMaterials)
+            {
+                draws.Material = material;
                 draws.Color.MaterialOverride = material;
 
-            if (_shadowCaster is not null)
-                SubmitShadow(surface, material);
+                if (draws.Outline is { } outline)
+                {
+                    ShaderMaterial? pass = Outline(material);
+                    outline.Visible = pass is not null;
+                    outline.MaterialOverride = pass;
+                }
+
+                if (_shadowCaster is not null)
+                    SubmitShadow(surface, material);
+            }
 
             // Godot sorts alpha instances by decreasing distance minus the sorting offset.
-            PositionDraw(draws.Color, rendererDepth + drawIndex++, skin);
-            if (draws.Outline is { } outline)
-                SubmitPass(outline, Outline(material), rendererDepth + drawIndex++, skin);
-        }
+            if (reposition)
+                draws.Color.SortingOffset = rendererDepth + drawIndex;
 
-        if (_shadowCaster is { } caster)
-            UpdateDeformation(caster, skin);
+            drawIndex++;
+
+            if (draws.Outline is null)
+                continue;
+
+            if (reposition)
+                draws.Outline.SortingOffset = rendererDepth + drawIndex;
+
+            drawIndex++;
+        }
 
         if (useFragmentCulling)
             ClearHardwareCullBinding();
@@ -224,15 +279,6 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         draw.QueueFree();
     }
 
-    private void SubmitPass(MeshInstance3D draw, ShaderMaterial? material, float offset, Skin? skin)
-    {
-        draw.Visible = material is not null;
-        if (draw.MaterialOverride != material)
-            draw.MaterialOverride = material;
-
-        PositionDraw(draw, offset, skin);
-    }
-
     private void SubmitShadow(int surface, Material? material)
     {
         var depth = _shadowMaterials[surface] ??= new ShaderMaterial
@@ -295,21 +341,42 @@ internal sealed partial class OrderedCharacterMesh : MeshInstance3D
         return draw;
     }
 
-    private void PositionDraw(MeshInstance3D draw, float offset, Skin? skin)
+    private void SyncDeformation(bool initialize)
     {
-        if (draw.SortingOffset != offset)
-            draw.SortingOffset = offset;
+        Skin? skin = Skin;
 
-        UpdateDeformation(draw, skin);
-    }
+        if (skin != _submittedSkin)
+        {
+            _submittedSkin = skin;
 
-    private void UpdateDeformation(MeshInstance3D draw, Skin? skin)
-    {
-        if (draw.Skin != skin)
-            draw.Skin = skin;
+            foreach (SurfaceDraws draws in _draws)
+            {
+                draws.Color.Skin = skin;
 
-        for (int shape = 0; shape < _blendWeights.Length; shape++)
-            if (draw.GetBlendShapeValue(shape) != _blendWeights[shape])
-                draw.SetBlendShapeValue(shape, _blendWeights[shape]);
+                if (draws.Outline is { } outline)
+                    outline.Skin = skin;
+            }
+
+            if (_shadowCaster is { } caster)
+                caster.Skin = skin;
+        }
+
+        for (var shape = 0; shape < _blendWeights.Length; shape++)
+        {
+            float weight = GetBlendShapeValue(shape);
+
+            if (!initialize && _blendWeights[shape] == weight)
+                continue;
+
+            _blendWeights[shape] = weight;
+
+            foreach (SurfaceDraws draws in _draws)
+            {
+                draws.Color.SetBlendShapeValue(shape, weight);
+                draws.Outline?.SetBlendShapeValue(shape, weight);
+            }
+
+            _shadowCaster?.SetBlendShapeValue(shape, weight);
+        }
     }
 }

@@ -24,7 +24,7 @@ public partial class CreatorScreen
         {
             BuildHairPieces(panel, _hairPartIndex, revealExpanded);
             panel.AddChild(new HSeparator());
-            BuildHairDye(_hairPartIndex);
+            ColorField("hairColor");
         }
         finally
         {
@@ -68,7 +68,7 @@ public partial class CreatorScreen
         void Add(int slot)
         {
             CloseCreatorPopover(false);
-            Change(document => document.SetExtraHair(part, pieces.Count, new(slot, 0, NeutralHairAdjustment)));
+            Change(document => document.SetExtraHair(part, pieces.Count, new(checked((byte)slot), 0, NeutralHairAdjustment)));
             _expandedHairPieces[part] = pieces.Count + 1;
             RefreshHairOptions(panel, revealExpanded: true);
         }
@@ -163,7 +163,7 @@ public partial class CreatorScreen
                 if (isBase)
                     Change(document => document.Set(field, (uint)chosen));
                 else if (chosen != slot)
-                    SetExtra(CurrentExtra() with { Slot = chosen, NativeFallback = ExtendedHairSlots.LegacyFallback });
+                    SetExtra(CurrentExtra() with { Slot = checked((byte)chosen) });
                 _expandedHairPieces[part] = rowIndex;
                 RefreshHairOptions(panel);
             }

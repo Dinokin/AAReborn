@@ -20,21 +20,8 @@ internal sealed partial class EncounterClothing : Node
 
     internal readonly record struct FootwearState(bool Socks, bool Shoes, bool SocksChanged);
 
-    internal readonly record struct Target(Node3D Model, CharacterRig Rig)
-    {
-        internal Target ForOutfit(int index)
-        {
-            return new(Model, Rig.ForOutfit(index));
-        }
-    }
-
-    internal readonly record struct SkirtCarrier(int OutfitIndex, BpsModel Physics);
-    internal sealed record Garment(MeshInstance3D[] Meshes, SkirtCarrier[] Carriers)
-    {
-        internal Garment(MeshInstance3D[] meshes) : this(meshes, [])
-        {
-        }
-    }
+    internal readonly record struct Target(Node3D Model, CharacterRig Rig);
+    internal sealed record Garment(MeshInstance3D[] Meshes, BpsModel? Carrier = null);
 
     internal FootwearState CurrentFootwear => ReadFootwear(_active.Legs);
     internal required Func<Footwear, FootwearState> ReadFootwear { private get; init; }
@@ -78,8 +65,8 @@ internal sealed partial class EncounterClothing : Node
         _legs.Add(_active.Legs, BuildLegs(target, _active.Legs));
         var skirt = _active.Skirt == HiddenSkirt ? new Garment([]) : BuildSkirt(target, _active.Skirt);
         _skirts.Add(_active.Skirt, skirt);
-        foreach (var carrier in skirt.Carriers)
-            physics.AddAccessoryCarrier(Rig.ForOutfit(carrier.OutfitIndex), carrier.Physics, true, true);
+        if (skirt.Carrier is { } carrier)
+            physics.AddAccessoryCarrier(Rig, carrier, true, true);
     }
 
     internal Change Prepare(CharacterModel.EncounterOutfit outfit)
@@ -111,8 +98,7 @@ internal sealed partial class EncounterClothing : Node
     internal bool Apply(Change change, CharacterPhysics physics)
     {
         var model = (Node3D)GetParent();
-        var oldCarriers = _skirts[_active.Skirt].Carriers;
-        var carrierChanged = !SameCarriers(oldCarriers, change.Skirt.Carriers);
+        bool carrierChanged = (_skirts[_active.Skirt].Carrier is null) != (change.Skirt.Carrier is null);
         if (change.Staging is { } stage)
             Rig.CopyLayout(stage.Rig, Rig.Skeleton.GetBoneCount());
 
@@ -129,24 +115,12 @@ internal sealed partial class EncounterClothing : Node
             Install(change.Skirt, model, GetIndex() + 1 + change.Legs.Meshes.Length);
             _skirts[change.Selection.Skirt] = change.Skirt;
             if (carrierChanged)
-                physics.ReplaceEncounterSkirts(Rig, change.Skirt.Carriers);
+                physics.ReplaceEncounterSkirt(Rig, change.Skirt.Carrier);
         }
 
         _active = change.Selection;
         change.Staging?.Model.Free();
         return carrierChanged;
-    }
-
-    private static bool SameCarriers(SkirtCarrier[] previous, SkirtCarrier[] next)
-    {
-        if (previous.Length != next.Length)
-            return false;
-
-        for (int index = 0; index < previous.Length; index++)
-            if (previous[index].OutfitIndex != next[index].OutfitIndex)
-                return false;
-
-        return true;
     }
 
     private void Store(Garment garment)
@@ -177,7 +151,7 @@ internal sealed partial class EncounterClothing : Node
         physics.ForgetSkirtPose();
         Rig.CopyLayout(next.Rig, 0);
         next.Rig = Rig;
-        physics.ReplaceEncounterSkirts(Rig, next._skirts[next._active.Skirt].Carriers);
+        physics.ReplaceEncounterSkirt(Rig, next._skirts[next._active.Skirt].Carrier);
         foreach (var node in next.BodyNodes)
         {
             if (node is CharacterChestPhysics chest)

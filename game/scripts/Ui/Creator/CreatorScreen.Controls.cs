@@ -103,7 +103,6 @@ public partial class CreatorScreen
         {
             FieldSlider(key);
         }
-        FaceThroughHairToggle(FaceThroughHair.Eyes);
     }
 
     private void BuildFaceBrows()
@@ -119,25 +118,6 @@ public partial class CreatorScreen
                     uint eyebrowColor = d.Get("eyebrowColor");
                     d.Set("hairColor", eyebrowColor);
                 }));
-        FaceThroughHairToggle(FaceThroughHair.Eyebrows);
-    }
-
-    private void FaceThroughHairToggle(FaceThroughHair feature)
-    {
-        var check = new CheckBox { Text = "Show through hair", ButtonPressed = ((Document.Appearance?.VisibleThroughHair ?? FaceThroughHair.None) & feature) != 0 };
-        _properties.AddChild(check);
-        check.Toggled += SetVisible;
-
-        void SetVisible(bool enabled)
-        {
-            Change(UpdateAppearance);
-
-            void UpdateAppearance(CreatorDocument document)
-            {
-                var appearance = document.Appearance ?? new CharacterAppearanceSettings();
-                document.Appearance = appearance with { VisibleThroughHair = enabled ? appearance.VisibleThroughHair | feature : appearance.VisibleThroughHair & ~feature };
-            }
-        }
     }
 
     private void BuildFaceDetails()
@@ -181,7 +161,6 @@ public partial class CreatorScreen
 
     private void BuildProperties()
     {
-        StopDecalPlacement();
         ClearModelRuleTools();
         CloseCreatorPopover(false);
         CloseModuleVariables();
@@ -190,10 +169,6 @@ public partial class CreatorScreen
         _commitFocusedAauSliderAmount = null;
         _continuousControls.Clear();
         _clothingOptionsRevision++;
-        _detailedMeshRows.Clear();
-        _meshRegions.Clear();
-        _campusMeshDefaults = null;
-        _detailedMeshParts = null;
         ClearCatalogThumbnails();
         foreach (Node child in _properties.GetChildren())
         {
@@ -253,7 +228,6 @@ public partial class CreatorScreen
             Document.Family,
             (d, familyName) => d.Family = familyName,
             () => CreatorNames.RandomFamily(Document.BaseGender));
-        EditName("Author name", Document.AuthorName, static (document, author) => document.AuthorName = author);
         Text(_properties, "Description");
         var description = new TextEdit
         {
@@ -285,7 +259,6 @@ public partial class CreatorScreen
             case CreatorSection.None:
             case CreatorSection.Profile:
             case CreatorSection.Style:
-            case CreatorSection.Color:
             case CreatorSection.Figure:
             case CreatorSection.Chest:
             case CreatorSection.Skin:
@@ -294,7 +267,6 @@ public partial class CreatorScreen
             case CreatorSection.Character:
             case CreatorSection.Traits:
             case CreatorSection.Preferences:
-            case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
             case CreatorSection.Sliders:
             case CreatorSection.Styles:
@@ -311,7 +283,6 @@ public partial class CreatorScreen
             case CreatorSection.Skin:
                 ColorField("skinColor");
                 BuildAppearance();
-                BuildSkinDecals();
                 break;
             case CreatorSection.Details:
                 BuildBodyDetails();
@@ -325,14 +296,12 @@ public partial class CreatorScreen
             case CreatorSection.Eyes:
             case CreatorSection.Brows:
             case CreatorSection.Style:
-            case CreatorSection.Color:
             case CreatorSection.Figure:
             case CreatorSection.Outfit:
             case CreatorSection.Colors:
             case CreatorSection.Character:
             case CreatorSection.Traits:
             case CreatorSection.Preferences:
-            case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
             case CreatorSection.Sliders:
             case CreatorSection.Styles:
@@ -360,14 +329,12 @@ public partial class CreatorScreen
             case CreatorSection.Brows:
             case CreatorSection.Details:
             case CreatorSection.Style:
-            case CreatorSection.Color:
             case CreatorSection.Figure:
             case CreatorSection.Chest:
             case CreatorSection.Skin:
             case CreatorSection.Outfit:
             case CreatorSection.Colors:
             case CreatorSection.Traits:
-            case CreatorSection.Meshes:
             case CreatorSection.FileOverrides:
             case CreatorSection.Sliders:
             case CreatorSection.Styles:
@@ -437,192 +404,12 @@ public partial class CreatorScreen
         RefreshHairOptions(hairOptions);
     }
 
-    private readonly List<bool>[] _foldedHairColors = [[], [], [], []];
-
-    private void BuildHairDye(int part)
-    {
-        var dye = Current();
-        bool gradient = dye.Stops.Length > 1;
-        var horizontal = new CheckBox { Text = "Horizontal gradient", Disabled = !gradient, ButtonPressed = gradient && dye.Horizontal };
-        _properties.AddChild(horizontal);
-        horizontal.Toggled += SetHorizontal;
-        var folded = _foldedHairColors[part];
-        if (folded.Count > dye.Stops.Length)
-            folded.RemoveRange(dye.Stops.Length, folded.Count - dye.Stops.Length);
-        while (folded.Count < dye.Stops.Length)
-            folded.Add(false);
-        Action<Color>? displaySolid = null;
-        for (int index = 0; index < dye.Stops.Length; index++)
-            AddStopControls(index);
-        if (dye.Stops.Length <= HairDye.End)
-            ActionButton("Add color", AddStop);
-        ColorControl("Shared hair color", Document.Get("hairColor"), SetSharedColor);
-        ActionButton("Copy shared hair color to eyebrows", CopyToEyebrows);
-
-        HairDye Current()
-        {
-            return Document.Appearance?.HairDyes.GetValueOrDefault(part) ?? new(false, [new(0, Document.Get("hairColor"))]);
-        }
-
-        void SetSharedColor(uint color)
-        {
-            Change(document => document.Set("hairColor", color));
-            if (Document.Appearance?.HairDyes.ContainsKey(part) != true)
-                displaySolid?.Invoke(CharacterModel.ReadAppearanceColor(color));
-        }
-
-        void CopyToEyebrows()
-        {
-            uint color = Document.Get("hairColor");
-            Change(document => document.Set("eyebrowColor", color));
-        }
-
-        void Set(HairDye? updated, bool rebuild = false)
-        {
-            Change(Apply, rebuild);
-            void Apply(CreatorDocument document)
-            {
-                var appearance = document.Appearance ?? new CharacterAppearanceSettings();
-                document.Appearance = appearance with { HairDyes = updated is null ? appearance.HairDyes.Remove(part) : appearance.HairDyes.SetItem(part, updated) };
-            }
-        }
-
-        void SetHorizontal(bool horizontal)
-        {
-            Set(Current() with { Horizontal = horizontal });
-        }
-
-        void AddStop()
-        {
-            var current = Current();
-            var stops = current.Stops;
-            if (stops.Length == 1)
-            {
-                folded.Add(false);
-                Set(current with { Horizontal = false, Stops = stops.Add(new(HairDye.End, 0xffffffff)) }, true);
-                return;
-            }
-            int widest = 1;
-            for (int index = 2; index < stops.Length; index++)
-                if (stops[index].Position - stops[index - 1].Position > stops[widest].Position - stops[widest - 1].Position)
-                    widest = index;
-            if (stops[widest].Position - stops[widest - 1].Position == 1)
-            {
-                if (stops[0].Position > 0)
-                {
-                    folded.Insert(0, false);
-                    Set(current with { Stops = stops.Insert(0, stops[0] with { Position = 0 }) }, true);
-                }
-                else
-                {
-                    folded.Add(false);
-                    Set(current with { Stops = stops.Add(stops[^1] with { Position = HairDye.End }) }, true);
-                }
-                return;
-            }
-            var left = stops[widest - 1];
-            var right = stops[widest];
-            byte middle = (byte)((left.Position + right.Position) / 2);
-            var mixed = CharacterModel.ReadAppearanceColor(left.Color).Lerp(CharacterModel.ReadAppearanceColor(right.Color), (middle - left.Position) / (float)(right.Position - left.Position));
-            folded.Insert(widest, false);
-            Set(current with { Stops = stops.Insert(widest, new(middle, mixed.ToArgb32())) }, true);
-        }
-
-        void AddStopControls(int index)
-        {
-            string label = dye.Stops.Length == 1 ? "Part color" : $"Color {index + 1}";
-            var group = new FoldableContainer { Title = $"Color {index + 1}", Folded = folded[index] };
-            _properties.AddChild(group);
-            group.FoldingChanged += collapsed => folded[index] = collapsed;
-            var fields = new VBoxContainer();
-            fields.AddThemeConstantOverride("separation", PropertiesSeparation);
-            group.AddChild(fields);
-            string removeLabel = gradient ? $"Remove {label}" : "Use shared hair color";
-            var remove = new Button { Text = "×", AccessibilityName = removeLabel, TooltipText = removeLabel, Disabled = !gradient && Document.Appearance?.HairDyes.ContainsKey(part) != true };
-            var colors = ColorControl(label, dye.Stops[index].Color, SetColor, fields);
-            colors.Row.AddChild(remove);
-            remove.Pressed += RemoveStop;
-            if (!gradient)
-                displaySolid = colors.Display;
-            if (gradient)
-            {
-                var row = new HBoxContainer();
-                fields.AddChild(row);
-                Text(row, "Position");
-                var slider = new HSlider
-                {
-                    MaxValue = HairDye.End,
-                    Step = 1,
-                    Value = dye.Stops[index].Position,
-                    Scrollable = false,
-                    AccessibilityName = $"{label} position",
-                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                    CustomMinimumSize = new(SliderWidth, CreatorRowHeight)
-                };
-                row.AddChild(slider);
-                var percent = Text(row, $"{dye.Stops[index].Position}%");
-                percent.CustomMinimumSize = new(SliderNumberWidth, CreatorRowHeight);
-                percent.HorizontalAlignment = HorizontalAlignment.Right;
-                percent.VerticalAlignment = VerticalAlignment.Center;
-                _continuousControls.Add(slider);
-                slider.DragStarted += _history.BeginGesture;
-                slider.DragEnded += _ => EndContinuousEdit();
-                slider.ValueChanged += MoveStop;
-
-                void MoveStop(double position)
-                {
-                    var current = Current();
-                    var stops = current.Stops;
-                    int minimum = index == 0 ? 0 : stops[index - 1].Position + 1;
-                    int maximum = index == stops.Length - 1 ? HairDye.End : stops[index + 1].Position - 1;
-                    byte clamped = (byte)Math.Clamp((int)position, minimum, maximum);
-                    slider.SetValueNoSignal(clamped);
-                    if (clamped == stops[index].Position)
-                        return;
-
-                    percent.Text = $"{clamped}%";
-                    Set(current with { Stops = stops.SetItem(index, stops[index] with { Position = clamped }) });
-                }
-            }
-
-            void SetColor(uint color)
-            {
-                var current = Current();
-                if (color != current.Stops[index].Color)
-                {
-                    Set(current with { Stops = current.Stops.SetItem(index, current.Stops[index] with { Color = color }) });
-                    remove.Disabled = false;
-                }
-            }
-
-            void RemoveStop()
-            {
-                var current = Current();
-                if (current.Stops.Length == 1)
-                {
-                    Set(null, true);
-                    return;
-                }
-                var stops = current.Stops.RemoveAt(index);
-                folded.RemoveAt(index);
-                if (stops.Length == 1)
-                    stops = stops.SetItem(0, stops[0] with { Position = 0 });
-                Set(current with { Stops = stops, Horizontal = stops.Length > 1 && current.Horizontal }, true);
-            }
-        }
-    }
-
     private VBoxContainer? _clothingOptions;
+    private int _clothingOptionsRevision;
     private VBoxContainer? _clothingContent;
 
     private void BuildClothing()
     {
-        if (Section == CreatorSection.Accessories)
-        {
-            BuildAccessories();
-            return;
-        }
-
         List<CreatorCatalog.Choice> wardrobeSlots =
         [
             new((int)WardrobeSlot.Uniform, "Uniform"),
@@ -662,8 +449,6 @@ public partial class CreatorScreen
                 return;
             }
             _useCase = slotId;
-            _outfitGroups.Clear();
-            _outfitVisibilityNeedsSync = true;
             RefreshDestination();
             RefreshClothingContent();
             RefreshClothingStates();
@@ -687,7 +472,7 @@ public partial class CreatorScreen
         var copy = new Button
         {
             Text = "Copy",
-            TooltipText = "Copy all outfits, colors, patterns and mesh visibility in this use case",
+            TooltipText = "Copy the outfit, colors and patterns in this use case",
             CustomMinimumSize = new(0, CreatorControlHeight)
         };
         copyRow.AddChild(copy);
@@ -747,7 +532,6 @@ public partial class CreatorScreen
 
         _continuousControls.RemoveAll(_clothingOptions.IsAncestorOf);
         _clothingOptionsRevision++;
-        _detailedMeshRows.Clear();
 
         foreach (Node child in _clothingOptions.GetChildren())
         {
@@ -768,12 +552,6 @@ public partial class CreatorScreen
 
     private void BuildClothingOptions()
     {
-        if (Section == CreatorSection.Meshes)
-        {
-            BuildClothingMeshes();
-
-            return;
-        }
         var styles = OriginalWardrobeCatalog.Styles(Document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
         if (Section == CreatorSection.Colors)
         {
@@ -835,95 +613,8 @@ public partial class CreatorScreen
     private void BuildOutfitManagement(List<OriginalWardrobeCatalog.Style> styles)
     {
         styles.Sort(static (left, right) => left.Id.CompareTo(right.Id));
-        var styleChoices = OutfitStyleChoices(styles);
         var slot = (WardrobeSlot)_useCase;
-        int revision = _clothingOptionsRevision;
-        var add = new Button
-        {
-            Text = "Add outfit",
-            Disabled = styles.Count == 0,
-            CustomMinimumSize = new(0, CreatorControlHeight)
-        };
-        _properties.AddChild(add);
-        var groups = new VBoxContainer();
-        groups.AddThemeConstantOverride("separation", PropertiesSeparation);
-        _properties.AddChild(groups);
-        add.Pressed += OpenStylePicker;
-        BuildOutfitGroup(groups, 0, Document.Wardrobe[(int)slot].Style, BuildControls);
-        var additions = Document.Appearance?.OutfitsFor(slot) ?? [];
-        foreach (var outfit in additions)
-            BuildOutfitGroup(groups, groups.GetChildCount(), outfit.Style, BuildControls);
-
-        void OpenStylePicker()
-        {
-            if (revision == _clothingOptionsRevision)
-                OpenCatalog(add, "Add outfit", "outfit", styleChoices, Document.Wardrobe[(int)slot].Style, AddOutfit, 0);
-        }
-
-        void AddOutfit(int styleId)
-        {
-            if (revision != _clothingOptionsRevision || _popoverTrigger != add)
-                return;
-
-            var selected = styles.First(style => style.Id == styleId);
-            CloseCreatorPopover();
-            Change(document => document.AddOutfit(slot, selected));
-            BuildOutfitGroup(groups, groups.GetChildCount(), styleId, BuildControls);
-        }
-
-        void BuildControls(int outfitIndex, int styleId)
-        {
-            if (outfitIndex == 0)
-            {
-                BuildBaseStyle(slot, styles, styleChoices);
-
-                return;
-            }
-
-            var style = styles.Find(candidate => candidate.Id == styleId);
-
-            Text(_properties, $"Style {styleId:00}");
-            var garments = Document.Appearance!.OutfitsFor(slot)[outfitIndex - 1].Garments;
-            if (style is null)
-                Hint("This outfit is not installed. Its saved settings are preserved.");
-            else
-                garments ??= OutfitGarments.ForStyle(style);
-            if (garments is { } selections)
-                BuildGarmentChoices(slot, outfitIndex, selections);
-
-            var remove = new Button
-            {
-                Text = "Remove",
-                AccessibilityName = $"Remove outfit {outfitIndex + 1} (style {styleId:00})",
-                CustomMinimumSize = new(0, CreatorControlHeight)
-            };
-            _properties.AddChild(remove);
-            remove.Pressed += RemoveOutfit;
-
-            void RemoveOutfit()
-            {
-                if (revision != _clothingOptionsRevision || !remove.IsInsideTree())
-                    return;
-
-                Change(document => document.RemoveOutfit(slot, outfitIndex));
-                _outfitGroups.RemoveAt(outfitIndex);
-                _outfitVisibilityNeedsSync = true;
-                for (int index = groups.GetChildCount() - 1; index >= outfitIndex; index--)
-                {
-                    var removed = groups.GetChild(index);
-                    groups.RemoveChild(removed);
-                    removed.QueueFree();
-                }
-
-                var remaining = Document.Appearance!.OutfitsFor(slot);
-                for (int index = outfitIndex - 1; index < remaining.Length; index++)
-                    BuildOutfitGroup(groups, index + 1, remaining[index].Style, BuildControls);
-            }
-        }
-    }
-
-    private void BuildBaseStyle(WardrobeSlot slot, List<OriginalWardrobeCatalog.Style> styles, List<CreatorCatalog.Choice> choices)
-    {
+        var choices = OutfitStyleChoices(styles);
         int styleId = Document.Wardrobe[(int)slot].Style;
         var panel = _properties;
         var options = new VBoxContainer();
@@ -938,7 +629,6 @@ public partial class CreatorScreen
 
             var selected = styles.First(candidate => candidate.Id == selectedId);
             Change(document => document.Wardrobe[(int)slot] = document.Wardrobe[(int)slot].SelectStyle(selected));
-            panel.GetParent<FoldableContainer>().TooltipText = $"Style {selectedId:00}";
             panel.RemoveChild(options);
             options.QueueFree();
             options = new VBoxContainer();
@@ -952,7 +642,7 @@ public partial class CreatorScreen
             _properties = options;
             try
             {
-                BuildGarmentChoices(slot, 0, Document.Wardrobe[(int)slot].Garments);
+                BuildGarmentChoices(slot, Document.Wardrobe[(int)slot].Garments);
                 if (selected is null)
                     Hint("This outfit is not installed. Its saved settings are preserved.");
                 else
@@ -965,7 +655,7 @@ public partial class CreatorScreen
         }
     }
 
-    private void BuildGarmentChoices(WardrobeSlot slot, int outfitIndex, OutfitGarments selections)
+    private void BuildGarmentChoices(WardrobeSlot slot, OutfitGarments selections)
     {
         // DEVIATION: the original picker gates socks and skirt length by catalog flags; every Creator outfit exposes both. Reason: replacement meshes can respond to either selection.
         var panel = _properties;
@@ -975,7 +665,7 @@ public partial class CreatorScreen
         Choice("Socks", male ? MaleSocks : FemaleSocks, selections.Socks, SelectSocks);
         if (!male)
         {
-            opacityRow = BuildPantyhoseOpacity(slot, outfitIndex);
+            opacityRow = BuildPantyhoseOpacity(slot);
             opacityRow.Visible = selections.Socks == OriginalLegSelection.IntegratedSockSelection;
         }
         Choice("Indoor shoes", shoes, selections.IndoorShoes, id => Select(selections with { IndoorShoes = (byte)id }, false));
@@ -997,11 +687,11 @@ public partial class CreatorScreen
             if (outdoor.HasValue)
                 _previewOutdoorShoes = outdoor.Value;
             selections = updated;
-            Change(document => document.SetOutfitGarments(slot, outfitIndex, updated));
+            Change(document => document.SetOutfitGarments(slot, updated));
         }
     }
 
-    private HBoxContainer BuildPantyhoseOpacity(WardrobeSlot slot, int outfitIndex)
+    private HBoxContainer BuildPantyhoseOpacity(WardrobeSlot slot)
     {
         var row = new HBoxContainer();
         _properties.AddChild(row);
@@ -1013,7 +703,7 @@ public partial class CreatorScreen
             AccessibilityName = "Pantyhose opacity",
             MaxValue = FullOpacityPercent,
             Step = 1,
-            Value = Math.Round(Document.PantyhoseOpacity(slot, outfitIndex) * (double)FullOpacityPercent / byte.MaxValue),
+            Value = Math.Round(Document.PantyhoseOpacity(slot) * (double)FullOpacityPercent / byte.MaxValue),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             CustomMinimumSize = new(SliderWidth, CreatorRowHeight),
             Scrollable = false
@@ -1034,7 +724,7 @@ public partial class CreatorScreen
         {
             percent.Text = $"{percentage:0}%";
             byte opacity = (byte)Math.Round(percentage * byte.MaxValue / FullOpacityPercent, MidpointRounding.AwayFromZero);
-            Change(document => document.SetPantyhoseOpacity(slot, outfitIndex, opacity));
+            Change(document => document.SetPantyhoseOpacity(slot, opacity));
         }
     }
 
@@ -1042,31 +732,27 @@ public partial class CreatorScreen
     {
         var useCase = (WardrobeSlot)_useCase;
         int revision = _clothingOptionsRevision;
-        BuildOutfitGroups(BuildColors);
-
-        void BuildColors(int outfitIndex, int styleId)
+        int styleId = Document.Wardrobe[(int)useCase].Style;
+        var style = styles.Find(candidate => candidate.Id == styleId);
+        if (style is null)
         {
-            var style = styles.Find(candidate => candidate.Id == styleId);
-            if (style is null)
+            Hint("This outfit is not installed. Its saved colors are preserved.");
+
+            return;
+        }
+        var palette = Document.OutfitPalette(useCase);
+        for (int part = 0; part < PalettePartNames.Length; part++)
+        {
+            if ((style.EditableParts & (1 << part)) == 0)
+                continue;
+
+            int garmentPart = part;
+            ColorControl(PalettePartNames[part], palette[part], SelectColor);
+
+            void SelectColor(uint rgb)
             {
-                Hint("This outfit is not installed. Its saved colors are preserved.");
-
-                return;
-            }
-            var palette = Document.OutfitPalette(useCase, outfitIndex);
-            for (int part = 0; part < PalettePartNames.Length; part++)
-            {
-                if ((style.EditableParts & (1 << part)) == 0)
-                    continue;
-
-                int garmentPart = part;
-                ColorControl(PalettePartNames[part], palette[part], SelectColor);
-
-                void SelectColor(uint rgb)
-                {
-                    if (revision == _clothingOptionsRevision)
-                        Change(document => document.SetOutfitColor(useCase, outfitIndex, garmentPart, rgb));
-                }
+                if (revision == _clothingOptionsRevision)
+                    Change(document => document.SetOutfitColor(useCase, garmentPart, rgb));
             }
         }
     }
@@ -1332,7 +1018,6 @@ public partial class CreatorScreen
             int selectedChoiceId = select.GetItemId(selectedItemIndex);
             changed(selectedChoiceId);
         };
-
     }
 
     private void Hint(string message)
@@ -1341,7 +1026,6 @@ public partial class CreatorScreen
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         hint.Modulate = Muted;
     }
-
 
     private void BuildBodyDetails()
     {

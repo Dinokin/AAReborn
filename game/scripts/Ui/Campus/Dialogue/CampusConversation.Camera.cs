@@ -1,5 +1,5 @@
-using Godot;
 using AAReborn.Rendering;
+using Godot;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
@@ -15,10 +15,10 @@ internal sealed partial class CampusConversation
 
             return IsVisibleInTree() && _subjects is null && _meetingMap is null;
         }
+
         if (!IsVisibleInTree() || _subjects is not null || _meetingMap is not null)
-        {
             return false;
-        }
+
         if (!_cameraControl || !_preview.HasVisibleModel)
             return false;
 
@@ -36,8 +36,6 @@ internal sealed partial class CampusConversation
     public override void _Notification(int what)
     {
         if (what is (int)NotificationDisabled or (int)NotificationApplicationFocusOut)
-        {
             _cameraControl = false;
-        }
     }
 }

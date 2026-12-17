@@ -56,7 +56,7 @@ public partial class CreatorScreen
             void ChangePose()
             {
                 bool focused = button.HasFocus();
-                _preview.SetEditorPoseNumber(_preview.EditorPoseNumber + (next ? 1 : -1));
+                _preview.ApplyEditorPose(_preview.AdjacentEditorPose(next), restorePhotoPose: false);
                 PhotoChanged();
                 RefreshPreviewPoseControls();
                 if (focused && button.Disabled)
@@ -70,7 +70,7 @@ public partial class CreatorScreen
         int number = _preview.EditorPoseNumber;
         _poseNumber.Text = number.ToString(CultureInfo.InvariantCulture);
         _previousPose.Disabled = number == 0;
-        _nextPose.Disabled = number == _preview.LastEditorPoseNumber;
+        _nextPose.Disabled = number == _preview.AdjacentEditorPose(true);
     }
 
     private void RefreshClothingStates()

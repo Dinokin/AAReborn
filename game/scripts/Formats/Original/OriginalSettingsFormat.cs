@@ -410,7 +410,7 @@ internal sealed class OriginalSettingsFormat(Stream? source)
         Add("additional", "AARebornSubtitles", Scale.Boolean, (GameSettings.SubtitlesEnabledKey, "Enabled"));
         Add("additional", DisplaySection, Scale.Integer, (GameSettings.ResolutionWidthKey, "Width"), (GameSettings.ResolutionHeightKey, "Height"),
             (GameSettings.FramerateKey, "Framerate"), (GameSettings.AntialiasingKey, "Antialiasing"),
-            (GameSettings.ShadowResolutionKey, "ShadowResolution"), (GameSettings.ReflectionResolutionKey, "ReflectionResolution"));
+            (GameSettings.ShadowResolutionKey, "ShadowResolution"));
         Add("additional", DisplaySection, Scale.Boolean, (GameSettings.FullscreenKey, "Fullscreen"), (GameSettings.VSyncKey, "VSync"));
         fields.Add(AssetCacheSizeField);
 

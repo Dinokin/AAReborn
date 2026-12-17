@@ -62,7 +62,6 @@ public partial class CreatorScreen
 
     private void ReleaseThumbnailResources()
     {
-        ClearAccessoryThumbnails();
         _thumbnailWorker?.ReleaseCreatorResources();
         _thumbnailWorker = null;
         ClearCatalogThumbnails();

@@ -30,7 +30,6 @@ internal enum CreatorSection
     Brows = 4,
     Details = 5,
     Style = 6,
-    Color = 7,
     Figure = 8,
     Chest = 9,
     Skin = 10,
@@ -39,12 +38,10 @@ internal enum CreatorSection
     Character = 13,
     Traits = 14,
     Preferences = 15,
-    Meshes = 16,
     FileOverrides = 17,
     Sliders = 18,
     Styles = 19,
-    Modules = 20,
-    Accessories = 21
+    Modules = 20
 }
 
 public partial class CreatorScreen : Control
@@ -171,14 +168,10 @@ public partial class CreatorScreen : Control
     private void LoadDocument(CreatorDocument document, string? path)
     {
         ResetPhotoSession();
-        ClearAccessoryThumbnails();
         ResetModelRuleSelection();
-        ResetAccessoryGroups();
-        _decalGroups.Clear();
         ResetPropertyScroll();
         _previewMember = null;
         _previewOutdoorShoes = false;
-        _outfitGroups.Clear();
         _history.Load(document);
         _savePath = path;
         foreach (var button in _documentButtons)
@@ -240,8 +233,7 @@ public partial class CreatorScreen : Control
     {
         if (_photoChanged && !_photoControlDragging && Input.GetMouseButtonMask() == 0 && !_preview.IsRuleDragging)
             RecordPhotoStep();
-        ProcessAccessoryThumbnails();
-        if (_preview.PhotoBone is not null || _category == CreatorCategory.ModelEdits || _category == CreatorCategory.Clothing && Section == CreatorSection.Accessories)
+        if (_preview.PhotoBone is not null || _category == CreatorCategory.ModelEdits)
             _preview.UpdateRuleGizmo();
         if (_catalogThumbnailsPending)
         {
@@ -273,17 +265,7 @@ public partial class CreatorScreen : Control
     private void RefreshPreview(bool reset)
     {
         if (!reset && TryRefreshPreview())
-        {
-            if (_outfitVisibilityNeedsSync)
-            {
-                int count = (Document.Appearance?.OutfitsFor((WardrobeSlot)_useCase).Length ?? 0) + 1;
-                for (int index = 0; index < count; index++)
-                    _preview.SetOutfitPreviewVisible(index, index >= _outfitGroups.Count || _outfitGroups[index].ShowInPreview);
-                _outfitVisibilityNeedsSync = false;
-            }
-
             return;
-        }
 
         if (!reset && _geometrySliderDragging)
         {
@@ -301,16 +283,10 @@ public partial class CreatorScreen : Control
         DisplayCreatorMember(_previewMember, reset);
         _bindModelRuleTools?.Invoke();
         RefreshPreviewPoseControls();
-        _meshRegions.Clear();
-        _campusMeshDefaults = null;
-        _detailedMeshParts = null;
         _renderedOutdoorShoes = _previewOutdoorShoes;
-        _outfitVisibilityNeedsSync = false;
         _renderedDocument = Document.Clone();
         _renderedUseCase = _useCase;
         _renderedClothingState = _clothingState;
-        if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
-            RebuildPreviewMeshList();
         if (reset && _headView)
         {
             _preview.FrameHead();
@@ -323,27 +299,7 @@ public partial class CreatorScreen : Control
 
     private void DisplayCreatorMember(RosterMember member, bool reset)
     {
-        var appearance = VisibleSkinDecals(member.Appearance);
-        if (!ReferenceEquals(appearance, member.Appearance))
-            member = member with { Appearance = appearance };
         _preview.Display(member, _useCase, reset, outdoorShoes: _previewOutdoorShoes, previewOutfit: CharacterModel.EncounterOutfit.ForPreview((ClothingPreviewState)_clothingState));
-        for (int index = 0; index < _outfitGroups.Count; index++)
-            if (!_outfitGroups[index].ShowInPreview)
-                _preview.SetOutfitPreviewVisible(index, false);
-    }
-
-    private void RebuildPreviewMeshList(bool sourcesChanged = true)
-    {
-        _detailedMeshParts = null;
-        if (sourcesChanged)
-        {
-            _campusMeshDefaults = null;
-            _meshRegions.Clear();
-        }
-
-        int scroll = _propertyScroll.ScrollVertical;
-        RefreshClothingOptions();
-        _propertyScroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, scroll);
     }
 
     private bool TryRefreshPreview()
@@ -352,8 +308,7 @@ public partial class CreatorScreen : Control
             _renderedClothingState != _clothingState || _renderedOutdoorShoes != _previewOutdoorShoes)
             return false;
 
-        var outfitChange = Document.CompareOutfitSources(previous, (WardrobeSlot)_useCase, (WardrobeSlot)_renderedUseCase);
-        if (outfitChange == CreatorDocument.OutfitSourceChange.Rebuild || Document.PreviewChangesFrom(previous) is not { } changes)
+        if (Document.PreviewChangesFrom(previous) is not { } changes)
             return false;
 
         var previousOutfit = previous.Wardrobe[_renderedUseCase];
@@ -376,11 +331,6 @@ public partial class CreatorScreen : Control
             _previewMember = _previewMember with { EditedHairHighlight = Document.EditedHairHighlight };
         }
 
-        bool appearanceChanged = previous.Appearance != Document.Appearance;
-        if (Document.Accessories != previous.Accessories)
-            _preview.SetAccessories(Document.Accessories);
-        if (appearanceChanged)
-            RefreshPreviewAppearance();
         bool campusDetailChanged = changes.Palette && (previous.EditedTan != Document.EditedTan || previous.Get("tanType") != Document.Get("tanType") || previous.Get("tanOpacity") != Document.Get("tanOpacity"));
         if (changes.Palette || changes.Shape || changes.EyeTextures)
         {
@@ -394,10 +344,6 @@ public partial class CreatorScreen : Control
         {
             _renderedUseCase = _useCase;
             _renderedDocument = Document.Clone();
-            if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
-            {
-                RebuildPreviewMeshList();
-            }
 
             return true;
         }
@@ -423,27 +369,7 @@ public partial class CreatorScreen : Control
         }
 
         _renderedDocument = Document.Clone();
-        bool sourcesChanged = outfitChange == CreatorDocument.OutfitSourceChange.Garments || legwearChanged || campusDetailChanged || previousOutfit.SkirtLength != currentOutfit.SkirtLength;
-        if (sourcesChanged)
-        {
-            _campusMeshDefaults = null;
-            _detailedMeshParts = null;
-        }
-        if (_category == CreatorCategory.Clothing && Section == CreatorSection.Meshes)
-        {
-            if (_meshListPending || sourcesChanged)
-                RebuildPreviewMeshList(sourcesChanged);
-            else if (appearanceChanged)
-                RefreshDetailedMeshRows();
-        }
-
         return true;
-    }
-
-    private void RefreshPreviewAppearance()
-    {
-        _preview.UpdateAppearance(VisibleSkinDecals(Document.Appearance));
-        _previewMember = _previewMember! with { Appearance = Document.Appearance };
     }
 
     private void Guard(Action action)

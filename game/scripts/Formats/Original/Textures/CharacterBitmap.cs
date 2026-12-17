@@ -59,6 +59,30 @@ internal static class CharacterBitmap
         return restored;
     }
 
+    internal static bool HasUnusedAlpha(ReadOnlySpan<byte> bitmap)
+    {
+        // A 32-bit BITMAPINFOHEADER with BI_RGB can carry BGRX pixels. Never reinterpret explicit masks or varying alpha.
+        if (bitmap.Length < MinimumHeaderBytes || !bitmap.StartsWith("BM"u8) || BinaryPrimitives.ReadInt32LittleEndian(bitmap[FileHeaderBytes..]) != MinimumDibHeaderBytes || BinaryPrimitives.ReadUInt16LittleEndian(bitmap[DepthOffset..]) != FullDepth || BinaryPrimitives.ReadInt32LittleEndian(bitmap[CompressionOffset..]) != (int)Compression.Rgb)
+            return false;
+
+        int start = BinaryPrimitives.ReadInt32LittleEndian(bitmap[PixelDataOffset..]);
+        int width = BinaryPrimitives.ReadInt32LittleEndian(bitmap[WidthOffset..]);
+        long height = Math.Abs((long)BinaryPrimitives.ReadInt32LittleEndian(bitmap[HeightOffset..]));
+
+        if (start < MinimumHeaderBytes || width is <= 0 or > MaximumDimension || height is <= 0 or > MaximumDimension || width * height * RgbaChannels > bitmap.Length - start)
+            return false;
+
+        int end = start + width * (int)height * RgbaChannels;
+
+        for (int index = start + RgbChannels; index < end; index += RgbaChannels)
+        {
+            if (bitmap[index] != 0)
+                return false;
+        }
+
+        return true;
+    }
+
     public static Error Load(Image image, byte[] bitmapBytes)
     {
         if (bitmapBytes.Length < MinimumHeaderBytes || !bitmapBytes.AsSpan().StartsWith("BM"u8))

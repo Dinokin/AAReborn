@@ -77,7 +77,7 @@ internal sealed partial class AauCardMetadata
     private readonly Dictionary<string, List<string>> _objects = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Blob> _blobs = new(StringComparer.OrdinalIgnoreCase);
     private int _parsedEnd;
-    private byte[] _decoded = [];
+    private Lazy<byte[]>? _packedAssets;
     private string _hairHighlight = "";
     private string _leftEye = "";
     private string _rightEye = "";
@@ -86,18 +86,30 @@ internal sealed partial class AauCardMetadata
     private AauModuleCardData? _moduleData;
     private StyleWalk? _styleWalk;
 
-    private bool ReadingModulesOnly => _moduleReader is not null && _omittedBlobReferences is null;
+    private bool ReadingModulesOnly => _moduleReader is not null;
     private bool SkipAppearance => ReadingModulesOnly || (_styleWalk is { } walk && walk.RequestedIndex != walk.Index);
     private bool SkipAssets => ReadingModulesOnly || _styleWalk is { RequestedIndex: EnumerateStyles };
 
-    internal static AauCardMetadata? Read(byte[] card, int previewLength, bool loadAssets = true, int? styleIndex = null)
+    private enum AssetLoadingMode
     {
-        var requested = styleIndex is { } index ? new AauCardMetadata { _styleWalk = new(index) } : null;
-
-        return ReadCard(card, previewLength, loadAssets, requested);
+        Skip,
+        Validate,
+        OnDemand
     }
 
-    private static AauCardMetadata? ReadCard(byte[] card, int previewLength, bool loadAssets, AauCardMetadata? requested)
+    internal static AauCardMetadata? Read(byte[] card, int previewLength, bool loadAssets = true)
+    {
+        return ReadCard(card, previewLength, loadAssets ? AssetLoadingMode.Validate : AssetLoadingMode.Skip, null);
+    }
+
+    internal static AauCardMetadata? ReadForModel(byte[] card, int previewLength, int? styleIndex)
+    {
+        AauCardMetadata? requested = styleIndex is { } index ? new AauCardMetadata { _styleWalk = new StyleWalk(index) } : null;
+
+        return ReadCard(card, previewLength, AssetLoadingMode.OnDemand, requested);
+    }
+
+    private static AauCardMetadata? ReadCard(byte[] card, int previewLength, AssetLoadingMode mode, AauCardMetadata? requested)
     {
         var tagStart = RosterCard.FindAauTags(card, previewLength);
         if (tagStart < MinimumTagStart)
@@ -120,15 +132,14 @@ internal sealed partial class AauCardMetadata
             using var reader = new BinaryReader(stream);
             var decodedSize = overrides.ReadTags(reader);
 
-            if (loadAssets && footer != null && footer.CompressedLength > 0)
+            if (mode != AssetLoadingMode.Skip && footer is { CompressedLength: > 0 })
             {
                 if (decodedSize == 0 || overrides._blobs.Count == 0)
                     throw new InvalidDataException("Character card blob metadata is missing.");
 
-                var blobOffset = footer.BlobStart;
-                var compressed = card.AsSpan(blobOffset, footer.CompressedLength).ToArray();
-                overrides._decoded = GD.Decompress(compressed, decodedSize, Godot.FileAccess.CompressionMode.Zstd);
-                if (overrides._decoded.Length != decodedSize)
+                overrides._packedAssets = PackedAssets(card.AsMemory(footer.BlobStart, footer.CompressedLength), decodedSize);
+
+                if (mode == AssetLoadingMode.Validate && overrides.DecodedAssets.Length != decodedSize)
                     throw new InvalidDataException("Character card blob data is truncated.");
             }
 
@@ -137,6 +148,19 @@ internal sealed partial class AauCardMetadata
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
         {
             return null;
+        }
+    }
+
+    private static Lazy<byte[]> PackedAssets(ReadOnlyMemory<byte> compressed, int decodedSize)
+    {
+        // Model lookups prefer installed files. Only unpack the card if a lookup falls through.
+        return new Lazy<byte[]>(Decode);
+
+        byte[] Decode()
+        {
+            byte[] decoded = GD.Decompress(compressed.ToArray(), decodedSize, Godot.FileAccess.CompressionMode.Zstd);
+
+            return decoded.Length == decodedSize ? decoded : [];
         }
     }
 
@@ -325,8 +349,7 @@ internal sealed partial class AauCardMetadata
 
             var kind = (BlobKind)storedBlobKind;
             var path = AssetPath(kind, name);
-            if (_omittedBlobReferences?.Contains(path) != true)
-                _assetReferences.Add(path);
+            _assetReferences.Add(path);
             _blobs.TryAdd(path, new(path, decodedSize, (int)blobByteCount));
 
             decodedSize += (int)blobByteCount;
@@ -486,7 +509,7 @@ internal sealed partial class AauCardMetadata
     internal IReadOnlyDictionary<string, List<string>> Textures => _textures;
     internal IReadOnlyDictionary<string, List<string>> Objects => _objects;
     internal IReadOnlyDictionary<string, Blob> Blobs => _blobs;
-    internal byte[] DecodedAssets => _decoded;
+    internal byte[] DecodedAssets => _packedAssets?.Value ?? [];
     internal string HairHighlight => _hairHighlight;
     internal string LeftEye => _leftEye;
     internal string RightEye => _rightEye;

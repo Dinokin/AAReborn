@@ -1,8 +1,10 @@
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
+using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
+using Godot;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
@@ -19,22 +21,25 @@ internal sealed partial class CampusConversation
     private const int ManualContestObserverWonRow = 347;
     private const int ManualContestNeitherResultRow = 348;
     private const int ManualContestUnresolvedResultRow = 349;
-    private double _manualContestDecisionDelay;
-    private bool _waitingForManualContestDecision;
     private AudioStreamPlayer? _manualContestChallengeVoice;
-    private QueuedDialogueVoice? _pendingObserverChallenge;
+    private double _manualContestDecisionDelay;
     private VoiceMouth? _observerChallengeMouth;
+    private QueuedDialogueVoice? _pendingObserverChallenge;
+    private bool _waitingForManualContestDecision;
 
     private void AdvanceManualContest(EncounterContestStep step)
     {
-        var task = _session.ManualIntervention!;
+        CampusManualIntervention task = _session.ManualIntervention!;
+
         switch (step)
         {
             case EncounterContestStep.Opening:
                 SayEncounterInterruptionPhase(task.Observer, ManualContestOpeningRow);
+
                 break;
             case EncounterContestStep.TargetReply:
                 ReadChallengeReply();
+
                 break;
             case EncounterContestStep.Challenge:
                 if (task.Selected != _details.PlayerSeat)
@@ -42,19 +47,24 @@ internal sealed partial class CampusConversation
 
                 int speaker = task.Selected == _details.PlayerSeat ? task.Observer : task.Selected;
                 SayEncounterInterruptionPhase(speaker, ManualContestChallengeRow, contestChallenge: true);
+
                 break;
             case EncounterContestStep.PartnerChoice:
                 ReadPartnerDecision();
+
                 break;
             case EncounterContestStep.ObserverResult:
                 ReadResult(task.Observer);
+
                 break;
             case EncounterContestStep.TargetResult:
                 ReadResult(task.Selected);
+
                 break;
             case EncounterContestStep.Complete:
                 _encounterInterruptionComplete = true;
                 StopLineVoice();
+
                 if (_session.CompleteManualContest())
                     Closed?.Invoke();
 
@@ -67,20 +77,24 @@ internal sealed partial class CampusConversation
         {
             if (task.Selected == _details.PlayerSeat)
             {
-                Choice(fight: true, AnswerChallenge);
+                Choice(true, AnswerChallenge);
 
                 return;
             }
-            var response = _session.ResolveManualContestChallenge();
+
+            CampusResponse response = _session.ResolveManualContestChallenge();
+
             int reply = response switch
             {
                 CampusResponse.Accepted => ManualContestAcceptedRow,
                 CampusResponse.Refused => ManualContestRefusedRow,
                 CampusResponse.Pardon => EncounterContestPardonRow,
-                _ => throw new ArgumentOutOfRangeException(nameof(response)),
+                _ => throw new ArgumentOutOfRangeException(nameof(response))
             };
+
             if (response == CampusResponse.Refused)
                 _encounterInterruptionStep = (int)EncounterContestStep.Complete;
+
             SayEncounterInterruptionPhase(task.Selected, reply);
         }
 
@@ -96,10 +110,11 @@ internal sealed partial class CampusConversation
         {
             if (task.OtherSeat == _details.PlayerSeat)
             {
-                Choice(fight: false, ChooseNpc);
+                Choice(false, ChooseNpc);
 
                 return;
             }
+
             if (!_waitingForManualContestDecision)
             {
                 _waitingForManualContestDecision = true;
@@ -110,16 +125,19 @@ internal sealed partial class CampusConversation
 
                 return;
             }
+
             _waitingForManualContestDecision = false;
             _encounterInterruptionWinner = _session.DecideManualContest(null);
+
             int decisionRow = _session.ManualContestResult switch
             {
                 CampusConversationContestResult.Observer or CampusConversationContestResult.ApproachedParticipant => ManualContestChosenRow,
                 CampusConversationContestResult.Neither => ManualContestNeitherRow,
                 CampusConversationContestResult.Pardon => EncounterContestPardonRow,
                 CampusConversationContestResult.Unresolved => ManualContestUnresolvedRow,
-                _ => throw new InvalidOperationException(),
+                _ => throw new InvalidOperationException()
             };
+
             SayEncounterInterruptionPhase(task.OtherSeat, decisionRow, _encounterInterruptionWinner);
         }
 
@@ -139,6 +157,7 @@ internal sealed partial class CampusConversation
                 else
                     _interruptionPreview!.TurnConversationModel(task.OtherSeat == _details.PlayerSeat ? InterruptionModelYawDegrees : -InterruptionModelYawDegrees);
             }
+
             int reactionRow = _session.ManualContestResult switch
             {
                 CampusConversationContestResult.ApproachedParticipant => ManualContestApproachedWonRow,
@@ -146,8 +165,9 @@ internal sealed partial class CampusConversation
                 CampusConversationContestResult.Neither => ManualContestNeitherResultRow,
                 CampusConversationContestResult.Pardon => EncounterContestPardonResultRow,
                 CampusConversationContestResult.Unresolved => ManualContestUnresolvedResultRow,
-                _ => throw new InvalidOperationException(),
+                _ => throw new InvalidOperationException()
             };
+
             SayEncounterInterruptionPhase(speaker, reactionRow);
         }
     }
@@ -155,28 +175,28 @@ internal sealed partial class CampusConversation
     private void PlayObserverChallenge(int observer)
     {
         // 44D0E0 starts both NPCs. The approached actor holds the shared script cursor.
-        var member = _details.Roster[observer];
-        var script = ReadEncounterPhaseScript(member.Personality, ManualContestChallengeRow);
+        RosterMember member = _details.Roster[observer];
+        EncounterPhaseScript script = ReadEncounterPhaseScript(member.Personality, ManualContestChallengeRow);
+
         if (script.Lines.Length == 0)
             return;
 
         SetContestGaze(script.Lines);
-        var line = script.Lines[0];
+        CampusConversationLine line = script.Lines[0];
         _interruptionPreview!.SetConversationPose(line.Clip, line.Face);
+
         if (CharacterVoice.ResolveMember(Assets.Instance, member.Personality, line.File) is { } resource)
-            _pendingObserverChallenge = new(resource, animateMouth: true);
+            _pendingObserverChallenge = new QueuedDialogueVoice(resource, true);
     }
 
     private void StartObserverChallenge(PreparedDialogueVoice voice)
     {
-        var member = _details.Roster[_session.ManualIntervention!.Observer];
-        _manualContestChallengeVoice = new()
-        {
-            Name = "ContestChallengeVoice"
-        };
+        RosterMember member = _details.Roster[_session.ManualIntervention!.Observer];
+        _manualContestChallengeVoice = new AudioStreamPlayer { Name = "ContestChallengeVoice" };
         AddChild(_manualContestChallengeVoice);
         PlayConversationVoice(voice.Stream, member, _manualContestChallengeVoice);
         _observerChallengeMouth = voice.Mouth;
+
         if (_presentLineVoice is not null)
             _interruptionPreview!.SetConversationVoice(_manualContestChallengeVoice, _observerChallengeMouth);
     }

@@ -40,8 +40,6 @@ internal sealed partial class CreatorDocument
             return;
 
         var metadata = AppearanceCard.Length == 0 ? null : AauCardMetadata.Read(AppearanceCard, RosterCard.PreviewLength(AppearanceCard), loadAssets: false);
-        if (CurrentLook.ImportedExtendedHairPieces is { } extendedPieces)
-            metadata?.ApplyExtendedHairPieces(extendedPieces);
 
         _importedEyeNames = metadata is null ? null : new(metadata.LeftEye, metadata.RightEye, metadata.EyeHighlight);
         _importedHairHighlight = metadata?.HairHighlight ?? "";

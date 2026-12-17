@@ -23,7 +23,7 @@ internal sealed partial class AauCardMetadata
         var preview = RosterCard.PreviewLength(card);
         var original = RosterCard.AauChunkMemory(card, preview);
         var edit = new AauCardMetadata { _editedFileKind = kind };
-        var parsed = original.IsEmpty ? edit : ReadCard(card, preview, false, edit);
+        var parsed = original.IsEmpty ? edit : ReadCard(card, preview, AssetLoadingMode.Skip, edit);
         if (parsed is null || !original.IsEmpty && parsed._assetVersion is not (LegacyModuleVersion or SupportedVersion))
             throw new InvalidDataException("Could not edit AA2U file rules.");
 
@@ -138,7 +138,7 @@ internal sealed partial class AauCardMetadata
         BinaryPrimitives.WriteInt32BigEndian(chunk, metadata.Length);
         "aaUd"u8.CopyTo(chunk[TagBytes..]);
         metadata.CopyTo(chunk[TagPrefixBytes..]);
-        var checksum = RosterCard.AppearanceChecksum(chunk[TagBytes..^TagBytes]);
+        var checksum = RosterCard.PngChecksum(chunk[TagBytes..^TagBytes]);
         BinaryPrimitives.WriteUInt32LittleEndian(chunk[^TagBytes..], checksum);
     }
 

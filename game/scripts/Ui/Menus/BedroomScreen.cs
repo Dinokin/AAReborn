@@ -1,7 +1,9 @@
+using AAReborn.AssetLoading;
+using AAReborn.Characters;
+using AAReborn.Gameplay;
+using AAReborn.Gameplay.Class;
 using Godot;
 using Timer = Godot.Timer;
-using AAReborn.AssetLoading;
-using AAReborn.Gameplay;
 
 namespace AAReborn.Ui.Menus;
 
@@ -18,15 +20,12 @@ public partial class BedroomScreen : ClassMenuScreen
 
     protected override Texture2D? LoadBackground()
     {
-        var saves = GameSession.Instance;
-        var active = saves.ActiveDetails();
-        var room = active is not null && active.Roster.TryGetValue(active.PlayerSeat, out var player) && player.Gender == 1
-            ? "MP44_00.bmp"
-            : "MP43_00.bmp";
+        GameSession saves = GameSession.Instance;
+        ClassData? active = saves.ActiveDetails();
+        string room = active is not null && active.Roster.TryGetValue(active.PlayerSeat, out RosterMember? player) && player.Gender == 1 ? "MP44_00.bmp" : "MP43_00.bmp";
+
         if (!saves.IsMorning)
-        {
             room = "Y_" + room;
-        }
 
         return Assets.Instance.Texture("jg2p08_00_00", room);
     }
@@ -44,20 +43,19 @@ public partial class BedroomScreen : ClassMenuScreen
         AddFooterButton(MenuAction.Save, "sp_07_01_02.tga", SaveButtonX);
         AddFooterButton(MenuAction.Load, "sp_07_01_03.tga", LoadButtonX);
         base._Ready();
-        if (MissingAssets)
-        {
-            return;
-        }
 
-        var roster = GetNode<TextureButton>("HUD/Roster");
+        if (MissingAssets)
+            return;
+
+        TextureButton roster = GetNode<TextureButton>("HUD/Roster");
         roster.TextureNormal = Assets.Instance.Texture("sp_07_00_00.tga");
         roster.Pressed += () => ActionRequested?.Invoke(MenuAction.Roster, roster);
         StyleButton(roster, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
-        var sleep = GetNode<TextureButton>("HUD/Sleep");
+        TextureButton sleep = GetNode<TextureButton>("HUD/Sleep");
         sleep.TextureNormal = Assets.Instance.Texture("sp_07_00_02.tga");
         sleep.Pressed += () => ActionRequested?.Invoke(MenuAction.Sleep, sleep);
         StyleButton(sleep, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
-        var depart = GetNode<TextureButton>("HUD/Depart");
+        TextureButton depart = GetNode<TextureButton>("HUD/Depart");
         depart.Pressed += () => ActionRequested?.Invoke(MenuAction.Depart, depart);
         StyleButton(depart, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
         RefreshHud();
@@ -66,26 +64,27 @@ public partial class BedroomScreen : ClassMenuScreen
 
     private void RefreshHud()
     {
-        var saves = GameSession.Instance;
+        GameSession saves = GameSession.Instance;
         bool morning = saves.IsMorning;
         bool sunday = saves.Weekday == DayOfWeek.Sunday;
-        var weekday = GetNode<TextureRect>("HUD/Weekday");
-        string weekdayArt = $"sp_06_02_{(int)saves.Weekday:00}.tga";
+        TextureRect weekday = GetNode<TextureRect>("HUD/Weekday");
+        var weekdayArt = $"sp_06_02_{(int)saves.Weekday:00}.tga";
         weekday.Texture = Assets.Instance.Texture(weekdayArt);
         weekday.AccessibilityName = saves.Weekday.ToString();
 
         GetNode<TextureButton>("Save").Visible = !morning;
         GetNode<TextureButton>("Load").Visible = !morning;
-        var sleep = GetNode<TextureButton>("HUD/Sleep");
+        TextureButton sleep = GetNode<TextureButton>("HUD/Sleep");
         sleep.Visible = !morning;
         sleep.Disabled = !saves.CanSleep;
         sleep.TooltipText = sleep.Disabled ? "Add a character to the roster to sleep." : "";
         RefreshButtonArt(sleep);
 
-        var depart = GetNode<TextureButton>("HUD/Depart");
+        TextureButton depart = GetNode<TextureButton>("HUD/Depart");
         depart.Visible = morning;
         depart.Disabled = !saves.CanLeaveBedroom;
         RefreshButtonArt(depart);
+
         if (morning)
         {
             string departArt = sunday ? "sp_07_00_03.tga" : "sp_07_00_01.tga";
@@ -102,17 +101,8 @@ public partial class BedroomScreen : ClassMenuScreen
 
     private void AddFooterButton(MenuAction action, string asset, int x)
     {
-        string label = action.ToString();
-        var button = new TextureButton
-        {
-            Name = label,
-            AccessibilityName = label,
-            Position = new Vector2(x, FooterButtonY),
-            Size = new Vector2(FooterButtonSize, FooterButtonSize),
-            IgnoreTextureSize = true,
-            StretchMode = TextureButton.StretchModeEnum.Scale,
-            TextureNormal = Assets.Instance.Texture(asset),
-        };
+        var label = action.ToString();
+        var button = new TextureButton { Name = label, AccessibilityName = label, Position = new Vector2(x, FooterButtonY), Size = new Vector2(FooterButtonSize, FooterButtonSize), IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, TextureNormal = Assets.Instance.Texture(asset) };
         button.Pressed += () => ActionRequested?.Invoke(action, button);
         AddChild(button);
     }

@@ -10,12 +10,6 @@ internal partial class CampusSpeechBubbles : Control
     private const float HeadGap = 8;
     private const float BubbleSeparation = 5;
 
-    private sealed record Bubble(AudioStreamPlayer? Player, string Text, SubtitlePlate Plate)
-    {
-        internal double? Remaining { get; set; }
-        internal bool Invitation => Player is null && Remaining is null;
-    }
-
     private readonly Dictionary<int, Bubble> _bubbles = [];
     private readonly List<Rect2> _occupied = [];
     private Func<int, Vector2?> _projectSpeaker = null!;
@@ -35,7 +29,7 @@ internal partial class CampusSpeechBubbles : Control
 
     internal void Begin(int speakerSeat, AudioStreamPlayer player, string? text)
     {
-        if (_bubbles.TryGetValue(speakerSeat, out var bubble) && bubble.Invitation)
+        if (_bubbles.TryGetValue(speakerSeat, out Bubble? bubble) && bubble.Invitation)
             return;
 
         SetBubble(speakerSeat, player, text);
@@ -49,33 +43,36 @@ internal partial class CampusSpeechBubbles : Control
     private void SetBubble(int speakerSeat, AudioStreamPlayer? player, string? text, double? remaining = null)
     {
         RemoveBubble(speakerSeat);
+
         if (text is null)
             return;
 
         var plate = new SubtitlePlate { Visible = false };
         AddChild(plate);
         plate.SetCaption(text, BubbleWidth());
-        _bubbles.Add(speakerSeat, new(player, text, plate) { Remaining = remaining });
+        _bubbles.Add(speakerSeat, new Bubble(player, text, plate) { Remaining = remaining });
         SetProcess(true);
     }
 
     internal CampusStandaloneBubbleCheckpoint[] CaptureStandalone(IReadOnlySet<int> restoredVoiceSeats)
     {
         var captions = new List<CampusStandaloneBubbleCheckpoint>();
-        foreach (var (seat, bubble) in _bubbles)
+
+        foreach ((int seat, Bubble bubble) in _bubbles)
         {
             if (bubble.Invitation)
             {
-                captions.Add(new(seat, bubble.Text, null));
+                captions.Add(new CampusStandaloneBubbleCheckpoint(seat, bubble.Text, null));
             }
             else if (!restoredVoiceSeats.Contains(seat))
             {
                 double? remaining = bubble.Remaining;
+
                 if (bubble.Player is { Playing: true, Stream: { } stream } player)
                     remaining = (stream.GetLength() - player.GetPlaybackPosition()) / player.PitchScale;
 
                 if (remaining > 0)
-                    captions.Add(new(seat, bubble.Text, remaining));
+                    captions.Add(new CampusStandaloneBubbleCheckpoint(seat, bubble.Text, remaining));
             }
         }
 
@@ -84,13 +81,13 @@ internal partial class CampusSpeechBubbles : Control
 
     internal void RestoreStandalone(IReadOnlyList<CampusStandaloneBubbleCheckpoint> captions)
     {
-        foreach (var caption in captions)
+        foreach (CampusStandaloneBubbleCheckpoint caption in captions)
             SetBubble(caption.Seat, null, caption.Text, caption.Remaining);
     }
 
     internal void Clear(AudioStreamPlayer player)
     {
-        foreach (var (seat, bubble) in _bubbles)
+        foreach ((int seat, Bubble bubble) in _bubbles)
         {
             if (bubble.Player == player)
             {
@@ -109,22 +106,27 @@ internal partial class CampusSpeechBubbles : Control
 
     internal void ClearInvitation()
     {
-        foreach (var (seat, bubble) in _bubbles)
+        foreach ((int seat, Bubble bubble) in _bubbles)
+        {
             if (bubble.Invitation)
                 RemoveBubble(seat);
+        }
     }
 
     public override void _Process(double delta)
     {
         _occupied.Clear();
-        foreach (var (seat, bubble) in _bubbles)
+
+        foreach ((int seat, Bubble bubble) in _bubbles)
         {
             if (bubble.Remaining is { } remaining)
             {
                 remaining -= delta;
+
                 if (remaining <= 0)
                 {
                     RemoveBubble(seat);
+
                     continue;
                 }
 
@@ -134,21 +136,24 @@ internal partial class CampusSpeechBubbles : Control
             if (bubble.Player is { } player && !player.HasStreamPlayback())
             {
                 RemoveBubble(seat);
+
                 continue;
             }
 
-            var speakerAnchor = _projectSpeaker(seat);
+            Vector2? speakerAnchor = _projectSpeaker(seat);
+
             if (speakerAnchor is null && !bubble.Invitation)
             {
                 bubble.Plate.Hide();
+
                 continue;
             }
 
-            var head = speakerAnchor ?? new Vector2(Size.X * 0.5f, RoomMargin);
-            var plateSize = bubble.Plate.Size;
+            Vector2 head = speakerAnchor ?? new Vector2(Size.X * 0.5f, RoomMargin);
+            Vector2 plateSize = bubble.Plate.Size;
             float left = Mathf.Clamp(head.X - plateSize.X * 0.5f, RoomMargin, Mathf.Max(RoomMargin, Size.X - plateSize.X - RoomMargin));
             float top = Mathf.Max(RoomMargin, head.Y - plateSize.Y - HeadGap - SubtitlePlate.PointerHeight);
-            var bounds = FitBubble(new(new Vector2(left, top), plateSize));
+            Rect2 bounds = FitBubble(new Rect2(new Vector2(left, top), plateSize));
 
             bubble.Plate.Position = bounds.Position;
             bubble.Plate.AimPointer(speakerAnchor.HasValue ? head - bounds.Position - new Vector2(0, HeadGap) : Vector2.Zero);
@@ -159,20 +164,23 @@ internal partial class CampusSpeechBubbles : Control
 
     private Rect2 FitBubble(Rect2 preferred)
     {
-        foreach (var occupied in _occupied)
+        foreach (Rect2 occupied in _occupied)
         {
             if (!preferred.Intersects(occupied))
                 continue;
 
             var above = new Rect2(preferred.Position.X, occupied.Position.Y - preferred.Size.Y - BubbleSeparation, preferred.Size.X, preferred.Size.Y);
+
             if (Fits(above))
                 return above;
 
             var left = new Rect2(occupied.Position.X - preferred.Size.X - BubbleSeparation, preferred.Position.Y, preferred.Size.X, preferred.Size.Y);
+
             if (Fits(left))
                 return left;
 
             var right = new Rect2(occupied.End.X + BubbleSeparation, preferred.Position.Y, preferred.Size.X, preferred.Size.Y);
+
             if (Fits(right))
                 return right;
         }
@@ -181,15 +189,11 @@ internal partial class CampusSpeechBubbles : Control
 
         bool Fits(Rect2 candidate)
         {
-            return candidate.Position.X >= RoomMargin && candidate.Position.Y >= RoomMargin && candidate.End.X <= Size.X - RoomMargin &&
-                !_occupied.Exists(rect => rect.Intersects(candidate));
+            return candidate.Position.X >= RoomMargin && candidate.Position.Y >= RoomMargin && candidate.End.X <= Size.X - RoomMargin && !_occupied.Exists(rect => rect.Intersects(candidate));
         }
     }
 
-    private float BubbleWidth()
-    {
-        return Mathf.Min(MaximumWidth, Size.X - 2 * RoomMargin);
-    }
+    private float BubbleWidth() => Mathf.Min(MaximumWidth, Size.X - 2 * RoomMargin);
 
     private void ResizeBubbles()
     {
@@ -197,18 +201,26 @@ internal partial class CampusSpeechBubbles : Control
             return;
 
         float width = BubbleWidth();
-        foreach (var bubble in _bubbles.Values)
+
+        foreach (Bubble bubble in _bubbles.Values)
             bubble.Plate.SetCaption(bubble.Text, width);
     }
 
     private void RemoveBubble(int seat)
     {
-        if (!_bubbles.Remove(seat, out var bubble))
+        if (!_bubbles.Remove(seat, out Bubble? bubble))
             return;
 
         RemoveChild(bubble.Plate);
         bubble.Plate.QueueFree();
+
         if (_bubbles.Count == 0)
             SetProcess(false);
+    }
+
+    private sealed record Bubble(AudioStreamPlayer? Player, string Text, SubtitlePlate Plate)
+    {
+        internal double? Remaining { get; set; }
+        internal bool Invitation => Player is null && Remaining is null;
     }
 }

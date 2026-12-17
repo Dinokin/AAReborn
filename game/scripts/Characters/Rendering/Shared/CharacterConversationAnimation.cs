@@ -1,5 +1,4 @@
 using Track = AAReborn.Formats.Original.CharacterPose.Track;
-using TrackMode = AAReborn.Formats.Original.CharacterPose.TrackMode;
 using Godot;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.AI;
@@ -38,15 +37,20 @@ internal partial class CharacterConversationAnimation : Node
 
     private sealed record CondomPackage(Node3D Model, string MotionFrame, CharacterAppearanceMotion.BoneAnimation Motion);
 
+    private static readonly StringName AnimationClipKey = "animation_clip";
+    private static readonly StringName AnimationFrameKey = "animation_frame";
     private Timeline _timeline = null!;
     private Timeline? _skirtTimeline;
     private Node3D _model = null!;
     private Skeleton3D _rig = null!;
-    private CharacterRig _bodyRig = null!;
-    private readonly List<KeyValuePair<string, int>> _outfitSkirtBones = [];
     private Node3D[] _attachments = [];
-    private string[] _boneNames = [];
-    private ulong _boneNamesVersion = ulong.MaxValue;
+    private NativeAnimation.Bone[] _bones = [];
+    private NativeAnimation.Bone[] _skirtBones = [];
+    private SkirtTrack[] _skirtTracks = [];
+    private ulong _rigVersion = ulong.MaxValue;
+    private int _neck;
+    private int _spine;
+    private readonly record struct SkirtTrack(int Bone, int Track);
     private Transform3D _initialNeckInverse;
     private Transform3D _headAdjustment = Transform3D.Identity;
     private bool _editorAnimation;
@@ -55,7 +59,7 @@ internal partial class CharacterConversationAnimation : Node
     private CharacterConversationFace? _face;
     private int _appliedClip;
     private CondomPackage? _condomPackage;
-    private readonly Dictionary<string, Transform3D> _skirtLocals = new(StringComparer.Ordinal);
+    private Dictionary<string, Transform3D>? _packageLocals;
     private readonly record struct PhotoBoneOverride(int Index, Transform3D BasePose, Transform3D AppliedPose);
     private readonly List<PhotoBoneOverride> _photoOverrides = [];
     private int _breathingPeriodMilliseconds;
@@ -79,7 +83,6 @@ internal partial class CharacterConversationAnimation : Node
             _timeline = playback.Previous?._timeline ?? new Timeline(playback.Motion, playback.Clip),
             _model = model,
             _rig = rig.Body.Skeleton,
-            _bodyRig = rig.Body,
             _attachments = rig.Attachments,
             _initialNeckInverse = rig.InitialNeck.AffineInverse(),
             _pose = playback.Pose,
@@ -109,12 +112,7 @@ internal partial class CharacterConversationAnimation : Node
     internal void BindSkirtAnimation(byte[] xa, CharacterConversationAnimation? previous)
     {
         _skirtTimeline = previous?._skirtTimeline ?? new Timeline(xa, _timeline.CurrentClip, previous?._timeline);
-        _skirtTimeline.Sample(_skirtLocals);
-        foreach (var outfit in _bodyRig.OutfitRigs)
-            foreach (var pair in outfit.LocalBones)
-                if (_skirtLocals.ContainsKey(pair.Key))
-                    _outfitSkirtBones.Add(pair);
-
+        BindSkirtTracks();
         ApplySkirtFrames(resetPoses: true);
     }
 
@@ -173,10 +171,11 @@ internal partial class CharacterConversationAnimation : Node
 
     private void AdvancePose(double delta, bool resetPoses, bool rebuildPhysics = false)
     {
+        ulong version = _rig.GetVersion();
         if (_photoOverrides.Count > 0)
         {
             // Restore bones outside the animation before resampling, unless physics or a rig rebuild replaced their pose.
-            if (_boneNamesVersion == _rig.GetVersion())
+            if (_rigVersion == version)
             {
                 foreach (var joint in _photoOverrides)
                     if (_rig.GetBonePose(joint.Index).IsEqualApprox(joint.AppliedPose))
@@ -189,8 +188,10 @@ internal partial class CharacterConversationAnimation : Node
             _timeline.Advance(delta);
             _skirtTimeline?.Advance(delta);
         }
-        _timeline.Sample(_pose.Locals);
-        _pose.Fit(_rig.GetVersion());
+        _pose.Sample(version, _timeline);
+        if (_rigVersion != version)
+            BindBones(version);
+
         if (PhotoJoints is not null)
         {
             foreach (var (bone, adjustment) in PhotoJoints)
@@ -198,20 +199,20 @@ internal partial class CharacterConversationAnimation : Node
                 int index = _rig.FindBone(bone);
                 if (index >= 0 && _rig.GetBoneParent(index) < 0)
                     continue;
-                if (!_pose.Locals.TryGetValue(bone, out var local))
+                if (_pose.Local(bone) is not { } local)
                 {
                     if (index < 0)
                         continue;
                     local = _rig.GetBoneRest(index);
                 }
-                _pose.Locals[bone] = local * adjustment;
+                _pose.Override(bone, local * adjustment);
             }
         }
         // DEVIATION: AA2Edit breathes in most poses. Creator holds the pose steady for editing.
         if (!_editorAnimation)
             ApplyBreathing(delta);
         _face?.ConstrainNeck(_pose, delta);
-        var frames = _pose.Map();
+        _pose.Map();
 
         if (rebuildPhysics || _appliedClip != _timeline.CurrentClip)
         {
@@ -219,25 +220,27 @@ internal partial class CharacterConversationAnimation : Node
                 _physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(_timeline.CurrentClip);
 
             // DEVIATION: 0x472290 resets skirt bodies by tag when restoring write-back; Reborn uses its full BPS rebuild after the crossfade. Reason: rebind joints and reset velocities in the completed pose.
-            _physics.RebuildForPose(
-                () =>
-            {
-                _rig.ResetBonePoses();
-                ApplyFrames(frames, resetPoses: true);
-            });
+            _physics.RebuildForPose(ResetPose);
         }
         else
         {
             if (resetPoses)
                 _rig.ResetBonePoses();
 
-            ApplyFrames(frames, resetPoses);
+            ApplyFrames(resetPoses);
         }
+
         UpdateCondomPackage();
 
         _appliedClip = _timeline.CurrentClip;
-        _model.SetMeta("animation_clip", _timeline.CurrentClip);
-        _model.SetMeta("animation_frame", _timeline.Frame);
+        _model.SetMeta(AnimationClipKey, _timeline.CurrentClip);
+        _model.SetMeta(AnimationFrameKey, _timeline.Frame);
+    }
+
+    private void ResetPose()
+    {
+        _rig.ResetBonePoses();
+        ApplyFrames(resetPoses: true);
     }
 
     private void UpdateCondomPackage()
@@ -247,8 +250,11 @@ internal partial class CharacterConversationAnimation : Node
 
         if ((CondomPackageClip)_timeline.CurrentClip is CondomPackageClip.Show or CondomPackageClip.ShowAlternate)
         {
-            package.Motion.Sample(_timeline.Frame, _pose.Locals);
-            if (_pose.Locals.TryGetValue(package.MotionFrame, out var pose))
+            _packageLocals ??= new(StringComparer.Ordinal);
+            _packageLocals.Clear();
+            package.Motion.Sample(_timeline.Frame, _packageLocals);
+            var sampled = _packageLocals.TryGetValue(package.MotionFrame, out var motion) ? motion : _pose.Local(package.MotionFrame);
+            if (sampled is { } pose)
             {
                 package.Model.Transform = pose;
                 package.Model.Show();
@@ -259,30 +265,10 @@ internal partial class CharacterConversationAnimation : Node
         package.Model.Hide();
     }
 
-    private void ApplyFrames(Dictionary<string, Transform3D> frames, bool resetPoses)
+    private void ApplyFrames(bool resetPoses)
     {
-        var boneNames = RigBoneNames();
-        for (int bone = 0; bone < boneNames.Length; bone++)
-        {
-            string boneName = boneNames[bone];
-            if (!frames.TryGetValue(boneName, out var bonePose))
-            {
-                continue;
-            }
-
-            int parentBoneIndex = _rig.GetBoneParent(bone);
-            if (parentBoneIndex >= 0)
-            {
-                string parentName = boneNames[parentBoneIndex];
-                if (!frames.TryGetValue(parentName, out var parentPose))
-                {
-                    parentPose = _rig.GetBoneGlobalPose(parentBoneIndex);
-                }
-
-                bonePose = parentPose.AffineInverse() * bonePose;
-            }
-            _physics.SetAnimationBonePose(_rig, bone, bonePose, writePhysicsBone: true);
-        }
+        NativeAnimation.Submit(_rig, _bones, _pose.Frames);
+        _physics.RememberSkirtPoses(_rig, _bones);
 
         ApplySkirtFrames(resetPoses);
         if (PhotoJoints is { Count: > 0 })
@@ -290,7 +276,7 @@ internal partial class CharacterConversationAnimation : Node
             foreach (var (name, offset) in PhotoJoints)
             {
                 int bone = _rig.FindBone(name);
-                if (bone < 0 || offset == Transform3D.Identity || _rig.GetBoneParent(bone) >= 0 && frames.ContainsKey(name))
+                if (bone < 0 || offset == Transform3D.Identity || _rig.GetBoneParent(bone) >= 0 && _pose.Index(name) >= 0)
                     continue;
 
                 var basePose = _rig.GetBonePose(bone);
@@ -298,52 +284,83 @@ internal partial class CharacterConversationAnimation : Node
                 _photoOverrides.Add(new(bone, basePose, _rig.GetBonePose(bone)));
             }
         }
-        if (frames.TryGetValue("a01_J_Neck_03", out var neck))
+        if (_neck >= 0)
         {
+            var neck = _pose.Frames[_neck].Global;
             if (_photoOverrides.Count > 0 && _rig.FindBone("a01_J_Neck_03") is >= 0 and var neckIndex)
                 neck = _rig.GetBoneGlobalPose(neckIndex);
-            Node3D[] headAttachments = _attachments;
             Transform3D headDelta = neck * _initialNeckInverse * _headAdjustment;
-            CharacterModel.MoveHead(headAttachments, headDelta, resetPoses);
+            CharacterModel.MoveHead(_attachments, headDelta, resetPoses);
             if (resetPoses && PhotoJoints is not null)
                 _face?.ApplyEditorGaze();
         }
     }
 
-    private string[] RigBoneNames()
+    private void BindBones(ulong version)
     {
-        ulong rigVersion = _rig.GetVersion();
-        if (rigVersion != _boneNamesVersion)
+        _bones = new NativeAnimation.Bone[_rig.GetBoneCount()];
+        int count = 0;
+        for (int bone = 0; bone < _bones.Length; bone++)
         {
-            _boneNames = new string[_rig.GetBoneCount()];
-            for (int bone = 0; bone < _boneNames.Length; bone++)
-                _boneNames[bone] = _rig.GetBoneName(bone);
+            int frame = _pose.Index(_rig.GetBoneName(bone));
+            if (frame < 0)
+                continue;
 
-            foreach (var outfit in _bodyRig.OutfitRigs)
-                foreach (var (name, bone) in outfit.LocalBones)
-                    _boneNames[bone] = name;
-
-            _boneNamesVersion = rigVersion;
+            int parent = _rig.GetBoneParent(bone);
+            _bones[count++] = new NativeAnimation.Bone
+            {
+                Index = bone,
+                Frame = frame,
+                ParentBone = parent,
+                ParentFrame = parent < 0 ? -1 : _pose.Index(_rig.GetBoneName(parent))
+            };
         }
 
-        return _boneNames;
+        Array.Resize(ref _bones, count);
+        _neck = _pose.Index("a01_J_Neck_03");
+        _spine = _rig.FindBone(BreathingSpineBone);
+        _rigVersion = version;
+        BindSkirtTracks();
+    }
+
+    private void BindSkirtTracks()
+    {
+        if (_skirtTimeline is not { } timeline)
+            return;
+
+        var tracks = timeline.Tracks;
+        Dictionary<string, int> indices = new(tracks.Length, StringComparer.Ordinal);
+        for (int index = 0; index < tracks.Length; index++)
+            indices[tracks[index].Name] = index;
+
+        List<SkirtTrack> bindings = new(indices.Count);
+        foreach (var (name, index) in indices)
+        {
+            int bone = _rig.FindBone(name);
+            if (bone >= 0)
+                bindings.Add(new(bone, index));
+        }
+
+        _skirtTracks = bindings.ToArray();
+        _skirtBones = new NativeAnimation.Bone[_skirtTracks.Length];
     }
 
     private void ApplySkirtFrames(bool resetPoses)
     {
-        if (_skirtTimeline is not { } skirtTimeline)
+        if (_skirtTimeline is not { } timeline)
             return;
 
-        skirtTimeline.Sample(_skirtLocals);
-        foreach (var (name, pose) in _skirtLocals)
+        var poses = timeline.Sample();
+        int count = 0;
+        foreach (var track in _skirtTracks)
         {
-            int bone = _rig.FindBone(name);
-            if (bone >= 0)
-                _physics.SetAnimationBonePose(_rig, bone, pose, writePhysicsBone: resetPoses);
+            ref readonly var pose = ref poses[track.Track];
+            if (_physics.PrepareAnimationBone(_rig, track.Bone, pose, resetPoses))
+                _skirtBones[count++] = new NativeAnimation.Bone { Index = track.Bone, Frame = -1, Pose = pose };
         }
-        foreach (var (name, bone) in _outfitSkirtBones)
-            if (_skirtLocals.TryGetValue(name, out var pose))
-                _physics.SetAnimationBonePose(_rig, bone, pose, writePhysicsBone: resetPoses);
+
+        if (count > 0)
+            NativeAnimation.Submit(_rig, _skirtBones.AsSpan(0, count));
     }
 
     private static bool WritesFrontSkirt(int clip)
@@ -357,8 +374,7 @@ internal partial class CharacterConversationAnimation : Node
         if (SuppressesBreathing(clip) || _pose.Frame("Null_kao") is not { } reference)
             return;
 
-        int bone = _rig.FindBone(BreathingSpineBone);
-        if (bone < 0 || !_model.IsInsideTree() || _model.GetViewport().GetCamera3D() is not { } camera)
+        if (_spine < 0 || !_model.IsInsideTree() || _model.GetViewport().GetCamera3D() is not { } camera)
             return;
 
         if (double.IsFinite(delta) && delta > 0)
@@ -373,8 +389,7 @@ internal partial class CharacterConversationAnimation : Node
             _breathingClockMilliseconds,
             _breathingPeriodMilliseconds,
             distance);
-        var rest = _rig.GetBoneRest(bone);
-        var spine = _pose.Locals.GetValueOrDefault(BreathingSpineBone, rest);
+        var spine = _pose.Local(BreathingSpineBone) ?? _rig.GetBoneRest(_spine);
         // Native row-vector G=A*(L*P) becomes parent*local*extra in Godot.
         // Apply the extra local Y translation through the authored local basis.
         spine.Origin += spine.Basis * new Vector3(0, breathingYOffset, 0);
@@ -447,7 +462,10 @@ internal partial class CharacterConversationAnimation : Node
 
         private readonly byte[] _animationBytes;
         private readonly Clip[] _clips = new Clip[CharacterPose.ClipCount];
-        private readonly Track[] _tracks;
+        private readonly NativeAnimation.Track[] _bindings;
+        private readonly Transform3D[] _samples;
+        private NativeAnimation.Playback? _lastSample;
+        internal Track[] Tracks { get; }
         private ClipPlaybackState _currentPlayback;
         private ClipPlaybackState? _queued;
         private double _fadeElapsed;
@@ -504,7 +522,12 @@ internal partial class CharacterConversationAnimation : Node
                     native.HasSuccessor, native.Successor, native.Reverse, native.FadeMilliseconds, (Easing)native.Easing);
             }
 
-            _tracks = CharacterPose.ReadTracks(animationBytes, 0, "Invalid conversation XA track count.").ToArray();
+            Tracks = CharacterPose.ReadTracks(animationBytes, 0, "Invalid conversation XA track count.").ToArray();
+            _bindings = new NativeAnimation.Track[Tracks.Length];
+            _samples = new Transform3D[Tracks.Length];
+            for (int index = 0; index < Tracks.Length; index++)
+                _bindings[index] = new(Tracks[index], animationBytes);
+
             var clip = _clips[initialClip];
             float frame = phaseSource is null ? clip.InitialFrame : Mathf.Lerp(clip.InitialFrame, clip.Reverse ? clip.StartFrame : clip.EndFrame, phaseSource.Progress);
             _currentPlayback = new ClipPlaybackState(initialClip, frame);
@@ -611,9 +634,8 @@ internal partial class CharacterConversationAnimation : Node
             return false;
         }
 
-        internal void Sample(Dictionary<string, Transform3D> localFrames)
+        internal ReadOnlySpan<Transform3D> Sample()
         {
-            localFrames.Clear();
             float crossfadeWeight = 0;
             if (_queued is not null)
             {
@@ -628,59 +650,15 @@ internal partial class CharacterConversationAnimation : Node
                     _ => crossfadeWeight,
                 };
             }
-            foreach (var track in _tracks)
-            {
-                var pose = Evaluate(track, _currentPlayback.Frame);
-                if (_queued is { } incoming)
-                {
-                    var incomingPose = Evaluate(track, incoming.Frame);
-                    pose = pose.InterpolateWith(incomingPose, crossfadeWeight);
-                }
 
-                localFrames[track.Name] = pose;
+            var playback = new NativeAnimation.Playback(Frame, _queued?.Frame ?? -1, crossfadeWeight);
+            if (_lastSample != playback)
+            {
+                NativeAnimation.Sample(_animationBytes, _bindings, _samples, playback);
+                _lastSample = playback;
             }
-        }
 
-        private Transform3D Evaluate(Track track, float frame)
-        {
-            int lower, upper;
-            int lastIndex = track.KeyCount - 1;
-            if (track.KeyCount == 1)
-            {
-                lower = upper = 0;
-            }
-            else if (ReadKeyFrameIndex(track, lastIndex) < track.KeyCount)
-            {
-                int lowerDenseKeyIndex = (int)frame;
-                int lowerKeyMaximum = track.KeyCount - 1;
-                lower = Math.Clamp(lowerDenseKeyIndex, 0, lowerKeyMaximum);
-                int upperDenseKeyIndex = (int)frame + 1;
-                int upperKeyMaximum = track.KeyCount - 1;
-                upper = Math.Clamp(upperDenseKeyIndex, 0, upperKeyMaximum);
-            }
-            else
-            {
-                // Native sparse-key selection deliberately extrapolates outside the range.
-                int lowerSearchFrame = (int)frame;
-                lower = Lower(track, lowerSearchFrame);
-                int upperSearchFrame = (int)frame + 1;
-                upper = Upper(track, upperSearchFrame);
-            }
-            int lowerKeyByteOffset = track.KeyOffset(lower);
-            int upperKeyByteOffset = track.KeyOffset(upper);
-            int lowerFrameIndex = CharacterPose.ReadKeyFrame(_animationBytes.AsSpan(lowerKeyByteOffset));
-            int upperFrameIndex = CharacterPose.ReadKeyFrame(_animationBytes.AsSpan(upperKeyByteOffset));
-            float blend = lowerFrameIndex == upperFrameIndex ? 0 : (frame - lowerFrameIndex) / (upperFrameIndex - lowerFrameIndex);
-            switch (track.TransformEncoding)
-            {
-                case TrackMode.Basis:
-                    return EvaluateBasis(lowerKeyByteOffset, upperKeyByteOffset, blend);
-                case TrackMode.Euler:
-                    return EvaluateEuler(lowerKeyByteOffset, upperKeyByteOffset, blend);
-                case TrackMode.Quaternion:
-                default:
-                    return EvaluateQuaternion(lowerKeyByteOffset, upperKeyByteOffset, blend);
-            }
+            return _samples;
         }
 
         private static float CosineWeight(float weight)
@@ -688,89 +666,6 @@ internal partial class CharacterConversationAnimation : Node
             float phase = Mathf.Pi * weight;
 
             return (1 - Mathf.Cos(phase)) * 0.5f;
-        }
-
-        private Transform3D EvaluateBasis(int firstKeyByteOffset, int lastKeyByteOffset, float blend)
-        {
-            var first = new Transform3D(CharacterPose.ReadBasisKey(_animationBytes.AsSpan(firstKeyByteOffset)), Vector3.Zero);
-            var last = new Transform3D(CharacterPose.ReadBasisKey(_animationBytes.AsSpan(lastKeyByteOffset)), Vector3.Zero);
-
-            return first.InterpolateWith(last, blend);
-        }
-
-        private Transform3D EvaluateEuler(int firstKeyByteOffset, int lastKeyByteOffset, float blend)
-        {
-            var first = CharacterPose.ReadEulerKey(_animationBytes.AsSpan(firstKeyByteOffset));
-            var last = CharacterPose.ReadEulerKey(_animationBytes.AsSpan(lastKeyByteOffset));
-            var translation = first.Position.Lerp(last.Position, blend);
-            var euler = first.Rotation.Lerp(last.Rotation, blend);
-            var scale = first.Scale.Lerp(last.Scale, blend);
-            var pivot = first.Pivot.Lerp(last.Pivot, blend);
-            var basis = new Basis(Vector3.Back, euler.Z) * new Basis(Vector3.Up, euler.Y) *
-                new Basis(Vector3.Right, euler.X) * Basis.FromScale(scale);
-
-            return new(basis, translation + pivot - basis * pivot);
-        }
-
-        private Transform3D EvaluateQuaternion(int firstKeyByteOffset, int lastKeyByteOffset, float blend)
-        {
-            var first = CharacterPose.ReadQuaternionKey(_animationBytes.AsSpan(firstKeyByteOffset));
-            var last = CharacterPose.ReadQuaternionKey(_animationBytes.AsSpan(lastKeyByteOffset));
-            var rotation = first.Rotation.Normalized().Slerp(last.Rotation.Normalized(), blend).Normalized();
-            var basis = new Basis(rotation) * Basis.FromScale(first.Scale.Lerp(last.Scale, blend));
-
-            return new(basis, first.Position.Lerp(last.Position, blend));
-        }
-
-        private int Lower(Track track, int frame)
-        {
-            int low = 0, high = track.KeyCount - 1;
-            while (low + 1 < high)
-            {
-                int middle = (low + high) >> 1;
-                int keyFrameIndex = ReadKeyFrameIndex(track, middle);
-                if (keyFrameIndex == frame)
-                {
-                    return middle;
-                }
-
-                if (keyFrameIndex > frame)
-                {
-                    high = middle;
-                }
-                else
-                {
-                    low = middle;
-                }
-            }
-
-            return ReadKeyFrameIndex(track, high) == frame ? high : low;
-        }
-
-        private int Upper(Track track, int frame)
-        {
-            int low = 0, high = track.KeyCount - 1;
-            while (low + 1 < high)
-            {
-                int middle = (low + high) >> 1;
-                if (ReadKeyFrameIndex(track, middle) > frame)
-                {
-                    high = middle;
-                }
-                else
-                {
-                    low = middle;
-                }
-            }
-
-            return ReadKeyFrameIndex(track, low) == frame ? low : high;
-        }
-
-        private int ReadKeyFrameIndex(Track track, int keyIndex)
-        {
-            int keyByteOffset = track.KeyOffset(keyIndex);
-
-            return CharacterPose.ReadKeyFrame(_animationBytes.AsSpan(keyByteOffset));
         }
     }
 }

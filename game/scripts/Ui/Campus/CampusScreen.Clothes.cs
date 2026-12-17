@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.Campus;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -7,23 +8,17 @@ public partial class CampusScreen
     private Transform3D? _clothesArrival;
     private CampusClothesSelector? _clothesSelector;
 
-    private bool CanChangeClothes()
-    {
-        return CanNavigate && !_map.Visible && !InDoorway && _autonomy?.CanChangePlayerClothes(_currentRoom) == true;
-    }
+    private bool CanChangeClothes() => CanNavigate && !_map.Visible && !InDoorway && _autonomy?.CanChangePlayerClothes(_currentRoom) == true;
 
     private void WalkToClothes()
     {
         if (!CanChangeClothes())
-        {
             return;
-        }
 
-        var path = _room.PathToClothes(PlayerPosition);
+        CampusAnchorPath path = _room.PathToClothes(PlayerPosition);
+
         if (path.Points.Count == 0)
-        {
             return;
-        }
 
         _autonomy?.TakeManualPlayerControl();
         StopWalking();
@@ -34,10 +29,9 @@ public partial class CampusScreen
     private void OpenClothesSelector(Transform3D pose)
     {
         _clothesArrival = null;
+
         if (!CanChangeClothes())
-        {
             return;
-        }
 
         float yaw = Mathf.Atan2(pose.Basis.Z.X, pose.Basis.Z.Z);
         FacePlayer(yaw);
@@ -45,10 +39,7 @@ public partial class CampusScreen
         StopNpcVoice();
         _playerActivity = true;
         PauseRoomActors(true);
-        var selector = new CampusClothesSelector
-        {
-            Name = "ClothesSelector"
-        };
+        var selector = new CampusClothesSelector { Name = "ClothesSelector" };
         int outfit = _world.SchoolDay.Outfit(_details.PlayerSeat);
         selector.Configure(outfit);
         selector.OutfitSelected += ApplyClothes;
@@ -67,9 +58,10 @@ public partial class CampusScreen
         if (_autonomy is not null && _world.SchoolDay.ChangeOutfit(_details.PlayerSeat, outfit))
         {
             // 4D95E0 reloads even when the selected outfit equals the current one.
-            RefreshPlayerAppearance(force: true);
+            RefreshPlayerAppearance(true);
             CueRequested?.Invoke(CampusCue.Confirm);
         }
+
         CloseClothesSelector();
     }
 

@@ -1,31 +1,37 @@
 #include "res://game/shaders/color_space.gdshaderinc"
-render_mode ambient_light_disabled, specular_disabled, fog_disabled;
+render_mode specular_disabled, fog_disabled;
 
 global uniform vec3 poser_ambient_light;
-
-const float STAGE_TINT_STRENGTH = 0.75;
-const float STAGE_HIGHLIGHT_STRENGTH = 0.25;
-
-vec3 poser_lit_color(vec3 toon, vec3 illumination) {
-	vec3 light_rgb = max(illumination, vec3(0.0));
-	float peak = max(light_rgb.r, max(light_rgb.g, light_rgb.b));
-	float exposure = 1.0 / max(1.0, peak);
-	vec3 stage_tint = mix(vec3(peak), light_rgb, STAGE_TINT_STRENGTH) * exposure;
-	// Above neutral exposure, brighten only into the headroom left by the authored toon color.
-	vec3 stage_highlight = toon * (vec3(1.0) - toon) * (STAGE_HIGHLIGHT_STRENGTH * (1.0 - exposure));
-	return (toon + stage_highlight) * stage_tint;
-}
+const vec3 POSER_FILL = vec3(0.090, 0.070, 0.055);
+const vec3 POSER_TINT = vec3(0.90, 0.86, 0.80);
+const float HIGHLIGHT_THRESHOLD = 0.35;
+const float HIGHLIGHT_COMPRESSION = 0.82;
 
 void poser_surface(vec3 display_rgb, out vec3 albedo, out float metallic, out vec3 emission) {
-	albedo = OUTPUT_IS_SRGB ? display_rgb : srgb_to_linear(display_rgb);
-	// Keep the raw diffuse sum available to light() without adding it to the final color.
-	metallic = 1.0;
-	emission = poser_lit_color(albedo, poser_ambient_light);
+	albedo = srgb_to_linear(display_rgb);
+	metallic = 0.0;
+	emission = albedo * POSER_FILL * poser_ambient_light;
+	albedo *= POSER_TINT;
 }
 
 void light() {
 	float facing = 0.5 + 0.5 * dot(NORMAL, LIGHT);
-	DIFFUSE_LIGHT += LIGHT_COLOR * (ATTENUATION * facing / PI);
-	// Evaluate all signed stage lights together. Emission already supplies the ambient-only result.
-	SPECULAR_LIGHT = poser_lit_color(ALBEDO, poser_ambient_light + DIFFUSE_LIGHT) - poser_lit_color(ALBEDO, poser_ambient_light);
+	vec3 factor = vec3(facing / PI);
+	if (LIGHT_IS_AREA)
+		factor = vec3(LIGHT_AREA_DIFFUSE_MULTIPLIER);
+
+	vec3 incident = LIGHT_COLOR * (ATTENUATION * factor);
+	float peak = max(incident.r, max(incident.g, incident.b));
+	incident /= 1.0 + HIGHLIGHT_COMPRESSION * max(0.0, peak - HIGHLIGHT_THRESHOLD);
+	if (LIGHT_IS_DIRECTIONAL) {
+		// Fade retention under warm directional light and leave local lights untinted.
+		float daylight = smoothstep(0.0, 1.2, LIGHT_COLOR.b / PI);
+		vec3 fill = vec3(0.67, 0.73, 0.82);
+#ifdef POSER_TOON
+		incident = mix(incident, fill, poser_retention * daylight);
+#else
+		incident = mix(incident, fill, poser_response.x * daylight);
+#endif
+	}
+	DIFFUSE_LIGHT += incident;
 }

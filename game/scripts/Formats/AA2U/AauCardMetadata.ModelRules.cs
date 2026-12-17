@@ -37,7 +37,7 @@ internal sealed partial class AauCardMetadata
     internal static IReadOnlyList<AauModelRule> ReadModelRules(byte[] card)
     {
         var parsed = new AauCardMetadata { _modelRuleBlocks = [] };
-        if (card.Length == 0 || ReadCard(card, RosterCard.PreviewLength(card), false, parsed) is null)
+        if (card.Length == 0 || ReadCard(card, RosterCard.PreviewLength(card), AssetLoadingMode.Skip, parsed) is null)
             return [];
 
         var rules = new List<AauModelRule>();

@@ -91,6 +91,8 @@ internal sealed class CharacterConversationGaze
     }
 
     private static readonly Parameters EmptyParameters = new();
+    private Parameters? _mirroredSource;
+    private Parameters _mirroredEyes = EmptyParameters;
 
     private readonly Descriptor _eyes;
     private readonly Descriptor _neck;
@@ -223,7 +225,12 @@ internal sealed class CharacterConversationGaze
         _left.Initialize(leftLocal);
         uint dt = _eyeMilliseconds.Advance(delta);
         var selectedEyeParameters = _cardEyeParameters ?? ParametersAt(_eyes, _slot);
-        var lp = MirrorYaw(selectedEyeParameters);
+        if (!ReferenceEquals(_mirroredSource, selectedEyeParameters))
+        {
+            _mirroredSource = selectedEyeParameters;
+            _mirroredEyes = MirrorYaw(selectedEyeParameters);
+        }
+
         // 0x5CAE23..5CAFD5 transforms (.25,0,0,0) through the left parent.
         var separation = leftParent.Basis * new Vector3(EyeSeparation, 0, 0);
         var rightTarget = targetModel - separation;
@@ -299,7 +306,7 @@ internal sealed class CharacterConversationGaze
             {
                 Gain = 0
             };
-            var leftParameters = lp with
+            var leftParameters = _mirroredEyes with
             {
                 Gain = 0
             };
@@ -317,7 +324,7 @@ internal sealed class CharacterConversationGaze
                 dt,
                 mutateState: false);
             rightPose = CorrectOpenness(rightPose, selectedEyeParameters, openness);
-            leftPose = CorrectOpenness(leftPose, lp, openness);
+            leftPose = CorrectOpenness(leftPose, _mirroredEyes, openness);
             _right.Cached = rightPose;
             _left.Cached = leftPose;
             float transitionWeight = _eyeClock.Advance(dt);
@@ -327,7 +334,7 @@ internal sealed class CharacterConversationGaze
             if (selectedEyeParameters.Algorithm is GazeAlgorithm.Region or GazeAlgorithm.ImmediateRegion)
             {
                 bool copiedRegion = InsideRegionAtOrigin(selectedEyeParameters, rightPose.Origin, new(rightParent, rightTarget), rc) ||
-                    InsideRegionAtOrigin(lp, leftPose.Origin, new(leftParent, leftTarget), lc);
+                    InsideRegionAtOrigin(_mirroredEyes, leftPose.Origin, new(leftParent, leftTarget), lc);
                 if (copiedRegion != _eyesRegion)
                 {
                     // 0x5CCFxx compares the copied region flag after blending, then dispatches live state.
@@ -335,7 +342,7 @@ internal sealed class CharacterConversationGaze
                     _left.CurrentPose = leftPose;
                     (rightPose, leftPose) = EyeAlgorithm(
                         selectedEyeParameters,
-                        lp,
+                        _mirroredEyes,
                         rightPose,
                         rightParent,
                         leftPose,
@@ -347,7 +354,7 @@ internal sealed class CharacterConversationGaze
                         dt,
                         mutateState: true);
                     rightPose = CorrectOpenness(rightPose, selectedEyeParameters, openness);
-                    leftPose = CorrectOpenness(leftPose, lp, openness);
+                    leftPose = CorrectOpenness(leftPose, _mirroredEyes, openness);
                 }
             }
         }
@@ -355,7 +362,7 @@ internal sealed class CharacterConversationGaze
         {
             (rightPose, leftPose) = EyeAlgorithm(
                 selectedEyeParameters,
-                lp,
+                _mirroredEyes,
                 rightLocal,
                 rightParent,
                 leftLocal,
@@ -367,7 +374,7 @@ internal sealed class CharacterConversationGaze
                 dt,
                 mutateState: true);
             rightPose = CorrectOpenness(rightPose, selectedEyeParameters, openness);
-            leftPose = CorrectOpenness(leftPose, lp, openness);
+            leftPose = CorrectOpenness(leftPose, _mirroredEyes, openness);
         }
         rightPose.Origin = rightLocal.Origin;
         leftPose.Origin = leftLocal.Origin;

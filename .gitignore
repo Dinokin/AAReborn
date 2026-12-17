@@ -10,3 +10,5 @@ script_templates/
 text_editor_themes/
 android/
 *.user
+native/.venv/
+native/**/__pycache__/

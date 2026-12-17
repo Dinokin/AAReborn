@@ -20,7 +20,6 @@ internal static class CharacterStencil
     {
         internal bool CullFront { get; init; }
         internal bool StageLighting { get; init; }
-        internal bool SkinDecals { get; init; }
     }
 
     internal static void Apply(Material material, XxMeshStencil stencil)
@@ -92,27 +91,6 @@ internal static class CharacterStencil
                 material.Shader = ShaderVariant(key with { StageLighting = true });
     }
 
-    internal static void EnableSkinDecals(ShaderMaterial material)
-    {
-        lock (Shaders)
-            material.Shader = ShaderVariant(VariantKeys[material.Shader] with { SkinDecals = true });
-    }
-
-    internal static void SetFaceHairStencil(ShaderMaterial material, XxMeshStencil stencil)
-    {
-        var shader = material.Shader;
-        bool direct = shader.HasMeta(DirectToonSource);
-        var variant = direct ? shader.GetMeta(DirectToonSource).As<Shader>() : shader;
-        StencilShaderKey key;
-        lock (Shaders)
-            key = VariantKeys[variant];
-
-        var operation = stencil.Operation(outline: false);
-        material.Shader = ShaderVariant(key with { Operation = operation, Reference = operation == XxStencilOperation.None ? 0 : stencil.Reference });
-        if (direct)
-            SetDirectToonLighting(material, true);
-    }
-
     internal static void UseFragmentToonCulling(Material? material)
     {
         if (material is not ShaderMaterial { Shader: { } shader } custom)
@@ -179,9 +157,8 @@ internal static class CharacterStencil
             string orderedDraw = key.Pass == CharacterDrawPass.Early ? "" : "\n#define CHARACTER_ORDERED_DRAW";
             string depthTest = key.Pass == CharacterDrawPass.SortWithoutDepthTest ? "\nrender_mode depth_test_disabled;" : "";
             string cull = key.CullFront ? "\n#define CHARACTER_CULL_FRONT" : "";
-            string decals = key.SkinDecals ? "\n#define CHARACTER_SKIN_DECALS" : "";
             string lighting = key.StageLighting ? "\n#define CHARACTER_STAGE_LIGHTING" : "";
-            string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {key.Reference};{stencilRead}{orderedDraw}{depthTest}{cull}{decals}{lighting}");
+            string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {key.Reference};{stencilRead}{orderedDraw}{depthTest}{cull}{lighting}");
             var variant = new Shader { Code = key.Shader.Code.Replace(SpatialDeclaration, header, StringComparison.Ordinal) };
             variant.SetMeta(SourcePathMetadata, key.Shader.ResourcePath);
             Shaders.Add(key, variant);

@@ -90,7 +90,6 @@ internal sealed class CreatorThumbnailWorker
     private readonly record struct CacheWrite(string Path, Image Image, object Manifest);
     private readonly Channel<CacheWrite> _writes = Channel.CreateBounded<CacheWrite>(new BoundedChannelOptions(PendingWriteLimit) { SingleReader = true });
     private readonly Task _writer;
-    private Task _lastAccessoryEnqueue = Task.CompletedTask;
     private readonly Assets _source;
     private readonly RenderingServer.ViewportMsaa _msaa;
     private int _revision;
@@ -282,12 +281,6 @@ internal sealed class CreatorThumbnailWorker
         Publish(request, thumbnailResult);
     }
 
-    internal Task QueueAccessoryWrite(string path, Image image, object manifest)
-    {
-        _lastAccessoryEnqueue = QueueCacheWrite(path, image, manifest).AsTask();
-        return _lastAccessoryEnqueue;
-    }
-
     private ValueTask QueueCacheWrite(string path, Image image, object manifest)
     {
         // The UI and writer dispose their images independently.
@@ -368,7 +361,7 @@ internal sealed class CreatorThumbnailWorker
                         image = cached.Image;
                         dependencies = cached.Dependencies;
                     }
-                    else if (request.Request.CatalogField is CreatorCatalog.SkinDecalField or CreatorCatalog.HairHighlightField || CreatorCatalog.IsPattern(request.Request.CatalogField) || CreatorCatalog.IsBodyTexture(request.Request.CatalogField))
+                    else if (request.Request.CatalogField == CreatorCatalog.HairHighlightField || CreatorCatalog.IsPattern(request.Request.CatalogField) || CreatorCatalog.IsBodyTexture(request.Request.CatalogField))
                     {
                         using (var capture = Assets.Instance.CaptureCreatorDependencies())
                         {
@@ -548,7 +541,6 @@ internal sealed class CreatorThumbnailWorker
         while (!_thread.Join(ShutdownJoinMilliseconds) || !_cacheThread.Join(ShutdownJoinMilliseconds))
             RenderingServer.ForceSync();
 
-        _lastAccessoryEnqueue.GetAwaiter().GetResult();
         _writes.Writer.Complete();
         _writer.GetAwaiter().GetResult();
     }

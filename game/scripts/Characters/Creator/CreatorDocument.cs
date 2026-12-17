@@ -22,16 +22,16 @@ internal sealed partial class CreatorDocument
     private const uint SliderDefault = 50;
     private const string PersonalityField = "personality";
 
-    private sealed record FaceParts(CreatorLook Look, CharacterAppearanceSettings? Appearance, int Face, Dictionary<string, SortedSet<int>> Slots);
+    private sealed record FaceParts(CreatorLook Look, int Face, Dictionary<string, SortedSet<int>> Slots);
     private FaceParts? _faceParts;
 
     internal List<CreatorCatalog.Choice> FacePartChoices(string field)
     {
         int face = (int)Get("face");
-        if (_faceParts is null || !ReferenceEquals(_faceParts.Look, CurrentLook) || _faceParts.Face != face || !ReferenceEquals(_faceParts.Appearance, Appearance))
+        if (_faceParts is null || !ReferenceEquals(_faceParts.Look, CurrentLook) || _faceParts.Face != face)
         {
             var overrides = CardModelOverrides.FromMember(ToMember());
-            _faceParts = new(CurrentLook, Appearance, face, CreatorCatalog.ReadFaceSlots(Gender, face, overrides));
+            _faceParts = new(CurrentLook, face, CreatorCatalog.ReadFaceSlots(Gender, face, overrides));
         }
 
         var choices = new List<CreatorCatalog.Choice>();
@@ -63,7 +63,6 @@ internal sealed partial class CreatorDocument
         get;
         set;
     } = "";
-    public string AuthorName { get; set; } = "";
     public string Description
     {
         get;
@@ -100,7 +99,7 @@ internal sealed partial class CreatorDocument
             PersonalityField,
             "Personality",
             OriginalCardFields.PersonalityField,
-            int.MaxValue),
+            byte.MaxValue),
         new(
             "maleHeight",
             "Body type",
@@ -256,20 +255,20 @@ internal sealed partial class CreatorDocument
             "hair0",
             "Front",
             OriginalCardFields.Hair0,
-            int.MaxValue), new(
+            byte.MaxValue), new(
                 "hair1",
                 "Sides",
                 OriginalCardFields.Hair1,
-                int.MaxValue),
+                byte.MaxValue),
         new(
             "hair2",
             "Back",
             OriginalCardFields.Hair2,
-            int.MaxValue), new(
+            byte.MaxValue), new(
                 "hair3",
                 "Extensions",
                 OriginalCardFields.Hair3,
-                int.MaxValue),
+                byte.MaxValue),
         new("hairAdjust0", "Adjustment", OriginalCardFields.HairAdjust0), new("hairAdjust1", "Adjustment", OriginalCardFields.HairAdjust1),
         new("hairAdjust2", "Adjustment", OriginalCardFields.HairAdjust2), new("hairAdjust3", "Adjustment", OriginalCardFields.HairAdjust3),
         new(
@@ -480,13 +479,10 @@ internal sealed partial class CreatorDocument
             Id = Id,
             Family = Family,
             Given = Given,
-            AuthorName = AuthorName,
             Description = Description,
             LoverItem = LoverItem,
             FriendItem = FriendItem,
             SexualItem = SexualItem,
-            Appearance = Appearance,
-            _importedDecals = _importedDecals,
             EmbedCharacterAssets = EmbedCharacterAssets,
             EmbeddedAssets = EmbeddedAssets,
             StyleIndex = StyleIndex,

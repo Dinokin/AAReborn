@@ -1,7 +1,7 @@
-using Godot;
 using AAReborn.Gameplay;
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
+using Godot;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
@@ -12,20 +12,17 @@ internal sealed partial class CampusConversation
     private const float WindStrengthStep = 0.025f;
     private const float GustOpeningWindStrength = 3f;
     private const double WindIntervalSeconds = 0.5;
-    private Vector3 _windDirection;
     private float _previousWindStrength;
     private float _targetWindStrength;
-    private float _windStrength;
+    private Vector3 _windDirection;
     private double _windElapsed;
+    private float _windStrength;
 
     private bool AmbientWindActive => CampusConversationSession.IsOutdoorWindRoom(RoomId) && _session.Action != (int)CampusAction.GustOfWind;
 
     private void InitializeWind()
     {
-        var direction = new Vector3(
-            CampusRandom.DrawUnit() * 2 - 1,
-            CampusRandom.DrawUnit() * (2 * WindVerticalRange) - WindVerticalRange,
-            CampusRandom.DrawUnit() * 2 - 1);
+        var direction = new Vector3(CampusRandom.DrawUnit() * 2 - 1, CampusRandom.DrawUnit() * (2 * WindVerticalRange) - WindVerticalRange, CampusRandom.DrawUnit() * 2 - 1);
         _windDirection = direction == Vector3.Zero ? Vector3.Back : direction.Normalized();
         // AA2 consumes a fourth draw with zero amplitude before seeding both strength endpoints.
         CampusRandom.Draw();
@@ -52,10 +49,13 @@ internal sealed partial class CampusConversation
         const float midpoint = 0.5f;
         double remaining = 1d - strength;
         double next = strength >= midpoint ? strength - 2 * remaining * remaining : (2d * strength + 1) * strength;
+
         if (Math.Abs(next - strength) < WindStrengthStep)
             next = (float)next + (double)((CampusRandom.Draw() & 1) == 0 ? -WindStrengthStep : WindStrengthStep);
+
         if (next >= 1f - WindStrengthStep)
             next -= WindStrengthStep;
+
         if (next < WindStrengthStep)
             next += WindStrengthStep;
 

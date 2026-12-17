@@ -1,5 +1,6 @@
 shader_type spatial;
 #ifdef CHARACTER_STAGE_LIGHTING
+const vec2 poser_response = vec2(0.35, 0.0);
 #include "res://game/shaders/poser_character_lighting.gdshaderinc"
 render_mode blend_mix, cull_disabled, depth_draw_always;
 #else
@@ -25,6 +26,7 @@ void fragment() {
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
+	SPECULAR = poser_response.y;
 	poser_surface(hair.rgb, ALBEDO, METALLIC, EMISSION);
 #else
 	ALBEDO = hair.rgb;

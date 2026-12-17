@@ -1,37 +1,14 @@
 using System.Globalization;
-using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Audio;
 using AAReborn.Content.Original;
 using AAReborn.Settings;
-using AAReborn.Audio;
+using Godot;
 
 namespace AAReborn.Ui.Menus;
 
 public partial class SettingsScreen : Control
 {
-    private enum SettingsPage
-    {
-        System = 0,
-        Sound = 1,
-        Shortcuts = 2,
-        AdditionalOne = 3,
-        AdditionalTwo = 4,
-        AdditionalThree = 5,
-        SoundExpansion = 6,
-        ExtendedSave = 7,
-    }
-
-    public event Action<bool>? Closed;
-    public event Action<MenuAction, Control>? FooterActionRequested;
-
-    private enum SettingsGroup
-    {
-        None = 0,
-        System = 1,
-        Sound = 2,
-        Additional = 3,
-    }
-
     private const int NumberStyleRightMargin = 6;
     private const int NumberStyleBottomMargin = 8;
     private const int BoyOpacitySliderLength = 176;
@@ -87,10 +64,14 @@ public partial class SettingsScreen : Control
     private const int Int32InputMaximumLength = 10;
     private const int NumberInputCaretWidth = 3;
     private const float NumberSelectionOpacity = .18f;
+    private const int NumberFontSize = 20;
+    private const float PercentageScale = 100f;
     private static readonly Vector2 BoyOpacitySliderStart = new(896, 431);
     private static readonly Vector2 PersonalitySoundRowSize = new(SoundColumnStep, SoundRowStep);
     private static readonly Vector2 PersonalityCheckboxPosition = new(SoundRowLeft - PersonalitySoundLeft, SoundRowStep / 2 - SoundCheckboxTopOffset);
+
     private static readonly Vector2 PersonalitySliderStart = new(SoundRowLeft + SoundSliderLeftOffset - PersonalitySoundLeft, SoundRowStep / 2);
+
     // High-resolution sprites still share the same row and control positions.
     private static readonly Rect2 ExpansionSoundArtBounds = new(20, 4, 248, 32);
     private static readonly Vector2 ExpansionCheckboxPosition = ExpansionSoundArtBounds.Position + new Vector2(56, 0);
@@ -107,96 +88,38 @@ public partial class SettingsScreen : Control
     private static readonly Vector2 SettingsCheckboxSize = new(32, 32);
     private static readonly Vector2 SettingsNumberSize = new(75, 30);
     private static readonly Vector2 SettingsChoiceSize = new(54, 32);
-    private static readonly Rect2 SettingsFrameBounds = new(
-        0,
-        0,
-        1280,
-        720);
-    private static readonly Rect2 BoyOpacityPreviewBounds = new(
-        1130,
-        398,
-        40,
-        40);
-    private static readonly Rect2 BoyColorPreviewBounds = new(
-        1130,
-        462,
-        40,
-        40);
-    private static readonly Rect2 BoyPreviewFrameBounds = new(
-        1128,
-        392,
-        48,
-        112);
-    private static readonly Rect2 SoundPageSwitchBounds = new(
-        1040,
-        560,
-        152,
-        40);
-    private static readonly Rect2 AdditionalPageSwitchBounds = new(
-        1048,
-        91,
-        136,
-        32);
-    private static readonly Rect2 SettingsFooterIconBounds = new(
-        0,
-        0,
-        48,
-        48);
-    private static readonly Rect2 SettingsCheckboxMarkBounds = new(
-        0,
-        0,
-        32,
-        32);
-    private static readonly Rect2 SettingsChoiceMarkBounds = new(
-        0,
-        0,
-        54,
-        32);
-    private static readonly Rect2 MissingSettingsMessageBounds = new(
-        0,
-        315,
-        1280,
-        40);
-    private static readonly Rect2 MissingSettingsBackBounds = new(
-        580,
-        365,
-        120,
-        40);
-    private const int NumberFontSize = 20;
-    private const float PercentageScale = 100f;
 
-    private static readonly string[] PageArt =
-    [
-        "sp_16_00_00.bmp", "sp_16_01_00.bmp", "sp_16_00_02.bmp",
-        "sp_16_03_00.bmp", "sp_16_04_00.bmp", "sp_16_04_01.bmp", "sp_16_01_00.bmp", "sp_16_03_00.bmp",
-    ];
+    private static readonly Rect2 SettingsFrameBounds = new(0, 0, 1280, 720);
+
+    private static readonly Rect2 BoyOpacityPreviewBounds = new(1130, 398, 40, 40);
+
+    private static readonly Rect2 BoyColorPreviewBounds = new(1130, 462, 40, 40);
+
+    private static readonly Rect2 BoyPreviewFrameBounds = new(1128, 392, 48, 112);
+
+    private static readonly Rect2 SoundPageSwitchBounds = new(1040, 560, 152, 40);
+
+    private static readonly Rect2 AdditionalPageSwitchBounds = new(1048, 91, 136, 32);
+
+    private static readonly Rect2 SettingsFooterIconBounds = new(0, 0, 48, 48);
+
+    private static readonly Rect2 SettingsCheckboxMarkBounds = new(0, 0, 32, 32);
+
+    private static readonly Rect2 SettingsChoiceMarkBounds = new(0, 0, 54, 32);
+
+    private static readonly Rect2 MissingSettingsMessageBounds = new(0, 315, 1280, 40);
+
+    private static readonly Rect2 MissingSettingsBackBounds = new(580, 365, 120, 40);
+
+    private static readonly string[] PageArt = ["sp_16_00_00.bmp", "sp_16_01_00.bmp", "sp_16_00_02.bmp", "sp_16_03_00.bmp", "sp_16_04_00.bmp", "sp_16_04_01.bmp", "sp_16_01_00.bmp", "sp_16_03_00.bmp"];
+
     private static readonly string[] PreviewVoiceSuffixes = ["_k0_000_14_00", "_k0_001_00_00"];
 
-    private static readonly string[] ControlArt =
-    [
-        "sp_16_00_03.bmp", "sp_07_02_00.bmp", "sp_16_01_01.bmp", "sp_16_01_02.bmp",
-        "sp_16_00_04.tga", "sp_16_00_05.tga", "sp_16_00_06.tga",
-        "sp_16_00_07.bmp", "sp_16_00_08.bmp",
-        "sp_16_00_09.tga", "sp_16_00_10.tga", "sp_16_00_11.tga",
-        "sp_16_00_12.bmp", "sp_16_00_13.bmp", "sp_16_00_14.bmp",
-        "sp_16_00_15.bmp", "sp_16_00_16.bmp", "sp_16_03_01.tga",
-        "sp_16_03_02.tga", "sp_07_01_04.tga", "sp_07_01_08.tga",
-        "sp_07_01_00.tga", "sp_07_01_01.tga", "sp_07_01_03.tga",
-    ];
+    private static readonly string[] ControlArt = ["sp_16_00_03.bmp", "sp_07_02_00.bmp", "sp_16_01_01.bmp", "sp_16_01_02.bmp", "sp_16_00_04.tga", "sp_16_00_05.tga", "sp_16_00_06.tga", "sp_16_00_07.bmp", "sp_16_00_08.bmp", "sp_16_00_09.tga", "sp_16_00_10.tga", "sp_16_00_11.tga", "sp_16_00_12.bmp", "sp_16_00_13.bmp", "sp_16_00_14.bmp", "sp_16_00_15.bmp", "sp_16_00_16.bmp", "sp_16_03_01.tga", "sp_16_03_02.tga", "sp_07_01_04.tga", "sp_07_01_08.tga", "sp_07_01_00.tga", "sp_07_01_01.tga", "sp_07_01_03.tga"];
 
-    private static readonly string[] PageNames =
-        ["System", "Sound", "Shortcuts", "AdditionalOne", "AdditionalTwo", "AdditionalThree", "SoundExpansion", "ExtendedSave"];
-    private static readonly SettingsGroup[] PageGroups =
-    [
-        SettingsGroup.System,
-        SettingsGroup.Sound,
-        SettingsGroup.None,
-        SettingsGroup.Additional,
-        SettingsGroup.Additional,
-        SettingsGroup.Additional,
-        SettingsGroup.Sound,
-        SettingsGroup.Additional,
-    ];
+    private static readonly string[] PageNames = ["System", "Sound", "Shortcuts", "AdditionalOne", "AdditionalTwo", "AdditionalThree", "SoundExpansion", "ExtendedSave"];
+
+    private static readonly SettingsGroup[] PageGroups = [SettingsGroup.System, SettingsGroup.Sound, SettingsGroup.None, SettingsGroup.Additional, SettingsGroup.Additional, SettingsGroup.Additional, SettingsGroup.Sound, SettingsGroup.Additional];
 
     private static readonly (string Key, string Label, int X, int Y)[] SystemToggles =
     [
@@ -210,7 +133,7 @@ public partial class SettingsScreen : Control
         ("show_3d_objects", "Show 3D objects", 584, 411),
         ("click_to_move_focus", "Click to move focus point", 584, 475),
         ("auto_reset_camera", "Automatically reset camera", 320, 539),
-        ("boy_transparency_enabled", "Boy transparent", 848, 347),
+        ("boy_transparency_enabled", "Boy transparent", 848, 347)
     ];
 
     private static readonly (string Key, string Label, int X, int Y)[] AdditionalOneToggles =
@@ -223,69 +146,52 @@ public partial class SettingsScreen : Control
         ("global_speed_enabled", "Override global speed", 964, 191),
         ("period_length_enabled", "Override period length", 964, 255),
         ("pregnancy_chance_enabled", "Override pregnancy chance", 964, 319),
-        ("force_condom_enabled", "Override condom use", 964, 384),
+        ("force_condom_enabled", "Override condom use", 964, 384)
     ];
 
     private static readonly string[][] AdditionalTwoColumns =
     [
-        [
-            "disable_npc_to_pc_action", "disable_npc_to_pc_interruption",
-            "disable_npc_to_npc_action", "disable_npc_to_npc_interruption",
-            "disable_auto_pc_action", "disable_auto_pc_interruption",
-        ],
-        [
-            "disable_insults_and_rumors", "disable_violence", "disable_fighting_over_someone",
-            "prevent_npc_escape", "disable_commands", "disable_club_invitations",
-        ],
-        [
-            "disable_ask_to_be_lover", "disable_breakup", "disable_close_contact",
-            "disable_intimate_actions", "disable_sexual_acts_outside_scenes", "disable_everyone_actions",
-        ],
+        ["disable_npc_to_pc_action", "disable_npc_to_pc_interruption", "disable_npc_to_npc_action", "disable_npc_to_npc_interruption", "disable_auto_pc_action", "disable_auto_pc_interruption"],
+        ["disable_insults_and_rumors", "disable_violence", "disable_fighting_over_someone", "prevent_npc_escape", "disable_commands", "disable_club_invitations"],
+        ["disable_ask_to_be_lover", "disable_breakup", "disable_close_contact", "disable_intimate_actions", "disable_sexual_acts_outside_scenes", "disable_everyone_actions"]
     ];
 
-    private readonly Dictionary<string, Texture2D> _textures = new();
-    private readonly List<Control> _pages = new();
     private readonly Dictionary<(string Group, string Key), List<Action>> _bindings = new();
-    private readonly CanvasItemMaterial _highlightMaterial = new()
-    {
-        BlendMode = CanvasItemMaterial.BlendModeEnum.Add
-    };
     private readonly StyleBoxEmpty _emptyStyle = new();
+
+    private readonly CanvasItemMaterial _highlightMaterial = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+
     // Center the visible digits within the original inset.
-    private readonly StyleBoxEmpty _numberStyle = new()
-    {
-        ContentMarginRight = NumberStyleRightMargin,
-        ContentMarginBottom = NumberStyleBottomMargin
-    };
-    private SettingsPage _pageIndex;
+    private readonly StyleBoxEmpty _numberStyle = new() { ContentMarginRight = NumberStyleRightMargin, ContentMarginBottom = NumberStyleBottomMargin };
+
+    private readonly List<Control> _pages = new();
+
+    private readonly Dictionary<string, Texture2D> _textures = new();
     private SettingsPage _additionalPage = SettingsPage.AdditionalOne;
-    private SettingsPage _soundPage = SettingsPage.Sound;
-    private Button _reset = null!;
     private AudioStreamPlayer _cue = null!;
-    private readonly record struct SoundRow(string Channel, string Label, int PersonalityId = NoPreviewPersonality, int? BitmapSlot = null);
+    private AcceptDialog _errorDialog = null!;
+    private SettingsPage _pageIndex;
+    private SoundRow? _pendingPreview;
 
     private AudioStreamPlayer _preview = null!;
+    private bool _previewDragging;
     private string _previewKey = "";
     private int _previewPersonalityId = NoPreviewPersonality;
-    private bool _previewDragging;
-    private SoundRow? _pendingPreview;
-    private AcceptDialog _errorDialog = null!;
+    private Button _reset = null!;
     private GameSettings _settings = null!;
+    private SettingsPage _soundPage = SettingsPage.Sound;
+
+    public event Action<bool>? Closed;
+    public event Action<MenuAction, Control>? FooterActionRequested;
 
     public override void _Ready()
     {
         _settings = GameSettings.Instance;
-        _errorDialog = new AcceptDialog
-        {
-            Title = "Settings"
-        };
+        _errorDialog = new AcceptDialog { Title = "Settings" };
         AddChild(_errorDialog);
         _cue = new AudioStreamPlayer();
         AddChild(_cue);
-        _preview = new AudioStreamPlayer
-        {
-            Name = "VolumePreview"
-        };
+        _preview = new AudioStreamPlayer { Name = "VolumePreview" };
         AddChild(_preview);
 
         foreach (string fileName in PageArt.Concat(ControlArt).Distinct())
@@ -296,16 +202,13 @@ public partial class SettingsScreen : Control
 
                 return;
             }
+
             _textures[fileName] = texture;
         }
 
-        for (int pageIndex = 0; pageIndex < PageArt.Length; pageIndex++)
+        for (var pageIndex = 0; pageIndex < PageArt.Length; pageIndex++)
         {
-            var page = new Control
-            {
-                Name = PageNames[pageIndex],
-                MouseFilter = MouseFilterEnum.Ignore
-            };
+            var page = new Control { Name = PageNames[pageIndex], MouseFilter = MouseFilterEnum.Ignore };
             page.Hide();
             AddChild(page);
             AddSprite(page, SettingsFrameBounds, PageArt[pageIndex]);
@@ -332,14 +235,14 @@ public partial class SettingsScreen : Control
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        var viewport = GetViewport();
+        Viewport viewport = GetViewport();
+
         if (@event.IsActionPressed("ui_cancel"))
         {
             viewport.SetInputAsHandled();
             CloseSettings();
         }
-        else if (viewport.GuiGetFocusOwner() is null && @event.IsActionPressed("ui_focus_next")
-            && GetNodeOrNull<Button>("TabSystem") is { } systemTab)
+        else if (viewport.GuiGetFocusOwner() is null && @event.IsActionPressed("ui_focus_next") && GetNodeOrNull<Button>("TabSystem") is { } systemTab)
         {
             systemTab.GrabFocus();
             viewport.SetInputAsHandled();
@@ -349,14 +252,10 @@ public partial class SettingsScreen : Control
     public bool SaveChanges()
     {
         if (GetViewport().GuiGetFocusOwner() is LineEdit focused)
-        {
             focused.ReleaseFocus();
-        }
 
         if (_settings.Save() == Error.Ok)
-        {
             return true;
-        }
 
         _errorDialog.DialogText = "Settings are still active but could not be saved. Try Back again.";
         ModalDialogInput.PopupCentered(_errorDialog);
@@ -377,64 +276,36 @@ public partial class SettingsScreen : Control
     {
         Control systemPage = _pages[(int)SettingsPage.System];
         AddCheckRows(systemPage, "system", SystemToggles);
-        AddSlider(
-            systemPage,
-            "system",
-            "boy_opacity",
-            "Transparency when activated",
-            BoyOpacitySliderStart,
-            BoyOpacitySliderLength,
-            "sp_16_00_05.tga");
+        AddSlider(systemPage, "system", "boy_opacity", "Transparency when activated", BoyOpacitySliderStart, BoyOpacitySliderLength, "sp_16_00_05.tga");
         string[] colorChannels = ["red", "green", "blue"];
-        for (int channelIndex = 0; channelIndex < colorChannels.Length; channelIndex++)
+
+        for (var channelIndex = 0; channelIndex < colorChannels.Length; channelIndex++)
         {
             string channel = colorChannels[channelIndex];
             string colorSettingKey = "boy_" + channel;
             string colorLabel = "Set color " + channel;
             float sliderX = BoyColorFirstX + channelIndex * BoyColorColumnStep;
-            Vector2 sliderStart = new Vector2(sliderX, BoyColorSliderY);
-            string sliderArt = $"sp_16_00_{FirstBoyColorSliderArt + channelIndex:D2}.tga";
-            AddSlider(
-                systemPage,
-                "system",
-                colorSettingKey,
-                colorLabel,
-                sliderStart,
-                BoyColorSliderLength,
-                sliderArt);
+            var sliderStart = new Vector2(sliderX, BoyColorSliderY);
+            var sliderArt = $"sp_16_00_{FirstBoyColorSliderArt + channelIndex:D2}.tga";
+            AddSlider(systemPage, "system", colorSettingKey, colorLabel, sliderStart, BoyColorSliderLength, sliderArt);
         }
 
-        var opacity = AddSprite(systemPage, BoyOpacityPreviewBounds, "sp_16_00_07.bmp");
+        TextureRect opacity = AddSprite(systemPage, BoyOpacityPreviewBounds, "sp_16_00_07.bmp");
         opacity.Name = "OpacityPreview";
-        var color = AddSprite(systemPage, BoyColorPreviewBounds, "sp_16_00_08.bmp");
+        TextureRect color = AddSprite(systemPage, BoyColorPreviewBounds, "sp_16_00_08.bmp");
         color.Name = "ColorPreview";
         AddSprite(systemPage, BoyPreviewFrameBounds, "sp_16_00_06.tga");
 
         void UpdatePreview()
         {
             Color tint = GameSettings.BoyTransparencyColor();
-            color.Modulate = tint with
-            {
-                A = 1f
-            };
-            opacity.Modulate = opacity.Modulate with
-            {
-                A = tint.A
-            };
+            color.Modulate = tint with { A = 1f };
+            opacity.Modulate = opacity.Modulate with { A = tint.A };
         }
 
-        foreach (string key in new[]
+        foreach (string key in new[] { "boy_opacity", "boy_red", "boy_green", "boy_blue" })
         {
-            "boy_opacity",
-            "boy_red",
-            "boy_green",
-            "boy_blue"
-        })
-        {
-            Bind(
-                "system",
-                key,
-                UpdatePreview);
+            Bind("system", key, UpdatePreview);
         }
     }
 
@@ -443,7 +314,8 @@ public partial class SettingsScreen : Control
         Control soundPage = _pages[(int)SettingsPage.Sound];
         Control expansionPage = _pages[(int)SettingsPage.SoundExpansion];
         string[] channelLabels = ["BGM", "Voice", "Sound", "H sound"];
-        for (int channelIndex = 0; channelIndex < GameSettings.SoundChannels.Length; channelIndex++)
+
+        for (var channelIndex = 0; channelIndex < GameSettings.SoundChannels.Length; channelIndex++)
         {
             var sound = new SoundRow(GameSettings.SoundChannels[channelIndex], channelLabels[channelIndex]);
             int checkboxX = SoundRowLeft + channelIndex * SoundColumnStep;
@@ -453,45 +325,37 @@ public partial class SettingsScreen : Control
             AddSoundControls(expansionPage, sound, checkboxPosition, sliderStart);
         }
 
-        var assets = Assets.Instance;
-        var personalities = assets.Personalities;
-        var bitmap = assets.Texture(SoundRowsArtwork);
-        foreach (var personality in personalities.Entries)
+        Assets assets = Assets.Instance;
+        OriginalPersonalityCatalog personalities = assets.Personalities;
+        Texture2D? bitmap = assets.Texture(SoundRowsArtwork);
+
+        foreach (OriginalPersonality personality in personalities.Entries)
         {
             if (personality.SoundBitmapSlot is not { } slot)
                 continue;
 
             var position = new Vector2(PersonalitySoundLeft + slot % SoundColumns * SoundColumnStep, PersonalitySoundTop - SoundRowStep / 2 + slot / SoundColumns * SoundRowStep);
             var sound = new SoundRow(GameSettings.PersonalitySoundChannel(personality.Id), personality.DisplayName, personality.Id, slot);
-            var artwork = bitmap is null ? null : new AtlasTexture
-            {
-                Atlas = bitmap,
-                Region = new Rect2(position, PersonalitySoundRowSize),
-                FilterClip = true,
-            };
+            AtlasTexture? artwork = bitmap is null ? null : new AtlasTexture { Atlas = bitmap, Region = new Rect2(position, PersonalitySoundRowSize), FilterClip = true };
             AddPersonalitySoundRow(soundPage, sound, position, artwork);
         }
 
         // DEVIATION: original toggles a single add-on page with 30 slots and seven row positions; now Next visits successive 30-entry pages. Reason: all installed entries fit the panel and stay reachable.
         var expansionPages = new List<Control>();
-        var addedPersonalities = personalities.Entries.Where(personality => personality.SoundBitmapSlot is null);
-        foreach (var pagePersonalities in addedPersonalities.Chunk(ExpansionSoundPageSize))
+        IEnumerable<OriginalPersonality> addedPersonalities = personalities.Entries.Where(personality => personality.SoundBitmapSlot is null);
+
+        foreach (OriginalPersonality[] pagePersonalities in addedPersonalities.Chunk(ExpansionSoundPageSize))
         {
-            var rows = new Control
-            {
-                Name = $"Page{expansionPages.Count + 1}",
-                Visible = expansionPages.Count == 0,
-                MouseFilter = MouseFilterEnum.Ignore,
-            };
+            var rows = new Control { Name = $"Page{expansionPages.Count + 1}", Visible = expansionPages.Count == 0, MouseFilter = MouseFilterEnum.Ignore };
             Place(expansionPage, rows, ExpansionSoundBounds);
             expansionPages.Add(rows);
-            for (int slot = 0; slot < pagePersonalities.Length; slot++)
+
+            for (var slot = 0; slot < pagePersonalities.Length; slot++)
             {
-                var personality = pagePersonalities[slot];
+                OriginalPersonality personality = pagePersonalities[slot];
                 var position = new Vector2(slot % SoundColumns * SoundColumnStep, slot / SoundColumns * SoundRowStep);
                 var sound = new SoundRow(GameSettings.PersonalitySoundChannel(personality.Id), personality.DisplayName, personality.Id);
-                Texture2D? artwork = personalities.Resolve(personality.Id, PersonalityResourceKind.SoundRow) is { } resource
-                    ? assets.Texture(resource.Pack, resource.Member) : null;
+                Texture2D? artwork = personalities.Resolve(personality.Id, PersonalityResourceKind.SoundRow) is { } resource ? assets.Texture(resource.Pack, resource.Member) : null;
                 AddPersonalitySoundRow(rows, sound, position, artwork);
             }
         }
@@ -499,10 +363,10 @@ public partial class SettingsScreen : Control
         if (expansionPages.Count == 0)
             return;
 
-        int expansionPageIndex = 0;
-        var soundNext = AddPageButton(soundPage, SoundPageSwitchBounds, "sp_16_01_01.bmp", "sp_16_01_02.bmp");
+        var expansionPageIndex = 0;
+        TextureButton soundNext = AddPageButton(soundPage, SoundPageSwitchBounds, "sp_16_01_01.bmp", "sp_16_01_02.bmp");
         soundNext.Pressed += () => Navigate(SettingsPage.SoundExpansion);
-        var expansionNext = AddPageButton(expansionPage, SoundPageSwitchBounds, "sp_16_01_01.bmp", "sp_16_01_02.bmp");
+        TextureButton expansionNext = AddPageButton(expansionPage, SoundPageSwitchBounds, "sp_16_01_01.bmp", "sp_16_01_02.bmp");
         expansionNext.Pressed += AdvanceExpansionPage;
 
         void AdvanceExpansionPage()
@@ -510,6 +374,7 @@ public partial class SettingsScreen : Control
             expansionPages[expansionPageIndex].Hide();
             expansionPageIndex = (expansionPageIndex + 1) % expansionPages.Count;
             expansionPages[expansionPageIndex].Show();
+
             if (expansionPageIndex == 0)
             {
                 Navigate(SettingsPage.Sound);
@@ -524,19 +389,14 @@ public partial class SettingsScreen : Control
 
     private void AddPersonalitySoundRow(Control page, SoundRow sound, Vector2 position, Texture2D? artwork)
     {
-        var row = new Control
-        {
-            Name = $"Personality{sound.PersonalityId}",
-            AccessibilityName = sound.Label,
-            TooltipText = sound.Label,
-            MouseFilter = MouseFilterEnum.Pass,
-        };
+        var row = new Control { Name = $"Personality{sound.PersonalityId}", AccessibilityName = sound.Label, TooltipText = sound.Label, MouseFilter = MouseFilterEnum.Pass };
         Place(page, row, new Rect2(position, PersonalitySoundRowSize));
 
         bool bitmapRow = sound.BitmapSlot.HasValue;
-        var checkboxPosition = bitmapRow ? PersonalityCheckboxPosition : ExpansionCheckboxPosition;
-        var sliderStart = bitmapRow ? PersonalitySliderStart : ExpansionSliderStart;
-        var artworkBounds = bitmapRow ? new Rect2(Vector2.Zero, PersonalitySoundRowSize) : ExpansionSoundArtBounds;
+        Vector2 checkboxPosition = bitmapRow ? PersonalityCheckboxPosition : ExpansionCheckboxPosition;
+        Vector2 sliderStart = bitmapRow ? PersonalitySliderStart : ExpansionSliderStart;
+        Rect2 artworkBounds = bitmapRow ? new Rect2(Vector2.Zero, PersonalitySoundRowSize) : ExpansionSoundArtBounds;
+
         if (artwork is not null)
             AddSprite(row, artworkBounds, artwork).Name = "NameArt";
         else
@@ -547,17 +407,8 @@ public partial class SettingsScreen : Control
 
     private static void AddPersonalitySoundLabel(Control row, SoundRow sound, Vector2 checkboxPosition, Vector2 sliderStart)
     {
-        var label = new Label
-        {
-            Name = "DisplayName",
-            Text = sound.Label,
-            TooltipText = sound.Label,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-            MouseFilter = MouseFilterEnum.Pass,
-        };
-        var frameOffset = (SettingsCheckboxSize - PersonalityCheckboxFrameSize) / 2;
+        var label = new Label { Name = "DisplayName", Text = sound.Label, TooltipText = sound.Label, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Pass };
+        Vector2 frameOffset = (SettingsCheckboxSize - PersonalityCheckboxFrameSize) / 2;
         float nameWidth = checkboxPosition.X + frameOffset.X - PersonalityNameGap;
         Place(row, label, new Rect2(0, sliderStart.Y - SoundRowStep / 2, nameWidth, SoundRowStep));
         float textWidth = label.GetThemeFont("font").GetStringSize(sound.Label, fontSize: PersonalityNameFontSize).X;
@@ -565,19 +416,9 @@ public partial class SettingsScreen : Control
         label.AddThemeFontSizeOverride("font_size", fontSize);
         label.AddThemeConstantOverride("outline_size", PersonalityNameOutlineSize);
 
-        var checkboxFrame = new ReferenceRect
-        {
-            BorderColor = Colors.Azure,
-            BorderWidth = 1,
-            EditorOnly = false,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        var checkboxFrame = new ReferenceRect { BorderColor = Colors.Azure, BorderWidth = 1, EditorOnly = false, MouseFilter = MouseFilterEnum.Ignore };
         Place(row, checkboxFrame, new Rect2(checkboxPosition + frameOffset, PersonalityCheckboxFrameSize));
-        var track = new ColorRect
-        {
-            Color = Colors.Azure,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        var track = new ColorRect { Color = Colors.Azure, MouseFilter = MouseFilterEnum.Ignore };
         float trackY = sliderStart.Y - PersonalitySoundTrackThickness / 2f;
         Place(row, track, new Rect2(sliderStart.X, trackY, SoundSliderLength, PersonalitySoundTrackThickness));
     }
@@ -585,21 +426,16 @@ public partial class SettingsScreen : Control
     private void AddSoundControls(Control page, SoundRow sound, Vector2 checkboxPosition, Vector2 sliderStart)
     {
         string enabledKey = sound.Channel + "_enabled";
-        var toggle = AddCheckbox(page, "sound", enabledKey, sound.Label + " enabled", checkboxPosition);
+        Button toggle = AddCheckbox(page, "sound", enabledKey, sound.Label + " enabled", checkboxPosition);
         bool personality = sound.PersonalityId != NoPreviewPersonality;
-        var slider = AddSlider(
-            page,
-            "sound",
-            sound.Channel + "_volume",
-            sound.Label + " volume",
-            sliderStart,
-            SoundSliderLength,
-            "sp_16_00_05.tga");
+        HSlider slider = AddSlider(page, "sound", sound.Channel + "_volume", sound.Label + " volume", sliderStart, SoundSliderLength, "sp_16_00_05.tga");
+
         if (personality)
         {
             toggle.TooltipText = sound.Label;
             slider.TooltipText = sound.Label;
             bool available = _settings.GetValue("sound", enabledKey).VariantType != Variant.Type.Nil;
+
             if (!available)
             {
                 toggle.Disabled = true;
@@ -608,11 +444,7 @@ public partial class SettingsScreen : Control
                 return;
             }
 
-            var focus = new StyleBoxFlat
-            {
-                DrawCenter = false,
-                BorderColor = Colors.Azure,
-            };
+            var focus = new StyleBoxFlat { DrawCenter = false, BorderColor = Colors.Azure };
             focus.SetBorderWidthAll(1);
             toggle.AddThemeStyleboxOverride("focus", focus);
             slider.AddThemeStyleboxOverride("focus", focus);
@@ -642,101 +474,47 @@ public partial class SettingsScreen : Control
     {
         Control firstAdditionalPage = _pages[(int)SettingsPage.AdditionalOne];
         AddCheckRows(firstAdditionalPage, "additional", AdditionalOneToggles);
-        AddSlider(
-            firstAdditionalPage,
-            "additional",
-            "background_voice_volume",
-            "NPC background voice volume",
-            BackgroundVoiceSliderStart,
-            SoundSliderLength,
-            "sp_16_00_05.tga");
-        AddNumber(
-            firstAdditionalPage,
-            "pc_speed",
-            "PC movement speed",
-            PcSpeedNumberPosition,
-            decimalValue: true);
-        AddNumber(
-            firstAdditionalPage,
-            "npc_speed",
-            "NPC movement speed",
-            NpcSpeedNumberPosition,
-            decimalValue: true);
-        AddNumber(
-            firstAdditionalPage,
-            "global_speed",
-            "Global speed",
-            GlobalSpeedNumberPosition,
-            decimalValue: true);
-        AddNumber(
-            firstAdditionalPage,
-            "period_minutes",
-            "Period length in minutes",
-            PeriodNumberPosition);
+        AddSlider(firstAdditionalPage, "additional", "background_voice_volume", "NPC background voice volume", BackgroundVoiceSliderStart, SoundSliderLength, "sp_16_00_05.tga");
+        AddNumber(firstAdditionalPage, "pc_speed", "PC movement speed", PcSpeedNumberPosition, true);
+        AddNumber(firstAdditionalPage, "npc_speed", "NPC movement speed", NpcSpeedNumberPosition, true);
+        AddNumber(firstAdditionalPage, "global_speed", "Global speed", GlobalSpeedNumberPosition, true);
+        AddNumber(firstAdditionalPage, "period_minutes", "Period length in minutes", PeriodNumberPosition);
         string[] pregnancyLabels = ["Normal", "Safe", "Risky"];
-        for (int riskCode = 0; riskCode < pregnancyLabels.Length; riskCode++)
+
+        for (var riskCode = 0; riskCode < pregnancyLabels.Length; riskCode++)
         {
             string riskLabel = pregnancyLabels[riskCode];
             Variant riskValue = riskCode;
             float riskChoiceX = PregnancyChoiceLeft + riskCode * PregnancyChoiceStep;
-            Vector2 riskChoicePosition = new Vector2(riskChoiceX, PregnancyChoiceTop);
-            string riskChoiceArt = $"sp_16_00_{FirstPregnancyChoiceArt + riskCode:D2}.bmp";
-            AddChoice(
-                firstAdditionalPage,
-                "pregnancy_chance",
-                riskLabel,
-                riskValue,
-                riskChoicePosition,
-                riskChoiceArt);
+            var riskChoicePosition = new Vector2(riskChoiceX, PregnancyChoiceTop);
+            var riskChoiceArt = $"sp_16_00_{FirstPregnancyChoiceArt + riskCode:D2}.bmp";
+            AddChoice(firstAdditionalPage, "pregnancy_chance", riskLabel, riskValue, riskChoicePosition, riskChoiceArt);
         }
 
-        AddChoice(
-            firstAdditionalPage,
-            "force_condom",
-            "On",
-            true,
-            ProtectionOnPosition,
-            "sp_16_00_15.bmp");
-        AddChoice(
-            firstAdditionalPage,
-            "force_condom",
-            "Off",
-            false,
-            ProtectionOffPosition,
-            "sp_16_00_16.bmp");
+        AddChoice(firstAdditionalPage, "force_condom", "On", true, ProtectionOnPosition, "sp_16_00_15.bmp");
+        AddChoice(firstAdditionalPage, "force_condom", "Off", false, ProtectionOffPosition, "sp_16_00_16.bmp");
 
         int[] columnPositions = [400, 766, 1133];
-        for (int column = 0; column < AdditionalTwoColumns.Length; column++)
+
+        for (var column = 0; column < AdditionalTwoColumns.Length; column++)
         {
-            for (int row = 0; row < AdditionalTwoColumns[column].Length; row++)
+            for (var row = 0; row < AdditionalTwoColumns[column].Length; row++)
             {
                 string key = AdditionalTwoColumns[column][row];
                 Control togglePage = _pages[(int)SettingsPage.AdditionalTwo];
                 string toggleLabel = key.Capitalize();
                 float toggleX = columnPositions[column];
                 float toggleY = AdditionalToggleTop + row * AdditionalToggleRowStep;
-                Vector2 togglePosition = new Vector2(toggleX, toggleY);
-                AddCheckbox(
-                    togglePage,
-                    "additional",
-                    key,
-                    toggleLabel,
-                    togglePosition);
+                var togglePosition = new Vector2(toggleX, toggleY);
+                AddCheckbox(togglePage, "additional", key, toggleLabel, togglePosition);
             }
         }
 
         Control thirdAdditionalPage = _pages[(int)SettingsPage.AdditionalThree];
-        (string Key, string Label, int X, int Y)[] thirdToggles =
-        [
-            ("prevent_npc_going_home", "Prevent NPCs from going home", 400, 191),
-            ("disable_training_study_and_clubs", "Disable training, studying and club actions", 400, 255),
-            ("always_accept_pc_action", "999% response to PC's action", 964, 319),
-            ("max_training_bonus", "Maximum training bonus for PC", 964, 383),
-            ("skip_intimate_scene", "Skip H scene", 964, 447),
-            ("everyone_in_mood", "Everyone in H mood", 964, 511),
-        ];
+        (string Key, string Label, int X, int Y)[] thirdToggles = [("prevent_npc_going_home", "Prevent NPCs from going home", 400, 191), ("disable_training_study_and_clubs", "Disable training, studying and club actions", 400, 255), ("always_accept_pc_action", "999% response to PC's action", 964, 319), ("max_training_bonus", "Maximum training bonus for PC", 964, 383), ("skip_intimate_scene", "Skip H scene", 964, 447), ("everyone_in_mood", "Everyone in H mood", 964, 511)];
         AddCheckRows(thirdAdditionalPage, "additional", thirdToggles);
-        for (int rateIndex = 0; rateIndex < GameSettings.RelationshipRates.Length; rateIndex++)
+
+        for (var rateIndex = 0; rateIndex < GameSettings.RelationshipRates.Length; rateIndex++)
         {
             string rate = GameSettings.RelationshipRates[rateIndex];
             string label = rate.Capitalize();
@@ -745,55 +523,30 @@ public partial class SettingsScreen : Control
             string rateEnabledKey = rate + "_enabled";
             string rateEnabledLabel = "Override " + label;
             float rateToggleX = leftColumn ? RelationshipLeftCheckX : RelationshipRightCheckX;
-            Vector2 rateTogglePosition = new Vector2(rateToggleX, rowY);
-            AddCheckbox(
-                thirdAdditionalPage,
-                "additional",
-                rateEnabledKey,
-                rateEnabledLabel,
-                rateTogglePosition);
+            var rateTogglePosition = new Vector2(rateToggleX, rowY);
+            AddCheckbox(thirdAdditionalPage, "additional", rateEnabledKey, rateEnabledLabel, rateTogglePosition);
             string rateLabel = label + " point ratio";
             float rateNumberX = leftColumn ? RelationshipLeftNumberX : RelationshipRightNumberX;
-            Vector2 rateNumberPosition = new Vector2(rateNumberX, rowY);
-            AddNumber(
-                thirdAdditionalPage,
-                rate,
-                rateLabel,
-                rateNumberPosition);
+            var rateNumberPosition = new Vector2(rateNumberX, rowY);
+            AddNumber(thirdAdditionalPage, rate, rateLabel, rateNumberPosition);
         }
 
         BuildExtendedSave(_pages[(int)SettingsPage.ExtendedSave], GameSettings.HasDesktopResolution);
         SettingsPage[] additionalPages = [SettingsPage.AdditionalOne, SettingsPage.AdditionalTwo, SettingsPage.AdditionalThree, SettingsPage.ExtendedSave];
-        for (int pageIndex = 0; pageIndex < additionalPages.Length; pageIndex++)
+
+        for (var pageIndex = 0; pageIndex < additionalPages.Length; pageIndex++)
         {
             Control additionalPage = _pages[(int)additionalPages[pageIndex]];
             Rect2 pageSwitchBounds = AdditionalPageSwitchBounds;
-            var nextPage = additionalPages[(pageIndex + 1) % additionalPages.Length];
-            var pageButton = AddPageButton(
-                additionalPage,
-                pageSwitchBounds,
-                "sp_16_03_01.tga",
-                "sp_16_03_02.tga");
+            SettingsPage nextPage = additionalPages[(pageIndex + 1) % additionalPages.Length];
+            TextureButton pageButton = AddPageButton(additionalPage, pageSwitchBounds, "sp_16_03_01.tga", "sp_16_03_02.tga");
             pageButton.Pressed += () => Navigate(nextPage);
         }
     }
 
-    private TextureButton AddPageButton(
-        Control page,
-        Rect2 bounds,
-        string normal,
-        string hover)
+    private TextureButton AddPageButton(Control page, Rect2 bounds, string normal, string hover)
     {
-        var button = new TextureButton
-        {
-            Name = "NextPage",
-            AccessibilityName = "Next page",
-            IgnoreTextureSize = true,
-            StretchMode = TextureButton.StretchModeEnum.Scale,
-            TextureNormal = _textures[normal],
-            TextureHover = _textures[hover],
-            TextureFocused = _textures[hover],
-        };
+        var button = new TextureButton { Name = "NextPage", AccessibilityName = "Next page", IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, TextureNormal = _textures[normal], TextureHover = _textures[hover], TextureFocused = _textures[hover] };
         Place(page, button, bounds);
 
         return button;
@@ -802,51 +555,36 @@ public partial class SettingsScreen : Control
     private void BuildNavigation()
     {
         string[] tabLabels = ["System", "Sound", "Shortcuts", "Additional"];
-        for (int tabArrayIndex = 0; tabArrayIndex < tabLabels.Length; tabArrayIndex++)
+
+        for (var tabArrayIndex = 0; tabArrayIndex < tabLabels.Length; tabArrayIndex++)
         {
             var tabIndex = (SettingsPage)tabArrayIndex;
             string label = tabLabels[tabArrayIndex];
             Control tabParent = this;
             string tabNodeName = "Tab" + label;
             float tabX = SettingsTabLeft + tabArrayIndex * SettingsTabStep;
-            Rect2 tabBounds = new Rect2(
-                tabX,
-                SettingsTabTop,
-                SettingsTabWidth,
-                SettingsTabHeight);
-            var tab = AddButton(
-                tabParent,
-                tabNodeName,
-                label,
-                tabBounds);
+            var tabBounds = new Rect2(tabX, SettingsTabTop, SettingsTabWidth, SettingsTabHeight);
+            Button tab = AddButton(tabParent, tabNodeName, label, tabBounds);
             AddHighlight(tab, "sp_16_00_03.bmp");
             tab.Pressed += () => SelectTab(tabIndex);
         }
 
-        var quit = AddFooterButton("Quit", SettingsQuitX, "sp_07_01_00.tga");
-        var title = AddFooterButton("Title", SettingsTitleX, "sp_07_01_01.tga");
-        var load = AddFooterButton("Load", SettingsLoadX, "sp_07_01_03.tga");
+        Button quit = AddFooterButton("Quit", SettingsQuitX, "sp_07_01_00.tga");
+        Button title = AddFooterButton("Title", SettingsTitleX, "sp_07_01_01.tga");
+        Button load = AddFooterButton("Load", SettingsLoadX, "sp_07_01_03.tga");
         quit.Pressed += () => FooterActionRequested?.Invoke(MenuAction.Quit, quit);
         title.Pressed += () => FooterActionRequested?.Invoke(MenuAction.Title, title);
         load.Pressed += () => FooterActionRequested?.Invoke(MenuAction.Load, load);
         _reset = AddFooterButton("Reset", SettingsResetX, "sp_07_01_04.tga");
         _reset.Pressed += ResetSettings;
-        var back = AddFooterButton("Back", SettingsBackX, "sp_07_01_08.tga");
+        Button back = AddFooterButton("Back", SettingsBackX, "sp_07_01_08.tga");
         back.Pressed += () => CloseSettings();
     }
 
     private Button AddFooterButton(string label, int x, string art)
     {
-        var bounds = new Rect2(
-            x,
-            SettingsFooterY,
-            SettingsFooterSize,
-            SettingsFooterSize);
-        var button = AddButton(
-            this,
-            label,
-            label,
-            bounds);
+        var bounds = new Rect2(x, SettingsFooterY, SettingsFooterSize, SettingsFooterSize);
+        Button button = AddButton(this, label, label, bounds);
         AddSprite(button, SettingsFooterIconBounds, art);
         AddHighlight(button, "sp_07_02_00.bmp");
 
@@ -856,49 +594,34 @@ public partial class SettingsScreen : Control
     private void AddHighlight(Button button, string art)
     {
         var bounds = new Rect2(Vector2.Zero, button.Size);
-        var highlight = AddSprite(button, bounds, art);
+        TextureRect highlight = AddSprite(button, bounds, art);
         highlight.Material = _highlightMaterial;
         ButtonHighlight.Bind(button, highlight);
     }
 
     private void AddCheckRows(Control page, string group, (string Key, string Label, int X, int Y)[] rows)
     {
-        foreach (var (key, label, x, y) in rows)
+        foreach ((string key, string label, int x, int y) in rows)
         {
             var position = new Vector2(x, y);
-            AddCheckbox(
-                page,
-                group,
-                key,
-                label,
-                position);
+            AddCheckbox(page, group, key, label, position);
         }
     }
 
-    private Button AddCheckbox(
-        Control page,
-        string group,
-        string key,
-        string label,
-        Vector2 position)
+    private Button AddCheckbox(Control page, string group, string key, string label, Vector2 position)
     {
         var bounds = new Rect2(position, SettingsCheckboxSize);
-        var button = AddButton(
-            page,
-            key,
-            label,
-            bounds);
+        Button button = AddButton(page, key, label, bounds);
         button.ToggleMode = true;
-        var mark = AddSprite(button, SettingsCheckboxMarkBounds, "sp_16_00_04.tga");
-        Bind(
-            group,
-            key,
-            () =>
+        TextureRect mark = AddSprite(button, SettingsCheckboxMarkBounds, "sp_16_00_04.tga");
+
+        Bind(group, key, () =>
         {
             bool enabled = _settings.GetValue(group, key).AsBool();
             button.SetPressedNoSignal(enabled);
             mark.Visible = enabled;
         });
+
         button.Toggled += enabled =>
         {
             _settings.SetValue(group, key, enabled);
@@ -909,87 +632,43 @@ public partial class SettingsScreen : Control
         return button;
     }
 
-    private HSlider AddSlider(
-        Control page,
-        string group,
-        string key,
-        string label,
-        Vector2 trackStart,
-        int trackLength,
-        string art)
+    private HSlider AddSlider(Control page, string group, string key, string label, Vector2 trackStart, int trackLength, string art)
     {
-        var slider = new HSlider
-        {
-            Name = key,
-            AccessibilityName = label,
-            MaxValue = PercentageScale,
-            Step = 1,
-            Scrollable = false,
-        };
+        var slider = new HSlider { Name = key, AccessibilityName = label, MaxValue = PercentageScale, Step = 1, Scrollable = false };
         Texture2D grabber = _textures[art];
-        foreach (string icon in new[]
-        {
-            "grabber",
-            "grabber_highlight",
-            "grabber_disabled"
-        })
-        {
-            slider.AddThemeIconOverride(icon, grabber);
-        }
 
-        foreach (string style in new[]
-        {
-            "slider",
-            "grabber_area",
-            "grabber_area_highlight",
-            "focus"
-        })
-        {
+        foreach (string icon in new[] { "grabber", "grabber_highlight", "grabber_disabled" })
+            slider.AddThemeIconOverride(icon, grabber);
+
+        foreach (string style in new[] { "slider", "grabber_area", "grabber_area_highlight", "focus" })
             slider.AddThemeStyleboxOverride(style, _emptyStyle);
-        }
 
         Vector2 grabberSize = grabber.GetSize();
         Control sliderControl = slider;
         Vector2 sliderPosition = trackStart - grabberSize / 2f;
         Vector2 sliderSize = new Vector2(trackLength, 0) + grabberSize;
-        Rect2 sliderBounds = new Rect2(sliderPosition, sliderSize);
+        var sliderBounds = new Rect2(sliderPosition, sliderSize);
         Place(page, sliderControl, sliderBounds);
-        Bind(
-            group,
-            key,
-            () =>
-            {
-                double settingPercent = _settings.GetValue(group, key).AsDouble();
-                slider.SetValueNoSignal(settingPercent);
-            });
+
+        Bind(group, key, () =>
+        {
+            double settingPercent = _settings.GetValue(group, key).AsDouble();
+            slider.SetValueNoSignal(settingPercent);
+        });
+
         slider.ValueChanged += percent => _settings.SetValue(group, key, percent);
 
         return slider;
     }
 
-    private void AddNumber(
-        Control page,
-        string key,
-        string label,
-        Vector2 position,
-        bool decimalValue = false)
+    private void AddNumber(Control page, string key, string label, Vector2 position, bool decimalValue = false)
     {
-        var numberInput = new LineEdit
-        {
-            Name = key,
-            AccessibilityName = label,
-            Alignment = HorizontalAlignment.Center,
-            MaxLength = key == GameSettings.FramerateKey ? Int32InputMaximumLength : NumberInputMaximumLength,
-        };
+        var numberInput = new LineEdit { Name = key, AccessibilityName = label, Alignment = HorizontalAlignment.Center, MaxLength = key == GameSettings.FramerateKey ? Int32InputMaximumLength : NumberInputMaximumLength };
         numberInput.AddThemeFontSizeOverride("font_size", NumberFontSize);
         numberInput.AddThemeConstantOverride("caret_width", NumberInputCaretWidth);
         numberInput.AddThemeColorOverride("font_color", Colors.White);
         numberInput.AddThemeColorOverride("font_selected_color", Colors.White);
-        var selectionColor = new Color(
-            1,
-            1,
-            1,
-            NumberSelectionOpacity);
+        var selectionColor = new Color(1, 1, 1, NumberSelectionOpacity);
         numberInput.AddThemeColorOverride("selection_color", selectionColor);
         numberInput.AddThemeStyleboxOverride("normal", _numberStyle);
         numberInput.AddThemeStyleboxOverride("focus", _emptyStyle);
@@ -999,77 +678,44 @@ public partial class SettingsScreen : Control
         void Refresh()
         {
             if (numberInput.HasFocus())
-            {
                 return;
-            }
 
             Variant settingValue = _settings.GetValue("additional", key);
-            numberInput.Text = decimalValue
-                ? settingValue.AsDouble().ToString("F1", CultureInfo.InvariantCulture)
-                : settingValue.AsInt32().ToString(CultureInfo.InvariantCulture);
+            numberInput.Text = decimalValue ? settingValue.AsDouble().ToString("F1", CultureInfo.InvariantCulture) : settingValue.AsInt32().ToString(CultureInfo.InvariantCulture);
         }
 
-        Bind(
-            "additional",
-            key,
-            Refresh);
+        Bind("additional", key, Refresh);
         numberInput.FocusEntered += numberInput.Clear;
 
         void ApplyNumber(string inputText)
         {
             string text = inputText.StripEdges();
-            if (decimalValue && double.TryParse(
-                text,
-                NumberStyles.Float,
-                CultureInfo.InvariantCulture,
-                out double decimalNumber))
-            {
+
+            if (decimalValue && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double decimalNumber))
                 _settings.SetValue("additional", key, decimalNumber);
-            }
-            else if (!decimalValue && int.TryParse(
-                text,
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out int integer))
-            {
+            else if (!decimalValue && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int integer))
                 _settings.SetValue("additional", key, integer);
-            }
         }
 
         if (key is GameSettings.AssetCacheSizeKey or GameSettings.ResolutionWidthKey or GameSettings.ResolutionHeightKey or GameSettings.FramerateKey)
-        {
             // Applying partial input would repeatedly resize the window, change the frame cap, or evict cached assets.
             numberInput.FocusExited += () => ApplyNumber(numberInput.Text);
-        }
         else
-        {
             numberInput.TextChanged += ApplyNumber;
-        }
+
         numberInput.FocusExited += Refresh;
         numberInput.TextSubmitted += _ => numberInput.ReleaseFocus();
     }
 
-    private void AddChoice(
-        Control page,
-        string key,
-        string label,
-        Variant choiceValue,
-        Vector2 position,
-        string art)
+    private void AddChoice(Control page, string key, string label, Variant choiceValue, Vector2 position, string art)
     {
         string choiceNodeName = key + label;
         string choiceLabel = key.Capitalize() + " " + label;
         var bounds = new Rect2(position, SettingsChoiceSize);
-        var button = AddButton(
-            page,
-            choiceNodeName,
-            choiceLabel,
-            bounds);
-        var selected = AddSprite(button, SettingsChoiceMarkBounds, art);
-        Bind(
-            "additional",
-            key,
-            () => selected.Visible = _settings.GetValue("additional", key).Equals(choiceValue));
+        Button button = AddButton(page, choiceNodeName, choiceLabel, bounds);
+        TextureRect selected = AddSprite(button, SettingsChoiceMarkBounds, art);
+        Bind("additional", key, () => selected.Visible = _settings.GetValue("additional", key).Equals(choiceValue));
+
         button.Pressed += () =>
         {
             _settings.SetValue("additional", key, choiceValue);
@@ -1091,6 +737,7 @@ public partial class SettingsScreen : Control
             SettingsPage.ExtendedSave => tab,
             _ => tab
         };
+
         Navigate(page);
     }
 
@@ -1106,19 +753,20 @@ public partial class SettingsScreen : Control
     private void ShowPage(SettingsPage page)
     {
         if (PageGroups[(int)_pageIndex] == SettingsGroup.Sound && page != _pageIndex)
-        {
             StopPreview();
-        }
 
         _pages[(int)_pageIndex].Hide();
         _pageIndex = page;
+
         switch (PageGroups[(int)page])
         {
             case SettingsGroup.Additional:
                 _additionalPage = page;
+
                 break;
             case SettingsGroup.Sound:
                 _soundPage = page;
+
                 break;
             case SettingsGroup.System:
             case SettingsGroup.None:
@@ -1163,16 +811,17 @@ public partial class SettingsScreen : Control
             return;
 
         _pendingPreview = null;
-        if (PageGroups[(int)_pageIndex] != SettingsGroup.Sound || !IsVisibleInTree())
-        {
-            return;
-        }
 
-        var assets = Assets.Instance;
+        if (PageGroups[(int)_pageIndex] != SettingsGroup.Sound || !IsVisibleInTree())
+            return;
+
+        Assets assets = Assets.Instance;
         AudioStream? previewStream;
+
         if (sound.PersonalityId != NoPreviewPersonality)
         {
             var candidates = new List<AudioStream>();
+
             if (assets.VoicePreview(sound.PersonalityId) is { } audition)
                 candidates.Add(audition);
 
@@ -1181,6 +830,7 @@ public partial class SettingsScreen : Control
                 if (CharacterVoice.LoadLine(assets, sound.PersonalityId, suffix) is { } voice)
                     candidates.Add(voice);
             }
+
             if (candidates.Count == 0)
             {
                 StopPreview();
@@ -1189,9 +839,7 @@ public partial class SettingsScreen : Control
             }
 
             if (candidates.Count > 1 && _preview.Stream is { } stream)
-            {
                 candidates.Remove(stream);
-            }
 
             int maximumIndex = candidates.Count - 1;
             int candidateIndex = GD.RandRange(0, maximumIndex);
@@ -1204,9 +852,7 @@ public partial class SettingsScreen : Control
         }
 
         if (previewStream is null)
-        {
             return;
-        }
 
         _preview.Stop();
         _preview.Stream = previewStream;
@@ -1235,74 +881,47 @@ public partial class SettingsScreen : Control
 
     private void Bind(string group, string key, Action update)
     {
-        var settingIdentity = (group, key);
-        if (!_bindings.TryGetValue(settingIdentity, out var updates))
+        (string group, string key) settingIdentity = (group, key);
+
+        if (!_bindings.TryGetValue(settingIdentity, out List<Action>? updates))
         {
             updates = new List<Action>();
             _bindings.Add(settingIdentity, updates);
         }
-        updates.Add(
-            update);
+
+        updates.Add(update);
         update();
     }
 
     private void RefreshBinding(string group, string key)
     {
-        var settingIdentity = (group, key);
-        if (_bindings.TryGetValue(settingIdentity, out var updates))
-        {
+        (string group, string key) settingIdentity = (group, key);
+
+        if (_bindings.TryGetValue(settingIdentity, out List<Action>? updates))
             foreach (Action update in updates)
-            {
                 update();
-            }
-        }
+
         if (group == "sound")
-        {
             UpdatePreviewVolume();
-        }
     }
 
-    private Button AddButton(
-        Control parent,
-        string nodeName,
-        string label,
-        Rect2 bounds)
+    private Button AddButton(Control parent, string nodeName, string label, Rect2 bounds)
     {
-        var button = new Button
-        {
-            Name = nodeName,
-            AccessibilityName = label
-        };
-        foreach (string style in new[]
-        {
-            "normal",
-            "pressed",
-            "disabled",
-            "hover",
-            "focus"
-        })
-        {
+        var button = new Button { Name = nodeName, AccessibilityName = label };
+
+        foreach (string style in new[] { "normal", "pressed", "disabled", "hover", "focus" })
             button.AddThemeStyleboxOverride(style, _emptyStyle);
-        }
 
         Place(parent, button, bounds);
 
         return button;
     }
 
-    private TextureRect AddSprite(Control parent, Rect2 bounds, string fileName)
-    {
-        return AddSprite(parent, bounds, _textures[fileName]);
-    }
+    private TextureRect AddSprite(Control parent, Rect2 bounds, string fileName) => AddSprite(parent, bounds, _textures[fileName]);
 
     private static TextureRect AddSprite(Control parent, Rect2 bounds, Texture2D texture)
     {
-        var sprite = new TextureRect
-        {
-            Texture = texture,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        var sprite = new TextureRect { Texture = texture, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
         Place(parent, sprite, bounds);
 
         return sprite;
@@ -1317,23 +936,35 @@ public partial class SettingsScreen : Control
 
     private void ShowMissingArt()
     {
-        var backdrop = new ColorRect
-        {
-            Color = new Color(0.04f, 0.07f, 0.14f)
-        };
+        var backdrop = new ColorRect { Color = new Color(0.04f, 0.07f, 0.14f) };
         Place(this, backdrop, SettingsFrameBounds);
-        var message = new Label
-        {
-            Text = "Settings artwork is missing from the AA2 data folder beside the executable.",
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
+        var message = new Label { Text = "Settings artwork is missing from the AA2 data folder beside the executable.", HorizontalAlignment = HorizontalAlignment.Center };
         Place(this, message, MissingSettingsMessageBounds);
-        var back = new Button
-        {
-            Text = "Back"
-        };
+        var back = new Button { Text = "Back" };
         Place(this, back, MissingSettingsBackBounds);
         back.Pressed += () => CloseSettings();
         back.GrabFocus();
     }
+
+    private enum SettingsPage
+    {
+        System = 0,
+        Sound = 1,
+        Shortcuts = 2,
+        AdditionalOne = 3,
+        AdditionalTwo = 4,
+        AdditionalThree = 5,
+        SoundExpansion = 6,
+        ExtendedSave = 7
+    }
+
+    private enum SettingsGroup
+    {
+        None = 0,
+        System = 1,
+        Sound = 2,
+        Additional = 3
+    }
+
+    private readonly record struct SoundRow(string Channel, string Label, int PersonalityId = NoPreviewPersonality, int? BitmapSlot = null);
 }

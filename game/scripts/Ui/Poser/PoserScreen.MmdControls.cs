@@ -10,12 +10,12 @@ namespace AAReborn.Ui.Poser;
 public partial class PoserScreen
 {
     private static readonly PerformanceTrack[] FacialTracks = [PerformanceTrack.Lips, PerformanceTrack.Expression, PerformanceTrack.Gaze];
-    private readonly PanelContainer _transport = new() { Name = "PerformanceTimeline", Visible = false };
     private readonly Label _performerName = new() { TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };
-    private Button _play = null!, _cameraView = null!, _music = null!;
     private readonly HSlider _scrubber = new() { Name = "PerformanceFrame", Step = 0, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, AccessibilityName = "Playback position" };
     private readonly Label _timecode = new() { TooltipText = "Elapsed time", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly PanelContainer _transport = new() { Name = "PerformanceTimeline", Visible = false };
     private int _displayedSecond = -1;
+    private Button _play = null!, _cameraView = null!, _music = null!;
 
     private void BuildPerformanceTimeline()
     {
@@ -119,14 +119,15 @@ public partial class PoserScreen
         _transport.Visible = _performance is not null;
         _status.OffsetBottom = -CreatorScreen.FloatingInset - (_transport.Visible ? _transport.Size.Y + PanelGap : 0);
         _status.ResetSize();
+
         if (_performance is null)
         {
             _cleanPlay.Hide();
+
             return;
         }
-        _performerName.Text = _performance.Performers.Count == 1
-            ? _byId.GetValueOrDefault(_performance.Performers.Keys.First())?.Item.Name ?? "MMD player"
-            : "MMD player";
+
+        _performerName.Text = _performance.Performers.Count == 1 ? _byId.GetValueOrDefault(_performance.Performers.Keys.First())?.Item.Name ?? "MMD player" : "MMD player";
         _play.Icon = CreatorIcons.Get(_playing ? "pause" : "play");
         _play.AccessibilityName = _play.TooltipText = _playing ? "Pause" : "Play";
         _play.Disabled = _lastFrame <= 0;
@@ -146,17 +147,17 @@ public partial class PoserScreen
     {
         _scrubber.SetValueNoSignal(_frame);
         int seconds = (int)_frame / VmdMotion.FramesPerSecond;
+
         if (_displayedSecond == seconds)
             return;
+
         _displayedSecond = seconds;
         _timecode.Text = $"{seconds / 60}:{seconds % 60:00}";
     }
 
     private void PickTrack(Guid target, PerformanceTrack track)
     {
-        string[] filters = track == PerformanceTrack.Audio
-            ? [PoserTrackAsset.SupportsMp3 ? "*.wav,*.ogg,*.mp3 ; Soundtrack" : "*.wav,*.ogg ; Soundtrack"]
-            : ["*.vmd ; MMD motion"];
+        string[] filters = track == PerformanceTrack.Audio ? [PoserTrackAsset.SupportsMp3 ? "*.wav,*.ogg,*.mp3 ; Soundtrack" : "*.wav,*.ogg ; Soundtrack"] : ["*.vmd ; MMD motion"];
         PickFile(track == PerformanceTrack.Audio ? "Choose soundtrack" : $"Choose {track.ToString().ToLowerInvariant()} motion", filters, path => AssignTrack(target, track, path));
     }
 
@@ -165,7 +166,7 @@ public partial class PoserScreen
         if (_performance is not { } current)
             return;
 
-        var next = current.WithSource(owner, track, "");
+        PoserPerformance next = current.WithSource(owner, track, "");
         ChangePerformance(next.HasTracks ? next : null);
     }
 
@@ -179,13 +180,7 @@ public partial class PoserScreen
         cameraOptions.AddChild(avoid);
         avoid.Toggled += SetAvoidObstructions;
         bool canUseCharacterRelative = SoloCameraActor is not null;
-        var relative = new CheckBox
-        {
-            Text = "Character-relative",
-            ButtonPressed = canUseCharacterRelative && performance.CharacterRelativeCamera,
-            Disabled = !canUseCharacterRelative,
-            TooltipText = "Use the character's placement as the camera origin. Available in scenes with one character."
-        };
+        var relative = new CheckBox { Text = "Character-relative", ButtonPressed = canUseCharacterRelative && performance.CharacterRelativeCamera, Disabled = !canUseCharacterRelative, TooltipText = "Use the character's placement as the camera origin. Available in scenes with one character." };
         cameraOptions.AddChild(relative);
         relative.Toggled += SetCharacterRelativeCamera;
         CameraFocusInspector(performance);
@@ -193,33 +188,37 @@ public partial class PoserScreen
 
     private void MotionInspector(PoserItem item)
     {
-        var settings = _performance?.Performers.GetValueOrDefault(item.Id);
+        PoserPerformerTracks? settings = _performance?.Performers.GetValueOrDefault(item.Id);
         TrackField(item.Id, PerformanceTrack.Body, settings?.Body ?? "");
 
-        bool canAddTrack = false;
-        foreach (var track in FacialTracks)
+        var canAddTrack = false;
+
+        foreach (PerformanceTrack track in FacialTracks)
         {
             if (string.IsNullOrEmpty(settings?.Source(track)))
                 canAddTrack = true;
             else
                 TrackField(item.Id, track, settings!.Source(track));
         }
-        if (_performers.TryGetValue(item.Id, out var performer))
-            foreach (var status in performer.Coverage)
+
+        if (_performers.TryGetValue(item.Id, out Performer? performer))
+            foreach (string status in performer.Coverage)
                 Wrapped(status);
 
         if (!canAddTrack)
             return;
+
         var addTrack = new Button { Text = "Add facial track…", Flat = true };
         _properties.AddChild(addTrack);
         addTrack.Pressed += OpenFacialTracks;
 
         void OpenFacialTracks()
         {
-            foreach (var track in FacialTracks)
+            foreach (PerformanceTrack track in FacialTracks)
             {
                 if (!string.IsNullOrEmpty(settings?.Source(track)))
                     continue;
+
                 MenuAction(_facialTrackActions, track.ToString(), Choose);
 
                 void Choose()
@@ -228,6 +227,7 @@ public partial class PoserScreen
                     PickTrack(item.Id, track);
                 }
             }
+
             OpenMenu(_facialTrackActions, addTrack.GlobalPosition + new Vector2(0, addTrack.Size.Y), addTrack);
         }
     }
@@ -242,23 +242,21 @@ public partial class PoserScreen
             PerformanceTrack.Lips or PerformanceTrack.Expression or PerformanceTrack.Gaze => track.ToString(),
             _ => throw new ArgumentOutOfRangeException(nameof(track))
         };
+
         var row = new HBoxContainer();
         _properties.AddChild(row);
-        var choose = new Button
-        {
-            Text = source.Length == 0 ? $"{label}…" : $"{label} · {Path.GetFileName(source)}",
-            TooltipText = source,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-        };
+        var choose = new Button { Text = source.Length == 0 ? $"{label}…" : $"{label} · {Path.GetFileName(source)}", TooltipText = source, SizeFlagsHorizontal = SizeFlags.ExpandFill, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         row.AddChild(choose);
         choose.Pressed += () => PickTrack(performer, track);
+
         if (source.Length == 0)
             return;
+
         var remove = new Button { Text = "×", TooltipText = $"Remove {label.ToLowerInvariant()}" };
         row.AddChild(remove);
         remove.Pressed += () => ClearTrack(performer, track);
-        if (_trackErrors.TryGetValue(new(performer, track), out var error))
+
+        if (_trackErrors.TryGetValue(new TrackSlot(performer, track), out string? error))
             Wrapped(error);
     }
 }

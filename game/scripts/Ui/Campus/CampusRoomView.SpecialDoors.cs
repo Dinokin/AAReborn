@@ -1,5 +1,5 @@
-using Godot;
 using AAReborn.Content.Original;
+using Godot;
 
 namespace AAReborn.Ui.Campus;
 
@@ -18,30 +18,25 @@ public partial class CampusRoomView
             return;
 
         bool available = HasFollower?.Invoke() == true;
-        foreach (var (button, hint) in _specialDoorButtons)
+
+        foreach ((TextureButton button, TextureRect hint) in _specialDoorButtons)
         {
             if (button.Disabled == !available)
-            {
                 continue;
-            }
 
             button.Disabled = !available;
             button.MouseFilter = available ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+
             if (!available)
-            {
                 hint.Hide();
-            }
         }
     }
 
     private bool ShowHomeBackdrop(int destination, bool evening)
     {
-        var layers = new Control
-        {
-            Name = "HomeBackdrop",
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        var layers = new Control { Name = "HomeBackdrop", MouseFilter = MouseFilterEnum.Ignore };
         AddPrivateBackdrop(layers, destination, evening);
+
         if (layers.GetChildCount() == 0)
         {
             layers.Free();
@@ -49,11 +44,7 @@ public partial class CampusRoomView
             return false;
         }
 
-        var actorRoot = new Node3D
-        {
-            Name = "Actors",
-            Visible = false,
-        };
+        var actorRoot = new Node3D { Name = "Actors", Visible = false };
         layers.AddChild(actorRoot);
         _layers?.Hide();
         _layers?.QueueFree();
@@ -64,7 +55,7 @@ public partial class CampusRoomView
         _clothesButton = null;
         _clickedDoor = null;
         _specialDoorButtons.Clear();
-        _roomId = destination;
+        PresentedRoom = destination;
         ActorRoot = actorRoot;
         ArrivalPath = [];
 
@@ -73,19 +64,15 @@ public partial class CampusRoomView
 
     private void AddPrivateBackdrop(Control backdropParent, int destination, bool evening)
     {
-        foreach (var backdrop in OriginalCampusRooms.ReadPrivateBackdrops(destination))
+        foreach (OriginalCampusRooms.Backdrop backdrop in OriginalCampusRooms.ReadPrivateBackdrops(destination))
         {
             if (LoadBackdrop(backdrop.File, evening) is not { } texture)
                 continue;
 
-            var image = AddBackdrop(backdropParent, backdrop, texture);
+            TextureRect image = AddBackdrop(backdropParent, backdrop, texture);
+
             if (backdrop.Mode == OriginalCampusRooms.BackdropMode.Additive)
-            {
-                image.Material = new CanvasItemMaterial
-                {
-                    BlendMode = CanvasItemMaterial.BlendModeEnum.Add
-                };
-            }
+                image.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         }
     }
 }

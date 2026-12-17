@@ -1,0 +1,307 @@
+#include "register_types.h"
+#include "core/config/engine.h"
+#include "core/object/class_db.h"
+#include "scene/3d/skeleton_3d.h"
+#include <algorithm>
+#include <cstring>
+
+namespace
+{
+    enum class Encoding : int32_t
+    {
+        Quaternion = 0,
+        Basis = 1,
+        Euler = 2
+    };
+
+    struct Segment
+    {
+        int32_t frame;
+        int32_t lower;
+        int32_t upper;
+    };
+
+    struct Track
+    {
+        int32_t offset;
+        int32_t count;
+        Encoding encoding;
+        int32_t dense;
+        Segment current;
+        Segment incoming;
+    };
+
+    struct Key
+    {
+        int32_t frame;
+        Vector3 first;
+        Vector3 second;
+        Vector3 third;
+        Vector3 fourth;
+    };
+
+    struct Sampling
+    {
+        const uint8_t *bytes;
+        Track *tracks;
+        Transform3D *poses;
+        int32_t count;
+        float frame;
+        float incoming;
+        float weight;
+    };
+
+    struct Frame
+    {
+        Transform3D local;
+        Transform3D global;
+        int32_t parent;
+        int32_t changed;
+    };
+
+    struct Bone
+    {
+        int32_t index;
+        int32_t frame;
+        int32_t parent_frame;
+        int32_t parent_bone;
+        Transform3D pose;
+    };
+
+    struct Submission
+    {
+        uint64_t skeleton;
+        Frame *frames;
+        Bone *bones;
+        int32_t count;
+    };
+
+    static_assert(sizeof(Key) == 52 && sizeof(Track) == 40 && sizeof(Sampling) == 40);
+    static_assert(sizeof(Frame) == 104 && sizeof(Bone) == 64 && sizeof(Submission) == 32);
+
+    // XA keys follow variable-length names and are not necessarily aligned.
+    int32_t key_frame(const uint8_t *keys, int index)
+    {
+        int32_t frame;
+        std::memcpy(&frame, keys + index * sizeof(Key), sizeof(frame));
+        return frame;
+    }
+
+    void locate(const uint8_t *keys, int last, int frame, Segment &segment)
+    {
+        if (segment.frame == frame)
+            return;
+
+        if (segment.upper == segment.lower + 1 && key_frame(keys, segment.lower) < frame && frame + 1 < key_frame(keys, segment.upper))
+        {
+            segment.frame = frame;
+            return;
+        }
+
+        segment.frame = frame;
+        int low = 0;
+        int high = last;
+        while (low + 1 < high)
+        {
+            int middle = (low + high) / 2;
+            int stamp = key_frame(keys, middle);
+            if (stamp == frame)
+            {
+                low = middle;
+                high = middle;
+                break;
+            }
+
+            if (stamp > frame)
+                high = middle;
+            else
+                low = middle;
+        }
+
+        segment.lower = key_frame(keys, high) == frame ? high : low;
+        low = 0;
+        high = last;
+        while (low + 1 < high)
+        {
+            int middle = (low + high) / 2;
+            if (key_frame(keys, middle) > frame + 1)
+                high = middle;
+            else
+                low = middle;
+        }
+
+        segment.upper = key_frame(keys, low) == frame + 1 ? low : high;
+    }
+
+    Quaternion rotation(const Key &key)
+    {
+        return Quaternion(key.first.x, key.first.y, key.first.z, key.second.x).normalized();
+    }
+
+    Transform3D evaluate(const uint8_t *keys, const Track &track, float frame, Segment &segment)
+    {
+        int last = track.count - 1;
+        // Sparse selection probes the following integer frame even during extrapolation.
+        constexpr int last_probe = INT32_MAX - 1;
+        int whole = frame >= float(INT32_MAX) ? last_probe : static_cast<int>(frame);
+        if (track.dense)
+        {
+            segment.lower = std::clamp(whole, 0, last);
+            segment.upper = std::clamp(whole + 1, 0, last);
+        }
+        else
+        {
+            locate(keys, last, whole, segment);
+        }
+
+        Key from;
+        Key to;
+        std::memcpy(&from, keys + segment.lower * sizeof(Key), sizeof(Key));
+        std::memcpy(&to, keys + segment.upper * sizeof(Key), sizeof(Key));
+        float blend = from.frame == to.frame ? 0 : (frame - from.frame) / (float(to.frame) - from.frame);
+
+        switch (track.encoding)
+        {
+            case Encoding::Basis:
+            {
+                Transform3D start(Basis(from.first, from.second, from.third), Vector3());
+                Transform3D end(Basis(to.first, to.second, to.third), Vector3());
+                return start.interpolate_with(end, blend);
+            }
+            case Encoding::Euler:
+            {
+                Vector3 position = from.first.lerp(to.first, blend);
+                Vector3 angles = from.second.lerp(to.second, blend);
+                Vector3 scale = from.third.lerp(to.third, blend);
+                Vector3 pivot = from.fourth.lerp(to.fourth, blend);
+                Basis basis = Basis::from_euler(angles, EulerOrder::ZYX).scaled_local(scale);
+                return Transform3D(basis, position + pivot - basis.xform(pivot));
+            }
+            case Encoding::Quaternion:
+            default:
+            {
+                Quaternion orientation = rotation(from).slerp(rotation(to), blend).normalized();
+                return Transform3D(Basis(orientation).scaled_local(from.fourth.lerp(to.fourth, blend)), from.third.lerp(to.third, blend));
+            }
+        }
+    }
+
+    void sample(const Sampling *request)
+    {
+        for (int i = 0; i < request->count; i++)
+        {
+            Track &track = request->tracks[i];
+            const uint8_t *keys = request->bytes + track.offset;
+            Transform3D pose = evaluate(keys, track, request->frame, track.current);
+            if (request->incoming >= 0)
+                pose = pose.interpolate_with(evaluate(keys, track, request->incoming, track.incoming), request->weight);
+
+            request->poses[i] = pose;
+        }
+    }
+
+    void map_frames(Frame *frames, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            Frame &frame = frames[i];
+            if (frame.parent >= 0 && frames[frame.parent].changed)
+                frame.changed = 1;
+
+            if (frame.changed)
+                frame.global = frame.parent < 0 ? frame.local : frames[frame.parent].global * frame.local;
+        }
+    }
+
+    void submit(const Submission *request)
+    {
+        Skeleton3D *rig = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(ObjectID(request->skeleton)));
+        ERR_FAIL_NULL(rig);
+        int previous = -1;
+        Transform3D inverse;
+        for (int i = 0; i < request->count; i++)
+        {
+            Bone &bone = request->bones[i];
+            if (bone.frame >= 0)
+            {
+                bone.pose = request->frames[bone.frame].global;
+                if (bone.parent_frame >= 0)
+                {
+                    if (previous != bone.parent_frame)
+                    {
+                        previous = bone.parent_frame;
+                        inverse = request->frames[previous].global.affine_inverse();
+                    }
+                    bone.pose = inverse * bone.pose;
+                }
+                else if (bone.parent_bone >= 0)
+                {
+                    bone.pose = rig->get_bone_global_pose(bone.parent_bone).affine_inverse() * bone.pose;
+                }
+            }
+
+            rig->set_bone_pose(bone.index, bone.pose);
+        }
+    }
+
+    void attach(uint64_t skeleton, const Transform3D *delta, int reset)
+    {
+        Skeleton3D *rig = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(ObjectID(skeleton)));
+        ERR_FAIL_NULL(rig);
+        if (reset)
+            rig->reset_bone_poses();
+
+        const Vector<int> roots = rig->get_parentless_bones();
+        for (int root : roots)
+            rig->set_bone_pose(root, *delta * rig->get_bone_rest(root));
+    }
+
+    struct Api
+    {
+        decltype(&sample) sample_tracks = sample;
+        decltype(&map_frames) map = map_frames;
+        decltype(&submit) submit_bones = submit;
+        decltype(&attach) attach_roots = attach;
+    };
+
+    const Api api;
+}
+
+class AARemakeAnimation : public Object
+{
+    GDCLASS(AARemakeAnimation, Object);
+
+protected:
+    static void _bind_methods()
+    {
+        ClassDB::bind_method(D_METHOD("get_api", "version"), &AARemakeAnimation::get_api);
+    }
+
+public:
+    int64_t get_api(int64_t version) const
+    {
+        constexpr int64_t api_version = 1;
+        return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
+    }
+};
+
+static AARemakeAnimation *runtime;
+
+void initialize_aareborn_module(ModuleInitializationLevel level)
+{
+    if (level != MODULE_INITIALIZATION_LEVEL_SCENE)
+        return;
+
+    GDREGISTER_INTERNAL_CLASS(AARemakeAnimation);
+    runtime = memnew(AARemakeAnimation);
+    Engine::get_singleton()->add_singleton(Engine::Singleton("AARemakeAnimation", runtime));
+}
+
+void uninitialize_aareborn_module(ModuleInitializationLevel level)
+{
+    if (level != MODULE_INITIALIZATION_LEVEL_SCENE)
+        return;
+
+    Engine::get_singleton()->remove_singleton("AARemakeAnimation");
+    memdelete(runtime);
+}

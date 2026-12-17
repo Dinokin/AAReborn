@@ -23,9 +23,6 @@ internal sealed partial class CreatorDocument
         internal AauTanEdits TanEdits { get; set; }
         internal bool FileRulesEdited { get; set; }
         internal bool HasEditedAssetReferences => FileRulesEdited || EyeEdits is not null || EditedHairHighlight is not null || TanEdits.Name is not null;
-        internal ExtendedHairSlots ImportedHair { get; init; }
-        internal ImmutableDictionary<HairPieceIndex, int>? ImportedExtendedHairPieces { get; set; }
-        internal ImmutableArray<CharacterAccessory> Accessories { get; set; } = [];
 
         internal CreatorLook Clone()
         {
@@ -42,17 +39,13 @@ internal sealed partial class CreatorDocument
                 TanEdits = TanEdits,
                 Sliders = Sliders,
                 FileRulesEdited = FileRulesEdited,
-                ImportedHair = ImportedHair,
-                ImportedExtendedHairPieces = ImportedExtendedHairPieces,
-                Accessories = Accessories
             };
         }
 
         internal bool SameAs(CreatorLook other)
         {
             if (Gender != other.Gender || TanEdits != other.TanEdits || EyeEdits != other.EyeEdits || EditedHairHighlight != other.EditedHairHighlight || !Card.AsSpan().SequenceEqual(other.Card) ||
-                !SameSliders(Sliders, other.Sliders) || !SameExtraHair(EditedExtraHair, other.EditedExtraHair) || Wardrobe.Length != other.Wardrobe.Length || Fields.Count != other.Fields.Count ||
-                (Accessories != other.Accessories && !Accessories.AsSpan().SequenceEqual(other.Accessories.AsSpan())))
+                !SameSliders(Sliders, other.Sliders) || !SameExtraHair(EditedExtraHair, other.EditedExtraHair) || Wardrobe.Length != other.Wardrobe.Length || Fields.Count != other.Fields.Count)
                 return false;
 
             for (int slot = 0; slot < Wardrobe.Length; slot++)
@@ -135,7 +128,7 @@ internal sealed partial class CreatorDocument
         return name;
     }
 
-    private static CreatorLook ReadLook(RosterCard.CreatorCardSnapshot snapshot, byte[] card, ExtendedHairSlots hair)
+    private static CreatorLook ReadLook(RosterCard.CreatorCardSnapshot snapshot, byte[] card)
     {
         return new()
         {
@@ -144,16 +137,13 @@ internal sealed partial class CreatorDocument
             Wardrobe = snapshot.Member.Wardrobe!,
             Fields = snapshot.Values,
             ImportedEyes = snapshot.NativeEyes,
-            ImportedHair = hair,
-            ImportedExtendedHairPieces = snapshot.Member.ExtendedHairPieces?.GetValueOrDefault(0),
-            Accessories = snapshot.Member.AccessoriesForLook(0)
         };
     }
 
-    private static CreatorStyle ReadStyle(byte[] original, byte[] projectionBase, AauCardStyle style, ExtendedHairSlots hair)
+    private static CreatorStyle ReadStyle(byte[] original, byte[] projectionBase, AauCardStyle style)
     {
         byte[] projection = AauCardMetadata.ProjectStyleCard(original, projectionBase, style);
-        var look = ReadLook(RosterCard.ReadCreator(projection, "", Fields, hair), projection, hair);
+        var look = ReadLook(RosterCard.ReadCreator(projection, "", Fields), projection);
         if (look.Gender == 0)
         {
             // DEVIATION: AAU leaves the native male body-type selector shared; derive the editor selector from the applied style's figure. Reason: the control describes the selected style.

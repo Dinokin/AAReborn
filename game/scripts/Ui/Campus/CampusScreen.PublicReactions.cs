@@ -1,7 +1,7 @@
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay;
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
 using AAReborn.Ui.Campus.Dialogue;
 
 namespace AAReborn.Ui.Campus;
@@ -12,12 +12,8 @@ public partial class CampusScreen
 
     private bool OpenPublicSlap(int initiator, NpcPlan plan)
     {
-        if (plan is not { Action: (int)CampusAction.PublicSlap } || plan.TargetSeat != _details.PlayerSeat ||
-            _map.Visible || InDoorway || Travel.PursuitSeat is not null ||
-            !GameSession.Instance.Social.CanBeginManualPublicSlap(initiator, _details.PlayerSeat))
-        {
+        if (plan is not { Action: (int)CampusAction.PublicSlap } || plan.TargetSeat != _details.PlayerSeat || _map.Visible || InDoorway || Travel.PursuitSeat is not null || !GameSession.Instance.Social.CanBeginManualPublicSlap(initiator, _details.PlayerSeat))
             return false;
-        }
 
         return OpenConversation(initiator, publicSlap: true);
     }
@@ -25,9 +21,7 @@ public partial class CampusScreen
     private bool ClosePublicSlap(CampusConversation conversation)
     {
         if (!conversation.PublicSlapCompleted)
-        {
             return false;
-        }
 
         _autonomy?.CompleteManualSlapPrompt(conversation.PartnerSeat);
         ShowFallenPlayer();
@@ -44,9 +38,7 @@ public partial class CampusScreen
     private void UpdatePublicSlapPose()
     {
         if (!_playerSlapPose || _autonomy?.IsPlayerSlapRecovering == true)
-        {
             return;
-        }
 
         _avatar?.ClearGesture();
         _playerSlapPose = false;

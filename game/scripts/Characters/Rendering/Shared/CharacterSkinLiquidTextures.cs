@@ -21,8 +21,8 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         Arms = 5,
         Detail = 6,
     }
-    internal readonly record struct Treatment(Color Skin, Color Shadow, float Opacity, bool Overlay);
-    private sealed record Binding(string Part, ImageTexture SourceTexture, Image? Base, ImageTexture Target, Treatment Treatment);
+    internal readonly record struct Treatment(Color Skin, Color Shadow, float Opacity);
+    private sealed record Binding(string Part, ImageTexture SourceTexture, Image Base, ImageTexture Target, Treatment Treatment);
     private readonly List<Binding> _bindings = [];
     private readonly Dictionary<string, Image> _layers = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Name, int Width, int Height), byte[]> _scaledLayers = [];
@@ -69,10 +69,10 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             return existing.Target;
         }
 
-        var image = treatment.Overlay ? null : sourceTexture.GetImage();
-        image?.ClearMipmaps();
-        image?.Convert(Image.Format.Rgba8);
-        using var composed = Compose(image, part, (Vector2I)sourceTexture.GetSize(), treatment);
+        var image = sourceTexture.GetImage();
+        image.ClearMipmaps();
+        image.Convert(Image.Format.Rgba8);
+        using var composed = Compose(image, part, treatment);
         var composedTexture = ImageTexture.CreateFromImage(composed);
         composedTexture.ResourceName = sourceTexture.ResourceName;
         var binding = new Binding(
@@ -99,16 +99,16 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             })
                 continue;
 
-            using var image = Compose(binding.Base, binding.Part, (Vector2I)binding.SourceTexture.GetSize(), binding.Treatment);
+            using var image = Compose(binding.Base, binding.Part, binding.Treatment);
             binding.Target.Update(image);
         }
     }
 
-    private Image Compose(Image? original, string part, Vector2I size, Treatment treatment)
+    private Image Compose(Image original, string part, Treatment treatment)
     {
-        int width = size.X;
-        int height = size.Y;
-        var pixels = original?.GetData() ?? new byte[width * height * RgbaBytes];
+        int width = original.GetWidth();
+        int height = original.GetHeight();
+        var pixels = original.GetData();
         switch (part)
         {
             case "body_00":
@@ -251,12 +251,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                     float original = pixels[to + channel] / (float)byte.MaxValue;
                     pixels[to + channel] = Byte(Mathf.Lerp(original, liquid, alpha));
                 }
-                if (treatment.Overlay)
-                {
-                    float originalAlpha = pixels[to + 3] / (float)byte.MaxValue;
-                    pixels[to + 3] = Byte(Mathf.Lerp(originalAlpha, 1, alpha));
-                }
-                else if (detail)
+                if (detail)
                 {
                     float originalAlpha = pixels[to + 3] / (float)byte.MaxValue;
                     pixels[to + 3] = Byte(originalAlpha + alpha);

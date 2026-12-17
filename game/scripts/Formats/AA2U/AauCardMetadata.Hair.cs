@@ -17,18 +17,6 @@ internal sealed partial class AauCardMetadata
         return _extraHair.GetValueOrDefault(kind) ?? [];
     }
 
-    internal void ApplyExtendedHairPieces(ImmutableDictionary<HairPieceIndex, int> selections)
-    {
-        foreach (var (piece, slot) in selections)
-        {
-            if (_extraHair.TryGetValue(piece.Part, out var layers) && (uint)piece.Index < layers.Length)
-            {
-                var native = layers[piece.Index];
-                layers[piece.Index] = native with { Slot = slot, NativeFallback = (byte)native.Slot };
-            }
-        }
-    }
-
     private void ReadExtraHair(BinaryReader reader, int kind, int start)
     {
         var count = ReadCount(reader);
@@ -70,7 +58,7 @@ internal sealed partial class AauCardMetadata
         }
 
         writer.Write(metadata.Span[copied..parsed._parsedEnd]);
-        for (byte part = 0; part < ExtendedHairSlots.Count; part++)
+        for (byte part = 0; part < AauExtraHair.PartCount; part++)
         {
             if (!edits.TryGetValue(part, out var layers) || layers.IsEmpty)
                 continue;
@@ -82,8 +70,7 @@ internal sealed partial class AauCardMetadata
             foreach (var layer in layers)
             {
                 writer.Write(part);
-                // DEVIATION: AAU stores one byte; Reborn saves larger piece IDs in arAp. Reason: AAU still receives a usable native slot.
-                writer.Write(layer.Slot > byte.MaxValue ? layer.NativeFallback : checked((byte)layer.Slot));
+                writer.Write(layer.Slot);
                 writer.Write(layer.Flip);
                 writer.Write(layer.Adjustment);
             }

@@ -7,26 +7,10 @@ public partial class CampusScreen
 {
     private CampusSnapshot CaptureSnapshot()
     {
-        var travel = new CampusPlayerTravelActionsCheckpoint
-        {
-            ClothesArrival = _clothesArrival,
-            ClubDeskArrival = _clubDeskArrival,
-            StatueArrival = _statueArrival,
-            SpecialDoorEncounter = _specialDoorEncounter,
-            SkipClassEncounter = _skipClassEncounter,
-            GroupEncounterApproach = _playerGroupEncounterApproach
-        };
-        var player = new CampusPlayerCheckpoint(_activities.CaptureCheckpoint(), travel, _periodNewcomerSeat, _events.PregnancyExpulsionPending)
-        {
-            AutoPlayerControl = _autoPlayerControl
-        };
+        var travel = new CampusPlayerTravelActionsCheckpoint { ClothesArrival = _clothesArrival, ClubDeskArrival = _clubDeskArrival, StatueArrival = _statueArrival, SpecialDoorEncounter = _specialDoorEncounter, SkipClassEncounter = _skipClassEncounter, GroupEncounterApproach = _playerGroupEncounterApproach };
+        var player = new CampusPlayerCheckpoint(_activities.CaptureCheckpoint(), travel, _periodNewcomerSeat, _events.PregnancyExpulsionPending) { AutoPlayerControl = _autoPlayerControl };
 
-        return new(_periodClock.CaptureCheckpoint(), _world.CaptureCheckpoint(), _autonomy!.CaptureCheckpoint(), player)
-        {
-            Social = GameSession.Instance.Social.CaptureCheckpoint(),
-            Session = GameSession.Instance.CaptureCampusSession(),
-            VisibleState = CaptureVisibleState()
-        };
+        return new CampusSnapshot(_periodClock.CaptureCheckpoint(), _world.CaptureCheckpoint(), _autonomy!.CaptureCheckpoint(), player) { Social = GameSession.Instance.Social.CaptureCheckpoint(), Session = GameSession.Instance.CaptureCampusSession(), VisibleState = CaptureVisibleState() };
     }
 
     private void RestorePlayerCheckpoint(CampusPlayerCheckpoint checkpoint)

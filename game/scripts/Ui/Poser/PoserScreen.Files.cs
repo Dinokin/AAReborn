@@ -1,8 +1,9 @@
+using System.Text.Json;
 using AAReborn.AssetLoading;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
-using AAReborn.Storage.Poser;
 using AAReborn.Storage.Installation;
+using AAReborn.Storage.Poser;
 using AAReborn.Ui.Creator;
 using Godot;
 
@@ -12,10 +13,10 @@ public partial class PoserScreen
 {
     private static readonly string[] ObjectFilters = ["*.glb,*.xx,*.xxo ; 3D models"];
     private static readonly string[] SceneFilters = [$"*{PoserSceneStore.Extension} ; Poser scene"];
-    private string? _scenePath;
+    private CardSheet? _discardSheet;
     private string? _importedSceneName;
     private DirectoryInfo? _sceneAssets;
-    private CardSheet? _discardSheet;
+    private string? _scenePath;
 
     private void ChooseObject(Guid parent)
     {
@@ -24,14 +25,11 @@ public partial class PoserScreen
 
     private void ImportObject(string source, Guid parent)
     {
-        var visual = LoadPickedObject(source, "", source);
+        Node3D visual = LoadPickedObject(source, "", source);
         AddItem(new PoserItem { ParentId = parent, Kind = PoserItemKind.Object, Name = Path.GetFileNameWithoutExtension(PoserObjectLoader.DisplayFileName(visual, source)), Source = source }, visual);
     }
 
-    private static bool IsFileError(Exception error)
-    {
-        return error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Text.Json.JsonException;
-    }
+    private static bool IsFileError(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException;
 
     private void ChooseHost()
     {
@@ -45,27 +43,33 @@ public partial class PoserScreen
 
     private static Node3D LoadPickedObject(string source, string host, string picked)
     {
-        var visual = PoserObjectLoader.Load(source, host);
+        Node3D visual = PoserObjectLoader.Load(source, host);
+
         try
         {
             PoserAssetSource.RememberPick(picked);
+
             return visual;
         }
         catch
         {
             visual.Free();
+
             throw;
         }
     }
 
     private void ReplaceAsset(PoserItem item, string picked)
     {
-        var entry = _byId[item.Id];
-        var replacement = LoadPickedObject(item.Source, item.HostSource, picked);
+        SceneEntry entry = _byId[item.Id];
+        Node3D replacement = LoadPickedObject(item.Source, item.HostSource, picked);
+
         if (item.HostSource.Length != 0 && !PoserObjectLoader.IsReplacement(replacement, item.Source))
             item = item with { HostSource = "" };
+
         if (entry.Item != item)
-            Record(new(entry.Row.GetIndex(), entry.Item, item));
+            Record(new SceneEdit(entry.Row.GetIndex(), entry.Item, item));
+
         UpdateEntry(entry, item, replacement);
         Select(entry);
     }
@@ -73,13 +77,16 @@ public partial class PoserScreen
     private void Guard(Action proceed)
     {
         FinishDrag();
-        if (_step == _savedStep && !_unsavedDeposit)
+
+        if (_step == _savedStep)
         {
             proceed();
+
             return;
         }
+
         EndInteraction();
-        var sheet = CharacterCardBrowser.OpenSheet(this, new("Unsaved scene", new(300, 90), "Keep editing"), () => _discardSheet = null);
+        CardSheet sheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Unsaved scene", new Vector2I(300, 90), "Keep editing"), () => _discardSheet = null);
         _discardSheet = sheet;
         sheet.Content.AddChild(new Label { Text = "Discard your unsaved changes?" });
         CreatorScreen.DialogAction(sheet, "Discard changes").Pressed += Discard;
@@ -93,7 +100,7 @@ public partial class PoserScreen
 
     private void NewScene()
     {
-        Guard(() => AdoptScene(new(new([], PoserEnvironment.Default)), null));
+        Guard(() => AdoptScene(new LoadedPoserScene(new PoserScene([], PoserEnvironment.Default)), null));
     }
 
     private void ChooseScene()
@@ -114,11 +121,13 @@ public partial class PoserScreen
         if (Assets.Files is AndroidInstallationFiles android && (PoserItem.IsDocumentSource(path) || AndroidPoserSceneFile.IsInstallationPath(path)))
         {
             using var source = new PoserAssetSource(path);
-            var destination = PoserItem.IsDocumentSource(path) ? android.RelativeDocumentPath(path) : path;
+            string? destination = PoserItem.IsDocumentSource(path) ? android.RelativeDocumentPath(path) : path;
             AdoptScene(AndroidPoserSceneFile.Read(source), destination?.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase) == true ? destination : null);
             _importedSceneName = source.Name;
+
             return;
         }
+
         AdoptScene(PoserSceneStore.Load(path), path);
     }
 
@@ -129,26 +138,30 @@ public partial class PoserScreen
         Select(null);
         ClearHierarchySearch();
         _menuParent = Guid.Empty;
+
         while (_treeRoot.GetFirstChild() is { } row)
             Remove(_byId[RowId(row)]);
+
         _history.Clear();
-        _sceneAssets?.Delete(recursive: true);
+        _sceneAssets?.Delete(true);
         _sceneAssets = loaded.AssetDirectory;
-        var scene = loaded.Scene;
+        PoserScene scene = loaded.Scene;
         _step = 0;
         _savedStep = 0;
-        _unsavedDeposit = false;
         _scenePath = path;
         _importedSceneName = null;
         ApplyEnvironment(scene.Environment, reload: true);
-        foreach (var item in scene.Items)
+
+        foreach (PoserItem item in scene.Items)
             Insert(item, -1);
+
         ApplyPerformance(scene.Performance is { } performance ? CaptureCameraFocusReferences(performance) : null);
     }
 
     private void SaveScene()
     {
         FinishDrag();
+
         if (Assets.Files is AndroidInstallationFiles android && (_scenePath is null || !AndroidPoserSceneFile.IsInstallationPath(_scenePath)))
             ChooseAndroidScene(android, FileDialog.FileModeEnum.SaveFile);
         else if (_scenePath is null)
@@ -166,13 +179,15 @@ public partial class PoserScreen
     {
         if (!path.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase))
             path += PoserSceneStore.Extension;
+
         var scene = new PoserScene(SnapshotChildren(_treeRoot), _environment, _performance);
+
         if (Assets.Files is AndroidInstallationFiles android)
             AndroidPoserSceneFile.Save(android, path, scene, overwrite);
         else
             PoserSceneStore.Save(path, scene);
+
         _savedStep = _step;
-        _unsavedDeposit = false;
         _scenePath = path;
         Notice($"Saved {(OperatingSystem.IsAndroid() ? path : Path.GetFileName(path))}.");
     }
@@ -184,15 +199,19 @@ public partial class PoserScreen
         var dialog = new ConfirmationDialog { Title = $"{(saving ? "Save to" : "Load from")} {AndroidPoserSceneFile.Directory}", OkButtonText = saving ? "Save" : "Load", Exclusive = true };
         var content = new VBoxContainer();
         dialog.AddChild(content);
-        var listed = new ItemList { CustomMinimumSize = new(300, 120), SizeFlagsVertical = SizeFlags.ExpandFill };
+        var listed = new ItemList { CustomMinimumSize = new Vector2(300, 120), SizeFlagsVertical = SizeFlags.ExpandFill };
         content.AddChild(listed);
         var filename = new LineEdit { PlaceholderText = "Scene filename", Visible = saving };
         content.AddChild(filename);
+
         try
         {
-            foreach (var path in files.FilesIn(AndroidPoserSceneFile.Directory).Order(StringComparer.OrdinalIgnoreCase))
+            foreach (string path in files.FilesIn(AndroidPoserSceneFile.Directory).Order(StringComparer.OrdinalIgnoreCase))
+            {
                 if (path.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase))
                     listed.AddItem(Path.GetFileName(path));
+            }
+
             if (saving)
                 filename.Text = _importedSceneName ?? Path.GetFileName(_scenePath) ?? "";
         }
@@ -200,18 +219,20 @@ public partial class PoserScreen
         {
             Notice(error.Message);
         }
+
         if (!saving)
         {
             dialog.AddButton("Browse device…").Pressed += BrowseDevice;
             dialog.AddButton("App-private scenes…").Pressed += BrowsePrivate;
         }
+
         listed.ItemSelected += SelectName;
         filename.TextChanged += UpdateAccept;
         UpdateAccept(filename.Text);
         dialog.Confirmed += Accept;
         dialog.Canceled += dialog.QueueFree;
         AddChild(dialog);
-        dialog.PopupCenteredClamped(new(480, 300));
+        dialog.PopupCenteredClamped(new Vector2I(480, 300));
 
         void SelectName(long index)
         {
@@ -235,7 +256,7 @@ public partial class PoserScreen
         {
             dialog.Hide();
             dialog.QueueFree();
-            var privateDialog = CreateFileDialog("Load app-private scene", SceneFilters, FileDialog.FileModeEnum.OpenFile);
+            FileDialog privateDialog = CreateFileDialog("Load app-private scene", SceneFilters, FileDialog.FileModeEnum.OpenFile);
             privateDialog.UseNativeDialog = false;
             privateDialog.Access = FileDialog.AccessEnum.Userdata;
             ShowFileDialog(privateDialog, LoadScene);
@@ -252,9 +273,12 @@ public partial class PoserScreen
             if (!saving)
             {
                 LoadScene(Path.Combine(AndroidPoserSceneFile.Directory, name));
+
                 return;
             }
+
             string path = AndroidPoserSceneFile.SavePath(name);
+
             if (!files.FileExists(path))
             {
                 WriteScene(path, false);
@@ -296,15 +320,7 @@ public partial class PoserScreen
     private FileDialog CreateFileDialog(string caption, string[] filters, FileDialog.FileModeEnum mode)
     {
         EndInteraction();
-        var dialog = new FileDialog
-        {
-            Title = caption,
-            Access = FileDialog.AccessEnum.Filesystem,
-            FileMode = mode,
-            Filters = filters,
-            UseNativeDialog = true,
-            Exclusive = true
-        };
+        var dialog = new FileDialog { Title = caption, Access = FileDialog.AccessEnum.Filesystem, FileMode = mode, Filters = filters, UseNativeDialog = true, Exclusive = true };
         AddChild(dialog);
         dialog.Canceled += dialog.QueueFree;
 

@@ -152,8 +152,8 @@ internal sealed class CreatorHistory
             return a.GetItem(item.Item) == b.GetItem(item.Item);
         }
 
-        return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.AuthorName == b.AuthorName && a.Description == b.Description &&
-        a.Appearance == b.Appearance && a.CoverStyle == b.CoverStyle &&
+        return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description &&
+        a.CoverStyle == b.CoverStyle &&
         a.EmbedCharacterAssets == b.EmbedCharacterAssets && ReferenceEquals(a.EmbeddedAssets, b.EmbeddedAssets) &&
         a.Cover.AsSpan().SequenceEqual(b.Cover) && a.Portrait.AsSpan().SequenceEqual(b.Portrait) &&
         a.HasSameLooks(b) && a.HasSamePrograms(b) && CreatorPersonality.Items.All(SameItem);

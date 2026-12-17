@@ -10,41 +10,16 @@ namespace AAReborn.Ui.Campus;
 public partial class CampusScreen
 {
     private readonly HashSet<CampusRoomView.RoomArtKey> _roomRequests = [];
-    private CampusAssetWorker? _assetWorker;
-    private bool _preparingDeparture;
     private int[] _arrivalRooms = [];
-    private PlayerAvatarPreparation? _playerPreparation;
+    private CampusAssetWorker? _assetWorker;
     private bool _departureInitialized;
-
-    private sealed class PlayerAvatarPreparation(RosterMember member, CharacterAppearanceState appearance)
-    {
-        private readonly AauMemberAppearance? _style = appearance.ResolveStyle(member);
-        internal CampusAvatar.Prepared? Prepared { get; private set; }
-        internal bool Finished { get; private set; }
-
-        internal bool Matches(RosterMember player, CharacterAppearanceState desired)
-        {
-            return ReferenceEquals(member, player) && appearance == desired && _style == desired.ResolveStyle(player);
-        }
-
-        internal CampusAvatar.Prepared Read()
-        {
-            return CampusAvatar.Prepare(member, appearance, _style);
-        }
-
-        internal void Receive(CampusAvatar.Prepared? prepared)
-        {
-            Prepared = prepared;
-            Finished = true;
-        }
-    }
+    private PlayerAvatarPreparation? _playerPreparation;
+    private bool _preparingDeparture;
 
     internal bool HasPregnancyExpulsion => _initialPregnancyExpulsion is not null;
 
-    internal bool DepartureReady
-    {
-        get; private set;
-    }
+    internal bool DepartureReady { get; private set; }
+
     internal event Action? DeparturePrepared;
 
     internal void PrepareDeparture()
@@ -59,6 +34,7 @@ public partial class CampusScreen
     {
         _preparingDeparture = false;
         _arrivalRooms = [];
+
         if (RoomAvailable)
         {
             _population.DeferVisibleAvatarAssembly = false;
@@ -73,8 +49,9 @@ public partial class CampusScreen
 
     private void WarmDeparture()
     {
-        var worker = _assetWorker;
+        CampusAssetWorker? worker = _assetWorker;
         worker?.InstallPrepared();
+
         if (worker?.Busy == true)
             return;
 
@@ -85,6 +62,7 @@ public partial class CampusScreen
 
             InitializeCampus();
             _departureInitialized = true;
+
             if (RoomAvailable)
                 PauseRoomActors(true);
         }
@@ -102,14 +80,17 @@ public partial class CampusScreen
 
         if (worker is not null && RoomAvailable)
             foreach (int exit in _room.Routes.GetExits(_currentRoom))
-                if (PrepareRoom(worker, exit, evening: false))
+            {
+                if (PrepareRoom(worker, exit, false))
                     return;
+            }
     }
 
     private bool PrepareArrivalAssets(CampusAssetWorker worker)
     {
-        var station = new CampusRoomView.RoomArtKey((int)CampusRoom.Station, Evening: false);
-        var arrivalRooms = _arrivalRooms;
+        var station = new CampusRoomView.RoomArtKey((int)CampusRoom.Station, false);
+        int[] arrivalRooms = _arrivalRooms;
+
         if (!_roomRequests.Contains(station) && worker.TryPrepare(() => CampusRoomView.PreparedRoomArt.ReadInitial(station.RoomId, station.Evening, arrivalRooms), _room.CachePreparedRoomArt))
         {
             _roomRequests.Add(station);
@@ -126,6 +107,7 @@ public partial class CampusScreen
             return false;
 
         var request = new PlayerAvatarPreparation(_player, appearance);
+
         if (!worker.TryPrepare(request.Read, request.Receive))
             return false;
 
@@ -147,7 +129,8 @@ public partial class CampusScreen
 
     private bool PreparingDestinationAvatars(CampusAssetWorker worker, int destination)
     {
-        var appearance = _world.SchoolDay.AppearanceOnEntry(_details.PlayerSeat, destination);
+        CharacterAppearanceState appearance = _world.SchoolDay.AppearanceOnEntry(_details.PlayerSeat, destination);
+
         if (_avatar?.Appearance != appearance)
         {
             if (_playerPreparation is { } request && request.Matches(_player, appearance))
@@ -170,30 +153,39 @@ public partial class CampusScreen
             return;
 
         worker.InstallPrepared();
+
         if (worker.Busy)
             return;
 
         bool evening = Period == CampusPeriod.Evening;
+
         if (Travel.NextRoom is { } destination && (PreparingDestinationAvatars(worker, destination) || PrepareRoom(worker, destination, evening)))
             return;
 
-        var exits = _room.Routes.GetExits(_currentRoom);
+        IReadOnlyList<int> exits = _room.Routes.GetExits(_currentRoom);
+
         foreach (int exit in exits)
+        {
             if (PrepareRoom(worker, exit, evening))
                 return;
+        }
 
         foreach (int exit in exits)
+        {
             if (_population.PrepareNextAvatar(worker, exit))
                 return;
+        }
 
-        var nextPeriod = NextRequestedPeriod();
+        CampusPeriod nextPeriod = NextRequestedPeriod();
+
         if (nextPeriod == CampusPeriod.Evening)
         {
             int eveningRoom = _details.Weekday == DayOfWeek.Sunday ? (int)CampusRoom.Station : _currentRoom;
-            if (PrepareRoom(worker, eveningRoom, evening: true))
+
+            if (PrepareRoom(worker, eveningRoom, true))
                 return;
         }
-        else if (CampusSchedule.ActivityRoomId(nextPeriod, _details, _player) is { } activityRoom && PrepareRoom(worker, activityRoom, evening: false))
+        else if (CampusSchedule.ActivityRoomId(nextPeriod, _details, _player) is { } activityRoom && PrepareRoom(worker, activityRoom, false))
         {
             return;
         }
@@ -202,13 +194,16 @@ public partial class CampusScreen
             return;
 
         foreach (int roomId in _room.RoomIds)
+        {
             if (PrepareRoom(worker, roomId, evening))
                 return;
+        }
     }
 
     private bool PrepareRoom(CampusAssetWorker worker, int roomId, bool evening)
     {
         var request = new CampusRoomView.RoomArtKey(roomId, evening);
+
         if (_roomRequests.Contains(request) || _room.PrepareRoomArt(roomId, evening) is not { } prepare || !worker.TryPrepare(prepare, _room.CachePreparedRoomArt))
             return false;
 
@@ -224,6 +219,7 @@ public partial class CampusScreen
         _playerPreparation?.Prepared?.Dispose();
         _playerPreparation = null;
         _roomRequests.Clear();
+
         if (_preparingDeparture)
         {
             if (!_departureInitialized)
@@ -231,6 +227,23 @@ public partial class CampusScreen
 
             if (_population?.ConfiguredSchoolDay is { } day && ReferenceEquals(GameSession.Instance.Social.SchoolDay, day))
                 GameSession.Instance.Social.SchoolDay = null;
+        }
+    }
+
+    private sealed class PlayerAvatarPreparation(RosterMember member, CharacterAppearanceState appearance)
+    {
+        private readonly AauMemberAppearance? _style = appearance.ResolveStyle(member);
+        internal CampusAvatar.Prepared? Prepared { get; private set; }
+        internal bool Finished { get; private set; }
+
+        internal bool Matches(RosterMember player, CharacterAppearanceState desired) => ReferenceEquals(member, player) && appearance == desired && _style == desired.ResolveStyle(player);
+
+        internal CampusAvatar.Prepared Read() => CampusAvatar.Prepare(member, appearance, _style);
+
+        internal void Receive(CampusAvatar.Prepared? prepared)
+        {
+            Prepared = prepared;
+            Finished = true;
         }
     }
 }

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Godot;
 using AAReborn.Formats.Original.Models;
 
@@ -15,9 +16,12 @@ internal sealed partial class CharacterDrawOrder : Node
 {
     private const int DisplayColorSamples = 4096;
     private static readonly Lazy<ImageTexture> DisplayColorCorrection = new(CreateDisplayColorCorrection);
-    private readonly List<DrawFrame> _frames = [];
+    private readonly List<DrawBranch> _branches = [];
+    private readonly DrawQueue _frames = new();
+    private readonly Dictionary<Node, int> _indices = [];
+    private ulong _indexedRevision;
+    private bool _treeChanged = true;
     private Viewport _viewport = null!;
-    private DrawBranch[]? _branches;
 
     internal Func<Camera3D?>? SortingCamera { get; init; }
 
@@ -25,10 +29,6 @@ internal sealed partial class CharacterDrawOrder : Node
     {
         get; init;
     }
-
-    private readonly record struct DrawFrame(OrderedCharacterMesh Mesh, float CameraDistance, float RendererDepth, int RegistrationOrder);
-    private readonly record struct DrawView(Transform3D Transform, float? OrthographicNear);
-    private sealed record DrawBranch(Node Node, DrawBranch[] Children);
 
     public override void _EnterTree()
     {
@@ -48,6 +48,7 @@ internal sealed partial class CharacterDrawOrder : Node
         RenderingServer.FramePreDraw -= UpdateOrder;
         GetTree().TreeChanged -= InvalidateBranches;
         InvalidateBranches();
+        _branches.Clear();
         _frames.Clear();
     }
 
@@ -75,9 +76,9 @@ internal sealed partial class CharacterDrawOrder : Node
 
     internal static void PrepareThumbnail(Node3D model, Camera3D camera)
     {
-        List<DrawFrame> frames = [];
+        var frames = new DrawQueue();
         CollectFrames(model, Transform3D.Identity, View(camera), frames);
-        Apply(frames, detachedThumbnail: true);
+        frames.Apply(detachedThumbnail: true);
     }
 
     internal static MeshInstance3D EncodeBackdrop(Camera3D camera)
@@ -100,60 +101,87 @@ internal sealed partial class CharacterDrawOrder : Node
 
     private void UpdateOrder()
     {
-        if (SortingCamera is null && _viewport is SubViewport { RenderTargetUpdateMode: SubViewport.UpdateMode.Disabled } || (SortingCamera?.Invoke() ?? _viewport.GetCamera3D()) is not { } camera)
+        if ((SortingCamera is null && _viewport is SubViewport { RenderTargetUpdateMode: SubViewport.UpdateMode.Disabled }) || (SortingCamera?.Invoke() ?? _viewport.GetCamera3D()) is not { } camera)
             return;
 
-        _frames.Clear();
-        var view = View(camera);
-        foreach (var branch in _branches ??= IndexViewport())
-            CollectFrames(branch, Transform3D.Identity, view, _frames);
+        if (_treeChanged)
+        {
+            if (_branches.Count == 0 || _indexedRevision != OrderedCharacterMesh.TreeRevision || BranchOrderChanged())
+                IndexViewport();
 
-        Apply(_frames, DirectionalShadowLight?.ShadowEnabled ?? true);
+            _treeChanged = false;
+        }
+
+        _frames.Clear();
+        DrawView view = View(camera);
+        Span<DrawBranch> branches = CollectionsMarshal.AsSpan(_branches);
+
+        for (var index = 1; index < branches.Length; index++)
+        {
+            ref DrawBranch branch = ref branches[index];
+            ref DrawBranch parent = ref branches[branch.Parent];
+            branch.Visible = parent.Visible && branch.Node is not Node3D { Visible: false };
+
+            if (!branch.Visible)
+                continue;
+
+            branch.World = branch.Node is Node3D spatial ? parent.World * spatial.Transform : parent.World;
+
+            if (branch.Node is OrderedCharacterMesh mesh)
+                _frames.Add(mesh, branch.World, view);
+        }
+
+        _frames.Apply(DirectionalShadowLight?.ShadowEnabled ?? true);
     }
 
     private void InvalidateBranches()
     {
-        _branches = null;
+        _treeChanged = true;
     }
 
-    private DrawBranch[] IndexViewport()
+    private bool BranchOrderChanged()
     {
-        List<DrawBranch> branches = [];
-        int childCount = _viewport.GetChildCount();
-        for (int index = 0; index < childCount; index++)
-            if (_viewport.GetChild(index) is Node3D child && IndexBranch(child) is { } branch)
-                branches.Add(branch);
+        var branches = CollectionsMarshal.AsSpan(_branches);
+        for (var index = 1; index < branches.Length; index++)
+        {
+            ref readonly var branch = ref branches[index];
+            if (branch.Node.GetIndex() != branch.Sibling)
+                return true;
+        }
 
-        return [.. branches];
+        return false;
     }
 
-    private static DrawBranch? IndexBranch(Node node)
+    private void IndexViewport()
     {
-        if (node is Viewport)
-            return null;
-        if (node is OrderedCharacterMesh)
-            return new(node, []);
+        _indexedRevision = OrderedCharacterMesh.TreeRevision;
+        _branches.Clear();
+        _branches.Add(new DrawBranch(_viewport, 0, 0) { Visible = true, World = Transform3D.Identity });
 
-        List<DrawBranch>? children = null;
-        int childCount = node.GetChildCount();
-        for (int index = 0; index < childCount; index++)
-            if (IndexBranch(node.GetChild(index)) is { } child)
-                (children ??= []).Add(child);
+        // Godot returns group members in tree order. Visit each shared ancestor once, parent first.
+        foreach (Node mesh in GetTree().GetNodesInGroup(OrderedCharacterMesh.DrawGroup))
+            if (mesh.GetViewport() == _viewport)
+                IndexBranch(mesh);
 
-        return children is null ? null : new(node, [.. children]);
+        _indices.Clear();
     }
 
-    private static void CollectFrames(DrawBranch branch, Transform3D parent, DrawView view, List<DrawFrame> frames)
+    private int IndexBranch(Node node)
     {
-        if (branch.Node is Node3D { Visible: false })
-            return;
+        if (_indices.TryGetValue(node, out int existing))
+            return existing;
 
-        var world = branch.Node is Node3D spatial ? parent * spatial.Transform : parent;
-        if (branch.Node is OrderedCharacterMesh mesh)
-            AddFrame(mesh, world, view, frames);
-        else
-            foreach (var child in branch.Children)
-                CollectFrames(child, world, view, frames);
+        Node parent = node.GetParent();
+        int parentIndex = parent == _viewport ? 0 : IndexBranch(parent);
+
+        if (parentIndex < 0 || parent is OrderedCharacterMesh || (parent == _viewport && node is not Node3D))
+            return -1;
+
+        int index = _branches.Count;
+        _branches.Add(new DrawBranch(node, parentIndex, node.GetIndex()));
+        _indices.Add(node, index);
+
+        return index;
     }
 
     private static DrawView View(Camera3D camera)
@@ -161,62 +189,147 @@ internal sealed partial class CharacterDrawOrder : Node
         return new(camera.IsInsideTree() ? camera.GetCameraTransform() : camera.Transform, camera.Projection == Camera3D.ProjectionType.Orthogonal ? camera.Near : null);
     }
 
-    private static void CollectFrames(Node node, Transform3D parent, DrawView view, List<DrawFrame> frames)
+    private static void CollectFrames(Node node, Transform3D parent, DrawView view, DrawQueue frames)
     {
         if (node is Viewport || node is Node3D { Visible: false })
             return;
 
-        var world = node is Node3D spatial ? parent * spatial.Transform : parent;
+        Transform3D world = node is Node3D spatial ? parent * spatial.Transform : parent;
+
         if (node is OrderedCharacterMesh mesh)
         {
-            AddFrame(mesh, world, view, frames);
+            frames.Add(mesh, world, view);
+
             return;
         }
 
         int childCount = node.GetChildCount();
-        for (int index = 0; index < childCount; index++)
+
+        for (var index = 0; index < childCount; index++)
             CollectFrames(node.GetChild(index), world, view, frames);
     }
 
-    private static void AddFrame(OrderedCharacterMesh mesh, Transform3D world, DrawView view, List<DrawFrame> frames)
+    private sealed class DrawQueue
     {
-        var displacement = world.Origin - view.Transform.Origin;
-        float rendererDepth = view.OrthographicNear is { } near ? -view.Transform.Basis.Z.Dot(displacement) - near : displacement.Length();
-        frames.Add(new(mesh, mesh.DistanceToBounds(world, view.Transform.Origin), rendererDepth, frames.Count));
-    }
+        private readonly List<CameraFrame> _camera = [];
+        private readonly Comparison<int> _compare;
+        private readonly List<DrawFrame> _early = [];
+        private readonly List<int> _order = [];
+        private readonly List<DrawFrame> _readers = [];
 
-    private static void Apply(List<DrawFrame> frames, bool directionalShadows = true, bool detachedThumbnail = false)
-    {
-        frames.Sort(CompareFrames);
-        int drawIndex = 0;
-        foreach (var frame in frames)
-            drawIndex = frame.Mesh.SubmitDraws(frame.RendererDepth, drawIndex, directionalShadows, detachedThumbnail);
-    }
-
-    private static int CompareFrames(DrawFrame left, DrawFrame right)
-    {
-        byte? leftPriority = left.Mesh.SortedDraw?.Priority;
-        byte? rightPriority = right.Mesh.SortedDraw?.Priority;
-        if (!leftPriority.HasValue || !rightPriority.HasValue)
+        internal DrawQueue()
         {
-            int queue = leftPriority.HasValue.CompareTo(rightPriority.HasValue);
-
-            if (queue != 0)
-                return queue;
-
-            bool leftReadsStencil = left.Mesh.Stencil.Operation(outline: false) == XxStencilOperation.Read;
-            bool rightReadsStencil = right.Mesh.Stencil.Operation(outline: false) == XxStencilOperation.Read;
-            int stencil = leftReadsStencil.CompareTo(rightReadsStencil);
-
-            return stencil == 0 ? left.RegistrationOrder.CompareTo(right.RegistrationOrder) : stencil;
+            _compare = Compare;
         }
 
-        int priority = rightPriority.Value.CompareTo(leftPriority.Value);
-        if (priority != 0)
-            return priority;
+        internal void Clear()
+        {
+            _early.Clear();
+            _readers.Clear();
+            _camera.Clear();
+        }
 
-        int distance = right.CameraDistance.CompareTo(left.CameraDistance);
+        internal void Add(OrderedCharacterMesh mesh, Transform3D world, DrawView view)
+        {
+            Vector3 displacement = world.Origin - view.Transform.Origin;
+            float depth = view.OrthographicNear is { } near ? -view.Transform.Basis.Z.Dot(displacement) - near : displacement.Length();
+            var frame = new DrawFrame(mesh, depth);
 
-        return distance == 0 ? right.RegistrationOrder.CompareTo(left.RegistrationOrder) : distance;
+            if (mesh.SortedDraw is { } sorted)
+                _camera.Add(new CameraFrame(frame, sorted.Priority, mesh.DistanceToBounds(world, view.Transform.Origin)));
+            else if (mesh.Stencil.Operation(false) == XxStencilOperation.Read)
+                _readers.Add(frame);
+            else
+                _early.Add(frame);
+        }
+
+        internal void Apply(bool directionalShadows = true, bool detachedThumbnail = false)
+        {
+            SortCamera();
+            var drawIndex = 0;
+
+            foreach (DrawFrame frame in _early)
+                drawIndex = frame.Mesh.SubmitDraws(frame.Depth, drawIndex, directionalShadows, detachedThumbnail);
+
+            foreach (DrawFrame frame in _readers)
+                drawIndex = frame.Mesh.SubmitDraws(frame.Depth, drawIndex, directionalShadows, detachedThumbnail);
+
+            foreach (int index in _order)
+            {
+                DrawFrame frame = _camera[index].Frame;
+                drawIndex = frame.Mesh.SubmitDraws(frame.Depth, drawIndex, directionalShadows, detachedThumbnail);
+            }
+        }
+
+        private void SortCamera()
+        {
+            int count = _camera.Count;
+
+            if (_order.Count != count)
+            {
+                _order.Clear();
+                _order.EnsureCapacity(count);
+
+                for (var index = 0; index < count; index++)
+                    _order.Add(index);
+
+                _order.Sort(_compare);
+
+                return;
+            }
+
+            // Repair the previous permutation, bounding insertion work on cuts and large visibility changes.
+            Span<int> order = CollectionsMarshal.AsSpan(_order);
+            int remaining = count;
+
+            for (var index = 1; index < count; index++)
+            {
+                int current = order[index];
+                int position = index;
+
+                while (position > 0 && Compare(current, order[position - 1]) < 0)
+                {
+                    order[position] = order[position - 1];
+                    position--;
+
+                    if (--remaining == 0)
+                    {
+                        order[position] = current;
+                        _order.Sort(_compare);
+
+                        return;
+                    }
+                }
+
+                order[position] = current;
+            }
+        }
+
+        private int Compare(int left, int right)
+        {
+            CameraFrame first = _camera[left];
+            CameraFrame second = _camera[right];
+            int priority = second.Priority.CompareTo(first.Priority);
+
+            if (priority != 0)
+                return priority;
+
+            int distance = second.Distance.CompareTo(first.Distance);
+
+            return distance == 0 ? right.CompareTo(left) : distance;
+        }
+    }
+
+    private readonly record struct DrawFrame(OrderedCharacterMesh Mesh, float Depth);
+    private readonly record struct CameraFrame(DrawFrame Frame, byte Priority, float Distance);
+    private readonly record struct DrawView(Transform3D Transform, float? OrthographicNear);
+
+    private struct DrawBranch(Node node, int parent, int sibling)
+    {
+        internal readonly Node Node = node;
+        internal readonly int Parent = parent;
+        internal readonly int Sibling = sibling;
+        internal Transform3D World;
+        internal bool Visible;
     }
 }

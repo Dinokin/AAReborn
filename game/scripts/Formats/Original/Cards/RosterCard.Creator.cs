@@ -16,8 +16,6 @@ public static partial class RosterCard
     private const int CreatorTanOpacityOffset = 0x446;
     private const int DefaultCreatorSlider = 50;
     private const int DefaultCreatorTanOpacity = 10;
-    private const byte MaleLegacyPersonality = 22;
-    private const byte FemaleLegacyPersonality = 11;
     private const int CreatorItemCount = 3;
     private const int CreatorItemStart = 0x74b;
 
@@ -63,23 +61,15 @@ public static partial class RosterCard
         }
     }
 
-    internal static CreatorCardSnapshot ReadCreator(byte[] card, string filename, IReadOnlyList<CreatorCardField> fields, ExtendedHairSlots? lookHair = null)
+    internal static CreatorCardSnapshot ReadCreator(byte[] card, string filename, IReadOnlyList<CreatorCardField> fields)
     {
         var layout = ReadLayout(card);
         var member = ProjectMember(card, filename, layout);
         int previewLength = layout.PreviewBytes;
         var payload = card.AsSpan(previewLength, layout.NativeBytes);
         var values = new Dictionary<string, uint>(StringComparer.Ordinal);
-        var hair = lookHair ?? member.HairForLook(0);
         foreach (var field in fields)
-        {
-            values[field.Key] = field.Offset switch
-            {
-                NativePersonalityOffset => (uint)member.Personality,
-                >= OriginalCardFields.Hair0 and <= OriginalCardFields.Hair3 => (uint)hair.Resolve(field.Offset - OriginalCardFields.Hair0, payload[field.Offset]),
-                _ => ReadCreatorField(payload, field)
-            };
-        }
+            values[field.Key] = ReadCreatorField(payload, field);
 
         using var cover = new MemoryStream();
         using var writer = new BinaryWriter(cover);
@@ -97,7 +87,7 @@ public static partial class RosterCard
         };
     }
 
-    internal static RosterMember WriteCreator(CreatorCardSnapshot snapshot, IReadOnlyList<CreatorCardField> fields, byte[] importedCard, ExtendedHairSlots importedHair)
+    internal static RosterMember WriteCreator(CreatorCardSnapshot snapshot, IReadOnlyList<CreatorCardField> fields, byte[] importedCard)
     {
         var member = snapshot.Member;
         if (member.Gender is not (0 or 1) || member.Wardrobe!.Length != WardrobeFile.SlotCount)
@@ -107,7 +97,7 @@ public static partial class RosterCard
         byte? sourceGender = null;
         if (importedCard.Length > 0)
         {
-            var layout = ReadNativeLayout(importedCard);
+            var layout = ReadLayout(importedCard);
             sourceGender = layout.Gender;
             payload = importedCard.AsSpan(layout.PreviewBytes, NativePortraitLengthOffset).ToArray();
         }
@@ -117,29 +107,13 @@ public static partial class RosterCard
         }
 
         payload[NativeGenderOffset] = (byte)member.Gender;
-        int personality = member.Personality;
-        // DEVIATION: original stores one byte; AAReborn also stores extended IDs in arAp. Reason: larger IDs round-trip while AA2 receives a valid fallback.
-        payload[NativePersonalityOffset] = personality <= byte.MaxValue ? (byte)personality : member.Gender == 0 ? MaleLegacyPersonality : FemaleLegacyPersonality;
-        var extendedHair = default(ExtendedHairSlots);
+        payload[NativePersonalityOffset] = checked((byte)member.Personality);
         foreach (var field in fields)
         {
             if (field.Offset == NativePersonalityOffset)
                 continue;
 
-            uint selection = snapshot.Values[field.Key];
-            if (field.Offset is >= OriginalCardFields.Hair0 and <= OriginalCardFields.Hair3 && selection > byte.MaxValue)
-            {
-                // DEVIATION: original stores one byte; AAReborn saves larger hair IDs in arAp. Reason: retain the selection with a native fallback.
-                int part = field.Offset - OriginalCardFields.Hair0;
-                int slot = checked((int)selection);
-                extendedHair = extendedHair.With(part, slot);
-                if (importedHair.At(part) != slot)
-                    payload[field.Offset] = ExtendedHairSlots.LegacyFallback;
-            }
-            else
-            {
-                WriteCreatorField(payload, field, selection);
-            }
+            WriteCreatorField(payload, field, snapshot.Values[field.Key]);
         }
 
         WriteCreatorText(payload.AsSpan(NativeFamilyNameOffset, NativeNameBytes), member.Family);
@@ -154,7 +128,6 @@ public static partial class RosterCard
         return member with
         {
             Club = payload[NativeClubOffset],
-            ExtendedHair = extendedHair == default ? null : ImmutableDictionary<int, ExtendedHairSlots>.Empty.Add(0, extendedHair),
             Portrait = Convert.ToBase64String(snapshot.Portrait),
             NativeCard = WriteCreatorCardBytes(snapshot.Cover, payload, snapshot.Portrait),
             ImportedCardData = sourceGender == member.Gender ? importedCard : null

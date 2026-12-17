@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Godot;
 using SixDofJointAxisFlag = Godot.PhysicsServer3D.G6DofJointAxisFlag;
 using Param = Godot.PhysicsServer3D.G6DofJointAxisParam;
@@ -129,12 +131,33 @@ internal partial class CharacterPhysics : Node3D
 
     internal void SetAnimationBonePose(Skeleton3D rig, int bone, Transform3D pose, bool writePhysicsBone = false)
     {
-        // Skirt gravity reads the animated pose while BPS owns the visible pose of these bones.
-        if (rig == _skirtRig && _skirtAnimationPoses.ContainsKey(bone))
-            _skirtAnimationPoses[bone] = pose;
-
-        if (writePhysicsBone || !WritesBone(rig, bone))
+        if (PrepareAnimationBone(rig, bone, pose, writePhysicsBone))
             rig.SetBonePose(bone, pose);
+    }
+
+    internal bool PrepareAnimationBone(Skeleton3D rig, int bone, in Transform3D pose, bool writePhysicsBone)
+    {
+        // Skirt gravity reads the animated pose while BPS owns the visible pose of these bones.
+        if (rig == _skirtRig)
+            RememberSkirtPose(bone, pose);
+
+        return writePhysicsBone || !WritesBone(rig, bone);
+    }
+
+    internal void RememberSkirtPoses(Skeleton3D rig, ReadOnlySpan<NativeAnimation.Bone> bones)
+    {
+        if (rig != _skirtRig || _skirtAnimationPoses.Count == 0)
+            return;
+
+        foreach (ref readonly var bone in bones)
+            RememberSkirtPose(bone.Index, bone.Pose);
+    }
+
+    private void RememberSkirtPose(int bone, in Transform3D pose)
+    {
+        ref var stored = ref CollectionsMarshal.GetValueRefOrNullRef(_skirtAnimationPoses, bone);
+        if (!Unsafe.IsNullRef(ref stored))
+            stored = pose;
     }
 
     private void CaptureSkirtAnimationPose()

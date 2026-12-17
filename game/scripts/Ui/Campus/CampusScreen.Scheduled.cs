@@ -1,4 +1,3 @@
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
@@ -6,6 +5,7 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Gameplay.Events;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus.Dialogue;
+using Godot;
 
 namespace AAReborn.Ui.Campus;
 
@@ -22,49 +22,37 @@ public partial class CampusScreen
     private const int ScheduledTextOutlineSize = 3;
     private const double MicrosecondsPerSecond = 1_000_000.0;
     private readonly CampusEvents _events = new();
+    private AudioStreamPlayer? _periodBell;
+    private bool _periodBellCoversTransition;
+    private double _periodBellDuration;
+    private double _periodBellElapsed;
+    private double _periodBellRemaining;
+    private ulong _periodBellStarted;
+    private int _periodNewcomerSeat = -1;
     private ColorRect? _periodTransition;
     private Control? _scheduledEffort;
     private Control? _scheduledMessage;
-    private int _periodNewcomerSeat = -1;
-    private AudioStreamPlayer? _periodBell;
-    private double _periodBellRemaining;
-    private double _periodBellDuration;
-    private double _periodBellElapsed;
-    private ulong _periodBellStarted;
-    private bool _periodBellCoversTransition;
     private bool PeriodContactLocked => _periodTransition is not null && _events.Phase is CampusEventPhase.FadingOut or CampusEventPhase.Revealing;
 
     private bool OffersScheduledEffort => CampusEvents.OffersEffort(Period) && !_world.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat);
 
-    private static bool AutoPlayer
-    {
-        get
-        {
-            return GameSession.EffectiveAutoPlayer;
-        }
-    }
+    private static bool AutoPlayer => GameSession.EffectiveAutoPlayer;
 
     private void BeginPeriodTransition()
     {
         if (_periodTransition is not null && _events.Phase == CampusEventPhase.Result)
-        {
             GameSession.Instance.Social.CompleteScheduledPresentation();
-        }
 
         StopWalking();
         StopNpcVoice();
         ClearPlayerGroupLine();
         StopPeriodBell();
         _periodBellCoversTransition = false;
+
         // 447E50 -> 448A50 plays slot4 once, excluding morning0/night9.
         if ((int)Period != BellExcludedMorningPeriod && Period != CampusPeriod.Home && Assets.Instance.Sound("dse_00_04.wav") is { } bell)
         {
-            _periodBell = new AudioStreamPlayer
-            {
-                Name = "PeriodBell",
-                Stream = bell,
-                VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects"),
-            };
+            _periodBell = new AudioStreamPlayer { Name = "PeriodBell", Stream = bell, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
             AddChild(_periodBell);
             _periodBellRemaining = bell.GetLength();
             _periodBellDuration = _periodBellRemaining;
@@ -73,6 +61,7 @@ public partial class CampusScreen
             _periodBell.Play();
             _periodBellStarted = Time.GetTicksUsec();
         }
+
         _events.BeginPeriod();
         ShowPeriodTransition().MouseFilter = MouseFilterEnum.Stop;
         RefreshHud();
@@ -81,11 +70,8 @@ public partial class CampusScreen
 
     private ColorRect ShowPeriodTransition()
     {
-        _periodTransition ??= new ColorRect
-        {
-            Name = "PeriodTransition",
-            Color = Colors.Transparent,
-        };
+        _periodTransition ??= new ColorRect { Name = "PeriodTransition", Color = Colors.Transparent };
+
         if (_periodTransition.GetParent() is null)
         {
             AddChild(_periodTransition);
@@ -98,31 +84,33 @@ public partial class CampusScreen
     private bool ProcessScheduledPeriod(double delta)
     {
         if (_periodTransition is not { } fade)
-        {
             return false;
-        }
+
         // HomeRequested hands control to Title's scene fade. Keep this cover
         // until that owner discards campus, without advancing the calendar twice.
         if (_goingHome)
-        {
             return true;
-        }
 
         UpdatePeriodBell(delta);
         TickScheduledPresentation(delta);
+
         switch (_events.Phase)
         {
             case CampusEventPhase.FadingOut:
                 ProcessScheduledFadeOut(fade, delta);
+
                 break;
             case CampusEventPhase.Revealing:
                 ProcessScheduledReveal(fade, delta);
+
                 break;
             case CampusEventPhase.Effort:
                 TickScheduledEffort(delta);
+
                 break;
             case CampusEventPhase.Result:
                 ProcessScheduledResult(delta);
+
                 break;
             default:
                 return true;
@@ -135,20 +123,19 @@ public partial class CampusScreen
     {
         _events.Fade(delta);
         // 447F40 -> 449680: the period controller fades out over 1000 ms.
-        float alpha = (float)Math.Clamp(_events.TransitionElapsed, 0, 1);
-        fade.Color = new Color(
-            0,
-            0,
-            0,
-            alpha);
+        var alpha = (float)Math.Clamp(_events.TransitionElapsed, 0, 1);
+        fade.Color = new Color(0, 0, 0, alpha);
+
         // Prepare cold room/model resources while the chime is still playing,
         // rather than adding their load time to its final800ms reveal.
         if (_events.NeedsPeriodPreparation)
         {
-            var nextPeriod = NextRequestedPeriod();
+            CampusPeriod nextPeriod = NextRequestedPeriod();
+
             if (nextPeriod != CampusPeriod.Home)
             {
-                using var entry = PreparePeriodRoom(nextPeriod);
+                using PeriodRoomEntry? entry = PreparePeriodRoom(nextPeriod);
+
                 if (entry is null)
                 {
                     StopPeriodBell();
@@ -168,17 +155,20 @@ public partial class CampusScreen
                 UpdatePeriodBell(0);
             }
         }
+
         // Include the reveal within the chime instead of adding it afterward.
         if (_events.CanReveal(_periodBellRemaining))
         {
             ClearScheduledControls();
             AdvancePeriodCore();
+
             if (_goingHome)
                 return;
 
             bool hasScheduledPresentation = !CampusSchedule.IsFreeTime(Period);
             SetScheduledPresentation(hasScheduledPresentation);
             _events.BeginReveal();
+
             if (OffersScheduledEffort)
             {
                 ShowScheduledEffort();
@@ -186,6 +176,7 @@ public partial class CampusScreen
                 // 45FCC0). Navigation and the campus HUD remain separately gated.
                 fade.MouseFilter = MouseFilterEnum.Ignore;
             }
+
             Node transitionNode = fade;
             int lastChildIndex = GetChildCount() - 1;
             MoveChild(transitionNode, lastChildIndex);
@@ -200,46 +191,32 @@ public partial class CampusScreen
         TickScheduledEffort(delta);
         // 448000 -> 4495F0 uses a separate 800 ms reveal, not the paired-activity fade.
         double revealProgress = 1 - _events.TransitionElapsed / PeriodRevealSeconds;
-        float alpha = (float)Math.Clamp(revealProgress, 0, 1);
-        fade.Color = new Color(
-            0,
-            0,
-            0,
-            alpha);
+        var alpha = (float)Math.Clamp(revealProgress, 0, 1);
+        fade.Color = new Color(0, 0, 0, alpha);
+
         if (_events.TransitionElapsed >= PeriodRevealSeconds)
         {
             StopPeriodBell();
             fade.MouseFilter = MouseFilterEnum.Ignore;
+
             if (CampusSchedule.IsFreeTime(Period))
-            {
                 EndPeriodTransition();
-            }
             else if (OffersScheduledEffort && !_events.HasEffortChoice)
-            {
                 _events.AwaitEffort();
-            }
             else
-            {
                 ShowScheduledResult();
-            }
         }
     }
 
     private void ProcessScheduledResult(double delta)
     {
         if (_events.ResultExpired(delta, AutoPlayer))
-        {
             BeginPeriodTransition();
-        }
     }
 
     private void ShowScheduledEffort()
     {
-        _scheduledEffort = new Control
-        {
-            Name = "ScheduledEffort",
-            MouseFilter = MouseFilterEnum.Ignore
-        };
+        _scheduledEffort = new Control { Name = "ScheduledEffort", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_scheduledEffort);
         _scheduledEffort.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddEffortChoices(_scheduledEffort, ChooseScheduledEffort);
@@ -249,37 +226,31 @@ public partial class CampusScreen
     private void TickScheduledEffort(double delta)
     {
         if (!OffersScheduledEffort || _events.HasEffortChoice)
-        {
             return;
-        }
 
         // 45FCC0 counts from the effort phase, including the outer reveal.
         if (_events.AutoChooseEffort(delta, AutoPlayer) is { } choice)
-        {
             ChooseScheduledEffort((int)choice);
-        }
     }
 
     private void ChooseScheduledEffort(int choice)
     {
         if (_scheduledEffort is not { } prompt || !_events.ChooseEffort(choice))
-        {
             return;
-        }
 
         prompt.Hide();
         prompt.QueueFree();
         _scheduledEffort = null;
+
         if (_events.Phase == CampusEventPhase.Effort)
-        {
             ShowScheduledResult();
-        }
     }
 
     private void ShowScheduledResult()
     {
-        var table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst");
+        byte[]? table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst");
         string[] lines = [];
+
         if (_events.ResolveResult(GameSession.Instance, _details, Period, _periodNewcomerSeat) is { } result)
         {
             if (table is not null)
@@ -299,38 +270,22 @@ public partial class CampusScreen
 
     private void ShowScheduledMessage(string[] lines)
     {
-        _scheduledMessage = new Control
-        {
-            Name = "ScheduledMessage",
-            MouseFilter = MouseFilterEnum.Ignore
-        };
+        _scheduledMessage = new Control { Name = "ScheduledMessage", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_scheduledMessage);
         _scheduledMessage.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         // 471700 / 471E00: up to three simultaneous lines, including the actual desk-note advice.
-        var font = ThemeDB.FallbackFont;
-        for (int lineIndex = 0; lineIndex < Math.Min(lines.Length, MaximumScheduledLines); lineIndex++)
+        Font font = ThemeDB.FallbackFont;
+
+        for (var lineIndex = 0; lineIndex < Math.Min(lines.Length, MaximumScheduledLines); lineIndex++)
         {
             float lineTop = ScheduledTextTop + ScheduledTextPitch * lineIndex;
-            var caption = new Label
-            {
-                Name = $"Line{lineIndex}",
-                Text = lines[lineIndex],
-                Position = new(ScheduledTextLeft, lineTop),
-                Size = new(ScheduledTextWidth, ScheduledTextPitch),
-                MouseFilter = MouseFilterEnum.Ignore,
-            };
+            var caption = new Label { Name = $"Line{lineIndex}", Text = lines[lineIndex], Position = new Vector2(ScheduledTextLeft, lineTop), Size = new Vector2(ScheduledTextWidth, ScheduledTextPitch), MouseFilter = MouseFilterEnum.Ignore };
             // Keep the native line pitch with our shared Latin font. Its metrics
             // differ from MS Gothic, whose 26-pixel glyphs originally fit here.
             int fontSize = ScheduledTextFontSize;
-            while (fontSize > 1 && (font.GetHeight(fontSize) > ScheduledTextPitch ||
-                font.GetStringSize(
-                    lines[lineIndex],
-                    HorizontalAlignment.Left,
-                    -1,
-                    fontSize).X > ScheduledTextWidth))
-            {
+
+            while (fontSize > 1 && (font.GetHeight(fontSize) > ScheduledTextPitch || font.GetStringSize(lines[lineIndex], HorizontalAlignment.Left, -1, fontSize).X > ScheduledTextWidth))
                 fontSize--;
-            }
 
             caption.AddThemeFontOverride("font", font);
             caption.AddThemeFontSizeOverride("font_size", fontSize);
@@ -339,7 +294,8 @@ public partial class CampusScreen
             caption.AddThemeConstantOverride("outline_size", ScheduledTextOutlineSize);
             _scheduledMessage.AddChild(caption);
         }
-        var transition = _periodTransition!;
+
+        ColorRect transition = _periodTransition!;
         int lastChildIndex = GetChildCount() - 1;
         MoveChild(transition, lastChildIndex);
         _events.PresentResult();
@@ -349,11 +305,11 @@ public partial class CampusScreen
     private bool HandleScheduledInput(InputEvent input)
     {
         if (_periodTransition is null)
-        {
             return false;
-        }
+
         // 45FA10 consumes the native left-button input flag; back keys are not a result choice.
         bool advance = input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left };
+
         if (_events.Phase == CampusEventPhase.Result && advance)
         {
             BeginPeriodTransition();
@@ -378,10 +334,9 @@ public partial class CampusScreen
     private void StopPeriodBell()
     {
         _periodBellRemaining = 0;
+
         if (_periodBell is not { } bell)
-        {
             return;
-        }
 
         _periodBell = null;
         bell.Stop();
@@ -392,9 +347,8 @@ public partial class CampusScreen
     private void UpdatePeriodBell(double delta)
     {
         if (_periodBell is null)
-        {
             return;
-        }
+
         // Godot clamps frame delta after a loading stall. Keep an independent
         // monotonic clock from Play(), so that stall stays inside the chime.
         _periodBellElapsed += delta / Engine.TimeScale;
@@ -408,9 +362,7 @@ public partial class CampusScreen
     internal bool ContinuePeriodBell(Node continuationOwner)
     {
         if (_periodBell is not { } bell)
-        {
             return false;
-        }
 
         _periodBell = null;
         _periodBellRemaining = 0;
@@ -427,13 +379,11 @@ public partial class CampusScreen
         _periodTransition = null;
         _periodClock.ScheduledResultShown = false;
         RefreshHud();
+
         if (_skipClassEncounter is { } encounter)
         {
             _skipClassEncounter = null;
-            var request = encounter with
-            {
-                EncounterRoom = _currentRoom
-            };
+            CampusEncounterRequest request = encounter with { EncounterRoom = _currentRoom };
             CampusEncounterRequest[] requests = [request];
             RequestEncounters(requests);
         }

@@ -1,4 +1,5 @@
 #ifdef CHARACTER_STAGE_LIGHTING
+const vec2 poser_response = vec2(0.8, 0.0);
 #include "res://game/shaders/poser_character_lighting.gdshaderinc"
 render_mode cull_back;
 #else
@@ -70,6 +71,7 @@ void fragment() {
 	if (alpha_cutoff > 0.0 && texture(decal, UV).a < alpha_cutoff)
 		discard;
 #ifdef CHARACTER_STAGE_LIGHTING
+	SPECULAR = poser_response.y;
 	poser_surface(edge_color.rgb, ALBEDO, METALLIC, EMISSION);
 #else
 	ALBEDO = edge_color.rgb;

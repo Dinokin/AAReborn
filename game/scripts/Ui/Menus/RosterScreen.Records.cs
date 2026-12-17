@@ -1,30 +1,16 @@
-using AAReborn.AssetLoading;
-using AAReborn.Characters.Rendering;
 using System.Globalization;
-using Godot;
+using AAReborn.AssetLoading;
 using AAReborn.Characters;
+using AAReborn.Characters.Rendering;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
+using Godot;
 
 namespace AAReborn.Ui.Menus;
 
 public partial class RosterScreen
 {
-    private enum RecordMode
-    {
-        Book = 0,
-        Individual = 1,
-        Pair = 2,
-        Ranking = 3
-    }
-    private enum RankingCategory
-    {
-        Wisdom = 0,
-        Strength = 1,
-        Popularity = 2,
-    }
-
     private const int IndividualMainCounterCount = 5;
     private const int IndividualGradeCount = 3;
     private const int ValidIndividualGradeCount = 6;
@@ -70,89 +56,54 @@ public partial class RosterScreen
     private static readonly Vector2 RecordFrameSize = new(1280, 720);
     private static readonly Vector2 RankingBoardSize = new(1280, 656);
     private static readonly Vector2 RankingButtonSize = new(48, 48);
-    private static readonly Rect2 RosterOpinionBounds = new(
-        82,
-        5,
-        125,
-        30);
-    private static readonly Rect2 RosterLoverBounds = new(
-        57,
-        9,
-        22,
-        22);
-    private static readonly Rect2 IndividualRecordBounds = new(
-        209,
-        99,
-        862,
-        522);
-    private static readonly Rect2 IndividualCoverBounds = new(
-        310,
-        142,
-        200,
-        300);
-    private static readonly Rect2 IndividualNotesBounds = new(
-        244,
-        482,
-        330,
-        100);
-    private static readonly Rect2 PairRecordBounds = new(
-        418,
-        99,
-        444,
-        520);
-    private static readonly Rect2 FirstPairCoverBounds = new(
-        453,
-        130,
-        145,
-        218);
-    private static readonly Rect2 SecondPairCoverBounds = new(
-        453,
-        370,
-        145,
-        218);
-    private static readonly Rect2 PairCompatibilityBounds = new(
-        728,
-        136,
-        112,
-        24);
-    private static readonly Rect2 RecordHeaderBounds = new(
-        0,
-        0,
-        1280,
-        64);
-    private static readonly Rect2 RankingBackgroundBounds = new(
-        0,
-        0,
-        1280,
-        720);
-    private static readonly Rect2 RankingTitleBounds = new(
-        928,
-        472,
-        208,
-        144);
+
+    private static readonly Rect2 RosterOpinionBounds = new(82, 5, 125, 30);
+
+    private static readonly Rect2 RosterLoverBounds = new(57, 9, 22, 22);
+
+    private static readonly Rect2 IndividualRecordBounds = new(209, 99, 862, 522);
+
+    private static readonly Rect2 IndividualCoverBounds = new(310, 142, 200, 300);
+
+    private static readonly Rect2 IndividualNotesBounds = new(244, 482, 330, 100);
+
+    private static readonly Rect2 PairRecordBounds = new(418, 99, 444, 520);
+
+    private static readonly Rect2 FirstPairCoverBounds = new(453, 130, 145, 218);
+
+    private static readonly Rect2 SecondPairCoverBounds = new(453, 370, 145, 218);
+
+    private static readonly Rect2 PairCompatibilityBounds = new(728, 136, 112, 24);
+
+    private static readonly Rect2 RecordHeaderBounds = new(0, 0, 1280, 64);
+
+    private static readonly Rect2 RankingBackgroundBounds = new(0, 0, 1280, 720);
+
+    private static readonly Rect2 RankingTitleBounds = new(928, 472, 208, 144);
+
     private static readonly string[] RecordNames = ["Book", "Individual stats", "Pair stats", "Ranking"];
     private static readonly string[] RecordArt = ["21", "19", "18", "17"];
     private static readonly int[] RecordButtonX = [926, 1008, 1080, 1152];
     private static readonly string[] RankingNames = ["Wisdom", "Strength", "Popularity"];
-    private readonly List<TextureButton> _recordButtons = [];
     private readonly Dictionary<int, int?[]> _opinionsBySubject = [];
-    private bool _statueRoster;
-    private RecordMode _recordMode;
-    private int _recordSubjectSeat = -1;
+    private readonly List<TextureButton> _recordButtons = [];
+    private Control? _rankingBoard;
     private RankingCategory _rankingCategory;
     private int[] _rankingOrder = [];
-    private Control? _recordModal;
-    private Control? _rankingBoard;
     private Control? _rankingRows;
+    private Control? _recordModal;
+    private RecordMode _recordMode;
+    private int _recordSubjectSeat = -1;
+    private bool _statueRoster;
 
     private void AddRecordButtons()
     {
-        for (int modeIndex = 0; modeIndex < RecordNames.Length; modeIndex++)
+        for (var modeIndex = 0; modeIndex < RecordNames.Length; modeIndex++)
         {
             var mode = (RecordMode)modeIndex;
             string recordButtonName = RecordNames[modeIndex];
-            string recordButtonArt = $"sp_07_01_{RecordArt[modeIndex]}.tga";
-            var button = AddFooterButton(recordButtonName, recordButtonArt, RecordButtonX[modeIndex]);
+            var recordButtonArt = $"sp_07_01_{RecordArt[modeIndex]}.tga";
+            TextureButton button = AddFooterButton(recordButtonName, recordButtonArt, RecordButtonX[modeIndex]);
             button.Disabled = mode == RecordMode.Book;
             button.Pressed += () => SetRecordMode(mode);
             _recordButtons.Add(button);
@@ -162,17 +113,17 @@ public partial class RosterScreen
     private void SetRecordMode(RecordMode mode)
     {
         if (_recordModal is not null || mode == _recordMode)
-        {
             return;
-        }
 
         ClearRecordSelection();
         _recordMode = mode;
-        for (int buttonIndex = 0; buttonIndex < _recordButtons.Count; buttonIndex++)
+
+        for (var buttonIndex = 0; buttonIndex < _recordButtons.Count; buttonIndex++)
         {
             _recordButtons[buttonIndex].Disabled = buttonIndex == (int)mode;
             RefreshButtonArt(_recordButtons[buttonIndex]);
         }
+
         if (mode == RecordMode.Ranking)
         {
             ShowRanking();
@@ -182,42 +133,43 @@ public partial class RosterScreen
             RemoveRecordView(ref _rankingRows);
             RemoveRecordView(ref _rankingBoard);
         }
+
         CardSelected?.Invoke();
     }
 
     private void SelectRecordSeat(int seat)
     {
-        if (_recordModal is not null || _recordMode == RecordMode.Ranking ||
-            _draft is null || !_draft.Roster.TryGetValue(seat, out var member))
-        {
+        if (_recordModal is not null || _recordMode == RecordMode.Ranking || _draft is null || !_draft.Roster.TryGetValue(seat, out RosterMember? member))
             return;
-        }
 
         switch (_recordMode)
         {
             case RecordMode.Individual:
                 ShowIndividual(seat, member);
+
                 break;
             case RecordMode.Pair when _recordSubjectSeat >= 0:
                 if (_recordSubjectSeat == seat)
-                {
                     return;
-                }
 
                 ShowSelectedPair(seat, member);
+
                 break;
             case RecordMode.Pair:
                 SelectRecordSubject(seat);
+
                 break;
             case RecordMode.Book:
                 SelectRecordSubject(seat);
                 ShowOpinions(seat);
+
                 break;
             case RecordMode.Ranking:
                 return;
             default:
                 throw new ArgumentOutOfRangeException(nameof(_recordMode), _recordMode, null);
         }
+
         SeatClicked?.Invoke();
     }
 
@@ -233,22 +185,17 @@ public partial class RosterScreen
         int ownerSeat = _recordSubjectSeat;
         ClearRecordSelection();
         RosterMember ownerMember = _draft!.Roster[ownerSeat];
-        ShowPair(
-            ownerSeat,
-            seat,
-            ownerMember,
-            member);
+        ShowPair(ownerSeat, seat, ownerMember, member);
     }
 
     private void ClearRecordSelection()
     {
         if (_recordSubjectSeat >= 0)
-        {
             _seats[_recordSubjectSeat].Selection.Hide();
-        }
 
         _recordSubjectSeat = -1;
-        foreach (var seat in _seats)
+
+        foreach (Seat seat in _seats)
         {
             seat.Button.GetNodeOrNull<TextureRect>("Opinion")?.Hide();
             seat.Button.GetNodeOrNull<TextureRect>("Lover")?.Hide();
@@ -257,16 +204,15 @@ public partial class RosterScreen
 
     private void ShowOpinions(int subject)
     {
-        var social = GameSession.Instance.Social;
-        if (!_opinionsBySubject.TryGetValue(subject, out var opinions))
+        CampusSocialState social = GameSession.Instance.Social;
+
+        if (!_opinionsBySubject.TryGetValue(subject, out int?[]? opinions))
         {
-            opinions = Enumerable.Range(0, _seats.Count)
-                .Select(
-                    ownerSeat => social.RosterOpinion(ownerSeat, subject))
-                .ToArray();
+            opinions = Enumerable.Range(0, _seats.Count).Select(ownerSeat => social.RosterOpinion(ownerSeat, subject)).ToArray();
             _opinionsBySubject.Add(subject, opinions);
         }
-        for (int ownerSeat = 0; ownerSeat < opinions.Length; ownerSeat++)
+
+        for (var ownerSeat = 0; ownerSeat < opinions.Length; ownerSeat++)
         {
             if (opinions[ownerSeat] is { } opinion)
                 SetSeatStatusArt(ownerSeat, "Opinion", $"sp_09_04_{opinion:00}.tga", RosterOpinionBounds);
@@ -277,14 +223,11 @@ public partial class RosterScreen
         }
     }
 
-    private void SetSeatStatusArt(
-        int seat,
-        string name,
-        string file,
-        Rect2 bounds)
+    private void SetSeatStatusArt(int seat, string name, string file, Rect2 bounds)
     {
-        var button = _seats[seat].Button;
-        var image = button.GetNodeOrNull<TextureRect>(name);
+        TextureButton button = _seats[seat].Button;
+        TextureRect? image = button.GetNodeOrNull<TextureRect>(name);
+
         if (image is null)
         {
             Control statusParent = button;
@@ -300,172 +243,101 @@ public partial class RosterScreen
         image.Show();
     }
 
-    private MemberProgress? SavedMember(int seat)
-    {
-        return _draft?.ProgressForSeat(seat);
-    }
+    private MemberProgress? SavedMember(int seat) => _draft?.ProgressForSeat(seat);
 
     private void ShowIndividual(int seat, RosterMember member)
     {
-        var view = OpenRecordModal(
-            "IndividualRecord",
-            "sp_13_01_00.bmp",
-            "sp_13_01_01.bmp",
-            IndividualRecordBounds);
+        Control view = OpenRecordModal("IndividualRecord", "sp_13_01_00.bmp", "sp_13_01_01.bmp", IndividualRecordBounds);
         Texture2D? coverTexture = CharacterCardImages.CoverTexture(member);
         AddRecordImage(view, coverTexture, IndividualCoverBounds);
-        var individualRecord = GameSession.Instance.Social.ReadIndividualRecord(seat, member, SavedMember(seat));
-        for (int counterIndex = 0; counterIndex < IndividualMainCounterCount; counterIndex++)
+        IndividualRecord individualRecord = GameSession.Instance.Social.ReadIndividualRecord(seat, member, SavedMember(seat));
+
+        for (var counterIndex = 0; counterIndex < IndividualMainCounterCount; counterIndex++)
         {
             int counterY = IndividualCounterTop + counterIndex * RecordRowStep;
-            AddCounter(
-                view,
-                IndividualCounterX,
-                counterY,
-                individualRecord.Counters[counterIndex]);
+            AddCounter(view, IndividualCounterX, counterY, individualRecord.Counters[counterIndex]);
         }
 
-        AddCounter(
-            view,
-            IndividualSecondaryCounterX,
-            IndividualCounterTop,
-            individualRecord.Counters[5]);
+        AddCounter(view, IndividualSecondaryCounterX, IndividualCounterTop, individualRecord.Counters[5]);
         Texture2D? partnerPlaceholderTexture = null;
-        for (int detailSlot = 0; detailSlot < IndividualGradeCount; detailSlot++)
+
+        for (var detailSlot = 0; detailSlot < IndividualGradeCount; detailSlot++)
         {
             int assessmentOutcome = individualRecord.Grades[detailSlot];
             string art = assessmentOutcome is >= 0 and < ValidIndividualGradeCount ? $"sp_13_0{(detailSlot == 2 ? 5 : 4)}_{assessmentOutcome:00}.bmp" : "sp_13_03_00.bmp";
             Texture2D? gradeTexture = Assets.Instance.Texture(art);
             float gradeY = GradeTop + detailSlot * RecordRowStep;
-            Rect2 gradeBounds = new Rect2(
-                GradeX,
-                gradeY,
-                GradeWidth,
-                RecordLineHeight);
+            var gradeBounds = new Rect2(GradeX, gradeY, GradeWidth, RecordLineHeight);
             AddRecordImage(view, gradeTexture, gradeBounds);
+
             if (string.IsNullOrEmpty(individualRecord.Partners[detailSlot]))
             {
                 partnerPlaceholderTexture ??= Assets.Instance.Texture("sp_13_03_00.bmp");
                 float partnerPlaceholderY = PartnersTop + detailSlot * RecordRowStep;
-                Rect2 partnerPlaceholderBounds = new Rect2(
-                    GradeX,
-                    partnerPlaceholderY,
-                    GradeWidth,
-                    RecordLineHeight);
+                var partnerPlaceholderBounds = new Rect2(GradeX, partnerPlaceholderY, GradeWidth, RecordLineHeight);
                 AddRecordImage(view, partnerPlaceholderTexture, partnerPlaceholderBounds);
             }
             else
             {
                 string partnerName = individualRecord.Partners[detailSlot];
                 float partnerY = PartnersTop + detailSlot * RecordRowStep;
-                Rect2 partnerBounds = new Rect2(
-                    RecordTextX,
-                    partnerY,
-                    RecordTextWidth,
-                    RecordLineHeight);
-                AddRecordLabel(
-                    view,
-                    partnerName,
-                    partnerBounds,
-                    PartnerFontSize,
-                    HorizontalAlignment.Right);
+                var partnerBounds = new Rect2(RecordTextX, partnerY, RecordTextWidth, RecordLineHeight);
+                AddRecordLabel(view, partnerName, partnerBounds, PartnerFontSize, HorizontalAlignment.Right);
             }
 
             if (!string.IsNullOrEmpty(individualRecord.Items[detailSlot]))
             {
                 string itemText = individualRecord.Items[detailSlot];
                 float itemY = ItemsTop + detailSlot * RecordRowStep;
-                Rect2 itemBounds = new Rect2(
-                    RecordTextX,
-                    itemY,
-                    RecordTextWidth,
-                    RecordLineHeight);
-                AddRecordLabel(
-                    view,
-                    itemText,
-                    itemBounds,
-                    RecordNotesFontSize,
-                    HorizontalAlignment.Center);
+                var itemBounds = new Rect2(RecordTextX, itemY, RecordTextWidth, RecordLineHeight);
+                AddRecordLabel(view, itemText, itemBounds, RecordNotesFontSize, HorizontalAlignment.Center);
             }
         }
-        var notes = AddRecordLabel(
-            view,
-            individualRecord.Notes,
-            IndividualNotesBounds,
-            RecordNotesFontSize);
+
+        Label notes = AddRecordLabel(view, individualRecord.Notes, IndividualNotesBounds, RecordNotesFontSize);
         notes.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         notes.MaxLinesVisible = MaximumNotesLines;
         notes.VerticalAlignment = VerticalAlignment.Top;
     }
 
-    private void ShowPair(
-        int ownerSeat,
-        int targetSeat,
-        RosterMember ownerMember,
-        RosterMember targetMember)
+    private void ShowPair(int ownerSeat, int targetSeat, RosterMember ownerMember, RosterMember targetMember)
     {
-        var view = OpenRecordModal(
-            "PairRecord",
-            "sp_13_06_00.bmp",
-            "sp_13_06_01.bmp",
-            PairRecordBounds);
+        Control view = OpenRecordModal("PairRecord", "sp_13_06_00.bmp", "sp_13_06_01.bmp", PairRecordBounds);
         Texture2D? ownerCoverTexture = CharacterCardImages.CoverTexture(ownerMember);
         AddRecordImage(view, ownerCoverTexture, FirstPairCoverBounds);
         Texture2D? targetCoverTexture = CharacterCardImages.CoverTexture(targetMember);
         AddRecordImage(view, targetCoverTexture, SecondPairCoverBounds);
         CampusSocialState socialState = GameSession.Instance.Social;
         MemberProgress? savedOwner = SavedMember(ownerSeat);
-        var pairRecord = socialState.ReadPairRecord(
-            ownerSeat,
-            ownerMember,
-            savedOwner,
-            targetSeat);
+        PairRecord pairRecord = socialState.ReadPairRecord(ownerSeat, ownerMember, savedOwner, targetSeat);
+
         if (pairRecord.Compatibility is { } band)
         {
-            string compatibilityArt = $"sp_13_07_{band:00}.bmp";
+            var compatibilityArt = $"sp_13_07_{band:00}.bmp";
             Texture2D? compatibilityTexture = Assets.Instance.Texture(compatibilityArt);
             AddRecordImage(view, compatibilityTexture, PairCompatibilityBounds);
         }
 
-        for (int counterIndex = 0; counterIndex < pairRecord.Counters.Length; counterIndex++)
+        for (var counterIndex = 0; counterIndex < pairRecord.Counters.Length; counterIndex++)
         {
             int counterY = GradeTop + counterIndex * RecordRowStep;
             int counterValue = pairRecord.Counters[counterIndex];
             bool isVolume = counterIndex >= FirstVolumeCounter;
-            AddCounter(
-                view,
-                PairCounterX,
-                counterY,
-                counterValue,
-                isVolume);
+            AddCounter(view, PairCounterX, counterY, counterValue, isVolume);
         }
     }
 
-    private Control OpenRecordModal(
-        string name,
-        string header,
-        string panel,
-        Rect2 bounds)
+    private Control OpenRecordModal(string name, string header, string panel, Rect2 bounds)
     {
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
-        var view = new ColorRect
-        {
-            Name = name,
-            Size = RecordFrameSize,
-            Color = new Color(
-                0,
-                0,
-                0,
-                RecordModalOpacity),
-            MouseFilter = MouseFilterEnum.Stop,
-        };
+        var view = new ColorRect { Name = name, Size = RecordFrameSize, Color = new Color(0, 0, 0, RecordModalOpacity), MouseFilter = MouseFilterEnum.Stop };
+
         view.GuiInput += input =>
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
-            {
                 CloseRecordModal();
-            }
         };
+
         AddChild(view);
         _recordModal = view;
         Control headerParent = view;
@@ -488,12 +360,7 @@ public partial class RosterScreen
     {
         _rankingCategory = RankingCategory.Wisdom;
         _rankingOrder = _draft?.Roster.Keys.Order().ToArray() ?? [];
-        var board = new Control
-        {
-            Name = "RankingBoard",
-            Size = RankingBoardSize,
-            MouseFilter = MouseFilterEnum.Stop,
-        };
+        var board = new Control { Name = "RankingBoard", Size = RankingBoardSize, MouseFilter = MouseFilterEnum.Stop };
         // Draw over the roster and behind its shared footer buttons.
         AddChild(board);
         Node rankingBoard = board;
@@ -502,190 +369,120 @@ public partial class RosterScreen
         _rankingBoard = board;
         Texture2D? boardBackground = Assets.Instance.Texture("sp_13_00_00.bmp");
         AddRecordImage(board, boardBackground, RankingBackgroundBounds);
-        for (int categoryIndex = 0; categoryIndex < RankingNames.Length; categoryIndex++)
+
+        for (var categoryIndex = 0; categoryIndex < RankingNames.Length; categoryIndex++)
         {
             var category = (RankingCategory)categoryIndex;
-            var button = new TextureButton
-            {
-                Name = RankingNames[categoryIndex],
-                AccessibilityName = RankingNames[categoryIndex],
-            };
+            var button = new TextureButton { Name = RankingNames[categoryIndex], AccessibilityName = RankingNames[categoryIndex] };
             int buttonX = RankingButtonLeft + categoryIndex * RankingButtonStep;
             button.Position = new Vector2(buttonX, RankingButtonTop);
             button.Size = RankingButtonSize;
             button.IgnoreTextureSize = true;
             button.StretchMode = TextureButton.StretchModeEnum.Scale;
-            string buttonArt = $"sp_13_00_{categoryIndex + FirstRankingButtonArt:00}.tga";
+            var buttonArt = $"sp_13_00_{categoryIndex + FirstRankingButtonArt:00}.tga";
             button.TextureNormal = Assets.Instance.Texture(buttonArt);
             board.AddChild(button);
             StyleButton(button, "sp_03_00_10.bmp");
+
             button.Pressed += () =>
             {
                 if (_rankingCategory == category)
-                {
                     return;
-                }
 
                 _rankingCategory = category;
                 RefreshRanking();
                 CardSelected?.Invoke();
             };
         }
+
         RefreshRanking();
     }
 
     private void RefreshRanking()
     {
         RemoveRecordView(ref _rankingRows);
-        var rows = new Control
-        {
-            Name = "RankingRows",
-            MouseFilter = MouseFilterEnum.Ignore
-        };
+        var rows = new Control { Name = "RankingRows", MouseFilter = MouseFilterEnum.Ignore };
         _rankingBoard!.AddChild(rows);
         _rankingRows = rows;
-        string rankingTitleArt = $"sp_13_00_{(int)_rankingCategory + 1:00}.tga";
+        var rankingTitleArt = $"sp_13_00_{(int)_rankingCategory + 1:00}.tga";
         Texture2D? rankingTitleTexture = Assets.Instance.Texture(rankingTitleArt);
         AddRecordImage(rows, rankingTitleTexture, RankingTitleBounds);
+
         if (_draft is null)
-        {
             return;
-        }
 
-        var social = GameSession.Instance.Social;
-        var ranking = _rankingOrder.Select(
-            seat =>
-            {
-                int rankingCategory = (int)_rankingCategory;
-                float score = social.RankingScore(seat, rankingCategory);
+        CampusSocialState social = GameSession.Instance.Social;
 
-                return (Seat: seat, Score: score);
-            })
-            .OrderByDescending(
-                entry => entry.Score)
-            .ToArray();
-        _rankingOrder = ranking.Select(
-            entry => entry.Seat).ToArray();
-        var bar = Assets.Instance.Texture("sp_13_00_07.tga");
-        int position = 0;
-        foreach (var entry in ranking)
+        (int Seat, float Score)[] ranking = _rankingOrder.Select(seat =>
+        {
+            var rankingCategory = (int)_rankingCategory;
+            float score = social.RankingScore(seat, rankingCategory);
+
+            return (Seat: seat, Score: score);
+        }).OrderByDescending(entry => entry.Score).ToArray();
+
+        _rankingOrder = ranking.Select(entry => entry.Seat).ToArray();
+        Texture2D? bar = Assets.Instance.Texture("sp_13_00_07.tga");
+        var position = 0;
+
+        foreach ((int Seat, float Score) entry in ranking)
         {
             float columnX = position < RankingRowsPerColumn ? 0 : RankingColumnStep;
             float rowY = RankingTop + (position < RankingRowsPerColumn ? position : position - RankingRowsPerColumn) * RankingRowStep;
             position++;
             string memberName = DisplayName(_draft.Roster[entry.Seat]);
             float nameX = columnX + RankingNameInset;
-            Rect2 nameBounds = new Rect2(
-                nameX,
-                rowY,
-                RankingNameWidth,
-                RankingRowStep);
-            AddRecordLabel(
-                rows,
-                memberName,
-                nameBounds,
-                RankingNameFontSize,
-                color: Colors.White);
+            var nameBounds = new Rect2(nameX, rowY, RankingNameWidth, RankingRowStep);
+            AddRecordLabel(rows, memberName, nameBounds, RankingNameFontSize, color: Colors.White);
+
             if (bar is not null && entry.Score > 0)
             {
-                var region = new AtlasTexture
-                {
-                    Atlas = bar,
-                };
+                var region = new AtlasTexture { Atlas = bar };
                 float regionWidth = bar.GetWidth() * entry.Score;
                 int regionHeight = bar.GetHeight();
-                region.Region = new Rect2(
-                    0,
-                    0,
-                    regionWidth,
-                    regionHeight);
+                region.Region = new Rect2(0, 0, regionWidth, regionHeight);
                 region.FilterClip = true;
                 Texture2D barTexture = region;
                 float barX = columnX + RankingBarInset;
                 float barY = rowY + RankingBarTopInset;
                 float barWidth = RankingBarWidth * entry.Score;
-                Rect2 barBounds = new Rect2(
-                    barX,
-                    barY,
-                    barWidth,
-                    RankingBarHeight);
+                var barBounds = new Rect2(barX, barY, barWidth, RankingBarHeight);
                 AddRecordImage(rows, barTexture, barBounds);
             }
         }
     }
 
-    private static string DisplayName(RosterMember member)
-    {
-        return $"{member.Family} {member.Given}".Trim();
-    }
+    private static string DisplayName(RosterMember member) => $"{member.Family} {member.Given}".Trim();
 
     private static void RemoveRecordView(ref Control? view)
     {
         if (view is null)
-        {
             return;
-        }
 
         view.GetParent().RemoveChild(view);
         view.QueueFree();
         view = null;
     }
 
-    private static void AddCounter(
-        Control parent,
-        int rightX,
-        int y,
-        int counterValue,
-        bool volume = false)
+    private static void AddCounter(Control parent, int rightX, int y, int counterValue, bool volume = false)
     {
-        string counterText = counterValue.ToString(CultureInfo.InvariantCulture);
+        var counterText = counterValue.ToString(CultureInfo.InvariantCulture);
         float counterX = rightX - CounterWidth;
-        Rect2 counterBounds = new Rect2(
-            counterX,
-            y,
-            CounterWidth,
-            RecordLineHeight);
-        AddRecordLabel(
-            parent,
-            counterText,
-            counterBounds,
-            CounterFontSize,
-            HorizontalAlignment.Right);
+        var counterBounds = new Rect2(counterX, y, CounterWidth, RecordLineHeight);
+        AddRecordLabel(parent, counterText, counterBounds, CounterFontSize, HorizontalAlignment.Right);
+
         if (volume)
         {
             float unitX = rightX + CounterUnitLeftInset;
             float unitY = y + CounterUnitTopInset;
-            Rect2 unitBounds = new Rect2(
-                unitX,
-                unitY,
-                CounterUnitWidth,
-                RecordLineHeight);
-            AddRecordLabel(
-                parent,
-                "cc",
-                unitBounds,
-                CounterUnitFontSize);
+            var unitBounds = new Rect2(unitX, unitY, CounterUnitWidth, RecordLineHeight);
+            AddRecordLabel(parent, "cc", unitBounds, CounterUnitFontSize);
         }
     }
 
-    private static Label AddRecordLabel(
-        Control parent,
-        string text,
-        Rect2 bounds,
-        int fontSize,
-        HorizontalAlignment align = HorizontalAlignment.Left,
-        Color? color = null)
+    private static Label AddRecordLabel(Control parent, string text, Rect2 bounds, int fontSize, HorizontalAlignment align = HorizontalAlignment.Left, Color? color = null)
     {
-        var label = new Label
-        {
-            Text = text,
-            Position = bounds.Position,
-            Size = bounds.Size,
-            MouseFilter = MouseFilterEnum.Ignore,
-            HorizontalAlignment = align,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-        };
+        var label = new Label { Text = text, Position = bounds.Position, Size = bounds.Size, MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         label.AddThemeFontSizeOverride("font_size", fontSize);
         StringName fontColorName = "font_color";
         Color textColor = color ?? new Color("#2a1c15");
@@ -697,16 +494,24 @@ public partial class RosterScreen
 
     private static TextureRect AddRecordImage(Control parent, Texture2D? texture, Rect2 bounds)
     {
-        var image = new TextureRect
-        {
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            MouseFilter = MouseFilterEnum.Ignore,
-            Texture = texture,
-            Position = bounds.Position,
-            Size = bounds.Size,
-        };
+        var image = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Texture = texture, Position = bounds.Position, Size = bounds.Size };
         parent.AddChild(image);
 
         return image;
+    }
+
+    private enum RecordMode
+    {
+        Book = 0,
+        Individual = 1,
+        Pair = 2,
+        Ranking = 3
+    }
+
+    private enum RankingCategory
+    {
+        Wisdom = 0,
+        Strength = 1,
+        Popularity = 2
     }
 }

@@ -644,8 +644,6 @@ internal sealed record XxSurface(
     byte Flags)
 {
     private const byte DisabledFlag = 1;
-    internal int DyePart { get; init; } = -1;
-    internal Vector2[]? DyeCoordinates { get; init; }
 
     internal bool Disabled => (Flags & DisabledFlag) != 0;
 
@@ -725,8 +723,6 @@ internal readonly record struct XxMeshStencil(byte Flags)
     private const byte ModeMask = 3;
     private const byte OutlineWriteFlag = 4;
     private const int ReferenceShift = 3;
-
-    internal static XxMeshStencil FaceHairWriter => new((byte)Mode.WriteAlternate);
 
     internal int Reference => (Flags >> ReferenceShift) + 1;
 

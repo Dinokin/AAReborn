@@ -2,9 +2,9 @@ using System.Collections.Immutable;
 
 namespace AAReborn.Characters.Appearance;
 
-internal sealed record AauExtraHair(int Slot, byte Flip, byte Adjustment)
+internal sealed record AauExtraHair(byte Slot, byte Flip, byte Adjustment)
 {
-    internal byte NativeFallback { get; init; } = ExtendedHairSlots.LegacyFallback;
+    internal const int PartCount = 4;
 }
 
 internal sealed partial class CardModelOverrides

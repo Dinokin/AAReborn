@@ -35,9 +35,9 @@ AAReborn is a Godot .NET recreation of Artificial Academy 2 that uses the origin
 
 | Path | Responsibility |
 | --- | --- |
-| `AAReborn.sln` and `AAReborn.csproj` | The game targets .NET 10 and uses Godot.NET.Sdk 4.7.2. The project compiles `game/scripts/**/*.cs` and includes the Concentus and M PLUS 1p notices when publishing. |
+| `AAReborn.sln` and `AAReborn.csproj` | The game targets .NET 10 and uses Godot.NET.Sdk 4.8.0. The project compiles `game/scripts/**/*.cs` and includes the Concentus and M PLUS 1p notices when publishing. |
 | `project.godot` | Godot entry scene, autoload order, viewport, input actions, and rendering defaults. The entry point is `game/scenes/Startup.tscn`. |
-| `export_presets.cfg` | Windows x64, Linux x64, and Android ARM64 presets. Outputs go under `build/`. The presets use custom templates under `export_templates/4.7.2/`. Android uses a Gradle build under `android/custom-4.7.2/`. |
+| `export_presets.cfg` | Windows x64, Linux x64, and Android ARM64 presets. Outputs go under `build/`. The presets use custom templates under `native/godot/bin/`. Android uses a Gradle build under `android/custom-4.8/`. |
 | `game/scenes` | Godot scene resources for startup, title, class setup, roster, bedroom, campus, save selection, and settings. Scene scripts resolve through `game/scripts`. |
 | `game/shaders` | Character materials and effects, encounter props, room blending, and shared lighting and color includes. |
 | `game/themes`, `game/icon.png`, and `game/icon.ico` | Shared UI themes, the Godot project icon, and the native Windows icon. |
@@ -45,7 +45,11 @@ AAReborn is a Godot .NET recreation of Artificial Academy 2 that uses the origin
 | `README.md` and `AGENTS.md` | Player and contributor introduction, and repository-specific engineering guidance. |
 | `.editorconfig` and `.gitignore` | Source formatting and local workspace exclusions. |
 
-Build from the repository root with `dotnet build AAReborn.sln`. Open `project.godot` in the .NET-enabled Godot editor to import resources and run scenes.
+Build the game from the repository root with `dotnet build AAReborn.sln`. The independent `native/godot` submodule pins Godot 4.8 stable. Use Python 3.11+ with SCons 4.11.1 and the platform build tools. Run `python native/build.py editor` to build the .NET editor and GodotSharp assemblies, then open `project.godot` with the editor in `native/godot/bin`.
+
+Character animation requires the built-in module in `native/aareborn`. The build script applies `native/skeleton.patch` during compilation and reverses it afterward. The module samples XA and submits poses to `Skeleton3D`. The managed character physics retain ownership of bone writeback.
+
+Run `python native/build.py template` on Windows or Linux for the host x64 AVX2 release template. Windows uses MSVC and deploys Embree 4.4.0 and its notices to `build/windows` alongside the export. Linux requires the Embree 4 development package. Run `python native/build.py android` with JDK 17 and the Android SDK and NDK installed for the single ARM64 NEON release template.
 
 Godot loads `Assets`, `GameSettings`, `GameSession`, and `GameInstance` in that order. `GameInstance` configures access to the AA2 installation. On desktop it reads `dataPath` from `config.json` beside the executable, or uses the `data` folder beside the executable when there is no config file. Relative `dataPath` values resolve from the executable directory. On Android, the startup screen lets the player select the AA2 folder containing `data`. The installation layer persists the granted access for later launches.
 

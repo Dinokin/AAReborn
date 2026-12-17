@@ -1,10 +1,10 @@
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Ui.Campus.Dialogue;
+using Godot;
 
 namespace AAReborn.Ui.Campus;
 
@@ -12,16 +12,11 @@ public partial class CampusScreen
 {
     private const int GroupSpeakerFontSize = 22;
     private const int GroupLabelOutlineSize = 3;
-    private static readonly Rect2 GroupSpeakerLabelBounds = new(
-        8,
-        592,
-        304,
-        32);
-    private static readonly Rect2 GroupCaptionBounds = new(
-        280,
-        630,
-        984,
-        84);
+
+    private static readonly Rect2 GroupSpeakerLabelBounds = new(8, 592, 304, 32);
+
+    private static readonly Rect2 GroupCaptionBounds = new(280, 630, 984, 84);
+
     private Control? _groupDialogue;
     private AudioStreamPlayer? _groupVoice;
     private int _groupVoiceSpeakerSeat;
@@ -48,10 +43,10 @@ public partial class CampusScreen
     {
         ClearPlayerGroupLine();
         _groupVoiceSpeakerSeat = speakerSeat;
-        var assets = Assets.Instance;
+        Assets assets = Assets.Instance;
         int generation = assets.ClassCacheGeneration;
-        var speaker = _details.Roster.GetValueOrDefault(speakerSeat);
-        var prepared = speaker is not null && clip is { } request ? CharacterVoice.PrepareClip(assets, request, VoicePreparation.Playback) : Task.FromResult(default(PreparedCharacterVoice));
+        RosterMember? speaker = _details.Roster.GetValueOrDefault(speakerSeat);
+        Task<PreparedCharacterVoice> prepared = speaker is not null && clip is { } request ? CharacterVoice.PrepareClip(assets, request, VoicePreparation.Playback) : Task.FromResult(default(PreparedCharacterVoice));
         var playback = new CampusVoicePlayback(prepared, Start);
         _pendingGroupVoice = playback;
 
@@ -63,6 +58,7 @@ public partial class CampusScreen
                 return 0;
 
             _pendingGroupVoice = null;
+
             if (generation != assets.ClassCacheGeneration || speaker?.CharacterId != _details.Roster.GetValueOrDefault(speakerSeat)?.CharacterId)
                 return 0;
 
@@ -72,10 +68,11 @@ public partial class CampusScreen
 
     private double ShowPlayerGroupLine(int speakerSeat, string? caption, AudioStream? voice, int? aboutSeat)
     {
-        if (!_details.Roster.TryGetValue(speakerSeat, out var member))
+        if (!_details.Roster.TryGetValue(speakerSeat, out RosterMember? member))
             return 0;
 
         double duration = PlayGroupVoice(speakerSeat, member, voice);
+
         if (caption is null)
         {
             if (voice is not null && _groupVoice is { } player && _world.Location(speakerSeat) is { } speaker && speaker.Room == _currentRoom)
@@ -84,11 +81,7 @@ public partial class CampusScreen
             return duration;
         }
 
-        var panel = new Control
-        {
-            Name = "GroupDialogue",
-            MouseFilter = MouseFilterEnum.Ignore
-        };
+        var panel = new Control { Name = "GroupDialogue", MouseFilter = MouseFilterEnum.Ignore };
         _groupDialogue = panel;
         AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -97,17 +90,8 @@ public partial class CampusScreen
         AddArt("CaptionBand", "sp_06_01_02.tga", ActivityCaptionBounds);
         AddArt("SpeakerPlate", "sp_06_01_01.tga", ActivitySpeakerBounds);
         string speakerName = $"{member.Family} {member.Given}".Trim();
-        AddLabel(
-            "Speaker",
-            speakerName,
-            GroupSpeakerLabelBounds,
-            GroupSpeakerFontSize)
-            .TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        var text = AddLabel(
-            "Caption",
-            caption,
-            GroupCaptionBounds,
-            CampusConversation.CaptionFontSize);
+        AddLabel("Speaker", speakerName, GroupSpeakerLabelBounds, GroupSpeakerFontSize).TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        Label text = AddLabel("Caption", caption, GroupCaptionBounds, CampusConversation.CaptionFontSize);
         text.VerticalAlignment = VerticalAlignment.Top;
         text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         text.AddThemeConstantOverride("line_spacing", CampusConversation.CaptionLineSpacing);
@@ -116,33 +100,13 @@ public partial class CampusScreen
 
         void AddArt(string name, string file, Rect2 bounds)
         {
-            Node artNode = new TextureRect
-            {
-                Name = name,
-                Position = bounds.Position,
-                Size = bounds.Size,
-                Texture = Assets.Instance.Texture(file),
-                MouseFilter = MouseFilterEnum.Ignore,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            };
+            Node artNode = new TextureRect { Name = name, Position = bounds.Position, Size = bounds.Size, Texture = Assets.Instance.Texture(file), MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
             panel.AddChild(artNode);
         }
 
-        Label AddLabel(
-            string name,
-            string labelText,
-            Rect2 bounds,
-            int fontSize)
+        Label AddLabel(string name, string labelText, Rect2 bounds, int fontSize)
         {
-            var label = new Label
-            {
-                Name = name,
-                Text = labelText,
-                Position = bounds.Position,
-                Size = bounds.Size,
-                MouseFilter = MouseFilterEnum.Ignore,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
+            var label = new Label { Name = name, Text = labelText, Position = bounds.Position, Size = bounds.Size, MouseFilter = MouseFilterEnum.Ignore, VerticalAlignment = VerticalAlignment.Center };
             label.AddThemeFontSizeOverride("font_size", fontSize);
             label.AddThemeConstantOverride("outline_size", GroupLabelOutlineSize);
             panel.AddChild(label);
@@ -158,12 +122,7 @@ public partial class CampusScreen
 
         float pitch = CharacterVoice.PitchScale(member);
         _groupVoiceSpeakerSeat = speakerSeat;
-        _groupVoice = new AudioStreamPlayer
-        {
-            Name = "GroupVoice",
-            PitchScale = pitch,
-            Stream = voice
-        };
+        _groupVoice = new AudioStreamPlayer { Name = "GroupVoice", PitchScale = pitch, Stream = voice };
         AddChild(_groupVoice);
         RefreshGroupVoiceVolume();
         _groupVoice.Play();
@@ -173,14 +132,15 @@ public partial class CampusScreen
 
     private void RefreshGroupVoiceVolume()
     {
-        if (_groupVoice is not null && _details.Roster.TryGetValue(_groupVoiceSpeakerSeat, out var speaker))
-            _groupVoice.VolumeDb = NpcVoiceVolume(speaker.Personality, background: false);
+        if (_groupVoice is not null && _details.Roster.TryGetValue(_groupVoiceSpeakerSeat, out RosterMember? speaker))
+            _groupVoice.VolumeDb = NpcVoiceVolume(speaker.Personality, false);
     }
 
     private void ClearPlayerGroupLine()
     {
         _pendingGroupVoice = null;
         _speechBubbles?.ClearInvitation();
+
         if (_groupVoice is { } voice)
         {
             _groupVoice = null;

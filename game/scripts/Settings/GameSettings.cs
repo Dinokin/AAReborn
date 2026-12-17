@@ -119,7 +119,6 @@ public partial class GameSettings : Node
             [VSyncKey] = new(false),
             [AntialiasingKey] = new((int)DefaultAntialiasing, (int)AntialiasingMode.Off, (int)AntialiasingMode.Smaa),
             [ShadowResolutionKey] = new((int)DefaultShadowResolution, (int)ShadowResolution.Off, (int)ShadowResolution.Pixels8192),
-            [ReflectionResolutionKey] = new((int)DefaultReflectionResolution, (int)ReflectionResolution.Pixels128, (int)ReflectionResolution.Pixels8192),
             ["background_voices_enabled"] = new(false),
             ["background_voice_volume"] = new(DefaultBackgroundVoiceVolumePercent, 0, MaximumVolumePercent),
             ["custom_bgm_enabled"] = new(false),

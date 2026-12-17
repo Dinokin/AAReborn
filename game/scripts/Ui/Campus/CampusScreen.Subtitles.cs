@@ -1,4 +1,5 @@
 using AAReborn.AssetLoading;
+using AAReborn.Characters;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus.Dialogue;
 using Godot;
@@ -11,7 +12,7 @@ public partial class CampusScreen
 
     private void AddCampusSubtitles()
     {
-        _speechBubbles = new() { Name = "CampusSpeechBubbles" };
+        _speechBubbles = new CampusSpeechBubbles { Name = "CampusSpeechBubbles" };
         _speechBubbles.Configure(ProjectSubtitleSpeaker);
         AddChild(_speechBubbles);
         _speechBubbles.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -28,8 +29,9 @@ public partial class CampusScreen
         if (_speechBubbles is not { } bubbles || bubbles.GetParent() == parent)
             return;
 
-        bubbles.Reparent(parent, keepGlobalTransform: false);
+        bubbles.Reparent(parent, false);
         bubbles.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
         if (parent == this)
             MoveChild(bubbles, _hud.GetIndex());
     }
@@ -39,11 +41,13 @@ public partial class CampusScreen
         if (conversation.EntryBackdrop is not null)
         {
             StopNpcVoice();
+
             return;
         }
 
         _pendingGroupVoice = null;
         StopNpcLine(_details.PlayerSeat);
+
         foreach (int participant in conversation.Reservation.Participants)
             StopNpcLine(participant);
     }
@@ -58,14 +62,9 @@ public partial class CampusScreen
         if (!GameSettings.Instance.SubtitlesEnabled)
             return null;
 
-        string? subjectName = aboutSeat is { } subject && _details.Roster.TryGetValue(subject, out var member)
-            ? $"{member.Family} {member.Given}".Trim()
-            : null;
+        string? subjectName = aboutSeat is { } subject && _details.Roster.TryGetValue(subject, out RosterMember? member) ? $"{member.Family} {member.Given}".Trim() : null;
 
-        return Assets.Instance.Subtitles.Find(voice.ResourceName, substitutions with
-        {
-            SubjectName = subjectName
-        });
+        return Assets.Instance.Subtitles.Find(voice.ResourceName, substitutions with { SubjectName = subjectName });
     }
 
     private Vector2? ProjectSubtitleSpeaker(int seat)
@@ -79,9 +78,7 @@ public partial class CampusScreen
         if (_worldEncounter is { } encounter && (encounter.EncounterRoom != _currentRoom || encounter.Includes(seat) || _autonomy?.EncounterInterruptionObserverSeat == seat))
             return null;
 
-        Vector3? head = seat == _details.PlayerSeat && _autonomy is not null && _world.HasAutoPlayer && _avatar is { } player && player.IsVisibleInTree()
-            ? player.SubtitleHeadPosition
-            : _population.SubtitleHeadPosition(seat);
+        Vector3? head = seat == _details.PlayerSeat && _autonomy is not null && _world.HasAutoPlayer && _avatar is { } player && player.IsVisibleInTree() ? player.SubtitleHeadPosition : _population.SubtitleHeadPosition(seat);
 
         return head is { } position ? _room.ProjectSubtitleAnchor(position, bubbles.Size) : null;
     }

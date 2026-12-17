@@ -18,8 +18,6 @@ public partial class CharacterPreview : TextureRect
     private static readonly Vector2 CameraOrbitSensitivity = new(0.01f, 0.05f);
     private const float CameraTranslationSensitivity = 0.1f;
     private const float MinimumCameraDistance = 10;
-    // DEVIATION: Creator allows close inspection of accessories beyond the native head framing distance.
-    private const float CreatorMinimumCameraDistance = 0.5f;
     private const float MaximumCameraDistance = 80;
     private const int CameraWheelStep = 2;
     private const float CreatorOrbitRadiansPerPixel = 0.25f * Mathf.Pi / 180f;
@@ -76,14 +74,12 @@ public partial class CharacterPreview : TextureRect
     private bool _gazeTargetsDirty;
     private Action<byte[], AauTanEdits>? _updatePalette;
     private Action<AauSliderValue[]>? _updateAauSliders;
-    private Action<CharacterAppearanceSettings?>? _updateAppearance;
     private Func<int, bool>? _changeUseCase;
     private Vector3 _focus;
     private float _yaw;
     private readonly CameraTouchGestures _cameraTouch = new();
     private float _pitch;
     private float _distance;
-    private float ClosestCameraDistance => EditorInput ? CreatorMinimumCameraDistance : MinimumCameraDistance;
     private float _editorRightInset;
     private Input.MouseModeEnum? _mouseModeBeforeDrag;
     private Vector2 _cursorDragOrigin;
@@ -103,7 +99,6 @@ public partial class CharacterPreview : TextureRect
     private float _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
     private uint _dirtyOutfitParts;
 
-    private IReadOnlyList<CharacterMeshPart> _meshParts = [];
     private IReadOnlyList<CreatorModelTargets> _ruleTargets = [];
 
     internal IReadOnlyList<CreatorModelTargets> ModelRuleTargets()
@@ -150,24 +145,6 @@ public partial class CharacterPreview : TextureRect
 
     private HashSet<string>? _creatorTextureNames;
     internal IEnumerable<string> CreatorTextureNames => _creatorTextureNames ?? Enumerable.Empty<string>();
-
-    internal IReadOnlyList<CharacterMeshPart> MeshParts
-    {
-        get
-        {
-            return _model is null ? _meshParts : CharacterMeshVisibility.Capture(_meshParts, _model, includeHiddenOutfits: EditorInput);
-        }
-        private set
-        {
-            _meshParts = value;
-        }
-    }
-
-    internal void SetOutfitPreviewVisible(int outfitIndex, bool visible)
-    {
-        if (_model?.GetNodeOrNull<CharacterModel.EditorOutfitMeshes>(CharacterModel.EditorOutfitMeshes.NodeName(outfitIndex)) is { } outfit)
-            outfit.Visible = visible;
-    }
 
     internal Vector2I RenderSize
     {
@@ -245,9 +222,20 @@ public partial class CharacterPreview : TextureRect
         _camera.SetFrustum(nearHeight, new Vector2(shift, 0), _camera.Near, _camera.Far);
     }
 
-    internal void SetEditorPoseNumber(int number)
+    internal int AdjacentEditorPose(bool next)
     {
-        ApplyEditorPose(number, restorePhotoPose: false);
+        if (_editorAnimation is null)
+            return EditorPoseNumber;
+
+        int step = next ? 1 : -1;
+        for (int clip = EditorPoseNumber + step; (uint)clip <= (uint)LastEditorPoseNumber; clip += step)
+        {
+            // Slot zero is the reference pose. Other frame-zero slots are padding.
+            if (clip == 0 || _editorAnimation.PhotoFrameRange(clip) != Vector2.Zero)
+                return clip;
+        }
+
+        return EditorPoseNumber;
     }
 
     internal void ApplyEditorPose(int number, bool restorePhotoPose, float? frame = null)
@@ -387,7 +375,6 @@ public partial class CharacterPreview : TextureRect
     {
         if (EditorInput)
             GetWindow().FocusExited -= ClearEditorHover;
-        FinishSkinDecalDrag();
         FinishRuleDrag();
         EndCursorCapture();
         SetGazeTargetModel(null);
@@ -501,7 +488,6 @@ public partial class CharacterPreview : TextureRect
             CharacterModel.CreatorPreviewBinding? creatorPreview = EditorInput
                 ? new(
                     update => _updateShape = update,
-                    update => _updateAppearance = update,
                     editorPoseNumber,
                     _creatorTextureNames ??= new(StringComparer.Ordinal))
                 { BindPhotoFace = setter => _setPhotoFace = setter }
@@ -521,7 +507,6 @@ public partial class CharacterPreview : TextureRect
             {
                 if (PhotoPhysicsPaused)
                     SetModelPhysicsPaused(true);
-                SetAccessories(selected.AccessoriesForLook(0));
                 ApplyPhotoSettings();
                 _editorAnimation?.RefreshPose();
                 built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.ApplyPose();
@@ -563,7 +548,6 @@ public partial class CharacterPreview : TextureRect
     {
         SetGazeTargetModel(null);
         _model = built.Model;
-        MeshParts = built.MeshParts;
         _ruleTargets = built.RuleTargets;
         _ruleOverrides = built.CreatorRuleOverrides;
         _wardrobeActions = built.WardrobeActions;
@@ -586,9 +570,6 @@ public partial class CharacterPreview : TextureRect
 
     private void ClearModel()
     {
-        _accessories = [];
-        _accessoryMounts?.Clear();
-        _accessoryScenes?.Clear();
         if (_model is not null)
         {
             SetGazeTargetModel(null);
@@ -597,13 +578,11 @@ public partial class CharacterPreview : TextureRect
             _model = null;
         }
         _blinkMeshes = [];
-        MeshParts = [];
         _ruleTargets = [];
         _ruleOverrides = null;
         _creatorTextureNames?.Clear();
         _wardrobeActions = null;
         _updatePalette = null;
-        _updateAppearance = null;
         _changeUseCase = null;
         _updateShape = null;
         _updateAauSliders = null;
@@ -660,11 +639,6 @@ public partial class CharacterPreview : TextureRect
         _updateEyeTextures?.Invoke(member);
     }
 
-    internal void UpdateAppearance(CharacterAppearanceSettings? appearance)
-    {
-        _updateAppearance?.Invoke(appearance);
-    }
-
     internal bool TryChangeUseCase(int useCase)
     {
         if (_changeUseCase?.Invoke(useCase) != true)
@@ -689,8 +663,6 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        if (!_accessories.IsEmpty)
-            SetAccessories(_accessories);
         _blinkMeshes = OrdinaryBlinkMeshes(_model);
         CharacterLighting.ForModel(_model)?.Refresh();
         foreach (var shadows in _model.GetChildren().OfType<CharacterShadows>())
@@ -932,10 +904,8 @@ public partial class CharacterPreview : TextureRect
         }
         if (EditorInput)
         {
-            SamplePendingSkinDecal();
             _editorEyeOpenness = _photoActive ? _photoEyes : _nativeBlink.Update(delta);
             _animateFace?.Invoke(_editorEyeOpenness, _photoActive ? _photoMouth : 0, delta);
-            UpdateSkinDecalGizmo();
 
             return;
         }
@@ -970,9 +940,6 @@ public partial class CharacterPreview : TextureRect
 
     public override void _Input(InputEvent inputEvent)
     {
-        if (_decalDrag is not null && !_decalTouch.HasValue && inputEvent is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left } decalRelease)
-            ReleaseSkinDecal(MakeCanvasPositionLocal(decalRelease.Position), decalRelease.ShiftPressed);
-
         if (_mouseModeBeforeDrag.HasValue && inputEvent is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left or MouseButton.Right } release && (release.ButtonMask & CameraDragButtons) == 0)
             EndCursorCapture();
 
@@ -993,7 +960,7 @@ public partial class CharacterPreview : TextureRect
 
         if (EditorInput)
         {
-            bool handled = HandleSkinDecalInput(inputEvent) || PickPhotoBone(inputEvent) || HandleRuleGizmo(inputEvent);
+            bool handled = PickPhotoBone(inputEvent) || HandleRuleGizmo(inputEvent);
             if (inputEvent is InputEventMouse mouse && mouse.Device != InputEvent.DeviceIdEmulation)
             {
                 if (mouse.ButtonMask == 0 && !_mouseModeBeforeDrag.HasValue && _HasPoint(mouse.Position))
@@ -1021,7 +988,7 @@ public partial class CharacterPreview : TextureRect
             float wheelDistance = EditorInput
                 ? _distance * Mathf.Pow(CreatorWheelDistanceFactor, direction * (wheel.Factor > 0f ? wheel.Factor : 1f))
                 : _distance - direction * CameraWheelStep;
-            _distance = Mathf.Clamp(wheelDistance, ClosestCameraDistance, MaximumCameraDistance);
+            _distance = Mathf.Clamp(wheelDistance, MinimumCameraDistance, MaximumCameraDistance);
             UpdateCamera();
             AcceptEvent();
 
@@ -1116,7 +1083,7 @@ public partial class CharacterPreview : TextureRect
         if (gesture.Pan != Vector2.Zero)
             TranslateFocus(gesture.Pan * CameraTranslationSensitivity);
         if (gesture.Scale != 1f)
-            _distance = Mathf.Clamp(_distance / gesture.Scale, ClosestCameraDistance, MaximumCameraDistance);
+            _distance = Mathf.Clamp(_distance / gesture.Scale, MinimumCameraDistance, MaximumCameraDistance);
 
         UpdateCamera();
         AcceptEvent();
@@ -1171,10 +1138,7 @@ public partial class CharacterPreview : TextureRect
         var cameraPosition = _focus + orbit.Z * _distance;
         _camera.Transform = new Transform3D(orbit, cameraPosition);
         if (_creatorPivot is not null)
-        {
             _creatorPivot.Position = _focus;
-            _creatorPivot.Scale = Vector3.One * Mathf.Min(1f, _distance / HeadCameraDistance);
-        }
         if (CameraCenterMarker != null)
         {
             // The native marker is a two-unit billboard at the center of projection.
@@ -1201,7 +1165,7 @@ public partial class CharacterPreview : TextureRect
     private void TranslateCamera(Vector2 delta)
     {
         float distance = _distance + delta.X;
-        _distance = Mathf.Clamp(distance, ClosestCameraDistance, MaximumCameraDistance);
+        _distance = Mathf.Clamp(distance, MinimumCameraDistance, MaximumCameraDistance);
         float height = _focus.Y - delta.Y;
         _focus.Y = EditorInput ? Mathf.Clamp(height, CreatorMinimumFocusHeight, CreatorMaximumFocusHeight) : Mathf.Clamp(height, 0, MaximumFocusHeight);
     }

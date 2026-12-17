@@ -1,3 +1,4 @@
+uniform vec2 poser_response = vec2(0.2, 0.0);
 #if defined(CHARACTER_STAGE_LIGHTING) && !defined(CHARACTER_REFLECTION_MULTIPLY)
 #include "res://game/shaders/poser_character_lighting.gdshaderinc"
 render_mode depth_draw_never, cull_disabled;
@@ -30,13 +31,8 @@ void vertex() {
 	}
 }
 
-#include "res://game/shaders/character_skin_decals.gdshaderinc"
-
 void fragment() {
 	vec4 mask = texture(reflection_mask, UV);
-#ifdef CHARACTER_SKIN_DECALS
-	mask.rgb = apply_skin_decals(mask.rgb, UV);
-#endif
 	if ((!two_sided && FRONT_FACING) || opacity <= 0.0 || mask.a < alpha_cutoff) {
 		discard;
 	}
@@ -51,9 +47,7 @@ void fragment() {
 #ifdef CHARACTER_REFLECTION_MULTIPLY
 	ALBEDO = vec3(1.0) - reflected;
 #ifdef CHARACTER_STAGE_LIGHTING
-	if (!OUTPUT_IS_SRGB) {
-		ALBEDO = srgb_to_linear(ALBEDO);
-	}
+	ALBEDO = srgb_to_linear(ALBEDO);
 #endif
 	ALPHA = 1.0;
 #else
@@ -61,6 +55,7 @@ void fragment() {
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
+	SPECULAR = poser_response.y;
 	poser_surface(reflected, ALBEDO, METALLIC, EMISSION);
 #else
 	ALBEDO = reflected;

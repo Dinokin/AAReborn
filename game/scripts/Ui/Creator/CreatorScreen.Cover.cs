@@ -46,14 +46,14 @@ public partial class CreatorScreen
         var axes = PhotoRow(fields, "Position");
         var x = Number("Name position X", style.Position.X, 0, CreatorCardRenderer.CoverOutputSize.X);
         var y = Number("Name position Y", style.Position.Y, 0, CreatorCardRenderer.CoverOutputSize.Y);
-        x.Prefix = "X";
-        y.Prefix = "Y";
+        x.Format = "X %s";
+        y.Format = "Y %s";
         axes.AddChild(x);
         axes.AddChild(y);
         x.ValueChanged += PositionChanged;
         y.ValueChanged += PositionChanged;
         var rotation = Number("Name rotation", style.Rotation, -180, 180);
-        rotation.Suffix = "°";
+        rotation.Format = "%s °";
         PhotoRow(fields, "Rotation").AddChild(rotation);
         rotation.ValueChanged += degrees => StyleCover(Document.CoverStyle with { Rotation = (int)degrees });
 

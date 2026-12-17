@@ -23,16 +23,19 @@ internal static class CharacterCardAssets
         byte[] sourceCardBytes = member.ImportedCardData ?? native;
         bool usesNativeCard = ReferenceEquals(sourceCardBytes, native);
         int preview = usesNativeCard ? nativePreview : RosterCard.PreviewLength(sourceCardBytes);
-        CharacterEmbeddedAsset[] embedded = member.EmbeddedAssets;
+        AauCardMetadata? packed = null;
         byte[] metadata = sourceCardBytes;
+
         if (RosterCard.HasEmbeddedAssets(sourceCardBytes))
         {
-            var parsed = AauCardMetadata.Read(sourceCardBytes, preview) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
-            embedded = [.. new CardModelOverrides(parsed).EmbeddedAssets(), .. embedded];
-            metadata = parsed.WithoutEmbeddedAssets(sourceCardBytes);
+            packed = ReadPackedAssets(sourceCardBytes, preview);
+            metadata = packed.WithoutEmbeddedAssets(sourceCardBytes);
         }
+
         lock (PublicationLock)
-            InstallFiles(directory, embedded);
+        {
+            InstallFiles(directory, packed, member.EmbeddedAssets);
+        }
 
         bool retainMetadata = !usesNativeCard && nativeChunk.IsEmpty && !RosterCard.AauChunk(metadata.AsSpan(0, preview)).IsEmpty;
         return member with
@@ -47,10 +50,12 @@ internal static class CharacterCardAssets
         if (!RosterCard.HasEmbeddedAssets(card))
             return;
 
-        var overrides = CardModelOverrides.Read(card, RosterCard.PreviewLength(card)) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
-        var files = overrides.EmbeddedAssets();
+        AauCardMetadata packed = ReadPackedAssets(card, RosterCard.PreviewLength(card));
+
         lock (PublicationLock)
-            InstallFiles(directory, files);
+        {
+            InstallFiles(directory, packed, []);
+        }
     }
 
     internal static ClassData InstallClass(ClassData classDetails, string directory)
@@ -84,31 +89,52 @@ internal static class CharacterCardAssets
         return Assets.Files.FileExists(path) ? Assets.Files.ReadAllBytes(path) : null;
     }
 
-    private static void InstallFiles(string directory, IReadOnlyList<CharacterEmbeddedAsset> assets)
+    private static AauCardMetadata ReadPackedAssets(byte[] card, int preview)
     {
-        foreach (var asset in assets)
-        {
+        AauCardMetadata packed = AauCardMetadata.Read(card, preview) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
+
+        if (packed.HasInlineAssets)
+            throw new InvalidDataException("Legacy inline character assets are not supported for extraction.");
+
+        return packed;
+    }
+
+    private static void InstallFiles(string directory, AauCardMetadata? packed, CharacterEmbeddedAsset[] assets)
+    {
+        if (packed is not null)
+            foreach (AauCardMetadata.Blob blob in packed.Blobs.Values)
+                AssetPath(directory, blob.Path);
+
+        foreach (CharacterEmbeddedAsset asset in assets)
             AssetPath(directory, asset.Path);
-        }
-        foreach (var asset in assets)
+
+        if (packed?.DecodedAssets is { Length: > 0 } decoded)
         {
-            string path = AssetPath(directory, asset.Path);
-            if (Assets.Files.FileExists(path))
-            {
-                continue;
-            }
-            string parentDirectory = Path.GetDirectoryName(path)!;
-            Assets.Files.CreateDirectory(parentDirectory);
-            string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                Assets.Files.WriteNewFile(temporary, asset.Bytes);
-                Assets.Files.MoveFile(temporary, path);
-            }
-            finally
-            {
-                Assets.Files.TryDeleteFile(temporary);
-            }
+            foreach (AauCardMetadata.Blob blob in packed.Blobs.Values)
+                InstallFile(AssetPath(directory, blob.Path), decoded.AsSpan(blob.DecodedOffset, blob.Length));
+        }
+
+        foreach (CharacterEmbeddedAsset asset in assets)
+            InstallFile(AssetPath(directory, asset.Path), asset.Bytes);
+    }
+
+    private static void InstallFile(string path, ReadOnlySpan<byte> bytes)
+    {
+        if (Assets.Files.FileExists(path))
+            return;
+
+        string parentDirectory = Path.GetDirectoryName(path)!;
+        Assets.Files.CreateDirectory(parentDirectory);
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+
+        try
+        {
+            Assets.Files.WriteNewFile(temporary, bytes);
+            Assets.Files.MoveFile(temporary, path);
+        }
+        finally
+        {
+            Assets.Files.TryDeleteFile(temporary);
         }
     }
 

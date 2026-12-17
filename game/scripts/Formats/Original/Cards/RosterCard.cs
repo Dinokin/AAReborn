@@ -124,7 +124,7 @@ public static partial class RosterCard
     {
         int header = PreviewLength(card);
 
-        return ReadAppearance(card.AsMemory(0, header))?.ExtendedPersonalityId ?? card[header + NativePersonalityOffset];
+        return card[header + NativePersonalityOffset];
     }
 
     internal static RosterName ReadRosterName(RosterMember member)
@@ -134,17 +134,11 @@ public static partial class RosterCard
         return new(native[NativeGenderOffset], ReadCreatorText(native.Slice(NativeFamilyNameOffset, NativeNameBytes)), ReadCreatorText(native.Slice(NativeGivenNameOffset, NativeNameBytes)));
     }
 
-    internal readonly record struct NativeCardLayout(int PreviewBytes, int NativeBytes, byte Gender, SavedAppearance? Appearance);
+    internal readonly record struct NativeCardLayout(int PreviewBytes, int NativeBytes, byte Gender);
 
     internal static NativeCardLayout ReadLayout(ReadOnlyMemory<byte> card)
     {
-        var layout = ReadNativeLayout(card.Span);
-
-        return layout with { Appearance = ReadAppearance(card[..layout.PreviewBytes]) };
-    }
-
-    private static NativeCardLayout ReadNativeLayout(ReadOnlySpan<byte> bytes)
-    {
+        var bytes = card.Span;
         int header = PreviewLength(bytes);
         var nativeFields = bytes[header..];
         bool invalidVersion = nativeFields.Length < V103HeaderSize + NativeLengthBytes || !nativeFields.StartsWith(NativeMarker);
@@ -177,7 +171,7 @@ public static partial class RosterCard
             throw new InvalidDataException("Invalid character card length.");
         }
 
-        return new(header, nativeSize, gender, null);
+        return new(header, nativeSize, gender);
     }
 
     internal static RosterMember ReadNative(ReadOnlyMemory<byte> bytes, string filename)
@@ -236,12 +230,7 @@ public static partial class RosterCard
         {
             NativeCard = bytes[..consumedBytes].ToArray(),
             ImportedCardData = imported,
-            Appearance = layout.Appearance?.Settings,
-            AuthorName = layout.Appearance?.AuthorName ?? "",
-            AccessoriesByLook = layout.Appearance?.AccessoriesByLook,
-            ExtendedHair = layout.Appearance?.ExtendedHair,
-            ExtendedHairPieces = layout.Appearance?.ExtendedHairPieces,
-            Personality = layout.Appearance?.ExtendedPersonalityId ?? nativeFields[NativePersonalityOffset],
+            Personality = nativeFields[NativePersonalityOffset],
         };
     }
 
@@ -258,7 +247,7 @@ public static partial class RosterCard
                 aauChunk = importedChunk;
         }
 
-        WriteAppearancePreview(writer, member, preview, aauChunk);
+        WriteCardPreview(writer, preview, aauChunk);
         var native = card.AsSpan(previewLength);
         writer.Write(native[..NativeClubOffset]);
         byte storedClub = native[NativeClubOffset];

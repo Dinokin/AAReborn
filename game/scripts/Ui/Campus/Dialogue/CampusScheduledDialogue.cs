@@ -7,12 +7,7 @@ internal static class CampusScheduledDialogue
 {
     private const int MaximumMessageLines = 3;
 
-    internal static string[] Read(byte[] table, int messageRow)
-    {
-        return OriginalScheduledMessages.ReadMessage(table, messageRow)
-            .Take(MaximumMessageLines)
-            .ToArray();
-    }
+    internal static string[] Read(byte[] table, int messageRow) => OriginalScheduledMessages.ReadMessage(table, messageRow).Take(MaximumMessageLines).ToArray();
 
     internal static string[] Read(byte[] table, CampusHomeroomSelection selection)
     {
@@ -25,17 +20,18 @@ internal static class CampusScheduledDialogue
                 yield return extra;
         }
 
-        var lines = MessageLines().Take(MaximumMessageLines).ToArray();
+        string[] lines = MessageLines().Take(MaximumMessageLines).ToArray();
+
         // Native 454650 substitutes only the first @ found across the message lines.
-        for (int messageLineIndex = 0; messageLineIndex < lines.Length; messageLineIndex++)
+        for (var messageLineIndex = 0; messageLineIndex < lines.Length; messageLineIndex++)
         {
             int marker = lines[messageLineIndex].IndexOf('@');
+
             if (marker < 0)
-            {
                 continue;
-            }
 
             lines[messageLineIndex] = lines[messageLineIndex][..marker] + selection.ReplacementName + lines[messageLineIndex][(marker + 1)..];
+
             break;
         }
 

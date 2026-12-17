@@ -14,7 +14,7 @@ config/name="AAReborn"
 run/main_scene="res://game/scenes/Startup.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="AAReborn Game"
-config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+config/features=PackedStringArray("4.8", "C#", "Mobile")
 boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/show_image=false
 config/icon="res://game/icon.png"
@@ -54,6 +54,8 @@ menu_back={
 
 [rendering]
 
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
 rendering_device/fallback_to_opengl3=false
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=3

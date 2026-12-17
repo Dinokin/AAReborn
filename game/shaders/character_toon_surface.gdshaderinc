@@ -1,4 +1,9 @@
+uniform vec2 poser_response = vec2(0.2, 0.0);
 #ifdef CHARACTER_STAGE_LIGHTING
+const float HAIR_GLOSS_GAIN = 1.35;
+const float HAIR_GLOSS_RETENTION = 0.85;
+varying vec3 poser_retention;
+#define POSER_TOON
 #include "res://game/shaders/poser_character_lighting.gdshaderinc"
 #else
 render_mode ambient_light_disabled, specular_disabled, fog_disabled;
@@ -21,8 +26,6 @@ render_mode depth_draw_always;
 uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D sharp_decal : hint_default_white, filter_linear, repeat_enable;
 uniform sampler2D toon_ramp : hint_default_white, filter_linear, repeat_disable;
-uniform bool use_hair_dye = false;
-uniform sampler2D hair_dye : hint_default_white, filter_linear, repeat_disable;
 // The original specular pass wraps UVs, including the repeated skin atlas on the legs.
 uniform sampler2D gloss_map : hint_default_black, filter_linear, repeat_enable;
 uniform bool use_sharp_decal = false;
@@ -45,6 +48,7 @@ uniform bool use_multiply_map = false;
 varying vec2 reflection_uv;
 varying vec3 reflection_rgb;
 uniform int gloss_mode = 0;
+uniform bool poser_opaque_gloss = false;
 uniform vec3 gloss_color;
 uniform mat4 gloss_reference;
 uniform vec3 gloss_center;
@@ -240,8 +244,6 @@ vec3 character_toon_color(float attenuation, vec2 screen_pixel) {
 	return rgb;
 }
 
-#include "res://game/shaders/character_skin_decals.gdshaderinc"
-
 void fragment() {
 #ifdef CHARACTER_TOON_ALPHA
 	if (opacity <= 0.0) {
@@ -257,9 +259,6 @@ void fragment() {
 	}
 #endif
 	vec4 base = use_sharp_decal ? texture(sharp_decal, UV) : texture(decal, UV);
-#ifdef CHARACTER_SKIN_DECALS
-	base.rgb = apply_skin_decals(base.rgb, UV);
-#endif
 #ifdef CHARACTER_TOON_ALPHA
 	ALPHA = base.a * opacity;
 #endif
@@ -268,9 +267,6 @@ void fragment() {
 		discard;
 	}
 	base_rgb = base.rgb * base_color;
-	if (use_hair_dye) {
-		base_rgb *= texture(hair_dye, UV2).rgb;
-	}
 	if (use_multiply_map && !(native_shadow_enabled && native_shadow_receiver)) {
 		base_rgb *= texture(multiply_map, UV).rgb;
 	}
@@ -278,6 +274,10 @@ void fragment() {
 	highlight = vec3(0.0);
 	if (gloss_mode != CHARACTER_TOON_GLOSS_NONE) {
 		vec4 gloss = texture(gloss_map, gloss_uv_and_weight.xy);
+#ifdef CHARACTER_STAGE_LIGHTING
+		if (poser_opaque_gloss)
+			gloss.a = 1.0;
+#endif
 		vec3 color = gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR ? gloss_color * gloss_opacity : vec3(gloss.a);
 		if (native_lighting && gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR) {
 			highlight = gloss.rgb * color * base.a * native_gloss_weight;
@@ -291,6 +291,14 @@ void fragment() {
 		NORMAL = -NORMAL;
 	}
 	vec3 color = character_toon_color(1.0, FRAGCOORD.xy);
+	SPECULAR = poser_response.y;
+	poser_retention = vec3(poser_response.x);
+	if (gloss_mode == CHARACTER_TOON_GLOSS_REFLECTION) {
+		// Preserve the projected map separately, including the dye underneath it.
+		color = min(color + (HAIR_GLOSS_GAIN - 1.0) * highlight, vec3(1.0));
+		vec3 share = clamp(HAIR_GLOSS_GAIN * highlight / max(color, vec3(0.00001)), vec3(0.0), vec3(1.0));
+		poser_retention = mix(poser_retention, vec3(HAIR_GLOSS_RETENTION), share);
+	}
 	poser_surface(color, ALBEDO, METALLIC, EMISSION);
 #elif defined(CHARACTER_DIRECT_TOON_LIGHTING)
 	ALBEDO = character_toon_color(1.0, FRAGCOORD.xy);
