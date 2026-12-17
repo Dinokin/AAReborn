@@ -7,13 +7,13 @@ internal sealed partial class CharacterMosaicAnimation : Node
     private const int FrameCount = 4;
     private const uint MillisecondsPerFrame = 200;
     private const double MillisecondsPerSecond = 1000;
-
-    private Image[] _frames = [];
-    private ImageTexture? _texture;
-    private string _textureStem = "";
-    private int _phase;
     private uint _elapsedMilliseconds;
     private double _fractionalMilliseconds;
+
+    private Image[] _frames = [];
+    private int _phase;
+    private ImageTexture? _texture;
+    private string _textureStem = "";
 
     public override void _Ready()
     {
@@ -26,23 +26,28 @@ internal sealed partial class CharacterMosaicAnimation : Node
             return _texture;
 
         var frames = new Image[FrameCount];
-        for (int phase = 0; phase < frames.Length; phase++)
+
+        for (var phase = 0; phase < frames.Length; phase++)
         {
-            var image = readFrame(phase);
+            Image? image = readFrame(phase);
+
             if (image is null || image.IsEmpty() || (phase > 0 && !MatchesTextureFormat(image, frames[0])))
             {
                 image?.Dispose();
-                for (int loaded = 0; loaded < phase; loaded++)
+
+                for (var loaded = 0; loaded < phase; loaded++)
                     frames[loaded].Dispose();
 
                 return null;
             }
+
             frames[phase] = image;
         }
 
         DisposeFrames();
         _frames = frames;
         _textureStem = stem;
+
         if (_texture is null)
             _texture = ImageTexture.CreateFromImage(frames[_phase]);
         else
@@ -57,9 +62,10 @@ internal sealed partial class CharacterMosaicAnimation : Node
     public override void _Process(double delta)
     {
         _fractionalMilliseconds += delta * MillisecondsPerSecond;
-        uint frameMilliseconds = (uint)_fractionalMilliseconds;
+        var frameMilliseconds = (uint)_fractionalMilliseconds;
         _fractionalMilliseconds -= frameMilliseconds;
         _elapsedMilliseconds = unchecked(_elapsedMilliseconds + frameMilliseconds);
+
         if (_elapsedMilliseconds < MillisecondsPerFrame)
             return;
 
@@ -77,12 +83,9 @@ internal sealed partial class CharacterMosaicAnimation : Node
 
     private void DisposeFrames()
     {
-        foreach (var frame in _frames)
+        foreach (Image frame in _frames)
             frame.Dispose();
     }
 
-    private static bool MatchesTextureFormat(Image image, Image firstFrame)
-    {
-        return image.GetSize() == firstFrame.GetSize() && image.GetFormat() == firstFrame.GetFormat() && image.HasMipmaps() == firstFrame.HasMipmaps();
-    }
+    private static bool MatchesTextureFormat(Image image, Image firstFrame) => image.GetSize() == firstFrame.GetSize() && image.GetFormat() == firstFrame.GetFormat() && image.HasMipmaps() == firstFrame.HasMipmaps();
 }

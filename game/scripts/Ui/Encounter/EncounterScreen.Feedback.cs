@@ -1,31 +1,19 @@
-using AAReborn.Content.Original;
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio.Encounter;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
+using Godot;
 
 namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
-    private enum HostileRelationshipAxis
-    {
-        Dislike = 2,
-        Hate = 3,
-    }
-
-    private enum EncounterMood
-    {
-        Embarrassed = 1,
-        Aroused = 6
-    }
-
     private const int EncounterEffectVariantCount = 3;
     private const int SlapEffectSlot = 0;
     private const int InternalLoopEffectSlot = 13;
@@ -34,28 +22,17 @@ public partial class EncounterScreen
     private const float DryEffectGain = 0.75f;
     private const float SlapSpeedMultiplier = 2f / 3f;
     private static readonly string[] EncounterEffects = ["hse_00_00.wav", "hse_01_00.wav", "hse_01_01.wav", "hse_01_02.wav", "hse_01_10.wav", "hse_01_11.wav", "hse_01_12.wav", "hse_02_00.wav", "hse_02_01.wav", "hse_02_02.wav", "hse_02_10.wav", "hse_02_11.wav", "hse_02_12.wav", "hse_03_00.wav", "hse_03_01.wav", "hse_04_00.wav"];
-    private sealed class EncounterFace(bool initiator, EncounterExpressions expressions)
-    {
-        internal readonly bool Initiator = initiator;
-        internal readonly EncounterExpressions Expressions = expressions;
-        internal readonly NativeBlink Blink = new();
-        internal CharacterFaceExpression State;
-        internal CharacterFaceExpression? Voice;
-        internal bool EyeHighlightsVisible;
-        internal int EyeOpenness = EncounterEyeOpenness.Maximum;
-        internal EncounterHighlightMotion HighlightMotion;
-    }
+    private readonly Dictionary<int, float> _encounterEffectGains = [];
+    private readonly Dictionary<int, AudioStreamPlayer> _encounterEffects = [];
 
     private readonly List<EncounterFace> _encounterFaces = [];
-    private readonly Dictionary<int, AudioStreamPlayer> _encounterEffects = [];
-    private readonly Dictionary<int, float> _encounterEffectGains = [];
     private EncounterEyeOpenness _eyeOpenness = null!;
     private int _highlightRevision;
 
     private void InitializeEncounterFeedback(RosterMember initiator, RosterMember recipient)
     {
-        _eyeOpenness = new();
-        var voices = Assets.Instance.ReadMember("jg2p09_00_00", "H_Expression_Voice.lst")!;
+        _eyeOpenness = new EncounterEyeOpenness();
+        byte[] voices = Assets.Instance.ReadMember("jg2p09_00_00", "H_Expression_Voice.lst")!;
         Add(initiator, true);
         Add(recipient, false);
         RefreshEncounterFaces(EncounterExpressionState.Intro);
@@ -63,38 +40,47 @@ public partial class EncounterScreen
         void Add(RosterMember member, bool isInitiator)
         {
             string name = member.Gender == 1 ? "H_Expression_State.lst" : "H_Expression_Male.lst";
-            var states = Assets.Instance.ReadMember("jg2p09_00_00", name)!;
+            byte[] states = Assets.Instance.ReadMember("jg2p09_00_00", name)!;
             var expressions = new EncounterExpressions(states, voices);
-            _encounterFaces.Add(new(isInitiator, expressions));
+            _encounterFaces.Add(new EncounterFace(isInitiator, expressions));
         }
     }
 
     private void RefreshEncounterFaces(EncounterExpressionState state, bool clearVoice = true)
     {
         _highlightRevision++;
-        foreach (var face in _encounterFaces)
+
+        foreach (EncounterFace face in _encounterFaces)
         {
             bool primary = face.Initiator == Session.PlaybackRoles.InitiatorPrimary;
-            var self = face.Initiator ? Session.Initiator : Session.Recipient;
-            var conditions = EncounterExpressionCondition.None;
-            var matches = _style is null ? default : Session.CurrentPreferenceMatches;
+            CampusEncounterSession.Participant self = face.Initiator ? Session.Initiator : Session.Recipient;
+            EncounterExpressionCondition conditions = EncounterExpressionCondition.None;
+            CampusEncounterSession.PreferenceMatches matches = _style is null ? default : Session.CurrentPreferenceMatches;
             int matched = face.Initiator ? matches.Initiator : matches.Recipient;
+
             if (matched > 0)
                 conditions |= EncounterExpressionCondition.Preference;
+
             if (Session.CompatibilityBand >= CampusEncounterSession.HighCompatibilityBand)
                 conditions |= EncounterExpressionCondition.Compatibility;
+
             if (Session.Lovers)
                 conditions |= EncounterExpressionCondition.Lover;
+
             int receivingRoute = Session.ReceivingRouteFlags(face.Initiator, _playerSeat);
+
             if ((receivingRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0)
                 conditions |= EncounterExpressionCondition.Unwilling;
+
             if (self.ExpressionActive)
                 conditions |= EncounterExpressionCondition.Expression;
 
-            var action = EncounterExpressionAction.None;
+            EncounterExpressionAction action = EncounterExpressionAction.None;
+
             if (_style is { } style)
             {
                 string parts = style.Parts(primary);
+
                 if (parts.Contains('咥'))
                     action = EncounterExpressionAction.Oral;
                 else if (parts.Contains('舐'))
@@ -107,31 +93,35 @@ public partial class EncounterScreen
                 if (EncounterContactPain(style, primary, self))
                     conditions |= EncounterExpressionCondition.Pain;
             }
-            var selectedState = state;
+
+            EncounterExpressionState selectedState = state;
+
             if (state == EncounterExpressionState.Action && _style is { Category: >= (int)EncounterStyleCategory.CaressClimax } ending)
             {
                 string roles = ending.ClimaxRoles;
                 bool selfClimax = roles.Contains('両') || (primary ? roles.Contains('責') : roles.Contains('受'));
+
                 selectedState = Session.EndingPhase switch
                 {
                     EncounterEndingPhase.Initial => selfClimax ? EncounterExpressionState.SelfBefore : EncounterExpressionState.PartnerBefore,
                     EncounterEndingPhase.Climax => selfClimax ? EncounterExpressionState.Climax : action == EncounterExpressionAction.Oral ? EncounterExpressionState.Oral : EncounterExpressionState.Internal,
                     EncounterEndingPhase.Completion => EncounterExpressionState.Recovery,
                     EncounterEndingPhase.Recovery => EncounterExpressionState.Recovery,
-                    _ => throw new InvalidOperationException("Unknown encounter ending phase."),
+                    _ => throw new InvalidOperationException("Unknown encounter ending phase.")
                 };
             }
+
             face.State = face.Expressions.SelectState(selectedState, action, conditions) ?? face.State;
             bool receiving = receivingRoute != 0;
             bool contactPain = (conditions & EncounterExpressionCondition.Pain) != 0;
             bool specialExpression = (conditions & EncounterExpressionCondition.Expression) != 0;
-            var mood = FaceMood(self.Actor.Seat);
+            EncounterMood mood = FaceMood(self.Actor.Seat);
             // 0x4922A6–0x49235E uses the tear-hide condition and the actor's mood to gate highlight motion.
-            bool animateHighlights = mood is EncounterMood.Embarrassed or EncounterMood.Aroused ||
-                self.Gender == 1 && !contactPain && !receiving && !specialExpression;
-            face.HighlightMotion = new(_highlightRevision, animateHighlights);
+            bool animateHighlights = mood is EncounterMood.Embarrassed or EncounterMood.Aroused || (self.Gender == 1 && !contactPain && !receiving && !specialExpression);
+            face.HighlightMotion = new EncounterHighlightMotion(_highlightRevision, animateHighlights);
             face.EyeHighlightsVisible = !receiving || EncounterEyeHighlightsVisible(face.Initiator);
             RefreshEncounterEyeOpenness(face, state, contactPain, specialExpression);
+
             if (clearVoice)
                 face.Voice = null;
         }
@@ -147,10 +137,7 @@ public partial class EncounterScreen
         return leadingAxis is not (HostileRelationshipAxis.Dislike or HostileRelationshipAxis.Hate);
     }
 
-    private static EncounterMood FaceMood(int seat)
-    {
-        return CampusSocialRules.AdditionalFlag("everyone_in_mood") ? EncounterMood.Aroused : (EncounterMood)GameSession.Instance.Social.MoodAxis(seat);
-    }
+    private static EncounterMood FaceMood(int seat) => CampusSocialRules.AdditionalFlag("everyone_in_mood") ? EncounterMood.Aroused : (EncounterMood)GameSession.Instance.Social.MoodAxis(seat);
 
     private static bool EncounterContactPain(EncounterStyle style, bool primary, CampusEncounterSession.Participant self)
     {
@@ -170,6 +157,7 @@ public partial class EncounterScreen
             return;
 
         bool primary = face.Initiator == Session.PlaybackRoles.InitiatorPrimary;
+
         if (_style is not { } style)
         {
             face.EyeOpenness = _eyeOpenness.IntroLimit(_motion.IntroMotionSlot, primary) ?? face.EyeOpenness;
@@ -177,7 +165,7 @@ public partial class EncounterScreen
             return;
         }
 
-        var timing = style.Category < (int)EncounterStyleCategory.CaressClimax
+        EncounterEyeTiming timing = style.Category < (int)EncounterStyleCategory.CaressClimax
             ? (EncounterEyeTiming)EncounterVoiceTable.SpeedClass(_speed)
             : Session.EndingPhase switch
             {
@@ -187,20 +175,26 @@ public partial class EncounterScreen
                 EncounterEndingPhase.Recovery => EncounterEyeTiming.Recovery,
                 _ => throw new InvalidOperationException("Unknown encounter ending phase.")
             };
+
         int seat = face.Initiator ? Session.Request.InitiatorSeat : Session.Request.RecipientSeat;
-        var condition = FaceMood(seat) switch
+
+        EncounterEyeCondition condition = FaceMood(seat) switch
         {
             EncounterMood.Embarrassed => EncounterEyeCondition.Embarrassed,
             EncounterMood.Aroused => EncounterEyeCondition.Aroused,
             _ => EncounterEyeCondition.Neutral
         };
+
         // 0x490310 lets later predicates override mood and prior predicates.
         if (contactPain)
             condition = EncounterEyeCondition.Pain;
+
         if (Session.ReceivingRouteFlags(!face.Initiator, _playerSeat) != 0)
             condition = EncounterEyeCondition.PartnerReceiving;
+
         if (Session.ReceivingRouteFlags(face.Initiator, _playerSeat) != 0)
             condition = EncounterEyeCondition.Receiving;
+
         if (specialExpression)
             condition = EncounterEyeCondition.PreferredExpression;
 
@@ -212,52 +206,43 @@ public partial class EncounterScreen
         if (_style is not { Category: < (int)EncounterStyleCategory.CaressClimax } style)
             return;
 
-        var face = _encounterFaces.First(candidate => candidate.Initiator == speaker.Initiator);
-        var self = face.Initiator ? Session.Initiator : Session.Recipient;
+        EncounterFace face = _encounterFaces.First(candidate => candidate.Initiator == speaker.Initiator);
+        CampusEncounterSession.Participant self = face.Initiator ? Session.Initiator : Session.Recipient;
         bool primary = face.Initiator == Session.PlaybackRoles.InitiatorPrimary;
         RefreshEncounterEyeOpenness(face, EncounterExpressionState.Action, EncounterContactPain(style, primary, self), self.ExpressionActive);
     }
 
     private void TickEncounterFaces(double delta)
     {
-        foreach (var face in _encounterFaces)
+        foreach (EncounterFace face in _encounterFaces)
         {
-            var speaker = _encounterSpeakers.FirstOrDefault(
-                candidateSpeaker => candidateSpeaker.Initiator == face.Initiator);
+            EncounterSpeaker? speaker = _encounterSpeakers.FirstOrDefault(candidateSpeaker => candidateSpeaker.Initiator == face.Initiator);
             float mouth = 0;
-            var expression = face.State;
+            CharacterFaceExpression expression = face.State;
+
             if (speaker is { Player.Playing: true, Mouth: not null })
             {
                 double cursor = speaker.Player.GetPlaybackPosition();
                 mouth = speaker.Mouth.Sample(cursor, true);
                 expression = face.Voice ?? face.State;
             }
+
             float eyes = face.Blink.Update(delta);
-            _motion.AnimateFace(
-                face.Initiator,
-                expression with
-                {
-                    EyeOpenness = face.EyeOpenness,
-                    EyeHighlights = face.EyeHighlightsVisible,
-                    EncounterHighlights = face.HighlightMotion
-                },
-                eyes,
-                mouth,
-                delta);
+            _motion.AnimateFace(face.Initiator, expression with { EyeOpenness = face.EyeOpenness, EyeHighlights = face.EyeHighlightsVisible, EncounterHighlights = face.HighlightMotion }, eyes, mouth, delta);
         }
     }
 
     private void SelectEncounterVoiceFace(EncounterSpeaker speaker, EncounterVoiceTable.Entry voice)
     {
-        var face = _encounterFaces.FirstOrDefault(
-            candidateFace => candidateFace.Initiator == speaker.Initiator);
+        EncounterFace? face = _encounterFaces.FirstOrDefault(candidateFace => candidateFace.Initiator == speaker.Initiator);
+
         if (face is not null)
             face.Voice = face.Expressions.SelectVoice(voice.Id);
     }
 
     private void TickEncounterEffects()
     {
-        foreach (var (slot, player) in _encounterEffects)
+        foreach ((int slot, AudioStreamPlayer player) in _encounterEffects)
         {
             float gain = _encounterEffectGains[slot];
             player.VolumeDb = GameSettings.Instance.ChannelVolumeDb("intimate_effects", gain);
@@ -267,18 +252,17 @@ public partial class EncounterScreen
     private void PlayEncounterEffect(int slot, bool loop = false, float gain = 1)
     {
         string name = EncounterEffects[slot];
+
         if (Assets.Instance.Sound(name) is not { } stream)
             return;
 
-        if (!_encounterEffects.TryGetValue(slot, out var player))
+        if (!_encounterEffects.TryGetValue(slot, out AudioStreamPlayer? player))
         {
-            player = new AudioStreamPlayer
-            {
-                Name = "EncounterEffect" + slot,
-            };
+            player = new AudioStreamPlayer { Name = "EncounterEffect" + slot };
             AddChild(player);
             _encounterEffects.Add(slot, player);
         }
+
         if (loop)
             stream = LoopEncounterStream(stream, "Unsupported encounter effect stream.");
 
@@ -290,9 +274,10 @@ public partial class EncounterScreen
 
     private void StopEncounterLoopEffects()
     {
-        if (_encounterEffects.TryGetValue(InternalLoopEffectSlot, out var internalEffect))
+        if (_encounterEffects.TryGetValue(InternalLoopEffectSlot, out AudioStreamPlayer? internalEffect))
             internalEffect.Stop();
-        if (_encounterEffects.TryGetValue(EmptyLoopEffectSlot, out var emptyEffect))
+
+        if (_encounterEffects.TryGetValue(EmptyLoopEffectSlot, out AudioStreamPlayer? emptyEffect))
             emptyEffect.Stop();
     }
 
@@ -301,10 +286,11 @@ public partial class EncounterScreen
         if (_style is not { } style)
             return null;
 
-        string primaryParts = style.Parts(primary: true);
-        string secondaryParts = style.Parts(primary: false);
+        string primaryParts = style.Parts(true);
+        string secondaryParts = style.Parts(false);
         bool primaryContact = primaryParts.Contains('膣') || primaryParts.Contains('尻');
         bool secondaryContact = secondaryParts.Contains('膣') || secondaryParts.Contains('尻');
+
         if (!primaryContact && !secondaryContact)
             return null;
 
@@ -313,26 +299,24 @@ public partial class EncounterScreen
         return initiator ? Session.Initiator : Session.Recipient;
     }
 
-    private bool HasInternalEncounterEffect(CampusEncounterSession.Participant participant)
-    {
-        return _style?.Category is (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.AnalClimax ? participant.Anal > 0 : participant.Internal > 0;
-    }
+    private bool HasInternalEncounterEffect(CampusEncounterSession.Participant participant) => _style?.Category is (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.AnalClimax ? participant.Anal > 0 : participant.Internal > 0;
 
     private void EncounterEffectsMotionBoundary()
     {
         if (_motion.PrimarySoundBoundary && _style is { } style && style.HasEffect)
         {
-            var participant = EncounterEffectParticipant();
+            CampusEncounterSession.Participant? participant = EncounterEffectParticipant();
             bool inside = participant is not null && HasInternalEncounterEffect(participant);
             bool climax = participant is not null && participant.Climaxes + participant.SharedClimaxes > 0;
             int variant = (inside ? 1 : 0) + (climax ? 2 : 0);
             int randomVariant = Random.Shared.Next(EncounterEffectVariantCount);
             int slot = 1 + variant * EncounterEffectVariantCount + randomVariant;
-            var matches = Session.CurrentPreferenceMatches;
+            CampusEncounterSession.PreferenceMatches matches = Session.CurrentPreferenceMatches;
             bool preferred = matches.Initiator + matches.Recipient > 0;
             float gain = !preferred && variant == 0 ? DryEffectGain : 1;
             PlayEncounterEffect(slot, gain: gain);
         }
+
         if (_motion.PrimarySlapBoundary && _style?.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.VaginalClimax or (int)EncounterStyleCategory.AnalClimax && _speed > StandardPlaybackSpeed)
         {
             float gain = Math.Clamp((_speed - StandardPlaybackSpeed) * SlapSpeedMultiplier, 0, 1);
@@ -343,12 +327,13 @@ public partial class EncounterScreen
     private void EncounterEffectsPreClimaxStarted()
     {
         StopEncounterLoopEffects();
+
         if (_style is { } style && style.HasEffect)
         {
-            var participant = EncounterEffectParticipant();
+            CampusEncounterSession.Participant? participant = EncounterEffectParticipant();
             bool inside = participant is not null && HasInternalEncounterEffect(participant);
             int slot = inside ? InternalLoopEffectSlot : EmptyLoopEffectSlot;
-            PlayEncounterEffect(slot, loop: true);
+            PlayEncounterEffect(slot, true);
         }
     }
 
@@ -367,8 +352,33 @@ public partial class EncounterScreen
 
             string roles = style.ClimaxRoles;
             bool climax = roles.Contains('両') || (primary ? roles.Contains('責') : roles.Contains('受'));
+
             if (climax)
                 PlayEncounterEffect(PreferredClimaxEffectSlot);
         }
+    }
+
+    private enum HostileRelationshipAxis
+    {
+        Dislike = 2,
+        Hate = 3
+    }
+
+    private enum EncounterMood
+    {
+        Embarrassed = 1,
+        Aroused = 6
+    }
+
+    private sealed class EncounterFace(bool initiator, EncounterExpressions expressions)
+    {
+        internal readonly NativeBlink Blink = new();
+        internal readonly EncounterExpressions Expressions = expressions;
+        internal readonly bool Initiator = initiator;
+        internal bool EyeHighlightsVisible;
+        internal int EyeOpenness = EncounterEyeOpenness.Maximum;
+        internal EncounterHighlightMotion HighlightMotion;
+        internal CharacterFaceExpression State;
+        internal CharacterFaceExpression? Voice;
     }
 }

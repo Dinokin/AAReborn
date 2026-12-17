@@ -11,23 +11,19 @@ internal sealed partial class CampusSocialState
     private float[][]? _encounterContinuationFactors;
     private bool _loadedEncounterContinuationFactors;
 
-    internal int? SelectEncounterContinuationOperation(
-        int observerSeat,
-        IReadOnlyList<int> nearby,
-        Func<int> draw)
+    internal int? SelectEncounterContinuationOperation(int observerSeat, IReadOnlyList<int> nearby, Func<int> draw)
     {
         if (!_loadedEncounterContinuationFactors)
         {
             _loadedEncounterContinuationFactors = true;
             _encounterContinuationFactors = ReadActivityTable("jg2_01_06_02.lst", ReactionCoefficientRows, CampusEncounterObserverRules.ContinuationColumns);
         }
-        if (_encounterContinuationFactors is null)
-        {
-            return null;
-        }
 
-        var actor = _actors[observerSeat];
-        var activity = AiActivity(observerSeat);
+        if (_encounterContinuationFactors is null)
+            return null;
+
+        Actor actor = _actors[observerSeat];
+        CampusAiActivity activity = AiActivity(observerSeat);
         var rows = new bool[ReactionCoefficientRows];
         const int traitCount = 39;
         const int femaleOnlyViolentTrait = 18;
@@ -46,10 +42,9 @@ internal sealed partial class CampusSocialState
         const int loveFirstRow = 101;
         const int moderateLoveFirstRow = 102;
         const int crowdRow = 107;
-        for (int traitId = 0; traitId < traitCount; traitId++)
-        {
+
+        for (var traitId = 0; traitId < traitCount; traitId++)
             rows[1 + traitId] = actor.HasTrait(traitId) && (traitId != femaleOnlyViolentTrait || actor.Gender == femaleGender);
-        }
 
         int observerMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? arousedMood : actor.Mood.Mode;
         rows[moodFirstRow + observerMood] = true;
@@ -58,17 +53,15 @@ internal sealed partial class CampusSocialState
         rows[forcedSecondRow] = activity.ForcedEncounterRecipient;
         rows[crowdRow] = nearby.Count >= EncounterContinuationCrowdSize;
         // 591D/5922 reads history type25 (194 = 4 + 25*10h), value1, in stored order.
-        var winningEncounterContestEvent = actor.Status.Events(EncounterContinuationEvent).FirstOrDefault(
-            contestEvent => contestEvent.Payload == EncounterContinuationEventValue);
-        if (winningEncounterContestEvent is { Seats.Length: >= EncounterContinuationParticipantSeatCount } &&
-            _actors.TryGetValue(winningEncounterContestEvent.Seats[0], out var contestedActor) && _actors.ContainsKey(winningEncounterContestEvent.Seats[1]))
+        CampusSocialEvent? winningEncounterContestEvent = actor.Status.Events(EncounterContinuationEvent).FirstOrDefault(contestEvent => contestEvent.Payload == EncounterContinuationEventValue);
+
+        if (winningEncounterContestEvent is { Seats.Length: >= EncounterContinuationParticipantSeatCount } && _actors.TryGetValue(winningEncounterContestEvent.Seats[0], out Actor? contestedActor) && _actors.ContainsKey(winningEncounterContestEvent.Seats[1]))
         {
             int winningActorSeat = winningEncounterContestEvent.Seats[1];
             rows[actor.HasLover(winningActorSeat) ? loverSecondRow : noLoverSecondRow] = true;
             bool lovesSecond = contestedActor.HasLover(winningActorSeat);
             bool lovesObserver = contestedActor.HasLover(observerSeat);
-            int loverRow = lovesSecond ? lovesObserver ? firstLovesBothRow : firstLovesSecondRow
-                : lovesObserver ? firstLovesObserverRow : firstLovesNeitherRow;
+            int loverRow = lovesSecond ? lovesObserver ? firstLovesBothRow : firstLovesSecondRow : lovesObserver ? firstLovesObserverRow : firstLovesNeitherRow;
             rows[loverRow] = true;
             int love = RelationshipLevel(observerSeat, contestedActor.Seat, 0);
             rows[loveFirstRow] = love == 0;
@@ -77,9 +70,6 @@ internal sealed partial class CampusSocialState
 
         return CampusEncounterObserverRules.SelectContinuation(_encounterContinuationFactors, rows, PreventEscape, draw);
 
-        static bool PreventEscape()
-        {
-            return CampusSocialRules.AdditionalFlag("prevent_npc_escape");
-        }
+        static bool PreventEscape() => CampusSocialRules.AdditionalFlag("prevent_npc_escape");
     }
 }

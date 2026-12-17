@@ -4,44 +4,20 @@ namespace AAReborn.Audio.Encounter;
 
 internal sealed class EncounterPreferenceVoices
 {
-    private enum OptionalFlag
-    {
-        Unspecified = -1,
-        Disabled = 0,
-        Enabled = 1,
-    }
-
-    private enum FemalePairRequirement
-    {
-        FemaleOnly = -1,
-        OppositeOnly = 0,
-        Any = 1,
-    }
-
     private const int PreferenceVoicePriority = 4;
     private const int MaximumRestrictedVocabularyBand = 2;
-
-    internal sealed record Entry(string Key, int VoiceId, string[] Links, int RestrictedVocabulary, int Expression, int SelfParts, int PartnerParts, int FirstExperience, int FemalePair, string Stem)
-    {
-        // 497E80 creates a non-looping type-12 record with native priority B (4).
-        internal EncounterVoiceTable.Entry Voice =>
-            new(VoiceId, Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false, -1, -1, -1, -1, -1, -1, false);
-    }
-
-    internal sealed record Context(int SelfParts, int PartnerParts, int Compatibility, bool Expression, bool FirstExperience, bool FemalePair);
-
-    internal readonly record struct VoicePair(Entry First, Entry Second);
+    private readonly Dictionary<string, Entry> _byKey;
 
     private readonly Entry[] _leaders;
-    private readonly Dictionary<string, Entry> _byKey;
 
     internal EncounterPreferenceVoices(byte[] tableBytes)
     {
-        var entries = OriginalPreferenceVoiceCatalog.Read(tableBytes);
+        Entry[] entries = OriginalPreferenceVoiceCatalog.Read(tableBytes);
         _leaders = entries.Where(static entry => entry.Key.StartsWith('A')).ToArray();
-        _byKey = new(entries.Length, StringComparer.OrdinalIgnoreCase);
+        _byKey = new Dictionary<string, Entry>(entries.Length, StringComparer.OrdinalIgnoreCase);
+
         // 0x498AD0 assigns each row to its key in order, so links resolve to the last matching row.
-        foreach (var entry in entries)
+        foreach (Entry entry in entries)
             _byKey[entry.Key] = entry;
     }
 
@@ -49,41 +25,67 @@ internal sealed class EncounterPreferenceVoices
     // The owner queues the two records only if both are present (49AE40).
     internal VoicePair? Select(Context context, Func<int> draw)
     {
-        var firstCandidates = _leaders.Where(candidateEntry => Matches(candidateEntry, context)).ToArray();
+        Entry[] firstCandidates = _leaders.Where(candidateEntry => Matches(candidateEntry, context)).ToArray();
+
         if (firstCandidates.Length == 0)
             return null;
 
-        var firstEntry = firstCandidates[(int)((uint)draw() % (uint)firstCandidates.Length)];
+        Entry firstEntry = firstCandidates[(int)((uint)draw() % (uint)firstCandidates.Length)];
         var linked = new List<Entry>(firstEntry.Links.Length);
+
         foreach (string key in firstEntry.Links)
         {
-            if (_byKey.TryGetValue(key, out var entry) && Matches(entry, context))
+            if (_byKey.TryGetValue(key, out Entry? entry) && Matches(entry, context))
                 linked.Add(entry);
         }
+
         if (linked.Count == 0)
             return null;
 
-        var secondEntry = linked[(int)((uint)draw() % (uint)linked.Count)];
+        Entry secondEntry = linked[(int)((uint)draw() % (uint)linked.Count)];
 
         return new VoicePair(firstEntry, secondEntry);
     }
 
     private static bool Matches(Entry entry, Context context)
     {
-        return !(entry.RestrictedVocabulary == (int)OptionalFlag.Enabled && context.Compatibility > MaximumRestrictedVocabularyBand)
-               && Match(entry.Expression, context.Expression) && (entry.SelfParts == -1 || (entry.SelfParts & context.SelfParts) != 0)
-               && (entry.PartnerParts == -1 || (entry.PartnerParts & context.PartnerParts) != 0) && Match(entry.FirstExperience, context.FirstExperience)
-               && (FemalePairRequirement)entry.FemalePair switch
-               {
-                   FemalePairRequirement.Any => true,
-                   FemalePairRequirement.FemaleOnly => context.FemalePair,
-                   FemalePairRequirement.OppositeOnly => !context.FemalePair,
-                   _ => false,
-               };
+        return !(entry.RestrictedVocabulary == (int)OptionalFlag.Enabled && context.Compatibility > MaximumRestrictedVocabularyBand) &&
+            Match(entry.Expression, context.Expression) &&
+            (entry.SelfParts == -1 || (entry.SelfParts & context.SelfParts) != 0) &&
+            (entry.PartnerParts == -1 || (entry.PartnerParts & context.PartnerParts) != 0) &&
+            Match(entry.FirstExperience, context.FirstExperience) &&
+            (FemalePairRequirement)entry.FemalePair switch
+            {
+                FemalePairRequirement.Any => true,
+                FemalePairRequirement.FemaleOnly => context.FemalePair,
+                FemalePairRequirement.OppositeOnly => !context.FemalePair,
+                _ => false
+            };
     }
 
-    private static bool Match(int expected, bool actualValue)
+    private static bool Match(int expected, bool actualValue) => expected == (int)OptionalFlag.Unspecified || expected != (int)OptionalFlag.Disabled == actualValue;
+
+    private enum OptionalFlag
     {
-        return expected == (int)OptionalFlag.Unspecified || (expected != (int)OptionalFlag.Disabled) == actualValue;
+        Unspecified = -1,
+        Disabled = 0,
+        Enabled = 1
     }
+
+    private enum FemalePairRequirement
+    {
+        FemaleOnly = -1,
+        OppositeOnly = 0,
+        Any = 1
+    }
+
+    internal sealed record Entry(string Key, int VoiceId, string[] Links, int RestrictedVocabulary, int Expression, int SelfParts, int PartnerParts, int FirstExperience, int FemalePair, string Stem)
+    {
+        // 497E80 creates a non-looping type-12 record with native priority B (4).
+        internal EncounterVoiceTable.Entry Voice => new(VoiceId, Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false, -1, -1, -1, -1, -1, -1, false);
+    }
+
+    internal sealed record Context(int SelfParts, int PartnerParts, int Compatibility, bool Expression, bool FirstExperience, bool FemalePair);
+
+    internal readonly record struct VoicePair(Entry First, Entry Second);
 }

@@ -9,47 +9,45 @@ internal readonly record struct CampusExchangeItemNames(string InitiatorItem, st
 
 internal sealed partial class CampusSocialState
 {
-    internal bool GustOccurred(int seat)
-    {
-        return _actors[seat].GustOccurred;
-    }
+    internal bool GustOccurred(int seat) => _actors[seat].GustOccurred;
 
     internal void MarkGustOccurred(int seat)
     {
         _actors[seat].GustOccurred = true;
     }
 
-    internal static bool IsRequestConversation(int action)
-    {
-        return action is >= (int)CampusAction.RequestMassage and <= (int)CampusAction.LewdReward;
-    }
+    internal static bool IsRequestConversation(int action) => action is >= (int)CampusAction.RequestMassage and <= (int)CampusAction.LewdReward;
 
-    internal static bool IsForcedConversation(int action)
-    {
-        return action is (int)CampusAction.GoodMorningKiss or (int)CampusAction.GoodbyeKiss or (int)CampusAction.UnpromptedKiss or (int)CampusAction.ForcedBreakUp or (int)CampusAction.RevealPregnancy or (int)CampusAction.AnnounceCheating or (int)CampusAction.AskToKeepSecret or (int)CampusAction.StopFollowing or (int)CampusAction.MurderNotice or (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex or (int)CampusAction.ReactToLoversQuarrel or (int)CampusAction.UnpromptedEncounter;
-    }
+    internal static bool IsForcedConversation(int action) => action is (int)CampusAction.GoodMorningKiss
+        or (int)CampusAction.GoodbyeKiss
+        or (int)CampusAction.UnpromptedKiss
+        or (int)CampusAction.ForcedBreakUp
+        or (int)CampusAction.RevealPregnancy
+        or (int)CampusAction.AnnounceCheating
+        or (int)CampusAction.AskToKeepSecret
+        or (int)CampusAction.StopFollowing
+        or (int)CampusAction.MurderNotice
+        or (int)CampusAction.ReportSeeingDate
+        or (int)CampusAction.ReportSeeingSex
+        or (int)CampusAction.ReactToLoversQuarrel
+        or (int)CampusAction.UnpromptedEncounter;
 
     internal void CompleteNpcPromiseConversation(int action, int initiator, int recipient, int cycleDay, CampusPeriod period)
     {
-        var initiatorActor = _actors[initiator];
-        var recipientActor = _actors[recipient];
+        Actor initiatorActor = _actors[initiator];
+        Actor recipientActor = _actors[recipient];
+
         switch (action)
         {
             case (int)CampusAction.LewdPromise:
-                initiatorActor.Status.RecordEncounterAgreement(
-                    recipient,
-                    outgoing: true,
-                    cycleDay,
-                    period);
-                recipientActor.Status.RecordEncounterAgreement(
-                    initiator,
-                    outgoing: false,
-                    cycleDay,
-                    period);
+                initiatorActor.Status.RecordEncounterAgreement(recipient, true, cycleDay, period);
+                recipientActor.Status.RecordEncounterAgreement(initiator, false, cycleDay, period);
+
                 break;
             case (int)CampusAction.LewdReward:
                 initiatorActor.Status.RemoveOutgoingEncounterAgreement(recipient);
                 recipientActor.Status.RemoveOutgoingEncounterAgreement(initiator);
+
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(action));
@@ -67,20 +65,18 @@ internal sealed partial class CampusSocialState
 
     internal CampusExchangeItemNames ReadExchangeItemNames(int initiatorSeat, int recipientSeat)
     {
-        var initiator = _actors[initiatorSeat];
-        var recipient = _actors[recipientSeat];
+        Actor initiator = _actors[initiatorSeat];
+        Actor recipient = _actors[recipientSeat];
         CreatorItem itemCategory = CampusConflictRules.ExchangeCategory(initiator, recipient, _relationships[(initiatorSeat, recipientSeat)]);
 
-        return new(initiator.ItemName(itemCategory), recipient.ItemName(itemCategory));
+        return new CampusExchangeItemNames(initiator.ItemName(itemCategory), recipient.ItemName(itemCategory));
     }
 
     internal sealed partial class Actor
     {
-        internal bool GustOccurred
-        {
-            get; set;
-        }
         private bool _itemsChanged;
+
+        internal bool GustOccurred { get; set; }
 
         internal void ExchangeItem(Actor exchangePartner, CreatorItem itemCategory)
         {
@@ -88,15 +84,9 @@ internal sealed partial class CampusSocialState
             _itemsChanged = exchangePartner._itemsChanged = true;
         }
 
-        internal string ItemName(CreatorItem itemCategory)
-        {
-            return RosterCard.ReadCreatorItem(Card, itemCategory);
-        }
+        internal string ItemName(CreatorItem itemCategory) => RosterCard.ReadCreatorItem(Card, itemCategory);
 
-        internal string ItemStorageName(CreatorItem item)
-        {
-            return RosterCard.ReadCreatorItemStorageName(Card, item);
-        }
+        internal string ItemStorageName(CreatorItem item) => RosterCard.ReadCreatorItemStorageName(Card, item);
 
         internal void SetItemStorageName(CreatorItem item, string storageName)
         {
@@ -113,29 +103,26 @@ internal sealed partial class CampusSocialStatus
 
     internal void RecordEncounterAgreement(int counterpartSeat, bool outgoing, int cycleDay, CampusPeriod period)
     {
-        var entries = _agreements[outgoing ? 1 : 0];
+        List<Agreement> entries = _agreements[outgoing ? 1 : 0];
+
         if (entries.Any(entry => entry.CounterpartSeat == counterpartSeat))
-        {
             return;
-        }
 
         int exam = cycleDay / AgreementExamInterval;
-        if (cycleDay % AgreementExamInterval == 0 && period == CampusPeriod.BeforeClass)
-        {
-            exam--;
-        }
-        else
-        {
-            exam %= AgreementAssessmentKindCount;
-        }
 
-        entries.Add(new(counterpartSeat, exam, 0));
+        if (cycleDay % AgreementExamInterval == 0 && period == CampusPeriod.BeforeClass)
+            exam--;
+        else
+            exam %= AgreementAssessmentKindCount;
+
+        entries.Add(new Agreement(counterpartSeat, exam, 0));
         _planningCopy = null;
     }
 
     internal void RemoveOutgoingEncounterAgreement(int counterpartSeat)
     {
         int index = _agreements[1].FindIndex(entry => entry.CounterpartSeat == counterpartSeat);
+
         if (index >= 0)
         {
             _agreements[1].RemoveAt(index);

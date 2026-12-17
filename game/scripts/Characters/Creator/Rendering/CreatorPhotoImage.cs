@@ -2,7 +2,14 @@ using Godot;
 
 namespace AAReborn.Characters.Creator.Rendering;
 
-internal enum CoverBadgeCorner : byte { None = 0, TopLeft = 1, TopRight = 2, BottomLeft = 3, BottomRight = 4 }
+internal enum CoverBadgeCorner : byte
+{
+    None = 0,
+    TopLeft = 1,
+    TopRight = 2,
+    BottomLeft = 3,
+    BottomRight = 4
+}
 
 internal readonly record struct CoverStyle(CoverBadgeCorner Badge, bool CharacterName, string Font)
 {
@@ -24,15 +31,18 @@ internal static class CreatorPhotoImage
     {
         image.Convert(Image.Format.Rgba8);
         byte[] pixels = image.GetData();
-        for (int offset = 0; offset < pixels.Length; offset += 4)
+
+        for (var offset = 0; offset < pixels.Length; offset += 4)
         {
             int alpha = pixels[offset + 3];
+
             if (alpha == byte.MaxValue)
                 continue;
+
             for (int channel = offset; channel < offset + 3; channel++)
                 pixels[channel] = alpha == 0 ? (byte)0 : (byte)Math.Min(byte.MaxValue, (pixels[channel] * byte.MaxValue + alpha / 2) / alpha);
         }
+
         image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, pixels);
     }
-
 }

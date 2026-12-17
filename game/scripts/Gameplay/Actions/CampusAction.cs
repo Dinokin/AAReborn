@@ -101,6 +101,7 @@ internal enum CampusAction
     ReportSeeingSex = 96,
     ReactToLoversQuarrel = 98,
     UnpromptedEncounter = 99,
+
     // Native DebugRoom request; normal play joins through JoinThreeCharacterEncounter.
     DebugThreeCharacterEncounter = 100,
     EncounterEnding = 101,
@@ -119,5 +120,5 @@ internal enum CampusAction
     TogetherForever = 81,
     Murder = 82,
     RevealPregnancy = 88,
-    IgnoredContact = 888,
+    IgnoredContact = 888
 }

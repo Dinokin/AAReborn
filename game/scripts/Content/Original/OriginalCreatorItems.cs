@@ -13,17 +13,19 @@ internal static class OriginalCreatorItems
 
     internal static List<string> Read(CreatorItem item)
     {
-        byte[] itemTableBytes = Assets.Instance.ReadMember(ItemPack, ItemTable)
-            ?? throw new InvalidDataException("The original creator item database is missing.");
+        byte[] itemTableBytes = Assets.Instance.ReadMember(ItemPack, ItemTable) ?? throw new InvalidDataException("The original creator item database is missing.");
         int itemColumn = FirstItemColumn + (int)item;
         var choices = new List<string>();
+
         foreach (string line in OriginalTableFormat.ReadLines(itemTableBytes))
         {
             string[] columns = line.Split('\t');
+
             if (columns.Length <= itemColumn || !int.TryParse(columns[0], CultureInfo.InvariantCulture, out _))
                 continue;
 
             string itemName = columns[itemColumn];
+
             if (itemName.Length > 0)
                 choices.Add(itemName);
         }

@@ -8,7 +8,8 @@ internal sealed partial class ModalDialogInput : Node
 
     internal static void PopupCentered(Window dialog, Vector2I? size = null)
     {
-        var parentWindow = dialog.GetParent().GetWindow();
+        Window parentWindow = dialog.GetParent().GetWindow();
+
         if (parentWindow == dialog.GetTree().Root)
         {
             // An exclusive child blocks Godot's main-window close request as well as input.
@@ -37,7 +38,8 @@ internal sealed partial class ModalDialogInput : Node
     public override void _Input(InputEvent input)
     {
         GetViewport().SetInputAsHandled();
-        var activeDialog = _dialog.GetLastExclusiveWindow();
+        Window activeDialog = _dialog.GetLastExclusiveWindow();
+
         if (!activeDialog.HasFocus())
             activeDialog.GrabFocus();
     }

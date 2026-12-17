@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using AAReborn.Formats.Mmd;
 using Godot;
@@ -17,13 +18,11 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
 {
     private const int NormalizedPriority = 4;
     private const int InactivePriority = 8;
-    private readonly record struct Names(string Name, string? Alias, string? Alternate, string? English);
-    private readonly record struct Candidate<T>(string Name, T Track, bool Active, int Next) where T : class;
-    private readonly HashSet<MmdSourceChannel> _resolved = [];
     private readonly HashSet<MmdSourceChannel> _conflicts = [];
+    private readonly HashSet<MmdSourceChannel> _resolved = [];
     private Catalog<VmdMotion.Track>? _bones;
-    private Catalog<VmdMotion.MorphTrack>? _morphs;
     private Catalog<VmdMotion.IkTrack>? _ik;
+    private Catalog<VmdMotion.MorphTrack>? _morphs;
 
     internal IReadOnlySet<MmdSourceChannel> Resolved => _resolved;
     internal IReadOnlySet<MmdSourceChannel> Conflicts => _conflicts;
@@ -31,50 +30,56 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
 
     internal VmdMotion.Track? Bone(string name, string? alias = null, string? alternate = null)
     {
-        _bones ??= new(motion.Bones, IsActive, SameBone);
+        _bones ??= new Catalog<VmdMotion.Track>(motion.Bones, IsActive, SameBone);
 
-        return Find(_bones, MmdChannelKind.Bone, new(name, alias, alternate, EnglishBone(name)));
+        return Find(_bones, MmdChannelKind.Bone, new Names(name, alias, alternate, EnglishBone(name)));
     }
 
     internal VmdMotion.MorphTrack? Morph(string name, string? alias = null, string? alternate = null)
     {
-        _morphs ??= new(motion.Morphs, IsActive, SameMorph);
+        _morphs ??= new Catalog<VmdMotion.MorphTrack>(motion.Morphs, IsActive, SameMorph);
 
-        return Find(_morphs, MmdChannelKind.Morph, new(name, alias, alternate, null));
+        return Find(_morphs, MmdChannelKind.Morph, new Names(name, alias, alternate, null));
     }
 
     internal VmdMotion.IkTrack? Ik(string name, string? alias = null, string? alternate = null)
     {
-        _ik ??= new(motion.Ik, IsActive, SameIk);
+        _ik ??= new Catalog<VmdMotion.IkTrack>(motion.Ik, IsActive, SameIk);
 
-        return Find(_ik, MmdChannelKind.Ik, new(name, alias, alternate, EnglishBone(name)));
+        return Find(_ik, MmdChannelKind.Ik, new Names(name, alias, alternate, EnglishBone(name)));
     }
 
     private T? Find<T>(Catalog<T> catalog, MmdChannelKind kind, Names names) where T : class
     {
         ReadOnlySpan<string?> declared = [names.Name, names.Alias, names.Alternate, names.English];
         Span<int> heads = stackalloc int[declared.Length];
-        int headCount = 0;
-        foreach (var declaredName in declared)
+        var headCount = 0;
+
+        foreach (string? declaredName in declared)
+        {
             if (declaredName is not null && catalog.Heads.TryGetValue(Normalize(declaredName), out int head) && !heads[..headCount].Contains(head))
                 heads[headCount++] = head;
+        }
 
         Candidate<T> best = default;
         int bestPriority = int.MaxValue;
+
         foreach (int head in heads[..headCount])
         {
             for (int index = head; index >= 0; index = catalog.Channels[index].Next)
             {
-                ref readonly var candidate = ref catalog.Channels[index];
+                ref readonly Candidate<T> candidate = ref catalog.Channels[index];
                 int spelling = declared.IndexOf(candidate.Name);
                 int priority = (spelling < 0 ? NormalizedPriority : spelling) + (candidate.Active ? 0 : InactivePriority);
-                if (priority < bestPriority || priority == bestPriority && string.CompareOrdinal(candidate.Name, best.Name) < 0)
+
+                if (priority < bestPriority || (priority == bestPriority && string.CompareOrdinal(candidate.Name, best.Name) < 0))
                 {
                     best = candidate;
                     bestPriority = priority;
                 }
             }
         }
+
         if (best.Track is null)
             return null;
 
@@ -82,8 +87,9 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
         {
             for (int index = head; index >= 0; index = catalog.Channels[index].Next)
             {
-                ref readonly var candidate = ref catalog.Channels[index];
+                ref readonly Candidate<T> candidate = ref catalog.Channels[index];
                 var source = new MmdSourceChannel(kind, candidate.Name);
+
                 if (_resolved.Add(source) && candidate.Active && candidate.Name != best.Name && !catalog.Equivalent(best.Track, candidate.Track))
                     _conflicts.Add(source);
             }
@@ -92,33 +98,13 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
         return best.Track;
     }
 
-    private sealed class Catalog<T> where T : class
-    {
-        internal readonly Dictionary<string, int> Heads;
-        internal readonly Candidate<T>[] Channels;
-        internal readonly Func<T, T, bool> Equivalent;
-
-        internal Catalog(IReadOnlyDictionary<string, T> source, Func<T, bool> isActive, Func<T, T, bool> equivalent)
-        {
-            Equivalent = equivalent;
-            Heads = new(source.Count, StringComparer.Ordinal);
-            Channels = new Candidate<T>[source.Count];
-            int index = 0;
-            foreach (var (name, track) in source)
-            {
-                string normalized = Normalize(name);
-                ref int head = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(Heads, normalized, out bool exists);
-                Channels[index] = new(name, track, isActive(track), exists ? head : -1);
-                head = index++;
-            }
-        }
-    }
-
     internal static string Normalize(string name)
     {
-        for (int index = 0; index < name.Length; index++)
+        for (var index = 0; index < name.Length; index++)
+        {
             if (WidthVariant(name[index]))
                 return NormalizeWidth(name, index);
+        }
 
         return name;
     }
@@ -126,6 +112,7 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
     internal static bool IsKnownBody(string name)
     {
         string normalized = Normalize(name);
+
         if (normalized.Length == 0)
             return false;
 
@@ -148,6 +135,7 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
     internal static bool IsKnownIk(string name)
     {
         string normalized = Normalize(name);
+
         return normalized switch
         {
             ['左' or '右', ..] => normalized[1..] is "足IK" or "つま先IK",
@@ -156,24 +144,24 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
         };
     }
 
-    private static bool WidthVariant(char character)
-    {
-        return character is >= '０' and <= '９' or >= 'Ａ' and <= 'Ｚ' or >= 'ａ' and <= 'ｚ' or >= 'ｦ' and <= 'ﾟ';
-    }
+    private static bool WidthVariant(char character) => character is >= '０' and <= '９' or >= 'Ａ' and <= 'Ｚ' or >= 'ａ' and <= 'ｚ' or >= 'ｦ' and <= 'ﾟ';
 
     private static string NormalizeWidth(string name, int start)
     {
-        var normalized = new StringBuilder(name.Length).Append(name.AsSpan(0, start));
+        StringBuilder normalized = new StringBuilder(name.Length).Append(name.AsSpan(0, start));
         int index = start;
+
         while (index < name.Length)
         {
             if (!WidthVariant(name[index]))
             {
                 normalized.Append(name[index++]);
+
                 continue;
             }
 
             int end = index + 1;
+
             while (end < name.Length && WidthVariant(name[end]))
                 end++;
 
@@ -187,6 +175,7 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
     private static string? EnglishBone(string name)
     {
         string canonical = Normalize(name);
+
         string? exact = canonical switch
         {
             "全ての親" => "master",
@@ -206,10 +195,12 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
             "腰キャンセル右" => "waist cancel_R",
             _ => null
         };
+
         if (exact is not null || canonical[0] is not ('左' or '右'))
             return exact;
 
         string joint = canonical[1..];
+
         string? translated = joint switch
         {
             "目" => "eye",
@@ -264,9 +255,10 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
 
     internal static bool IsActive(VmdMotion.Track track)
     {
-        foreach (var key in track.Keys)
+        foreach (VmdMotion.Key<VmdMotion.BoneKey> key in track.Keys)
         {
-            var pose = key.Sample.Pose;
+            VmdMotion.BonePose pose = key.Sample.Pose;
+
             if (pose.Position != Vector3.Zero || pose.Rotation.X != 0 || pose.Rotation.Y != 0 || pose.Rotation.Z != 0)
                 return true;
         }
@@ -276,37 +268,45 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
 
     internal static bool IsActive(VmdMotion.MorphTrack track)
     {
-        foreach (var key in track.Keys)
+        foreach (VmdMotion.Key<float> key in track.Keys)
+        {
             if (key.Sample != 0)
                 return true;
+        }
 
         return false;
     }
 
     internal static bool IsActive(VmdMotion.IkTrack track)
     {
-        foreach (var key in track.Keys)
+        foreach (VmdMotion.Key<bool> key in track.Keys)
+        {
             if (!key.Sample)
                 return true;
+        }
 
         return false;
     }
 
     private static bool SameBone(VmdMotion.Track left, VmdMotion.Track right)
     {
-        var firstKeys = left.Keys;
-        var secondKeys = right.Keys;
+        ReadOnlySpan<VmdMotion.Key<VmdMotion.BoneKey>> firstKeys = left.Keys;
+        ReadOnlySpan<VmdMotion.Key<VmdMotion.BoneKey>> secondKeys = right.Keys;
+
         if (SamePose(firstKeys[0].Sample.Pose, secondKeys[0].Sample.Pose) && IsConstant(firstKeys) && IsConstant(secondKeys))
             return true;
+
         if (firstKeys.Length != secondKeys.Length)
             return false;
 
-        for (int index = 0; index < firstKeys.Length; index++)
+        for (var index = 0; index < firstKeys.Length; index++)
         {
-            ref readonly var first = ref firstKeys[index];
-            ref readonly var second = ref secondKeys[index];
+            ref readonly VmdMotion.Key<VmdMotion.BoneKey> first = ref firstKeys[index];
+            ref readonly VmdMotion.Key<VmdMotion.BoneKey> second = ref secondKeys[index];
+
             if (first.Frame != second.Frame || !SamePose(first.Sample.Pose, second.Sample.Pose))
                 return false;
+
             if (index > 0 && !SamePose(firstKeys[index - 1].Sample.Pose, first.Sample.Pose) && first.Sample.Curves != second.Sample.Curves)
                 return false;
         }
@@ -316,39 +316,74 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
 
     private static bool IsConstant(ReadOnlySpan<VmdMotion.Key<VmdMotion.BoneKey>> keys)
     {
-        foreach (ref readonly var key in keys[1..])
+        foreach (ref readonly VmdMotion.Key<VmdMotion.BoneKey> key in keys[1..])
+        {
             if (!SamePose(keys[0].Sample.Pose, key.Sample.Pose))
                 return false;
+        }
 
         return true;
     }
 
-    private static bool SamePose(VmdMotion.BonePose first, VmdMotion.BonePose second)
-    {
-        return first.Position == second.Position && (first.Rotation == second.Rotation || first.Rotation == -second.Rotation);
-    }
+    private static bool SamePose(VmdMotion.BonePose first, VmdMotion.BonePose second) => first.Position == second.Position && (first.Rotation == second.Rotation || first.Rotation == -second.Rotation);
 
     private static bool SameMorph(VmdMotion.MorphTrack left, VmdMotion.MorphTrack right)
     {
-        foreach (ref readonly var key in left.Keys)
+        foreach (ref readonly VmdMotion.Key<float> key in left.Keys)
+        {
             if (!Mathf.IsEqualApprox(key.Sample, right.Sample(key.Frame)))
                 return false;
-        foreach (ref readonly var key in right.Keys)
+        }
+
+        foreach (ref readonly VmdMotion.Key<float> key in right.Keys)
+        {
             if (!Mathf.IsEqualApprox(key.Sample, left.Sample(key.Frame)))
                 return false;
+        }
 
         return true;
     }
 
     private static bool SameIk(VmdMotion.IkTrack left, VmdMotion.IkTrack right)
     {
-        foreach (ref readonly var key in left.Keys)
+        foreach (ref readonly VmdMotion.Key<bool> key in left.Keys)
+        {
             if (key.Sample != right.Sample(key.Frame))
                 return false;
-        foreach (ref readonly var key in right.Keys)
+        }
+
+        foreach (ref readonly VmdMotion.Key<bool> key in right.Keys)
+        {
             if (key.Sample != left.Sample(key.Frame))
                 return false;
+        }
 
         return true;
+    }
+
+    private readonly record struct Names(string Name, string? Alias, string? Alternate, string? English);
+    private readonly record struct Candidate<T>(string Name, T Track, bool Active, int Next) where T : class;
+
+    private sealed class Catalog<T> where T : class
+    {
+        internal readonly Candidate<T>[] Channels;
+        internal readonly Func<T, T, bool> Equivalent;
+        internal readonly Dictionary<string, int> Heads;
+
+        internal Catalog(IReadOnlyDictionary<string, T> source, Func<T, bool> isActive, Func<T, T, bool> equivalent)
+        {
+            Equivalent = equivalent;
+            Heads = new Dictionary<string, int>(source.Count, StringComparer.Ordinal);
+            Channels = new Candidate<T>[source.Count];
+            var index = 0;
+
+            foreach ((string name, T track) in source)
+            {
+                string normalized = Normalize(name);
+                ref int head = ref CollectionsMarshal.GetValueRefOrAddDefault(Heads, normalized, out bool exists);
+                Channels[index] = new Candidate<T>(name, track, isActive(track), exists ? head : -1);
+                head = index++;
+            }
+        }
     }
 }

@@ -1,7 +1,10 @@
-using Godot;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using AAReborn.AssetLoading;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
+using Godot;
 
 namespace AAReborn.Characters.Rendering.LowDetail;
 
@@ -10,7 +13,6 @@ internal readonly record struct CampusAffectionGestures(CampusGesture Initiator,
     internal CampusEyeExpression InitiatorEyes { get; init; }
     internal CampusEyeExpression RecipientEyes { get; init; }
 }
-
 
 internal enum CampusGesture
 {
@@ -62,7 +64,7 @@ internal enum CampusGesture
     EncounterSecondarySelector24 = 39,
     EncounterPrimarySelector24 = 40,
     EncounterSecondarySelector25 = 41,
-    EncounterPrimarySelector25 = 42,
+    EncounterPrimarySelector25 = 42
 }
 
 internal sealed record CampusMotionCheckpoint(CampusMotion.Playback Current, CampusMotion.Playback? Pending, uint FadeElapsedMilliseconds, float StandingPhaseDegrees);
@@ -77,36 +79,52 @@ internal sealed class CampusMotion
     private const float BreathingAmplitude = 0.05f;
     private const float StaticPosePeriod = 0.001f;
 
-    private enum FadeEasing : byte
-    {
-        Linear = 0,
-        QuadraticIn = 1,
-        QuadraticOut = 2,
-        Cosine = 3
-    }
-
-    internal readonly record struct Playback(int Slot, float Frame, int Loops = 0);
-    private sealed record BoneTrack(string Name, CharacterPose.QuaternionKey[] Keys);
-
     private readonly CharacterPose.ClipFields[] _clips;
-    private readonly BoneTrack[] _tracks;
-    private Skeleton3D _rig = null!;
-    private int[] _bones = [];
-    private Transform3D[]? _heldPose;
-    private float _heldFrame = float.NaN;
-    private int _spineIndex;
     private Playback _current;
-    private Playback? _pending;
+    private byte[] _digest;
     private uint _fadeElapsedMilliseconds;
-    internal float StandingPhaseDegrees { get; set; }
+    private CharacterPose.QuaternionKey[] _keys;
+    private string[] _names;
+    private Playback? _pending;
+    private ulong _rig;
+    private Track[] _tracks;
 
-    private CampusMotion(CharacterPose.ClipFields[] clips, OriginalCampusClips locomotion, BoneTrack[] tracks)
+    private CampusMotion(CharacterPose.ClipFields[] clips, OriginalCampusClips locomotion, List<CharacterPose.Track> sources, byte[] bytes)
     {
         _clips = clips;
-        _tracks = tracks;
+        _tracks = new Track[sources.Count];
+        _names = new string[sources.Count];
+        var total = 0;
+
+        for (var index = 0; index < sources.Count; index++)
+        {
+            CharacterPose.Track source = sources[index];
+            _names[index] = source.Name;
+            _tracks[index] = new Track(total, source.KeyCount);
+            total += source.KeyCount;
+        }
+
+        _keys = new CharacterPose.QuaternionKey[total];
+        var next = 0;
+
+        foreach (CharacterPose.Track source in sources)
+        {
+            for (var index = 0; index < source.KeyCount; index++)
+            {
+                CharacterPose.QuaternionKey key = CharacterPose.ReadQuaternionKey(bytes.AsSpan(source.KeyOffset(index)));
+                _keys[next++] = key with { Rotation = key.Rotation.Normalized() };
+            }
+        }
+
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digest.AppendData(MemoryMarshal.AsBytes(_tracks.AsSpan()));
+        digest.AppendData(MemoryMarshal.AsBytes(_keys.AsSpan()));
+        _digest = digest.GetHashAndReset();
         Locomotion = locomotion;
         _current = Start(locomotion.Standing);
     }
+
+    internal float StandingPhaseDegrees { get; set; }
 
     internal OriginalCampusClips Locomotion { get; }
     internal int CurrentSlot => _current.Slot;
@@ -117,22 +135,25 @@ internal sealed class CampusMotion
             throw new InvalidDataException("Unsupported campus avatar animation format.");
 
         var clips = new CharacterPose.ClipFields[CharacterPose.ClipCount];
-        for (int slot = 0; slot < clips.Length; slot++)
+
+        for (var slot = 0; slot < clips.Length; slot++)
             clips[slot] = CharacterPose.ReadClip(animationBytes, slot);
 
-        var requested = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
-        var defaults = OriginalPersonalityCatalog.DefaultCampusClips;
+        OriginalCampusClips requested = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
+        OriginalCampusClips defaults = OriginalPersonalityCatalog.DefaultCampusClips;
         int standing = CharacterPose.IsClipIndex(requested.Standing) && CanStand(clips[requested.Standing]) ? requested.Standing : defaults.Standing;
         int walking = HasMotion(clips[requested.Walking]) ? requested.Walking : defaults.Walking;
         int running = HasMotion(clips[requested.Running]) ? requested.Running : defaults.Running;
+
         if (!CanStand(clips[standing]) || !HasMotion(clips[walking]))
             throw new InvalidDataException("Invalid campus idle or walk animation bounds.");
 
         if (!HasMotion(clips[running]))
             running = walking;
 
-        var tracks = new List<BoneTrack>();
-        foreach (var track in CharacterPose.ReadTracks(animationBytes, 0, "Invalid campus animation track count."))
+        var tracks = new List<CharacterPose.Track>();
+
+        foreach (CharacterPose.Track track in CharacterPose.ReadTracks(animationBytes, 0, "Invalid campus animation track count."))
         {
             if (!boneNames.Contains(track.Name))
                 continue;
@@ -140,31 +161,42 @@ internal sealed class CampusMotion
             if (track.TransformEncoding != CharacterPose.TrackMode.Quaternion)
                 throw new InvalidDataException($"Unsupported campus animation track mode for '{track.Name}'.");
 
-            var keys = new CharacterPose.QuaternionKey[track.KeyCount];
-            for (int index = 0; index < keys.Length; index++)
-            {
-                var key = CharacterPose.ReadQuaternionKey(animationBytes.AsSpan(track.KeyOffset(index)));
-                keys[index] = key with { Rotation = key.Rotation.Normalized() };
-            }
-
-            tracks.Add(new(track.Name, keys));
+            tracks.Add(track);
         }
 
         if (tracks.Count == 0)
             throw new InvalidDataException("The campus animation does not match its body rig.");
 
-        return new(clips, new(standing, walking, running), [.. tracks]);
+        return new CampusMotion(clips, new OriginalCampusClips(standing, walking, running), tracks, animationBytes);
     }
 
-    internal void Bind(Skeleton3D rig, string rigPrefix)
+    internal unsafe void Bind(CharacterSkeleton rig, string rigPrefix)
     {
-        _rig = rig;
-        _heldFrame = float.NaN;
-        _bones = new int[_tracks.Length];
-        for (int index = 0; index < _tracks.Length; index++)
-            _bones[index] = rig.FindBone(_tracks[index].Name);
+        _rig = rig.Handle;
+        var indices = new int[_tracks.Length];
 
-        _spineIndex = rig.FindBone(rigPrefix + "_N_spin");
+        for (var index = 0; index < indices.Length; index++)
+            indices[index] = rig.FindBone(_names[index]);
+
+        fixed (CharacterPose.QuaternionKey* keys = _keys)
+        {
+            fixed (Track* tracks = _tracks)
+            {
+                fixed (int* bones = indices)
+                {
+                    fixed (byte* digest = _digest)
+                    {
+                        var binding = new Binding((nint)keys, (nint)tracks, (nint)bones, (nint)digest, _keys.Length, rig.FindBone(rigPrefix + "_N_spin"));
+                        rig.Send(CharacterSkeleton.Command.BindCampus, indices.Length, &binding);
+                    }
+                }
+            }
+        }
+
+        _tracks = [];
+        _keys = [];
+        _names = [];
+        _digest = [];
     }
 
     internal bool Select(int slot)
@@ -184,10 +216,7 @@ internal sealed class CampusMotion
         StandingPhaseDegrees = previous.StandingPhaseDegrees;
     }
 
-    internal CampusMotionCheckpoint CaptureCheckpoint()
-    {
-        return new(_current, _pending, _fadeElapsedMilliseconds, StandingPhaseDegrees);
-    }
+    internal CampusMotionCheckpoint CaptureCheckpoint() => new(_current, _pending, _fadeElapsedMilliseconds, StandingPhaseDegrees);
 
     internal void RestoreCheckpoint(CampusMotionCheckpoint checkpoint)
     {
@@ -195,16 +224,17 @@ internal sealed class CampusMotion
         _pending = checkpoint.Pending;
         _fadeElapsedMilliseconds = checkpoint.FadeElapsedMilliseconds;
         StandingPhaseDegrees = checkpoint.StandingPhaseDegrees;
-        ApplyPose(0);
+        Submit([PreparePose(0)]);
     }
 
-    internal void Advance(uint milliseconds, float rate)
+    internal FrameRequest Advance(uint milliseconds, float rate)
     {
         if (_pending is { } pending)
         {
             _current = ClampToEndpoint(AdvanceFrame(_current, milliseconds, rate));
             _pending = ClampToEndpoint(AdvanceFrame(pending, milliseconds, rate));
             _fadeElapsedMilliseconds += milliseconds;
+
             if (_fadeElapsedMilliseconds >= _clips[_current.Slot].FadeMilliseconds)
             {
                 _current = _pending.Value;
@@ -216,13 +246,10 @@ internal sealed class CampusMotion
             AdvanceCurrent(milliseconds, rate);
         }
 
-        ApplyPose(milliseconds);
+        return PreparePose(milliseconds);
     }
 
-    internal float GestureDuration(CampusGesture gesture)
-    {
-        return GestureDuration(_clips[(int)gesture]);
-    }
+    internal float GestureDuration(CampusGesture gesture) => GestureDuration(_clips[(int)gesture]);
 
     internal static float ReadGestureDuration(byte[]? animationBytes, CampusGesture gesture)
     {
@@ -232,21 +259,11 @@ internal sealed class CampusMotion
         return GestureDuration(CharacterPose.ReadClip(animationBytes, (int)gesture));
     }
 
-    private static bool HasBounds(CharacterPose.ClipFields clip)
-    {
-        return float.IsFinite(clip.Duration) && float.IsFinite(clip.StartFrame) && float.IsFinite(clip.EndFrame) &&
-            clip.Duration >= 0 && clip.StartFrame >= 0 && clip.EndFrame >= clip.StartFrame;
-    }
+    private static bool HasBounds(CharacterPose.ClipFields clip) => float.IsFinite(clip.Duration) && float.IsFinite(clip.StartFrame) && float.IsFinite(clip.EndFrame) && clip.Duration >= 0 && clip.StartFrame >= 0 && clip.EndFrame >= clip.StartFrame;
 
-    private static bool HasMotion(CharacterPose.ClipFields clip)
-    {
-        return HasBounds(clip) && clip.Duration > 0 && clip.EndFrame > clip.StartFrame;
-    }
+    private static bool HasMotion(CharacterPose.ClipFields clip) => HasBounds(clip) && clip.Duration > 0 && clip.EndFrame > clip.StartFrame;
 
-    private static bool CanStand(CharacterPose.ClipFields clip)
-    {
-        return HasMotion(clip) || HasBounds(clip) && clip.StartFrame == clip.EndFrame && (clip.StartFrame > 0 || clip.Duration > 0);
-    }
+    private static bool CanStand(CharacterPose.ClipFields clip) => HasMotion(clip) || (HasBounds(clip) && clip.StartFrame == clip.EndFrame && (clip.StartFrame > 0 || clip.Duration > 0));
 
     private static float GestureDuration(CharacterPose.ClipFields clip)
     {
@@ -258,14 +275,15 @@ internal sealed class CampusMotion
 
     private Playback Start(int slot)
     {
-        var clip = _clips[slot];
+        CharacterPose.ClipFields clip = _clips[slot];
 
-        return new(slot, clip.Reverse ? clip.EndFrame : clip.StartFrame);
+        return new Playback(slot, clip.Reverse ? clip.EndFrame : clip.StartFrame);
     }
 
     private Playback AdvanceFrame(Playback playback, uint milliseconds, float rate)
     {
-        var clip = _clips[playback.Slot];
+        CharacterPose.ClipFields clip = _clips[playback.Slot];
+
         if (clip.Duration == 0)
             return playback;
 
@@ -277,7 +295,8 @@ internal sealed class CampusMotion
     private void AdvanceCurrent(uint milliseconds, float rate)
     {
         _current = AdvanceFrame(_current, milliseconds, rate);
-        var clip = _clips[_current.Slot];
+        CharacterPose.ClipFields clip = _clips[_current.Slot];
+
         if (clip.Reverse ? _current.Frame >= clip.StartFrame : _current.Frame <= clip.EndFrame)
             return;
 
@@ -317,72 +336,39 @@ internal sealed class CampusMotion
 
     private Playback ClampToEndpoint(Playback playback)
     {
-        var clip = _clips[playback.Slot];
+        CharacterPose.ClipFields clip = _clips[playback.Slot];
 
-        return clip.Reverse ? playback with { Frame = Math.Max(playback.Frame, clip.StartFrame) }
-            : playback with { Frame = Math.Min(playback.Frame, clip.EndFrame) };
+        return clip.Reverse ? playback with { Frame = Math.Max(playback.Frame, clip.StartFrame) } : playback with { Frame = Math.Min(playback.Frame, clip.EndFrame) };
     }
 
-    private void ApplyPose(uint milliseconds)
+    private FrameRequest PreparePose(uint milliseconds)
     {
-        var clip = _clips[_current.Slot];
+        CharacterPose.ClipFields clip = _clips[_current.Slot];
         bool breathes = _current.Slot is >= FirstStandingSlot and <= LastStandingSlot;
+
         if (breathes)
         {
             StandingPhaseDegrees += milliseconds * DegreesPerMillisecond;
+
             if (StandingPhaseDegrees > FullRotationDegrees)
                 StandingPhaseDegrees = 0;
         }
 
         float spineOffset = breathes ? BreathingAmplitude * Mathf.Cos(Mathf.DegToRad(StandingPhaseDegrees)) : 0;
-        if (_pending is null && clip.StartFrame == clip.EndFrame)
-        {
-            ApplyHeldPose(breathes, spineOffset);
-            return;
-        }
+        bool held = _pending is null && clip.StartFrame == clip.EndFrame;
 
-        var pending = _pending;
-        float weight = pending.HasValue ? FadeWeight(clip) : 0;
-        for (int index = 0; index < _bones.Length; index++)
-        {
-            if (_bones[index] < 0)
-                continue;
-
-            var keys = _tracks[index].Keys;
-            var pose = Sample(keys, _current.Frame);
-            if (pending is { } next)
-                pose = pose.InterpolateWith(Sample(keys, next.Frame), weight);
-
-            if (breathes && _bones[index] == _spineIndex)
-                pose = pose.TranslatedLocal(Vector3.Up * spineOffset);
-
-            _rig.SetBonePose(_bones[index], pose);
-        }
+        return new FrameRequest(_rig, _current.Frame, _pending.GetValueOrDefault().Frame, _pending.HasValue ? FadeWeight(clip) : 0, spineOffset, _pending.HasValue ? 1 : 0, held ? 1 : 0);
     }
 
-    private void ApplyHeldPose(bool breathes, float spineOffset)
+    internal static unsafe void Submit(ReadOnlySpan<FrameRequest> frames)
     {
-        var poses = _heldPose ??= new Transform3D[_bones.Length];
-        if (_heldFrame != _current.Frame)
+        if (frames.IsEmpty)
+            return;
+
+        fixed (FrameRequest* start = frames)
         {
-            for (int index = 0; index < _bones.Length; index++)
-                if (_bones[index] >= 0)
-                    poses[index] = Sample(_tracks[index].Keys, _current.Frame);
-
-            _heldFrame = _current.Frame;
-        }
-
-        for (int index = 0; index < _bones.Length; index++)
-        {
-            int bone = _bones[index];
-            if (bone < 0)
-                continue;
-
-            var pose = poses[index];
-            if (breathes && bone == _spineIndex)
-                pose = pose.TranslatedLocal(Vector3.Up * spineOffset);
-
-            _rig.SetBonePose(bone, pose);
+            if (NativeAnimation.Joint(new CharacterSkeleton.Request(0, CharacterSkeleton.Command.Campus, frames.Length, 0, (nint)start)) < 0)
+                throw new InvalidOperationException("Invalid campus motion binding.");
         }
     }
 
@@ -396,29 +382,20 @@ internal sealed class CampusMotion
             FadeEasing.QuadraticIn => fraction * fraction,
             FadeEasing.QuadraticOut => (2 - fraction) * fraction,
             FadeEasing.Cosine => (1 - Mathf.Cos(Mathf.Pi * fraction)) * 0.5f,
-            _ => fraction,
+            _ => fraction
         };
     }
 
-    private static Transform3D Sample(CharacterPose.QuaternionKey[] keys, float frame)
+    private enum FadeEasing : byte
     {
-        int lower = 0;
-        int upper = keys.Length - 1;
-        while (lower + 1 < upper)
-        {
-            int middle = (lower + upper) / 2;
-            if (keys[middle].Frame < frame)
-                lower = middle;
-            else
-                upper = middle;
-        }
-
-        var first = keys[lower];
-        var last = keys[upper];
-        float blend = first.Frame == last.Frame ? 0 : Mathf.Clamp((frame - first.Frame) / (last.Frame - first.Frame), 0, 1);
-        var rotation = first.Rotation.Slerp(last.Rotation, blend).Normalized();
-        var scale = first.Scale.Lerp(last.Scale, blend);
-
-        return new(new Basis(rotation) * Basis.FromScale(scale), first.Position.Lerp(last.Position, blend));
+        Linear = 0,
+        QuadraticIn = 1,
+        QuadraticOut = 2,
+        Cosine = 3
     }
+
+    internal readonly record struct Playback(int Slot, float Frame, int Loops = 0);
+    private readonly record struct Track(int Start, int Count);
+    private readonly record struct Binding(nint Keys, nint Tracks, nint Bones, nint Digest, int KeyCount, int Spine);
+    internal readonly record struct FrameRequest(ulong Rig, float Frame, float Incoming, float Weight, float Offset, int Blend, int Held);
 }

@@ -11,18 +11,9 @@ internal partial class EncounterSubtitles : Control
     private const int FontSize = 22;
     private const int OutlineSize = 4;
 
-    private sealed record Caption(AudioStreamPlayer Player, string Text, string SpeakerName, Label Label)
-    {
-        internal Timer? LoopTimer { get; init; }
-    }
-
     private readonly List<Caption> _captions = [];
-    private readonly VBoxContainer _rows = new()
-    {
-        Name = "Lines",
-        Alignment = BoxContainer.AlignmentMode.End,
-        MouseFilter = MouseFilterEnum.Ignore
-    };
+
+    private readonly VBoxContainer _rows = new() { Name = "Lines", Alignment = BoxContainer.AlignmentMode.End, MouseFilter = MouseFilterEnum.Ignore };
 
     public override void _Ready()
     {
@@ -43,34 +34,32 @@ internal partial class EncounterSubtitles : Control
         if (text is null)
         {
             Clear(player);
+
             return;
         }
 
         int previous = _captions.FindIndex(caption => caption.Player == player);
+
         if (previous >= 0)
             RemoveCaption(previous);
 
-        var label = new Label
-        {
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            MouseFilter = MouseFilterEnum.Ignore
-        };
+        var label = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
         label.AddThemeFontSizeOverride("font_size", FontSize);
         label.AddThemeColorOverride("font_color", new Color("fff8ed"));
         label.AddThemeColorOverride("font_outline_color", Colors.Black);
         label.AddThemeConstantOverride("outline_size", OutlineSize);
         _rows.AddChild(label);
         Timer? loopTimer = null;
+
         if (loop)
         {
-            loopTimer = new() { OneShot = true, IgnoreTimeScale = true };
+            loopTimer = new Timer { OneShot = true, IgnoreTimeScale = true };
             AddChild(loopTimer);
             loopTimer.Timeout += () => Clear(player);
             loopTimer.Start(player.Stream.GetLength() / player.PitchScale);
         }
 
-        _captions.Add(new(player, text, speakerName, label) { LoopTimer = loopTimer });
+        _captions.Add(new Caption(player, text, speakerName, label) { LoopTimer = loopTimer });
         RefreshText();
         SetProcess(true);
     }
@@ -78,6 +67,7 @@ internal partial class EncounterSubtitles : Control
     internal void Clear(AudioStreamPlayer player)
     {
         int index = _captions.FindIndex(caption => caption.Player == player);
+
         if (index < 0)
             return;
 
@@ -93,10 +83,12 @@ internal partial class EncounterSubtitles : Control
 
     public override void _Process(double delta)
     {
-        bool changed = false;
+        var changed = false;
+
         for (int index = _captions.Count - 1; index >= 0; index--)
         {
-            var caption = _captions[index];
+            Caption caption = _captions[index];
+
             if (!caption.Player.HasStreamPlayback())
             {
                 RemoveCaption(index);
@@ -114,10 +106,11 @@ internal partial class EncounterSubtitles : Control
 
     private void RemoveCaption(int index)
     {
-        var caption = _captions[index];
+        Caption caption = _captions[index];
         _captions.RemoveAt(index);
         _rows.RemoveChild(caption.Label);
         caption.Label.QueueFree();
+
         if (caption.LoopTimer is { } timer)
         {
             timer.Stop();
@@ -137,7 +130,12 @@ internal partial class EncounterSubtitles : Control
 
     private void RefreshText()
     {
-        foreach (var caption in _captions)
+        foreach (Caption caption in _captions)
             caption.Label.Text = _captions.Count > 1 ? $"{caption.SpeakerName}: {caption.Text}" : caption.Text;
+    }
+
+    private sealed record Caption(AudioStreamPlayer Player, string Text, string SpeakerName, Label Label)
+    {
+        internal Timer? LoopTimer { get; init; }
     }
 }

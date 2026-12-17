@@ -1,7 +1,7 @@
-using Godot;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Creator.Rendering;
 using AAReborn.Storage.Cards;
+using Godot;
 
 namespace AAReborn.Ui.Creator;
 
@@ -13,15 +13,20 @@ public partial class CreatorScreen
     private const int SavePanelHalfWidth = 210;
     private const int SavePanelHalfHeight = 62;
     private const int SaveContentSeparation = 12;
-    private static readonly Vector2I PhotoPromptSize = new(320, 0);
     private const int SavePercentageOutlineSize = 3;
+    private static readonly Vector2I PhotoPromptSize = new(320, 0);
     private static readonly Vector2I NewCharacterDialogSize = new(200, 48);
     private static readonly Vector2 SaveProgressMinimumSize = new(380, 22);
+    private readonly List<(BaseButton Button, bool Disabled)> _saveButtonStates = [];
     private CardSheet? _cardSheet;
+    private ColorRect? _saveOverlay;
+    private ProgressBar? _saveProgress;
+    private Label? _saveStage;
+    private bool _saving;
 
     private void OpenNew()
     {
-        var sheet = OpenCardSheet("New character", NewCharacterDialogSize, dismissText: null);
+        CardSheet sheet = OpenCardSheet("New character", NewCharacterDialogSize, null);
         var choices = new HBoxContainer();
         choices.AddThemeConstantOverride("separation", PropertiesSeparation);
         sheet.Content.AddChild(choices);
@@ -34,7 +39,7 @@ public partial class CreatorScreen
         {
             try
             {
-                CreatorDocument newDocument = CreatorDocument.New(gender);
+                var newDocument = CreatorDocument.New(gender);
                 LoadDocument(newDocument, null);
                 close();
             }
@@ -44,20 +49,8 @@ public partial class CreatorScreen
             }
         }
 
-        var male = new Button
-        {
-            Text = "Male",
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            CustomMinimumSize = new(0, CreatorControlHeight)
-        };
-        var female = new Button
-        {
-            Text = "Female",
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            CustomMinimumSize = new(0, CreatorControlHeight)
-        };
+        var male = new Button { Text = "Male", SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+        var female = new Button { Text = "Female", SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
         choices.AddChild(male);
         choices.AddChild(female);
         male.Pressed += () => Create(0);
@@ -76,9 +69,10 @@ public partial class CreatorScreen
 
     internal static Button DialogAction(CardSheet sheet, string label)
     {
-        var button = new Button { Text = label, CustomMinimumSize = new(0, CreatorControlHeight) };
+        var button = new Button { Text = label, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
         button.ThemeTypeVariation = AccentButtonTheme;
         sheet.Actions.AddChild(button);
+
         return button;
     }
 
@@ -96,15 +90,17 @@ public partial class CreatorScreen
 
     internal static StyleBoxFlat DialogPanel()
     {
-        var panel = Chrome();
+        StyleBoxFlat panel = Chrome();
         panel.SetContentMarginAll(InspectorPadding);
+
         return panel;
     }
 
     private CardSheet OpenCardSheet(string title, Vector2I minimumSize, string? dismissText = "Cancel", bool photoPrompt = false)
     {
-        var popover = _creatorPopover;
-        _cardSheet = CharacterCardBrowser.OpenSheet(this, new(title, minimumSize, dismissText, photoPrompt), ClosedSheet);
+        Control? popover = _creatorPopover;
+        _cardSheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions(title, minimumSize, dismissText, photoPrompt), ClosedSheet);
+
         if (popover is not null)
             popover.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
 
@@ -114,6 +110,7 @@ public partial class CreatorScreen
         {
             if (popover is not null && IsInstanceValid(popover) && popover == _creatorPopover)
                 popover.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled;
+
             _cardSheet = null;
         }
     }
@@ -121,12 +118,14 @@ public partial class CreatorScreen
     private async void Save(bool asNew)
     {
         _history.EndGesture();
+
         if (!Document.HasSaveName)
         {
             ShowError("Enter a character name before saving.");
 
             return;
         }
+
         if (_saving || _cardSheet is not null)
             return;
 
@@ -134,38 +133,38 @@ public partial class CreatorScreen
         RecordPhotoStep();
         CommitPhotoImages();
         BeginSaveProgress();
+
         try
         {
-            var document = Document.Clone();
-            var sourceImages = await CreatorCardRenderer.PrepareForSave(
-                this,
-                document,
-                new(_useCase, _automaticPreviews),
-                progress: UpdateSaveProgress);
+            CreatorDocument document = Document.Clone();
+            CreatorCardRenderer.Images sourceImages = await CreatorCardRenderer.PrepareForSave(this, document, new CreatorCardRenderer.RenderOptions(_useCase, _automaticPreviews), UpdateSaveProgress);
+
             if (!IsInstanceValid(this) || !IsInsideTree())
-            {
                 return;
-            }
 
             string savedPath = CreatorCardFile.SaveFromEditor(document, _savePath, asNew);
             UpdateSaveProgress(SaveProgressMaximum, "Card saved");
+
             // Change the document only after a successful atomic write.
-            _history.Change(
-                d =>
-                {
-                    d.Id = document.Id;
-                    d.Cover = sourceImages.Cover;
-                    d.Portrait = sourceImages.Portrait;
-                });
+            _history.Change(d =>
+            {
+                d.Id = document.Id;
+                d.Cover = sourceImages.Cover;
+                d.Portrait = sourceImages.Portrait;
+            });
+
             _savePath = savedPath;
             _history.MarkSaved();
+
             if (_photoPanel is not null)
             {
                 RememberPhotoImages();
                 RefreshShotThumbnail();
+
                 if (_photoSteps.Count > 0)
                     _photoSteps[_photoStep] = _photoSteps[_photoStep] with { Cover = Document.Cover, Portrait = Document.Portrait };
             }
+
             RefreshHistory();
             SetStatus($"Saved {Path.GetFileName(savedPath)}");
         }
@@ -180,37 +179,20 @@ public partial class CreatorScreen
             EndSaveProgress();
         }
     }
-    private bool _saving;
-    private ColorRect? _saveOverlay;
-    private ProgressBar? _saveProgress;
-    private Label? _saveStage;
-    private readonly List<(BaseButton Button, bool Disabled)> _saveButtonStates = [];
 
     private void BeginSaveProgress()
     {
         GetViewport().GuiReleaseFocus();
         _voicePreview.Stop();
         _saveButtonStates.Clear();
-        foreach (var button in FindChildren(
-            "*",
-            "BaseButton",
-            true,
-            false).OfType<BaseButton>())
+
+        foreach (BaseButton button in FindChildren("*", "BaseButton", true, false).OfType<BaseButton>())
         {
             _saveButtonStates.Add((button, button.Disabled));
             button.Disabled = true;
         }
-        _saveOverlay = new ColorRect
-        {
-            Name = "SaveProgressOverlay",
-            Color = new Color(
-                0,
-                0,
-                0,
-                ModalOverlayOpacity),
-            MouseFilter = MouseFilterEnum.Stop,
-            ZIndex = ModalOverlayZIndex
-        };
+
+        _saveOverlay = new ColorRect { Name = "SaveProgressOverlay", Color = new Color(0, 0, 0, ModalOverlayOpacity), MouseFilter = MouseFilterEnum.Stop, ZIndex = ModalOverlayZIndex };
         AddChild(_saveOverlay);
         _saveOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var panel = new PanelContainer();
@@ -227,14 +209,7 @@ public partial class CreatorScreen
         Text(content, "Saving character", TitleFontSize);
         _saveStage = Text(content, "Preparing character card…");
         _saveStage.Modulate = Muted;
-        _saveProgress = new ProgressBar
-        {
-            CustomMinimumSize = SaveProgressMinimumSize,
-            MinValue = 0,
-            MaxValue = SaveProgressMaximum,
-            ShowPercentage = true,
-            AccessibilityName = "Character save progress"
-        };
+        _saveProgress = new ProgressBar { CustomMinimumSize = SaveProgressMinimumSize, MinValue = 0, MaxValue = SaveProgressMaximum, ShowPercentage = true, AccessibilityName = "Character save progress" };
         ProgressBar backgroundProgress = _saveProgress;
         StringName backgroundStyleName = "background";
         StyleBox backgroundStyle = Box(SectionBody);
@@ -252,9 +227,7 @@ public partial class CreatorScreen
     private void UpdateSaveProgress(float percent, string stageText)
     {
         if (_saveProgress is null || !IsInstanceValid(_saveProgress))
-        {
             return;
-        }
 
         _saveProgress.Value = percent;
         _saveStage!.Text = stageText;
@@ -262,26 +235,22 @@ public partial class CreatorScreen
 
     private void EndSaveProgress()
     {
-        foreach (var (button, disabled) in _saveButtonStates)
+        foreach ((BaseButton button, bool disabled) in _saveButtonStates)
         {
             if (IsInstanceValid(button))
-            {
                 button.Disabled = disabled;
-            }
         }
 
         _saveButtonStates.Clear();
+
         if (_saveOverlay is not null && IsInstanceValid(_saveOverlay))
-        {
             _saveOverlay.QueueFree();
-        }
 
         _saveOverlay = null;
         _saveProgress = null;
         _saveStage = null;
+
         if (IsInsideTree())
-        {
             RefreshHistory();
-        }
     }
 }

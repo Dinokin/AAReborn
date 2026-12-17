@@ -8,8 +8,8 @@ public partial class CreatorScreen
     private const int PopoverGap = 12;
     private const int PopoverPadding = 8;
     private Control? _creatorPopover;
-    private Button? _popoverTrigger;
     private FocusBehaviorRecursiveEnum _popoverFocusBehavior;
+    private Button? _popoverTrigger;
 
     private float InspectorPopoverTop => _inspectorPanel.Position.Y + _sectionTabs.Position.Y;
 
@@ -20,15 +20,11 @@ public partial class CreatorScreen
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         _popoverTrigger = trigger;
         trigger.SetPressedNoSignal(true);
-        var overlay = new Control
-        {
-            Name = "CreatorPopoverOverlay",
-            MouseFilter = MouseFilterEnum.Stop,
-            FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled
-        };
+        var overlay = new Control { Name = "CreatorPopoverOverlay", MouseFilter = MouseFilterEnum.Stop, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
         _creatorPopover = overlay;
         AddChild(overlay);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
         overlay.GuiInput += input =>
         {
             if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle })
@@ -43,13 +39,8 @@ public partial class CreatorScreen
 
     internal static VBoxContainer PopulateEditorPopover(Control overlay, Control inspector, Vector2 popoverSize, float top)
     {
-        var panel = new PanelContainer
-        {
-            Name = "CreatorPopover",
-            Size = popoverSize,
-            MouseFilter = MouseFilterEnum.Stop
-        };
-        var style = Box(Surface, ControlBorder);
+        var panel = new PanelContainer { Name = "CreatorPopover", Size = popoverSize, MouseFilter = MouseFilterEnum.Stop };
+        StyleBoxFlat style = Box(Surface, ControlBorder);
         panel.AddThemeStyleboxOverride("panel", style);
         overlay.AddChild(panel);
         float maximumX = overlay.Size.X - popoverSize.X - PopoverInset;
@@ -57,7 +48,7 @@ public partial class CreatorScreen
         float desiredX = inspector.Position.X - popoverSize.X - PopoverGap;
         float x = Mathf.Clamp(desiredX, PopoverInset, maximumX);
         float y = Mathf.Clamp(top, PopoverInset, maximumY);
-        panel.Position = new(x, y);
+        panel.Position = new Vector2(x, y);
 
         var margin = new MarginContainer();
         margin.AddThemeConstantOverride("margin_left", PopoverPadding);
@@ -75,35 +66,30 @@ public partial class CreatorScreen
     private void CloseCreatorPopover(bool restoreFocus = true, bool hideFocus = false)
     {
         if (_creatorPopover is not { } overlay)
-        {
             return;
-        }
 
         _creatorPopover = null;
         FocusBehaviorRecursive = _popoverFocusBehavior;
         _thumbnailGeneration++;
         _thumbnailWorker?.ReplaceRequests([]);
-        _catalogThumbnails.RemoveAll(
-            thumbnail => overlay.IsAncestorOf(thumbnail.Button));
-        _catalogScrolls.RemoveWhere(
-            scroll => overlay.IsAncestorOf(scroll));
-        _continuousControls.RemoveAll(
-            control => !IsInstanceValid(control) || overlay.IsAncestorOf(control));
+        _catalogThumbnails.RemoveAll(thumbnail => overlay.IsAncestorOf(thumbnail.Button));
+        _catalogScrolls.RemoveWhere(scroll => overlay.IsAncestorOf(scroll));
+        _continuousControls.RemoveAll(control => !IsInstanceValid(control) || overlay.IsAncestorOf(control));
         overlay.Hide();
         RemoveChild(overlay);
         overlay.QueueFree();
         EndContinuousEdit();
         ScheduleCatalogThumbnails();
 
-        var trigger = _popoverTrigger;
+        Button? trigger = _popoverTrigger;
         _popoverTrigger = null;
+
         if (trigger is not null && IsInstanceValid(trigger) && trigger.IsInsideTree() && !trigger.IsQueuedForDeletion())
         {
             trigger.SetPressedNoSignal(false);
+
             if (restoreFocus)
-            {
                 trigger.GrabFocus(hideFocus);
-            }
         }
     }
 }

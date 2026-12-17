@@ -6,50 +6,19 @@ internal sealed partial class CampusSocialState
 {
     //5745E0 uses common contact eligibility for39..43.470E10 widget visibility
     //does not constrain the native NPC operation selected by PPX coefficients.
-    internal bool CanResolveNpcRomance(
-        int action,
-        int initiator,
-        int recipient,
-        int conversationRoom)
-    {
-        return action is >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp && initiator != recipient && _actors.ContainsKey(initiator) &&
-        _actors.ContainsKey(recipient) && (action != (int)CampusAction.RecruitToClub || conversationRoom >= 0) &&
-        !HasFightIgnoreHistory(recipient, initiator) && GetRomanceRules() is not null && GetRules() is not null;
-    }
+    internal bool CanResolveNpcRomance(int action, int initiator, int recipient, int conversationRoom) => action is >= (int)CampusAction.RecruitToClub and <= (int)CampusAction.BreakUp && initiator != recipient && _actors.ContainsKey(initiator) && _actors.ContainsKey(recipient) && (action != (int)CampusAction.RecruitToClub || conversationRoom >= 0) && !HasFightIgnoreHistory(recipient, initiator) && GetRomanceRules() is not null && GetRules() is not null;
 
-    internal CampusSocialOutcome? ResolveNpcRomance(
-        int action,
-        int initiator,
-        int recipient,
-        ClassData details,
-        int conversationRoom,
-        Func<int> draw,
-        Action<CampusSocialOutcome>? beforeEffects = null)
+    internal CampusSocialOutcome? ResolveNpcRomance(int action, int initiator, int recipient, ClassData details, int conversationRoom, Func<int> draw, Action<CampusSocialOutcome>? beforeEffects = null)
     {
-        if (!CanResolveNpcRomance(
-            action,
-            initiator,
-            recipient,
-            conversationRoom))
-        {
+        if (!CanResolveNpcRomance(action, initiator, recipient, conversationRoom))
             return null;
-        }
 
         RecordPublicPairContact(_actors[initiator], _actors[recipient]);
 
-        return ResolveRomanceCore(
-            action,
-            initiator,
-            recipient,
-            details,
-            conversationRoom,
-            draw,
-            outcome =>
-            {
-                beforeEffects?.Invoke(outcome);
-                RecordPublicPairContact(_actors[initiator], _actors[recipient]);
-            },
-            playerResponseOverride: null,
-            nativeNpc: true);
+        return ResolveRomanceCore(action, initiator, recipient, details, conversationRoom, draw, outcome =>
+        {
+            beforeEffects?.Invoke(outcome);
+            RecordPublicPairContact(_actors[initiator], _actors[recipient]);
+        }, null, true);
     }
 }

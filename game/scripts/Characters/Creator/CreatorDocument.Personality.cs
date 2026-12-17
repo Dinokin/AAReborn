@@ -6,23 +6,11 @@ namespace AAReborn.Characters.Creator;
 internal sealed partial class CreatorDocument
 {
     // Null retains the imported value in older AAReborn cards without these properties.
-    public string? LoverItem
-    {
-        get;
-        set;
-    }
+    public string? LoverItem { get; set; }
 
-    public string? FriendItem
-    {
-        get;
-        set;
-    }
+    public string? FriendItem { get; set; }
 
-    public string? SexualItem
-    {
-        get;
-        set;
-    }
+    public string? SexualItem { get; set; }
 
     internal string GetItem(CreatorItem item)
     {
@@ -39,9 +27,7 @@ internal sealed partial class CreatorDocument
         }
 
         if (ImportedCard.Length == 0)
-        {
             return "";
-        }
 
         return RosterCard.ReadCreatorItem(ImportedCard, item);
     }
@@ -53,7 +39,7 @@ internal sealed partial class CreatorDocument
             CreatorItem.Lover => LoverItem,
             CreatorItem.Friend => FriendItem,
             CreatorItem.Sexual => SexualItem,
-            _ => null,
+            _ => null
         };
     }
 
@@ -61,10 +47,9 @@ internal sealed partial class CreatorDocument
     {
         string itemName = CreatorPersonality.RandomItem(item);
         string ownerName = Family + Given;
+
         if (ownerName.Length == 0)
-        {
             return itemName;
-        }
 
         return ownerName + "'s " + itemName;
     }
@@ -73,32 +58,33 @@ internal sealed partial class CreatorDocument
     {
         int characterCount = itemText.EnumerateRunes().Count();
         ReadOnlySpan<char> invalidCharacters = ['\0', '\r', '\n'];
-        var text = itemText.AsSpan();
+        ReadOnlySpan<char> text = itemText.AsSpan();
+
         if (characterCount > CreatorPersonality.MaximumItemCharacters || text.IndexOfAny(invalidCharacters) >= 0)
-        {
             throw new InvalidDataException("Invalid character item text.");
-        }
     }
 
     internal void SetItem(CreatorItem item, string itemText)
     {
         ArgumentNullException.ThrowIfNull(itemText);
         ValidateItemText(itemText);
+
         if (itemText == GetItem(item))
-        {
             return;
-        }
 
         switch (item)
         {
             case CreatorItem.Lover:
                 LoverItem = itemText;
+
                 break;
             case CreatorItem.Friend:
                 FriendItem = itemText;
+
                 break;
             case CreatorItem.Sexual:
                 SexualItem = itemText;
+
                 break;
         }
     }

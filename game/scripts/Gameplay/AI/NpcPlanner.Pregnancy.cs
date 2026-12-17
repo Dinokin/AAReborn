@@ -9,12 +9,10 @@ internal sealed partial class NpcPlanner
 
     private static bool CanPlanPregnancyReveal(int speakerSeat, IReadOnlyList<NpcCandidate> targets, CampusSocialState social)
     {
-        foreach (var candidate in targets)
+        foreach (NpcCandidate candidate in targets)
         {
             if (social.PregnancyReveal(speakerSeat, candidate.Seat) is not null)
-            {
                 return true;
-            }
         }
 
         return false;

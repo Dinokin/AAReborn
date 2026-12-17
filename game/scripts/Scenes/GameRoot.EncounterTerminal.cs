@@ -1,5 +1,5 @@
-using Godot;
 using AAReborn.Gameplay;
+using Godot;
 
 namespace AAReborn.Scenes;
 
@@ -26,6 +26,7 @@ public partial class GameRoot
             }
 
             ReturnFromCampus();
+
             if (dayAdvanced)
                 return;
 
@@ -38,12 +39,7 @@ public partial class GameRoot
         {
             double duration = returnToTitle ? endingFadeSeconds : attackFade ? 0 : nextDayFadeSeconds;
             double revealDuration = returnToTitle ? endingFadeSeconds : dayRevealSeconds;
-            FadeTo(
-                Complete,
-                null,
-                tint: tint,
-                duration: duration,
-                revealDuration: revealDuration);
+            FadeTo(Complete, null, tint, duration, revealDuration);
         }
 
         if (!_fade.Visible)
@@ -59,9 +55,7 @@ public partial class GameRoot
             void WhenRevealed()
             {
                 if (_fade.Visible)
-                {
                     return;
-                }
 
                 _fade.VisibilityChanged -= WhenRevealed;
                 Transition();

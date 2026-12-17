@@ -1,4 +1,6 @@
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.AI;
@@ -8,89 +10,55 @@ internal sealed partial class NpcPlanner
     private static bool CanSelectAbout(int actionId, int recipient, int chosen, PlanningInputs inputs)
     {
         int actorSeat = inputs.Actor.Seat;
-        var social = inputs.Social;
+        CampusSocialState social = inputs.Social;
+
         return actionId switch
         {
-            (int)CampusAction.AskToIgnore or (int)CampusAction.AskAboutSexWithSomeone => social.CanResolveConflict(
-            actionId,
-            actorSeat,
-            recipient,
-            chosen),
-            (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex => social.CanResolveConcernReport(
-            actionId,
-            actorSeat,
-            recipient,
-            chosen),
-            _ => social.CanAttemptAbout(
-            actionId,
-            actorSeat,
-            recipient,
-            chosen)
+            (int)CampusAction.AskToIgnore or (int)CampusAction.AskAboutSexWithSomeone => social.CanResolveConflict(actionId, actorSeat, recipient, chosen),
+            (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex => social.CanResolveConcernReport(actionId, actorSeat, recipient, chosen),
+            _ => social.CanAttemptAbout(actionId, actorSeat, recipient, chosen)
         };
     }
 
     private bool CanTarget(int actionId, NpcCandidate candidate, PlanningInputs inputs)
     {
-        var (actor, period, details, social) = inputs;
+        (NpcCandidate actor, CampusPeriod period, ClassData details, CampusSocialState social) = inputs;
         int actorSeat = actor.Seat;
+
         return actionId switch
         {
             (int)CampusAction.ResumeMeeting or (int)CampusAction.SpecialDoorEncounter => true,
             PlannerStalkAction or PlannerStalkFromAfarAction => true, //579A30 emits one-sided movement tasks, with no social response.
             (int)CampusAction.Insult => social.CanResolveConflict(actionId, actorSeat, candidate.Seat) && !social.HasFightIgnoreHistory(candidate.Seat, actorSeat),
-            (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear => (candidate.Seat != details.PlayerSeat || AutoPlayer) &&
-                social.CanPlanPublicCommand(actionId, actorSeat, candidate.Seat),
+            (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear => (candidate.Seat != details.PlayerSeat || AutoPlayer) && social.CanPlanPublicCommand(actionId, actorSeat, candidate.Seat),
             (int)CampusAction.Fight => social.CanResolveConflict(actionId, actorSeat, candidate.Seat),
-            (int)CampusAction.RecruitToClub or (int)CampusAction.InviteOnDate or (int)CampusAction.AskToBeLovers or (int)CampusAction.BreakUp => social.CanResolveNpcRomance(
-                actionId,
-                actorSeat,
-                candidate.Seat,
-                candidate.Room),
-            >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss =>
-                social.CanResolvePublicAffection(actionId, actorSeat, candidate.Seat),
+            (int)CampusAction.RecruitToClub or (int)CampusAction.InviteOnDate or (int)CampusAction.AskToBeLovers or (int)CampusAction.BreakUp => social.CanResolveNpcRomance(actionId, actorSeat, candidate.Seat, candidate.Room),
+            >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss => social.CanResolvePublicAffection(actionId, actorSeat, candidate.Seat),
             (int)CampusAction.AskAboutSexWithSomeone or (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex => social.CanPlanConcernReport(actionId, actorSeat, candidate.Seat),
             _ when CampusSocialState.IsForcedConversation(actionId) => social.CanResolveAutomaticAlias(actionId, actorSeat, candidate.Seat),
             _ when CampusSocialState.IsRequestConversation(actionId) => social.CanResolveConflict(actionId, actorSeat, candidate.Seat),
-            (int)CampusAction.PublicSlap => candidate.Seat == details.PlayerSeat && !AutoPlayer
-                ? canPromptPublicSlap?.Invoke() == true && social.CanBeginManualPublicSlap(actorSeat, candidate.Seat)
-                : social.CanResolvePublicSlap(actorSeat, candidate.Seat),
+            (int)CampusAction.PublicSlap => candidate.Seat == details.PlayerSeat && !AutoPlayer ? canPromptPublicSlap?.Invoke() == true && social.CanBeginManualPublicSlap(actorSeat, candidate.Seat) : social.CanResolvePublicSlap(actorSeat, candidate.Seat),
             >= (int)CampusAction.GoHome and <= (int)CampusAction.GoToKaraoke => (candidate.Seat != details.PlayerSeat || AutoPlayer) && social.CanAttempt(actionId, actorSeat, candidate.Seat),
-            PlannerTogetherForeverAction or PlannerMurderAction => social.CanPlanSpecialAttack(
-                actionId,
-                actorSeat,
-                candidate.Seat,
-                details.Weekday,
-                period),
-            (int)CampusAction.Confess => social.CanResolveRomance(
-                actionId,
-                actorSeat,
-                candidate.Seat,
-                details,
-                candidate.Room),
+            PlannerTogetherForeverAction or PlannerMurderAction => social.CanPlanSpecialAttack(actionId, actorSeat, candidate.Seat, details.Weekday, period),
+            (int)CampusAction.Confess => social.CanResolveRomance(actionId, actorSeat, candidate.Seat, details, candidate.Room),
             _ when CampusSocialState.IsEncounterConversation(actionId) => social.CanResolveConflict(actionId, actorSeat, candidate.Seat),
-            _ => social.CanAttempt(actionId, actorSeat, candidate.Seat),
+            _ => social.CanAttempt(actionId, actorSeat, candidate.Seat)
         };
     }
 
     private bool IsEnabled(int candidateActionId, NpcCandidate[] availableTargets, PlanningInputs inputs)
     {
-        var (actor, period, details, social) = inputs;
+        (NpcCandidate actor, CampusPeriod period, ClassData details, CampusSocialState social) = inputs;
         int actorSeat = actor.Seat;
+
         if (!_columns.ContainsKey(candidateActionId))
-        {
             return false;
-        }
 
         if (CampusGroupRules.Supports(candidateActionId))
-        {
-            return !Setting("disable_everyone_actions") &&
-                (candidateActionId != (int)CampusAction.GroupEncounter || !Setting("disable_intimate_actions"));
-        }
+            return !Setting("disable_everyone_actions") && (candidateActionId != (int)CampusAction.GroupEncounter || !Setting("disable_intimate_actions"));
 
         if (CampusSocialState.IsEncounterConversation(candidateActionId))
-        {
             return IsEncounterEnabled(candidateActionId);
-        }
 
         switch (candidateActionId)
         {
@@ -110,8 +78,7 @@ internal sealed partial class NpcPlanner
                 return !Setting("disable_close_contact");
             case (int)CampusAction.GoHome:
                 return !Setting("prevent_npc_going_home");
-            case (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.SkipClassWithEncounter or (int)CampusAction.SkipClassSurpriseEncounter or
-                (int)CampusAction.LewdReward or (int)CampusAction.UnpromptedEncounter or (int)CampusAction.SpecialDoorEncounter:
+            case (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.SkipClassWithEncounter or (int)CampusAction.SkipClassSurpriseEncounter or (int)CampusAction.LewdReward or (int)CampusAction.UnpromptedEncounter or (int)CampusAction.SpecialDoorEncounter:
                 return !Setting("disable_sexual_acts_outside_scenes");
             case PlannerGoodMorningKissAction or PlannerGoodbyeKissAction or PlannerUnpromptedKissAction:
                 bool closeContactEnabled = !Setting("disable_close_contact");
@@ -119,17 +86,10 @@ internal sealed partial class NpcPlanner
 
                 return closeContactEnabled && departureEnabled;
             case PlannerTogetherForeverAction or PlannerMurderAction:
-                foreach (var candidate in availableTargets)
+                foreach (NpcCandidate candidate in availableTargets)
                 {
-                    if (social.CanPlanSpecialAttack(
-                        candidateActionId,
-                        actorSeat,
-                        candidate.Seat,
-                        details.Weekday,
-                        period))
-                    {
+                    if (social.CanPlanSpecialAttack(candidateActionId, actorSeat, candidate.Seat, details.Weekday, period))
                         return true;
-                    }
                 }
 
                 return false;

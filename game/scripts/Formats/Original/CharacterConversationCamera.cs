@@ -4,38 +4,26 @@ using System.Text;
 namespace AAReborn.Formats.Original;
 
 // AA2Play 0x4727B0 -> jsCViewPortThird::+20 (0x4F2EF0).
-internal readonly record struct CharacterConversationCamera(
-    float Pitch,
-    float Yaw,
-    float Roll,
-    float Distance,
-    float Fov,
-    float AnchorX,
-    float AnchorY,
-    float AnchorZ)
+internal readonly record struct CharacterConversationCamera(float Pitch, float Yaw, float Roll, float Distance, float Fov, float AnchorX, float AnchorY, float AnchorZ)
 {
     internal const int PresetCount = 15;
     internal const int HeightCount = 3;
     private const int CameraFloatCount = 8;
     private const int CameraBytes = CameraFloatCount * sizeof(float);
 
-    internal static string? Filename(
-        ReadOnlySpan<byte> table,
-        int preset,
-        int speakerHeight,
-        int listenerHeight)
+    internal static string? Filename(ReadOnlySpan<byte> table, int preset, int speakerHeight, int listenerHeight)
     {
         if ((uint)preset >= PresetCount || (uint)speakerHeight >= HeightCount || (uint)listenerHeight >= HeightCount)
-        {
             return null;
-        }
+
         // Original member names are ASCII even when the table itself uses CP932.
         // 4F2EF0 selects the row by listener height and the column by speaker height.
         int row = preset * HeightCount + listenerHeight;
-        if (OriginalTableFormat.FindRow(table, row, splitCarriageReturns: true) is not { } range)
+
+        if (OriginalTableFormat.FindRow(table, row, true) is not { } range)
             return null;
 
-        var filename = OriginalTableFormat.Column(table[range].TrimEnd((byte)0), speakerHeight);
+        ReadOnlySpan<byte> filename = OriginalTableFormat.Column(table[range].TrimEnd((byte)0), speakerHeight);
 
         return filename.IsEmpty ? null : Encoding.ASCII.GetString(filename);
     }
@@ -54,7 +42,8 @@ internal readonly record struct CharacterConversationCamera(
         if (presetBytes.Length < CameraBytes)
             throw new InvalidDataException($"The original encounter camera '{member}' is truncated.");
 
-        var camera = ReadFields(presetBytes) ?? throw new InvalidDataException($"The original encounter camera '{member}' has invalid coordinates.");
+        CharacterConversationCamera camera = ReadFields(presetBytes) ?? throw new InvalidDataException($"The original encounter camera '{member}' has invalid coordinates.");
+
         if (camera.Fov is <= 0 or >= MathF.PI)
             throw new InvalidDataException($"The original encounter camera '{member}' has an invalid field of view.");
 
@@ -64,24 +53,16 @@ internal readonly record struct CharacterConversationCamera(
     private static CharacterConversationCamera? ReadFields(ReadOnlySpan<byte> presetBytes)
     {
         Span<float> cameraParameters = stackalloc float[CameraFloatCount];
-        for (int parameterIndex = 0; parameterIndex < CameraFloatCount; parameterIndex++)
+
+        for (var parameterIndex = 0; parameterIndex < CameraFloatCount; parameterIndex++)
         {
-            var parameterBytes = presetBytes[(parameterIndex * sizeof(float))..];
+            ReadOnlySpan<byte> parameterBytes = presetBytes[(parameterIndex * sizeof(float))..];
             cameraParameters[parameterIndex] = BinaryPrimitives.ReadSingleLittleEndian(parameterBytes);
+
             if (!float.IsFinite(cameraParameters[parameterIndex]))
-            {
                 return null;
-            }
         }
 
-        return new(
-            cameraParameters[0],
-            cameraParameters[1],
-            cameraParameters[2],
-            cameraParameters[3],
-            cameraParameters[4],
-            cameraParameters[5],
-            cameraParameters[6],
-            cameraParameters[7]);
+        return new CharacterConversationCamera(cameraParameters[0], cameraParameters[1], cameraParameters[2], cameraParameters[3], cameraParameters[4], cameraParameters[5], cameraParameters[6], cameraParameters[7]);
     }
 }

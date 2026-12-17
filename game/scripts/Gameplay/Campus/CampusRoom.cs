@@ -57,13 +57,10 @@ internal enum CampusRoom
     AthleticFieldPrivateRoom = 52,
     Karaoke = 40,
     HaveFunVenue = 41,
-    EatingVenue = 42,
+    EatingVenue = 42
 }
 
 internal static class CampusRoomNames
 {
-    internal static string Format(CampusRoom room)
-    {
-        return Regex.Replace(room.ToString(), "(?<=[a-z])(?=[A-Z])", " ");
-    }
+    internal static string Format(CampusRoom room) => Regex.Replace(room.ToString(), "(?<=[a-z])(?=[A-Z])", " ");
 }

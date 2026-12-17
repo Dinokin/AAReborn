@@ -14,29 +14,24 @@ internal static class ClothingPresetFormat
     private const int RecordFlagsOffset = 0x48;
     private const int RecordShadowOffset = 0x4b;
 
-    internal static int? ReadStyle(ReadOnlySpan<byte> packed, byte gender)
-    {
-        return packed.Length == FileSize && gender <= 1 && packed[0] == gender ? BinaryPrimitives.ReadInt32LittleEndian(packed[1..]) : null;
-    }
+    internal static int? ReadStyle(ReadOnlySpan<byte> packed, byte gender) => packed.Length == FileSize && gender <= 1 && packed[0] == gender ? BinaryPrimitives.ReadInt32LittleEndian(packed[1..]) : null;
 
     internal static WardrobeOutfit? Decode(ReadOnlySpan<byte> packed, byte gender)
     {
         if (packed.Length != FileSize || gender > 1 || packed[0] != gender)
-        {
             return null;
-        }
 
         Span<byte> record = stackalloc byte[WardrobeFile.RecordSize];
         packed[1..PresetFlagsOffset].CopyTo(record);
         // Standalone presets put the three garment flags before the palette.
-        var flags = packed[PresetFlagsOffset..PresetPaletteOffset];
-        var flagsDestination = record[RecordFlagsOffset..];
+        ReadOnlySpan<byte> flags = packed[PresetFlagsOffset..PresetPaletteOffset];
+        Span<byte> flagsDestination = record[RecordFlagsOffset..];
         flags.CopyTo(flagsDestination);
-        var palette = packed[PresetPaletteOffset..PresetShadowOffset];
-        var paletteDestination = record[PresetHeaderBytes..];
+        ReadOnlySpan<byte> palette = packed[PresetPaletteOffset..PresetShadowOffset];
+        Span<byte> paletteDestination = record[PresetHeaderBytes..];
         palette.CopyTo(paletteDestination);
-        var shadows = packed[PresetShadowOffset..];
-        var shadowDestination = record[RecordShadowOffset..];
+        ReadOnlySpan<byte> shadows = packed[PresetShadowOffset..];
+        Span<byte> shadowDestination = record[RecordShadowOffset..];
         shadows.CopyTo(shadowDestination);
 
         return WardrobeFile.DecodeOutfit(record);
@@ -48,17 +43,17 @@ internal static class ClothingPresetFormat
         WardrobeFile.WriteOutfit(record, outfit);
         var packed = new byte[FileSize];
         packed[0] = gender;
-        var header = record[..PresetHeaderBytes];
-        var headerDestination = packed.AsSpan(1);
+        Span<byte> header = record[..PresetHeaderBytes];
+        Span<byte> headerDestination = packed.AsSpan(1);
         header.CopyTo(headerDestination);
-        var flags = record[RecordFlagsOffset..RecordShadowOffset];
-        var flagsDestination = packed.AsSpan(PresetFlagsOffset);
+        Span<byte> flags = record[RecordFlagsOffset..RecordShadowOffset];
+        Span<byte> flagsDestination = packed.AsSpan(PresetFlagsOffset);
         flags.CopyTo(flagsDestination);
-        var palette = record[PresetHeaderBytes..RecordFlagsOffset];
-        var paletteDestination = packed.AsSpan(PresetPaletteOffset);
+        Span<byte> palette = record[PresetHeaderBytes..RecordFlagsOffset];
+        Span<byte> paletteDestination = packed.AsSpan(PresetPaletteOffset);
         palette.CopyTo(paletteDestination);
-        var shadows = record[RecordShadowOffset..];
-        var shadowDestination = packed.AsSpan(PresetShadowOffset);
+        Span<byte> shadows = record[RecordShadowOffset..];
+        Span<byte> shadowDestination = packed.AsSpan(PresetShadowOffset);
         shadows.CopyTo(shadowDestination);
 
         return packed;

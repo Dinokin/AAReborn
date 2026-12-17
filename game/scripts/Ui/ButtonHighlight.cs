@@ -12,7 +12,7 @@ internal static class ButtonHighlight
 
         void Refresh()
         {
-            highlight.Visible = !button.Disabled && (button.IsHovered() || button.HasFocus(ignoreHiddenFocus: true));
+            highlight.Visible = !button.Disabled && (button.IsHovered() || button.HasFocus(true));
         }
     }
 }

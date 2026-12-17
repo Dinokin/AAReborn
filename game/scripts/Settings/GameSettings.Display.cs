@@ -11,7 +11,7 @@ internal enum AntialiasingMode
     Msaa4X = 2,
     Msaa8X = 3,
     Fxaa = 4,
-    Smaa = 5,
+    Smaa = 5
 }
 
 internal enum ShadowResolution
@@ -22,7 +22,7 @@ internal enum ShadowResolution
     Pixels1024 = 3,
     Pixels2048 = 4,
     Pixels4096 = 5,
-    Pixels8192 = 6,
+    Pixels8192 = 6
 }
 
 public partial class GameSettings
@@ -40,23 +40,19 @@ public partial class GameSettings
     internal const AntialiasingMode DefaultAntialiasing = AntialiasingMode.Off;
     private const ShadowResolution DefaultShadowResolution = ShadowResolution.Pixels1024;
     internal static readonly Vector2I MinimumResolution = new(MinimumResolutionWidth, MinimumResolutionHeight);
+    private bool _windowSettingsPending;
     internal static bool HasDesktopResolution => OS.HasFeature("pc");
     internal static bool ShadowsEnabled => EnabledShadowMapSize > 0;
     internal static int EnabledShadowMapSize => Instance is not { } settings || settings.GetValue("system", "show_shadows").AsBool() ? ConfiguredShadowMapSize : 0;
     private static int ConfiguredShadowMapSize => ShadowPixels((ShadowResolution)(Instance?.GetValue("additional", ShadowResolutionKey).AsInt32() ?? (int)DefaultShadowResolution));
 
-    internal event Action? WindowSettingsApplied;
-    private bool _windowSettingsPending;
-
-    internal Vector2I Resolution => new(
-        GetValue("additional", ResolutionWidthKey).AsInt32(), GetValue("additional", ResolutionHeightKey).AsInt32());
+    internal Vector2I Resolution => new(GetValue("additional", ResolutionWidthKey).AsInt32(), GetValue("additional", ResolutionHeightKey).AsInt32());
 
     internal AntialiasingMode ActiveAntialiasing => (AntialiasingMode)GetValue("additional", AntialiasingKey).AsInt32();
 
-    internal static bool IsShadowSetting(string group, string key)
-    {
-        return (group, key) is ("system", "show_shadows") or ("additional", ShadowResolutionKey);
-    }
+    internal event Action? WindowSettingsApplied;
+
+    internal static bool IsShadowSetting(string group, string key) => (group, key) is ("system", "show_shadows") or ("additional", ShadowResolutionKey);
 
     internal static int ShadowPixels(ShadowResolution resolution)
     {
@@ -69,7 +65,7 @@ public partial class GameSettings
             ShadowResolution.Pixels2048 => 2048,
             ShadowResolution.Pixels4096 => 4096,
             ShadowResolution.Pixels8192 => 8192,
-            _ => throw new ArgumentOutOfRangeException(nameof(resolution), resolution, null),
+            _ => throw new ArgumentOutOfRangeException(nameof(resolution), resolution, null)
         };
     }
 
@@ -77,12 +73,14 @@ public partial class GameSettings
     {
         Engine.MaxFps = GetValue("additional", FramerateKey).AsInt32();
         ApplyVSync();
-        var window = GetTree().Root;
+        Window window = GetTree().Root;
         ViewportResolution.ApplyAntialiasing(window, ActiveAntialiasing);
         ApplyDirectionalShadowResolution();
+
         if (HasDesktopResolution)
         {
             window.MinSize = MinimumResolution;
+
             if (applyWindow)
                 ApplyWindowSettings();
         }
@@ -98,8 +96,7 @@ public partial class GameSettings
 
     private void ApplyVSync()
     {
-        DisplayServer.WindowSetVsyncMode(GetValue("additional", VSyncKey).AsBool()
-            ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
+        DisplayServer.WindowSetVsyncMode(GetValue("additional", VSyncKey).AsBool() ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
     }
 
     private void ScheduleWindowSettings()
@@ -114,14 +111,16 @@ public partial class GameSettings
     private void ApplyWindowSettings()
     {
         _windowSettingsPending = false;
-        var window = GetTree().Root;
-        var mode = ConfiguredWindowMode();
+        Window window = GetTree().Root;
+        Window.ModeEnum mode = ConfiguredWindowMode();
+
         if (window.Mode != mode)
             window.Mode = mode;
 
         if (mode == Window.ModeEnum.Windowed)
         {
-            var size = WindowedResolution();
+            Vector2I size = WindowedResolution();
+
             if (window.Size != size)
                 window.Size = size;
         }
@@ -129,15 +128,9 @@ public partial class GameSettings
         WindowSettingsApplied?.Invoke();
     }
 
-    private Window.ModeEnum ConfiguredWindowMode()
-    {
-        return GetValue("additional", FullscreenKey).AsBool() ? Window.ModeEnum.Fullscreen : Window.ModeEnum.Windowed;
-    }
+    private Window.ModeEnum ConfiguredWindowMode() => GetValue("additional", FullscreenKey).AsBool() ? Window.ModeEnum.Fullscreen : Window.ModeEnum.Windowed;
 
-    private Vector2I WindowedResolution()
-    {
-        return Resolution.Min(DisplayServer.ScreenGetSize().Max(MinimumResolution));
-    }
+    private Vector2I WindowedResolution() => Resolution.Min(DisplayServer.ScreenGetSize().Max(MinimumResolution));
 
     private void RememberStartupDisplay()
     {

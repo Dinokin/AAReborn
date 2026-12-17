@@ -1,6 +1,8 @@
 using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using Godot;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -9,22 +11,11 @@ internal sealed partial class CampusAutonomy
     private const int GroupEncounterPursuitMinimumMilliseconds = 120000;
     private const int GroupEncounterPursuitDelayChoices = 60001;
 
-    private sealed record GroupEncounterApproach(CampusEncounterRequest Request, Routine Initiator, Routine? Recipient)
-    {
-        internal bool PlayerMovementStarted;
-    }
-
     private readonly Dictionary<int, GroupEncounterApproach> _groupEncounterApproaches = [];
 
-    internal Func<CampusEncounterRequest, bool>? StartPlayerGroupEncounterApproach
-    {
-        get; set;
-    }
+    internal Func<CampusEncounterRequest, bool>? StartPlayerGroupEncounterApproach { get; set; }
 
-    internal Action<CampusEncounterRequest>? PlayerGroupEncounterApproachCancelled
-    {
-        get; set;
-    }
+    internal Action<CampusEncounterRequest>? PlayerGroupEncounterApproachCancelled { get; set; }
 
     private void StartGroupEncounterApproach(CampusEncounterRequest request)
     {
@@ -32,20 +23,19 @@ internal sealed partial class CampusAutonomy
         bool running = ShouldRun(request.InitiatorSeat, request.EncounterRoom, plan);
         var initiator = new Routine(request.InitiatorSeat, plan, running);
         Routine? recipient = null;
+
         if (!IsManualPlayer(request.RecipientSeat))
         {
             var recipientWaitingPlan = new NpcPlan((int)CampusAction.None, null, request.EncounterRoom);
-            recipient = new Routine(request.RecipientSeat, recipientWaitingPlan, running: false)
-            {
-                Stage = RoutineStage.Gathering,
-            };
+            recipient = new Routine(request.RecipientSeat, recipientWaitingPlan, false) { Stage = RoutineStage.Gathering };
             _routines[request.RecipientSeat] = recipient;
-            _world.SetMotion(request.RecipientSeat, new(false));
+            _world.SetMotion(request.RecipientSeat, new CampusActorMotion(false));
         }
 
         var approach = new GroupEncounterApproach(request, initiator, recipient);
         _groupEncounterApproaches[request.InitiatorSeat] = approach;
         _routines[request.InitiatorSeat] = initiator;
+
         if (IsManualPlayer(request.InitiatorSeat))
         {
             initiator.Stage = RoutineStage.PlayerPrompt;
@@ -55,36 +45,25 @@ internal sealed partial class CampusAutonomy
         else if (!PrepareLeg(initiator))
         {
             initiator.Stage = RoutineStage.PendingRoute;
-            _world.SetMotion(initiator.Seat, new(false)
-            {
-                Action = request.ActionId,
-                Partner = request.RecipientSeat
-            });
+            _world.SetMotion(initiator.Seat, new CampusActorMotion(false) { Action = request.ActionId, Partner = request.RecipientSeat });
         }
     }
 
     private void ContinueEncounterGroupApproaches()
     {
-        foreach (var approach in _groupEncounterApproaches.Values.ToArray())
+        foreach (GroupEncounterApproach approach in _groupEncounterApproaches.Values.ToArray())
         {
             if (IsManualPlayer(approach.Request.InitiatorSeat) && !approach.PlayerMovementStarted)
-            {
                 approach.PlayerMovementStarted = StartPlayerGroupEncounterApproach?.Invoke(approach.Request) == true;
-            }
         }
     }
 
-    private bool IsEncounterGroupApproach(Routine routine)
-    {
-        return _groupEncounterApproaches.TryGetValue(routine.Seat, out var approach) && approach.Initiator == routine;
-    }
+    private bool IsEncounterGroupApproach(Routine routine) => _groupEncounterApproaches.TryGetValue(routine.Seat, out GroupEncounterApproach? approach) && approach.Initiator == routine;
 
     private bool InitializeEncounterGroupApproachMotion(Routine routine)
     {
         if (!IsEncounterGroupApproach(routine))
-        {
             return false;
-        }
 
         if (!routine.PublicPursuitInitialized)
         {
@@ -98,33 +77,24 @@ internal sealed partial class CampusAutonomy
 
     private bool BeginEncounterGroupPairContact(Routine routine)
     {
-        var approach = _groupEncounterApproaches[routine.Seat];
-        var request = approach.Request;
-        if (_publicContacts.TryGetValue(routine, out var existing))
+        GroupEncounterApproach approach = _groupEncounterApproaches[routine.Seat];
+        CampusEncounterRequest request = approach.Request;
+
+        if (_publicContacts.TryGetValue(routine, out PublicContact? existing))
         {
             if (existing.ControllerStarting)
-            {
                 CompleteGroupEncounterApproach(approach);
-            }
 
             return true;
         }
 
-        if (!TryTargetLocation(request.InitiatorSeat, out var initiatorLocation) ||
-            !TryTargetLocation(request.RecipientSeat, out var recipientLocation))
-        {
+        if (!TryTargetLocation(request.InitiatorSeat, out CampusActorLocation initiatorLocation) || !TryTargetLocation(request.RecipientSeat, out CampusActorLocation recipientLocation))
             return false;
-        }
 
-        bool reached = HasReachedContactTarget(
-            routine,
-            initiatorLocation,
-            recipientLocation,
-            0);
+        bool reached = HasReachedContactTarget(routine, initiatorLocation, recipientLocation, 0);
+
         if (!reached)
-        {
             return PrepareLeg(routine);
-        }
 
         if (IsManualPlayer(request.InitiatorSeat) || IsManualPlayer(request.RecipientSeat))
         {
@@ -132,23 +102,18 @@ internal sealed partial class CampusAutonomy
         }
         else
         {
-            var previousRecipientActivity = ReadAiActivity(request.RecipientSeat);
+            CampusAiActivity previousRecipientActivity = ReadAiActivity(request.RecipientSeat);
             var contact = new PublicContact(routine, request.RecipientSeat, previousRecipientActivity);
             _publicContacts[routine] = contact;
+
             if (approach.Recipient is { } recipient)
-            {
                 RemoveGroupEncounterApproachRoutine(recipient);
-            }
 
             routine.Points.Clear();
             routine.MotionPending = false;
             routine.Stage = RoutineStage.ContactWaiting;
-            _world.SetMotion(routine.Seat, new(false)
-            {
-                Action = request.ActionId,
-                Partner = request.RecipientSeat
-            });
-            var facing = Face(initiatorLocation.Pose, recipientLocation.Pose.Origin);
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = request.ActionId, Partner = request.RecipientSeat });
+            Transform3D facing = Face(initiatorLocation.Pose, recipientLocation.Pose.Origin);
             _world.Move(routine.Seat, initiatorLocation.Room, facing);
         }
 
@@ -157,11 +122,8 @@ internal sealed partial class CampusAutonomy
 
     internal void CompletePlayerGroupEncounterApproach(int recipient)
     {
-        if (!_groupEncounterApproaches.TryGetValue(_class.PlayerSeat, out var approach) ||
-            approach.Request.RecipientSeat != recipient)
-        {
+        if (!_groupEncounterApproaches.TryGetValue(_class.PlayerSeat, out GroupEncounterApproach? approach) || approach.Request.RecipientSeat != recipient)
             return;
-        }
 
         CompleteGroupEncounterApproach(approach);
     }
@@ -170,10 +132,9 @@ internal sealed partial class CampusAutonomy
     {
         _groupEncounterApproaches.Remove(approach.Request.InitiatorSeat);
         RemoveGroupEncounterApproachRoutine(approach.Initiator);
+
         if (approach.Recipient is { } recipient)
-        {
             RemoveGroupEncounterApproachRoutine(recipient);
-        }
 
         if (EncountersReady is { } ready)
         {
@@ -187,40 +148,38 @@ internal sealed partial class CampusAutonomy
         if (_routines.GetValueOrDefault(routine.Seat) == routine)
         {
             _routines.Remove(routine.Seat);
-            _world.SetMotion(routine.Seat, new(false));
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false));
         }
     }
 
     private void CancelEncounterGroupApproach(Routine routine)
     {
-        var approach = _groupEncounterApproaches.Values.FirstOrDefault(
-            candidate => candidate.Initiator == routine || candidate.Recipient == routine);
+        GroupEncounterApproach? approach = _groupEncounterApproaches.Values.FirstOrDefault(candidate => candidate.Initiator == routine || candidate.Recipient == routine);
+
         if (approach is null)
-        {
             return;
-        }
 
         _groupEncounterApproaches.Remove(approach.Request.InitiatorSeat);
         PlayerGroupEncounterApproachCancelled?.Invoke(approach.Request);
-        var partner = approach.Initiator == routine ? approach.Recipient : approach.Initiator;
+        Routine? partner = approach.Initiator == routine ? approach.Recipient : approach.Initiator;
+
         if (partner is not null && _routines.GetValueOrDefault(partner.Seat) == partner)
         {
             RemoveGroupEncounterApproachRoutine(partner);
-            _ready[partner.Seat] = _clock + IdleDelay(partner.Seat);
+            _ready[partner.Seat] = Clock + IdleDelay(partner.Seat);
         }
     }
 
     private void ResetEncounterGroupApproaches()
     {
-        foreach (var approach in _groupEncounterApproaches.Values.ToArray())
+        foreach (GroupEncounterApproach approach in _groupEncounterApproaches.Values.ToArray())
         {
             PlayerGroupEncounterApproachCancelled?.Invoke(approach.Request);
             _publicContacts.Remove(approach.Initiator);
             RemoveGroupEncounterApproachRoutine(approach.Initiator);
+
             if (approach.Recipient is { } recipient)
-            {
                 RemoveGroupEncounterApproachRoutine(recipient);
-            }
         }
 
         _groupEncounterApproaches.Clear();
@@ -228,15 +187,14 @@ internal sealed partial class CampusAutonomy
 
     private CampusAiActivity? ReadEncounterGroupApproachActivity(int actorSeat)
     {
-        foreach (var approach in _groupEncounterApproaches.Values)
+        foreach (GroupEncounterApproach approach in _groupEncounterApproaches.Values)
         {
             bool isInitiator = approach.Request.InitiatorSeat == actorSeat;
-            if (!isInitiator && approach.Request.RecipientSeat != actorSeat)
-            {
-                continue;
-            }
 
-            if (_publicContacts.TryGetValue(approach.Initiator, out var contact))
+            if (!isInitiator && approach.Request.RecipientSeat != actorSeat)
+                continue;
+
+            if (_publicContacts.TryGetValue(approach.Initiator, out PublicContact? contact))
             {
                 int contactAiState = contact.ControllerStarting ? (int)CampusAiState.Executing : isInitiator ? (int)CampusAiState.ContactInitiator : contact.RecipientInitialized ? (int)CampusAiState.ContactRecipient : contact.RecipientPreviousAiState;
                 int contactActionId = isInitiator || contact.ControllerStarting ? approach.Request.ActionId : contact.RecipientPreviousActionId;
@@ -244,14 +202,7 @@ internal sealed partial class CampusAutonomy
 
                 int? contactGesture = _world.NativeGesture(actorSeat);
 
-                return new CampusAiActivity(
-                    AiState: contactAiState,
-                    ActionId: contactActionId,
-                    PartnerSeat: partner,
-                    ControllerTargetSeat: partner,
-                    GestureId: contactGesture,
-                    CanBeContacted: false,
-                    HasGroupEncounterPairContext: true);
+                return new CampusAiActivity(contactAiState, contactActionId, partner, partner, contactGesture, CanBeContacted: false, HasGroupEncounterPairContext: true);
             }
 
             int approachAiState = isInitiator ? (int)CampusAiState.ContactPursuit : (int)CampusAiState.Unknown;
@@ -259,15 +210,14 @@ internal sealed partial class CampusAutonomy
             int? approachControllerTargetSeat = isInitiator ? approach.Request.RecipientSeat : null;
             int? approachGesture = _world.NativeGesture(actorSeat);
 
-            return new CampusAiActivity(
-                AiState: approachAiState,
-                ActionId: approachActionId,
-                ControllerTargetSeat: approachControllerTargetSeat,
-                GestureId: approachGesture,
-                CanBeContacted: false,
-                HasGroupEncounterPairContext: true);
+            return new CampusAiActivity(approachAiState, approachActionId, ControllerTargetSeat: approachControllerTargetSeat, GestureId: approachGesture, CanBeContacted: false, HasGroupEncounterPairContext: true);
         }
 
         return null;
+    }
+
+    private sealed record GroupEncounterApproach(CampusEncounterRequest Request, Routine Initiator, Routine? Recipient)
+    {
+        internal bool PlayerMovementStarted;
     }
 }

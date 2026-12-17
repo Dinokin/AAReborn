@@ -1,11 +1,16 @@
+using System.Runtime.InteropServices;
 using AAReborn.Poser;
 using AAReborn.Storage.Poser;
 using Godot;
+using Godot.Collections;
+using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Rendering.Poser;
 
 internal static class PoserSky
 {
+    internal const string CloudTexturePath = "res://game/textures/poser/sky/cloud-density.png";
+
     internal static Sky? Create(PoserEnvironment settings)
     {
         switch (settings.Sky)
@@ -17,18 +22,23 @@ internal static class PoserSky
                 var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/poser_sky.gdshader") };
                 material.SetShaderParameter("night", settings.Sky == PoserSkyKind.Night);
                 material.SetShaderParameter("cloud_density", GD.Load<Texture2D>(CloudTexturePath));
+
                 if (settings.Sky == PoserSkyKind.Night)
                     material.SetShaderParameter("moon_surface", GD.Load<Texture2D>("res://game/textures/poser/sky/moon.jpg"));
-                return new() { SkyMaterial = material };
+
+                return new Sky { SkyMaterial = material };
             case PoserSkyKind.Panorama:
                 using (var source = new PoserAssetSource(settings.PanoramaSource))
-                using (var image = new Image())
                 {
-                    var result = source.Virtual ? LoadDocument(image, source) : image.Load(source.Reference);
-                    if (result != Error.Ok)
-                        throw new InvalidDataException($"Could not load panorama '{source.Name}' ({result}).");
+                    using (var image = new Image())
+                    {
+                        Error result = source.Virtual ? LoadDocument(image, source) : image.Load(source.Reference);
 
-                    return new() { SkyMaterial = new PanoramaSkyMaterial { Panorama = ImageTexture.CreateFromImage(image) } };
+                        if (result != Error.Ok)
+                            throw new InvalidDataException($"Could not load panorama '{source.Name}' ({result}).");
+
+                        return new Sky { SkyMaterial = new PanoramaSkyMaterial { Panorama = ImageTexture.CreateFromImage(image) } };
+                    }
                 }
             case PoserSkyKind.Cubemap:
                 return CreateCubemap(settings.CubeSources!);
@@ -39,51 +49,60 @@ internal static class PoserSky
 
     private static Sky CreateCubemap(PoserCubeSources sources)
     {
-        var layers = new Godot.Collections.Array<Image>();
-        int faceSize = 0;
-        var format = Image.Format.Rgba8;
+        var layers = new Array<Image>();
+        var faceSize = 0;
+        Image.Format format = Image.Format.Rgba8;
+
         try
         {
-            foreach (var face in PoserCubeSources.Faces)
+            foreach (PoserCubeFace face in PoserCubeSources.Faces)
             {
                 var image = new Image();
                 layers.Add(image);
                 LoadFace(image, sources[face], face);
+
                 if (faceSize == 0)
                     faceSize = image.GetWidth();
                 else if (image.GetWidth() != faceSize)
                     throw new InvalidDataException($"{PoserCubeSources.Label(face)} is {image.GetWidth()} × {image.GetHeight()}. Expected {faceSize} × {faceSize} to match X+.");
+
                 switch (image.GetFormat())
                 {
                     case Image.Format.Rf or Image.Format.Rgf or Image.Format.Rgbf or Image.Format.Rgbaf:
                         format = Image.Format.Rgbaf;
+
                         break;
                     case Image.Format.Rh or Image.Format.Rgh or Image.Format.Rgbh or Image.Format.Rgbah or Image.Format.Rgbe9995 when format != Image.Format.Rgbaf:
                         format = Image.Format.Rgbah;
-                        break;
-                    default:
+
                         break;
                 }
             }
-            foreach (var image in layers)
+
+            foreach (Image image in layers)
             {
                 if (format != Image.Format.Rgba8 && image.GetFormat() < Image.Format.Rf)
                     LinearizeFace(image);
+
                 image.Convert(format);
             }
+
             using var texture = new Cubemap();
-            var result = texture.CreateFromImages(layers);
+            Error result = texture.CreateFromImages(layers);
+
             if (result != Error.Ok)
                 throw new InvalidDataException($"Could not upload {faceSize} × {faceSize} skybox faces ({result}).");
+
             var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/poser_cubemap.gdshader") };
             material.SetShaderParameter("skybox", texture);
 
-            return new() { SkyMaterial = material };
+            return new Sky { SkyMaterial = material };
         }
         finally
         {
-            foreach (var image in layers)
+            foreach (Image image in layers)
                 image.Dispose();
+
             layers.Clear();
         }
     }
@@ -91,14 +110,18 @@ internal static class PoserSky
     internal static string LoadFace(Image image, string path, PoserCubeFace face)
     {
         string axis = PoserCubeSources.Label(face);
+
         if (path.Length == 0)
             throw new InvalidDataException($"{axis}: Choose a face image.");
+
         try
         {
             using var source = new PoserAssetSource(path);
-            var result = source.Virtual ? LoadDocument(image, source) : image.Load(source.Reference);
+            Error result = source.Virtual ? LoadDocument(image, source) : image.Load(source.Reference);
+
             if (result != Error.Ok)
                 throw new InvalidDataException($"Could not load '{source.Name}' ({result}).");
+
             if (image.GetWidth() != image.GetHeight())
                 throw new InvalidDataException($"'{source.Name}' is {image.GetWidth()} × {image.GetHeight()}. Choose a square image.");
 
@@ -117,21 +140,23 @@ internal static class PoserSky
         byte[] encoded = image.GetData();
         var linear = new float[encoded.Length];
         Span<float> transfer = stackalloc float[256];
-        for (int channel = 0; channel < transfer.Length; channel++)
+
+        for (var channel = 0; channel < transfer.Length; channel++)
         {
             float srgb = channel / 255f;
             transfer[channel] = srgb <= 0.04045f ? srgb / 12.92f : MathF.Pow((srgb + 0.055f) / 1.055f, 2.4f);
         }
-        for (int channel = 0; channel < encoded.Length; channel++)
-            linear[channel] = transfer[encoded[channel]];
-        image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgbf, System.Runtime.InteropServices.MemoryMarshal.AsBytes(linear.AsSpan()));
-    }
 
-    internal const string CloudTexturePath = "res://game/textures/poser/sky/cloud-density.png";
+        for (var channel = 0; channel < encoded.Length; channel++)
+            linear[channel] = transfer[encoded[channel]];
+
+        image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgbf, MemoryMarshal.AsBytes(linear.AsSpan()));
+    }
 
     private static Error LoadDocument(Image image, PoserAssetSource source)
     {
-        var bytes = source.Read();
+        byte[] bytes = source.Read();
+
         return Path.GetExtension(source.Name).ToLowerInvariant() switch
         {
             ".png" => image.LoadPngFromBuffer(bytes),
@@ -146,11 +171,14 @@ internal static class PoserSky
     private static Error LoadRadiance(Image image, byte[] encoded)
     {
         // Godot's Radiance decoder only accepts a file path.
-        using var temporary = Godot.FileAccess.CreateTemp(Godot.FileAccess.ModeFlags.Write, "sky", "hdr");
+        using var temporary = FileAccess.CreateTemp(FileAccess.ModeFlags.Write, "sky", "hdr");
+
         if (temporary is null)
-            return Godot.FileAccess.GetOpenError();
+            return FileAccess.GetOpenError();
+
         if (!temporary.StoreBuffer(encoded))
             return Error.FileCantWrite;
+
         string path = temporary.GetPathAbsolute();
         temporary.Close();
 

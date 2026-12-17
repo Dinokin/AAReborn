@@ -6,7 +6,8 @@ internal static class CoverFrame
 {
     internal static ImageTexture Import(Image image)
     {
-        var size = image.GetSize().Min(CreatorCoverOverlay.RenderSize);
+        Vector2I size = image.GetSize().Min(CreatorCoverOverlay.RenderSize);
+
         if (size != image.GetSize())
             image.Resize(size.X, size.Y, Image.Interpolation.Lanczos);
 

@@ -67,7 +67,8 @@ internal sealed partial record PoserCubeSources
 
     internal static PoserCubeFace? MatchFilename(string filename)
     {
-        var token = AxisToken().Match(Path.GetFileNameWithoutExtension(filename));
+        Match token = AxisToken().Match(Path.GetFileNameWithoutExtension(filename));
+
         if (!token.Success || token.NextMatch().Success)
             return null;
 

@@ -12,6 +12,6 @@ internal static class SubtitleFile
     {
         Match match = SubtitleRow.Match(line);
 
-        return match.Success ? new(match.Groups[1].Value, match.Groups[2].Value) : null;
+        return match.Success ? new SubtitleEntry(match.Groups[1].Value, match.Groups[2].Value) : null;
     }
 }

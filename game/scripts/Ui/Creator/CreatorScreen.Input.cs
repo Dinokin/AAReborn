@@ -1,4 +1,3 @@
-using AAReborn.Characters.Appearance;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
@@ -36,10 +35,7 @@ public partial class CreatorScreen
         RefreshHistory();
     }
 
-    private static bool IsDialogDismiss(InputEvent input)
-    {
-        return input is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } or InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false };
-    }
+    private static bool IsDialogDismiss(InputEvent input) => input is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } or InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false };
 
     public override void _Input(InputEvent input)
     {
@@ -49,6 +45,7 @@ public partial class CreatorScreen
 
             return;
         }
+
         if (_cardSheet is { } sheet)
         {
             if (IsDialogDismiss(input))
@@ -59,6 +56,7 @@ public partial class CreatorScreen
 
             return;
         }
+
         if (_creatorPopover is not null && IsDialogDismiss(input))
         {
             CloseCreatorPopover();
@@ -66,11 +64,9 @@ public partial class CreatorScreen
 
             return;
         }
-        if (_history.Document is null || GetChildren().OfType<Window>().Any(
-            dialogWindow => dialogWindow.Visible))
-        {
+
+        if (_history.Document is null || GetChildren().OfType<Window>().Any(dialogWindow => dialogWindow.Visible))
             return;
-        }
 
         if (HandleModuleVariableInput(input))
             return;
@@ -80,19 +76,17 @@ public partial class CreatorScreen
             if (mouse.Pressed)
             {
                 _history.EndGesture();
-                if (_continuousControls.Any(
-                    continuousControl =>
-                    {
-                        if (!IsInstanceValid(continuousControl) || !continuousControl.IsVisibleInTree())
-                        {
-                            return false;
-                        }
 
-                        var bounds = continuousControl.GetGlobalRect();
-                        var mousePosition = continuousControl.GetGlobalMousePosition();
+                if (_continuousControls.Any(continuousControl =>
+                {
+                    if (!IsInstanceValid(continuousControl) || !continuousControl.IsVisibleInTree())
+                        return false;
 
-                        return bounds.HasPoint(mousePosition);
-                    }))
+                    Rect2 bounds = continuousControl.GetGlobalRect();
+                    Vector2 mousePosition = continuousControl.GetGlobalMousePosition();
+
+                    return bounds.HasPoint(mousePosition);
+                }))
                 {
                     _commitFocusedAauSliderAmount?.Invoke();
                     _history.BeginGesture();
@@ -100,35 +94,27 @@ public partial class CreatorScreen
             }
             else
             {
-                Callable.From(
-                    EndContinuousEdit).CallDeferred();
+                Callable.From(EndContinuousEdit).CallDeferred();
             }
         }
+
         if (input is not InputEventKey key)
-        {
             return;
-        }
 
         if (key.Pressed && !key.Echo && (key.CtrlPressed || key.MetaPressed) && ApplyHistoryShortcut(key))
-        {
             GetViewport().SetInputAsHandled();
-        }
+
         // Holding an arrow on a slider/spinner is one continuous edit too.
         if (key.Keycode is Key.Left or Key.Right or Key.Up or Key.Down or Key.Pageup or Key.Pagedown or Key.Home or Key.End)
         {
-            var focus = GetViewport().GuiGetFocusOwner();
-            if (focus is not null && _continuousControls.Any(
-                continuousControl => IsInstanceValid(continuousControl) && (continuousControl == focus || continuousControl.IsAncestorOf(focus))))
+            Control? focus = GetViewport().GuiGetFocusOwner();
+
+            if (focus is not null && _continuousControls.Any(continuousControl => IsInstanceValid(continuousControl) && (continuousControl == focus || continuousControl.IsAncestorOf(focus))))
             {
                 if (key.Pressed)
-                {
                     _history.BeginGesture();
-                }
                 else
-                {
-                    Callable.From(
-                        EndContinuousEdit).CallDeferred();
-                }
+                    Callable.From(EndContinuousEdit).CallDeferred();
             }
         }
     }
@@ -153,12 +139,8 @@ public partial class CreatorScreen
     private void ApplyUndoShortcut(bool redo)
     {
         if (redo)
-        {
             Redo();
-        }
         else
-        {
             Undo();
-        }
     }
 }

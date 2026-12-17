@@ -2,11 +2,7 @@ using AAReborn.Formats.Original;
 
 namespace AAReborn.Content.Original;
 
-internal readonly record struct OriginalActionColumns(
-    int ActionFactorColumn,
-    int Recipient,
-    int? About,
-    int? AboutSelf);
+internal readonly record struct OriginalActionColumns(int ActionFactorColumn, int Recipient, int? About, int? AboutSelf);
 
 internal static class OriginalPlannerTables
 {
@@ -17,7 +13,7 @@ internal static class OriginalPlannerTables
 
     internal static float[][] Read(string suffix, Func<string, string, byte[]?> readMember)
     {
-        var bytes = readMember(CoefficientArchive, $"jg2_01_{suffix}.lst");
+        byte[]? bytes = readMember(CoefficientArchive, $"jg2_01_{suffix}.lst");
 
         return bytes is null ? [] : OriginalTableFormat.ReadPlannerFactors(bytes);
     }
@@ -25,37 +21,29 @@ internal static class OriginalPlannerTables
     internal static Dictionary<int, OriginalActionColumns> ReadActionColumns(float[][] rows, Func<int, bool> isOrdinary, bool preferLast = false)
     {
         var columns = new Dictionary<int, OriginalActionColumns>();
-        for (int ordinal = 0; ordinal < rows.Length; ordinal++)
-        {
-            var mappingRow = rows[ordinal];
-            if (mappingRow.Length < PlannerColumnMinimumFields || mappingRow[0] != (int)mappingRow[0])
-            {
-                continue;
-            }
 
-            int actionId = (int)mappingRow[0];
-            if (!isOrdinary(actionId) || mappingRow[1] is not (0 or 1 or 2))
-            {
+        for (var ordinal = 0; ordinal < rows.Length; ordinal++)
+        {
+            float[] mappingRow = rows[ordinal];
+
+            if (mappingRow.Length < PlannerColumnMinimumFields || mappingRow[0] != (int)mappingRow[0])
                 continue;
-            }
+
+            var actionId = (int)mappingRow[0];
+
+            if (!isOrdinary(actionId) || mappingRow[1] is not (0 or 1 or 2))
+                continue;
 
             int selectorColumnCount = (int)mappingRow[1] + 1;
-            if (mappingRow.Length < selectorColumnCount + PlannerColumnDataStart || mappingRow.Skip(PlannerColumnDataStart)
-                .Take(selectorColumnCount)
-                .Any(
-                    selectorColumn => selectorColumn is < 0 or >= PlannerTargetColumnCount || selectorColumn != (int)selectorColumn))
-            {
-                continue;
-            }
 
-            int recipientFactorColumn = (int)mappingRow[2];
+            if (mappingRow.Length < selectorColumnCount + PlannerColumnDataStart || mappingRow.Skip(PlannerColumnDataStart).Take(selectorColumnCount).Any(selectorColumn => selectorColumn is < 0 or >= PlannerTargetColumnCount || selectorColumn != (int)selectorColumn))
+                continue;
+
+            var recipientFactorColumn = (int)mappingRow[2];
             int? topicFactorColumn = selectorColumnCount > 1 ? (int)mappingRow[3] : null;
             int? selfTopicFactorColumn = selectorColumnCount > 2 ? (int)mappingRow[4] : null;
-            var columnMapping = new OriginalActionColumns(
-                ordinal,
-                recipientFactorColumn,
-                topicFactorColumn,
-                selfTopicFactorColumn);
+            var columnMapping = new OriginalActionColumns(ordinal, recipientFactorColumn, topicFactorColumn, selfTopicFactorColumn);
+
             if (preferLast)
                 columns[actionId] = columnMapping;
             else

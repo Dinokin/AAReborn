@@ -14,37 +14,36 @@ internal static class ViewportResolution
             AntialiasingMode.Msaa2X => Viewport.Msaa.Msaa2X,
             AntialiasingMode.Msaa4X => Viewport.Msaa.Msaa4X,
             AntialiasingMode.Msaa8X => Viewport.Msaa.Msaa8X,
-            _ => Viewport.Msaa.Disabled,
+            _ => Viewport.Msaa.Disabled
         };
+
         viewport.ScreenSpaceAA = mode switch
         {
             AntialiasingMode.Fxaa => Viewport.ScreenSpaceAAEnum.Fxaa,
             AntialiasingMode.Smaa => Viewport.ScreenSpaceAAEnum.Smaa,
-            _ => Viewport.ScreenSpaceAAEnum.Disabled,
+            _ => Viewport.ScreenSpaceAAEnum.Disabled
         };
     }
 
     internal static void FitWindow(SubViewport viewport, Vector2I logicalSize)
     {
         if (viewport.IsInsideTree())
-        {
             Attach();
-        }
         else
-        {
             viewport.Ready += Attach;
-        }
 
         void Attach()
         {
-            var window = viewport.GetWindow();
-            var settings = GameSettings.Instance;
+            Window window = viewport.GetWindow();
+            GameSettings? settings = GameSettings.Instance;
             window.SizeChanged += Resize;
+
             if (settings is not null)
             {
                 settings.WindowSettingsApplied += Resize;
                 settings.ValueChanged += RefreshAntialiasing;
             }
+
             viewport.TreeExiting += Detach;
             ApplyAntialiasing(viewport, settings?.ActiveAntialiasing ?? GameSettings.DefaultAntialiasing);
             Resize();
@@ -52,6 +51,7 @@ internal static class ViewportResolution
             void Detach()
             {
                 window.SizeChanged -= Resize;
+
                 if (settings is not null)
                 {
                     settings.WindowSettingsApplied -= Resize;
@@ -75,14 +75,15 @@ internal static class ViewportResolution
     internal static Vector2I WindowPixels(Window window, Vector2 logicalSize, Vector2 layoutSize)
     {
         // Keep the original layout aspect ratio, including when the window is letterboxed.
-        var scale = window.GetFinalTransform().Scale;
+        Vector2 scale = window.GetFinalTransform().Scale;
         float pixelScale = Mathf.Min(scale.X, scale.Y);
+
         if (GameSettings.Instance is { } settings && GameSettings.HasDesktopResolution && window.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen)
         {
-            var resolution = settings.Resolution;
+            Vector2I resolution = settings.Resolution;
             pixelScale = Mathf.Min(pixelScale, Mathf.Min(resolution.X / layoutSize.X, resolution.Y / layoutSize.Y));
         }
 
-        return new(Mathf.Max(MinimumDimension, Mathf.RoundToInt(logicalSize.X * pixelScale)), Mathf.Max(MinimumDimension, Mathf.RoundToInt(logicalSize.Y * pixelScale)));
+        return new Vector2I(Mathf.Max(MinimumDimension, Mathf.RoundToInt(logicalSize.X * pixelScale)), Mathf.Max(MinimumDimension, Mathf.RoundToInt(logicalSize.Y * pixelScale)));
     }
 }

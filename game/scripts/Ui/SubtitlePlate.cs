@@ -16,17 +16,9 @@ internal partial class SubtitlePlate : Control
     internal const float PointerHeight = 9;
     private static readonly Color BackingColor = new(0.07f, 0.075f, 0.085f, 0.50f);
 
-    private Vector2 _pointerTarget;
+    private readonly Label _label = new() { Name = "Text", AutowrapMode = TextServer.AutowrapMode.WordSmart, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Position = new Vector2(HorizontalPadding, VerticalPadding), MouseFilter = MouseFilterEnum.Ignore };
 
-    private readonly Label _label = new()
-    {
-        Name = "Text",
-        AutowrapMode = TextServer.AutowrapMode.WordSmart,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
-        Position = new(HorizontalPadding, VerticalPadding),
-        MouseFilter = MouseFilterEnum.Ignore
-    };
+    private Vector2 _pointerTarget;
 
     public override void _Ready()
     {
@@ -38,14 +30,14 @@ internal partial class SubtitlePlate : Control
 
     internal void SetCaption(string text, float maximumWidth)
     {
-        var font = _label.GetThemeFont("font");
+        Font font = _label.GetThemeFont("font");
         float naturalWidth = Mathf.Ceil(font.GetStringSize(text, fontSize: FontSize).X);
         float textWidth = Mathf.Min(naturalWidth, Mathf.Max(MinimumTextWidth, maximumWidth - 2 * HorizontalPadding));
 
         // Set the wrap width before measuring the label's height.
-        _label.Size = new(textWidth, 0);
+        _label.Size = new Vector2(textWidth, 0);
         _label.Text = text;
-        _label.Size = new(textWidth, Mathf.Ceil(_label.GetMinimumSize().Y));
+        _label.Size = new Vector2(textWidth, Mathf.Ceil(_label.GetMinimumSize().Y));
         Size = _label.Size + new Vector2(2 * HorizontalPadding, 2 * VerticalPadding);
         QueueRedraw();
     }
@@ -61,10 +53,11 @@ internal partial class SubtitlePlate : Control
 
     public override void _Draw()
     {
-        var size = Size;
+        Vector2 size = Size;
         var outline = new List<Vector2>();
-        AddCorner(new(size.X - CornerRadius, CornerRadius), -QuarterTurn);
+        AddCorner(new Vector2(size.X - CornerRadius, CornerRadius), -QuarterTurn);
         AddCorner(size - new Vector2(CornerRadius, CornerRadius), 0);
+
         if (_pointerTarget.Y > size.Y)
         {
             float halfWidth = Mathf.Min(PointerHalfWidth, size.X * 0.5f - CornerRadius - PointerCornerGap);
@@ -72,21 +65,20 @@ internal partial class SubtitlePlate : Control
             float center = Mathf.Clamp(_pointerTarget.X, inset, size.X - inset);
             float tipX = Mathf.Clamp(_pointerTarget.X, center - PointerHeight, center + PointerHeight);
             float tipY = Mathf.Min(_pointerTarget.Y, size.Y + PointerHeight);
-            outline.Add(new(center + halfWidth, size.Y));
-            outline.Add(new(tipX, tipY));
-            outline.Add(new(center - halfWidth, size.Y));
+            outline.Add(new Vector2(center + halfWidth, size.Y));
+            outline.Add(new Vector2(tipX, tipY));
+            outline.Add(new Vector2(center - halfWidth, size.Y));
         }
 
-        AddCorner(new(CornerRadius, size.Y - CornerRadius), QuarterTurn);
-        AddCorner(new(CornerRadius, CornerRadius), Mathf.Pi);
+        AddCorner(new Vector2(CornerRadius, size.Y - CornerRadius), QuarterTurn);
+        AddCorner(new Vector2(CornerRadius, CornerRadius), Mathf.Pi);
         // One outline keeps the pointer and backing joined through fractional canvas movement.
         DrawColoredPolygon([.. outline], BackingColor);
 
         void AddCorner(Vector2 center, float startAngle)
         {
-            for (int segment = 0; segment <= CornerSegments; segment++)
+            for (var segment = 0; segment <= CornerSegments; segment++)
                 outline.Add(center + Vector2.FromAngle(startAngle + QuarterTurn * segment / CornerSegments) * CornerRadius);
         }
     }
-
 }

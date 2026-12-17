@@ -17,14 +17,6 @@ public sealed record RosterMember(string Family, string Given, int Gender, int C
     internal byte[]? ModelCard => ActiveAauAppearance?.NativeCard ?? NativeCard;
     internal int ModelGender => ActiveAauAppearance is { } styled ? RosterCard.CardGender(styled.NativeCard) : Gender;
 
-    internal void SetAauAppearance(AauMemberAppearance? appearance)
-    {
-        if (appearance is null)
-            _moduleAppearances.TryRemove(CharacterId, out _);
-        else
-            _moduleAppearances[CharacterId] = appearance;
-    }
-
     internal CharacterLiquidState Liquid { get; } = new();
     internal CharacterModuleVisuals ModuleVisuals => _moduleVisuals.GetOrAdd(CharacterId, static _ => new CharacterModuleVisuals());
     internal AauSliderValue[]? EditedAauSliders { get; init; }
@@ -36,4 +28,12 @@ public sealed record RosterMember(string Family, string Given, int Gender, int C
     internal ImmutableDictionary<int, ImmutableArray<AauExtraHair>>? EditedExtraHair { get; init; }
     internal WardrobeOutfit[]? Wardrobe { get; init; }
     internal int Personality { get; init; } = UnassignedPersonality;
+
+    internal void SetAauAppearance(AauMemberAppearance? appearance)
+    {
+        if (appearance is null)
+            _moduleAppearances.TryRemove(CharacterId, out _);
+        else
+            _moduleAppearances[CharacterId] = appearance;
+    }
 }

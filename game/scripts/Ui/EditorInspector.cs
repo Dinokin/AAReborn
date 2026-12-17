@@ -9,20 +9,20 @@ internal sealed partial class EditorInspector : Panel
     private const int SeparatorTop = InspectorPadding + CategoryButtonHeight + PropertiesSeparation;
     private const int TabsTop = SeparatorTop + PropertiesSeparation * 2;
     internal const int ContentWidth = InspectorWidth - InspectorPadding * 2;
+    private readonly MarginContainer _margin = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
     internal HBoxContainer Toolbar { get; private set; } = null!;
     internal HBoxContainer Tabs { get; } = new() { Visible = false };
     internal ScrollContainer Scroll { get; } = new() { Name = "PropertiesScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
     internal VBoxContainer Properties { get; } = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-    private readonly MarginContainer _margin = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 
     public override void _Ready()
     {
         Toolbar = ToolbarRow(this);
-        Toolbar.Position = new(InspectorPadding, InspectorPadding);
-        Toolbar.Size = new(ContentWidth, CategoryButtonHeight);
-        AddChild(new HSeparator { Position = new(InspectorPadding, SeparatorTop), Size = new(ContentWidth, PropertiesSeparation) });
-        Tabs.Position = new(InspectorPadding, TabsTop);
-        Tabs.Size = new(ContentWidth, SectionTabHeight);
+        Toolbar.Position = new Vector2(InspectorPadding, InspectorPadding);
+        Toolbar.Size = new Vector2(ContentWidth, CategoryButtonHeight);
+        AddChild(new HSeparator { Position = new Vector2(InspectorPadding, SeparatorTop), Size = new Vector2(ContentWidth, PropertiesSeparation) });
+        Tabs.Position = new Vector2(InspectorPadding, TabsTop);
+        Tabs.Size = new Vector2(ContentWidth, SectionTabHeight);
         Tabs.AddThemeConstantOverride("separation", PropertiesSeparation);
         AddChild(Tabs);
         Scroll.AddThemeConstantOverride("scrollbar_h_separation", ScrollbarGap);
@@ -35,17 +35,19 @@ internal sealed partial class EditorInspector : Panel
 
     internal void Fit()
     {
-        var workspace = GetParentAreaSize();
-        Position = new(workspace.X - InspectorWidth - FloatingInset, FloatingInset);
+        Vector2 workspace = GetParentAreaSize();
+        Position = new Vector2(workspace.X - InspectorWidth - FloatingInset, FloatingInset);
         float propertyTop = Tabs.Visible ? TabsTop + SectionTabHeight + PropertiesSeparation : TabsTop;
         float availableHeight = Mathf.Max(0, workspace.Y - FloatingInset * 2 - propertyTop - InspectorPadding);
         float contentHeight = _margin.GetCombinedMinimumSize().Y;
         float propertyHeight = Mathf.Min(contentHeight, availableHeight);
         float propertyWidth = ContentWidth;
+
         if (contentHeight > availableHeight)
             propertyWidth += Scroll.GetVScrollBar().GetCombinedMinimumSize().X + ScrollbarGap;
-        Scroll.Position = new(InspectorPadding, propertyTop);
-        Scroll.Size = new(propertyWidth, propertyHeight);
-        Size = new(InspectorWidth, propertyTop + propertyHeight + InspectorPadding);
+
+        Scroll.Position = new Vector2(InspectorPadding, propertyTop);
+        Scroll.Size = new Vector2(propertyWidth, propertyHeight);
+        Size = new Vector2(InspectorWidth, propertyTop + propertyHeight + InspectorPadding);
     }
 }

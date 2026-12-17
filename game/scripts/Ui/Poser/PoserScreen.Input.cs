@@ -1,4 +1,5 @@
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Poser;
@@ -681,19 +682,33 @@ public partial class PoserScreen
             if (transform.Basis.Determinant() == 0)
                 continue;
 
-            using ArrayMesh? posed = visual.GetSkinReference() is null ? null : visual.BakeMeshFromCurrentSkeletonPose();
-            TriangleMesh? triangles = (posed is not null && posed.GetSurfaceCount() != 0 ? posed : mesh).GenerateTriangleMesh();
-
-            if (triangles is null)
-                continue;
-
             Transform3D inverse = transform.AffineInverse();
-            using Dictionary intersection = triangles.IntersectSegment(inverse * start, inverse * end);
+            Vector3 localPoint;
 
-            if (!intersection.TryGetValue("position", out Variant point))
-                continue;
+            if (visual.Skin is not null && visual.GetNodeOrNull<CharacterSkeleton>(visual.Skeleton) is { } rig)
+            {
+                if (rig.Intersect(visual, inverse * start, inverse * end) is not { } hit)
+                    continue;
 
-            float distance = start.DistanceSquaredTo(transform * point.AsVector3());
+                localPoint = hit;
+            }
+            else
+            {
+                using ArrayMesh? posed = visual.GetSkinReference() is null ? null : visual.BakeMeshFromCurrentSkeletonPose();
+                TriangleMesh? triangles = (posed is not null && posed.GetSurfaceCount() != 0 ? posed : mesh).GenerateTriangleMesh();
+
+                if (triangles is null)
+                    continue;
+
+                using Dictionary intersection = triangles.IntersectSegment(inverse * start, inverse * end);
+
+                if (!intersection.TryGetValue("position", out Variant point))
+                    continue;
+
+                localPoint = point.AsVector3();
+            }
+
+            float distance = start.DistanceSquaredTo(transform * localPoint);
 
             if (distance < nearest)
             {

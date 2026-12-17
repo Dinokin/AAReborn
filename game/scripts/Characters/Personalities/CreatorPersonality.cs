@@ -6,7 +6,7 @@ internal enum CreatorItem
 {
     Lover = 0,
     Friend = 1,
-    Sexual = 2,
+    Sexual = 2
 }
 
 internal enum CreatorPreference
@@ -23,12 +23,13 @@ internal enum CreatorPreference
     NoCondom = 9,
     Swallowing = 10,
     Creampies = 11,
-    Bukkake = 12,
+    Bukkake = 12
 }
 
 internal static class CreatorPersonality
 {
     internal const int MaximumItemCharacters = 259;
+
     internal static readonly (CreatorPreference Preference, string Label)[] Preferences =
     [
         (CreatorPreference.Kissing, "Kissing"),
@@ -43,29 +44,19 @@ internal static class CreatorPersonality
         (CreatorPreference.NoCondom, "No Condom"),
         (CreatorPreference.Swallowing, "Swallowing"),
         (CreatorPreference.Creampies, "Creampies"),
-        (CreatorPreference.Bukkake, "Bukkake"),
+        (CreatorPreference.Bukkake, "Bukkake")
     ];
 
-    internal static readonly (CreatorItem Item, string Label)[] Items =
-    [
-        (CreatorItem.Lover, "Lover's Item"),
-        (CreatorItem.Friend, "Friend's Item"),
-        (CreatorItem.Sexual, "Sexual Item"),
-    ];
+    internal static readonly (CreatorItem Item, string Label)[] Items = [(CreatorItem.Lover, "Lover's Item"), (CreatorItem.Friend, "Friend's Item"), (CreatorItem.Sexual, "Sexual Item")];
 
-    internal static string PreferenceKey(CreatorPreference preference)
-    {
-        return $"preference{(int)preference}";
-    }
+    internal static string PreferenceKey(CreatorPreference preference) => $"preference{(int)preference}";
 
     internal static string RandomItem(CreatorItem item)
     {
         if (!Enum.IsDefined(item))
-        {
             throw new ArgumentOutOfRangeException(nameof(item));
-        }
 
-        var choices = OriginalCreatorItems.Read(item);
+        List<string> choices = OriginalCreatorItems.Read(item);
         int selected = Random.Shared.Next(choices.Count);
 
         return choices[selected];

@@ -8,47 +8,47 @@ internal static class AccessoryAssets
 {
     private const int TriangleIndexCount = 3;
     private static readonly Dictionary<int, Transform3D> NoBones = [];
-    internal sealed record NativeMaterials(XxModel? Model)
-    {
-        internal Func<string, byte[]?>? ReadMissingTexture { get; init; }
-        internal SortedSet<int>? MissingSlots { get; init; }
-    }
 
     internal static Node3D? CreateNative(XxFrame rootFrame, NativeMaterials materials)
     {
         var root = new Node3D();
         var textures = new Dictionary<string, ImageTexture?>(StringComparer.OrdinalIgnoreCase);
-        bool hasMesh = false;
+        var hasMesh = false;
+
         try
         {
             AddFrame(root, rootFrame);
+
             if (hasMesh)
                 return root;
         }
         catch
         {
             root.Free();
+
             throw;
         }
 
         root.Free();
+
         return null;
 
         void AddFrame(Node3D parent, XxFrame frame)
         {
             ArrayMesh? mesh = null;
+
             if (!frame.Hidden)
-            {
-                foreach (var surface in frame.Surfaces)
+                foreach (XxSurface surface in frame.Surfaces)
                 {
                     if (!IsVisibleSurface(surface))
                         continue;
 
                     mesh ??= new ArrayMesh();
                     var material = new StandardMaterial3D { DisableReceiveShadows = !(frame.ShadowReceiver && surface.ShadowReceiver) };
+
                     if (materials.Model is { } model && surface.MaterialIndex < model.Materials.Length)
                     {
-                        var native = model.Materials[surface.MaterialIndex];
+                        XxMaterial native = model.Materials[surface.MaterialIndex];
                         material.ResourceName = native.Name;
                         material.AlbedoColor = native.Color;
                         material.AlbedoTexture = Texture(native.Texture);
@@ -60,18 +60,20 @@ internal static class AccessoryAssets
                     {
                         materials.MissingSlots?.Add(surface.MaterialIndex);
                     }
+
                     AddNativeSurface(mesh, surface, Transform3D.Identity, material);
                 }
-            }
 
             Node3D node = mesh is null ? new Node3D() : NativeMesh(mesh, frame);
             hasMesh |= mesh is not null;
             parent.AddChild(node);
             node.Owner = root;
             node.Transform = frame.Transform;
+
             if (frame.Name.Length != 0)
                 node.Name = frame.Name;
-            foreach (var child in frame.Children)
+
+            foreach (XxFrame child in frame.Children)
                 AddFrame(node, child);
         }
 
@@ -79,45 +81,41 @@ internal static class AccessoryAssets
         {
             if (name.Length == 0)
                 return null;
-            if (textures.TryGetValue(name, out var texture))
+
+            if (textures.TryGetValue(name, out ImageTexture? texture))
                 return texture;
 
             byte[]? bytes = materials.Model.Textures.GetValueOrDefault(name) ?? materials.ReadMissingTexture?.Invoke(name);
+
             if (bytes is not null)
             {
-                using var image = CharacterTextureFormat.DecodeImage(name, bytes, normalizeDds: true);
+                using Image? image = CharacterTextureFormat.DecodeImage(name, bytes, true);
+
                 if (image is not null)
                 {
                     if (!image.HasMipmaps() && !image.IsCompressed())
                         image.GenerateMipmaps();
+
                     texture = ImageTexture.CreateFromImage(image);
                 }
             }
+
             textures.Add(name, texture);
 
             return texture;
         }
     }
 
-    internal static bool IsVisibleSurface(XxSurface surface)
-    {
-        return !surface.Disabled && surface.MaterialIndex >= 0 && surface.Indices.Length != 0 && surface.Vertices.Length != 0;
-    }
+    internal static bool IsVisibleSurface(XxSurface surface) => !surface.Disabled && surface.MaterialIndex >= 0 && surface.Indices.Length != 0 && surface.Vertices.Length != 0;
 
-    private static MeshInstance3D NativeMesh(ArrayMesh mesh, XxFrame frame)
-    {
-        return new MeshInstance3D
-        {
-            Mesh = mesh,
-            CastShadow = frame.CastsShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
-        };
-    }
+    private static MeshInstance3D NativeMesh(ArrayMesh mesh, XxFrame frame) => new() { Mesh = mesh, CastShadow = frame.CastsShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
 
     private static void AddNativeSurface(ArrayMesh mesh, XxSurface surface, Transform3D transform, StandardMaterial3D material)
     {
         // XX triangles face the opposite way in Godot. Front culling alone makes standard materials light their outward normals as back faces.
-        var indices = surface.Indices;
-        for (int i = 0; i < indices.Length; i += TriangleIndexCount)
+        int[] indices = surface.Indices;
+
+        for (var i = 0; i < indices.Length; i += TriangleIndexCount)
             (indices[i], indices[i + 1]) = (indices[i + 1], indices[i]);
 
         material.CullMode = surface.TwoSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back;
@@ -131,12 +129,14 @@ internal static class AccessoryAssets
         const int multiply = 0x08;
         const int alpha = 0x0c;
         int blend = surface.Flags & blendMask;
+
         material.BlendMode = blend switch
         {
             additive => BaseMaterial3D.BlendModeEnum.Add,
             multiply => BaseMaterial3D.BlendModeEnum.Mul,
-            _ => BaseMaterial3D.BlendModeEnum.Mix,
+            _ => BaseMaterial3D.BlendModeEnum.Mix
         };
+
         if (blend is additive or multiply or alpha || material.AlbedoColor.A < 1f)
         {
             material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
@@ -146,5 +146,11 @@ internal static class AccessoryAssets
             material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
             material.AlphaScissorThreshold = surface.AlphaCutoff / (float)byte.MaxValue;
         }
+    }
+
+    internal sealed record NativeMaterials(XxModel? Model)
+    {
+        internal Func<string, byte[]?>? ReadMissingTexture { get; init; }
+        internal SortedSet<int>? MissingSlots { get; init; }
     }
 }

@@ -1,6 +1,6 @@
 using System.Globalization;
-using Godot;
 using AAReborn.Gameplay.Encounters;
+using Godot;
 
 namespace AAReborn.Content.Original;
 
@@ -22,31 +22,6 @@ internal enum EncounterEndingOption
 
 internal sealed record EncounterStyle
 {
-    internal int NativeOrder
-    {
-        get;
-    }
-    internal int Category
-    {
-        get;
-    }
-    private string[] Fields
-    {
-        get;
-    }
-
-    internal EncounterStyle(int nativeOrder, int category, string[] fields)
-    {
-        NativeOrder = nativeOrder;
-        Category = category;
-        Fields = fields;
-        _primaryParts = PartsMask(fields[PrimaryPartsColumn]);
-        _secondaryParts = PartsMask(fields[SecondaryPartsColumn]);
-        for (int bit = 0; bit < PreferenceCount; bit++)
-            if (fields[FirstPreferenceColumn + bit] != "0")
-                AuthoredPreferenceMask |= 1 << bit;
-    }
-
     private const int NameColumn = 0;
     private const int ClimaxRolesColumn = 2;
     private const int PrimaryPartsColumn = 3;
@@ -67,7 +42,6 @@ internal sealed record EncounterStyle
     private const int StaminaCostColumn = 32;
     private const int CompatibilityColumn = 33;
     private const int SelectorColumn = 34;
-    internal int MotionVoiceSelector => ReadInt(Fields[SelectorColumn]);
     internal const int StemColumn = 35;
     private const int PlacementXColumn = 36;
     private const int PlacementYColumn = 37;
@@ -76,6 +50,31 @@ internal sealed record EncounterStyle
     private const int EffectColumn = 40;
     private const int SRoleFlag = 1;
     private const int URoleFlag = 2;
+    private readonly int _primaryParts;
+    private readonly int _secondaryParts;
+
+    internal EncounterStyle(int nativeOrder, int category, string[] fields)
+    {
+        NativeOrder = nativeOrder;
+        Category = category;
+        Fields = fields;
+        _primaryParts = PartsMask(fields[PrimaryPartsColumn]);
+        _secondaryParts = PartsMask(fields[SecondaryPartsColumn]);
+
+        for (var bit = 0; bit < PreferenceCount; bit++)
+        {
+            if (fields[FirstPreferenceColumn + bit] != "0")
+                AuthoredPreferenceMask |= 1 << bit;
+        }
+    }
+
+    internal int NativeOrder { get; }
+
+    internal int Category { get; }
+
+    private string[] Fields { get; }
+
+    internal int MotionVoiceSelector => ReadInt(Fields[SelectorColumn]);
     internal EncounterPositionId Id => new(Stem, Name, (EncounterStyleCategory)Category);
     internal string ClimaxRoles => Fields[ClimaxRolesColumn];
     internal string Prop => Fields[PropColumn];
@@ -83,6 +82,7 @@ internal sealed record EncounterStyle
     internal bool HasEffect => Fields[EffectColumn] != "0";
     internal bool HidesPropDuringOutsideFinish => Fields[OutsideFinishHidePropColumn] != "0";
     internal int? OutsideFinishVariant => int.TryParse(Fields[OutsideFinishVariantColumn], out int variant) && variant >= 1 ? variant : null;
+
     internal EncounterEndingOption Ending => Fields[EndingColumn] switch
     {
         "2" => EncounterEndingOption.Outside,
@@ -91,120 +91,24 @@ internal sealed record EncounterStyle
     };
 
     internal int AuthoredPreferenceMask { get; }
-    private readonly int _primaryParts;
-    private readonly int _secondaryParts;
 
-    internal int RolePartsMask(bool primary)
-    {
-        return primary ? _primaryParts : _secondaryParts;
-    }
+    internal string Name => Fields[NameColumn];
 
-    internal static int PartsMask(string text)
-    {
-        const string order = "膣尻舐咥撫相喘チ";
-        int partMask = 0;
-        for (int bit = 0; bit < order.Length; bit++)
-        {
-            if (text.Contains(order[bit]))
-                partMask |= 1 << bit;
-        }
+    internal string Stem => Fields[StemColumn];
 
-        return partMask;
-    }
+    internal int StaminaCost => ReadInt(Fields[StaminaCostColumn]);
 
-    internal string Parts(bool primary)
-    {
-        return Fields[primary ? PrimaryPartsColumn : SecondaryPartsColumn];
-    }
+    internal int CompatibilityRequired => ReadInt(Fields[CompatibilityColumn]);
 
-    internal GluteAnimationSides ReadGluteAnimationSides(bool primary)
-    {
-        string field = Fields[GluteAnimationColumn];
-        int roleIndex = field.IndexOf(primary ? 'S' : 'U');
-        if (roleIndex < 0 || roleIndex + 1 >= field.Length)
-            return GluteAnimationSides.None;
+    internal bool SupportsFemalePair => ReadInt(Fields[FemalePairColumn]) != 0;
 
-        // The position loader at 0x477340 maps the character following each role to the two sides.
-        return field[roleIndex + 1] switch
-        {
-            'L' => GluteAnimationSides.Left,
-            'R' => GluteAnimationSides.Right,
-            'W' => GluteAnimationSides.Both,
-            _ => GluteAnimationSides.None
-        };
-    }
+    internal bool SupportsMalePair => ReadInt(Fields[MalePairColumn]) != 0;
 
-    internal string Name
-    {
-        get
-        {
-            return Fields[NameColumn];
-        }
-    }
+    internal int HalfDressRoleMask => ParseRoleMask(Fields[HalfDressColumn]);
 
-    internal string Stem
-    {
-        get
-        {
-            return Fields[StemColumn];
-        }
-    }
+    internal int SkirtLiftRoleMask => ParseRoleMask(Fields[SkirtLiftColumn]);
 
-    internal int StaminaCost
-    {
-        get
-        {
-            return ReadInt(Fields[StaminaCostColumn]);
-        }
-    }
-
-    internal int CompatibilityRequired
-    {
-        get
-        {
-            return ReadInt(Fields[CompatibilityColumn]);
-        }
-    }
-
-    internal bool SupportsFemalePair
-    {
-        get
-        {
-            return ReadInt(Fields[FemalePairColumn]) != 0;
-        }
-    }
-
-    internal bool SupportsMalePair
-    {
-        get
-        {
-            return ReadInt(Fields[MalePairColumn]) != 0;
-        }
-    }
-
-    internal int HalfDressRoleMask
-    {
-        get
-        {
-            return ParseRoleMask(Fields[HalfDressColumn]);
-        }
-    }
-
-    internal int SkirtLiftRoleMask
-    {
-        get
-        {
-            return ParseRoleMask(Fields[SkirtLiftColumn]);
-        }
-    }
-
-    internal int AccessoryRoleMask
-    {
-        get
-        {
-            return ParseRoleMask(Fields[AccessoryRolesColumn]);
-        }
-    }
+    internal int AccessoryRoleMask => ParseRoleMask(Fields[AccessoryRolesColumn]);
 
     internal int? ForcedPrimaryGender
     {
@@ -227,37 +131,54 @@ internal sealed record EncounterStyle
             float placementY = ReadFloat(Fields[PlacementYColumn]);
             float placementZ = ReadFloat(Fields[PlacementZColumn]);
 
-            return new(placementX, placementY, placementZ);
+            return new Vector3(placementX, placementY, placementZ);
         }
     }
 
-    internal float YawDegrees
+    internal float YawDegrees => ReadFloat(Fields[YawColumn]);
+
+    internal int RolePartsMask(bool primary) => primary ? _primaryParts : _secondaryParts;
+
+    internal static int PartsMask(string text)
     {
-        get
+        const string order = "膣尻舐咥撫相喘チ";
+        var partMask = 0;
+
+        for (var bit = 0; bit < order.Length; bit++)
         {
-            return ReadFloat(Fields[YawColumn]);
+            if (text.Contains(order[bit]))
+                partMask |= 1 << bit;
         }
+
+        return partMask;
+    }
+
+    internal string Parts(bool primary) => Fields[primary ? PrimaryPartsColumn : SecondaryPartsColumn];
+
+    internal GluteAnimationSides ReadGluteAnimationSides(bool primary)
+    {
+        string field = Fields[GluteAnimationColumn];
+        int roleIndex = field.IndexOf(primary ? 'S' : 'U');
+
+        if (roleIndex < 0 || roleIndex + 1 >= field.Length)
+            return GluteAnimationSides.None;
+
+        // The position loader at 0x477340 maps the character following each role to the two sides.
+        return field[roleIndex + 1] switch
+        {
+            'L' => GluteAnimationSides.Left,
+            'R' => GluteAnimationSides.Right,
+            'W' => GluteAnimationSides.Both,
+            _ => GluteAnimationSides.None
+        };
     }
 
     // 0x47E5F0 accepts a negative flag for that pairing only, and a positive flag for either pairing.
-    internal bool IsAvailableForPair(int pairMode)
-    {
-        return (pairMode == (int)EncounterPairMode.Female ? SupportsFemalePair : Fields[FemalePairColumn] != "-1") &&
-        (pairMode == (int)EncounterPairMode.Male ? SupportsMalePair : Fields[MalePairColumn] != "-1");
-    }
+    internal bool IsAvailableForPair(int pairMode) => (pairMode == (int)EncounterPairMode.Female ? SupportsFemalePair : Fields[FemalePairColumn] != "-1") && (pairMode == (int)EncounterPairMode.Male ? SupportsMalePair : Fields[MalePairColumn] != "-1");
 
-    private static int ReadInt(string text)
-    {
-        return int.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
-    }
+    private static int ReadInt(string text) => int.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
 
-    private static float ReadFloat(string text)
-    {
-        return float.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
-    }
+    private static float ReadFloat(string text) => float.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 
-    private static int ParseRoleMask(string text)
-    {
-        return (text.Contains('S') ? SRoleFlag : 0) | (text.Contains('U') ? URoleFlag : 0);
-    }
+    private static int ParseRoleMask(string text) => (text.Contains('S') ? SRoleFlag : 0) | (text.Contains('U') ? URoleFlag : 0);
 }

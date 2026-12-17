@@ -1,11 +1,12 @@
-using AAReborn.Gameplay.Campus;
 using System.Text.Json;
-using Godot;
 using AAReborn.AssetLoading;
+using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.ClassSaves;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Storage.Installation;
+using Godot;
 
 namespace AAReborn.Storage.Saves;
 
@@ -33,6 +34,7 @@ internal static class ClassSaveStore
     internal static List<ClassSaveSummary> Catalog()
     {
         var records = new List<ClassSaveSummary>();
+
         foreach (string path in (Assets.Files.TryVisibleFilesIn(Folder) ?? []).Where(path => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
         {
             if (Assets.Files.IsLink(path))
@@ -40,9 +42,9 @@ internal static class ClassSaveStore
 
             if (ReadPath(path, Path.GetFileNameWithoutExtension(path)) is { } record)
             {
-                var details = record.SavedClass;
+                ClassData details = record.SavedClass;
                 int girls = details.Roster.Values.Count(member => member.Gender == 1);
-                records.Add(new(record.Id, record.SavedAt, record.PlaytimeMs, details.University, details.Year, details.ClassNumber, details.Roster.Count - girls, girls));
+                records.Add(new ClassSaveSummary(record.Id, record.SavedAt, record.PlaytimeMs, details.University, details.Year, details.ClassNumber, details.Roster.Count - girls, girls));
             }
         }
 
@@ -55,21 +57,24 @@ internal static class ClassSaveStore
             return null;
 
         string path = SavePath(id);
-        var record = ReadPath(path, id);
+        ClassSave? record = ReadPath(path, id);
+
         if (record is null || record.ModuleState is { HasStoredModuleValues: true })
             return record;
 
         string sidecar = Path.ChangeExtension(path, ".json");
+
         try
         {
             if (!Assets.Files.FileExists(sidecar) || Assets.Files.IsLink(sidecar))
                 return record;
 
-            using var stream = Assets.Files.OpenRead(sidecar);
+            using FileStream stream = Assets.Files.OpenRead(sidecar);
+
             if (stream.Length == 0 || stream.Length > MaxSaveBytes || AauClassStorageJson.Read(stream, record.SavedClass) is not { } imported)
                 return record;
 
-            return record with { Trailer = new(record.Resume ?? new(CampusPeriod.Home), AauClassStorageJson.Merge(record.ModuleState, imported)) };
+            return record with { Trailer = new ClassSaveTrailer(record.Resume ?? new ClassSaveResume(CampusPeriod.Home), AauClassStorageJson.Merge(record.ModuleState, imported)) };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
@@ -85,6 +90,7 @@ internal static class ClassSaveStore
         try
         {
             string path = SavePath(id);
+
             if (!Assets.Files.FileExists(path))
                 return Error.Ok;
 
@@ -105,12 +111,12 @@ internal static class ClassSaveStore
 
     internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveTrailer trailer)
     {
-        var snapshot = ClassSaveFile.Encode(classDetails, playtimeMs, trailer);
-        foreach (var (seat, member) in classDetails.Roster)
-            snapshot.NativeState.Members[seat] = snapshot.NativeState.Members[seat] with
-            {
-                CharacterId = member.CharacterId
-            };
+        EncodedClassSave snapshot = ClassSaveFile.Encode(classDetails, playtimeMs, trailer);
+
+        foreach ((int seat, RosterMember member) in classDetails.Roster)
+        {
+            snapshot.NativeState.Members[seat] = snapshot.NativeState.Members[seat] with { CharacterId = member.CharacterId };
+        }
 
         return snapshot;
     }
@@ -121,7 +127,8 @@ internal static class ClassSaveStore
             return Error.InvalidData;
 
         string path = SavePath(id);
-        string pending = $"{path}.{Guid.NewGuid():N}.tmp";
+        var pending = $"{path}.{Guid.NewGuid():N}.tmp";
+
         try
         {
             Assets.Files.CreateDirectory(Folder);
@@ -156,6 +163,7 @@ internal static class ClassSaveStore
         try
         {
             string path = SavePath(id);
+
             if (ReadPath(path, id) is null)
                 return Error.FileNotFound;
 
@@ -175,8 +183,7 @@ internal static class ClassSaveStore
 
     internal static bool ValidName(string id)
     {
-        return id.Length > 0 && id is not ("." or "..") && id.AsSpan().IndexOfAny("/\\:*?\"<>|") < 0 &&
-            id.All(character => !char.IsControl(character));
+        return id.Length > 0 && id is not ("." or "..") && id.AsSpan().IndexOfAny("/\\:*?\"<>|") < 0 && id.All(character => !char.IsControl(character));
     }
 
     private static ClassSave? ReadPath(string path, string id)
@@ -186,11 +193,12 @@ internal static class ClassSaveStore
             if (!Assets.Files.FileExists(path) || Assets.Files.IsLink(path))
                 return null;
 
-            using var stream = Assets.Files.OpenRead(path);
+            using FileStream stream = Assets.Files.OpenRead(path);
+
             if (stream.Length > MaxSaveBytes)
                 return null;
 
-            byte[] bytes = new byte[(int)stream.Length];
+            var bytes = new byte[(int)stream.Length];
             stream.ReadExactly(bytes);
             long savedAt = new DateTimeOffset(Assets.Files.ModifiedUtc(path)).ToUnixTimeSeconds();
 
@@ -207,9 +215,11 @@ internal static class ClassSaveStore
         string name = id + Extension;
         string? exact = null;
         string? fallback = null;
+
         foreach (string path in Assets.Files.TryVisibleFilesIn(Folder) ?? [])
         {
             string filename = Path.GetFileName(path);
+
             if (filename == name)
                 exact = filename;
             else if (filename.Equals(name, StringComparison.OrdinalIgnoreCase) && (fallback is null || string.CompareOrdinal(filename, fallback) < 0))
@@ -219,8 +229,5 @@ internal static class ClassSaveStore
         return Path.Combine(Folder, exact ?? fallback ?? name);
     }
 
-    private static bool IsUnlinkedSave(string path)
-    {
-        return path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) && !Assets.Files.IsLink(path);
-    }
+    private static bool IsUnlinkedSave(string path) => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) && !Assets.Files.IsLink(path);
 }

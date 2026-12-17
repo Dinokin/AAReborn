@@ -7,8 +7,8 @@ internal readonly record struct CampusGroupReply(CampusResponse Response, bool T
 internal sealed class CampusGroupInvitation(CampusGroupTask task)
 {
     private const double ReplySeconds = 10;
-    private double _remaining;
     private CampusResponse? _pending;
+    private double _remaining;
 
     internal CampusGroupTask Task { get; } = task;
 
@@ -25,10 +25,11 @@ internal sealed class CampusGroupInvitation(CampusGroupTask task)
     internal CampusGroupReply? Tick(double delta)
     {
         _remaining -= delta;
+
         // 5A0720 resolves expiry before a same-frame choice, even with Pardon available.
         if (_remaining <= 0)
-            return new(CampusResponse.Refused, true);
+            return new CampusGroupReply(CampusResponse.Refused, true);
 
-        return _pending is { } response ? new(response, false) : null;
+        return _pending is { } response ? new CampusGroupReply(response, false) : null;
     }
 }

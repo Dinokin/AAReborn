@@ -11,30 +11,19 @@ internal static class OriginalEncounterCounterIds
     {
         if (offset < FirstCounterOffset)
         {
-            var kind = EncounterCounterKind.IntelligenceAssessment + ((offset - FirstScalarOffset) / sizeof(int));
+            EncounterCounterKind kind = EncounterCounterKind.IntelligenceAssessment + (offset - FirstScalarOffset) / sizeof(int);
 
-            return new(kind, null, count);
+            return new EncounterCounterProgress(kind, null, count);
         }
 
         int index = (offset - FirstCounterOffset) / sizeof(int);
 
-        return new((EncounterCounterKind)(index / ClassSaveFile.Seats), index % ClassSaveFile.Seats, count);
+        return new EncounterCounterProgress((EncounterCounterKind)(index / ClassSaveFile.Seats), index % ClassSaveFile.Seats, count);
     }
 
-    internal static int ToOffset(EncounterCounterProgress counter)
-    {
-        return counter.CounterpartSeat is { } seat
-            ? PairOffset(counter.Kind, seat)
-            : ScalarOffset(counter.Kind);
-    }
+    internal static int ToOffset(EncounterCounterProgress counter) => counter.CounterpartSeat is { } seat ? PairOffset(counter.Kind, seat) : ScalarOffset(counter.Kind);
 
-    private static int ScalarOffset(EncounterCounterKind kind)
-    {
-        return FirstScalarOffset + (kind - EncounterCounterKind.IntelligenceAssessment) * sizeof(int);
-    }
+    private static int ScalarOffset(EncounterCounterKind kind) => FirstScalarOffset + (kind - EncounterCounterKind.IntelligenceAssessment) * sizeof(int);
 
-    private static int PairOffset(EncounterCounterKind kind, int seat)
-    {
-        return FirstCounterOffset + ((int)kind * ClassSaveFile.Seats + seat) * sizeof(int);
-    }
+    private static int PairOffset(EncounterCounterKind kind, int seat) => FirstCounterOffset + ((int)kind * ClassSaveFile.Seats + seat) * sizeof(int);
 }

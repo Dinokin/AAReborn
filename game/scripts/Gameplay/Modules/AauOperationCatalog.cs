@@ -10,12 +10,10 @@ internal enum AauOperationKind
     Expression
 }
 
-internal readonly record struct AauOperationKey(AauOperationKind Kind, AauValueKind Type, int Id);
+internal readonly record struct AauOperationKey(AauOperationKind Kind, Kind Type, int Id);
 
 internal static partial class AauOperationCatalog
 {
-    private sealed record Signature(string Name, AauValueKind[] Parameters);
-
     private static readonly Signature[] actions =
     [
         new("Set Variable", [Kind.Invalid, Kind.Invalid]),
@@ -161,7 +159,7 @@ internal static partial class AauOperationCatalog
         new("Set Condom-Override state", [Kind.Boolean]),
         new("Set Condom-Value state", [Kind.Boolean]),
         new("Set Skirt State", [Kind.Integer, Kind.Integer]),
-        new("Set Pregnancy Risk", [Kind.Integer, Kind.Integer, Kind.Integer]),
+        new("Set Pregnancy Risk", [Kind.Integer, Kind.Integer, Kind.Integer])
     ];
 
     private static readonly Signature[] integers =
@@ -318,7 +316,7 @@ internal static partial class AauOperationCatalog
         new("Relationship Points Changed Towards", []),
         new("Get Delayed Event's Period", []),
         new("Call LUA Function", [Kind.String]),
-        new("Get Skirt State", [Kind.Integer]),
+        new("Get Skirt State", [Kind.Integer])
     ];
 
     private static readonly Signature[] booleans =
@@ -376,7 +374,7 @@ internal static partial class AauOperationCatalog
         new("Get Delayed Event Required", []),
         new("Call LUA Function", [Kind.String]),
         new("Get Condom-Override", []),
-        new("Get Condom-Value", []),
+        new("Get Condom-Value", [])
     ];
 
     private static readonly Signature[] floats =
@@ -395,7 +393,7 @@ internal static partial class AauOperationCatalog
         new("Sex Orientation Multiplier", [Kind.Integer, Kind.Integer]),
         new("Get Class Storage Float", [Kind.String, Kind.Float]),
         new("Like Orientation Multiplier", [Kind.Integer, Kind.Integer]),
-        new("Call LUA Function", [Kind.String]),
+        new("Call LUA Function", [Kind.String])
     ];
 
     private static readonly Signature[] strings =
@@ -424,7 +422,7 @@ internal static partial class AauOperationCatalog
         new("Get Class Storage String", [Kind.String, Kind.String]),
         new("Get Delayed Event Label", []),
         new("Get comma separated value by index", [Kind.String, Kind.Integer, Kind.String]),
-        new("Call LUA Function", [Kind.String]),
+        new("Call LUA Function", [Kind.String])
     ];
 
     private static readonly Signature[] events =
@@ -455,7 +453,7 @@ internal static partial class AauOperationCatalog
         new("Card Expelled", []),
         new("Conversation End", []),
         new("Relationship Points Changed", []),
-        new("Delayed Execution", []),
+        new("Delayed Execution", [])
     ];
 
     internal static string? OriginalEngineReason(AauOperationKey operation)
@@ -467,25 +465,18 @@ internal static partial class AauOperationCatalog
         };
     }
 
-    internal static AauValueKind[]? Parameters(AauOperationKey operation)
-    {
-        return Find(operation)?.Parameters;
-    }
+    internal static Kind[]? Parameters(AauOperationKey operation) => Find(operation)?.Parameters;
 
-    internal static string Name(AauOperationKey operation)
-    {
-        return Find(operation)?.Name ?? operation.ToString();
-    }
+    internal static string Name(AauOperationKey operation) => Find(operation)?.Name ?? operation.ToString();
 
-    internal static AauValueKind ResultType(AauExpression expression)
-    {
+    internal static Kind ResultType(AauExpression expression) =>
         // The integer table's OriginalResponse row declares a Boolean result.
-        return expression.Type == Kind.Integer && expression.Id == (int)AauIntegerOpcode.GetNpcResponseOriginalAnswer ? Kind.Boolean : expression.Type;
-    }
+        expression.Type == Kind.Integer && expression.Id == (int)AauIntegerOpcode.GetNpcResponseOriginalAnswer ? Kind.Boolean : expression.Type;
 
     private static Signature? Find(AauOperationKey operation)
     {
         Signature[] rows = Table(operation.Kind, operation.Type);
+
         return operation.Id >= 1 && operation.Id <= rows.Length ? rows[operation.Id - 1] : null;
     }
 
@@ -502,4 +493,6 @@ internal static partial class AauOperationCatalog
             _ => []
         };
     }
+
+    private sealed record Signature(string Name, AauValueKind[] Parameters);
 }

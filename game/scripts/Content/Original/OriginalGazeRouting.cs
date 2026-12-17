@@ -9,34 +9,21 @@ internal sealed record OriginalGazeRouting(OriginalGazeRouting.Row[] HighDetail,
     private const string Member = "jg2_EyeNeck.lst";
     private const int ColumnsPerDetail = 4;
 
-    private enum Column
-    {
-        OverrideWhenClosed,
-        Slot,
-        NeckTarget,
-        EyeTarget
-    }
-
-    // 0x50CC00 loads two four-byte records per row.
-    internal readonly record struct Row(bool OverrideWhenClosed, byte Slot, byte NeckTarget, byte EyeTarget);
-
-    internal static OriginalGazeRouting? Load(Func<string, string, byte[]?> readMember)
-    {
-        return readMember(Pack, Member) is { } routingBytes ? Read(routingBytes) : null;
-    }
+    internal static OriginalGazeRouting? Load(Func<string, string, byte[]?> readMember) => readMember(Pack, Member) is { } routingBytes ? Read(routingBytes) : null;
 
     private static OriginalGazeRouting Read(byte[] routingBytes)
     {
         var high = new Row[CharacterGazeFormat.SlotCount];
         var low = new Row[CharacterGazeFormat.SlotCount];
         using var lines = new StringReader(Encoding.ASCII.GetString(routingBytes));
-        int routingRowIndex = 0;
+        var routingRowIndex = 0;
+
         while (lines.ReadLine() is { } line)
         {
             if (routingRowIndex == high.Length)
                 throw new InvalidDataException("Too many eye/neck routing rows.");
 
-            var cells = line.TrimEnd('\0').Split('\t');
+            string[] cells = line.TrimEnd('\0').Split('\t');
             high[routingRowIndex] = ReadRow(cells, 0);
             low[routingRowIndex] = ReadRow(cells, ColumnsPerDetail);
             routingRowIndex++;
@@ -59,8 +46,19 @@ internal sealed record OriginalGazeRouting(OriginalGazeRouting.Row[] HighDetail,
 
     internal Row At(int selection, bool highDetail)
     {
-        var rows = highDetail ? HighDetail : LowDetail;
+        Row[] rows = highDetail ? HighDetail : LowDetail;
 
         return selection >= 0 && selection < rows.Length ? rows[selection] : default;
     }
+
+    private enum Column
+    {
+        OverrideWhenClosed,
+        Slot,
+        NeckTarget,
+        EyeTarget
+    }
+
+    // 0x50CC00 loads two four-byte records per row.
+    internal readonly record struct Row(bool OverrideWhenClosed, byte Slot, byte NeckTarget, byte EyeTarget);
 }

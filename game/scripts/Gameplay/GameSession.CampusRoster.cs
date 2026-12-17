@@ -13,15 +13,13 @@ namespace AAReborn.Gameplay;
 internal enum CampusRecruitmentMilestone
 {
     Accepted,
-    ReplyClosed,
+    ReplyClosed
 }
 
 internal sealed record CampusRosterRemoval(StationDeparture? Departure, bool StopPursuit);
 
 public partial class GameSession
 {
-    private sealed record ModuleRosterCommand(AauModuleRosterChange Change, AauTriggerEvent? Signal);
-
     private readonly Queue<ModuleRosterCommand> _moduleRosterChanges = [];
     private bool _applyingModuleRoster;
 
@@ -40,6 +38,7 @@ public partial class GameSession
     {
         if (seat is < 0 or >= SeatCount)
             return;
+
         if (CharacterCards.FindTransferCard(Assets.DataDirectory, female, filename) is { Member: var member })
             ChangeModuleRoster(signal, seat, AauModuleRosterOperation.Add, member);
     }
@@ -61,32 +60,29 @@ public partial class GameSession
             // The pending return remains available when the card's assets cannot be installed yet.
         }
 
-        bool MatchesSource(RosterMember candidate)
-        {
-            return candidate.NativeCard is { } nativeCard && AauModuleCompatibility.SourceCardFingerprint(nativeCard) == returning.SourceFingerprint;
-        }
+        bool MatchesSource(RosterMember candidate) => candidate.NativeCard is { } nativeCard && AauModuleCompatibility.SourceCardFingerprint(nativeCard) == returning.SourceFingerprint;
     }
 
     private void ChangeModuleRoster(AauTriggerEvent signal, int seat, AauModuleRosterOperation operation, RosterMember? replacement = null)
     {
         // DEVIATION: AA2U changes the native class immediately. Commit campus changes between scheduler ticks so gameplay and the scene adopt the same roster.
         bool defer = _phase == ClassPhase.Campus && Social.SchoolDay is not null && !_applyingModuleRoster;
-        var previous = defer ? _moduleRosterChanges.LastOrDefault(ChangesThisSeat)?.Change : null;
+        AauModuleRosterChange? previous = defer ? _moduleRosterChanges.LastOrDefault(ChangesThisSeat)?.Change : null;
         Guid? occupant = previous is null ? ModuleMemberAt(seat)?.CharacterId : previous.Replacement?.CharacterId;
+
         if (occupant is null && operation != AauModuleRosterOperation.Add)
             return;
 
         var change = new AauModuleRosterChange(operation, seat, occupant, replacement);
+
         if (defer)
-            _moduleRosterChanges.Enqueue(new(change, signal));
+            _moduleRosterChanges.Enqueue(new ModuleRosterCommand(change, signal));
         else
             CommitModuleRosterChange(change);
 
-        bool ChangesThisSeat(ModuleRosterCommand pending)
-        {
+        bool ChangesThisSeat(ModuleRosterCommand pending) =>
             // A single event may transfer a card and select it immediately afterward.
-            return ReferenceEquals(pending.Signal, signal) && pending.Change.Seat == seat && pending.Change.Operation != AauModuleRosterOperation.SelectPlayer;
-        }
+            ReferenceEquals(pending.Signal, signal) && pending.Change.Seat == seat && pending.Change.Operation != AauModuleRosterOperation.SelectPlayer;
     }
 
     private void CommitModuleRosterChange(AauModuleRosterChange change)
@@ -98,13 +94,16 @@ public partial class GameSession
         {
             case AauModuleRosterOperation.SelectPlayer:
                 SelectPlayer(change.Seat);
+
                 break;
             case AauModuleRosterOperation.Kick:
                 if (_phase != ClassPhase.Campus || _active is { Roster.Count: > 1 })
                     RemoveMember(change.Seat);
+
                 break;
             case AauModuleRosterOperation.Add:
                 SetMember(change.Seat, change.Replacement!);
+
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(change));
@@ -118,8 +117,8 @@ public partial class GameSession
 
     internal void RestoreModuleRosterChanges(IReadOnlyList<AauModuleRosterChange> changes)
     {
-        foreach (var change in changes)
-            _moduleRosterChanges.Enqueue(new(change, null));
+        foreach (AauModuleRosterChange change in changes)
+            _moduleRosterChanges.Enqueue(new ModuleRosterCommand(change, null));
     }
 
     internal ClassData? ApplyModuleCampusRoster()
@@ -128,9 +127,10 @@ public partial class GameSession
             return null;
 
         _applyingModuleRoster = true;
+
         try
         {
-            while (_moduleRosterChanges.TryDequeue(out var change))
+            while (_moduleRosterChanges.TryDequeue(out ModuleRosterCommand? change))
                 CommitModuleRosterChange(change.Change);
         }
         finally
@@ -144,19 +144,20 @@ public partial class GameSession
     internal static CampusRosterRemoval RemoveLiveCampusMember(CampusWorld world, CampusAutonomy? autonomy, CampusPlayerActivities activities, int seat)
     {
         world.RemoveClassmate(seat, autonomy);
-        var departure = activities.CancelOutingDeparture(seat);
+        StationDeparture? departure = activities.CancelOutingDeparture(seat);
         bool stopPursuit = world.PlayerTravel.PursuitSeat == seat;
         world.PlayerTravel.ClearQueuedPursuit(seat);
 
-        return new(departure, stopPursuit);
+        return new CampusRosterRemoval(departure, stopPursuit);
     }
 
     internal RosterMember? ChangeCampusClub(ClassData campus, int seat, int club)
     {
-        if (!campus.Roster.TryGetValue(seat, out var current) || _active?.Roster.GetValueOrDefault(seat)?.CharacterId != current.CharacterId)
+        if (!campus.Roster.TryGetValue(seat, out RosterMember? current) || _active?.Roster.GetValueOrDefault(seat)?.CharacterId != current.CharacterId)
             return null;
 
-        var member = current with { Club = club };
+        RosterMember member = current with { Club = club };
+
         if (!SetMember(seat, member))
             return null;
 
@@ -167,7 +168,7 @@ public partial class GameSession
 
     internal static RosterMember ChangeLocalCampusClub(ClassData campus, int seat, int club)
     {
-        var member = campus.Roster[seat] with { Club = club };
+        RosterMember member = campus.Roster[seat] with { Club = club };
         campus.Roster[seat] = member;
 
         return member;
@@ -182,9 +183,11 @@ public partial class GameSession
         {
             CampusRecruitmentMilestone.Accepted => outcome.RecipientSeat,
             CampusRecruitmentMilestone.ReplyClosed => outcome.InitiatorSeat,
-            _ => throw new ArgumentOutOfRangeException(nameof(milestone)),
+            _ => throw new ArgumentOutOfRangeException(nameof(milestone))
         };
 
         return playerSeat == campus.PlayerSeat ? ChangeCampusClub(campus, outcome.RecipientSeat, campus.Roster[outcome.InitiatorSeat].Club) : null;
     }
+
+    private sealed record ModuleRosterCommand(AauModuleRosterChange Change, AauTriggerEvent? Signal);
 }

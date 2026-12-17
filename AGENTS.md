@@ -47,7 +47,7 @@ AAReborn is a Godot .NET recreation of Artificial Academy 2 that uses the origin
 
 Build the game from the repository root with `dotnet build AAReborn.sln`. The independent `native/godot` submodule pins Godot 4.8 stable. Use Python 3.11+ with SCons 4.11.1 and the platform build tools. Run `python native/build.py editor` to build the .NET editor and GodotSharp assemblies, then open `project.godot` with the editor in `native/godot/bin`.
 
-Character animation requires the built-in module in `native/aareborn`. The build script applies `native/skeleton.patch` during compilation and reverses it afterward. The module samples XA and submits poses to `Skeleton3D`. The managed character physics retain ownership of bone writeback.
+Character animation requires the built-in module in `native/aareborn`. The module samples XA, maintains character bone hierarchies and submits changed skin transforms directly to RenderingServer. Godot builds from the unmodified submodule. The managed character physics retain ownership of bone writeback.
 
 Run `python native/build.py template` on Windows or Linux for the host x64 AVX2 release template. Windows uses MSVC and deploys Embree 4.4.0 and its notices to `build/windows` alongside the export. Linux requires the Embree 4 development package. Run `python native/build.py android` with JDK 17 and the Android SDK and NDK installed for the single ARM64 NEON release template.
 

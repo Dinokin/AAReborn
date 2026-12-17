@@ -20,35 +20,35 @@ internal sealed class EncounterEyeOpenness
     private const int ConditionsPerRatio = 24;
     private readonly OriginalEncounterEyes _catalog = new();
 
-    internal int? IntroLimit(int motionSlot, bool primary)
-    {
-        return _catalog.Intro.TryGetValue(motionSlot, out var eyes) ? eyes.ForRole(primary) : null;
-    }
+    internal int? IntroLimit(int motionSlot, bool primary) => _catalog.Intro.TryGetValue(motionSlot, out OriginalEncounterEyes.EyeChoices eyes) ? eyes.ForRole(primary) : null;
 
     internal int? SelectLimit(string motion, EncounterEyeTiming timing, bool primary, EncounterEyeCondition condition)
     {
-        if (!_catalog.Positions.TryGetValue(new(motion, timing), out var choices))
+        if (!_catalog.Positions.TryGetValue(new OriginalEncounterEyes.PositionTiming(motion, timing), out OriginalEncounterEyes.EyeChoices choices))
             return null;
 
         int ratioRow = choices.ForRole(primary) * ConditionsPerRatio + (int)condition;
+
         if ((uint)ratioRow >= (uint)_catalog.Weights.Length)
             return null;
 
         // 0x4901D0 draws over positive weights and 0x490150 subtracts the selected closure from nine.
-        var weights = _catalog.Weights[ratioRow];
+        int[] weights = _catalog.Weights[ratioRow];
         int total = weights.Sum(weight => Math.Max(weight, 0));
+
         if (total == 0)
             return Maximum;
 
         int draw = CampusRandom.Draw() % total;
-        for (int closure = 0; closure < weights.Length; closure++)
+
+        for (var closure = 0; closure < weights.Length; closure++)
         {
             draw -= Math.Max(weights[closure], 0);
+
             if (draw < 0)
                 return Maximum - closure;
         }
 
         return Maximum;
     }
-
 }

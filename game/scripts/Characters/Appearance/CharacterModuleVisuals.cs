@@ -13,21 +13,15 @@ internal enum ModuleFacePart
 
 internal sealed class CharacterModuleVisuals
 {
-    internal event Action? Changed;
     private readonly Dictionary<ModuleFacePart, bool> _overrides = [];
     private readonly Dictionary<ModuleFacePart, bool> _rendered = [];
     internal CharacterSkinLiquidState Decals { get; } = new();
     internal CharacterSkinLiquidState? ActiveDecals { get; set; }
+    internal event Action? Changed;
 
-    internal bool? Override(ModuleFacePart part)
-    {
-        return _overrides.TryGetValue(part, out var shown) ? shown : null;
-    }
+    internal bool? Override(ModuleFacePart part) => _overrides.TryGetValue(part, out bool shown) ? shown : null;
 
-    internal bool Shown(ModuleFacePart part)
-    {
-        return Override(part) ?? _rendered.GetValueOrDefault(part);
-    }
+    internal bool Shown(ModuleFacePart part) => Override(part) ?? _rendered.GetValueOrDefault(part);
 
     internal void Show(ModuleFacePart part, bool shown)
     {
@@ -44,6 +38,7 @@ internal sealed class CharacterModuleVisuals
     {
         _rendered.Clear();
         Decals.Clear();
+
         if (_overrides.Count == 0)
             return;
 

@@ -11,13 +11,15 @@ public partial class CharacterPreview
         if (rule.Kind is AauModelRuleKind.Outline or AauModelRuleKind.Shadow || rule.Frame.Length == 0)
             return null;
 
-        foreach (var model in _ruleTargets)
+        foreach (CreatorModelTargets model in _ruleTargets)
         {
             if ((rule.Model.Length == 0 || rule.Model == model.Model) && model.Resolve(rule) is { IsValid: true } target && _ruleOverrides?.PreviewRule(model.Model, rule) is { } adjustment)
             {
                 target.Adjustment = adjustment;
+
                 if (matches is null)
                     return target;
+
                 matches.Add(target);
             }
         }

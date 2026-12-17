@@ -62,19 +62,24 @@ internal sealed class AauModuleWriter(BinaryWriter writer)
     {
         writer.Write((int)expression.Type);
         writer.Write(expression.Id);
+
         switch ((AauStructuralExpression)expression.Id)
         {
             case AauStructuralExpression.Constant:
                 WriteValue(expression.Constant);
+
                 break;
             case AauStructuralExpression.Variable:
                 WriteText(expression.Variable);
+
                 break;
             case AauStructuralExpression.NamedConstant:
                 writer.Write(expression.Selector);
+
                 break;
             default:
                 WriteList(expression.Parameters, WriteExpression);
+
                 break;
         }
     }
@@ -82,6 +87,7 @@ internal sealed class AauModuleWriter(BinaryWriter writer)
     private void WriteValue(AauValue stored)
     {
         writer.Write((int)stored.Type);
+
         switch (stored.Type)
         {
             case AauValueKind.Invalid:
@@ -89,12 +95,15 @@ internal sealed class AauModuleWriter(BinaryWriter writer)
             case AauValueKind.Integer:
             case AauValueKind.Float:
                 writer.Write(stored.Integer);
+
                 break;
             case AauValueKind.Boolean:
                 writer.Write(stored.Boolean);
+
                 break;
             case AauValueKind.String:
                 WriteText(stored.String);
+
                 break;
             default:
                 throw new InvalidDataException("Unknown AA2Unlimited value type.");
@@ -104,6 +113,7 @@ internal sealed class AauModuleWriter(BinaryWriter writer)
     private void WriteText(string text)
     {
         writer.Write(text.Length);
+
         foreach (char codeUnit in text)
             writer.Write((ushort)codeUnit);
     }
@@ -111,7 +121,8 @@ internal sealed class AauModuleWriter(BinaryWriter writer)
     private void WriteList<T>(IReadOnlyList<T> entries, Action<T> write)
     {
         writer.Write(entries.Count);
-        foreach (var entry in entries)
+
+        foreach (T entry in entries)
             write(entry);
     }
 }

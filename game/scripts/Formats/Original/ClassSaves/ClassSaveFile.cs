@@ -17,9 +17,7 @@ internal enum ClassHeaderNameField
 }
 
 internal sealed record InvalidClassHeaderName(ClassHeaderNameField Field, string Name);
-
 internal sealed record NativeClassState(byte[] Header, Dictionary<int, NativeMemberState> Members, byte[] Removed, int[] FreeSeats, int PlayerSeat);
-
 internal sealed record EncodedClassSave(byte[] Bytes, NativeClassState NativeState);
 
 internal readonly record struct NativeStatusLayout(int ActionsStart, int FixedStart, int HistoryStart, int HistoryTypeCount)
@@ -27,14 +25,10 @@ internal readonly record struct NativeStatusLayout(int ActionsStart, int FixedSt
     private static readonly NativeStatusLayout LegacyInitial = new(8, 40, 1884, 75);
     private static readonly NativeStatusLayout CurrentInitial = new(8, 40, 1888, 81);
 
-    internal static NativeStatusLayout Initial(int version)
-    {
-        return version == ClassSaveFile.LegacyVersion ? LegacyInitial : CurrentInitial;
-    }
+    internal static NativeStatusLayout Initial(int version) => version == ClassSaveFile.LegacyVersion ? LegacyInitial : CurrentInitial;
 }
 
 internal record NativeMemberSections(byte[] Mood, Dictionary<int, byte[]> Relationships, byte[] Status, Dictionary<int, byte[]> Opinions, byte[] Lovers);
-
 internal sealed record NativeMemberState(Guid CharacterId, byte[] Mood, Dictionary<int, byte[]> Relationships, byte[] Status, NativeStatusLayout StatusLayout, Dictionary<int, byte[]> Opinions, byte[] Lovers) : NativeMemberSections(Mood, Relationships, Status, Opinions, Lovers);
 
 internal static partial class ClassSaveFile
@@ -66,7 +60,6 @@ internal static partial class ClassSaveFile
     private const int MaximumClassNumber = 9;
     private const int ShiftJisCodePage = 932;
     private const byte MorningBedroom = 0;
-    private static ReadOnlySpan<byte> ResumeTag => "arSv"u8;
 
     private const int RelationshipPrefixBytes = 16;
     private const int RelationshipFixedBytes = 32;
@@ -95,43 +88,43 @@ internal static partial class ClassSaveFile
     private const int MissingStatusCount = 5;
 
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ReplacementFallback)!;
+    private static ReadOnlySpan<byte> ResumeTag => "arSv"u8;
 
-    internal static ClassSave Read(ReadOnlyMemory<byte> bytes, string id, long savedAt)
-    {
-        return ReadClass(bytes, id, savedAt, null);
-    }
+    internal static ClassSave Read(ReadOnlyMemory<byte> bytes, string id, long savedAt) => ReadClass(bytes, id, savedAt, null);
 
-    internal static ClassData ReadPlanningClass(byte[] bytes, BinaryReader identities)
-    {
-        return ReadClass(bytes, "", 0, identities).SavedClass;
-    }
+    internal static ClassData ReadPlanningClass(byte[] bytes, BinaryReader identities) => ReadClass(bytes, "", 0, identities).SavedClass;
 
     private static ClassSave ReadClass(ReadOnlyMemory<byte> bytes, string id, long savedAt, BinaryReader? identities)
     {
         var reader = new SaveReader(bytes.Span);
-        var version = reader.Int32();
+        int version = reader.Int32();
+
         if (version is not (LegacyVersion or CurrentVersion))
             throw new InvalidDataException($"Unsupported class save version {version}.");
 
-        var university = ReadText(reader.Take(UniversityNameBytes));
-        var year = ReadNumber(reader.Take(ClassNumberBytes));
-        var classNumber = ReadNumber(reader.Take(ClassNumberBytes));
-        var boys = reader.Count(Seats);
-        var girls = reader.Count(Seats);
+        string university = ReadText(reader.Take(UniversityNameBytes));
+        int year = ReadNumber(reader.Take(ClassNumberBytes));
+        int classNumber = ReadNumber(reader.Take(ClassNumberBytes));
+        int boys = reader.Count(Seats);
+        int girls = reader.Count(Seats);
+
         if (boys + girls > Seats || university.Length == 0)
             throw new InvalidDataException("Invalid class header.");
 
         long hours = reader.UInt16();
         int minutes = reader.UInt16();
         int seconds = reader.UInt16();
+
         if (minutes >= MinutesPerHour || seconds >= SecondsPerMinute)
             throw new InvalidDataException("Invalid class playtime.");
 
         var clubs = new Club[ClubCount];
+
         for (var index = 0; index < clubs.Length; index++)
         {
-            var name = ReadText(reader.Take(ClubNameBytes));
+            string name = ReadText(reader.Take(ClubNameBytes));
             int category = reader.Byte();
+
             if (category >= clubs.Length)
                 throw new InvalidDataException("Invalid club category.");
 
@@ -139,15 +132,17 @@ internal static partial class ClassSaveFile
         }
 
         reader.Take(version == LegacyVersion ? LegacyFooterBytes : CurrentFooterBytes);
-        var header = reader.Slice(0);
+        byte[] header = reader.Slice(0);
         var roster = new Dictionary<int, RosterMember>();
         var members = new Dictionary<int, NativeMemberState>();
+
         for (var index = 0; index < boys + girls; index++)
         {
             int gender = reader.Byte();
-            var seat = reader.Seat();
-            var layout = RosterCard.ReadLayout(bytes[reader.Position..]);
-            var member = RosterCard.ProjectMember(reader.Take(layout.PreviewBytes + layout.NativeBytes), "", layout);
+            int seat = reader.Seat();
+            RosterCard.NativeCardLayout layout = RosterCard.ReadLayout(bytes[reader.Position..]);
+            RosterMember member = RosterCard.ProjectMember(reader.Take(layout.PreviewBytes + layout.NativeBytes), "", layout);
+
             if (member.Gender != gender || !roster.TryAdd(seat, member))
                 throw new InvalidDataException("Invalid or duplicate roster entry.");
 
@@ -157,41 +152,44 @@ internal static partial class ClassSaveFile
         if (roster.Values.Count(static member => member.Gender == 0) != boys)
             throw new InvalidDataException("Invalid class gender counts.");
 
-        var removedStart = reader.Position;
-        var removed = ReadRemovedRecords(ref reader);
-        var removedBytes = reader.Slice(removedStart);
+        int removedStart = reader.Position;
+        Dictionary<int, Range> removed = ReadRemovedRecords(ref reader);
+        byte[] removedBytes = reader.Slice(removedStart);
         var freeSeats = new int[reader.Count(Seats)];
+
         for (var index = 0; index < freeSeats.Length; index++)
             freeSeats[index] = reader.Seat();
 
-        var player = reader.Seat();
-        var removedMembers = DecodeRemovedMembers(removed, removedBytes);
-        var trailer = identities is null ? ReadTrailer(ref reader, bytes) : null;
+        int player = reader.Seat();
+        Dictionary<int, RemovedClassMember> removedMembers = DecodeRemovedMembers(removed, removedBytes);
+        ClassSaveTrailer? trailer = identities is null ? ReadTrailer(ref reader, bytes) : null;
+
         if (identities is not null)
         {
             if (roster.Count == 0)
                 throw new InvalidDataException("The pending NPC planner has an empty frozen roster.");
 
-            foreach (var (seat, member) in roster)
+            foreach ((int seat, RosterMember member) in roster)
                 roster[seat] = member with { CharacterId = new Guid(identities.ReadBytes(GuidBytes)) };
 
             if (!roster.ContainsKey(player))
                 player = roster.Keys.First();
         }
+
         if (trailer?.Resume is { Snapshot: { } campus } campusResume)
         {
             if (CampusRosterMatches(campus, roster, removedMembers, player))
             {
-                foreach (var (seat, identity) in campus.Session.CharacterIds)
+                foreach ((int seat, Guid identity) in campus.Session.CharacterIds)
                 {
-                    var member = roster[seat] with { CharacterId = identity };
+                    RosterMember member = roster[seat] with { CharacterId = identity };
                     roster[seat] = member;
                     members[seat] = members[seat] with { CharacterId = member.CharacterId };
                 }
 
-                foreach (var (seat, identity) in campus.Session.RemovedCharacterIds)
+                foreach ((int seat, Guid identity) in campus.Session.RemovedCharacterIds)
                 {
-                    var departed = removedMembers[seat];
+                    RemovedClassMember departed = removedMembers[seat];
                     removedMembers[seat] = departed with { Identity = departed.Identity with { CharacterId = identity } };
                 }
             }
@@ -202,29 +200,15 @@ internal static partial class ClassSaveFile
         }
 
         var native = new NativeClassState(header, members, removedBytes, freeSeats, player);
-        var classDetails = new ClassData(university, year, classNumber, clubs)
-        {
-            Roster = roster,
-            NativeState = identities is null ? native : null,
-            RemovedMembers = removedMembers,
-            CycleDay = header[^2] is >= 1 and <= MaximumCycleDay ? header[^2] : 1,
-            Weekday = header[^1] <= (byte)DayOfWeek.Saturday ? (DayOfWeek)header[^1] : DayOfWeek.Sunday,
-            SelectedPlayer = roster.TryGetValue(player, out var selectedMember) ? new SelectedPlayerIdentity(player, selectedMember.CharacterId) : null
-        };
-        var progress = NativeClassProgress.Read(classDetails, native);
-        if (trailer?.Resume is { Snapshot: { } restored } validResume && (!restored.Social.MatchesHistory(progress) ||
-            !CampusAutonomyCheckpointFormat.MatchesPlanningHistory(restored.Autonomy, progress, restored.Social) || trailer.ModuleState?.ValidateWorld(classDetails) == false))
+        var classDetails = new ClassData(university, year, classNumber, clubs) { Roster = roster, NativeState = identities is null ? native : null, RemovedMembers = removedMembers, CycleDay = header[^2] is >= 1 and <= MaximumCycleDay ? header[^2] : 1, Weekday = header[^1] <= (byte)DayOfWeek.Saturday ? (DayOfWeek)header[^1] : DayOfWeek.Sunday, SelectedPlayer = roster.TryGetValue(player, out RosterMember? selectedMember) ? new SelectedPlayerIdentity(player, selectedMember.CharacterId) : null };
+        ClassProgress progress = NativeClassProgress.Read(classDetails, native);
+
+        if (trailer?.Resume is { Snapshot: { } restored } validResume && (!restored.Social.MatchesHistory(progress) || !CampusAutonomyCheckpointFormat.MatchesPlanningHistory(restored.Autonomy, progress, restored.Social) || trailer.ModuleState?.ValidateWorld(classDetails) == false))
             trailer = InvalidCampusTrailer(validResume);
 
-        var playtime = (hours * SecondsPerHour + minutes * SecondsPerMinute + seconds) * MillisecondsPerSecond;
+        long playtime = (hours * SecondsPerHour + minutes * SecondsPerMinute + seconds) * MillisecondsPerSecond;
 
-        return new ClassSave(id, savedAt, playtime, classDetails with
-        {
-            Progress = progress
-        })
-        {
-            Trailer = trailer
-        };
+        return new ClassSave(id, savedAt, playtime, classDetails with { Progress = progress }) { Trailer = trailer };
     }
 
     private static ClassSaveTrailer? ReadTrailer(ref SaveReader reader, ReadOnlyMemory<byte> bytes)
@@ -233,34 +217,41 @@ internal static partial class ClassSaveFile
             return null;
 
         if (reader.Remaining == 0)
-            return InvalidCampusTrailer(new(null));
+            return InvalidCampusTrailer(new ClassSaveResume(null));
+
         byte periodId = reader.Byte();
         var period = (CampusPeriod)periodId;
         var resume = new ClassSaveResume(periodId == MorningBedroom ? null : period);
         bool onCampus = CampusSchedule.IsFreeTime(period);
+
         if (!onCampus && periodId != MorningBedroom && period != CampusPeriod.Home)
             return InvalidCampusTrailer(resume);
 
         try
         {
-            var moduleBytes = ReadSection(ref reader, bytes);
-            var campusBytes = ReadSection(ref reader, bytes);
+            ReadOnlyMemory<byte> moduleBytes = ReadSection(ref reader, bytes);
+            ReadOnlyMemory<byte> campusBytes = ReadSection(ref reader, bytes);
+
             if (reader.Remaining != 0 || onCampus == campusBytes.IsEmpty)
                 return InvalidCampusTrailer(resume);
 
-            var modules = moduleBytes.IsEmpty ? null : AauModuleSave.Read(moduleBytes);
-            if ((!moduleBytes.IsEmpty && modules is null) || onCampus != (modules?.World is not null))
-                return InvalidCampusTrailer(resume);
-            if (!onCampus)
-                return new(resume, modules);
-            if (campusBytes.Span[0] != CampusSnapshotFormat.Version)
-                return new(resume with { SnapshotStatus = CampusSnapshotStatus.UnsupportedVersion }, null);
+            AauModuleSave? modules = moduleBytes.IsEmpty ? null : AauModuleSave.Read(moduleBytes);
 
-            var snapshot = CampusSnapshotFormat.Read(campusBytes, period);
+            if ((!moduleBytes.IsEmpty && modules is null) || onCampus != modules?.World is not null)
+                return InvalidCampusTrailer(resume);
+
+            if (!onCampus)
+                return new ClassSaveTrailer(resume, modules);
+
+            if (campusBytes.Span[0] != CampusSnapshotFormat.Version)
+                return new ClassSaveTrailer(resume with { SnapshotStatus = CampusSnapshotStatus.UnsupportedVersion }, null);
+
+            CampusSnapshot? snapshot = CampusSnapshotFormat.Read(campusBytes, period);
+
             if (snapshot is null)
                 return InvalidCampusTrailer(resume);
 
-            return new(resume with { Snapshot = snapshot, SnapshotStatus = CampusSnapshotStatus.Complete }, modules);
+            return new ClassSaveTrailer(resume with { Snapshot = snapshot, SnapshotStatus = CampusSnapshotStatus.Complete }, modules);
         }
         catch (InvalidDataException)
         {
@@ -277,18 +268,16 @@ internal static partial class ClassSaveFile
         return bytes.Slice(start, length);
     }
 
-    private static ClassSaveTrailer InvalidCampusTrailer(ClassSaveResume resume)
-    {
-        return new(resume with { Snapshot = null, SnapshotStatus = CampusSnapshotStatus.Invalid }, null);
-    }
+    private static ClassSaveTrailer InvalidCampusTrailer(ClassSaveResume resume) => new(resume with { Snapshot = null, SnapshotStatus = CampusSnapshotStatus.Invalid }, null);
 
     private static bool CampusRosterMatches(CampusSnapshot snapshot, IReadOnlyDictionary<int, RosterMember> roster, IReadOnlyDictionary<int, RemovedClassMember> removed, int player)
     {
-        var identity = snapshot.Session.CharacterIds;
-        var removedIdentity = snapshot.Session.RemovedCharacterIds;
-        var world = snapshot.World;
-        var travel = world.PlayerTravel;
+        IReadOnlyDictionary<int, Guid> identity = snapshot.Session.CharacterIds;
+        IReadOnlyDictionary<int, Guid> removedIdentity = snapshot.Session.RemovedCharacterIds;
+        CampusWorldCheckpoint world = snapshot.World;
+        CampusPlayerTravelCheckpoint travel = world.PlayerTravel;
         var occupiedSeats = roster.Keys.ToHashSet();
+
         try
         {
             CampusAutonomyCheckpointFormat.ValidateRoster(snapshot.Autonomy, occupiedSeats);
@@ -298,51 +287,68 @@ internal static partial class ClassSaveFile
             return false;
         }
 
-        return roster.ContainsKey(player) && identity.Count == roster.Count && identity.Keys.All(roster.ContainsKey) &&
-            identity.Values.All(static character => character != Guid.Empty) && identity.Values.Distinct().Count() == roster.Count &&
-            removedIdentity.Count == removed.Count && removedIdentity.Keys.All(removed.ContainsKey) && removedIdentity.Values.All(static character => character != Guid.Empty) &&
-            world.RosterOrder.Length == roster.Count && occupiedSeats.SetEquals(world.RosterOrder) &&
-            world.SchoolDay.Students.Count == roster.Count && world.SchoolDay.Students.Keys.All(roster.ContainsKey) &&
-            world.Locations.Keys.All(roster.ContainsKey) && world.Motions.Keys.All(roster.ContainsKey) &&
-            world.RoomPoints.Keys.All(roster.ContainsKey) && world.PendingArrivals.Keys.All(roster.ContainsKey) && world.SundayReturnees.Keys.All(roster.ContainsKey) &&
-            snapshot.Social.Actors.Count == roster.Count && snapshot.Social.Actors.Keys.All(roster.ContainsKey) && snapshot.Social.MostPopularSeats.All(roster.ContainsKey) &&
+        return roster.ContainsKey(player) &&
+            identity.Count == roster.Count &&
+            identity.Keys.All(roster.ContainsKey) &&
+            identity.Values.All(static character => character != Guid.Empty) &&
+            identity.Values.Distinct().Count() == roster.Count &&
+            removedIdentity.Count == removed.Count &&
+            removedIdentity.Keys.All(removed.ContainsKey) &&
+            removedIdentity.Values.All(static character => character != Guid.Empty) &&
+            world.RosterOrder.Length == roster.Count &&
+            occupiedSeats.SetEquals(world.RosterOrder) &&
+            world.SchoolDay.Students.Count == roster.Count &&
+            world.SchoolDay.Students.Keys.All(roster.ContainsKey) &&
+            world.Locations.Keys.All(roster.ContainsKey) &&
+            world.Motions.Keys.All(roster.ContainsKey) &&
+            world.RoomPoints.Keys.All(roster.ContainsKey) &&
+            world.PendingArrivals.Keys.All(roster.ContainsKey) &&
+            world.SundayReturnees.Keys.All(roster.ContainsKey) &&
+            snapshot.Social.Actors.Count == roster.Count &&
+            snapshot.Social.Actors.Keys.All(roster.ContainsKey) &&
+            snapshot.Social.MostPopularSeats.All(roster.ContainsKey) &&
             snapshot.Social.ChangedRelationships.All(relationship => roster.ContainsKey(relationship.Owner) && roster.ContainsKey(relationship.Other)) &&
-            (travel.PursuitSeat is not { } pursuit || roster.ContainsKey(pursuit)) && (travel.QueuedPursuitSeat is not { } queued || roster.ContainsKey(queued));
+            (travel.PursuitSeat is not { } pursuit || roster.ContainsKey(pursuit)) &&
+            (travel.QueuedPursuitSeat is not { } queued || roster.ContainsKey(queued));
     }
 
     private static NativeMemberState ReadMemberState(ref SaveReader reader, int version, Guid characterId)
     {
-        var start = reader.Position;
+        int start = reader.Position;
         reader.SkipVector(sizeof(int));
         reader.SkipVector(sizeof(int));
-        var mood = reader.Slice(start);
+        byte[] mood = reader.Slice(start);
 
         var relationships = new Dictionary<int, byte[]>();
-        var relationshipCount = reader.Count(Seats);
+        int relationshipCount = reader.Count(Seats);
+
         for (var index = 0; index < relationshipCount; index++)
         {
             start = reader.Position;
-            var target = reader.Seat();
+            int target = reader.Seat();
             reader.Take(RelationshipPrefixBytes);
             reader.SkipVector(sizeof(int));
             reader.Take(RelationshipFixedBytes);
             reader.SkipVector(sizeof(int));
             reader.Take(sizeof(int));
+
             if (!relationships.TryAdd(target, reader.Slice(start)))
                 throw new InvalidDataException("Duplicate class relationship.");
         }
 
         start = reader.Position;
-        var layout = ReadStatusLayout(ref reader, version);
-        var status = reader.Slice(start);
+        NativeStatusLayout layout = ReadStatusLayout(ref reader, version);
+        byte[] status = reader.Slice(start);
 
         var opinions = new Dictionary<int, byte[]>();
-        var opinionCount = reader.Count(Seats);
+        int opinionCount = reader.Count(Seats);
+
         for (var index = 0; index < opinionCount; index++)
         {
             start = reader.Position;
-            var target = reader.Seat();
+            int target = reader.Seat();
             reader.Take(OpinionBytes - sizeof(int));
+
             if (!opinions.TryAdd(target, reader.Slice(start)))
                 throw new InvalidDataException("Duplicate class opinion.");
         }
@@ -355,13 +361,15 @@ internal static partial class ClassSaveFile
 
     private static NativeStatusLayout ReadStatusLayout(ref SaveReader reader, int version)
     {
-        var start = reader.Position;
+        int start = reader.Position;
         reader.SkipVector(sizeof(int));
         reader.SkipVector(sizeof(int));
-        var actionsStart = reader.Position - start;
+        int actionsStart = reader.Position - start;
+
         for (var direction = 0; direction < ActionVectorCount; direction++)
         {
-            var targetCount = reader.Count();
+            int targetCount = reader.Count();
+
             for (var index = 0; index < targetCount; index++)
             {
                 reader.Take(sizeof(int));
@@ -375,14 +383,16 @@ internal static partial class ClassSaveFile
         for (var vector = 0; vector < RoomRequestVectorCount; vector++)
             reader.SkipVector(RoomRequestRecordBytes);
 
-        var fixedStart = reader.Position - start;
+        int fixedStart = reader.Position - start;
         reader.Take(StatusFixedBytes);
         // Version 100 stores the 75 history lists directly. Version 101 prefixes the list count.
-        var historyCount = version == LegacyVersion ? LegacyHistoryTypeCount : reader.Count(MaximumHistoryTypeCount);
-        var historyStart = reader.Position - start;
+        int historyCount = version == LegacyVersion ? LegacyHistoryTypeCount : reader.Count(MaximumHistoryTypeCount);
+        int historyStart = reader.Position - start;
+
         for (var historyType = 0; historyType < historyCount; historyType++)
         {
-            var entryCount = reader.Count();
+            int entryCount = reader.Count();
+
             for (var index = 0; index < entryCount; index++)
             {
                 reader.Take(HistoryRecordPrefixBytes);
@@ -395,10 +405,10 @@ internal static partial class ClassSaveFile
 
     internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveTrailer trailer)
     {
-        var bytes = Write(classDetails, playtimeMs, trailer);
-        var encoded = Read(bytes, "", 0);
-        if (encoded.Resume?.SnapshotStatus != (trailer.Resume.Snapshot is null ? CampusSnapshotStatus.Bedroom : CampusSnapshotStatus.Complete) ||
-            encoded.Resume.Period != trailer.Resume.Period || trailer.ModuleState is not null && encoded.ModuleState is null)
+        byte[] bytes = Write(classDetails, playtimeMs, trailer);
+        ClassSave encoded = Read(bytes, "", 0);
+
+        if (encoded.Resume?.SnapshotStatus != (trailer.Resume.Snapshot is null ? CampusSnapshotStatus.Bedroom : CampusSnapshotStatus.Complete) || encoded.Resume.Period != trailer.Resume.Period || (trailer.ModuleState is not null && encoded.ModuleState is null))
             throw new InvalidDataException("The encoded save is missing class resume state.");
 
         return new EncodedClassSave(bytes, encoded.SavedClass.NativeState!);
@@ -406,29 +416,33 @@ internal static partial class ClassSaveFile
 
     internal static byte[] Write(ClassData classDetails, long playtimeMs, ClassSaveTrailer? trailer = null)
     {
-        var native = classDetails.NativeState;
-        var header = HeaderForWrite(classDetails);
-        var version = BinaryPrimitives.ReadInt32LittleEndian(header);
+        NativeClassState? native = classDetails.NativeState;
+        byte[] header = HeaderForWrite(classDetails);
+        int version = BinaryPrimitives.ReadInt32LittleEndian(header);
         UpdateHeader(header, classDetails, playtimeMs, version);
 
         var retained = new Dictionary<int, NativeMemberState>();
-        if (native is not null)
-            foreach (var (seat, original) in native.Members)
-                if (classDetails.Roster.TryGetValue(seat, out var current) && current.CharacterId == original.CharacterId)
-                    retained.Add(seat, original);
 
-        var rosterChanged = native is null || retained.Count != classDetails.Roster.Count || retained.Count != native.Members.Count;
+        if (native is not null)
+            foreach ((int seat, NativeMemberState original) in native.Members)
+            {
+                if (classDetails.Roster.TryGetValue(seat, out RosterMember? current) && current.CharacterId == original.CharacterId)
+                    retained.Add(seat, original);
+            }
+
+        bool rosterChanged = native is null || retained.Count != classDetails.Roster.Count || retained.Count != native.Members.Count;
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         writer.Write(header);
-        foreach (var (seat, member) in classDetails.Roster)
+
+        foreach ((int seat, RosterMember member) in classDetails.Roster)
         {
             writer.Write((byte)member.Gender);
             writer.Write(seat);
             RosterCard.WriteNative(writer, member);
 
-            var basis = rosterChanged ? CreateMemberBasis(seat, classDetails, retained, version) : retained[seat];
-            var state = classDetails.Progress is null ? basis : NativeClassProgress.Capture(seat, classDetails, basis, version);
+            NativeMemberState basis = rosterChanged ? CreateMemberBasis(seat, classDetails, retained, version) : retained[seat];
+            NativeMemberSections state = classDetails.Progress is null ? basis : NativeClassProgress.Capture(seat, classDetails, basis, version);
             writer.Write(state.Mood);
             WriteRecords(writer, state.Relationships);
             writer.Write(state.Status);
@@ -438,15 +452,18 @@ internal static partial class ClassSaveFile
         }
 
         WriteRemovedMembers(writer, classDetails);
-        var freeSeats = classDetails.Progress?.NewcomerSeats ?? native?.FreeSeats ?? [];
+        int[] freeSeats = classDetails.Progress?.NewcomerSeats ?? native?.FreeSeats ?? [];
+
         if (native is not null && rosterChanged && classDetails.Progress is null)
             freeSeats = freeSeats.Where(classDetails.Roster.ContainsKey).ToArray();
 
         writer.Write(freeSeats.Length);
-        foreach (var seat in freeSeats)
+
+        foreach (int seat in freeSeats)
             writer.Write(seat);
 
         writer.Write(!rosterChanged && classDetails.SelectedPlayer is null ? native!.PlayerSeat : classDetails.PlayerSeat);
+
         if (trailer is not null)
             WriteTrailer(writer, trailer);
 
@@ -455,9 +472,10 @@ internal static partial class ClassSaveFile
 
     private static void WriteTrailer(BinaryWriter writer, ClassSaveTrailer trailer)
     {
-        var resume = trailer.Resume;
+        ClassSaveResume resume = trailer.Resume;
         bool onCampus = resume.Period.HasValue && resume.Period != CampusPeriod.Home;
-        if (onCampus != (resume.Snapshot is not null) || onCampus != (trailer.ModuleState?.World is not null))
+
+        if (onCampus != resume.Snapshot is not null || onCampus != trailer.ModuleState?.World is not null)
             throw new InvalidDataException("A campus save requires a full campus snapshot and module world state.");
 
         writer.Write(ResumeTag);
@@ -468,23 +486,21 @@ internal static partial class ClassSaveFile
 
     private static void WriteSizedSection<T>(BinaryWriter writer, T? section, Action<BinaryWriter, T> write) where T : class
     {
-        var stream = writer.BaseStream;
-        var lengthPosition = stream.Position;
+        Stream stream = writer.BaseStream;
+        long lengthPosition = stream.Position;
         writer.Write(0);
+
         if (section is null)
             return;
 
         write(writer, section);
-        var end = stream.Position;
+        long end = stream.Position;
         stream.Position = lengthPosition;
         writer.Write(checked((int)(end - lengthPosition - sizeof(int))));
         stream.Position = end;
     }
 
-    internal static bool HasInitialDay(NativeClassState native)
-    {
-        return BinaryPrimitives.ReadInt32LittleEndian(native.Header) == CurrentVersion && native.Header[HeaderInitialFlagOffset] != 0;
-    }
+    internal static bool HasInitialDay(NativeClassState native) => BinaryPrimitives.ReadInt32LittleEndian(native.Header) == CurrentVersion && native.Header[HeaderInitialFlagOffset] != 0;
 
     private static byte[] HeaderForWrite(ClassData classDetails)
     {
@@ -508,10 +524,14 @@ internal static partial class ClassSaveFile
         if (progress is null)
             return false;
 
-        foreach (var member in progress.Members.Values)
-            foreach (var (historyType, entries) in member.Memory.History)
+        foreach (MemberProgress member in progress.Members.Values)
+        {
+            foreach ((int historyType, HistoryProgress[] entries) in member.Memory.History)
+            {
                 if (historyType >= LegacyHistoryTypeCount && entries.Length > 0)
                     return true;
+            }
+        }
 
         return false;
     }
@@ -523,10 +543,11 @@ internal static partial class ClassSaveFile
         WriteText(header.AsSpan(sizeof(int), UniversityNameBytes), classDetails.University);
         WriteText(header.AsSpan(sizeof(int) + UniversityNameBytes, ClassNumberBytes), classDetails.Year.ToString(CultureInfo.InvariantCulture));
         WriteText(header.AsSpan(sizeof(int) + UniversityNameBytes + ClassNumberBytes, ClassNumberBytes), classDetails.ClassNumber.ToString(CultureInfo.InvariantCulture));
+
         for (var index = 0; index < classDetails.Clubs.Count; index++)
         {
-            var offset = ClubsOffset + index * ClubRecordBytes;
-            var club = classDetails.Clubs[index];
+            int offset = ClubsOffset + index * ClubRecordBytes;
+            Club club = classDetails.Clubs[index];
             WriteText(header.AsSpan(offset, ClubNameBytes), club.Name);
             header[offset + ClubNameBytes] = (byte)club.Category;
         }
@@ -538,13 +559,13 @@ internal static partial class ClassSaveFile
 
     private static void UpdateHeader(Span<byte> header, ClassData classDetails, long playtimeMs, int version)
     {
-        if (version == CurrentVersion && classDetails.Progress is { } progress && (header[HeaderInitialFlagOffset] != 0) != progress.InitialDay)
+        if (version == CurrentVersion && classDetails.Progress is { } progress && header[HeaderInitialFlagOffset] != 0 != progress.InitialDay)
             header[HeaderInitialFlagOffset] = progress.InitialDay ? (byte)1 : (byte)0;
 
-        var boys = classDetails.Roster.Values.Count(static member => member.Gender == 0);
+        int boys = classDetails.Roster.Values.Count(static member => member.Gender == 0);
         BinaryPrimitives.WriteInt32LittleEndian(header[BoyCountOffset..], boys);
         BinaryPrimitives.WriteInt32LittleEndian(header[GirlCountOffset..], classDetails.Roster.Count - boys);
-        var seconds = Math.Clamp(playtimeMs, 0, MaximumPlaytimeMs) / MillisecondsPerSecond;
+        long seconds = Math.Clamp(playtimeMs, 0, MaximumPlaytimeMs) / MillisecondsPerSecond;
         BinaryPrimitives.WriteUInt16LittleEndian(header[PlaytimeHoursOffset..], (ushort)(seconds / SecondsPerHour));
         BinaryPrimitives.WriteUInt16LittleEndian(header[PlaytimeMinutesOffset..], (ushort)(seconds / SecondsPerMinute % MinutesPerHour));
         BinaryPrimitives.WriteUInt16LittleEndian(header[PlaytimeSecondsOffset..], (ushort)(seconds % SecondsPerMinute));
@@ -554,16 +575,18 @@ internal static partial class ClassSaveFile
 
     private static NativeMemberState CreateMemberBasis(int seat, ClassData classDetails, Dictionary<int, NativeMemberState> retained, int version)
     {
-        var original = retained.GetValueOrDefault(seat);
+        NativeMemberState? original = retained.GetValueOrDefault(seat);
         var relationships = new Dictionary<int, byte[]>();
         var opinions = new Dictionary<int, byte[]>();
         var lovers = new byte[Seats * LoverRecordBytes];
-        foreach (var target in classDetails.Roster.Keys)
+
+        foreach (int target in classDetails.Roster.Keys)
         {
-            var retainPair = original is not null && retained.ContainsKey(target);
+            bool retainPair = original is not null && retained.ContainsKey(target);
+
             if (retainPair)
             {
-                var loverOffset = target * LoverRecordBytes;
+                int loverOffset = target * LoverRecordBytes;
                 original!.Lovers.AsSpan(loverOffset, LoverRecordBytes).CopyTo(lovers.AsSpan(loverOffset));
             }
 
@@ -575,12 +598,7 @@ internal static partial class ClassSaveFile
         }
 
         if (original is not null)
-            return original with
-            {
-                Relationships = relationships,
-                Opinions = opinions,
-                Lovers = lovers
-            };
+            return original with { Relationships = relationships, Opinions = opinions, Lovers = lovers };
 
         var layout = NativeStatusLayout.Initial(version);
 
@@ -592,10 +610,12 @@ internal static partial class ClassSaveFile
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         writer.Write(InitialMoodCount);
+
         for (var index = 0; index < InitialMoodCount; index++)
             writer.Write(index);
 
         writer.Write(InitialMoodAxes);
+
         for (var index = 0; index < InitialMoodAxes; index++)
             writer.Write(InitialMoodValue);
 
@@ -608,6 +628,7 @@ internal static partial class ClassSaveFile
         var status = new byte[layout.HistoryStart + layout.HistoryTypeCount * sizeof(int)];
         const int missingStatusBytes = MissingStatusCount * sizeof(int);
         status.AsSpan(layout.FixedStart + missingStatusBytes, missingStatusBytes).Fill(byte.MaxValue);
+
         if (version == CurrentVersion)
             BinaryPrimitives.WriteInt32LittleEndian(status.AsSpan(layout.HistoryStart - sizeof(int)), layout.HistoryTypeCount);
 
@@ -618,6 +639,7 @@ internal static partial class ClassSaveFile
     {
         var relationship = new byte[sizeof(int) + RelationshipPrefixBytes + sizeof(int) + RelationshipFixedBytes + 2 * sizeof(int)];
         BinaryPrimitives.WriteInt32LittleEndian(relationship, target);
+
         for (var axis = 0; axis < RelationshipAxisCount; axis++)
             BinaryPrimitives.WriteInt32LittleEndian(relationship.AsSpan(RelationshipLevelsOffset + axis * sizeof(int)), InitialRelationshipLevel);
 
@@ -638,24 +660,23 @@ internal static partial class ClassSaveFile
     private static void WriteRecords(BinaryWriter writer, Dictionary<int, byte[]> records)
     {
         writer.Write(records.Count);
-        foreach (var record in records.Values)
+
+        foreach (byte[] record in records.Values)
             writer.Write(record);
     }
 
     private static string ReadText(ReadOnlySpan<byte> bytes)
     {
-        var end = bytes.IndexOf((byte)0);
+        int end = bytes.IndexOf((byte)0);
 
         return ShiftJis.GetString(end < 0 ? bytes : bytes[..end]);
     }
 
     private static int ReadNumber(ReadOnlySpan<byte> bytes)
     {
-        var text = ReadText(bytes);
+        string text = ReadText(bytes);
 
-        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number is >= 1 and <= MaximumClassNumber
-            ? number
-            : throw new InvalidDataException("Invalid class year or number.");
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number is >= 1 and <= MaximumClassNumber ? number : throw new InvalidDataException("Invalid class year or number.");
     }
 
     internal static InvalidClassHeaderName? ValidateHeaderNames(ClassData classDetails)
@@ -663,9 +684,11 @@ internal static partial class ClassSaveFile
         if (!FitsHeaderText(classDetails.University, UniversityNameBytes))
             return new InvalidClassHeaderName(ClassHeaderNameField.University, classDetails.University);
 
-        foreach (var club in classDetails.Clubs)
+        foreach (Club club in classDetails.Clubs)
+        {
             if (!FitsHeaderText(club.Name, ClubNameBytes))
                 return new InvalidClassHeaderName(ClassHeaderNameField.Club, club.Name);
+        }
 
         return null;
     }
@@ -702,40 +725,25 @@ internal static partial class ClassSaveFile
             if (byteCount < 0 || byteCount > Remaining)
                 throw new InvalidDataException("Truncated class save.");
 
-            var field = _bytes.Slice(Position, byteCount);
+            ReadOnlySpan<byte> field = _bytes.Slice(Position, byteCount);
             Position += byteCount;
 
             return field;
         }
 
-        public byte[] Slice(int start)
-        {
-            return _bytes[start..Position].ToArray();
-        }
+        public byte[] Slice(int start) => _bytes[start..Position].ToArray();
 
-        public byte Byte()
-        {
-            return Take(1)[0];
-        }
+        public byte Byte() => Take(1)[0];
 
-        public int Int32()
-        {
-            return BinaryPrimitives.ReadInt32LittleEndian(Take(sizeof(int)));
-        }
+        public int Int32() => BinaryPrimitives.ReadInt32LittleEndian(Take(sizeof(int)));
 
-        public ushort UInt16()
-        {
-            return BinaryPrimitives.ReadUInt16LittleEndian(Take(sizeof(ushort)));
-        }
+        public ushort UInt16() => BinaryPrimitives.ReadUInt16LittleEndian(Take(sizeof(ushort)));
 
-        public int Seat()
-        {
-            return Count(Seats - 1);
-        }
+        public int Seat() => Count(Seats - 1);
 
         public int Count(int maximum = MaximumVectorElements)
         {
-            var count = Int32();
+            int count = Int32();
 
             return count >= 0 && count <= maximum ? count : throw new InvalidDataException("Invalid class save count.");
         }

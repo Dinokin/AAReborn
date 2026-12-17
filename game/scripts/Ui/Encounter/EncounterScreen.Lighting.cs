@@ -1,7 +1,7 @@
-using Godot;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Settings;
+using Godot;
 
 namespace AAReborn.Ui.Encounter;
 
@@ -17,15 +17,16 @@ public partial class EncounterScreen
 
     private void ApplyShadowLight()
     {
-        var shadowTransform = CharacterShadows.DirectionalTransform(_lighting.Source.ShadowDirection);
+        Transform3D? shadowTransform = CharacterShadows.DirectionalTransform(_lighting.Source.ShadowDirection);
         _lightingPass.ShadowEnabled = shadowTransform is not null && GameSettings.ShadowsEnabled;
+
         if (shadowTransform is { } transform)
             _lightingPass.Transform = transform;
     }
 
     public override void _ExitTree()
     {
-        foreach (var speaker in _encounterSpeakers)
+        foreach (EncounterSpeaker speaker in _encounterSpeakers)
             DiscardQueuedEncounterVoices(speaker);
 
         GameSettings.Instance.ValueChanged -= ApplyLiveSettings;

@@ -1,9 +1,11 @@
-using Godot;
+using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Formats.Original.Cards;
+using Godot;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -26,55 +28,46 @@ internal sealed partial class CampusAutonomy
         if (IsManualPlayer(targetSeat))
             return BeginOrdinaryActivity(routine);
 
-        if (_world.Location(routine.Seat) is not { } actor ||
-            !TryTargetLocation(targetSeat, out var partner))
+        if (_world.Location(routine.Seat) is not { } actor || !TryTargetLocation(targetSeat, out CampusActorLocation partner))
             return false;
 
-        if (HasConversationPartner(routine.Seat) || HasConversationPartner(targetSeat)) return false;
+        if (HasConversationPartner(routine.Seat) || HasConversationPartner(targetSeat))
+            return false;
 
-        if (!HasReachedContactTarget(routine, actor, partner)) return PrepareLeg(routine);
+        if (!HasReachedContactTarget(routine, actor, partner))
+            return PrepareLeg(routine);
 
-        var isConcernReport = routine.Plan.Action is (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex;
-        var canResolve = isConcernReport
-            ? routine.Plan.AboutSeat is { } subject && _social.CanResolveConcernReport(routine.Plan.Action, routine.Seat, targetSeat, subject)
-            : _social.CanResolveAutomaticAlias(routine.Plan.Action, routine.Seat, targetSeat);
-        if (!canResolve || !TryDetachContactTarget(targetSeat)) return false;
+        bool isConcernReport = routine.Plan.Action is (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex;
+        bool canResolve = isConcernReport ? routine.Plan.AboutSeat is { } subject && _social.CanResolveConcernReport(routine.Plan.Action, routine.Seat, targetSeat, subject) : _social.CanResolveAutomaticAlias(routine.Plan.Action, routine.Seat, targetSeat);
+
+        if (!canResolve || !TryDetachContactTarget(targetSeat))
+            return false;
 
         _social.CompletePublicMeetingContact(routine.Seat, targetSeat, actor.Room, _draw);
 
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = true;
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
-        {
-            Action = routine.Plan.Action,
-            Partner = targetSeat
-        });
-        _world.SetMotion(targetSeat, new CampusActorMotion(false)
-        {
-            Action = routine.Plan.Action,
-            Partner = routine.Seat
-        });
+        _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = targetSeat });
+        _world.SetMotion(targetSeat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = routine.Seat });
 
-        var resolvedOutcome = isConcernReport
-            ? _social.ResolveConcernReport(routine.Plan.Action, routine.Seat, targetSeat, routine.Plan.AboutSeat!.Value, StartController)
-            : _social.ResolveAutomaticAlias(routine.Plan.Action, routine.Seat, targetSeat, _draw, StartController);
+        CampusSocialOutcome? resolvedOutcome = isConcernReport ? _social.ResolveConcernReport(routine.Plan.Action, routine.Seat, targetSeat, routine.Plan.AboutSeat!.Value, StartController) : _social.ResolveAutomaticAlias(routine.Plan.Action, routine.Seat, targetSeat, _draw, StartController);
 
         return resolvedOutcome is not null;
 
         void StartController(CampusSocialOutcome outcome)
         {
-            foreach (var line in _lowTalk.Select(outcome, _class, _social)) routine.Speech.Enqueue(line);
+            foreach (CampusSpeechLine line in _lowTalk.Select(outcome, _class, _social))
+                routine.Speech.Enqueue(line);
 
-            _publicAffections[routine] = new PublicAffection(outcome, _clock)
-            {
-                GestureProcessed = true,
-            };
+            _publicAffections[routine] = new PublicAffection(outcome, Clock) { GestureProcessed = true };
             AdvancePublicAffectionVoice(routine);
 
-            if (routine.Plan.Action == (int)CampusAction.PromisedDate || (CampusSocialState.IsForcedConversation(routine.Plan.Action) && routine.Plan.Action is not (GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction))) return;
+            if (routine.Plan.Action == (int)CampusAction.PromisedDate || (CampusSocialState.IsForcedConversation(routine.Plan.Action) && routine.Plan.Action is not (GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction)))
+                return;
 
             CampusAffectionGestures gestures;
             Basis facing;
+
             if (routine.Plan.Action == StopFollowingAction)
             {
                 //43E600 reverses selector12 only for91.
@@ -83,36 +76,24 @@ internal sealed partial class CampusAutonomy
             }
             else
             {
-                var sender = _class.Roster[routine.Seat];
-                var senderHeight = RosterCard.ReadCampusHeightCategory(sender.NativeCard);
-                var recipient = _class.Roster[targetSeat];
-                var recipientHeight = RosterCard.ReadCampusHeightCategory(recipient.NativeCard);
-                var heightDifference = senderHeight - recipientHeight;
-                var recipientGender = _class.Roster[targetSeat].Gender;
+                RosterMember sender = _class.Roster[routine.Seat];
+                int senderHeight = RosterCard.ReadCampusHeightCategory(sender.NativeCard);
+                RosterMember recipient = _class.Roster[targetSeat];
+                int recipientHeight = RosterCard.ReadCampusHeightCategory(recipient.NativeCard);
+                int heightDifference = senderHeight - recipientHeight;
+                int recipientGender = _class.Roster[targetSeat].Gender;
                 gestures = Affection(AutomaticKissMotionAction, heightDifference, recipientGender);
                 facing = partner.Pose.Basis;
             }
 
             //56DAD0 copies the second model's basis and averages the positions.
             routine.TouchPoses = (actor.Room, actor.Pose, partner.Pose);
-            var midpoint = actor.Pose.Origin.Lerp(partner.Pose.Origin, AutomaticPoseMidpoint);
+            Vector3 midpoint = actor.Pose.Origin.Lerp(partner.Pose.Origin, AutomaticPoseMidpoint);
             var pose = new Transform3D(facing, midpoint);
             _world.Move(routine.Seat, actor.Room, pose);
             _world.Move(targetSeat, partner.Room, pose);
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
-            {
-                Action = routine.Plan.Action,
-                Partner = targetSeat,
-                Gesture = gestures.Initiator,
-                EyeExpression = gestures.InitiatorEyes,
-            });
-            _world.SetMotion(targetSeat, new CampusActorMotion(false)
-            {
-                Action = routine.Plan.Action,
-                Partner = routine.Seat,
-                Gesture = gestures.Recipient,
-                EyeExpression = gestures.RecipientEyes,
-            });
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = targetSeat, Gesture = gestures.Initiator, EyeExpression = gestures.InitiatorEyes });
+            _world.SetMotion(targetSeat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = routine.Seat, Gesture = gestures.Recipient, EyeExpression = gestures.RecipientEyes });
         }
     }
 
@@ -137,18 +118,15 @@ internal sealed partial class CampusAutonomy
         _routines.Remove(routine.Seat);
         _social.RecordAutomaticParting(routine.Seat, recipient);
 
-        var destination = AutomaticMaleHomeRoom + _class.Roster[routine.Seat].Gender;
+        int destination = AutomaticMaleHomeRoom + _class.Roster[routine.Seat].Gender;
         var departurePlan = new NpcPlan((int)CampusAction.None, null, destination);
-        var departure = new Routine(routine.Seat, departurePlan, running: false)
-        {
-            AutomaticPartingDeparture = true,
-        };
+        var departure = new Routine(routine.Seat, departurePlan, false) { AutomaticPartingDeparture = true };
         _routines[routine.Seat] = departure;
 
         if (!IsManualPlayer(recipient))
         {
             _world.SetMotion(recipient, new CampusActorMotion(false));
-            _ready[recipient] = _clock + IdleDelay(recipient, suppressTurn: true);
+            _ready[recipient] = Clock + IdleDelay(recipient, suppressTurn: true);
         }
 
         if (!PrepareLeg(departure))

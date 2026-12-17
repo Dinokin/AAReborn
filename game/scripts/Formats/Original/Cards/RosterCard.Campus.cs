@@ -6,11 +6,6 @@ namespace AAReborn.Formats.Original.Cards;
 
 public static partial class RosterCard
 {
-    internal static byte ReadFightingStyle(byte[] card)
-    {
-        return card[PreviewLength(card) + OriginalCardFields.FightingStyle];
-    }
-
     private const int NativeIntelligenceTier = 0x68a;
     private const int NativeIntelligenceGrade = 0x68b;
     private const int NativeIntelligenceValue = 0x68c;
@@ -35,24 +30,20 @@ public static partial class RosterCard
     private const int CompleteCompatibilityEnd = 0x74b;
     private const int CompleteCreatorItemsEnd = 0xa57;
     internal const int CycleRiskDayCount = 14;
-
-    internal sealed record CampusCardAbilities(int[] Tiers, int[] Grades, int[] Values);
-    internal sealed record CampusCardTraits(int Sociability, int Virtue, int Orientation, byte[] Traits);
+    internal static byte ReadFightingStyle(byte[] card) => card[PreviewLength(card) + OriginalCardFields.FightingStyle];
 
     internal static CampusCardAbilities ReadCampusAbilities(ReadOnlySpan<byte> card)
     {
-        var fields = NativeFields(card);
+        ReadOnlySpan<byte> fields = NativeFields(card);
 
-        return new([fields[NativeIntelligenceTier], fields[NativeStrengthTier]],
-            [fields[NativeIntelligenceGrade], fields[NativeStrengthGradeOffset], fields[NativeClubGrade]],
-            [ReadInt32(fields, NativeIntelligenceValue), ReadInt32(fields, NativeStrengthValue), ReadInt32(fields, NativeClubValue)]);
+        return new CampusCardAbilities([fields[NativeIntelligenceTier], fields[NativeStrengthTier]], [fields[NativeIntelligenceGrade], fields[NativeStrengthGradeOffset], fields[NativeClubGrade]], [ReadInt32(fields, NativeIntelligenceValue), ReadInt32(fields, NativeStrengthValue), ReadInt32(fields, NativeClubValue)]);
     }
 
     internal static CampusCardTraits ReadCampusTraits(ReadOnlySpan<byte> card)
     {
-        var fields = NativeFields(card);
+        ReadOnlySpan<byte> fields = NativeFields(card);
 
-        return new(fields[NativeSociability], fields[NativeVirtue], fields[NativeOrientation], fields.Slice(NativeTraits, NativeTraitCount).ToArray());
+        return new CampusCardTraits(fields[NativeSociability], fields[NativeVirtue], fields[NativeOrientation], fields.Slice(NativeTraits, NativeTraitCount).ToArray());
     }
 
     internal static void WriteCampusAbilities(Span<byte> fields, int[] tiers, int[] grades, int[] values)
@@ -67,65 +58,50 @@ public static partial class RosterCard
         BinaryPrimitives.WriteInt32LittleEndian(fields[NativeClubValue..], values[(int)CampusAbility.Club]);
     }
 
-    internal static bool ReadEncounterExperience(byte[] card, bool anal)
-    {
-        return NativeFields(card)[anal ? NativeAnalExperience : NativeEncounterExperience] != 0;
-    }
+    internal static bool ReadEncounterExperience(byte[] card, bool anal) => NativeFields(card)[anal ? NativeAnalExperience : NativeEncounterExperience] != 0;
 
     internal static void WriteEncounterExperience(Span<byte> fields, bool anal, bool experienced)
     {
         fields[anal ? NativeAnalExperience : NativeEncounterExperience] = experienced ? (byte)1 : (byte)0;
     }
 
-    internal static bool ReadEncounterPreference(byte[] card, int preference)
-    {
-        return NativeFields(card)[NativePreferences + preference] != 0;
-    }
+    internal static bool ReadEncounterPreference(byte[] card, int preference) => NativeFields(card)[NativePreferences + preference] != 0;
 
-    internal static bool ReadEncounterTypePreference(byte[] card)
-    {
-        return ReadEncounterPreference(card, EncounterTypePreference);
-    }
+    internal static bool ReadEncounterTypePreference(byte[] card) => ReadEncounterPreference(card, EncounterTypePreference);
 
     internal static bool ReadProtectionExclusion(byte[] card)
     {
-        var fields = NativeFields(card);
+        ReadOnlySpan<byte> fields = NativeFields(card);
 
         return fields[NativePreferences + FirstProtectionExclusion] != 0 || fields[NativePreferences + SecondProtectionExclusion] != 0;
     }
 
     internal static int ReadEncounterPreferences(byte[] card)
     {
-        int mask = 0;
-        var preferences = NativeFields(card).Slice(NativePreferences, NativePreferenceCount);
-        for (int index = 0; index < preferences.Length; index++)
+        var mask = 0;
+        ReadOnlySpan<byte> preferences = NativeFields(card).Slice(NativePreferences, NativePreferenceCount);
+
+        for (var index = 0; index < preferences.Length; index++)
+        {
             if (preferences[index] != 0)
                 mask |= 1 << index;
+        }
 
         return mask;
     }
 
-    internal static bool HasEncounterPreferenceValue(byte[] card, byte preference)
-    {
-        return NativeFields(card).Slice(NativePreferences, NativePreferenceCount).Contains(preference);
-    }
+    internal static bool HasEncounterPreferenceValue(byte[] card, byte preference) => NativeFields(card).Slice(NativePreferences, NativePreferenceCount).Contains(preference);
 
-    internal static int ReadCycleRisk(byte[] card, int dayIndex)
-    {
-        return NativeFields(card)[NativeCycleRisk + dayIndex];
-    }
+    internal static int ReadCycleRisk(byte[] card, int dayIndex) => NativeFields(card)[NativeCycleRisk + dayIndex];
 
-    internal static int ReadCompatibility(ReadOnlySpan<byte> card, int seat)
-    {
-        return ReadInt32(NativeFields(card), NativeCompatibility + seat * sizeof(int));
-    }
+    internal static int ReadCompatibility(ReadOnlySpan<byte> card, int seat) => ReadInt32(NativeFields(card), NativeCompatibility + seat * sizeof(int));
 
     internal static int ReadRecordCompatibility(byte[]? card, int seat)
     {
         if (card is null)
             return 0;
 
-        var fields = NativeFields(card);
+        ReadOnlySpan<byte> fields = NativeFields(card);
 
         return fields.Length >= CompleteCompatibilityEnd ? ReadInt32(fields, NativeCompatibility + seat * sizeof(int)) : 0;
     }
@@ -140,10 +116,9 @@ public static partial class RosterCard
         if (card is null)
             return "";
 
-        var fields = NativeFields(card);
+        ReadOnlySpan<byte> fields = NativeFields(card);
 
-        return fields.Length >= NativeDescriptionOffset + CreatorDescriptionBytes
-            ? ReadCreatorText(fields.Slice(NativeDescriptionOffset, CreatorDescriptionBytes)).Trim() : "";
+        return fields.Length >= NativeDescriptionOffset + CreatorDescriptionBytes ? ReadCreatorText(fields.Slice(NativeDescriptionOffset, CreatorDescriptionBytes)).Trim() : "";
     }
 
     internal static string ReadRecordItem(byte[]? card, CreatorItem item)
@@ -151,13 +126,13 @@ public static partial class RosterCard
         if (card is null)
             return "";
 
-        var fields = NativeFields(card);
+        ReadOnlySpan<byte> fields = NativeFields(card);
 
         return fields.Length >= CompleteCreatorItemsEnd ? ReadCreatorText(fields.Slice(CreatorItemOffset(item), NativeNameBytes)).Trim() : "";
     }
 
-    private static int ReadInt32(ReadOnlySpan<byte> fields, int offset)
-    {
-        return BinaryPrimitives.ReadInt32LittleEndian(fields[offset..]);
-    }
+    private static int ReadInt32(ReadOnlySpan<byte> fields, int offset) => BinaryPrimitives.ReadInt32LittleEndian(fields[offset..]);
+
+    internal sealed record CampusCardAbilities(int[] Tiers, int[] Grades, int[] Values);
+    internal sealed record CampusCardTraits(int Sociability, int Virtue, int Orientation, byte[] Traits);
 }

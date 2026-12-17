@@ -1,4 +1,4 @@
-using Godot;
+using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters.Appearance;
@@ -7,6 +7,10 @@ using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original;
 using AAReborn.Rendering;
 using AAReborn.Settings;
+using Godot;
+using Environment = Godot.Environment;
+using Vector2 = Godot.Vector2;
+using Vector3 = Godot.Vector3;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
 
@@ -15,7 +19,6 @@ public partial class CharacterPreview : TextureRect
     internal const float NativeVerticalFovRadians = 0.4f;
     private const int PreviewViewportWidth = 629;
     private const int PreviewViewportHeight = 584;
-    private static readonly Vector2 CameraOrbitSensitivity = new(0.01f, 0.05f);
     private const float CameraTranslationSensitivity = 0.1f;
     private const float MinimumCameraDistance = 10;
     private const float MaximumCameraDistance = 80;
@@ -49,87 +52,62 @@ public partial class CharacterPreview : TextureRect
     private const float DefaultFocusHeight = 11;
     private const float ConversationCameraDistance = 29;
     private const float DefaultCameraDistance = 60;
+    private static readonly Vector2 CameraOrbitSensitivity = new(0.01f, 0.05f);
+    private readonly Camera3D _camera;
+    private readonly CameraTouchGestures _cameraTouch = new();
+    private readonly CharacterPreview? _conversationView;
+    private readonly Environment _displayEnvironment;
+    private readonly DirectionalLight3D _lightingPass;
+
+    private readonly Label _unavailable = new() { Text = "3D preview unavailable", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
 
     private readonly SubViewport _viewport;
-    private readonly Godot.Environment _displayEnvironment;
-    private readonly Camera3D _camera;
-    private readonly DirectionalLight3D _lightingPass;
-    private readonly CharacterPreview? _conversationView;
-    private CharacterPreview? _secondParticipant;
-    private TextureRect? _backdrop;
-    private MeshInstance3D? _encodedBackdrop;
-    private Sprite3D? _creatorPivot;
-    private readonly Label _unavailable = new()
-    {
-        Text = "3D preview unavailable",
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
-        MouseFilter = MouseFilterEnum.Ignore,
-    };
-    private Node3D? _model;
-    private Node3D? _gazeTargetModel;
-    private List<GazeRigVersion>? _gazeTargetRigs;
-    private GazeBone? _eyeGazeTarget;
-    private GazeBone? _pelvisGazeTarget;
-    private bool _gazeTargetsDirty;
-    private Action<byte[], AauTanEdits>? _updatePalette;
-    private Action<AauSliderValue[]>? _updateAauSliders;
-    private Func<int, bool>? _changeUseCase;
-    private Vector3 _focus;
-    private float _yaw;
-    private readonly CameraTouchGestures _cameraTouch = new();
-    private float _pitch;
-    private float _distance;
-    private float _editorRightInset;
-    private Input.MouseModeEnum? _mouseModeBeforeDrag;
-    private Vector2 _cursorDragOrigin;
-    private MeshInstance3D[] _blinkMeshes = [];
-    private float _blinkClock;
-    private CharacterModel.WardrobeActions? _wardrobeActions;
-    private Action<int, CharacterFaceExpression?>? _changeConversationPose;
     private Action<float, float, double>? _animateFace;
-    private Action<Func<int, Vector3?>?>? _setGazeTarget;
-    private NativeBlink _nativeBlink = new();
-    private AudioStreamPlayer? _voice;
-    private VoiceMouth? _voiceMouth;
+    private TextureRect? _backdrop;
+    private float _blinkClock;
+    private MeshInstance3D[] _blinkMeshes = [];
+    private Action<int, CharacterFaceExpression?>? _changeConversationPose;
+    private Func<int, bool>? _changeUseCase;
     private bool _conversation;
-    private ConversationWardrobe? _conversationWardrobe;
     private CharacterFaceExpression? _conversationFace;
+    private ConversationWardrobe? _conversationWardrobe;
+    private Sprite3D? _creatorPivot;
+
+    private HashSet<string>? _creatorTextureNames;
+    private Vector2 _cursorDragOrigin;
+    private uint _dirtyOutfitParts;
+    private float _distance;
     private CharacterConversationAnimation? _editorAnimation;
     private float _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
-    private uint _dirtyOutfitParts;
+    private float _editorRightInset;
+    private MeshInstance3D? _encodedBackdrop;
+    private GazeBone? _eyeGazeTarget;
+    private Vector3 _focus;
+    private Node3D? _gazeTargetModel;
+    private List<GazeRigVersion>? _gazeTargetRigs;
+    private bool _gazeTargetsDirty;
+    private Node3D? _model;
+    private Input.MouseModeEnum? _mouseModeBeforeDrag;
+    private NativeBlink _nativeBlink = new();
+    private GazeBone? _pelvisGazeTarget;
+    private float _pitch;
 
     private IReadOnlyList<CreatorModelTargets> _ruleTargets = [];
-
-    internal IReadOnlyList<CreatorModelTargets> ModelRuleTargets()
-    {
-        return _ruleTargets;
-    }
-
-    private readonly record struct GazeBone(Skeleton3D Rig, int Index);
-    private readonly record struct GazeRigVersion(Skeleton3D Rig, ulong Version);
-
-    internal int EditorPoseNumber { get; private set; }
-    internal int LastEditorPoseNumber { get; private set; }
+    private CharacterPreview? _secondParticipant;
+    private Action<Func<int, Vector3?>?>? _setGazeTarget;
+    private Action<AauSliderValue[]>? _updateAauSliders;
+    private Action<RosterMember>? _updateEyeTextures;
+    private Action<byte[], AauTanEdits>? _updatePalette;
+    private Action<byte[], RosterMember>? _updateShape;
+    private AudioStreamPlayer? _voice;
+    private VoiceMouth? _voiceMouth;
+    private CharacterModel.WardrobeActions? _wardrobeActions;
+    private float _yaw;
 
     public CharacterPreview()
     {
-        _viewport = new()
-        {
-            Name = "ModelViewport",
-            Size = new Vector2I(PreviewViewportWidth, PreviewViewportHeight),
-            OwnWorld3D = true,
-            TransparentBg = true,
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
-        };
-        _camera = new()
-        {
-            Name = "ModelCamera",
-            Fov = Mathf.RadToDeg(NativeVerticalFovRadians),
-            Near = CameraNearPlane,
-            Far = CameraFarPlane,
-            Current = true
-        };
+        _viewport = new SubViewport { Name = "ModelViewport", Size = new Vector2I(PreviewViewportWidth, PreviewViewportHeight), OwnWorld3D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
+        _camera = new Camera3D { Name = "ModelCamera", Fov = Mathf.RadToDeg(NativeVerticalFovRadians), Near = CameraNearPlane, Far = CameraFarPlane, Current = true };
         _displayEnvironment = CharacterDrawOrder.CreateDisplayEnvironment();
         _lightingPass = CharacterShadows.CreateLight();
     }
@@ -143,45 +121,29 @@ public partial class CharacterPreview : TextureRect
         _lightingPass = conversationView._lightingPass;
     }
 
-    private HashSet<string>? _creatorTextureNames;
+    internal int EditorPoseNumber { get; private set; }
+    internal int LastEditorPoseNumber { get; private set; }
     internal IEnumerable<string> CreatorTextureNames => _creatorTextureNames ?? Enumerable.Empty<string>();
 
-    internal Vector2I RenderSize
-    {
-        get;
-        init;
-    } = new(PreviewViewportWidth, PreviewViewportHeight);
-    internal bool FixedResolution
-    {
-        get; init;
-    }
-    internal Rect2? CameraInputArea
-    {
-        get; init;
-    }
-    internal TextureRect? CameraCenterMarker
-    {
-        get; init;
-    }
-    internal bool EditorInput
-    {
-        get; init;
-    }
-    internal bool WardrobeEditor
-    {
-        get; init;
-    }
+    internal Vector2I RenderSize { get; init; } = new(PreviewViewportWidth, PreviewViewportHeight);
 
-    internal bool PreviewAvailable
-    {
-        get
-        {
-            return _model is not null && !_unavailable.Visible;
-        }
-    }
+    internal bool FixedResolution { get; init; }
+
+    internal Rect2? CameraInputArea { get; init; }
+
+    internal TextureRect? CameraCenterMarker { get; init; }
+
+    internal bool EditorInput { get; init; }
+
+    internal bool WardrobeEditor { get; init; }
+
+    internal bool PreviewAvailable => _model is not null && !_unavailable.Visible;
 
     private bool ShowsActor => IsVisibleInTree() && PreviewAvailable;
     internal bool HasVisibleModel => ShowsActor || _secondParticipant?.ShowsActor == true;
+    internal Action<string?>? UpdateHairHighlight { get; private set; }
+
+    internal IReadOnlyList<CreatorModelTargets> ModelRuleTargets() => _ruleTargets;
 
     internal void FrameCreator()
     {
@@ -194,11 +156,9 @@ public partial class CharacterPreview : TextureRect
     internal void ResizeEditorViewport(float rightInset)
     {
         if (!IsInsideTree())
-        {
             return;
-        }
 
-        var scale = GetWindow().GetFinalTransform().Scale;
+        Vector2 scale = GetWindow().GetFinalTransform().Scale;
         float pixels = Mathf.Min(scale.X, scale.Y);
         float pixelWidth = Size.X * pixels;
         int roundedWidth = Mathf.RoundToInt(pixelWidth);
@@ -206,7 +166,7 @@ public partial class CharacterPreview : TextureRect
         float pixelHeight = Size.Y * pixels;
         int roundedHeight = Mathf.RoundToInt(pixelHeight);
         int height = Math.Max(MinimumViewportDimension, roundedHeight);
-        _viewport.Size = new(width, height);
+        _viewport.Size = new Vector2I(width, height);
         _editorRightInset = rightInset;
         UpdateEditorProjection();
     }
@@ -228,6 +188,7 @@ public partial class CharacterPreview : TextureRect
             return EditorPoseNumber;
 
         int step = next ? 1 : -1;
+
         for (int clip = EditorPoseNumber + step; (uint)clip <= (uint)LastEditorPoseNumber; clip += step)
         {
             // Slot zero is the reference pose. Other frame-zero slots are padding.
@@ -268,47 +229,35 @@ public partial class CharacterPreview : TextureRect
             const int backdropLayer = -1;
             var canvas = new CanvasLayer { Layer = backdropLayer };
             _viewport.AddChild(canvas);
-            _backdrop = new TextureRect
-            {
-                ExpandMode = ExpandModeEnum.IgnoreSize,
-                StretchMode = StretchModeEnum.Scale,
-                MouseFilter = MouseFilterEnum.Ignore
-            };
+            _backdrop = new TextureRect { ExpandMode = ExpandModeEnum.IgnoreSize, StretchMode = StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore };
             canvas.AddChild(_backdrop);
             _displayEnvironment.BackgroundCanvasMaxLayer = backdropLayer;
             _encodedBackdrop = CharacterDrawOrder.EncodeBackdrop(_camera);
         }
 
         _viewport.TransparentBg = texture is null;
-        _displayEnvironment.BackgroundMode = texture is null ? Godot.Environment.BGMode.ClearColor : Godot.Environment.BGMode.Canvas;
+        _displayEnvironment.BackgroundMode = texture is null ? Environment.BGMode.ClearColor : Environment.BGMode.Canvas;
         _encodedBackdrop!.Visible = _backdrop.Visible = texture is not null;
         _backdrop.StretchMode = cover ? StretchModeEnum.KeepAspectCovered : StretchModeEnum.Scale;
         _backdrop.Texture = texture;
         _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
-    internal Image Capture()
-    {
-        return _viewport.GetTexture().GetImage();
-    }
+    internal Image Capture() => _viewport.GetTexture().GetImage();
 
-    internal static ShaderMaterial CreateCompositeMaterial()
-    {
-        return new ShaderMaterial
-        {
-            Shader = GD.Load<Shader>("res://game/shaders/character_preview_composite.gdshader")
-        };
-    }
+    internal static ShaderMaterial CreateCompositeMaterial() => new() { Shader = GD.Load<Shader>("res://game/shaders/character_preview_composite.gdshader") };
 
     public override void _Ready()
     {
         VisibilityChanged += _cameraTouch.Reset;
+
         if (EditorInput)
         {
             VisibilityChanged += EndCursorCapture;
             MouseExited += ClearEditorHover;
             GetWindow().FocusExited += ClearEditorHover;
         }
+
         if (_conversationView != null)
         {
             _conversationView._secondParticipant = this;
@@ -318,6 +267,7 @@ public partial class CharacterPreview : TextureRect
         else
         {
             InitializeViewport();
+
             if (GameSettings.Instance is { } settings)
                 settings.ValueChanged += ApplyDisplaySettings;
         }
@@ -333,11 +283,11 @@ public partial class CharacterPreview : TextureRect
     private void InitializeViewport()
     {
         AddChild(_viewport);
+
         if (FixedResolution)
         {
             _viewport.Size = RenderSize;
-            _viewport.Msaa3D = (Viewport.Msaa)ProjectSettings.GetSetting(
-                "rendering/anti_aliasing/quality/msaa_3d", (int)Viewport.Msaa.Msaa8X).AsInt32();
+            _viewport.Msaa3D = (Viewport.Msaa)ProjectSettings.GetSetting("rendering/anti_aliasing/quality/msaa_3d", (int)Viewport.Msaa.Msaa8X).AsInt32();
         }
         else
         {
@@ -347,18 +297,10 @@ public partial class CharacterPreview : TextureRect
         _viewport.AddChild(new WorldEnvironment { Environment = _displayEnvironment });
         _viewport.AddChild(_camera);
         _viewport.AddChild(new CharacterDrawOrder { DirectionalShadowLight = _lightingPass });
+
         if (EditorInput && LoadCameraCenter() is { } pivotTexture)
         {
-            _creatorPivot = new Sprite3D
-            {
-                Name = "CameraCenter",
-                Texture = pivotTexture,
-                PixelSize = CreatorPivotDiameter / pivotTexture.GetWidth(),
-                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-                AlphaCut = SpriteBase3D.AlphaCutMode.OpaquePrepass,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                Visible = false
-            };
+            _creatorPivot = new Sprite3D { Name = "CameraCenter", Texture = pivotTexture, PixelSize = CreatorPivotDiameter / pivotTexture.GetWidth(), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, AlphaCut = SpriteBase3D.AlphaCutMode.OpaquePrepass, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
             _viewport.AddChild(_creatorPivot);
         }
         else if (CameraCenterMarker != null)
@@ -375,14 +317,17 @@ public partial class CharacterPreview : TextureRect
     {
         if (EditorInput)
             GetWindow().FocusExited -= ClearEditorHover;
+
         FinishRuleDrag();
         EndCursorCapture();
         SetGazeTargetModel(null);
+
         if (_conversationView != null)
         {
             ClearModel();
             _conversationView.SetConversationPartner(null);
             _conversationView._secondParticipant = null;
+
             if (_conversationView.PreviewAvailable)
             {
                 _conversationView._model!.Show();
@@ -403,13 +348,10 @@ public partial class CharacterPreview : TextureRect
     private void ApplyDisplaySettings(string group, string settingKey)
     {
         if (GameSettings.IsShadowSetting(group, settingKey))
-        {
             PrepareLighting(false);
-        }
+
         if (group == "system" && settingKey == "show_focus_point" && !GameSettings.Instance.GetValue(group, settingKey).AsBool())
-        {
             SetCameraMarkerVisible(false);
-        }
     }
 
     private void UpdateConversationViewport()
@@ -425,8 +367,10 @@ public partial class CharacterPreview : TextureRect
         {
             bool showFirst = ShowsActor;
             bool showSecond = second.ShowsActor;
+
             if (_model is { } model)
                 model.Visible = showFirst;
+
             if (second._model is { } secondModel)
                 secondModel.Visible = showSecond;
 
@@ -443,87 +387,76 @@ public partial class CharacterPreview : TextureRect
             _viewport.RenderTargetUpdateMode = IsVisibleInTree() ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.WhenVisible;
     }
 
-    internal void Display(
-        RosterMember selected,
-        int useCase = 0,
-        bool resetCamera = true,
-        bool outdoorShoes = false,
-        int? conversationClip = null,
-        CharacterModel.EncounterOutfit? previewOutfit = null,
-        CharacterModel.ConversationLiquid? conversationLiquid = null,
-        CharacterModel.ConversationClothing? conversationClothing = null,
-        CharacterModel.PreparedEncounterModels? preparedModels = null)
+    internal void Display(RosterMember selected, int useCase = 0, bool resetCamera = true, bool outdoorShoes = false, int? conversationClip = null, CharacterModel.EncounterOutfit? previewOutfit = null, CharacterModel.ConversationLiquid? conversationLiquid = null, CharacterModel.ConversationClothing? conversationClothing = null, CharacterModel.PreparedEncounterModels? preparedModels = null)
     {
         using var assetContext = new Assets.CharacterAssetContext(selected);
-        var previousChest = EditorInput && !resetCamera ? _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics") : null;
+        CharacterChestPhysics? previousChest = EditorInput && !resetCamera ? _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics") : null;
         int editorPoseNumber = EditorInput && !resetCamera ? EditorPoseNumber : 0;
         bool resetView = resetCamera && (_conversationView ?? _secondParticipant)?.PreviewAvailable != true;
+
         if (resetView)
         {
             (_conversationView ?? this)._conversationResetCamera = null;
+
             if (EditorInput)
-            {
                 _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
-            }
         }
+
         ClearModel();
         _conversation = conversationClip.HasValue;
         _dirtyOutfitParts = 0;
         SetProcess(false);
         _unavailable.Hide();
         SetCameraMarkerVisible(false);
+
         try
         {
-            var lighting = _conversationView != null ? _conversationView.PrepareLighting(false) : PrepareLighting(resetCamera);
-            var wardrobeMode = (EditorInput || WardrobeEditor, resetCamera) switch
+            CharacterLightingBinding? lighting = _conversationView != null ? _conversationView.PrepareLighting(false) : PrepareLighting(resetCamera);
+
+            CharacterModel.WardrobePreviewMode wardrobeMode = (EditorInput || WardrobeEditor, resetCamera) switch
             {
                 (false, _) => CharacterModel.WardrobePreviewMode.ReadOnly,
                 (true, true) => CharacterModel.WardrobePreviewMode.Edit,
                 (true, false) => CharacterModel.WardrobePreviewMode.KeepEditPose
             };
+
             var presentation = new CharacterModel.ConversationPresentation(conversationClothing, conversationLiquid);
+
             if (_conversation && conversationClothing is { } clothing)
                 presentation = presentation with { Appearance = new CharacterAppearanceState((WardrobeSlot)useCase, clothing.State, selected.ActiveAauAppearance) { UseStoredStyle = true } };
 
-            CharacterModel.CreatorPreviewBinding? creatorPreview = EditorInput
-                ? new(
-                    update => _updateShape = update,
-                    editorPoseNumber,
-                    _creatorTextureNames ??= new(StringComparer.Ordinal))
-                { BindPhotoFace = setter => _setPhotoFace = setter }
-                : null;
-            var built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip,
-                bindFaceAnimation: animate => _animateFace = animate,
-                bindGazeTarget: setter => _setGazeTarget = setter,
-                lighting: lighting,
-                bindPalette: update => _updatePalette = update,
-                previewOutfit: previewOutfit,
-                creatorPreview: creatorPreview, conversation: presentation, preparedModels: preparedModels);
+            CharacterModel.CreatorPreviewBinding? creatorPreview = EditorInput ? new CharacterModel.CreatorPreviewBinding(update => _updateShape = update, editorPoseNumber, _creatorTextureNames ??= new HashSet<string>(StringComparer.Ordinal)) { BindPhotoFace = setter => _setPhotoFace = setter } : null;
+            CharacterModel.BuildResult built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip, bindFaceAnimation: animate => _animateFace = animate, bindGazeTarget: setter => _setGazeTarget = setter, lighting: lighting, bindPalette: update => _updatePalette = update, previewOutfit: previewOutfit, creatorPreview: creatorPreview, conversation: presentation, preparedModels: preparedModels);
+
             if (presentation.Appearance.HasValue)
-                _conversationWardrobe = new(selected, useCase, presentation);
+                _conversationWardrobe = new ConversationWardrobe(selected, useCase, presentation);
+
             AttachModel(built);
 
             if (EditorInput)
             {
                 if (PhotoPhysicsPaused)
                     SetModelPhysicsPaused(true);
+
                 ApplyPhotoSettings();
                 _editorAnimation?.RefreshPose();
                 built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.ApplyPose();
                 built.Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics")?.ApplyPose();
+
                 if (previousChest is not null)
                     built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.KeepSpringMotion(previousChest);
 
                 _animateFace?.Invoke(_editorEyeOpenness, 0, 0);
             }
+
             _blinkMeshes = OrdinaryBlinkMeshes(built.Model);
+
             if (resetCamera)
-            {
                 _blinkClock = -InitialBlinkDelay;
-            }
 
             bool needsAnimationProcessing = EditorInput || _conversation || _blinkMeshes.Length > 0 || _wardrobeActions is not null;
             SetProcess(needsAnimationProcessing);
+
             if (resetView)
                 (_conversationView ?? this).ResetCamera();
 
@@ -533,13 +466,14 @@ public partial class CharacterPreview : TextureRect
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
         {
-            string previewFailureMessage = $"Could not preview '{selected.CardFilename}'. {error.Message}";
+            var previewFailureMessage = $"Could not preview '{selected.CardFilename}'. {error.Message}";
             GD.PushWarning(previewFailureMessage);
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
             MouseFilter = MouseFilterEnum.Ignore;
             Texture = null;
             _unavailable.Show();
         }
+
         Show();
         UpdateConversationViewport();
     }
@@ -559,11 +493,13 @@ public partial class CharacterPreview : TextureRect
         _editorAnimation = built.EditorAnimation;
         EditorPoseNumber = _editorAnimation?.CurrentClip ?? 0;
         LastEditorPoseNumber = built.LastEditorPoseNumber;
+
         // In a shared world the two independently animated BPS rigs must still collide only with themselves.
         if (_conversationView is not null)
             _model.GetNode<CharacterPhysics>("CharacterPhysics").UseUpperCollisionLayers = true;
 
         _viewport.AddChild(_model);
+
         if ((_conversationView ?? _secondParticipant) is { } otherActor)
             SetConversationPartner(otherActor);
     }
@@ -577,6 +513,7 @@ public partial class CharacterPreview : TextureRect
             _model.QueueFree();
             _model = null;
         }
+
         _blinkMeshes = [];
         _ruleTargets = [];
         _ruleOverrides = null;
@@ -598,21 +535,17 @@ public partial class CharacterPreview : TextureRect
         _editorAnimation = null;
         EditorPoseNumber = 0;
         LastEditorPoseNumber = 0;
-        _nativeBlink = new();
+        _nativeBlink = new NativeBlink();
         SetConversationVoice(null);
     }
 
     internal void FreezeAnimation()
     {
         SetProcess(false);
+
         if (_model is not null)
-        {
             _model.ProcessMode = ProcessModeEnum.Disabled;
-        }
     }
-    private Action<byte[], RosterMember>? _updateShape;
-    private Action<RosterMember>? _updateEyeTextures;
-    internal Action<string?>? UpdateHairHighlight { get; private set; }
 
     internal void ApplyCreatorPreviewChanges(CreatorPreviewUpdate update)
     {
@@ -642,9 +575,8 @@ public partial class CharacterPreview : TextureRect
     internal bool TryChangeUseCase(int useCase)
     {
         if (_changeUseCase?.Invoke(useCase) != true)
-        {
             return false;
-        }
+
         RefreshEditorMeshes();
 
         return true;
@@ -652,23 +584,19 @@ public partial class CharacterPreview : TextureRect
 
     private MeshInstance3D[] OrdinaryBlinkMeshes(Node3D model)
     {
-        return EditorInput || _conversation ? [] : model.GetChildren().OfType<MeshInstance3D>()
-            .Where(mesh => mesh.GetBlendShapeCount() > 0).ToArray();
+        return EditorInput || _conversation ? [] : model.GetChildren().OfType<MeshInstance3D>().Where(mesh => mesh.GetBlendShapeCount() > 0).ToArray();
     }
 
     private void RefreshEditorMeshes()
     {
         if (_model is null)
-        {
             return;
-        }
 
         _blinkMeshes = OrdinaryBlinkMeshes(_model);
         CharacterLighting.ForModel(_model)?.Refresh();
-        foreach (var shadows in _model.GetChildren().OfType<CharacterShadows>())
-        {
+
+        foreach (CharacterShadows shadows in _model.GetChildren().OfType<CharacterShadows>())
             shadows.RefreshMeshes();
-        }
     }
 
     internal void OutfitPartChanged(int part)
@@ -699,6 +627,7 @@ public partial class CharacterPreview : TextureRect
 
         if (face.HasValue)
             _conversationFace = face;
+
         _changeConversationPose?.Invoke(clip, face);
     }
 
@@ -711,43 +640,27 @@ public partial class CharacterPreview : TextureRect
     internal void SetConversationCamera(int cameraPresetIndex, int speakerHeight, int listenerHeight)
     {
         if (!_conversation || (uint)cameraPresetIndex >= CharacterConversationCamera.PresetCount || (uint)speakerHeight >= CharacterConversationCamera.HeightCount || (uint)listenerHeight >= CharacterConversationCamera.HeightCount)
-        {
             return;
-        }
 
-        var table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_02.lst", optional: true) ??
-            Assets.Instance.ReadRegisteredMember("jg2p00_", "jg2_00_00_02.lst");
+        byte[]? table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_02.lst", true) ?? Assets.Instance.ReadRegisteredMember("jg2p00_", "jg2_00_00_02.lst");
+
         if (table is null)
-        {
             return;
-        }
 
-        if (CharacterConversationCamera.Filename(
-            table,
-            cameraPresetIndex,
-            speakerHeight,
-            listenerHeight) is not { } name)
-        {
+        if (CharacterConversationCamera.Filename(table, cameraPresetIndex, speakerHeight, listenerHeight) is not { } name)
             return;
-        }
 
-        var cameraBytes = Assets.Instance.ReadMember("jg2p01_00_00", name, optional: true) ??
-            Assets.Instance.ReadRegisteredMember("jg2p01_", name);
-        if (cameraBytes is null || CharacterConversationCamera.Read(cameraBytes) is not { } native ||
-            native.Fov <= 0 || native.Fov >= Mathf.Pi)
-        {
+        byte[]? cameraBytes = Assets.Instance.ReadMember("jg2p01_00_00", name, true) ?? Assets.Instance.ReadRegisteredMember("jg2p01_", name);
+
+        if (cameraBytes is null || CharacterConversationCamera.Read(cameraBytes) is not { } native || native.Fov <= 0 || native.Fov >= Mathf.Pi)
             return;
-        }
+
         // 5B41E0: native row-vector Tz * RyRxRz * anchor. The conversation
         // camera's anchor starts as identity (4F2B80); these offsets are ICF data.
         var angles = new Vector3(native.Pitch, native.Yaw, native.Roll);
         var anchorPosition = new Vector3(native.AnchorX, native.AnchorY, native.AnchorZ);
         float fov = Mathf.RadToDeg(native.Fov);
-        var pose = new GameCameraPose(
-            angles,
-            anchorPosition,
-            native.Distance,
-            fov);
+        var pose = new GameCameraPose(angles, anchorPosition, native.Distance, fov);
         _conversationResetCamera = pose;
         ApplyShortcutCamera(pose);
     }
@@ -768,26 +681,22 @@ public partial class CharacterPreview : TextureRect
     internal void PlaceConversationModel(float modelOffsetX, float yawDegrees)
     {
         if (_model is not { } model)
-        {
             return;
-        }
 
-        var physics = model.GetNode<CharacterPhysics>("CharacterPhysics");
+        CharacterPhysics physics = model.GetNode<CharacterPhysics>("CharacterPhysics");
+
         // Joint references must be created after moving the model into its conversation placement.
-        physics.RebuildForPose(
-            () =>
-            {
-                model.Position = new(modelOffsetX, 0, 0);
-                model.RotationDegrees = new(0, yawDegrees, 0);
-            });
+        physics.RebuildForPose(() =>
+        {
+            model.Position = new Vector3(modelOffsetX, 0, 0);
+            model.RotationDegrees = new Vector3(0, yawDegrees, 0);
+        });
     }
 
     internal void TurnConversationModel(float yawDegrees)
     {
         if (_model is not { } model)
-        {
             return;
-        }
 
         float modelOffsetX = model.Position.X;
         float yaw = model.RotationDegrees.Y + yawDegrees;
@@ -807,17 +716,20 @@ public partial class CharacterPreview : TextureRect
         if (!ReferenceEquals(_gazeTargetModel, model))
             SetGazeTargetModel(model);
         else if (!_gazeTargetsDirty)
-            foreach (var rig in _gazeTargetRigs!)
+            foreach (GazeRigVersion rig in _gazeTargetRigs!)
+            {
                 if (rig.Rig.GetVersion() != rig.Version)
                 {
                     _gazeTargetsDirty = true;
+
                     break;
                 }
+            }
 
         if (_gazeTargetsDirty)
             BindGazeTargets(model);
 
-        var target = frame == EyeTargetFrame ? _eyeGazeTarget : _pelvisGazeTarget;
+        GazeBone? target = frame == EyeTargetFrame ? _eyeGazeTarget : _pelvisGazeTarget;
 
         return target is { } bone ? model.ToGlobal(bone.Rig.GetBoneGlobalPose(bone.Index).Origin) : null;
     }
@@ -835,6 +747,7 @@ public partial class CharacterPreview : TextureRect
         _eyeGazeTarget = null;
         _pelvisGazeTarget = null;
         _gazeTargetsDirty = true;
+
         if (model is not null)
             model.ChildOrderChanged += InvalidateGazeTargets;
     }
@@ -846,21 +759,25 @@ public partial class CharacterPreview : TextureRect
 
     private void BindGazeTargets(Node3D model)
     {
-        var rigs = _gazeTargetRigs ??= [];
+        List<GazeRigVersion> rigs = _gazeTargetRigs ??= [];
         rigs.Clear();
         _eyeGazeTarget = null;
         _pelvisGazeTarget = null;
         int childCount = model.GetChildCount();
-        for (int child = 0; child < childCount; child++)
+
+        for (var child = 0; child < childCount; child++)
         {
-            if (model.GetChild(child) is not Skeleton3D rig)
+            if (model.GetChild(child) is not CharacterSkeleton rig)
                 continue;
 
-            rigs.Add(new(rig, rig.GetVersion()));
+            rigs.Add(new GazeRigVersion(rig, rig.GetVersion()));
+
             if (_eyeGazeTarget is null && rig.FindBone(EyeTargetBone) is var eye && eye >= 0)
-                _eyeGazeTarget = new(rig, eye);
+                _eyeGazeTarget = new GazeBone(rig, eye);
+
             if (_pelvisGazeTarget is null && rig.FindBone(PelvisTargetBone) is var pelvis && pelvis >= 0)
-                _pelvisGazeTarget = new(rig, pelvis);
+                _pelvisGazeTarget = new GazeBone(rig, pelvis);
+
             if (_eyeGazeTarget is not null && _pelvisGazeTarget is not null)
                 break;
         }
@@ -871,29 +788,33 @@ public partial class CharacterPreview : TextureRect
     public override void _Process(double delta)
     {
         if (!IsVisibleInTree())
-        {
             return;
-        }
+
         // Apply only the latest value for each edited part on this frame.
         while (_dirtyOutfitParts != 0)
         {
-            int part = System.Numerics.BitOperations.TrailingZeroCount(_dirtyOutfitParts);
+            int part = BitOperations.TrailingZeroCount(_dirtyOutfitParts);
             _dirtyOutfitParts &= ~(1u << part);
             _wardrobeActions?.UpdateMaterial(part);
         }
+
         if (_conversation)
         {
             float mouth = 0;
+
             if (_voice is { } voice && IsInstanceValid(voice))
             {
-                var voiceMouth = _voiceMouth;
+                VoiceMouth? voiceMouth = _voiceMouth;
+
                 if (voiceMouth is not null)
                 {
                     double playbackPosition = voice.GetPlaybackPosition();
                     mouth = voiceMouth.Sample(playbackPosition, voice.Playing);
                 }
             }
-            var animateFace = _animateFace;
+
+            Action<float, float, double>? animateFace = _animateFace;
+
             if (animateFace is not null)
             {
                 float eyes = _nativeBlink.Update(delta);
@@ -902,6 +823,7 @@ public partial class CharacterPreview : TextureRect
 
             return;
         }
+
         if (EditorInput)
         {
             _editorEyeOpenness = _photoActive ? _photoEyes : _nativeBlink.Update(delta);
@@ -909,34 +831,24 @@ public partial class CharacterPreview : TextureRect
 
             return;
         }
+
         _blinkClock += (float)delta;
-        float rawClosure = _blinkClock < BlinkClosingSeconds
-            ? _blinkClock / BlinkClosingSeconds
-            : (BlinkTotalSeconds - _blinkClock) / BlinkOpeningSeconds;
+        float rawClosure = _blinkClock < BlinkClosingSeconds ? _blinkClock / BlinkClosingSeconds : (BlinkTotalSeconds - _blinkClock) / BlinkOpeningSeconds;
         float closure = Mathf.Clamp(rawClosure, 0, 1);
-        foreach (var mesh in _blinkMeshes)
+
+        foreach (MeshInstance3D mesh in _blinkMeshes)
         {
             if (mesh.GetBlendShapeCount() > 0)
-            {
                 mesh.SetBlendShapeValue(0, closure);
-            }
         }
+
         if (_blinkClock >= BlinkTotalSeconds)
-        {
             _blinkClock = -(MinimumBlinkPauseSeconds + BlinkPauseRangeSeconds * Random.Shared.NextSingle());
-        }
     }
 
-    public override bool _HasPoint(Vector2 point)
-    {
-        return (CameraInputArea ?? new Rect2(Vector2.Zero, Size)).HasPoint(point);
-    }
+    public override bool _HasPoint(Vector2 point) => (CameraInputArea ?? new Rect2(Vector2.Zero, Size)).HasPoint(point);
 
-    internal bool HandlesCameraButton(InputEvent inputEvent)
-    {
-        return _model is not null && IsVisibleInTree() &&
-        MakeInputLocal(inputEvent) is InputEventMouseButton mouse && _HasPoint(mouse.Position);
-    }
+    internal bool HandlesCameraButton(InputEvent inputEvent) => _model is not null && IsVisibleInTree() && MakeInputLocal(inputEvent) is InputEventMouseButton mouse && _HasPoint(mouse.Position);
 
     public override void _Input(InputEvent inputEvent)
     {
@@ -944,9 +856,7 @@ public partial class CharacterPreview : TextureRect
             EndCursorCapture();
 
         if (EditorInput || _conversation || inputEvent is not InputEventKey keyEvent || !HandleViewShortcut(keyEvent))
-        {
             return;
-        }
 
         GetViewport().SetInputAsHandled();
     }
@@ -954,13 +864,12 @@ public partial class CharacterPreview : TextureRect
     public override void _GuiInput(InputEvent inputEvent)
     {
         if (_model is null && _secondParticipant?.ShowsActor != true)
-        {
             return;
-        }
 
         if (EditorInput)
         {
             bool handled = PickPhotoBone(inputEvent) || HandleRuleGizmo(inputEvent);
+
             if (inputEvent is InputEventMouse mouse && mouse.Device != InputEvent.DeviceIdEmulation)
             {
                 if (mouse.ButtonMask == 0 && !_mouseModeBeforeDrag.HasValue && _HasPoint(mouse.Position))
@@ -972,9 +881,11 @@ public partial class CharacterPreview : TextureRect
             {
                 ClearEditorHover();
             }
+
             if (handled)
             {
                 AcceptEvent();
+
                 return;
             }
         }
@@ -985,18 +896,18 @@ public partial class CharacterPreview : TextureRect
         if (inputEvent is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
         {
             int direction = wheel.ButtonIndex == MouseButton.WheelUp ? 1 : -1;
-            float wheelDistance = EditorInput
-                ? _distance * Mathf.Pow(CreatorWheelDistanceFactor, direction * (wheel.Factor > 0f ? wheel.Factor : 1f))
-                : _distance - direction * CameraWheelStep;
+            float wheelDistance = EditorInput ? _distance * Mathf.Pow(CreatorWheelDistanceFactor, direction * (wheel.Factor > 0f ? wheel.Factor : 1f)) : _distance - direction * CameraWheelStep;
             _distance = Mathf.Clamp(wheelDistance, MinimumCameraDistance, MaximumCameraDistance);
             UpdateCamera();
             AcceptEvent();
 
             return;
         }
+
         if (inputEvent is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } button)
         {
             bool dragging = button.Pressed || (button.ButtonMask & CameraDragButtons) != 0;
+
             if (EditorInput && button.Device != InputEvent.DeviceIdEmulation)
             {
                 if (button.Pressed && !_mouseModeBeforeDrag.HasValue)
@@ -1011,36 +922,41 @@ public partial class CharacterPreview : TextureRect
                     EndCursorCapture();
                 }
             }
+
             SetCameraMarkerVisible(dragging);
+
             if (CameraCenterMarker is { Visible: true })
                 UpdateCamera();
 
             return;
         }
-        if (inputEvent is not InputEventMouseMotion motion)
-        {
-            return;
-        }
 
-        var buttons = motion.ButtonMask & CameraDragButtons;
+        if (inputEvent is not InputEventMouseMotion motion)
+            return;
+
+        MouseButtonMask buttons = motion.ButtonMask & CameraDragButtons;
         SetCameraMarkerVisible(buttons != 0);
 
         switch (buttons)
         {
             case MouseButtonMask.Left:
                 OrbitCamera(EditorInput ? motion.ScreenRelative * CreatorOrbitRadiansPerPixel : motion.Relative * CameraOrbitSensitivity);
+
                 break;
             case MouseButtonMask.Right:
                 TranslateCamera(MouseTranslation(motion));
+
                 break;
             case MouseButtonMask.Left | MouseButtonMask.Right:
                 TranslateFocus(MouseTranslation(motion));
+
                 break;
             case 0:
                 return;
             default:
                 return;
         }
+
         UpdateCamera();
         AcceptEvent();
     }
@@ -1052,6 +968,7 @@ public partial class CharacterPreview : TextureRect
 
         // Project the drag onto the depth of the orbit pivot using the Creator's off-center frustum.
         float spanAtPivot = _camera.Size * _distance / _camera.Near;
+
         return motion.ScreenRelative * (spanAtPivot / _viewport.Size.Y);
     }
 
@@ -1061,11 +978,13 @@ public partial class CharacterPreview : TextureRect
             return;
 
         _mouseModeBeforeDrag = null;
-        var window = GetWindow();
+        Window window = GetWindow();
         window.FocusExited -= EndCursorCapture;
         Input.MouseMode = previousMode;
+
         if (window.HasFocus())
             WarpMouse(_cursorDragOrigin);
+
         SetCameraMarkerVisible(false);
     }
 
@@ -1078,10 +997,13 @@ public partial class CharacterPreview : TextureRect
             return false;
 
         SetCameraMarkerVisible(_cameraTouch.Active);
+
         if (gesture.Orbit != Vector2.Zero)
             OrbitCamera(gesture.Orbit * CameraOrbitSensitivity);
+
         if (gesture.Pan != Vector2.Zero)
             TranslateFocus(gesture.Pan * CameraTranslationSensitivity);
+
         if (gesture.Scale != 1f)
             _distance = Mathf.Clamp(_distance / gesture.Scale, MinimumCameraDistance, MaximumCameraDistance);
 
@@ -1123,6 +1045,7 @@ public partial class CharacterPreview : TextureRect
             return;
 
         bool visible = dragging && (GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true);
+
         if (_creatorPivot is not null)
             _creatorPivot.Visible = visible;
         else if (CameraCenterMarker is not null)
@@ -1133,12 +1056,15 @@ public partial class CharacterPreview : TextureRect
     {
         if (_photoActive)
             PhotoCameraMoved?.Invoke();
+
         var angles = new Vector3(_pitch, _yaw, _roll);
         var orbit = Basis.FromEuler(angles);
-        var cameraPosition = _focus + orbit.Z * _distance;
+        Vector3 cameraPosition = _focus + orbit.Z * _distance;
         _camera.Transform = new Transform3D(orbit, cameraPosition);
+
         if (_creatorPivot is not null)
             _creatorPivot.Position = _focus;
+
         if (CameraCenterMarker != null)
         {
             // The native marker is a two-unit billboard at the center of projection.
@@ -1152,11 +1078,11 @@ public partial class CharacterPreview : TextureRect
     private void TranslateFocus(Vector2 delta)
     {
         var angles = new Vector3(0, _yaw, 0);
-        var horizontal = Basis.FromEuler(angles) * new Vector3(delta.X, 0, delta.Y);
+        Vector3 horizontal = Basis.FromEuler(angles) * new Vector3(delta.X, 0, delta.Y);
         float groundX = _focus.X + horizontal.X;
         float groundY = _focus.Z + horizontal.Z;
         // DEVIATION: Creator uses wider pan bounds so the pivot can reach an outstretched hand.
-        var ground = new Vector2(groundX, groundY).LimitLength(EditorInput ? CreatorPanRadius : MaximumFocusRadius);
+        Vector2 ground = new Vector2(groundX, groundY).LimitLength(EditorInput ? CreatorPanRadius : MaximumFocusRadius);
 
         _focus.X = ground.X;
         _focus.Z = ground.Y;
@@ -1174,11 +1100,8 @@ public partial class CharacterPreview : TextureRect
     {
         try
         {
-            if (Assets.Instance.ReadMember("base", "centerXX.xx") is not { } markerModelBytes ||
-                !Assets.Instance.ReadModel(markerModelBytes).Textures.TryGetValue("Target.tga", out var markerTextureBytes))
-            {
+            if (Assets.Instance.ReadMember("base", "centerXX.xx") is not { } markerModelBytes || !Assets.Instance.ReadModel(markerModelBytes).Textures.TryGetValue("Target.tga", out byte[]? markerTextureBytes))
                 return null;
-            }
 
             using var image = new Image();
 
@@ -1186,10 +1109,13 @@ public partial class CharacterPreview : TextureRect
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
-            string markerLoadFailureMessage = $"Could not load the wardrobe camera marker. {error.Message}";
+            var markerLoadFailureMessage = $"Could not load the wardrobe camera marker. {error.Message}";
             GD.PushWarning(markerLoadFailureMessage);
 
             return null;
         }
     }
+
+    private readonly record struct GazeBone(CharacterSkeleton Rig, int Index);
+    private readonly record struct GazeRigVersion(CharacterSkeleton Rig, ulong Version);
 }

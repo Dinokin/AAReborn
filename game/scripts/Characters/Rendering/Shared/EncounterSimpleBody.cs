@@ -12,14 +12,15 @@ internal static class EncounterSimpleBody
     {
         if (color is not { } tint)
         {
-            foreach (var mesh in CharacterModel.Meshes(model))
+            foreach (MeshInstance3D mesh in CharacterModel.Meshes(model))
                 Restore(mesh);
 
             return;
         }
 
-        var shader = GD.Load<Shader>(ShaderPath);
-        foreach (var mesh in CharacterModel.Meshes(model))
+        Shader shader = GD.Load<Shader>(ShaderPath);
+
+        foreach (MeshInstance3D mesh in CharacterModel.Meshes(model))
         {
             if (mesh.MaterialOverride is { } meshOverride)
             {
@@ -29,14 +30,12 @@ internal static class EncounterSimpleBody
 
             for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
             {
-                var simple = SimpleMaterial(mesh, surface);
+                ShaderMaterial? simple = SimpleMaterial(mesh, surface);
+
                 if (simple is null)
                 {
-                    simple = new ShaderMaterial
-                    {
-                        Shader = shader,
-                        RenderPriority = (int)Material.RenderPriorityMin + 1,
-                    };
+                    simple = new ShaderMaterial { Shader = shader, RenderPriority = (int)Material.RenderPriorityMin + 1 };
+
                     if (mesh.GetSurfaceOverrideMaterial(surface) is { } surfaceOverride)
                         simple.SetMeta(SurfaceOverrideMetadata, surfaceOverride);
 
@@ -56,6 +55,7 @@ internal static class EncounterSimpleBody
             if (SimpleMaterial(mesh, surface) is { } simple)
                 mesh.SetSurfaceOverrideMaterial(surface, SavedMaterial(simple, SurfaceOverrideMetadata));
         }
+
         if (mesh.HasMeta(MeshOverrideMetadata))
         {
             mesh.MaterialOverride ??= SavedMaterial(mesh, MeshOverrideMetadata);
@@ -90,27 +90,23 @@ internal static class EncounterSimpleBody
             simple.SetShaderParameter("material_alpha", opacity);
     }
 
-    private static ShaderMaterial? SimpleMaterial(MeshInstance3D mesh, int surface)
-    {
-        return mesh.GetSurfaceOverrideMaterial(surface) is ShaderMaterial { Shader.ResourcePath: ShaderPath } simple ? simple : null;
-    }
+    private static ShaderMaterial? SimpleMaterial(MeshInstance3D mesh, int surface) => mesh.GetSurfaceOverrideMaterial(surface) is ShaderMaterial { Shader.ResourcePath: ShaderPath } simple ? simple : null;
 
-    private static Material? SavedMaterial(GodotObject owner, string key)
-    {
-        return owner.HasMeta(key) ? owner.GetMeta(key).As<Material>() : null;
-    }
+    private static Material? SavedMaterial(GodotObject owner, string key) => owner.HasMeta(key) ? owner.GetMeta(key).As<Material>() : null;
 
     private static void SetCoverage(ShaderMaterial simple, Material? ordinary)
     {
         BaseMaterial3D.CullModeEnum cullMode;
         Texture2D? mask = null;
-        float alphaCutoff = 0f;
-        float opacity = 1f;
-        bool sharpMask = false;
+        var alphaCutoff = 0f;
+        var opacity = 1f;
+        var sharpMask = false;
+
         switch (ordinary)
         {
             case BaseMaterial3D standard:
                 cullMode = standard.CullMode;
+
                 if (standard.Transparency == BaseMaterial3D.TransparencyEnum.Disabled)
                     break;
 
@@ -118,9 +114,11 @@ internal static class EncounterSimpleBody
                 alphaCutoff = standard.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor ? standard.AlphaScissorThreshold : 0f;
                 opacity = standard.AlbedoColor.A;
                 sharpMask = standard.TextureFilter == BaseMaterial3D.TextureFilterEnum.Linear;
+
                 break;
             case ShaderMaterial { Shader: { } shader } material:
                 cullMode = material.GetShaderParameter("two_sided").AsBool() ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Front;
+
                 switch (CharacterStencil.SourceShaderPath(shader))
                 {
                     case CharacterLighting.ToonAdditiveShader:
@@ -130,6 +128,7 @@ internal static class EncounterSimpleBody
                         sharpMask = material.GetShaderParameter("use_sharp_decal").AsBool();
                         mask = material.GetShaderParameter(sharpMask ? "sharp_decal" : "decal").As<Texture2D>();
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle() * opacity;
+
                         break;
                     case CharacterLighting.ToonShader:
                     case CharacterModel.OrderedUnlitShader:
@@ -138,11 +137,13 @@ internal static class EncounterSimpleBody
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();
                         sharpMask = material.GetShaderParameter("use_sharp_decal").AsBool();
                         bool unlitAlpha = material.GetShaderParameter("alpha_blend").AsBool();
+
                         if (unlitAlpha)
                             opacity = material.GetShaderParameter("tint").AsVector4().W;
 
                         if (alphaCutoff > 0f || unlitAlpha)
                             mask = material.GetShaderParameter(sharpMask ? "sharp_decal" : "decal").As<Texture2D>();
+
                         break;
                     case "res://game/shaders/character_face_overlay.gdshader":
                     case "res://game/shaders/character_face_tears.gdshader":
@@ -150,6 +151,7 @@ internal static class EncounterSimpleBody
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();
                         opacity = material.GetShaderParameter("opacity").AsSingle();
                         sharpMask = true;
+
                         break;
                     case "res://game/shaders/character_reflection.gdshader":
                     case "res://game/shaders/character_reflection_multiply.gdshader":
@@ -157,24 +159,30 @@ internal static class EncounterSimpleBody
                         opacity = material.GetShaderParameter("opacity").AsSingle();
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle() * opacity;
                         sharpMask = true;
+
                         break;
                     case "res://game/shaders/encounter_prop_additive.gdshader":
                         mask = material.GetShaderParameter("decal").As<Texture2D>();
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();
                         opacity = material.GetShaderParameter("diffuse_alpha").AsSingle();
+
                         break;
                     case "res://game/shaders/character_body_hair.gdshader":
                         sharpMask = material.GetShaderParameter("use_sharp_hair_mask").AsBool();
                         mask = material.GetShaderParameter(sharpMask ? "sharp_hair_mask" : "hair_mask").As<Texture2D>();
                         opacity = material.GetShaderParameter("card_tint").AsVector4().W;
+
                         break;
                     default:
                         cullMode = BaseMaterial3D.CullModeEnum.Disabled;
+
                         break;
                 }
+
                 break;
             default:
                 cullMode = BaseMaterial3D.CullModeEnum.Back;
+
                 break;
         }
 

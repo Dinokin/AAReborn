@@ -14,14 +14,16 @@ internal static partial class CampusSnapshotFormat
     internal static void WriteList<T>(BinaryWriter writer, IReadOnlyCollection<T> items, Action<BinaryWriter, T> write)
     {
         writer.Write(items.Count);
-        foreach (var item in items)
+
+        foreach (T item in items)
             write(writer, item);
     }
 
     internal static T[] ReadList<T>(BinaryReader reader, Func<BinaryReader, T> read, int maximum = MaximumCollectionItems)
     {
         var items = new T[ReadCount(reader, maximum)];
-        for (int index = 0; index < items.Length; index++)
+
+        for (var index = 0; index < items.Length; index++)
             items[index] = read(reader);
 
         return items;
@@ -30,7 +32,8 @@ internal static partial class CampusSnapshotFormat
     internal static void WriteMap<T>(BinaryWriter writer, IReadOnlyDictionary<int, T> items, Action<BinaryWriter, T> write)
     {
         writer.Write(items.Count);
-        foreach (var (key, item) in items)
+
+        foreach ((int key, T item) in items)
         {
             writer.Write(key);
             write(writer, item);
@@ -41,9 +44,12 @@ internal static partial class CampusSnapshotFormat
     {
         int count = ReadCount(reader, maximum);
         var items = new Dictionary<int, T>(count);
-        for (int index = 0; index < count; index++)
+
+        for (var index = 0; index < count; index++)
+        {
             if (!items.TryAdd(reader.ReadInt32(), read(reader)))
                 throw new InvalidDataException("Duplicate campus checkpoint entry.");
+        }
 
         return items;
     }
@@ -58,26 +64,22 @@ internal static partial class CampusSnapshotFormat
     internal static void WriteNullable<T>(BinaryWriter writer, T? item, Action<BinaryWriter, T> write) where T : struct
     {
         writer.Write(item.HasValue);
+
         if (item is { } present)
             write(writer, present);
     }
 
-    internal static T? ReadNullable<T>(BinaryReader reader, Func<BinaryReader, T> read) where T : struct
-    {
-        return reader.ReadBoolean() ? read(reader) : null;
-    }
+    internal static T? ReadNullable<T>(BinaryReader reader, Func<BinaryReader, T> read) where T : struct => reader.ReadBoolean() ? read(reader) : null;
 
     internal static void WriteOptional<T>(BinaryWriter writer, T? item, Action<BinaryWriter, T> write) where T : class
     {
         writer.Write(item is not null);
+
         if (item is not null)
             write(writer, item);
     }
 
-    internal static T? ReadOptional<T>(BinaryReader reader, Func<BinaryReader, T> read) where T : class
-    {
-        return reader.ReadBoolean() ? read(reader) : null;
-    }
+    internal static T? ReadOptional<T>(BinaryReader reader, Func<BinaryReader, T> read) where T : class => reader.ReadBoolean() ? read(reader) : null;
 
     internal static T ReadEnum<T>(BinaryReader reader) where T : struct, Enum
     {
@@ -108,10 +110,7 @@ internal static partial class CampusSnapshotFormat
         WriteVector(writer, pose.Origin);
     }
 
-    internal static Transform3D ReadPose(BinaryReader reader)
-    {
-        return new(new Basis(ReadVector(reader), ReadVector(reader), ReadVector(reader)), ReadVector(reader));
-    }
+    internal static Transform3D ReadPose(BinaryReader reader) => new(new Basis(ReadVector(reader), ReadVector(reader), ReadVector(reader)), ReadVector(reader));
 
     internal static void WriteLocation(BinaryWriter writer, CampusActorLocation location)
     {
@@ -119,36 +118,22 @@ internal static partial class CampusSnapshotFormat
         WritePose(writer, location.Pose);
     }
 
-    internal static CampusActorLocation ReadLocation(BinaryReader reader)
-    {
-        return new(ReadRoom(reader), ReadPose(reader));
-    }
+    internal static CampusActorLocation ReadLocation(BinaryReader reader) => new(ReadRoom(reader), ReadPose(reader));
 
-    internal static int ReadRoom(BinaryReader reader)
-    {
-        return (int)ReadEnum<CampusRoom>(reader);
-    }
+    internal static int ReadRoom(BinaryReader reader) => (int)ReadEnum<CampusRoom>(reader);
 
-    internal static int ReadSeat(BinaryReader reader)
-    {
-        return ReadCount(reader, ClassData.SeatCount - 1);
-    }
+    internal static int ReadSeat(BinaryReader reader) => ReadCount(reader, ClassData.SeatCount - 1);
 
     internal static void WriteInt(BinaryWriter writer, int number)
     {
         writer.Write(number);
     }
 
-    internal static int ReadInt(BinaryReader reader)
-    {
-        return reader.ReadInt32();
-    }
+    internal static int ReadInt(BinaryReader reader) => reader.ReadInt32();
 
-    internal static IdleGreetingPhase ReadIdlePosePhase(BinaryReader reader)
-    {
+    internal static IdleGreetingPhase ReadIdlePosePhase(BinaryReader reader) =>
         // AA2U scripts can write phase values outside the named idle poses.
-        return (IdleGreetingPhase)reader.ReadInt32();
-    }
+        (IdleGreetingPhase)reader.ReadInt32();
 
     internal static void WritePlan(BinaryWriter writer, NpcPlan plan)
     {
@@ -161,15 +146,7 @@ internal static partial class CampusSnapshotFormat
         WriteNullable(writer, plan.DisplacedCommand, WriteCommand);
     }
 
-    internal static NpcPlan ReadPlan(BinaryReader reader)
-    {
-        return new(reader.ReadInt32(), ReadNullable(reader, ReadInt), reader.ReadInt32(), ReadNullable(reader, ReadInt))
-        {
-            OrdinaryGroup = ReadNullable(reader, ReadInt),
-            OrderRoom = ReadNullable(reader, ReadInt),
-            DisplacedCommand = ReadNullable(reader, ReadCommand)
-        };
-    }
+    internal static NpcPlan ReadPlan(BinaryReader reader) => new(reader.ReadInt32(), ReadNullable(reader, ReadInt), reader.ReadInt32(), ReadNullable(reader, ReadInt)) { OrdinaryGroup = ReadNullable(reader, ReadInt), OrderRoom = ReadNullable(reader, ReadInt), DisplacedCommand = ReadNullable(reader, ReadCommand) };
 
     internal static void WriteCommand(BinaryWriter writer, CampusDeferredCommand command)
     {
@@ -178,10 +155,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write(command.Group);
     }
 
-    internal static CampusDeferredCommand ReadCommand(BinaryReader reader)
-    {
-        return new(reader.ReadInt32(), ReadNullable(reader, ReadInt), reader.ReadInt32());
-    }
+    internal static CampusDeferredCommand ReadCommand(BinaryReader reader) => new(reader.ReadInt32(), ReadNullable(reader, ReadInt), reader.ReadInt32());
 
     internal static void WriteOutcome(BinaryWriter writer, CampusSocialOutcome outcome)
     {
@@ -195,13 +169,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write((int)outcome.ReplyFlags);
     }
 
-    internal static CampusSocialOutcome ReadOutcome(BinaryReader reader)
-    {
-        return new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadNullable(reader, ReadInt))
-        {
-            ReplyFlags = (CampusEncounterReplyFlags)reader.ReadInt32()
-        };
-    }
+    internal static CampusSocialOutcome ReadOutcome(BinaryReader reader) => new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadNullable(reader, ReadInt)) { ReplyFlags = (CampusEncounterReplyFlags)reader.ReadInt32() };
 
     internal static void WriteGroup(BinaryWriter writer, CampusGroupTask group)
     {
@@ -222,15 +190,11 @@ internal static partial class CampusSnapshotFormat
         int destination = ReadRoom(reader);
         int[] participants = ReadList(reader, ReadSeat, ClassData.SeatCount);
         double deadline = reader.ReadDouble();
+
         if (!double.IsFinite(deadline) || deadline < 0)
             throw new InvalidDataException("Invalid saved group deadline.");
 
-        return new(action, initiator, destination, participants, deadline)
-        {
-            SubjectSeat = ReadNullable(reader, ReadSeat),
-            Encounters = ReadList(reader, ReadEncounter, ClassData.SeatCount),
-            PlayerResponded = reader.ReadBoolean()
-        };
+        return new CampusGroupTask(action, initiator, destination, participants, deadline) { SubjectSeat = ReadNullable(reader, ReadSeat), Encounters = ReadList(reader, ReadEncounter, ClassData.SeatCount), PlayerResponded = reader.ReadBoolean() };
     }
 
     internal static void WriteEncounter(BinaryWriter writer, CampusEncounterRequest request)
@@ -245,11 +209,5 @@ internal static partial class CampusSnapshotFormat
         writer.Write(request.ModuleStarted);
     }
 
-    internal static CampusEncounterRequest ReadEncounter(BinaryReader reader)
-    {
-        return new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadEnum<CampusEncounterRoute>(reader), ReadNullable(reader, ReadInt), (CampusEncounterReplyFlags)reader.ReadInt32())
-        {
-            ModuleStarted = reader.ReadBoolean()
-        };
-    }
+    internal static CampusEncounterRequest ReadEncounter(BinaryReader reader) => new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadEnum<CampusEncounterRoute>(reader), ReadNullable(reader, ReadInt), (CampusEncounterReplyFlags)reader.ReadInt32()) { ModuleStarted = reader.ReadBoolean() };
 }

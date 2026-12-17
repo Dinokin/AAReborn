@@ -1,5 +1,5 @@
-using AAReborn.Formats.AA2U;
 using AAReborn.AssetLoading;
+using AAReborn.Formats.AA2U;
 using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Modules;
@@ -19,6 +19,7 @@ internal static class AauModuleFiles
     internal static IReadOnlyList<AauModule> ReadInstalled(string dataDirectory)
     {
         var modules = new List<AauModule>();
+
         foreach (string path in InstalledPaths(dataDirectory))
         {
             try
@@ -27,7 +28,6 @@ internal static class AauModuleFiles
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                continue;
             }
         }
 
@@ -36,8 +36,9 @@ internal static class AauModuleFiles
 
     internal static AauModule Read(string path)
     {
-        using var stream = Assets.Files.OpenRead(path);
+        using FileStream stream = Assets.Files.OpenRead(path);
         long length = stream.Length;
+
         if (length is <= 0 or > MaximumLooseModuleBytes)
             throw new InvalidDataException("Invalid AA2Unlimited module file size.");
 
@@ -62,8 +63,5 @@ internal static class AauModuleFiles
         }
     }
 
-    private static string ModuleDirectory(string dataDirectory)
-    {
-        return Path.Combine(dataDirectory, "override", "module");
-    }
+    private static string ModuleDirectory(string dataDirectory) => Path.Combine(dataDirectory, "override", "module");
 }

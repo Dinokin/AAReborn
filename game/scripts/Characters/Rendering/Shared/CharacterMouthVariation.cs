@@ -28,28 +28,26 @@ internal sealed class CharacterMouthVariation
         _interval = NextRandomSample() % IntervalRange + MinimumIntervalMilliseconds;
     }
 
-    internal float Sample(
-        int deltaMilliseconds,
-        float maximumWidthScale = DefaultMaximum,
-        float minimumWidthScale = DefaultMinimum,
-        bool enabled = true)
+    internal float Sample(int deltaMilliseconds, float maximumWidthScale = DefaultMaximum, float minimumWidthScale = DefaultMinimum, bool enabled = true)
     {
-        bool changed = false;
+        var changed = false;
+
         if (enabled)
         {
             _elapsed = unchecked(_elapsed + (uint)Math.Max(0, deltaMilliseconds));
+
             if (_elapsed >= _interval)
             {
                 _elapsed = 0; // Native discards overshoot and schedules at most one target per call.
                 _interval = NextRandomSample() % IntervalRange + MinimumIntervalMilliseconds;
                 _previousWidthScale = _targetWidthScale;
+
                 if (float.IsFinite(maximumWidthScale) && float.IsFinite(minimumWidthScale))
                 {
                     // x87 multiply then truncation; tenths, not hundredths.
-                    int low = (int)((double)minimumWidthScale * CoordinateScale);
-                    int high = (int)((double)maximumWidthScale * CoordinateScale);
-                    _targetWidthScale = high >= low && (long)high - low < int.MaxValue
-                        ? (NextRandomSample() % (high - low + 1) + low) * CoordinateUnit : 1;
+                    var low = (int)((double)minimumWidthScale * CoordinateScale);
+                    var high = (int)((double)maximumWidthScale * CoordinateScale);
+                    _targetWidthScale = high >= low && (long)high - low < int.MaxValue ? (NextRandomSample() % (high - low + 1) + low) * CoordinateUnit : 1;
                 }
                 else
                 {
@@ -59,13 +57,11 @@ internal sealed class CharacterMouthVariation
                 changed = true;
             }
         }
+
         float progress = changed ? 0 : Math.Min(_elapsed, TransitionMilliseconds) * TransitionRate;
 
         return (_targetWidthScale - _previousWidthScale) * progress + _previousWidthScale;
     }
 
-    private int NextRandomSample()
-    {
-        return _random() & NonnegativeRandomMask;
-    }
+    private int NextRandomSample() => _random() & NonnegativeRandomMask;
 }

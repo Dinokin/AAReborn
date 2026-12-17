@@ -1,8 +1,8 @@
 using System.Text.Json;
-using Godot;
-using File = System.IO.File;
 using AAReborn.AssetLoading;
 using AAReborn.Storage.Installation;
+using Godot;
+using File = System.IO.File;
 
 namespace AAReborn.Scenes;
 
@@ -30,7 +30,7 @@ public partial class GameInstance : Node
         }
 
         string executableDirectory = Path.GetDirectoryName(OS.GetExecutablePath())!;
-        var location = ResolveInstallation(executableDirectory);
+        InstallationLocation location = ResolveInstallation(executableDirectory);
         Assets.ConfigureFiles(location.Directory is { } directory ? new DesktopInstallationFiles(directory) : null, location.Error);
     }
 
@@ -49,35 +49,33 @@ public partial class GameInstance : Node
     internal static InstallationLocation ResolveInstallation(string executableDirectory)
     {
         string configPath = Path.Combine(executableDirectory, ConfigFileName);
+
         try
         {
             using var config = JsonDocument.Parse(File.ReadAllText(configPath));
-            string? dataPath = config.RootElement.ValueKind == JsonValueKind.Object &&
-                config.RootElement.TryGetProperty("dataPath", out var pathElement) && pathElement.ValueKind == JsonValueKind.String ? pathElement.GetString() : null;
-            if (string.IsNullOrWhiteSpace(dataPath))
-            {
-                return new(null, $"Set the path to the original AA2 data folder in {ConfigFileName}. Expected a JSON property named dataPath.");
-            }
+            string? dataPath = config.RootElement.ValueKind == JsonValueKind.Object && config.RootElement.TryGetProperty("dataPath", out JsonElement pathElement) && pathElement.ValueKind == JsonValueKind.String ? pathElement.GetString() : null;
 
-            return new(Path.GetFullPath(dataPath, executableDirectory), "");
+            if (string.IsNullOrWhiteSpace(dataPath))
+                return new InstallationLocation(null, $"Set the path to the original AA2 data folder in {ConfigFileName}. Expected a JSON property named dataPath.");
+
+            return new InstallationLocation(Path.GetFullPath(dataPath, executableDirectory), "");
         }
         catch (FileNotFoundException)
         {
             string dataDirectory = Path.Combine(executableDirectory, "data");
-            if (!Directory.Exists(dataDirectory))
-            {
-                return new(null, $"Neither {ConfigFileName} nor the AA2 data folder was found beside the executable.\nPlace the original game's data folder at {dataDirectory}, or create {configPath} with a dataPath string pointing to it.");
-            }
 
-            return new(dataDirectory, "");
+            if (!Directory.Exists(dataDirectory))
+                return new InstallationLocation(null, $"Neither {ConfigFileName} nor the AA2 data folder was found beside the executable.\nPlace the original game's data folder at {dataDirectory}, or create {configPath} with a dataPath string pointing to it.");
+
+            return new InstallationLocation(dataDirectory, "");
         }
         catch (JsonException)
         {
-            return new(null, $"Could not read {configPath}. Make sure it contains valid JSON with a dataPath string.");
+            return new InstallationLocation(null, $"Could not read {configPath}. Make sure it contains valid JSON with a dataPath string.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return new(null, $"Could not read the AA2 data folder path from {configPath}: {exception.Message}");
+            return new InstallationLocation(null, $"Could not read the AA2 data folder path from {configPath}: {exception.Message}");
         }
     }
 }

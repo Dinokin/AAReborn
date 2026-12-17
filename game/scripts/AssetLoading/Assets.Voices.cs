@@ -6,15 +6,12 @@ namespace AAReborn.AssetLoading;
 
 public partial class Assets
 {
-    private readonly Dictionary<string, AudioStream?> _menuVoices = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Task> _closingVoiceReaders = [];
+    private readonly Dictionary<string, AudioStream?> _menuVoices = new(StringComparer.OrdinalIgnoreCase);
     private ClassVoices? _classVoices;
     internal int ClassCacheGeneration { get; private set; }
 
-    internal Task<PreparedDialogueVoice?> PrepareDialogueVoice(PersonalityResource resource, bool animateMouth, CancellationToken cancellation)
-    {
-        return _classVoices?.PrepareDialogueVoice(resource, animateMouth, cancellation) ?? Task.FromResult<PreparedDialogueVoice?>(null);
-    }
+    internal Task<PreparedDialogueVoice?> PrepareDialogueVoice(PersonalityResource resource, bool animateMouth, CancellationToken cancellation) => _classVoices?.PrepareDialogueVoice(resource, animateMouth, cancellation) ?? Task.FromResult<PreparedDialogueVoice?>(null);
 
     internal Task<PreparedCharacterVoice> PrepareCampusVoice(PersonalityResource? primary, PersonalityResource? fallback, VoicePreparation preparation)
     {
@@ -24,13 +21,13 @@ public partial class Assets
         if (primary is null)
             return fallback is null ? Task.FromResult(default(PreparedCharacterVoice)) : voices.Prepare(fallback, preparation);
 
-        var first = voices.Prepare(primary, preparation);
+        Task<PreparedCharacterVoice> first = voices.Prepare(primary, preparation);
 
         return fallback is null ? first : ReadWithFallback();
 
         async Task<PreparedCharacterVoice> ReadWithFallback()
         {
-            var prepared = await first.ConfigureAwait(false);
+            PreparedCharacterVoice prepared = await first.ConfigureAwait(false);
 
             return prepared.Duration.HasValue ? prepared : await voices.Prepare(fallback, preparation).ConfigureAwait(false);
         }
@@ -39,6 +36,7 @@ public partial class Assets
     private void CloseClassVoices()
     {
         _closingVoiceReaders.RemoveAll(static reader => reader.IsCompletedSuccessfully);
+
         if (_classVoices is { } voices)
             _closingVoiceReaders.Add(voices.Close());
 
@@ -47,31 +45,33 @@ public partial class Assets
 
     private sealed class ClassVoices(Installation installation)
     {
+        private readonly Dictionary<string, Task<PreparedCharacterVoice>> _durations = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Lock _gate = new();
+        private readonly Dictionary<string, Task<PreparedCharacterVoice>> _pendingPlayback = new(StringComparer.OrdinalIgnoreCase);
         private readonly Installation _reader = new(installation);
         private readonly ConcurrentExclusiveSchedulerPair _scheduler = new(TaskScheduler.Default, 1);
-        private readonly Dictionary<string, Task<PreparedCharacterVoice>> _durations = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Task<PreparedCharacterVoice>> _pendingPlayback = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Lock _gate = new();
         private volatile bool _closed;
 
         internal Task<PreparedCharacterVoice> Prepare(PersonalityResource resource, VoicePreparation preparation)
         {
-            string key = $"{resource.Pack}/{resource.Member}";
+            var key = $"{resource.Pack}/{resource.Member}";
+
             lock (_gate)
             {
                 if (_closed)
                     return Task.FromResult(default(PreparedCharacterVoice));
 
-                _durations.TryGetValue(key, out var duration);
+                _durations.TryGetValue(key, out Task<PreparedCharacterVoice>? duration);
+
                 if (preparation == VoicePreparation.Duration && duration is not null)
                     return duration;
 
-                if (_pendingPlayback.TryGetValue(key, out var clip))
+                if (_pendingPlayback.TryGetValue(key, out Task<PreparedCharacterVoice>? clip))
                 {
                     if (preparation == VoicePreparation.Playback)
                         return clip;
 
-                    var timing = DurationOf(clip);
+                    Task<PreparedCharacterVoice> timing = DurationOf(clip);
                     _durations.Add(key, timing);
 
                     return timing;
@@ -86,7 +86,9 @@ public partial class Assets
                     VoicePreparation.Playback => ReadPlayback,
                     _ => throw new ArgumentOutOfRangeException(nameof(preparation))
                 };
-                var pending = Task.Factory.StartNew(read, CancellationToken.None, TaskCreationOptions.DenyChildAttach, _scheduler.ExclusiveScheduler);
+
+                Task<PreparedCharacterVoice> pending = Task.Factory.StartNew(read, CancellationToken.None, TaskCreationOptions.DenyChildAttach, _scheduler.ExclusiveScheduler);
+
                 if (preparation == VoicePreparation.Playback)
                     _pendingPlayback.Add(key, pending);
                 else
@@ -104,7 +106,9 @@ public partial class Assets
                 finally
                 {
                     lock (_gate)
+                    {
                         _pendingPlayback.Remove(key);
+                    }
                 }
             }
 
@@ -115,7 +119,7 @@ public partial class Assets
 
                 try
                 {
-                    return _reader.ReadVoice(resource.Pack, resource.Member) is { } bytes ? new(AudioDecoder.ReadDuration(bytes, resource.Member)) : default;
+                    return _reader.ReadVoice(resource.Pack, resource.Member) is { } bytes ? new PreparedCharacterVoice(AudioDecoder.ReadDuration(bytes, resource.Member)) : default;
                 }
                 catch (Exception error) when (IsAssetError(error))
                 {
@@ -123,10 +127,7 @@ public partial class Assets
                 }
             }
 
-            static async Task<PreparedCharacterVoice> DurationOf(Task<PreparedCharacterVoice> playback)
-            {
-                return new((await playback.ConfigureAwait(false)).Duration);
-            }
+            static async Task<PreparedCharacterVoice> DurationOf(Task<PreparedCharacterVoice> playback) => new((await playback.ConfigureAwait(false)).Duration);
         }
 
         internal Task<PreparedDialogueVoice?> PrepareDialogueVoice(PersonalityResource resource, bool animateMouth, CancellationToken cancellation)
@@ -144,7 +145,8 @@ public partial class Assets
                 if (LoadClip(_reader, resource, cancellation).Stream is not { } stream)
                     return null;
 
-                var mouth = animateMouth ? new VoiceMouth(stream) : null;
+                VoiceMouth? mouth = animateMouth ? new VoiceMouth(stream) : null;
+
                 if (_closed || cancellation.IsCancellationRequested)
                 {
                     stream.Dispose();
@@ -152,20 +154,23 @@ public partial class Assets
                     return null;
                 }
 
-                return new(stream, mouth);
+                return new PreparedDialogueVoice(stream, mouth);
             }
         }
 
         internal PreparedCharacterVoice LoadClip(Installation reader, PersonalityResource resource, CancellationToken cancellation = default, Assets? reportMissingTo = null)
         {
-            string key = $"{resource.Pack}/{resource.Member}";
+            var key = $"{resource.Pack}/{resource.Member}";
+
             if (_closed || cancellation.IsCancellationRequested)
                 return default;
 
             AudioStream? stream;
+
             try
             {
-                var bytes = reader.ReadVoice(resource.Pack, resource.Member);
+                byte[]? bytes = reader.ReadVoice(resource.Pack, resource.Member);
+
                 if (bytes is null && !_closed && !cancellation.IsCancellationRequested)
                     reportMissingTo?.ReportMissingAsset(resource.Member, resource.Pack);
 
@@ -186,6 +191,7 @@ public partial class Assets
                 }
 
                 var prepared = new PreparedCharacterVoice(stream?.GetLength(), stream);
+
                 if (prepared.Duration.HasValue || !_durations.ContainsKey(key))
                     _durations[key] = Task.FromResult(new PreparedCharacterVoice(prepared.Duration));
 
@@ -212,7 +218,7 @@ public partial class Assets
     {
         internal byte[]? ReadVoice(string pack, string member)
         {
-            var bytes = Read(pack, member);
+            byte[]? bytes = Read(pack, member);
 
             return bytes is null && member.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? Read(pack, Path.ChangeExtension(member, ".ogg")) : bytes;
         }

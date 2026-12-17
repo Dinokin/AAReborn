@@ -6,8 +6,5 @@ internal static class EncounterAiOptions
     internal const string MasterKey = "h_ai";
     internal const string EvilLoversKey = "evil_lovers_h_ai";
 
-    internal static bool MasterEnabled
-    {
-        get => GameSettings.Instance.GetValue(Group, MasterKey).AsBool();
-    }
+    internal static bool MasterEnabled => GameSettings.Instance.GetValue(Group, MasterKey).AsBool();
 }

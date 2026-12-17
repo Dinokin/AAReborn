@@ -14,26 +14,15 @@ internal static class OriginalWardrobeCatalog
     private const byte DefaultSocksSelection = 1;
     private const byte AlternateSocksSelection = 5;
 
+    private const int CarrierCodePage = 932;
+
     internal static ImmutableArray<uint>? DefaultPalette(bool male, int style, Func<string, string, byte[]?> readMember, Func<string, string, byte[]?> readRegisteredMember)
     {
         FormattableString paletteNameFormat = $"{(male ? 'S' : 'A')}00_{style:D2}_00_00.color";
-        var name = FormattableString.Invariant(paletteNameFormat);
+        string name = FormattableString.Invariant(paletteNameFormat);
 
-        return (readMember("jg2p01_00_00", name) ?? readRegisteredMember("jg2p01_", name))
-            is { Length: WardrobeFile.PaletteSize } palette ? WardrobeFile.ReadPalette(palette) : null;
+        return (readMember("jg2p01_00_00", name) ?? readRegisteredMember("jg2p01_", name)) is { Length: WardrobeFile.PaletteSize } palette ? WardrobeFile.ReadPalette(palette) : null;
     }
-
-    internal sealed record Style(
-        int Id,
-        string Pack,
-        bool OnePiece,
-        bool Skirt,
-        bool Underwear,
-        byte Socks,
-        byte IndoorShoes,
-        byte OutdoorShoes,
-        int EditableParts,
-        bool SelectableSocks);
 
     internal static List<Style> Styles(int gender, Func<string, string, byte[]?> readMember, Func<string, string, IEnumerable<string>> memberPacks)
     {
@@ -42,27 +31,25 @@ internal static class OriginalWardrobeCatalog
         FormattableString styleTableNameFormat = $"jg2p_00_{gender:D2}_02_00.lst";
         string baseTable = FormattableString.Invariant(styleTableNameFormat);
         byte[]? baseBytes = readMember("jg2p00_00_00", baseTable);
-        foreach (var row in Rows(baseBytes))
+
+        foreach (string[] row in Rows(baseBytes))
         {
             if (row.Length < BaseStyleMinimumColumns || !int.TryParse(row[1], out int id) || id < 0)
-            {
                 continue;
-            }
 
             styles.TryAdd(id, ReadStyle(row, id, "jg2p06_00_00", BaseEditablePartsColumn));
         }
 
         const string registry = "jg2p_00_00_00_00.lst";
-        foreach (var pack in memberPacks("jg2p01_", registry))
+
+        foreach (string pack in memberPacks("jg2p01_", registry))
         {
             byte[]? registeredBytes = readMember(pack, registry);
-            foreach (var row in Rows(registeredBytes))
+
+            foreach (string[] row in Rows(registeredBytes))
             {
-                if (row.Length < RegisteredStyleMinimumColumns || row[2] != (male ? "3" : "4") ||
-                    !int.TryParse(row[1], out int id) || id < 0)
-                {
+                if (row.Length < RegisteredStyleMinimumColumns || row[2] != (male ? "3" : "4") || !int.TryParse(row[1], out int id) || id < 0)
                     continue;
-                }
 
                 styles.TryAdd(id, ReadStyle(row, id, pack, RegisteredEditablePartsColumn));
             }
@@ -75,42 +62,32 @@ internal static class OriginalWardrobeCatalog
     {
         string socks = row[editableParts - 1];
 
-        return new(id, pack, row[editableParts - 3] != "0", row[editableParts - 2] != "0",
-            row[editableParts + 6] != "0", Socks(socks), Selection(row[editableParts + 10]),
-            Selection(row[editableParts + 11]), Parts(row, editableParts), socks == "1");
+        return new Style(id, pack, row[editableParts - 3] != "0", row[editableParts - 2] != "0", row[editableParts + 6] != "0", Socks(socks), Selection(row[editableParts + 10]), Selection(row[editableParts + 11]), Parts(row, editableParts), socks == "1");
     }
 
-    private static byte Socks(string socksToken)
-    {
-        return socksToken == "2" ? AlternateSocksSelection : DefaultSocksSelection;
-    }
+    private static byte Socks(string socksToken) => socksToken == "2" ? AlternateSocksSelection : DefaultSocksSelection;
 
-    private static byte Selection(string shoeSelectionToken)
-    {
-        return byte.TryParse(shoeSelectionToken, out byte selection) ? selection : (byte)0;
-    }
+    private static byte Selection(string shoeSelectionToken) => byte.TryParse(shoeSelectionToken, out byte selection) ? selection : (byte)0;
 
     private static int Parts(string[] row, int firstPartColumn)
     {
-        int mask = 0;
-        for (int part = 0; part < EditablePartCount; part++)
+        var mask = 0;
+
+        for (var part = 0; part < EditablePartCount; part++)
         {
             if (row[firstPartColumn + part] != "0")
-            {
                 mask |= 1 << part;
-            }
         }
 
         return mask;
     }
 
-    private const int CarrierCodePage = 932;
-
     internal static IEnumerable<string> CarrierModels(byte[] bytes, int slot)
     {
         foreach (string row in CodePagesEncodingProvider.Instance.GetEncoding(CarrierCodePage)!.GetString(bytes).Split('\n'))
         {
-            var columns = row.TrimEnd('\r').Split('\t');
+            string[] columns = row.TrimEnd('\r').Split('\t');
+
             if (columns.Length > 5 && int.TryParse(columns[1], out int id) && id == slot)
                 yield return columns[5];
         }
@@ -118,10 +95,8 @@ internal static class OriginalWardrobeCatalog
 
     private static IEnumerable<string[]> Rows(byte[]? bytes)
     {
-        return bytes is null ? [] :
-        Encoding.ASCII.GetString(bytes)
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(
-                row => row.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return bytes is null ? [] : Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(row => row.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
+
+    internal sealed record Style(int Id, string Pack, bool OnePiece, bool Skirt, bool Underwear, byte Socks, byte IndoorShoes, byte OutdoorShoes, int EditableParts, bool SelectableSocks);
 }

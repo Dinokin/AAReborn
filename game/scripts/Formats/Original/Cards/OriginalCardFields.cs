@@ -88,16 +88,13 @@ internal static class OriginalCardFields
 
     internal const int DefaultMosaicSlot = 0;
 
+    internal static uint ReadColor(ReadOnlySpan<byte> card, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(card[offset..]);
+
     internal enum BodyField
     {
         Height = OriginalCardFields.Height,
         Figure = OriginalCardFields.Figure,
         ChestSize = OriginalCardFields.ChestSize
-    }
-
-    internal static uint ReadColor(ReadOnlySpan<byte> card, int offset)
-    {
-        return BinaryPrimitives.ReadUInt32LittleEndian(card[offset..]);
     }
 
     internal readonly record struct Changes(byte[] Previous, byte[] Current)
@@ -113,14 +110,8 @@ internal static class OriginalCardFields
         internal bool HairParts => Changed(Hair0, 4) || Changed(HairFlip0, 4);
         internal bool BodyDetailSize => Changed(AreolaSize);
 
-        internal bool HairPart(int index)
-        {
-            return Changed(Hair0 + index) || Changed(HairFlip0 + index);
-        }
+        internal bool HairPart(int index) => Changed(Hair0 + index) || Changed(HairFlip0 + index);
 
-        private bool Changed(int start, int length = 1)
-        {
-            return !Current.AsSpan(start, length).SequenceEqual(Previous.AsSpan(start, length));
-        }
+        private bool Changed(int start, int length = 1) => !Current.AsSpan(start, length).SequenceEqual(Previous.AsSpan(start, length));
     }
 }

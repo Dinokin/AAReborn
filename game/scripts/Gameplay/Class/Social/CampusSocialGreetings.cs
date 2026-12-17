@@ -1,6 +1,6 @@
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -23,6 +23,263 @@ internal sealed partial class CampusSocialState
     private const int GreetingRawAmbience = 0;
     private const int GreetingDefaultAmbience = 6;
 
+    internal int CurrentMoodTokenCount(int actorSeat, int moodAxis) => _actors[actorSeat].Mood.CurrentCount(moodAxis);
+
+    internal CampusGreetingSelection SelectGreeting(int speakerSeat, int listenerSeat, ClassData details, CampusPeriod period, CampusGreetingContext greetingContext, Func<int>? draw = null)
+    {
+        Actor speaker = _actors[speakerSeat];
+        Actor listener = _actors[listenerSeat];
+        int love = RelationshipLevel(speakerSeat, listenerSeat, GreetingLoveAxis);
+        int like = RelationshipLevel(speakerSeat, listenerSeat, GreetingLikeAxis);
+        int hateLevel = RelationshipLevel(speakerSeat, listenerSeat, GreetingHateAxis);
+        bool positiveAffection = love <= GreetingPositiveLevel || like <= GreetingPositiveLevel;
+        bool lover = speaker.HasLover(listenerSeat);
+        int speakerMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? GreetingArousedMood : speaker.Mood.Mode;
+        int pairCount = speaker.Status.PairEncounterCount(listenerSeat);
+        bool date = speaker.Status.DatePartners.Contains(listenerSeat);
+
+        if (speaker.Opinion(listenerSeat, GreetingGrievanceOpinion))
+            return new CampusGreetingSelection(CampusGreetingRow.Grievance);
+
+        bool hasAcceptedIgnoreRequest = speaker.Status.Events((int)GreetingHistory.Ignore).Any(ignoreRequestEvent => ignoreRequestEvent.Class <= GreetingIgnoreMaximumAge && ignoreRequestEvent.Payload == GreetingIgnoreValue && ignoreRequestEvent.Matches(-1, speakerSeat, listenerSeat));
+
+        if (hasAcceptedIgnoreRequest)
+        {
+            listener.Status.RecordEvent((int)GreetingHistory.IgnoredContact, GreetingMarkerValue, speakerSeat);
+
+            return new CampusGreetingSelection(CampusGreetingRow.Ignore);
+        }
+
+        if (speaker.Status.ActionHistory(listenerSeat, (int)CampusAction.AskToWear, false).Acceptances != 0)
+            return new CampusGreetingSelection(CampusGreetingRow.Clothing);
+
+        if (date && details.Weekday == DayOfWeek.Sunday && period == CampusPeriod.BeforeClass)
+        {
+            CampusGreetingRow sundayDateGreetingRow = greetingContext.Room == (int)CampusRoom.Station ? CampusGreetingRow.SundayStationDate : CampusGreetingRow.SundayOtherRoomDate;
+
+            return new CampusGreetingSelection(sundayDateGreetingRow);
+        }
+
+        if (speaker.Status.CompletedIncomingMeetingRoom(listenerSeat) == greetingContext.Room)
+        {
+            speaker.Status.ConsumeReceivedMeetings(listenerSeat);
+
+            return new CampusGreetingSelection(CampusGreetingRow.Meeting);
+        }
+
+        if (greetingContext.WasFollowing)
+            return new CampusGreetingSelection(CampusGreetingRow.Meeting);
+
+        var candidates = new List<CampusGreetingRow>();
+
+        if ((greetingContext.ObservationPose || greetingContext.IdlePose == IdleGreetingPhase.Observation) && positiveAffection)
+            candidates.Add(CampusGreetingRow.Pose);
+
+        CampusSocialEvent? lastMissedDateEvent = speaker.Status.Events((int)GreetingHistory.MissedDate).LastOrDefault(missedDateEvent => missedDateEvent.Matches(listenerSeat, speakerSeat));
+
+        if (lastMissedDateEvent is { RuntimeValue: 0 })
+            candidates.Add(CampusGreetingRow.MissedDate);
+
+        bool hasContactCountOne = speaker.Status.Events((int)GreetingHistory.ContactToday).Any(contactEvent => contactEvent.Matches(listenerSeat) && contactEvent.Payload == GreetingFirstContactValue);
+
+        if (period == CampusPeriod.BeforeClass && positiveAffection && hasContactCountOne)
+            candidates.Add(CampusGreetingRow.FirstMorningContact);
+
+        AppendLoverEncounterGreeting(speaker, listener, lover, candidates);
+
+        int ambience = Ambience?.Category ?? GreetingDefaultAmbience;
+
+        if (greetingContext.OtherRoomSeats.Count == GreetingSingleOtherActor && pairCount != 0 && speakerMood == GreetingArousedMood && ambience == GreetingRawAmbience && !RecentGreetingHistory(speakerSeat, GreetingHistory.AloneEncounterComment, listenerSeat))
+            candidates.Add(CampusGreetingRow.AloneAfterEncounter);
+
+        AppendClassTogetherGreetings(speakerSeat, listenerSeat, candidates);
+
+        bool perceivedEncounter = greetingContext.PerceivedSeats.Any(seat => AiActivity(seat).IsEncounterActive);
+
+        if (perceivedEncounter)
+            candidates.Add(CampusGreetingRow.PerceivedEncounter);
+
+        if (CampusIntrusionReactionRules.WrongGenderRoom(greetingContext.Room, listener.Gender))
+        {
+            var hasNonDressedObserverIntrusion = false;
+            var hasDressedObserverIntrusion = false;
+
+            foreach (CampusSocialEvent intrusion in speaker.Status.Events((int)GreetingHistory.Intrusion))
+            {
+                if (intrusion.Class != 0 || !intrusion.Matches(listenerSeat))
+                    continue;
+
+                hasNonDressedObserverIntrusion |= intrusion.Payload == 1;
+                hasDressedObserverIntrusion |= intrusion.Payload == 0;
+
+                if (hasNonDressedObserverIntrusion && hasDressedObserverIntrusion)
+                    break;
+            }
+
+            if (hasNonDressedObserverIntrusion)
+                candidates.Add(CampusGreetingRow.NonDressedObserverIntrusion);
+
+            if (hasDressedObserverIntrusion)
+                candidates.Add(CampusGreetingRow.DressedObserverIntrusion);
+        }
+
+        if (like <= GreetingPositiveLevel && !lover && pairCount == 0)
+        {
+            if (RecentGreetingHistory(listenerSeat, GreetingHistory.EncounterWitness, speakerSeat) && !RecentGreetingHistory(speakerSeat, GreetingHistory.ListenerWitnessComment, listenerSeat))
+                candidates.Add(CampusGreetingRow.ListenerWitness);
+
+            if (RecentGreetingHistory(speakerSeat, GreetingHistory.EncounterWitness, listenerSeat) && !RecentGreetingHistory(speakerSeat, GreetingHistory.SpeakerWitnessComment, listenerSeat))
+                candidates.Add(CampusGreetingRow.SpeakerWitness);
+        }
+
+        draw ??= CampusRandom.Draw;
+
+        if (candidates.Count != 0)
+        {
+            CampusGreetingRow selectedContextGreetingRow = candidates[CampusRandom.FirstShuffledIndex(candidates.Count, draw)];
+            CommitGreeting(speaker, listenerSeat, selectedContextGreetingRow, lastMissedDateEvent);
+
+            return new CampusGreetingSelection(selectedContextGreetingRow);
+        }
+
+        if (greetingContext.Startled)
+            candidates.Add(CampusGreetingRow.Startled);
+
+        if (speaker.Status.HasUnprocessedOutgoingEncounterAgreement(listenerSeat))
+            candidates.Add(CampusGreetingRow.EncounterAgreement);
+
+        if (date)
+            candidates.Add(CampusGreetingRow.DatePromise);
+
+        if (love == GreetingStrongLevel)
+        {
+            if (lover)
+            {
+                candidates.Add(CampusGreetingRow.LoverLoveFirst);
+                candidates.Add(CampusGreetingRow.LoverLoveSecond);
+                candidates.Add(CampusGreetingRow.LoverLoveThird);
+                candidates.Add(CampusGreetingRow.LoverLoveFourth);
+            }
+
+            candidates.Add(CampusGreetingRow.StrongLove);
+        }
+
+        if (like == GreetingStrongLevel)
+            candidates.Add(CampusGreetingRow.StrongLike);
+
+        if (hateLevel == GreetingStrongLevel)
+            candidates.Add(CampusGreetingRow.StrongHate);
+
+        if (hateLevel > GreetingPositiveLevel && speakerMood is >= 0 and <= GreetingArousedMood)
+        {
+            var moodGreetingRow = (CampusGreetingRow)((int)CampusGreetingRow.EnergeticMood + speakerMood);
+            candidates.Add(moodGreetingRow);
+        }
+
+        if (candidates.Count == 0)
+            return new CampusGreetingSelection(CampusGreetingRow.Neutral);
+
+        return new CampusGreetingSelection(candidates[CampusRandom.FirstShuffledIndex(candidates.Count, draw)], greetingContext.Startled);
+    }
+
+    private bool RecentGreetingHistory(int ownerSeat, GreetingHistory history, int participantSeat)
+    {
+        var historyType = (int)history;
+
+        return HasHistorySeat(ownerSeat, historyType, GreetingRecentAge, participantSeat);
+    }
+
+    private void AppendLoverEncounterGreeting(Actor speaker, Actor listener, bool lover, List<CampusGreetingRow> candidates)
+    {
+        if (!lover || RecentGreetingHistory(speaker.Seat, GreetingHistory.EncounterWitness, listener.Seat) || speaker.Opinion(listener.Seat, GreetingWitnessOpinion) || RecentGreetingHistory(speaker.Seat, GreetingHistory.LoverEncounterComment, listener.Seat))
+            return;
+
+        CampusSocialEvent? lastEncounterEvent = listener.Status.Events((int)GreetingHistory.EncounterPartners).LastOrDefault();
+
+        if (lastEncounterEvent is null)
+            return;
+
+        foreach (byte encounterPartnerSeat in lastEncounterEvent.Seats)
+        {
+            if (encounterPartnerSeat != speaker.Seat && _actors.TryGetValue(encounterPartnerSeat, out Actor? encounterPartnerActor) && !(encounterPartnerActor.HasLover(speaker.Seat) && encounterPartnerActor.HasLover(listener.Seat)))
+            {
+                candidates.Add(CampusGreetingRow.LoverEncounter);
+
+                return;
+            }
+        }
+    }
+
+    private void AppendClassTogetherGreetings(int speakerSeat, int listenerSeat, List<CampusGreetingRow> candidates)
+    {
+        Actor speaker = _actors[speakerSeat];
+        Actor listener = _actors[listenerSeat];
+        int love = RelationshipLevel(speakerSeat, listenerSeat, GreetingLoveAxis);
+
+        if (speaker.HasLover(listenerSeat) || love == GreetingStrongLevel || RecentGreetingHistory(speakerSeat, GreetingHistory.ClassTogetherComment, listenerSeat))
+            return;
+
+        CampusSocialEvent? lastRecentClassEvent = listener.Status.Events((int)GreetingHistory.ClassTogether).LastOrDefault(classTogetherEvent => classTogetherEvent.Class <= GreetingRecentAge);
+
+        if (lastRecentClassEvent is null)
+            return;
+
+        foreach (byte classmateSeat in lastRecentClassEvent.Seats)
+        {
+            if (classmateSeat != speakerSeat && _actors.TryGetValue(classmateSeat, out Actor? companion) && companion.Gender != listener.Gender)
+                candidates.Add(CampusGreetingRow.ClassTogether);
+        }
+    }
+
+    private static void CommitGreeting(Actor speaker, int listenerSeat, CampusGreetingRow greetingRow, CampusSocialEvent? missedDate)
+    {
+        GreetingHistory? marker = greetingRow switch
+        {
+            CampusGreetingRow.FirstMorningContact => GreetingHistory.MorningContact,
+            CampusGreetingRow.LoverEncounter => GreetingHistory.LoverEncounterComment,
+            CampusGreetingRow.AloneAfterEncounter => GreetingHistory.AloneEncounterComment,
+            CampusGreetingRow.ClassTogether => GreetingHistory.ClassTogetherComment,
+            CampusGreetingRow.ListenerWitness => GreetingHistory.ListenerWitnessComment,
+            CampusGreetingRow.SpeakerWitness => GreetingHistory.SpeakerWitnessComment,
+            CampusGreetingRow.Grievance
+                or CampusGreetingRow.Ignore
+                or CampusGreetingRow.Clothing
+                or CampusGreetingRow.SundayStationDate
+                or CampusGreetingRow.Meeting
+                or CampusGreetingRow.Pose
+                or CampusGreetingRow.MissedDate
+                or CampusGreetingRow.PerceivedEncounter
+                or CampusGreetingRow.NonDressedObserverIntrusion
+                or CampusGreetingRow.DressedObserverIntrusion
+                or CampusGreetingRow.Startled
+                or CampusGreetingRow.EncounterAgreement
+                or CampusGreetingRow.DatePromise
+                or CampusGreetingRow.LoverLoveFirst
+                or CampusGreetingRow.LoverLoveSecond
+                or CampusGreetingRow.LoverLoveThird
+                or CampusGreetingRow.LoverLoveFourth
+                or CampusGreetingRow.StrongLove
+                or CampusGreetingRow.StrongLike
+                or CampusGreetingRow.StrongHate
+                or CampusGreetingRow.EnergeticMood
+                or CampusGreetingRow.EmbarrassedMood
+                or CampusGreetingRow.JealousMood
+                or CampusGreetingRow.AngryMood
+                or CampusGreetingRow.SadMood
+                or CampusGreetingRow.RelaxedMood
+                or CampusGreetingRow.ArousedMood
+                or CampusGreetingRow.Neutral
+                or CampusGreetingRow.SundayOtherRoomDate => null,
+            _ => throw new ArgumentOutOfRangeException(nameof(greetingRow))
+        };
+
+        if (greetingRow == CampusGreetingRow.MissedDate)
+            speaker.Status.ConsumeMissedDateGreeting(missedDate!);
+
+        if (marker is { } history)
+            speaker.Status.RecordEvent((int)history, GreetingMarkerValue, listenerSeat);
+    }
+
     private enum GreetingHistory
     {
         ContactToday = 1,
@@ -38,296 +295,6 @@ internal sealed partial class CampusSocialState
         ClassTogetherComment = 77,
         SpeakerWitnessComment = 78,
         ListenerWitnessComment = 79,
-        IgnoredContact = 80,
-    }
-
-    internal int CurrentMoodTokenCount(int actorSeat, int moodAxis)
-    {
-        return _actors[actorSeat].Mood.CurrentCount(moodAxis);
-    }
-
-    internal CampusGreetingSelection SelectGreeting(
-        int speakerSeat,
-        int listenerSeat,
-        ClassData details,
-        CampusPeriod period,
-        CampusGreetingContext greetingContext,
-        Func<int>? draw = null)
-    {
-        var speaker = _actors[speakerSeat];
-        var listener = _actors[listenerSeat];
-        int love = RelationshipLevel(speakerSeat, listenerSeat, GreetingLoveAxis);
-        int like = RelationshipLevel(speakerSeat, listenerSeat, GreetingLikeAxis);
-        int hateLevel = RelationshipLevel(speakerSeat, listenerSeat, GreetingHateAxis);
-        bool positiveAffection = love <= GreetingPositiveLevel || like <= GreetingPositiveLevel;
-        bool lover = speaker.HasLover(listenerSeat);
-        int speakerMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? GreetingArousedMood : speaker.Mood.Mode;
-        int pairCount = speaker.Status.PairEncounterCount(listenerSeat);
-        bool date = speaker.Status.DatePartners.Contains(listenerSeat);
-
-        if (speaker.Opinion(listenerSeat, GreetingGrievanceOpinion))
-        {
-            return new(CampusGreetingRow.Grievance);
-        }
-
-        bool hasAcceptedIgnoreRequest = speaker.Status.Events((int)GreetingHistory.Ignore).Any(
-            ignoreRequestEvent => ignoreRequestEvent.Class <= GreetingIgnoreMaximumAge && ignoreRequestEvent.Payload == GreetingIgnoreValue && ignoreRequestEvent.Matches(-1, speakerSeat, listenerSeat));
-        if (hasAcceptedIgnoreRequest)
-        {
-            listener.Status.RecordEvent((int)GreetingHistory.IgnoredContact, GreetingMarkerValue, speakerSeat);
-
-            return new(CampusGreetingRow.Ignore);
-        }
-
-        if (speaker.Status.ActionHistory(listenerSeat, (int)CampusAction.AskToWear, sent: false).Acceptances != 0)
-        {
-            return new(CampusGreetingRow.Clothing);
-        }
-
-        if (date && details.Weekday == DayOfWeek.Sunday && period == CampusPeriod.BeforeClass)
-        {
-            var sundayDateGreetingRow = greetingContext.Room == (int)CampusRoom.Station ? CampusGreetingRow.SundayStationDate : CampusGreetingRow.SundayOtherRoomDate;
-
-            return new(sundayDateGreetingRow);
-        }
-
-        if (speaker.Status.CompletedIncomingMeetingRoom(listenerSeat) == greetingContext.Room)
-        {
-            speaker.Status.ConsumeReceivedMeetings(listenerSeat);
-
-            return new(CampusGreetingRow.Meeting);
-        }
-
-        if (greetingContext.WasFollowing)
-        {
-            return new(CampusGreetingRow.Meeting);
-        }
-
-        var candidates = new List<CampusGreetingRow>();
-        if ((greetingContext.ObservationPose || greetingContext.IdlePose == IdleGreetingPhase.Observation) && positiveAffection)
-        {
-            candidates.Add(CampusGreetingRow.Pose);
-        }
-
-        var lastMissedDateEvent = speaker.Status.Events((int)GreetingHistory.MissedDate).LastOrDefault(
-            missedDateEvent => missedDateEvent.Matches(listenerSeat, speakerSeat));
-        if (lastMissedDateEvent is { RuntimeValue: 0 })
-        {
-            candidates.Add(CampusGreetingRow.MissedDate);
-        }
-
-        bool hasContactCountOne = speaker.Status.Events((int)GreetingHistory.ContactToday).Any(
-            contactEvent => contactEvent.Matches(listenerSeat) && contactEvent.Payload == GreetingFirstContactValue);
-        if (period == CampusPeriod.BeforeClass && positiveAffection && hasContactCountOne)
-        {
-            candidates.Add(CampusGreetingRow.FirstMorningContact);
-        }
-
-        AppendLoverEncounterGreeting(
-            speaker,
-            listener,
-            lover,
-            candidates);
-
-        int ambience = Ambience?.Category ?? GreetingDefaultAmbience;
-        if (greetingContext.OtherRoomSeats.Count == GreetingSingleOtherActor && pairCount != 0 && speakerMood == GreetingArousedMood && ambience == GreetingRawAmbience && !RecentGreetingHistory(speakerSeat, GreetingHistory.AloneEncounterComment, listenerSeat))
-        {
-            candidates.Add(CampusGreetingRow.AloneAfterEncounter);
-        }
-
-        AppendClassTogetherGreetings(speakerSeat, listenerSeat, candidates);
-
-        bool perceivedEncounter = greetingContext.PerceivedSeats.Any(
-            seat => AiActivity(seat).IsEncounterActive);
-        if (perceivedEncounter)
-        {
-            candidates.Add(CampusGreetingRow.PerceivedEncounter);
-        }
-
-        if (CampusIntrusionReactionRules.WrongGenderRoom(greetingContext.Room, listener.Gender))
-        {
-            bool hasNonDressedObserverIntrusion = false;
-            bool hasDressedObserverIntrusion = false;
-            foreach (var intrusion in speaker.Status.Events((int)GreetingHistory.Intrusion))
-            {
-                if (intrusion.Class != 0 || !intrusion.Matches(listenerSeat))
-                    continue;
-
-                hasNonDressedObserverIntrusion |= intrusion.Payload == 1;
-                hasDressedObserverIntrusion |= intrusion.Payload == 0;
-                if (hasNonDressedObserverIntrusion && hasDressedObserverIntrusion)
-                    break;
-            }
-
-            if (hasNonDressedObserverIntrusion)
-            {
-                candidates.Add(CampusGreetingRow.NonDressedObserverIntrusion);
-            }
-            if (hasDressedObserverIntrusion)
-            {
-                candidates.Add(CampusGreetingRow.DressedObserverIntrusion);
-            }
-        }
-
-        if (like <= GreetingPositiveLevel && !lover && pairCount == 0)
-        {
-            if (RecentGreetingHistory(listenerSeat, GreetingHistory.EncounterWitness, speakerSeat) && !RecentGreetingHistory(speakerSeat, GreetingHistory.ListenerWitnessComment, listenerSeat))
-            {
-                candidates.Add(CampusGreetingRow.ListenerWitness);
-            }
-            if (RecentGreetingHistory(speakerSeat, GreetingHistory.EncounterWitness, listenerSeat) && !RecentGreetingHistory(speakerSeat, GreetingHistory.SpeakerWitnessComment, listenerSeat))
-            {
-                candidates.Add(CampusGreetingRow.SpeakerWitness);
-            }
-        }
-
-        draw ??= CampusRandom.Draw;
-        if (candidates.Count != 0)
-        {
-            var selectedContextGreetingRow = candidates[CampusRandom.FirstShuffledIndex(candidates.Count, draw)];
-            CommitGreeting(
-                speaker,
-                listenerSeat,
-                selectedContextGreetingRow,
-                lastMissedDateEvent);
-
-            return new(selectedContextGreetingRow);
-        }
-
-        if (greetingContext.Startled)
-        {
-            candidates.Add(CampusGreetingRow.Startled);
-        }
-        if (speaker.Status.HasUnprocessedOutgoingEncounterAgreement(listenerSeat))
-        {
-            candidates.Add(CampusGreetingRow.EncounterAgreement);
-        }
-        if (date)
-        {
-            candidates.Add(CampusGreetingRow.DatePromise);
-        }
-        if (love == GreetingStrongLevel)
-        {
-            if (lover)
-            {
-                candidates.Add(CampusGreetingRow.LoverLoveFirst);
-                candidates.Add(CampusGreetingRow.LoverLoveSecond);
-                candidates.Add(CampusGreetingRow.LoverLoveThird);
-                candidates.Add(CampusGreetingRow.LoverLoveFourth);
-            }
-            candidates.Add(CampusGreetingRow.StrongLove);
-        }
-        if (like == GreetingStrongLevel)
-        {
-            candidates.Add(CampusGreetingRow.StrongLike);
-        }
-        if (hateLevel == GreetingStrongLevel)
-        {
-            candidates.Add(CampusGreetingRow.StrongHate);
-        }
-        if (hateLevel > GreetingPositiveLevel && speakerMood is >= 0 and <= GreetingArousedMood)
-        {
-            var moodGreetingRow = (CampusGreetingRow)((int)CampusGreetingRow.EnergeticMood + speakerMood);
-            candidates.Add(moodGreetingRow);
-        }
-
-        if (candidates.Count == 0)
-        {
-            return new(CampusGreetingRow.Neutral);
-        }
-
-        return new(candidates[CampusRandom.FirstShuffledIndex(candidates.Count, draw)], greetingContext.Startled);
-    }
-
-    private bool RecentGreetingHistory(int ownerSeat, GreetingHistory history, int participantSeat)
-    {
-        int historyType = (int)history;
-
-        return HasHistorySeat(
-            ownerSeat,
-            historyType,
-            GreetingRecentAge,
-            participantSeat);
-    }
-
-    private void AppendLoverEncounterGreeting(
-        Actor speaker,
-        Actor listener,
-        bool lover,
-        List<CampusGreetingRow> candidates)
-    {
-        if (!lover || RecentGreetingHistory(speaker.Seat, GreetingHistory.EncounterWitness, listener.Seat) || speaker.Opinion(listener.Seat, GreetingWitnessOpinion) || RecentGreetingHistory(speaker.Seat, GreetingHistory.LoverEncounterComment, listener.Seat))
-        {
-            return;
-        }
-
-        var lastEncounterEvent = listener.Status.Events((int)GreetingHistory.EncounterPartners).LastOrDefault();
-        if (lastEncounterEvent is null)
-        {
-            return;
-        }
-
-        foreach (byte encounterPartnerSeat in lastEncounterEvent.Seats)
-        {
-            if (encounterPartnerSeat != speaker.Seat && _actors.TryGetValue(encounterPartnerSeat, out var encounterPartnerActor) && !(encounterPartnerActor.HasLover(speaker.Seat) && encounterPartnerActor.HasLover(listener.Seat)))
-            {
-                candidates.Add(CampusGreetingRow.LoverEncounter);
-
-                return;
-            }
-        }
-    }
-
-    private void AppendClassTogetherGreetings(int speakerSeat, int listenerSeat, List<CampusGreetingRow> candidates)
-    {
-        var speaker = _actors[speakerSeat];
-        var listener = _actors[listenerSeat];
-        int love = RelationshipLevel(speakerSeat, listenerSeat, GreetingLoveAxis);
-        if (speaker.HasLover(listenerSeat) || love == GreetingStrongLevel || RecentGreetingHistory(speakerSeat, GreetingHistory.ClassTogetherComment, listenerSeat))
-        {
-            return;
-        }
-
-        var lastRecentClassEvent = listener.Status.Events((int)GreetingHistory.ClassTogether).LastOrDefault(
-            classTogetherEvent => classTogetherEvent.Class <= GreetingRecentAge);
-        if (lastRecentClassEvent is null)
-        {
-            return;
-        }
-
-        foreach (byte classmateSeat in lastRecentClassEvent.Seats)
-        {
-            if (classmateSeat != speakerSeat && _actors.TryGetValue(classmateSeat, out var companion) && companion.Gender != listener.Gender)
-            {
-                candidates.Add(CampusGreetingRow.ClassTogether);
-            }
-        }
-    }
-
-    private static void CommitGreeting(
-        Actor speaker,
-        int listenerSeat,
-        CampusGreetingRow greetingRow,
-        CampusSocialEvent? missedDate)
-    {
-        GreetingHistory? marker = greetingRow switch
-        {
-            CampusGreetingRow.FirstMorningContact => GreetingHistory.MorningContact,
-            CampusGreetingRow.LoverEncounter => GreetingHistory.LoverEncounterComment,
-            CampusGreetingRow.AloneAfterEncounter => GreetingHistory.AloneEncounterComment,
-            CampusGreetingRow.ClassTogether => GreetingHistory.ClassTogetherComment,
-            CampusGreetingRow.ListenerWitness => GreetingHistory.ListenerWitnessComment,
-            CampusGreetingRow.SpeakerWitness => GreetingHistory.SpeakerWitnessComment,
-            CampusGreetingRow.Grievance or CampusGreetingRow.Ignore or CampusGreetingRow.Clothing or CampusGreetingRow.SundayStationDate or CampusGreetingRow.Meeting or CampusGreetingRow.Pose or CampusGreetingRow.MissedDate or CampusGreetingRow.PerceivedEncounter or CampusGreetingRow.NonDressedObserverIntrusion or CampusGreetingRow.DressedObserverIntrusion or CampusGreetingRow.Startled or CampusGreetingRow.EncounterAgreement or CampusGreetingRow.DatePromise or CampusGreetingRow.LoverLoveFirst or CampusGreetingRow.LoverLoveSecond or CampusGreetingRow.LoverLoveThird or CampusGreetingRow.LoverLoveFourth or CampusGreetingRow.StrongLove or CampusGreetingRow.StrongLike or CampusGreetingRow.StrongHate or CampusGreetingRow.EnergeticMood or CampusGreetingRow.EmbarrassedMood or CampusGreetingRow.JealousMood or CampusGreetingRow.AngryMood or CampusGreetingRow.SadMood or CampusGreetingRow.RelaxedMood or CampusGreetingRow.ArousedMood or CampusGreetingRow.Neutral or CampusGreetingRow.SundayOtherRoomDate => null,
-            _ => throw new ArgumentOutOfRangeException(nameof(greetingRow)),
-        };
-        if (greetingRow == CampusGreetingRow.MissedDate)
-        {
-            speaker.Status.ConsumeMissedDateGreeting(missedDate!);
-        }
-        if (marker is { } history)
-        {
-            speaker.Status.RecordEvent((int)history, GreetingMarkerValue, listenerSeat);
-        }
+        IgnoredContact = 80
     }
 }

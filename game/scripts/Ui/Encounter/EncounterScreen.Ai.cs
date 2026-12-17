@@ -1,13 +1,13 @@
-using Godot;
 using AAReborn.Gameplay.Encounters;
+using Godot;
 
 namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
     private const double AiMillisecondsPerSecond = 1000;
-    private EncounterAiSequence? _encounterAi;
     private EncounterInputMode _appliedInputMode;
+    private EncounterAiSequence? _encounterAi;
 
     private bool UsesEncounterAi => Session.InputMode() != EncounterInputMode.Manual;
 
@@ -16,13 +16,14 @@ public partial class EncounterScreen
         if (Session.Ending)
             return;
 
-        var mode = Session.InputMode();
+        EncounterInputMode mode = Session.InputMode();
+
         if (_appliedInputMode == mode)
             return;
 
         if (mode != EncounterInputMode.Manual)
         {
-            _encounterAi ??= new(_styles, new Random(), Time.GetTicksMsec() / AiMillisecondsPerSecond);
+            _encounterAi ??= new EncounterAiSequence(_styles, new Random(), Time.GetTicksMsec() / AiMillisecondsPerSecond);
             _paused = false;
         }
 
@@ -39,7 +40,8 @@ public partial class EncounterScreen
 
         ai.ApplyPendingWardrobe(Session.Finishing, TryWardrobe);
 
-        var previous = ai.Stage;
+        EncounterAiStage previous = ai.Stage;
+
         if (ai.Advance(now))
         {
             if (ai.Stage == EncounterAiStage.End)
@@ -52,7 +54,7 @@ public partial class EncounterScreen
             ai.ApplyTransitionWardrobe(previous, TryWardrobe);
 
             if (ai.ChoosePosition(Session.CanSelectPosition) is { } style)
-                ChangePosition(style, Session.RequestedRoleSwap, checkAvailability: true);
+                ChangePosition(style, Session.RequestedRoleSwap, true);
 
             if (_encounterAi is not null)
                 ai.ScheduleStageWardrobe(Session.Finishing, TryWardrobe);

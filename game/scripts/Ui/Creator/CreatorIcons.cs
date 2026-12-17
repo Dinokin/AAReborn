@@ -12,20 +12,20 @@ internal static class CreatorIcons
     internal static Texture2D HorizontalStepper(Control owner, bool forward)
     {
         string key = forward ? "step-right" : "step-left";
-        if (Cache.TryGetValue(key, out var icon))
+
+        if (Cache.TryGetValue(key, out Texture2D? icon))
             return icon;
 
-        using var image = owner.GetThemeIcon("up", "SpinBox").GetImage();
+        using Image image = owner.GetThemeIcon("up", "SpinBox").GetImage();
         image.Rotate90(forward ? ClockDirection.Clockwise : ClockDirection.Counterclockwise);
+
         return Cache[key] = ImageTexture.CreateFromImage(image);
     }
 
     internal static Texture2D Get(string name)
     {
-        if (Cache.TryGetValue(name, out var texture))
-        {
+        if (Cache.TryGetValue(name, out Texture2D? texture))
             return texture;
-        }
 
         string paths = name switch
         {
@@ -63,19 +63,23 @@ internal static class CreatorIcons
             "knob" => $"<circle cx='12' cy='12' r='8' fill='#{CreatorScreen.InkHex}'/>",
             _ => "<circle cx='12' cy='12' r='8'/>"
         };
+
         using var image = new Image();
-        string svgText = $"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#{CreatorScreen.InkHex}' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>{paths}</g></svg>";
+        var svgText = $"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#{CreatorScreen.InkHex}' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>{paths}</g></svg>";
+
         float rasterScale = name switch
         {
             "knob" => KnobSvgScale,
             "dropdown" or "selected" or "empty" => MenuIconSvgScale,
             _ => IconSvgScale
         };
+
         image.LoadSvgFromString(svgText, rasterScale);
 
         var icon = ImageTexture.CreateFromImage(image);
+
         if (name is "eye" or "eye-off")
-            icon.SetSizeOverride(new(16, 16));
+            icon.SetSizeOverride(new Vector2I(16, 16));
 
         return Cache[name] = icon;
     }

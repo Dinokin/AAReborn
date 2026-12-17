@@ -4,13 +4,12 @@ namespace AAReborn.Characters.Appearance;
 
 internal static class WardrobePatterns
 {
-    internal readonly record struct Choice(int Id, string Label);
-
     internal static WardrobeOutfit MatchAvailablePatterns(WardrobeOutfit outfit)
     {
         foreach (bool skirt in new[] { true, false })
         {
-            var pattern = outfit.Pattern(skirt);
+            WardrobePattern pattern = outfit.Pattern(skirt);
+
             if (pattern.Id != 0 && !Assets.Instance.ClothingPatternIds(outfit.Style, skirt).Contains(pattern.Id))
                 outfit = outfit.WithPattern(skirt, pattern with { Id = 0 });
         }
@@ -20,10 +19,8 @@ internal static class WardrobePatterns
 
     internal static IReadOnlyList<Choice> List(int style, bool skirt)
     {
-        var choices = new List<Choice>
-        {
-            new(0, "Plain")
-        };
+        var choices = new List<Choice> { new(0, "Plain") };
+
         foreach (int id in Assets.Instance.ClothingPatternIds(style, skirt))
         {
             FormattableString patternLabelFormat = $"{id:D3}";
@@ -34,4 +31,6 @@ internal static class WardrobePatterns
 
         return choices;
     }
+
+    internal readonly record struct Choice(int Id, string Label);
 }

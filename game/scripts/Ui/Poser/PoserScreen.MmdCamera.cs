@@ -1,4 +1,5 @@
 using AAReborn.Characters.Rendering.Mmd;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Mmd;
 using AAReborn.Rendering.Poser;
 using Godot;
@@ -22,7 +23,7 @@ public partial class PoserScreen
     private double _cameraSightlineFrame = double.NaN;
     private PoserCharacter? SoloCameraActor => _sceneCharacters.Count == 1 ? _sceneCharacters[0].Visual as PoserCharacter : null;
 
-    private static int[] BindCameraSightlines(Skeleton3D rig)
+    private static int[] BindCameraSightlines(CharacterSkeleton rig)
     {
         var joints = new int[CameraSightlineBones.Length];
 
@@ -87,7 +88,7 @@ public partial class PoserScreen
             if (!performer.Eligible || performer.Actor?.MotionRig is not { } motion)
                 continue;
 
-            Skeleton3D rig = motion.Body;
+            CharacterSkeleton rig = motion.Body;
             Transform3D world = rig.GlobalTransform;
             int firstPoint = points.Count;
 

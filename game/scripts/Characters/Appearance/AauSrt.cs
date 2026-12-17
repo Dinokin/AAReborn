@@ -29,15 +29,17 @@ internal readonly record struct AauSrt(Vector3 Scale, Vector3 Rotation, Vector3 
         var scale = new Vector3(Change(Scale.X, previous.Scale.X, edited.Scale.X), Change(Scale.Y, previous.Scale.Y, edited.Scale.Y), Change(Scale.Z, previous.Scale.Z, edited.Scale.Z));
         var rotation = new Vector3(Change(Rotation.X, previous.Rotation.X, edited.Rotation.X), Change(Rotation.Y, -previous.Rotation.Y, -edited.Rotation.Y), Change(Rotation.Z, -previous.Rotation.Z, -edited.Rotation.Z));
         var translation = new Vector3(Change(Translation.X, -previous.Translation.X, -edited.Translation.X), Change(Translation.Y, previous.Translation.Y, edited.Translation.Y), Change(Translation.Z, previous.Translation.Z, edited.Translation.Z));
+
         if (!scale.IsFinite() || !rotation.IsFinite() || !translation.IsFinite())
             throw new InvalidDataException("The mirrored transform exceeds the supported range.");
 
-        return new(scale, rotation, translation);
+        return new AauSrt(scale, rotation, translation);
 
         static float Change(float original, float before, float after)
         {
             if (before == after)
                 return original;
+
             if (original == before)
                 return after;
 
@@ -47,29 +49,25 @@ internal readonly record struct AauSrt(Vector3 Scale, Vector3 Rotation, Vector3 
 
     internal AauSrt Adjust(AauSrt other, AauSliderOperation operation)
     {
-        var rotation = Rotation + other.Rotation;
+        Vector3 rotation = Rotation + other.Rotation;
 
         return operation switch
         {
-            AauSliderOperation.Add => new(Scale + other.Scale, rotation, Translation + other.Translation),
-            AauSliderOperation.Multiply => new(Scale * UnitWhenZero(other.Scale), rotation, Translation * UnitWhenZero(other.Translation)),
-            AauSliderOperation.Divide => new(Scale / UnitWhenZero(other.Scale), rotation, Translation / UnitWhenZero(other.Translation)),
+            AauSliderOperation.Add => new AauSrt(Scale + other.Scale, rotation, Translation + other.Translation),
+            AauSliderOperation.Multiply => new AauSrt(Scale * UnitWhenZero(other.Scale), rotation, Translation * UnitWhenZero(other.Translation)),
+            AauSliderOperation.Divide => new AauSrt(Scale / UnitWhenZero(other.Scale), rotation, Translation / UnitWhenZero(other.Translation)),
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };
     }
 
     internal Transform3D Transform(bool keepFrameInvertible)
     {
-        var rotation = Basis.FromEuler(Rotation, EulerOrder.Yxz);
-        var axes = Scale;
+        var rotation = Basis.FromEuler(Rotation);
+        Vector3 axes = Scale;
+
         if (keepFrameInvertible)
-        {
             // DEVIATION: original allows zero frame scale; now the Creator uses a tiny nonzero axis for preview only. Reason: Godot needs an invertible rig for animation and physics.
-            axes = new(
-                axes.X == 0 ? MinimumLiveFrameScale : axes.X,
-                axes.Y == 0 ? MinimumLiveFrameScale : axes.Y,
-                axes.Z == 0 ? MinimumLiveFrameScale : axes.Z);
-        }
+            axes = new Vector3(axes.X == 0 ? MinimumLiveFrameScale : axes.X, axes.Y == 0 ? MinimumLiveFrameScale : axes.Y, axes.Z == 0 ? MinimumLiveFrameScale : axes.Z);
 
         return new Transform3D(rotation * Basis.FromScale(axes), Translation);
     }

@@ -11,8 +11,9 @@ public static partial class RosterCard
         const int nativeSize = V103HeaderSize + NativeLengthBytes;
         var compact = new byte[PlanningPreview.Length + nativeSize];
         PlanningPreview.CopyTo(compact, 0);
-        var fields = compact.AsSpan(PlanningPreview.Length);
+        Span<byte> fields = compact.AsSpan(PlanningPreview.Length);
         NativeFields(card)[..V103HeaderSize].CopyTo(fields);
+
         if ((uint)personality <= byte.MaxValue)
             fields[NativePersonalityOffset] = (byte)personality;
 

@@ -8,7 +8,7 @@ internal static class OriginalSocialTables
 
     internal static float[][] Read(Func<string, string, byte[]?> readMember, OriginalCoefficientTableLayout layout)
     {
-        var bytes = readMember(Pack, layout.Name) ?? throw new InvalidDataException($"Missing {layout.Name}.");
+        byte[] bytes = readMember(Pack, layout.Name) ?? throw new InvalidDataException($"Missing {layout.Name}.");
 
         return OriginalTableFormat.ReadStrictCoefficients(bytes, layout);
     }

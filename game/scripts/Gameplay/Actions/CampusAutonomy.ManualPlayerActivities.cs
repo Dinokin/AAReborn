@@ -13,14 +13,16 @@ internal sealed partial class CampusAutonomy
             return null;
 
         int partner = outcome.InitiatorSeat == _class.PlayerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
+
         int destination = (CampusAction)outcome.Action switch
         {
             CampusAction.SkipClass => (int)CampusRoom.Rooftop,
             CampusAction.SkipClassWithEncounter or CampusAction.SkipClassSurpriseEncounter => (int)CampusRoom.Infirmary,
-            _ => PairDestination(outcome.Action, outcome.InitiatorSeat, currentRoom),
+            _ => PairDestination(outcome.Action, outcome.InitiatorSeat, currentRoom)
         };
+
         bool followsInitiator = ManualPlayerFollowsInvitation(outcome);
 
-        return destination >= 0 && CanStartPlayerActivity(partner) ? new(destination, followsInitiator, UsesPairedRoomPlacement(outcome.Action)) : null;
+        return destination >= 0 && CanStartPlayerActivity(partner) ? new CampusPlayerActivityRoute(destination, followsInitiator, UsesPairedRoomPlacement(outcome.Action)) : null;
     }
 }

@@ -36,17 +36,10 @@ internal enum CampusGreetingRow
     RelaxedMood = 31,
     ArousedMood = 32,
     Neutral = 33,
-    SundayOtherRoomDate = 519,
+    SundayOtherRoomDate = 519
 }
 
-internal sealed record CampusGreetingContext(
-    int Room,
-    IReadOnlyList<int> OtherRoomSeats,
-    IReadOnlyList<int> PerceivedSeats,
-    bool WasFollowing = false,
-    bool Startled = false,
-    bool ObservationPose = false,
-    IdleGreetingPhase IdlePose = IdleGreetingPhase.None);
+internal sealed record CampusGreetingContext(int Room, IReadOnlyList<int> OtherRoomSeats, IReadOnlyList<int> PerceivedSeats, bool WasFollowing = false, bool Startled = false, bool ObservationPose = false, IdleGreetingPhase IdlePose = IdleGreetingPhase.None);
 
 internal readonly record struct CampusGreetingSelection(CampusGreetingRow Row, bool ConsumeStartled = false)
 {

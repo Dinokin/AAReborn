@@ -37,12 +37,25 @@
     </PropertyGroup>
     <ItemGroup>
         <ClCompile Include="register_types.cpp"/>
+        <ClCompile Include="rig.cpp"/>
+        <ClCompile Include="physics\garment.cpp"/>
+        <ClInclude Include="physics\garment_fit.h"/>
+        <ClInclude Include="physics\lanes.h"/>
+        <ClInclude Include="physics\dihedral.h"/>
+        <ClInclude Include="physics\collision_planes.h"/>
+        <ClInclude Include="physics\surface_step.h"/>
+        <ClInclude Include="physics\garment_gpu.h"/>
+        <ClInclude Include="physics\garment_shader.h"/>
+        <ClInclude Include="physics\surface.inl"/>
+        <ClInclude Include="rig.h"/>
+        <ClInclude Include="hierarchy.h"/>
+        <ClInclude Include="jobs.h"/>
+        <ClInclude Include="limb.h"/>
         <ClInclude Include="register_types.h"/>
         <None Include="SCsub"/>
         <None Include="config.py"/>
         <None Include="..\build.py"/>
         <None Include="..\embree.py"/>
-        <None Include="..\skeleton.patch"/>
     </ItemGroup>
     <Target Name="Build">
         <Exec Command="$(NMakeBuildCommandLine)"/>

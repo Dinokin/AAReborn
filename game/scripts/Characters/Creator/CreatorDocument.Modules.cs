@@ -5,27 +5,32 @@ namespace AAReborn.Characters.Creator;
 
 internal sealed partial class CreatorDocument
 {
-    private Lazy<AauModuleCardData>? _importedPrograms;
     private AauModuleCardData? _editedPrograms;
+    private Lazy<AauModuleCardData>? _importedPrograms;
 
     internal AauModuleCardData Programs => _editedPrograms ?? _importedPrograms?.Value ?? AauModuleCardData.Empty;
 
     internal void AddModule(AauModule module)
     {
-        var current = Programs;
+        AauModuleCardData current = Programs;
+
         if (current.Modules.Any(AlreadyAttached))
             throw new InvalidDataException($"This card already has {module.Name}.");
 
         var globals = current.Globals.ToList();
         var initial = new Dictionary<string, AauValue>(StringComparer.Ordinal);
-        foreach (var global in globals)
+
+        foreach (AauGlobal global in globals)
             initial.TryAdd(global.Name, global.InitialValue);
 
-        foreach (var global in module.Globals)
+        foreach (AauGlobal global in module.Globals)
+        {
             if (initial.TryAdd(global.Name, global.InitialValue))
                 globals.Add(global);
+        }
 
-        var binding = AauTriggerInterpreter.Bind(module, initial, AauModuleSession.SupportsOperation);
+        AauBindingResult binding = AauTriggerInterpreter.Bind(module, initial, AauModuleSession.SupportsOperation);
+
         switch (binding.Failure)
         {
             case AauBindingFailure.None:
@@ -41,15 +46,12 @@ internal sealed partial class CreatorDocument
 
         _editedPrograms = current with { Modules = [.. current.Modules, module], Globals = globals };
 
-        bool AlreadyAttached(AauModule attached)
-        {
-            return attached.Name.Equals(module.Name, StringComparison.OrdinalIgnoreCase);
-        }
+        bool AlreadyAttached(AauModule attached) => attached.Name.Equals(module.Name, StringComparison.OrdinalIgnoreCase);
     }
 
     internal void RemoveModule(int index)
     {
-        var current = Programs;
+        AauModuleCardData current = Programs;
         var modules = current.Modules.ToList();
         modules.RemoveAt(index);
         // AA2Unlimited keeps card globals when an attachment is removed.
@@ -58,16 +60,19 @@ internal sealed partial class CreatorDocument
 
     internal void SetModuleVariable(AauGlobal edit)
     {
-        var current = Programs;
-        for (int index = 0; index < current.Globals.Count; index++)
+        AauModuleCardData current = Programs;
+
+        for (var index = 0; index < current.Globals.Count; index++)
         {
-            var stored = current.Globals[index];
+            AauGlobal stored = current.Globals[index];
+
             if (stored.Name != edit.Name)
                 continue;
+
             if (stored.Type != edit.Type)
                 throw new InvalidDataException($"Invalid value for {edit.Name}.");
 
-            var globals = current.Globals.ToArray();
+            AauGlobal[] globals = current.Globals.ToArray();
             globals[index] = edit;
             _editedPrograms = current with { Globals = globals };
 

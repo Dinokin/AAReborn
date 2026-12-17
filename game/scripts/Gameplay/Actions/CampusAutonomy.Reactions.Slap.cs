@@ -1,7 +1,9 @@
 using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
+using Godot;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -9,28 +11,15 @@ internal sealed partial class CampusAutonomy
 {
     private const double SlapGestureDelaySeconds = 2;
     private const double SlapRecoveryDelaySeconds = 5;
-
-    private sealed class PublicSlap(double started, CampusSocialOutcome outcome)
-    {
-        internal readonly double Started = started;
-        internal readonly CampusSocialOutcome Outcome = outcome;
-        internal bool GestureStarted;
-    }
-
-    private readonly Dictionary<Routine, PublicSlap> _publicSlaps = [];
     private readonly Dictionary<int, (Routine Routine, double Until)> _publicSlapRecovery = [];
 
-    private bool IsPublicSlapRecovering(int actorSeat)
-    {
-        return _publicSlapRecovery.TryGetValue(actorSeat, out var recovery) &&
-               _routines.GetValueOrDefault(actorSeat) == recovery.Routine && _clock < recovery.Until;
-    }
+    private readonly Dictionary<Routine, PublicSlap> _publicSlaps = [];
+
+    private bool IsPublicSlapRecovering(int actorSeat) => _publicSlapRecovery.TryGetValue(actorSeat, out (Routine Routine, double Until) recovery) && _routines.GetValueOrDefault(actorSeat) == recovery.Routine && Clock < recovery.Until;
 
     private bool BeginPublicSlap(Routine routine)
     {
-        if (routine.Plan.TargetSeat is not { } victimSeat ||
-            _world.Location(routine.Seat) is not { } actor || !TryTargetLocation(victimSeat, out var partner) ||
-            HasConversationPartner(routine.Seat) || HasConversationPartner(victimSeat))
+        if (routine.Plan.TargetSeat is not { } victimSeat || _world.Location(routine.Seat) is not { } actor || !TryTargetLocation(victimSeat, out CampusActorLocation partner) || HasConversationPartner(routine.Seat) || HasConversationPartner(victimSeat))
             return false;
 
         if (!HasReachedContactTarget(routine, actor, partner))
@@ -43,28 +32,21 @@ internal sealed partial class CampusAutonomy
             return false;
 
         _social.CompletePublicMeetingContact(routine.Seat, victimSeat, actor.Room, _draw);
+
         if (_social.ResolvePublicSlap(routine.Seat, victimSeat, _draw) is not { } outcome)
             return false;
 
-        var initiatorFacingSeat = routine.Seat;
-        var initiatorRoom = actor.Room;
-        var initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
+        int initiatorFacingSeat = routine.Seat;
+        int initiatorRoom = actor.Room;
+        Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
         _world.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
-        var victimRoom = partner.Room;
-        var victimFacingPose = Face(partner.Pose, actor.Pose.Origin);
+        int victimRoom = partner.Room;
+        Transform3D victimFacingPose = Face(partner.Pose, actor.Pose.Origin);
         _world.Move(victimSeat, victimRoom, victimFacingPose);
         routine.Stage = RoutineStage.Acting;
-        _publicSlaps[routine] = new PublicSlap(_clock, outcome);
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
-        {
-            Action = (int)CampusAction.PublicSlap,
-            Partner = victimSeat
-        });
-        _world.SetMotion(victimSeat, new CampusActorMotion(false)
-        {
-            Action = (int)CampusAction.PublicSlap,
-            Partner = routine.Seat
-        });
+        _publicSlaps[routine] = new PublicSlap(Clock, outcome);
+        _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = (int)CampusAction.PublicSlap, Partner = victimSeat });
+        _world.SetMotion(victimSeat, new CampusActorMotion(false) { Action = (int)CampusAction.PublicSlap, Partner = routine.Seat });
 
         return true;
     }
@@ -73,9 +55,9 @@ internal sealed partial class CampusAutonomy
     // timed step per update, even if one frame crosses both2s and5s thresholds.
     private bool UpdatePublicSlap(Routine routine)
     {
-        if (_publicSlapRecovery.TryGetValue(routine.Seat, out var recovery) && recovery.Routine == routine)
+        if (_publicSlapRecovery.TryGetValue(routine.Seat, out (Routine Routine, double Until) recovery) && recovery.Routine == routine)
         {
-            if (_clock >= recovery.Until)
+            if (Clock >= recovery.Until)
             {
                 // 577910 clears byte1F at the end of this idle without drawing
                 // a second replacement delay. The actor can plan this frame.
@@ -88,9 +70,11 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
-        if (!_publicSlaps.TryGetValue(routine, out var slap)) return false;
+        if (!_publicSlaps.TryGetValue(routine, out PublicSlap? slap))
+            return false;
 
-        var victimSeat = slap.Outcome.RecipientSeat;
+        int victimSeat = slap.Outcome.RecipientSeat;
+
         if (_world.Location(routine.Seat) is null || _world.Location(victimSeat) is not { } victim)
         {
             _publicSlaps.Remove(routine);
@@ -99,19 +83,19 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
-        var elapsed = _clock - slap.Started;
+        double elapsed = Clock - slap.Started;
+
         if (!slap.GestureStarted)
         {
-            if (elapsed < SlapGestureDelaySeconds) return true;
+            if (elapsed < SlapGestureDelaySeconds)
+                return true;
+
             // 43F4B0/43F590 selector10 maps through56CDD0 to44/46/48.
-            var slapGesture = FightReceive(_social.FightStyle(routine.Seat));
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
-            {
-                Action = (int)CampusAction.PublicSlap,
-                Partner = victimSeat,
-                Gesture = slapGesture
-            });
-            foreach (var line in _lowTalk.Select(slap.Outcome, _class, _social)) routine.Speech.Enqueue(line);
+            CampusGesture slapGesture = FightReceive(_social.FightStyle(routine.Seat));
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = (int)CampusAction.PublicSlap, Partner = victimSeat, Gesture = slapGesture });
+
+            foreach (CampusSpeechLine line in _lowTalk.Select(slap.Outcome, _class, _social))
+                routine.Speech.Enqueue(line);
 
             PlayNextLine(routine);
             slap.GestureStarted = true;
@@ -121,43 +105,37 @@ internal sealed partial class CampusAutonomy
 
         if (elapsed < SlapRecoveryDelaySeconds)
         {
-            if (_clock >= routine.Until && routine.Speech.Count != 0) PlayNextLine(routine);
+            if (Clock >= routine.Until && routine.Speech.Count != 0)
+                PlayNextLine(routine);
 
             return true;
         }
 
         // Selectors9/7 map to active fight stance43/45/47 and fall49.
-        var slapperSeat = routine.Seat;
+        int slapperSeat = routine.Seat;
         CampusGesture? standingGesture = FightStance(_social.FightStyle(routine.Seat));
-        _world.SetMotion(slapperSeat, new CampusActorMotion(false)
-        {
-            Action = (int)CampusAction.PublicSlap,
-            Partner = victimSeat,
-            Gesture = standingGesture
-        });
-        _world.SetMotion(victimSeat, new CampusActorMotion(false)
-        {
-            Action = (int)CampusAction.PublicSlap,
-            Partner = routine.Seat,
-            Gesture = CampusGesture.FightFall
-        });
+        _world.SetMotion(slapperSeat, new CampusActorMotion(false) { Action = (int)CampusAction.PublicSlap, Partner = victimSeat, Gesture = standingGesture });
+        _world.SetMotion(victimSeat, new CampusActorMotion(false) { Action = (int)CampusAction.PublicSlap, Partner = routine.Seat, Gesture = CampusGesture.FightFall });
         _publicSlaps.Remove(routine);
         _routines.Remove(routine.Seat);
         _world.SetMotion(routine.Seat, new CampusActorMotion(false));
         // 5775D0: normal actor idle and byte1F victim idle. Each has a
         // secondary timer draw; do not call generic Finish before replacing it.
-        _ready[routine.Seat] = _clock + IdleDelay(routine.Seat, suppressTurn: true);
-        var until = _clock + IdleDelay(victimSeat, true);
+        _ready[routine.Seat] = Clock + IdleDelay(routine.Seat, suppressTurn: true);
+        double until = Clock + IdleDelay(victimSeat, true);
         _ready[victimSeat] = until;
         var fallenRecoveryPlan = new NpcPlan((int)CampusAction.PublicSlap, null, victim.Room);
-        var fallen = new Routine(victimSeat, fallenRecoveryPlan, false)
-        {
-            Stage = RoutineStage.Acting,
-            Until = until,
-        };
+        var fallen = new Routine(victimSeat, fallenRecoveryPlan, false) { Stage = RoutineStage.Acting, Until = until };
         _routines[victimSeat] = fallen;
         _publicSlapRecovery[victimSeat] = (fallen, until);
 
         return true;
+    }
+
+    private sealed class PublicSlap(double started, CampusSocialOutcome outcome)
+    {
+        internal readonly CampusSocialOutcome Outcome = outcome;
+        internal readonly double Started = started;
+        internal bool GestureStarted;
     }
 }

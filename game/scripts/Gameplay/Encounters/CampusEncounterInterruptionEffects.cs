@@ -4,27 +4,17 @@ namespace AAReborn.Gameplay.Encounters;
 
 internal static class CampusEncounterInterruptionEffects
 {
-    internal static int EndMoodRow(
-        int moodOwnerRole,
-        int contestEffectOutcome,
-        bool forced,
-        bool reluctant)
+    internal static int EndMoodRow(int moodOwnerRole, int contestEffectOutcome, bool forced, bool reluctant)
     {
         const int ordinaryBaseRow = 19;
         const int reluctantBaseRow = 24;
         const int forcedBaseRow = 29;
         int moodBaseRow = moodOwnerRole == (int)CampusSocialState.EncounterInterruptionRole.Observer || !forced ? ordinaryBaseRow : reluctant ? reluctantBaseRow : forcedBaseRow;
 
-        return moodBaseRow + (moodOwnerRole == (int)CampusSocialState.EncounterInterruptionRole.Other ? contestEffectOutcome == 2 ? 4 : 2 : contestEffectOutcome == 2 ? 3 :
-            contestEffectOutcome == moodOwnerRole ? 0 : 1);
+        return moodBaseRow + (moodOwnerRole == (int)CampusSocialState.EncounterInterruptionRole.Other ? contestEffectOutcome == 2 ? 4 : 2 : contestEffectOutcome == 2 ? 3 : contestEffectOutcome == moodOwnerRole ? 0 : 1);
     }
 
-    internal static int EndRelationshipRow(
-        int contestEffectOutcome,
-        bool forced,
-        bool targetLovesOther,
-        bool otherLovesTarget,
-        bool otherIsAggressor)
+    internal static int EndRelationshipRow(int contestEffectOutcome, bool forced, bool targetLovesOther, bool otherLovesTarget, bool otherIsAggressor)
     {
         const int maximumContestEffectOutcome = 3;
         const int ordinaryBaseRow = 6;
@@ -34,15 +24,11 @@ internal static class CampusEncounterInterruptionEffects
         const int targetLoverBaseRow = 30;
         const int neitherLoverAggressorBaseRow = 10;
         const int neitherLoverBaseRow = 14;
-        if ((uint)contestEffectOutcome > maximumContestEffectOutcome)
-        {
-            return -1;
-        }
 
-        int relationshipBaseRow = !forced || targetLovesOther && otherLovesTarget ? ordinaryBaseRow :
-            !targetLovesOther && otherLovesTarget ? otherIsAggressor ? otherLoverAggressorBaseRow : otherLoverBaseRow :
-            targetLovesOther && !otherLovesTarget ? otherIsAggressor ? targetLoverAggressorBaseRow : targetLoverBaseRow :
-            otherIsAggressor ? neitherLoverAggressorBaseRow : neitherLoverBaseRow;
+        if ((uint)contestEffectOutcome > maximumContestEffectOutcome)
+            return -1;
+
+        int relationshipBaseRow = !forced || (targetLovesOther && otherLovesTarget) ? ordinaryBaseRow : !targetLovesOther && otherLovesTarget ? otherIsAggressor ? otherLoverAggressorBaseRow : otherLoverBaseRow : targetLovesOther && !otherLovesTarget ? otherIsAggressor ? targetLoverAggressorBaseRow : targetLoverBaseRow : otherIsAggressor ? neitherLoverAggressorBaseRow : neitherLoverBaseRow;
 
         return relationshipBaseRow + contestEffectOutcome;
     }
@@ -65,9 +51,9 @@ internal static class CampusEncounterInterruptionEffects
         ReadOnlySpan<int> traitRows = [10, 11, 12, 19, 13, 18, 14, 15, 16];
         var points = new int[moodTraits.Length];
 
-        for (int moodAxis = 0; moodAxis < points.Length; moodAxis++)
+        for (var moodAxis = 0; moodAxis < points.Length; moodAxis++)
         {
-            int moodPoint = (int)moodRowValues[moodAxis];
+            var moodPoint = (int)moodRowValues[moodAxis];
 
             // Each trait step uses C# float arithmetic before truncating to an integer.
             if (hasTrait(impulsiveTrait))

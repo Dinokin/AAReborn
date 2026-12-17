@@ -1,6 +1,8 @@
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Modules;
+using Godot;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -11,31 +13,13 @@ internal sealed partial class CampusSocialState
     private const int PromisedDateMoodRow = 36;
     private const int RomanceJoinedCounter = 0;
     private const int RomanceRejectedCounter = 1;
-    private CampusRomanceRules? _romance;
     private bool _loadedRomance;
+    private CampusRomanceRules? _romance;
 
-    internal bool CanResolveRomance(
-        int actionId,
-        int initiator,
-        int recipient,
-        ClassData details,
-        int roomId)
-    {
-        return initiator != recipient && _actors.ContainsKey(initiator) && _actors.ContainsKey(recipient) &&
-            (actionId != (int)CampusAction.RecruitToClub || roomId >= 0) && IsRomanceChoiceVisible(
-                actionId,
-                initiator,
-                recipient,
-                details.Weekday) &&
-            GetRomanceRules() is not null && GetRules() is not null;
-    }
+    internal bool CanResolveRomance(int actionId, int initiator, int recipient, ClassData details, int roomId) => initiator != recipient && _actors.ContainsKey(initiator) && _actors.ContainsKey(recipient) && (actionId != (int)CampusAction.RecruitToClub || roomId >= 0) && IsRomanceChoiceVisible(actionId, initiator, recipient, details.Weekday) && GetRomanceRules() is not null && GetRules() is not null;
 
     // 470E10 hides the second romance widget (date invitation) on Sunday.
-    internal bool IsRomanceChoiceVisible(
-        int actionId,
-        int initiator,
-        int recipient,
-        DayOfWeek weekday)
+    internal bool IsRomanceChoiceVisible(int actionId, int initiator, int recipient, DayOfWeek weekday)
     {
         return actionId switch
         {
@@ -43,97 +27,43 @@ internal sealed partial class CampusSocialState
             (int)CampusAction.InviteOnDate => weekday != DayOfWeek.Sunday,
             (int)CampusAction.AskToBeLovers => !HasLover(initiator, recipient),
             (int)CampusAction.BreakUp => HasLover(initiator, recipient),
-            _ => false,
+            _ => false
         };
     }
 
-    internal CampusSocialOutcome? ResolveRomance(
-        int actionId,
-        int initiator,
-        int recipient,
-        ClassData details,
-        int roomId,
-        Func<int>? draw = null,
-        Action<CampusSocialOutcome>? beforeEffects = null,
-        int? playerResponseOverride = null)
-    {
-        return ResolveRomanceCore(
-            actionId,
-            initiator,
-            recipient,
-            details,
-            roomId,
-            draw,
-            beforeEffects,
-            playerResponseOverride,
-            nativeNpc: playerResponseOverride.HasValue);
-    }
+    internal CampusSocialOutcome? ResolveRomance(int actionId, int initiator, int recipient, ClassData details, int roomId, Func<int>? draw = null, Action<CampusSocialOutcome>? beforeEffects = null, int? playerResponseOverride = null) => ResolveRomanceCore(actionId, initiator, recipient, details, roomId, draw, beforeEffects, playerResponseOverride, playerResponseOverride.HasValue);
 
-    private CampusSocialOutcome? ResolveRomanceCore(
-        int actionId,
-        int initiator,
-        int recipient,
-        ClassData details,
-        int roomId,
-        Func<int>? draw,
-        Action<CampusSocialOutcome>? beforeEffects,
-        int? playerResponseOverride,
-        bool nativeNpc)
+    private CampusSocialOutcome? ResolveRomanceCore(int actionId, int initiator, int recipient, ClassData details, int roomId, Func<int>? draw, Action<CampusSocialOutcome>? beforeEffects, int? playerResponseOverride, bool nativeNpc)
     {
         bool canResolve;
+
         if (nativeNpc)
-        {
-            canResolve = CanResolveNpcRomance(
-                actionId,
-                initiator,
-                recipient,
-                roomId);
-        }
+            canResolve = CanResolveNpcRomance(actionId, initiator, recipient, roomId);
         else
-        {
-            canResolve = CanResolveRomance(
-                actionId,
-                initiator,
-                recipient,
-                details,
-                roomId);
-        }
+            canResolve = CanResolveRomance(actionId, initiator, recipient, details, roomId);
 
         bool invalidPlayerResponseOverride = playerResponseOverride.HasValue && (recipient != _playerSeat || playerResponseOverride is < (int)CampusResponse.Refused or > (int)CampusResponse.Pardon);
+
         if (!canResolve || invalidPlayerResponseOverride)
-        {
             return null;
-        }
 
         draw ??= CampusRandom.Draw;
-        var asker = _actors[initiator];
-        var responder = _actors[recipient];
-        var towardAsker = _relationships[(recipient, initiator)];
-        var towardResponder = _relationships[(initiator, recipient)];
-        var romanceHistoryKey = (initiator, recipient, actionId);
-        var prior = _recent.GetValueOrDefault(romanceHistoryKey);
-        var responseContext = RomanceContext(
-            asker,
-            responder,
-            details,
-            roomId);
-        int score = _romance!.Score(
-            actionId,
-            asker,
-            responder,
-            towardAsker,
-            prior,
-            responseContext);
-        if (score != 0 && asker.IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
-        {
-            score = ForcedPlayerResponseChance;
-        }
+        Actor asker = _actors[initiator];
+        Actor responder = _actors[recipient];
+        CampusSocialRelation towardAsker = _relationships[(recipient, initiator)];
+        CampusSocialRelation towardResponder = _relationships[(initiator, recipient)];
+        (int initiator, int recipient, int actionId) romanceHistoryKey = (initiator, recipient, actionId);
+        CampusActionRecord prior = _recent.GetValueOrDefault(romanceHistoryKey);
+        CampusRomanceRules.Context responseContext = RomanceContext(asker, responder, details, roomId);
+        int score = _romance!.Score(actionId, asker, responder, towardAsker, prior, responseContext);
 
-        var rules = GetRules()!;
+        if (score != 0 && asker.IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
+            score = ForcedPlayerResponseChance;
+
+        CampusSocialRules rules = GetRules()!;
         int response = playerResponseOverride ?? RollResponse();
-        var moduleReply = playerResponseOverride is null && Modules is { WatchesNpcReply: true } modules
-            ? modules.BeforeNpcReply(recipient, new(initiator, actionId, response, score), draw)
-            : null;
+        AauNpcReplyContext? moduleReply = playerResponseOverride is null && Modules is { WatchesNpcReply: true } modules ? modules.BeforeNpcReply(recipient, new AauNpcReplyContext(initiator, actionId, response, score), draw) : null;
+
         if (moduleReply is not null)
         {
             if (!ModuleReplyParticipantsCurrent(asker, responder))
@@ -144,18 +74,11 @@ internal sealed partial class CampusSocialState
         }
 
         if (playerResponseOverride.HasValue)
-        {
             RecordOutcome();
-        }
 
         int relationshipEffectRow = EffectRow();
-        var outcome = new CampusSocialOutcome(
-            actionId,
-            initiator,
-            recipient,
-            response,
-            score,
-            relationshipEffectRow);
+        var outcome = new CampusSocialOutcome(actionId, initiator, recipient, response, score, relationshipEffectRow);
+
         if (playerResponseOverride.HasValue)
         {
             beforeEffects?.Invoke(outcome);
@@ -164,31 +87,15 @@ internal sealed partial class CampusSocialState
 
         if (playerResponseOverride.HasValue)
         {
-            Relationship(
-                responder,
-                asker,
-                towardAsker,
-                RecipientRelationshipBlock);
-            Relationship(
-                asker,
-                responder,
-                towardResponder,
-                InitiatorRelationshipBlock);
+            Relationship(responder, asker, towardAsker, RecipientRelationshipBlock);
+            Relationship(asker, responder, towardResponder, InitiatorRelationshipBlock);
             Mood(responder, RecipientMoodBlock);
             Mood(asker, InitiatorMoodBlock);
         }
         else
         {
-            Relationship(
-                asker,
-                responder,
-                towardResponder,
-                InitiatorRelationshipBlock);
-            Relationship(
-                responder,
-                asker,
-                towardAsker,
-                RecipientRelationshipBlock);
+            Relationship(asker, responder, towardResponder, InitiatorRelationshipBlock);
+            Relationship(responder, asker, towardAsker, RecipientRelationshipBlock);
             Mood(asker, InitiatorMoodBlock);
             Mood(responder, RecipientMoodBlock);
         }
@@ -196,14 +103,13 @@ internal sealed partial class CampusSocialState
         if (moduleReply is not null)
         {
             CompleteModuleNpcReply(recipient, moduleReply, draw);
+
             if (!ModuleReplyParticipantsCurrent(asker, responder))
                 return null;
         }
 
         if (!playerResponseOverride.HasValue)
-        {
             beforeEffects?.Invoke(outcome);
-        }
 
         if (!playerResponseOverride.HasValue)
         {
@@ -221,18 +127,16 @@ internal sealed partial class CampusSocialState
         int RollResponse()
         {
             int roll = draw() % ResponseLotterySize;
+
             if (score <= 0 || roll > score)
-            {
                 return (int)CampusResponse.Refused;
-            }
 
             if (score < GuaranteedResponseChance && responder.HasTrait(PardonTraitIndex))
             {
                 int ignoreDraw = draw();
+
                 if (rules.Ignores(actionId, ignoreDraw))
-                {
                     return (int)CampusResponse.Pardon;
-                }
             }
 
             return (int)CampusResponse.Accepted;
@@ -248,114 +152,67 @@ internal sealed partial class CampusSocialState
         int EffectRow()
         {
             if (response == (int)CampusResponse.Pardon)
-            {
                 return PardonRelationshipRow;
-            }
 
             if (RepeatedRefusal())
-            {
                 return RepeatedRelationshipRow;
-            }
 
-            return CampusRomanceRules.EffectRow(
-                actionId,
-                response,
-                asker,
-                responder,
-                towardAsker,
-                responseContext.InitiatorHasLover);
+            return CampusRomanceRules.EffectRow(actionId, response, asker, responder, towardAsker, responseContext.InitiatorHasLover);
         }
 
-        void Relationship(
-            Actor relationshipOwner,
-            Actor relationshipTarget,
-            CampusSocialRelation relation,
-            int block)
+        void Relationship(Actor relationshipOwner, Actor relationshipTarget, CampusSocialRelation relation, int block)
         {
             int relationshipRow = EffectRow();
-            rules.ApplyRelationship(
-                relationshipRow,
-                block,
-                relationshipOwner,
-                relationshipTarget,
-                relation,
-                draw);
+            rules.ApplyRelationship(relationshipRow, block, relationshipOwner, relationshipTarget, relation, draw);
         }
 
         void Mood(Actor moodOwner, int block)
         {
             if (RepeatedRefusal())
-            {
                 responder.Status.RecordEvent(69, 0, initiator);
-            }
 
             int moodRow = EffectRow() + RomanceMoodRowOffset;
-            var moodSourceActor = responder;
-            if (moodOwner == responder)
-            {
-                moodSourceActor = asker;
-            }
+            Actor moodSourceActor = responder;
 
-            rules.ApplyMood(
-                moodRow,
-                block,
-                moodOwner,
-                draw,
-                moodSourceActor);
+            if (moodOwner == responder)
+                moodSourceActor = asker;
+
+            rules.ApplyMood(moodRow, block, moodOwner, draw, moodSourceActor);
         }
 
         void RecordOutcome()
         {
             //458D70 records and tallies a manual reply before selectors read
             //the transient action counters;587C00 does so after its effects.
-            ApplyRomanceOutcome(
-                actionId,
-                response,
-                asker,
-                responder);
+            ApplyRomanceOutcome(actionId, response, asker, responder);
+
             if (response == (int)CampusResponse.Pardon)
-            {
                 responder.Status.RecordEvent(71, 1, initiator);
-            }
 
             RecordPairAction(asker, responder, actionId, response);
         }
     }
 
 
+    internal int? RomanceCounter(int ownerSeat, int counterIndex) => _actors.TryGetValue(ownerSeat, out Actor? actor) ? actor.Status.RomanceCounter(counterIndex) : null;
 
-    internal int? RomanceCounter(int ownerSeat, int counterIndex)
-    {
-        return _actors.TryGetValue(ownerSeat, out var actor) ? actor.Status.RomanceCounter(counterIndex) : null;
-    }
+    internal bool HasDatePromise(int ownerSeat, int partnerSeat) => _actors.TryGetValue(ownerSeat, out Actor? actor) && actor.Status.DatePartners.Contains(partnerSeat);
 
-    internal bool HasDatePromise(int ownerSeat, int partnerSeat)
-    {
-        return _actors.TryGetValue(ownerSeat, out var actor) && actor.Status.DatePartners.Contains(partnerSeat);
-    }
-
-    internal bool HasDatePromiseOnlyWithOthers(int ownerSeat, int excludedPartnerSeat)
-    {
-        return !HasDatePromise(ownerSeat, excludedPartnerSeat) &&
-        _actors.TryGetValue(ownerSeat, out var actor) && actor.Status.DatePartners.Any();
-    }
+    internal bool HasDatePromiseOnlyWithOthers(int ownerSeat, int excludedPartnerSeat) => !HasDatePromise(ownerSeat, excludedPartnerSeat) && _actors.TryGetValue(ownerSeat, out Actor? actor) && actor.Status.DatePartners.Any();
 
     internal bool IsFormerLover(int ownerSeat, int formerPartnerSeat)
     {
-        return _actors.TryGetValue(ownerSeat, out var actor) && !actor.HasLover(formerPartnerSeat) &&
-        actor.Status.Events(6).Any(
-            breakupEvent =>
+        return _actors.TryGetValue(ownerSeat, out Actor? actor) &&
+            !actor.HasLover(formerPartnerSeat) &&
+            actor.Status.Events(6).Any(breakupEvent =>
             {
-                byte formerPartnerSeatByte = (byte)formerPartnerSeat;
+                var formerPartnerSeatByte = (byte)formerPartnerSeat;
 
                 return breakupEvent.Seats.Contains(formerPartnerSeatByte);
             });
     }
 
-    internal bool HateDominates(int ownerSeat, int targetSeat)
-    {
-        return _relationships.TryGetValue((ownerSeat, targetSeat), out var relation) && relation.Dominates(HateRelationshipAxis);
-    }
+    internal bool HateDominates(int ownerSeat, int targetSeat) => _relationships.TryGetValue((ownerSeat, targetSeat), out CampusSocialRelation? relation) && relation.Dominates(HateRelationshipAxis);
 
     private void SettleSundayDateEffects(Actor asker, IReadOnlySet<int> present, Func<int> draw)
     {
@@ -366,70 +223,42 @@ internal sealed partial class CampusSocialState
         const int promisedDateCompletionLotteryValue = 0;
 
         if (asker.Status.OutgoingDates.Count == 0 && asker.Status.IncomingDates.Count == 0)
-        {
             return;
-        }
 
-        var rules = GetRules();
+        CampusSocialRules? rules = GetRules();
 
         if (!asker.IsPlayer)
-        {
             foreach (int promisedPartnerSeat in asker.Status.OutgoingDates.ToArray())
             {
                 if (promisedPartnerSeat != _playerSeat && draw() % promisedDateLotterySize == promisedDateCompletionLotteryValue && present.Contains(promisedPartnerSeat))
-                {
-                    CompletePromisedDate(
-                        asker.Seat,
-                        promisedPartnerSeat,
-                        draw);
-                }
+                    CompletePromisedDate(asker.Seat, promisedPartnerSeat, draw);
             }
-        }
 
-        var table = ReadActivityTable(MeetingRelationshipTable, MeetingRelationshipTableRows, MeetingRelationshipTableColumns);
-        int[]? missedDatePoints = table?[missedDateRelationshipRow]
-            .Select(
-                ConvertMeetingRelationshipPoint)
-            .ToArray();
+        float[][]? table = ReadActivityTable(MeetingRelationshipTable, MeetingRelationshipTableRows, MeetingRelationshipTableColumns);
+        int[]? missedDatePoints = table?[missedDateRelationshipRow].Select(ConvertMeetingRelationshipPoint).ToArray();
 
         bool? hasMissedDatePoints = null;
+
         foreach (int missedOutgoingPartnerSeat in asker.Status.OutgoingDates)
         {
-            if (missedOutgoingPartnerSeat == asker.Seat || !present.Contains(missedOutgoingPartnerSeat) || !_actors.TryGetValue(missedOutgoingPartnerSeat, out var responder))
-            {
+            if (missedOutgoingPartnerSeat == asker.Seat || !present.Contains(missedOutgoingPartnerSeat) || !_actors.TryGetValue(missedOutgoingPartnerSeat, out Actor? responder))
                 continue;
-            }
 
-            ApplyPeriodSpecialMood(
-                asker,
-                responder,
-                missedDateOwnerMoodRow,
-                draw);
+            ApplyPeriodSpecialMood(asker, responder, missedDateOwnerMoodRow, draw);
+
             if (rules is not null && missedDatePoints is not null && (hasMissedDatePoints ??= missedDatePoints.Sum() != 0))
             {
-                var relation = _relationships[(asker.Seat, missedOutgoingPartnerSeat)];
-                rules.ApplyRelationshipValues(
-                    missedDatePoints,
-                    asker,
-                    responder,
-                    relation,
-                    draw,
-                    requireTransformedSum: false);
+                CampusSocialRelation relation = _relationships[(asker.Seat, missedOutgoingPartnerSeat)];
+                rules.ApplyRelationshipValues(missedDatePoints, asker, responder, relation, draw, requireTransformedSum: false);
             }
 
-            ApplyPeriodSpecialMood(
-                responder,
-                asker,
-                missedDateRecipientMoodRow,
-                draw);
+            ApplyPeriodSpecialMood(responder, asker, missedDateRecipientMoodRow, draw);
         }
 
         foreach (int missedIncomingPartnerSeat in asker.Status.IncomingDates)
         {
             if (missedIncomingPartnerSeat != asker.Seat && present.Contains(missedIncomingPartnerSeat) && _actors.ContainsKey(missedIncomingPartnerSeat))
-            {
                 asker.RecordMissedDateOpinion(missedIncomingPartnerSeat);
-            }
         }
     }
 
@@ -442,120 +271,86 @@ internal sealed partial class CampusSocialState
         //both date vectors. Its caller ages the new history after this phase.
         foreach (int missedPartnerSeat in dateOwner.Status.OutgoingDates)
         {
-            dateOwner.Status.RecordEvent(
-                missedDateEvent,
-                missedDateValue,
-                dateOwner.Seat,
-                missedPartnerSeat);
+            dateOwner.Status.RecordEvent(missedDateEvent, missedDateValue, dateOwner.Seat, missedPartnerSeat);
         }
 
         dateOwner.Status.ClearDates();
     }
 
-    internal int? CompletePromisedDate(
-        int initiator,
-        int recipient,
-        Func<int>? draw = null)
+    internal int? CompletePromisedDate(int initiator, int recipient, Func<int>? draw = null)
     {
-        if (initiator == recipient || !_actors.TryGetValue(initiator, out var asker) ||
-            !_actors.TryGetValue(recipient, out var responder) || !HasDatePromise(initiator, recipient))
-        {
+        if (initiator == recipient || !_actors.TryGetValue(initiator, out Actor? asker) || !_actors.TryGetValue(recipient, out Actor? responder) || !HasDatePromise(initiator, recipient))
             return null;
-        }
 
         draw ??= CampusRandom.Draw;
         Actor[] attendees = [responder];
-        int? activityOutcome = ApplyActivityOutcome(
-            PromisedDateAction,
-            GroupTrainingModeCount,
-            asker,
-            attendees,
-            draw,
-            playerChoice: null);
+        int? activityOutcome = ApplyActivityOutcome(PromisedDateAction, GroupTrainingModeCount, asker, attendees, draw, null);
+
         if (activityOutcome is not { } activityOutcomeTier)
-        {
             return null;
-        }
 
         // 568910 commits date history, deletes the promises, and dispatches 545140 and 53DF80.
         int[] seats = [initiator, recipient];
-        foreach (var actor in new[]
-        {
-            asker,
-            responder
-        })
+
+        foreach (Actor actor in new[] { asker, responder })
         {
             actor.Status.RecordEvent(20, activityOutcomeTier, seats);
+
             if (activityOutcomeTier == GroupBestOutcome)
-            {
                 actor.Status.RecordEvent(21, 0, seats);
-            }
         }
+
         asker.Status.RemoveDate(recipient);
         responder.Status.RemoveDate(initiator);
+
         if (GetRules() is { } rules)
         {
             if (LoadActivityRelationships() is { } rows)
             {
-                var points = rows[PromisedDateRelationshipRow + activityOutcomeTier];
-                var towardAsker = _relationships[(recipient, initiator)];
-                rules.ApplyRelationshipValues(
-                    points,
-                    responder,
-                    asker,
-                    towardAsker,
-                    draw);
-                var towardResponder = _relationships[(initiator, recipient)];
-                rules.ApplyRelationshipValues(
-                    points,
-                    asker,
-                    responder,
-                    towardResponder,
-                    draw);
+                int[] points = rows[PromisedDateRelationshipRow + activityOutcomeTier];
+                CampusSocialRelation towardAsker = _relationships[(recipient, initiator)];
+                rules.ApplyRelationshipValues(points, responder, asker, towardAsker, draw);
+                CampusSocialRelation towardResponder = _relationships[(initiator, recipient)];
+                rules.ApplyRelationshipValues(points, asker, responder, towardResponder, draw);
             }
 
             int recipientMoodRow = PromisedDateMoodRow + activityOutcomeTier;
-            rules.ApplyTrainingMood(
-                recipientMoodRow,
-                responder,
-                draw);
+            rules.ApplyTrainingMood(recipientMoodRow, responder, draw);
             int initiatorMoodRow = PromisedDateMoodRow + activityOutcomeTier;
-            rules.ApplyTrainingMood(
-                initiatorMoodRow,
-                asker,
-                draw);
+            rules.ApplyTrainingMood(initiatorMoodRow, asker, draw);
         }
 
         return activityOutcomeTier;
     }
 
-    private CampusRomanceRules.Context RomanceContext(
-        Actor asker,
-        Actor responder,
-        ClassData details,
-        int roomId)
+    private CampusRomanceRules.Context RomanceContext(Actor asker, Actor responder, ClassData details, int roomId)
     {
         bool topLove = IsHighestLove(responder.Seat, asker.Seat);
-        bool recipientHasNoClubmates = true;
-        bool recipientHasMutuallyNeutralClubmate = false;
-        bool recipientHasMutuallyHostileClubmate = false;
-        foreach (var peer in _actors.Values)
+        var recipientHasNoClubmates = true;
+        var recipientHasMutuallyNeutralClubmate = false;
+        var recipientHasMutuallyHostileClubmate = false;
+
+        foreach (Actor peer in _actors.Values)
         {
             if (peer.Seat == responder.Seat || peer.Club != responder.Club)
                 continue;
 
             recipientHasNoClubmates = false;
+
             if (!recipientHasMutuallyNeutralClubmate)
                 recipientHasMutuallyNeutralClubmate = Neutral(responder.Seat, peer.Seat) && Neutral(peer.Seat, responder.Seat);
+
             if (!recipientHasMutuallyHostileClubmate)
                 recipientHasMutuallyHostileClubmate = Hostile(responder.Seat, peer.Seat) && Hostile(peer.Seat, responder.Seat);
+
             if (recipientHasMutuallyNeutralClubmate && recipientHasMutuallyHostileClubmate)
                 break;
         }
 
-        bool initiatorIsDatePartner = false;
-        bool recipientHasOtherDatePartner = false;
-        bool recipientStronglyLovesOrLikesOtherDatePartner = false;
+        var initiatorIsDatePartner = false;
+        var recipientHasOtherDatePartner = false;
+        var recipientStronglyLovesOrLikesOtherDatePartner = false;
+
         foreach (int seat in responder.Status.DatePartners)
         {
             if (seat == asker.Seat)
@@ -567,66 +362,48 @@ internal sealed partial class CampusSocialState
                 recipientHasOtherDatePartner = true;
                 recipientStronglyLovesOrLikesOtherDatePartner |= RelationshipLevel(responder.Seat, seat, 0) == 0 || RelationshipLevel(responder.Seat, seat, 1) == 0;
             }
+
             if (initiatorIsDatePartner && recipientStronglyLovesOrLikesOtherDatePartner)
                 break;
         }
-        bool recipientHasFormalLover = _actors.Keys.Any(
-            responder.HasLover);
-        bool initiatorHasFormalLover = _actors.Keys.Any(
-            asker.HasLover);
+
+        bool recipientHasFormalLover = _actors.Keys.Any(responder.HasLover);
+        bool initiatorHasFormalLover = _actors.Keys.Any(asker.HasLover);
         bool inRecipientClubRoom = roomId == CampusSchedule.ClubRoomId(responder.Seat, details);
 
-        return new(
-            TopLove: topLove,
-            NoClubmates: recipientHasNoClubmates,
-            NeutralClubmate: recipientHasMutuallyNeutralClubmate,
-            HostileClubmate: recipientHasMutuallyHostileClubmate,
-            IsDatePartner: initiatorIsDatePartner,
-            HasOtherDatePartner: recipientHasOtherDatePartner,
-            LovesOrLikesOtherDatePartner: recipientStronglyLovesOrLikesOtherDatePartner,
-            RecipientHasLover: recipientHasFormalLover,
-            InitiatorHasLover: initiatorHasFormalLover,
-            InRecipientClubRoom: inRecipientClubRoom,
-            CycleDay: details.CycleDay,
-            Weekday: details.Weekday);
+        return new CampusRomanceRules.Context(topLove, recipientHasNoClubmates, recipientHasMutuallyNeutralClubmate, recipientHasMutuallyHostileClubmate, initiatorIsDatePartner, recipientHasOtherDatePartner, recipientStronglyLovesOrLikesOtherDatePartner, recipientHasFormalLover, initiatorHasFormalLover, inRecipientClubRoom, details.CycleDay, details.Weekday);
 
-        bool Neutral(int ownerSeat, int targetSeat)
-        {
-            return RelationshipLevel(ownerSeat, targetSeat, 0) == 2 && RelationshipLevel(ownerSeat, targetSeat, 1) == 2;
-        }
+        bool Neutral(int ownerSeat, int targetSeat) => RelationshipLevel(ownerSeat, targetSeat, 0) == 2 && RelationshipLevel(ownerSeat, targetSeat, 1) == 2;
 
-        bool Hostile(int ownerSeat, int targetSeat)
-        {
-            return RelationshipLevel(ownerSeat, targetSeat, 2) == 0 || RelationshipLevel(ownerSeat, targetSeat, 3) == 0;
-        }
+        bool Hostile(int ownerSeat, int targetSeat) => RelationshipLevel(ownerSeat, targetSeat, 2) == 0 || RelationshipLevel(ownerSeat, targetSeat, 3) == 0;
     }
 
     internal static void RecordDate(Actor asker, Actor responder)
     {
-        asker.Status.AddDate(responder.Seat, outgoing: true);
-        responder.Status.AddDate(asker.Seat, outgoing: false);
+        asker.Status.AddDate(responder.Seat, true);
+        responder.Status.AddDate(asker.Seat, false);
     }
 
     // 455760 records the ordinary outcomes, and 45B360 updates club membership after recruitment.
-    private static void ApplyRomanceOutcome(
-        int actionId,
-        int response,
-        Actor asker,
-        Actor responder)
+    private static void ApplyRomanceOutcome(int actionId, int response, Actor asker, Actor responder)
     {
         switch (actionId)
         {
             case (int)CampusAction.RecruitToClub when response == (int)CampusResponse.Accepted:
                 responder.Club = asker.Club;
+
                 break;
             case (int)CampusAction.InviteOnDate when response == (int)CampusResponse.Accepted:
                 RecordDate(asker, responder);
+
                 break;
             case (int)CampusAction.AskToBeLovers:
                 ApplyLoverResponse(response, asker, responder);
+
                 break;
             case (int)CampusAction.BreakUp when response == (int)CampusResponse.Accepted:
                 EndRomance(asker, responder);
+
                 break;
             case (int)CampusAction.RecruitToClub:
             case (int)CampusAction.InviteOnDate:
@@ -639,16 +416,9 @@ internal sealed partial class CampusSocialState
 
         static void ApplyLoverResponse(int response, Actor asker, Actor responder)
         {
-            asker.Status.RecordEvent(
-                73,
-                response,
-                asker.Seat,
-                responder.Seat);
-            responder.Status.RecordEvent(
-                73,
-                response,
-                asker.Seat,
-                responder.Seat);
+            asker.Status.RecordEvent(73, response, asker.Seat, responder.Seat);
+            responder.Status.RecordEvent(73, response, asker.Seat, responder.Seat);
+
             if (response == (int)CampusResponse.Accepted)
             {
                 Join(asker, responder.Seat);
@@ -672,16 +442,13 @@ internal sealed partial class CampusSocialState
         static void Join(Actor actor, int partner)
         {
             // 51A240 looks for the partner in breakup history before incrementing this counter.
-            if (!actor.Status.Events(6).Any(
-                breakupEvent =>
-                {
-                    byte partnerSeatByte = (byte)partner;
-
-                    return breakupEvent.Seats.Contains(partnerSeatByte);
-                }))
+            if (!actor.Status.Events(6).Any(breakupEvent =>
             {
+                var partnerSeatByte = (byte)partner;
+
+                return breakupEvent.Seats.Contains(partnerSeatByte);
+            }))
                 actor.Status.IncrementRomanceCounter(RomanceJoinedCounter);
-            }
 
             actor.SetRomanceLover(partner, true);
         }
@@ -692,15 +459,15 @@ internal sealed partial class CampusSocialState
         if (!_loadedRomance)
         {
             _loadedRomance = true;
+
             try
             {
-                _romance = CampusRomanceRules.Load(
-                    _read);
+                _romance = CampusRomanceRules.Load(_read);
             }
             catch (Exception error) when (error is IOException or InvalidDataException)
             {
-                string loadWarningMessage = $"Could not load the original romance response table. {error.Message}";
-                Godot.GD.PushWarning(loadWarningMessage);
+                var loadWarningMessage = $"Could not load the original romance response table. {error.Message}";
+                GD.PushWarning(loadWarningMessage);
             }
         }
 
@@ -709,7 +476,6 @@ internal sealed partial class CampusSocialState
 
     internal sealed partial class Actor
     {
-
         internal void RecordMissedDateOpinion(int missedPartnerSeat)
         {
             // 5215B0 sets the grievance source for the remaining incoming date.
@@ -719,12 +485,11 @@ internal sealed partial class CampusSocialState
 
         internal void SetRomanceLover(int loverSeat, bool lover)
         {
-            var previous = ReadLoverProgress(loverSeat);
-            _lovers[loverSeat] = lover ? new(1, previous.DayWord) : default;
-            if ((previous.Flag != 0) != lover)
+            LoverProgress previous = ReadLoverProgress(loverSeat);
+            _lovers[loverSeat] = lover ? new LoverProgress(1, previous.DayWord) : default;
+
+            if (previous.Flag != 0 != lover)
                 InvalidateActivityOpinion(loverSeat);
         }
-
-
     }
 }

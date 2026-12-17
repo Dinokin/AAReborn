@@ -5,65 +5,29 @@ namespace AAReborn.Gameplay.Campus;
 
 // Static transcription of AA2Play.exe jsCAmbienceCtrl (00567490..00567D80).
 // The numeric flags deliberately retain native names where their full semantics are unconfirmed.
-internal sealed record CampusMusicOccupant(
-    int Seat,
-    int Room,
-    int Mood,
-    int PopularityTier,
-    int AiState = CampusMusicRules.IdleAiState,
-    int Action = (int)CampusAction.None,
-    bool IsEncounterActive = false,
-    int? FirstRelationshipKindToPlayer = null);
+internal sealed record CampusMusicOccupant(int Seat, int Room, int Mood, int PopularityTier, int AiState = CampusMusicRules.IdleAiState, int Action = (int)CampusAction.None, bool IsEncounterActive = false, int? FirstRelationshipKindToPlayer = null);
 
-internal sealed record CampusMusicSnapshot(
-    int PlayerSeat,
-    int PlayerRoom,
-    bool PlayerFemale,
-    IReadOnlyList<CampusMusicOccupant> Occupants)
+internal sealed record CampusMusicSnapshot(int PlayerSeat, int PlayerRoom, bool PlayerFemale, IReadOnlyList<CampusMusicOccupant> Occupants)
 {
-    internal int PlayerAiState
-    {
-        get; init;
-    }
-    internal int PlayerAction
-    {
-        get;
-        init;
-    } = (int)CampusAction.None;
-    internal bool IsPlayerEncounterActive
-    {
-        get; init;
-    }
-    internal bool IsEncounterForced
-    {
-        get; init;
-    }
-    internal bool ForceMoodSix
-    {
-        get; init;
-    }
-    internal bool PlayerAnimationLocked
-    {
-        get; init;
-    }
-    internal int CurrentTrack
-    {
-        get;
-        init;
-    } = CampusMusicRules.DefaultTrack;
-    internal int PendingTrack
-    {
-        get;
-        init;
-    } = CampusMusicRules.NoTrack;
-    internal bool IsPlaying
-    {
-        get; init;
-    }
-    internal bool TransitionPending
-    {
-        get; init;
-    }
+    internal int PlayerAiState { get; init; }
+
+    internal int PlayerAction { get; init; } = (int)CampusAction.None;
+
+    internal bool IsPlayerEncounterActive { get; init; }
+
+    internal bool IsEncounterForced { get; init; }
+
+    internal bool ForceMoodSix { get; init; }
+
+    internal bool PlayerAnimationLocked { get; init; }
+
+    internal int CurrentTrack { get; init; } = CampusMusicRules.DefaultTrack;
+
+    internal int PendingTrack { get; init; } = CampusMusicRules.NoTrack;
+
+    internal bool IsPlaying { get; init; }
+
+    internal bool TransitionPending { get; init; }
 }
 
 internal enum CampusMusicReason
@@ -80,17 +44,10 @@ internal enum CampusMusicReason
     SingleRelationship = 9,
     PrivateRoomAlone = 10,
     UnlockedPlayerAlone = 11,
-    RestartCurrent = 12,
+    RestartCurrent = 12
 }
 
-internal sealed record CampusMusicSelection(
-    int Score,
-    int Category,
-    int TrackId,
-    int? ImmediateTrack,
-    bool SuppressEvaluation,
-    CampusMusicReason Reason);
-
+internal sealed record CampusMusicSelection(int Score, int Category, int TrackId, int? ImmediateTrack, bool SuppressEvaluation, CampusMusicReason Reason);
 internal readonly record struct CampusMusicRequest(int TrackId, uint FadeMilliseconds);
 internal readonly record struct CampusMusicPlayback(int CurrentTrack, int PendingTrack, bool IsPlaying, bool TransitionPending);
 
@@ -125,31 +82,29 @@ internal static class CampusMusicRules
     private const int FemaleShowerStallRoom = 46;
     private const int FemaleToiletStallRoom = 48;
     private const int DislikeRelationshipAxis = 2;
+
     private const int HateRelationshipAxis = 3;
+
     // 00567794: raw jump-table targets; 0056746C: category-to-track dispatch.
     private static readonly int[] MoodCategories = [2, 7, 5, 5, 3, 4, 0, 1, 6];
     private static readonly int[] CategoryTracks = [5, 6, 0, 3, 4, 2, 7, 1];
 
-    internal static int CategoryForMood(int mood)
-    {
-        return (uint)mood < MoodCount ? MoodCategories[mood] : EmptyRoomCategory;
-    }
+    internal static int CategoryForMood(int mood) => (uint)mood < MoodCount ? MoodCategories[mood] : EmptyRoomCategory;
 
     internal static CampusMusicSelection Resolve(CampusMusicSnapshot snapshot)
     {
-        int[] scores = new int[MoodCount];
-        int otherOccupantCount = 0;
-        bool fight = false;
-        bool roomHasActiveContest = false;
-        bool roomHasActiveEncounter = false;
-        bool teacherMood = false;
+        var scores = new int[MoodCount];
+        var otherOccupantCount = 0;
+        var fight = false;
+        var roomHasActiveContest = false;
+        var roomHasActiveEncounter = false;
+        var teacherMood = false;
         int? firstRelationship = null;
-        foreach (var occupant in snapshot.Occupants)
+
+        foreach (CampusMusicOccupant occupant in snapshot.Occupants)
         {
             if (occupant.Seat == snapshot.PlayerSeat || occupant.Room != snapshot.PlayerRoom)
-            {
                 continue;
-            }
 
             otherOccupantCount++;
             firstRelationship = occupant.FirstRelationshipKindToPlayer;
@@ -157,30 +112,29 @@ internal static class CampusMusicRules
             roomHasActiveContest |= occupant.AiState == ExecutingAiState && occupant.Action is ContestConversationAction or ContestEncounterAction;
             roomHasActiveEncounter |= occupant.IsEncounterActive;
             int effectiveMood = snapshot.ForceMoodSix ? ForcedMood : occupant.Mood;
+
             if ((uint)effectiveMood >= scores.Length)
-            {
                 throw new ArgumentOutOfRangeException(nameof(snapshot), "Native mood must be in 0..8.");
-            }
 
             scores[effectiveMood] = unchecked(scores[effectiveMood] + occupant.PopularityTier + 1);
             teacherMood |= occupant.Seat == TeacherSeat && effectiveMood is not (EnergeticMood or EmbarrassedMood or ForcedMood);
         }
+
         // The native comparator uses only a strict signed score comparison; its nine-item
         // insertion-sort preserves ascending input axis order for equal scores.
-        int winner = 0;
-        for (int moodAxis = 1; moodAxis < scores.Length; moodAxis++)
+        var winner = 0;
+
+        for (var moodAxis = 1; moodAxis < scores.Length; moodAxis++)
         {
             if (scores[moodAxis] > scores[winner])
-            {
                 winner = moodAxis;
-            }
         }
 
         int category = CategoryForMood(winner);
         int? immediate = null;
-        bool suppressed = snapshot.PlayerRoom == KaraokeRoom ||
-            snapshot.PlayerAction is TogetherForeverAction or MurderAction;
+        bool suppressed = snapshot.PlayerRoom == KaraokeRoom || snapshot.PlayerAction is TogetherForeverAction or MurderAction;
         CampusMusicReason reason = suppressed ? CampusMusicReason.EvaluationSuppressed : CampusMusicReason.RoomMood;
+
         if (!suppressed)
         {
             if (snapshot.IsPlayerEncounterActive || snapshot.IsEncounterForced)
@@ -245,13 +199,8 @@ internal static class CampusMusicRules
             }
         }
 
-        return new(scores[winner], category, immediate ?? CategoryTracks[category], immediate, suppressed, reason);
+        return new CampusMusicSelection(scores[winner], category, immediate ?? CategoryTracks[category], immediate, suppressed, reason);
     }
 
-    internal static bool IsOppositeGenderPrivateRoom(int room, bool female)
-    {
-        return female
-        ? room is (int)CampusRoom.MaleLockerRoom or (int)CampusRoom.MaleShower or (int)CampusRoom.MaleRestroom or MaleShowerStallRoom or MaleToiletStallRoom
-        : room is (int)CampusRoom.FemaleLockerRoom or (int)CampusRoom.FemaleShower or (int)CampusRoom.FemaleRestroom or FemaleShowerStallRoom or FemaleToiletStallRoom;
-    }
+    internal static bool IsOppositeGenderPrivateRoom(int room, bool female) => female ? room is (int)CampusRoom.MaleLockerRoom or (int)CampusRoom.MaleShower or (int)CampusRoom.MaleRestroom or MaleShowerStallRoom or MaleToiletStallRoom : room is (int)CampusRoom.FemaleLockerRoom or (int)CampusRoom.FemaleShower or (int)CampusRoom.FemaleRestroom or FemaleShowerStallRoom or FemaleToiletStallRoom;
 }

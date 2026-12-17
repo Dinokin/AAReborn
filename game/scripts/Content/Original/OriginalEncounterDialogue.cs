@@ -16,7 +16,7 @@ internal static class OriginalEncounterDialogue
 
     internal static OriginalDialogueRow ReadScript(byte[]? table, int rowIndex)
     {
-        var columns = OriginalTableFormat.ReadLines(table).Skip(rowIndex).FirstOrDefault()?.TrimEnd('\0').Split('\t');
+        string[]? columns = OriginalTableFormat.ReadLines(table).Skip(rowIndex).FirstOrDefault()?.TrimEnd('\0').Split('\t');
 
         return OriginalDialogueLines.ReadEncounterRow(columns ?? []);
     }

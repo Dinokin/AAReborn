@@ -27,20 +27,10 @@ internal static class CampusWorldCheckpointFormat
         WriteOptional(writer, checkpoint.PairedGesture, WritePairedGesture);
     }
 
-    internal static CampusWorldCheckpoint Read(BinaryReader reader, CampusPeriod period)
+    internal static CampusWorldCheckpoint Read(BinaryReader reader, CampusPeriod period) => new(new CampusSchoolDayCheckpoint(period, ReadSeatMap(reader, ReadStudent)), ReadPlayerTravel(reader), ReadSeatMap(reader, ReadMotion), ReadSeatMap(reader, ReadRoomPoint))
     {
-        return new(new(period, ReadSeatMap(reader, ReadStudent)), ReadPlayerTravel(reader), ReadSeatMap(reader, ReadMotion), ReadSeatMap(reader, ReadRoomPoint))
-        {
-            PlayerLocation = ReadLocation(reader),
-            RosterOrder = ReadList(reader, ReadSeat, ClassData.SeatCount),
-            Locations = ReadSeatMap(reader, ReadLocation),
-            PreservedPlayerPosition = ReadNullable(reader, ReadVector),
-            PendingArrivals = ReadSeatMap(reader, ReadTime),
-            ArrivalPlayerRoom = ReadRoom(reader),
-            SundayReturnees = ReadSeatMap(reader, ReadInt),
-            PairedGesture = ReadOptional(reader, ReadPairedGesture)
-        };
-    }
+        PlayerLocation = ReadLocation(reader), RosterOrder = ReadList(reader, ReadSeat, ClassData.SeatCount), Locations = ReadSeatMap(reader, ReadLocation), PreservedPlayerPosition = ReadNullable(reader, ReadVector), PendingArrivals = ReadSeatMap(reader, ReadTime), ArrivalPlayerRoom = ReadRoom(reader), SundayReturnees = ReadSeatMap(reader, ReadInt), PairedGesture = ReadOptional(reader, ReadPairedGesture)
+    };
 
     internal static void WritePeriod(BinaryWriter writer, CampusPeriodCheckpoint checkpoint)
     {
@@ -49,10 +39,7 @@ internal static class CampusWorldCheckpointFormat
         WriteNullable(writer, checkpoint.SkipDestination, static (output, period) => output.Write((int)period));
     }
 
-    internal static CampusPeriodCheckpoint ReadPeriod(BinaryReader reader)
-    {
-        return new(ReadTime(reader), ReadTime(reader), ReadNullable(reader, ReadEnum<CampusPeriod>));
-    }
+    internal static CampusPeriodCheckpoint ReadPeriod(BinaryReader reader) => new(ReadTime(reader), ReadTime(reader), ReadNullable(reader, ReadEnum<CampusPeriod>));
 
     internal static void WriteSchoolDay(BinaryWriter writer, CampusSchoolDayCheckpoint day)
     {
@@ -60,10 +47,7 @@ internal static class CampusWorldCheckpointFormat
         WriteMap(writer, day.Students, WriteStudent);
     }
 
-    internal static CampusSchoolDayCheckpoint ReadSchoolDay(BinaryReader reader)
-    {
-        return new(ReadEnum<CampusPeriod>(reader), ReadSeatMap(reader, ReadStudent));
-    }
+    internal static CampusSchoolDayCheckpoint ReadSchoolDay(BinaryReader reader) => new(ReadEnum<CampusPeriod>(reader), ReadSeatMap(reader, ReadStudent));
 
     private static void WriteStudent(BinaryWriter writer, CampusStudentCheckpoint student)
     {
@@ -77,17 +61,7 @@ internal static class CampusWorldCheckpointFormat
         writer.Write(student.OutingAbsent);
     }
 
-    private static CampusStudentCheckpoint ReadStudent(BinaryReader reader)
-    {
-        return new(ReadEnum<WardrobeSlot>(reader), ReadEnum<ClothingPreviewState>(reader), ReadStudentRoom(reader))
-        {
-            Skirt = ReadNullable(reader, ReadInt),
-            Ready = reader.ReadBoolean(),
-            Bag = reader.ReadBoolean(),
-            VisitedClassroom = reader.ReadBoolean(),
-            OutingAbsent = reader.ReadBoolean()
-        };
-    }
+    private static CampusStudentCheckpoint ReadStudent(BinaryReader reader) => new(ReadEnum<WardrobeSlot>(reader), ReadEnum<ClothingPreviewState>(reader), ReadStudentRoom(reader)) { Skirt = ReadNullable(reader, ReadInt), Ready = reader.ReadBoolean(), Bag = reader.ReadBoolean(), VisitedClassroom = reader.ReadBoolean(), OutingAbsent = reader.ReadBoolean() };
 
     private static int ReadStudentRoom(BinaryReader reader)
     {
@@ -117,16 +91,7 @@ internal static class CampusWorldCheckpointFormat
     {
         var travel = new CampusPlayerTravelCheckpoint(ReadList(reader, ReadRoom), ReadList(reader, ReadVector), ReadControllerMotion(reader))
         {
-            ExitFrame = ReadOptional(reader, static input => input.ReadString()),
-            ApproachGoal = ReadNullable(reader, ReadVector),
-            PursuitRefresh = ReadTime(reader),
-            Arriving = reader.ReadBoolean(),
-            AdvanceRequested = reader.ReadBoolean(),
-            PursuitSeat = ReadNullable(reader, ReadSeat),
-            QueuedPursuitSeat = ReadNullable(reader, ReadSeat),
-            ActivityDestination = ReadNullable(reader, ReadRoom),
-            DismissalDestination = ReadNullable(reader, ReadRoom),
-            WalkInsideOnArrival = reader.ReadBoolean()
+            ExitFrame = ReadOptional(reader, static input => input.ReadString()), ApproachGoal = ReadNullable(reader, ReadVector), PursuitRefresh = ReadTime(reader), Arriving = reader.ReadBoolean(), AdvanceRequested = reader.ReadBoolean(), PursuitSeat = ReadNullable(reader, ReadSeat), QueuedPursuitSeat = ReadNullable(reader, ReadSeat), ActivityDestination = ReadNullable(reader, ReadRoom), DismissalDestination = ReadNullable(reader, ReadRoom), WalkInsideOnArrival = reader.ReadBoolean()
         };
 
         if (travel.ExitFrame is not null && travel.Rooms.Count == 0)
@@ -146,17 +111,7 @@ internal static class CampusWorldCheckpointFormat
         writer.Write((int)motion.EyeExpression);
     }
 
-    private static CampusActorMotion ReadMotion(BinaryReader reader)
-    {
-        return new(reader.ReadBoolean(), reader.ReadBoolean())
-        {
-            Action = reader.ReadInt32(),
-            Partner = ReadMotionPartner(reader),
-            Gesture = ReadNullable(reader, ReadEnum<CampusGesture>),
-            Rate = ReadRate(reader),
-            EyeExpression = ReadEnum<CampusEyeExpression>(reader)
-        };
-    }
+    private static CampusActorMotion ReadMotion(BinaryReader reader) => new(reader.ReadBoolean(), reader.ReadBoolean()) { Action = reader.ReadInt32(), Partner = ReadMotionPartner(reader), Gesture = ReadNullable(reader, ReadEnum<CampusGesture>), Rate = ReadRate(reader), EyeExpression = ReadEnum<CampusEyeExpression>(reader) };
 
     private static int ReadMotionPartner(BinaryReader reader)
     {
@@ -172,10 +127,7 @@ internal static class CampusWorldCheckpointFormat
         writer.Write(motion.Rate);
     }
 
-    private static CampusControllerMotion ReadControllerMotion(BinaryReader reader)
-    {
-        return new(reader.ReadBoolean(), reader.ReadBoolean(), ReadRate(reader));
-    }
+    private static CampusControllerMotion ReadControllerMotion(BinaryReader reader) => new(reader.ReadBoolean(), reader.ReadBoolean(), ReadRate(reader));
 
     private static void WriteRoomPoint(BinaryWriter writer, CampusRoomPointReservation point)
     {
@@ -183,10 +135,7 @@ internal static class CampusWorldCheckpointFormat
         writer.Write(point.Anchor);
     }
 
-    private static CampusRoomPointReservation ReadRoomPoint(BinaryReader reader)
-    {
-        return new(ReadRoom(reader), reader.ReadString());
-    }
+    private static CampusRoomPointReservation ReadRoomPoint(BinaryReader reader) => new(ReadRoom(reader), reader.ReadString());
 
     private static void WritePairedGesture(BinaryWriter writer, CampusPairedGestureCheckpoint gesture)
     {
@@ -194,10 +143,7 @@ internal static class CampusWorldCheckpointFormat
         WritePairedActor(writer, gesture.Partner);
     }
 
-    private static CampusPairedGestureCheckpoint ReadPairedGesture(BinaryReader reader)
-    {
-        return new(ReadPairedActor(reader), ReadPairedActor(reader));
-    }
+    private static CampusPairedGestureCheckpoint ReadPairedGesture(BinaryReader reader) => new(ReadPairedActor(reader), ReadPairedActor(reader));
 
     private static void WritePairedActor(BinaryWriter writer, CampusPairedActorCheckpoint actor)
     {
@@ -206,24 +152,19 @@ internal static class CampusWorldCheckpointFormat
         writer.Write(actor.MatchesRoster);
     }
 
-    private static CampusPairedActorCheckpoint ReadPairedActor(BinaryReader reader)
-    {
-        return new(ReadSeat(reader), ReadLocation(reader), reader.ReadBoolean());
-    }
+    private static CampusPairedActorCheckpoint ReadPairedActor(BinaryReader reader) => new(ReadSeat(reader), ReadLocation(reader), reader.ReadBoolean());
 
     private static Dictionary<int, T> ReadSeatMap<T>(BinaryReader reader, Func<BinaryReader, T> read)
     {
-        var map = ReadMap(reader, read);
+        Dictionary<int, T> map = ReadMap(reader, read);
+
         if (!map.Keys.All(IsSeat))
             throw new InvalidDataException("Invalid checkpoint seat map.");
 
         return map;
     }
 
-    private static bool IsSeat(int seat)
-    {
-        return (uint)seat < ClassData.SeatCount;
-    }
+    private static bool IsSeat(int seat) => (uint)seat < ClassData.SeatCount;
 
     private static int ReadSeat(BinaryReader reader)
     {

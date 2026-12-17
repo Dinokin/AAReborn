@@ -6,14 +6,11 @@ internal sealed class NativeMusicTransition
 {
     private const uint DefaultDurationMilliseconds = 300;
     private const int NoTrack = -1;
-
-    private uint _elapsedMs;
     private uint _durationMs;
 
-    internal NativeMusicTransition(int initialTrack = NoTrack)
-    {
-        CurrentTrack = initialTrack;
-    }
+    private uint _elapsedMs;
+
+    internal NativeMusicTransition(int initialTrack = NoTrack) => CurrentTrack = initialTrack;
 
     internal int CurrentTrack { get; private set; }
     internal int QueuedTrack { get; private set; } = NoTrack;
@@ -49,7 +46,7 @@ internal sealed class NativeMusicTransition
 
         if (_durationMs != 0)
         {
-            var fraction = (double)_elapsedMs / _durationMs;
+            double fraction = (double)_elapsedMs / _durationMs;
             progress = Math.Clamp(fraction, 0, 1);
         }
 

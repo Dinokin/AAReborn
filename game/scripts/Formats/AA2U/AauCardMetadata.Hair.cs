@@ -12,31 +12,31 @@ internal sealed partial class AauCardMetadata
 
     internal IReadOnlyDictionary<int, AauExtraHair[]> ExtraHairByPart => _extraHair;
 
-    internal IReadOnlyList<AauExtraHair> ExtraHair(int kind)
-    {
-        return _extraHair.GetValueOrDefault(kind) ?? [];
-    }
+    internal IReadOnlyList<AauExtraHair> ExtraHair(int kind) => _extraHair.GetValueOrDefault(kind) ?? [];
 
     private void ReadExtraHair(BinaryReader reader, int kind, int start)
     {
-        var count = ReadCount(reader);
+        int count = ReadCount(reader);
+
         if (SkipAppearance || _extraHairEdits is not null)
         {
             Skip(reader, count * ExtraHairRecordBytes);
+
             if (!SkipAppearance && _extraHairEdits?.ContainsKey(kind) == true)
-                _extraHairBlocks!.Add(new(start, (int)reader.BaseStream.Position));
+                _extraHairBlocks!.Add(new TagRange(start, (int)reader.BaseStream.Position));
 
             return;
         }
 
         var parts = new AauExtraHair[count];
+
         for (var index = 0; index < count; index++)
         {
             // AAUnlimited selects the hair kind from the enclosing tag.
             reader.ReadByte();
-            var slot = reader.ReadByte();
-            var flip = reader.ReadByte();
-            var adjustment = reader.ReadByte();
+            byte slot = reader.ReadByte();
+            byte flip = reader.ReadByte();
+            byte adjustment = reader.ReadByte();
             parts[index] = new AauExtraHair(slot, flip, adjustment);
         }
 
@@ -45,29 +45,33 @@ internal sealed partial class AauCardMetadata
 
     internal static byte[] WriteExtraHair(ReadOnlyMemory<byte> chunk, ImmutableDictionary<int, ImmutableArray<AauExtraHair>> edits)
     {
-        var metadata = chunk.IsEmpty ? NewMetadata() : chunk[TagPrefixBytes..^TagBytes];
+        ReadOnlyMemory<byte> metadata = chunk.IsEmpty ? NewMetadata() : chunk[TagPrefixBytes..^TagBytes];
         var parsed = new AauCardMetadata { _extraHairEdits = edits, _extraHairBlocks = [] };
         parsed.ReadMetadata(metadata);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        int copied = 0;
-        foreach (var block in parsed._extraHairBlocks)
+        var copied = 0;
+
+        foreach (TagRange block in parsed._extraHairBlocks)
         {
             writer.Write(metadata.Span[copied..block.Start]);
             copied = block.End;
         }
 
         writer.Write(metadata.Span[copied..parsed._parsedEnd]);
+
         for (byte part = 0; part < AauExtraHair.PartCount; part++)
         {
-            if (!edits.TryGetValue(part, out var layers) || layers.IsEmpty)
+            if (!edits.TryGetValue(part, out ImmutableArray<AauExtraHair> layers) || layers.IsEmpty)
                 continue;
+
             if (layers.Length > MaximumRows)
                 throw new InvalidDataException("Too many extra hair layers on this card.");
 
             writer.Write((uint)MetadataTag.HrA0 + part);
             writer.Write(layers.Length);
-            foreach (var layer in layers)
+
+            foreach (AauExtraHair layer in layers)
             {
                 writer.Write(part);
                 writer.Write(layer.Slot);
@@ -75,6 +79,7 @@ internal sealed partial class AauCardMetadata
                 writer.Write(layer.Adjustment);
             }
         }
+
         writer.Write(metadata.Span[parsed._parsedEnd..]);
 
         return CreateMetadataChunk(stream.GetBuffer().AsSpan(0, (int)stream.Length));

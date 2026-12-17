@@ -16,6 +16,7 @@ public partial class CreatorScreen
     private void BuildModules()
     {
         IReadOnlyList<AauModule> attachments;
+
         try
         {
             attachments = Document.Programs.Modules;
@@ -23,12 +24,13 @@ public partial class CreatorScreen
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
         {
             Hint("This card's AA2U module data cannot be edited.");
+
             return;
         }
 
-        var details = CreateModuleDetails();
+        RichTextLabel details = CreateModuleDetails();
         Text(_properties, "Attached modules");
-        var attached = ModuleList("Attached modules", AttachedModuleListHeight);
+        ItemList attached = ModuleList("Attached modules", AttachedModuleListHeight);
         attached.AccessibilityDescription = "Double-click or press Delete to remove a module.";
         RefreshAttached(attachments);
         attached.ItemSelected += SelectAttached;
@@ -38,6 +40,7 @@ public partial class CreatorScreen
 
         Text(_properties, "Available modules");
         IReadOnlyList<AauModule> library;
+
         try
         {
             library = AauModuleFiles.ReadInstalled(Assets.DataDirectory);
@@ -46,25 +49,22 @@ public partial class CreatorScreen
         {
             Hint("Could not read installed AA2U modules.");
             _properties.AddChild(details);
+
             return;
         }
+
         if (library.Count == 0)
         {
             Hint("Place AA2U module files in override/module.");
             _properties.AddChild(details);
+
             return;
         }
 
-        var filter = new LineEdit
-        {
-            Name = "ModuleFilter",
-            AccessibilityName = "Filter modules",
-            PlaceholderText = "Filter modules",
-            CustomMinimumSize = new(0, CreatorControlHeight)
-        };
+        var filter = new LineEdit { Name = "ModuleFilter", AccessibilityName = "Filter modules", PlaceholderText = "Filter modules", CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
         _properties.AddChild(filter);
 
-        var available = ModuleList("Available modules", AvailableModuleListHeight);
+        ItemList available = ModuleList("Available modules", AvailableModuleListHeight);
         available.AccessibilityDescription = "Double-click or press Enter to attach a module.";
         _properties.AddChild(details);
         var matches = new List<AauModule>();
@@ -81,7 +81,8 @@ public partial class CreatorScreen
 
             available.Clear();
             matches.Clear();
-            foreach (var module in library)
+
+            foreach (AauModule module in library)
             {
                 if (!module.Name.Contains(query, StringComparison.OrdinalIgnoreCase) && !module.Description.Contains(query, StringComparison.OrdinalIgnoreCase))
                     continue;
@@ -124,9 +125,9 @@ public partial class CreatorScreen
             if (_moduleVariables?.Index == index)
                 return;
 
-            var programs = Document.Programs;
-            var embedded = programs.Modules[index];
-            var effective = AauModuleFiles.Find(Assets.DataDirectory, embedded.Name) ?? embedded;
+            AauModuleCardData programs = Document.Programs;
+            AauModule embedded = programs.Modules[index];
+            AauModule effective = AauModuleFiles.Find(Assets.DataDirectory, embedded.Name) ?? embedded;
             OpenModuleVariables(attached, index, effective, programs.Globals);
         }
 
@@ -140,7 +141,7 @@ public partial class CreatorScreen
             if (!available.IsItemSelectable((int)index))
                 return;
 
-            var module = matches[(int)index];
+            AauModule module = matches[(int)index];
             EditModules(document => document.AddModule(module));
         }
 
@@ -148,10 +149,11 @@ public partial class CreatorScreen
         {
             int index = input switch
             {
-                InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: true } click => attached.GetItemAtPosition(click.Position, exact: true),
+                InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: true } click => attached.GetItemAtPosition(click.Position, true),
                 InputEventKey { Keycode: Key.Delete, Pressed: true, Echo: false } => attached.GetSelectedItems().FirstOrDefault(-1),
                 _ => -1
             };
+
             if (index < 0 || !attached.IsItemSelectable(index))
                 return;
 
@@ -162,11 +164,13 @@ public partial class CreatorScreen
         void RefreshAttached(IReadOnlyList<AauModule> modules)
         {
             CloseModuleVariables();
+
             if (attached.GetSelectedItems().Length > 0)
                 ShowModuleDetails(details, null);
 
             attached.Clear();
-            foreach (var module in modules)
+
+            foreach (AauModule module in modules)
                 AddModuleRow(attached, module);
 
             if (modules.Count == 0)
@@ -190,12 +194,7 @@ public partial class CreatorScreen
 
     private ItemList ModuleList(string name, int height)
     {
-        var list = new ItemList
-        {
-            AccessibilityName = name,
-            CustomMinimumSize = new(0, height),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
-        };
+        var list = new ItemList { AccessibilityName = name, CustomMinimumSize = new Vector2(0, height), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _properties.AddChild(list);
 
         return list;
@@ -203,16 +202,8 @@ public partial class CreatorScreen
 
     private static RichTextLabel CreateModuleDetails()
     {
-        var details = new RichTextLabel
-        {
-            Name = "ModuleDetails",
-            AccessibilityName = "Module details",
-            CustomMinimumSize = new(0, ModuleDetailsHeight),
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            SelectionEnabled = true,
-            FocusMode = FocusModeEnum.All
-        };
-        var panel = Box(SectionBody);
+        var details = new RichTextLabel { Name = "ModuleDetails", AccessibilityName = "Module details", CustomMinimumSize = new Vector2(0, ModuleDetailsHeight), AutowrapMode = TextServer.AutowrapMode.WordSmart, SelectionEnabled = true, FocusMode = FocusModeEnum.All };
+        StyleBoxFlat panel = Box(SectionBody);
         panel.SetContentMarginAll(PanelHorizontalMargin);
         details.AddThemeStyleboxOverride("normal", panel);
         details.AddThemeColorOverride("default_color", Muted);
@@ -225,6 +216,7 @@ public partial class CreatorScreen
     private static void ShowModuleDetails(RichTextLabel details, AauModule? module)
     {
         details.Clear();
+
         if (module is null)
         {
             details.AddText("Select a module to read its description.");

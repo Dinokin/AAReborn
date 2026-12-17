@@ -1,6 +1,7 @@
 import argparse
 from enum import StrEnum
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -34,7 +35,7 @@ def build(target, jobs, clean):
             os.environ.setdefault("ANDROID_HOME", str(Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk"))
         if not clean and not (engine / "thirdparty/swappy-frame-pacing/arm64-v8a/libswappy_static.a").is_file():
             run(sys.executable, "misc/scripts/install_swappy_android.py")
-        options.extend(["platform=android", "arch=arm64", "module_jolt_physics_enabled=no", "module_godot_physics_3d_enabled=yes", "swappy=yes"])
+        options.extend(["platform=android", "arch=arm64", "module_jolt_physics_enabled=yes", "module_godot_physics_3d_enabled=yes", "swappy=yes"])
     else:
         options.extend([f"platform={platform}", "arch=x86_64", "builtin_embree=no"])
         if windows:
@@ -60,12 +61,7 @@ def build(target, jobs, clean):
         run(sys.executable, "-m", "SCons", *options, "-c", "bin/obj/external/aareborn")
         return
 
-    patch = native / "skeleton.patch"
-    run("git", "apply", patch)
-    try:
-        run(sys.executable, "-m", "SCons", *options)
-    finally:
-        run("git", "apply", "--reverse", patch)
+    run(sys.executable, "-m", "SCons", *options)
 
     if target == Target.ANDROID:
         # Godot 4.8's SCons wrapper discards the Gradle exit code.
@@ -73,6 +69,10 @@ def build(target, jobs, clean):
         os.environ["PATH"] = os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"]))
         gradle = java / ("gradlew.bat" if windows else "gradlew")
         subprocess.run([gradle, "generateGodotMonoTemplates", "--quiet"], cwd=java, check=True)
+        library = Path("libs/release/godot-lib.template_release.aar")
+        installed = native.parent / "android/custom-4.8/build" / library
+        if installed.is_file():
+            shutil.copyfile(java / "app" / library, installed)
         return
 
     if windows:

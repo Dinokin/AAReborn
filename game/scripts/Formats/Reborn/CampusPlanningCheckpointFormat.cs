@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using AAReborn.Characters;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
@@ -37,21 +38,19 @@ internal static class CampusPlanningCheckpointFormat
     internal static NpcPlanner.PlanningCheckpoint Read(BinaryReader reader)
     {
         var input = new NpcPlanner.PlanningInputsCheckpoint(ReadCandidate(reader), ReadEnum<CampusPeriod>(reader), ReadCandidates(reader), ReadOptional(reader, ReadCandidates));
-        var world = ReadWorld(reader);
-        var preferences = NpcPlanner.UnpackPlanningFlags(reader.ReadBoolean(), reader.ReadUInt16());
+        CampusPlanningSocialCheckpoint world = ReadWorld(reader);
+        NpcPlanner.PlanningPreferences preferences = NpcPlanner.UnpackPlanningFlags(reader.ReadBoolean(), reader.ReadUInt16());
         var progress = new NpcPlanner.PlanningProgress(ReadCount(reader, MaximumWorkerSteps), ReadList(reader, ReadRoll, MaximumDraws), ReadNullable(reader, ReadByte), ReadEligibility(reader));
+
         if (!world.Details.Roster.ContainsKey(input.Actor.Seat) || !input.Candidates.All(IsInRoster) || input.Subjects?.All(IsInRoster) == false)
             throw new InvalidDataException("The pending NPC plan references a missing frozen actor.");
 
         if (progress.ScoreSteps == 0 || progress.Draws.Length == 0)
             throw new InvalidDataException("Invalid pending NPC planning phase.");
 
-        return new(input, world, preferences, progress);
+        return new NpcPlanner.PlanningCheckpoint(input, world, preferences, progress);
 
-        bool IsInRoster(NpcCandidate candidate)
-        {
-            return world.Details.Roster.ContainsKey(candidate.Seat);
-        }
+        bool IsInRoster(NpcCandidate candidate) => world.Details.Roster.ContainsKey(candidate.Seat);
     }
 
     private static void WriteWorld(BinaryWriter writer, CampusPlanningSocialCheckpoint world)
@@ -69,15 +68,9 @@ internal static class CampusPlanningCheckpointFormat
 
     private static CampusPlanningSocialCheckpoint ReadWorld(BinaryReader reader)
     {
-        var world = new CampusPlanningSocialCheckpoint(ReadFrozenClass(reader), ReadSocial(reader), ReadOptional(reader, CampusWorldCheckpointFormat.ReadSchoolDay), new(reader.ReadBoolean(), ReadNullable(reader, ReadInt)))
-        {
-            Activities = ReadMap(reader, ReadActivity),
-            ActorBaselines = ReadMap(reader, ReadActorBaseline),
-            StatusLinks = new(ReadList(reader, ReadHistoryLink), ReadList(reader, ReadSeat, ClassData.SeatCount))
-        };
+        var world = new CampusPlanningSocialCheckpoint(ReadFrozenClass(reader), ReadSocial(reader), ReadOptional(reader, CampusWorldCheckpointFormat.ReadSchoolDay), new CampusSocialState.PlanningPreferences(reader.ReadBoolean(), ReadNullable(reader, ReadInt))) { Activities = ReadMap(reader, ReadActivity), ActorBaselines = ReadMap(reader, ReadActorBaseline), StatusLinks = new CampusPlanningStatusLinks(ReadList(reader, ReadHistoryLink), ReadList(reader, ReadSeat, ClassData.SeatCount)) };
 
-        if (world.Activities.Count != world.Details.Roster.Count || world.ActorBaselines.Count != world.Details.Roster.Count ||
-            world.Activities.Keys.Any(MissingActor) || world.ActorBaselines.Keys.Any(MissingActor))
+        if (world.Activities.Count != world.Details.Roster.Count || world.ActorBaselines.Count != world.Details.Roster.Count || world.Activities.Keys.Any(MissingActor) || world.ActorBaselines.Keys.Any(MissingActor))
             throw new InvalidDataException("The pending NPC planner state does not match its frozen roster.");
 
         if (!world.Social.MatchesHistory(world.Details.Progress!))
@@ -85,26 +78,28 @@ internal static class CampusPlanningCheckpointFormat
 
         return world;
 
-        bool MissingActor(int seat)
-        {
-            return !world.Details.Roster.ContainsKey(seat);
-        }
+        bool MissingActor(int seat) => !world.Details.Roster.ContainsKey(seat);
     }
 
     private static void WriteFrozenClass(BinaryWriter writer, ClassData details)
     {
         byte[] native = ClassSaveFile.Write(details, 0);
+
         if (native.Length > MaximumClassBytes)
             throw new InvalidDataException("The pending NPC planner state is too large to save.");
 
         using var output = new MemoryStream();
-        using (var compression = new BrotliStream(output, CompressionLevel.Fastest, leaveOpen: true))
+
+        using (var compression = new BrotliStream(output, CompressionLevel.Fastest, true))
+        {
             compression.Write(native);
+        }
 
         writer.Write(native.Length);
         writer.Write((int)output.Length);
         writer.Write(output.GetBuffer(), 0, (int)output.Length);
-        foreach (var member in details.Roster.Values)
+
+        foreach (RosterMember member in details.Roster.Values)
             writer.Write(member.CharacterId.ToByteArray());
     }
 
@@ -113,9 +108,10 @@ internal static class CampusPlanningCheckpointFormat
         int nativeBytes = ReadCount(reader, MaximumClassBytes);
         int packedBytes = ReadCount(reader, MaximumClassBytes);
         var native = new byte[nativeBytes];
-        using var input = new MemoryStream(reader.ReadBytes(packedBytes), writable: false);
+        using var input = new MemoryStream(reader.ReadBytes(packedBytes), false);
         using var compression = new BrotliStream(input, CompressionMode.Decompress);
         compression.ReadExactly(native);
+
         if (compression.ReadByte() != -1)
             throw new InvalidDataException("The pending NPC class length does not match the saved data.");
 
@@ -129,20 +125,14 @@ internal static class CampusPlanningCheckpointFormat
         writer.Write(candidate.RequiresContactPursuit);
     }
 
-    private static NpcCandidate ReadCandidate(BinaryReader reader)
-    {
-        return new(ReadSeat(reader), ReadRoom(reader)) { RequiresContactPursuit = reader.ReadBoolean() };
-    }
+    private static NpcCandidate ReadCandidate(BinaryReader reader) => new(ReadSeat(reader), ReadRoom(reader)) { RequiresContactPursuit = reader.ReadBoolean() };
 
     private static void WriteCandidates(BinaryWriter writer, NpcCandidate[] candidates)
     {
         WriteList(writer, candidates, WriteCandidate);
     }
 
-    private static NpcCandidate[] ReadCandidates(BinaryReader reader)
-    {
-        return ReadList(reader, ReadCandidate, ClassData.SeatCount);
-    }
+    private static NpcCandidate[] ReadCandidates(BinaryReader reader) => ReadList(reader, ReadCandidate, ClassData.SeatCount);
 
     private static void WriteEligibility(BinaryWriter writer, NpcPlanner.Eligibility eligibility)
     {
@@ -150,7 +140,8 @@ internal static class CampusPlanningCheckpointFormat
         WriteList(writer, eligibility.Actions, WriteInt);
         WriteMap(writer, eligibility.Targets, WriteMask);
         writer.Write(eligibility.Topics.Count);
-        foreach (var (choice, mask) in eligibility.Topics)
+
+        foreach (((int Action, int Recipient) choice, uint mask) in eligibility.Topics)
         {
             writer.Write(choice.Action);
             writer.Write(choice.Recipient);
@@ -162,16 +153,21 @@ internal static class CampusPlanningCheckpointFormat
     {
         var eligibility = new NpcPlanner.Eligibility(reader.ReadBoolean());
         int actions = ReadCount(reader, MaximumActions);
-        for (int index = 0; index < actions; index++)
+
+        for (var index = 0; index < actions; index++)
             eligibility.Actions.Add(reader.ReadInt32());
 
         int targets = ReadCount(reader, MaximumActions);
-        for (int index = 0; index < targets; index++)
+
+        for (var index = 0; index < targets; index++)
+        {
             if (!eligibility.Targets.TryAdd(reader.ReadInt32(), ReadMask(reader)))
                 throw new InvalidDataException("Duplicate campus checkpoint entry.");
+        }
 
         int topics = ReadCount(reader, MaximumTopics);
-        for (int index = 0; index < topics; index++)
+
+        for (var index = 0; index < topics; index++)
             eligibility.Topics.Add((reader.ReadInt32(), ReadSeat(reader)), ReadMask(reader));
 
         return eligibility;
@@ -186,13 +182,7 @@ internal static class CampusPlanningCheckpointFormat
         WriteList(writer, actor.LoadedOpinionSeats, WriteInt);
     }
 
-    internal static CampusPlanningActorBaseline ReadActorBaseline(BinaryReader reader)
-    {
-        return new(reader.ReadBoolean(), ReadList(reader, ReadSeat, ClassData.SeatCount), ReadList(reader, ReadSeat, ClassData.SeatCount), ReadMap(reader, ReadRelationship))
-        {
-            LoadedOpinionSeats = ReadList(reader, ReadSeat, ClassData.SeatCount)
-        };
-    }
+    internal static CampusPlanningActorBaseline ReadActorBaseline(BinaryReader reader) => new(reader.ReadBoolean(), ReadList(reader, ReadSeat, ClassData.SeatCount), ReadList(reader, ReadSeat, ClassData.SeatCount), ReadMap(reader, ReadRelationship)) { LoadedOpinionSeats = ReadList(reader, ReadSeat, ClassData.SeatCount) };
 
     private static void WriteRelationship(BinaryWriter writer, RelationProgress relationship)
     {
@@ -204,14 +194,7 @@ internal static class CampusPlanningCheckpointFormat
         writer.Write(relationship.MaxCount);
     }
 
-    private static RelationProgress ReadRelationship(BinaryReader reader)
-    {
-        return new(ReadList(reader, ReadInt, RelationshipAxes), ReadList(reader, ReadInt), ReadList(reader, ReadInt, RelationshipAxes), ReadList(reader, ReadInt, RelationshipAxes))
-        {
-            TiedAxes = ReadList(reader, ReadInt, RelationshipAxes),
-            MaxCount = reader.ReadInt32()
-        };
-    }
+    private static RelationProgress ReadRelationship(BinaryReader reader) => new(ReadList(reader, ReadInt, RelationshipAxes), ReadList(reader, ReadInt), ReadList(reader, ReadInt, RelationshipAxes), ReadList(reader, ReadInt, RelationshipAxes)) { TiedAxes = ReadList(reader, ReadInt, RelationshipAxes), MaxCount = reader.ReadInt32() };
 
     private static void WriteHistoryLink(BinaryWriter writer, CampusPlanningHistoryLink link)
     {
@@ -220,10 +203,7 @@ internal static class CampusPlanningCheckpointFormat
         writer.Write(link.LiveIndex);
     }
 
-    private static CampusPlanningHistoryLink ReadHistoryLink(BinaryReader reader)
-    {
-        return new(ReadCount(reader, HistoryKinds - 1), ReadCount(reader), ReadCount(reader));
-    }
+    private static CampusPlanningHistoryLink ReadHistoryLink(BinaryReader reader) => new(ReadCount(reader, HistoryKinds - 1), ReadCount(reader), ReadCount(reader));
 
     private static void WriteActivity(BinaryWriter writer, CampusAiActivity activity)
     {
@@ -254,57 +234,45 @@ internal static class CampusPlanningCheckpointFormat
         writer.Write(activity.PromisedDateOutcome);
     }
 
-    private static CampusAiActivity ReadActivity(BinaryReader reader)
+    private static CampusAiActivity ReadActivity(BinaryReader reader) => new()
     {
-        return new()
-        {
-            AiState = reader.ReadInt32(),
-            ActionId = reader.ReadInt32(),
-            PartnerSeat = ReadNullable(reader, ReadSeat),
-            ControllerTargetSeat = ReadNullable(reader, ReadSeat),
-            GestureId = ReadNullable(reader, ReadInt),
-            LinkedPartnerSeat = reader.ReadInt32(),
-            ForcedEncounterAggressor = reader.ReadBoolean(),
-            ForcedEncounterRecipient = reader.ReadBoolean(),
-            IsEncounterActive = reader.ReadBoolean(),
-            StalkFromAfarTargetSeat = ReadNullable(reader, ReadSeat),
-            CanBeContacted = ReadNullable(reader, ReadBool),
-            PreserveActivity = reader.ReadBoolean(),
-            InteractionLocked = reader.ReadBoolean(),
-            HasGroupEncounterPairContext = reader.ReadBoolean(),
-            ObservationMode = ReadEnum<CampusObservationMode>(reader),
-            HasEncounterContinuation = reader.ReadBoolean(),
-            ContinuationWinnerSeat = reader.ReadInt32(),
-            ContinuationOtherSeat = reader.ReadInt32(),
-            RoomId = ReadNullable(reader, ReadInt),
-            IsLunchWithdrawn = reader.ReadBoolean(),
-            ObservationPoseActive = reader.ReadBoolean(),
-            IdlePosePhase = ReadEnum<IdleGreetingPhase>(reader),
-            Startled = reader.ReadBoolean(),
-            IsReturningFromPromisedDate = reader.ReadBoolean(),
-            PromisedDateOutcome = reader.ReadInt32()
-        };
-    }
+        AiState = reader.ReadInt32(),
+        ActionId = reader.ReadInt32(),
+        PartnerSeat = ReadNullable(reader, ReadSeat),
+        ControllerTargetSeat = ReadNullable(reader, ReadSeat),
+        GestureId = ReadNullable(reader, ReadInt),
+        LinkedPartnerSeat = reader.ReadInt32(),
+        ForcedEncounterAggressor = reader.ReadBoolean(),
+        ForcedEncounterRecipient = reader.ReadBoolean(),
+        IsEncounterActive = reader.ReadBoolean(),
+        StalkFromAfarTargetSeat = ReadNullable(reader, ReadSeat),
+        CanBeContacted = ReadNullable(reader, ReadBool),
+        PreserveActivity = reader.ReadBoolean(),
+        InteractionLocked = reader.ReadBoolean(),
+        HasGroupEncounterPairContext = reader.ReadBoolean(),
+        ObservationMode = ReadEnum<CampusObservationMode>(reader),
+        HasEncounterContinuation = reader.ReadBoolean(),
+        ContinuationWinnerSeat = reader.ReadInt32(),
+        ContinuationOtherSeat = reader.ReadInt32(),
+        RoomId = ReadNullable(reader, ReadInt),
+        IsLunchWithdrawn = reader.ReadBoolean(),
+        ObservationPoseActive = reader.ReadBoolean(),
+        IdlePosePhase = ReadEnum<IdleGreetingPhase>(reader),
+        Startled = reader.ReadBoolean(),
+        IsReturningFromPromisedDate = reader.ReadBoolean(),
+        PromisedDateOutcome = reader.ReadInt32()
+    };
 
-    private static int ReadRoll(BinaryReader reader)
-    {
-        return ReadCount(reader, MaximumRoll);
-    }
+    private static int ReadRoll(BinaryReader reader) => ReadCount(reader, MaximumRoll);
 
-    private static byte ReadByte(BinaryReader reader)
-    {
-        return reader.ReadByte();
-    }
+    private static byte ReadByte(BinaryReader reader) => reader.ReadByte();
 
     private static void WriteBool(BinaryWriter writer, bool enabled)
     {
         writer.Write(enabled);
     }
 
-    private static bool ReadBool(BinaryReader reader)
-    {
-        return reader.ReadBoolean();
-    }
+    private static bool ReadBool(BinaryReader reader) => reader.ReadBoolean();
 
     private static void WriteMask(BinaryWriter writer, uint seats)
     {
@@ -314,7 +282,8 @@ internal static class CampusPlanningCheckpointFormat
     private static uint ReadMask(BinaryReader reader)
     {
         uint seats = reader.ReadUInt32();
-        if ((seats >> ClassData.SeatCount) != 0)
+
+        if (seats >> ClassData.SeatCount != 0)
             throw new InvalidDataException("The NPC plan has a seat outside the roster range.");
 
         return seats;

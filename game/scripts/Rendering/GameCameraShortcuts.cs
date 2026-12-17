@@ -24,14 +24,14 @@ internal enum CameraShortcut
     MoveBack = 17,
     NarrowPerspective = 18,
     WidenPerspective = 19,
-    ResetPerspective = 20,
+    ResetPerspective = 20
 }
 
 internal enum CameraFocusPoint
 {
     Head = 0,
     Chest = 1,
-    Pelvis = 2,
+    Pelvis = 2
 }
 
 internal readonly record struct GameCameraPose(Vector3 Angles, Vector3 Target, float Dolly, float Fov);
@@ -49,9 +49,7 @@ internal static class GameCameraShortcuts
     internal static Key Code(InputEventKey keyEvent)
     {
         if (keyEvent.Keycode is Key.Semicolon or Key.Colon or Key.Bracketright or Key.Period or Key.Slash or Key.Backslash or Key.Apostrophe)
-        {
             return keyEvent.Keycode;
-        }
 
         return keyEvent.PhysicalKeycode == Key.None ? keyEvent.Keycode : keyEvent.PhysicalKeycode;
     }
@@ -80,7 +78,7 @@ internal static class GameCameraShortcuts
             Key.Semicolon => CameraShortcut.NarrowPerspective,
             Key.Bracketright => CameraShortcut.WidenPerspective,
             Key.Colon or Key.Apostrophe => CameraShortcut.ResetPerspective,
-            _ => CameraShortcut.None,
+            _ => CameraShortcut.None
         };
     }
 
@@ -94,7 +92,7 @@ internal static class GameCameraShortcuts
             CameraShortcut.RotateRight => pose with { Angles = pose.Angles - Vector3.Up * RotationStep },
             CameraShortcut.RotateUp => pose with { Angles = pose.Angles - Vector3.Right * RotationStep },
             CameraShortcut.RotateDown => pose with { Angles = pose.Angles + Vector3.Right * RotationStep },
-            CameraShortcut.ResetRotation => pose with { Angles = new(reset.Angles.X, reset.Angles.Y, pose.Angles.Z) },
+            CameraShortcut.ResetRotation => pose with { Angles = new Vector3(reset.Angles.X, reset.Angles.Y, pose.Angles.Z) },
             CameraShortcut.RollLeft => pose with { Angles = pose.Angles - Vector3.Back * RotationStep },
             CameraShortcut.RollRight => pose with { Angles = pose.Angles + Vector3.Back * RotationStep },
             CameraShortcut.ResetRoll => pose with { Angles = pose.Angles with { Z = reset.Angles.Z } },
@@ -109,7 +107,7 @@ internal static class GameCameraShortcuts
             CameraShortcut.NarrowPerspective => pose with { Fov = Math.Clamp(pose.Fov - PerspectiveStep, MinimumFov, MaximumFov) },
             CameraShortcut.WidenPerspective => pose with { Fov = Math.Clamp(pose.Fov + PerspectiveStep, MinimumFov, MaximumFov) },
             CameraShortcut.ResetPerspective => pose with { Fov = reset.Fov },
-            _ => throw new ArgumentOutOfRangeException(nameof(command), command, null),
+            _ => throw new ArgumentOutOfRangeException(nameof(command), command, null)
         };
     }
 }

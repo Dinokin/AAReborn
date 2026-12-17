@@ -83,10 +83,12 @@ internal sealed record PoserPerformance
     {
         if (track == PerformanceTrack.Camera)
             return this with { CameraMotion = path };
+
         if (track == PerformanceTrack.Audio)
             return this with { Audio = path };
 
-        var layers = (Performers.GetValueOrDefault(actor) ?? new()).WithSource(track, path);
+        PoserPerformerTracks layers = (Performers.GetValueOrDefault(actor) ?? new PoserPerformerTracks()).WithSource(track, path);
+
         return this with { Performers = layers.HasTracks ? Performers.SetItem(actor, layers) : Performers.Remove(actor) };
     }
 }

@@ -19,25 +19,24 @@ internal enum AauStructuralExpression
 internal readonly record struct AauValue
 {
     private readonly string? _string;
-    private readonly int _numericBits;
 
     internal AauValue(int integer)
     {
         Type = AauValueKind.Integer;
-        _numericBits = integer;
+        Integer = integer;
     }
 
     internal AauValue(bool boolean)
     {
         Type = AauValueKind.Boolean;
         // DEVIATION: the original writes only the low bool byte; clear its unused upper bytes for deterministic numeric alias reads.
-        _numericBits = boolean ? 1 : 0;
+        Integer = boolean ? 1 : 0;
     }
 
     internal AauValue(float number)
     {
         Type = AauValueKind.Float;
-        _numericBits = BitConverter.SingleToInt32Bits(number);
+        Integer = BitConverter.SingleToInt32Bits(number);
     }
 
     internal AauValue(string text)
@@ -46,16 +45,14 @@ internal readonly record struct AauValue
         _string = text;
     }
 
-    internal static bool IsNumeric(AauValueKind type)
-    {
-        return type is AauValueKind.Integer or AauValueKind.Boolean or AauValueKind.Float;
-    }
-
     internal AauValueKind Type { get; }
-    internal int Integer => _numericBits;
-    internal bool Boolean => (byte)_numericBits != 0;
-    internal float Float => BitConverter.Int32BitsToSingle(_numericBits);
+    internal int Integer { get; }
+
+    internal bool Boolean => (byte)Integer != 0;
+    internal float Float => BitConverter.Int32BitsToSingle(Integer);
     internal string String => _string ?? "";
+
+    internal static bool IsNumeric(AauValueKind type) => type is AauValueKind.Integer or AauValueKind.Boolean or AauValueKind.Float;
 }
 
 internal sealed record AauExpression(AauValueKind Type, int Id)
@@ -67,9 +64,7 @@ internal sealed record AauExpression(AauValueKind Type, int Id)
 }
 
 internal sealed record AauAction(int Id, IReadOnlyList<AauExpression> Parameters, IReadOnlyList<AauAction> Children);
-
 internal sealed record AauEventBinding(int Id, IReadOnlyList<AauExpression> Parameters);
-
 internal sealed record AauVariable(AauValueKind Type, string Name, AauExpression Default);
 
 internal sealed record AauGlobal(AauValueKind Type, string Name, AauValue Default, AauValue Current)

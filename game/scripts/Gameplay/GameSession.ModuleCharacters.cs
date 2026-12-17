@@ -18,6 +18,7 @@ public partial class GameSession
     internal int ModuleClubType(byte club)
     {
         const int clubCount = 8;
+
         return _active is { } details && club < clubCount && club < details.Clubs.Count ? details.Clubs[club].Category : -1;
     }
 }

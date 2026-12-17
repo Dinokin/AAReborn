@@ -4,8 +4,6 @@ namespace AAReborn.Gameplay.Modules;
 
 internal static partial class AauOperationCatalog
 {
-    private readonly record struct NamedInteger(int Selector, int Integer);
-
     private static readonly NamedInteger[] namedIntegers =
     [
         new(1, 0), // Love Points
@@ -372,7 +370,7 @@ internal static partial class AauOperationCatalog
         new(350, 52), // Machine room
         new(351, 58), // MINNA_PLAY
         new(352, 2), // HOMEROOM
-        new(352, 11), // EXAM
+        new(352, 11) // EXAM
     ];
 
     internal static AauValue NamedConstant(AauValueKind type, int selector)
@@ -383,10 +381,12 @@ internal static partial class AauOperationCatalog
         foreach (NamedInteger constant in namedIntegers)
         {
             if (constant.Selector == selector)
-                return new(constant.Integer);
+                return new AauValue(constant.Integer);
         }
 
         // Native lookup tries the row position after searching every explicit selector.
-        return selector >= 1 && selector <= namedIntegers.Length ? new(namedIntegers[selector - 1].Integer) : default;
+        return selector >= 1 && selector <= namedIntegers.Length ? new AauValue(namedIntegers[selector - 1].Integer) : default;
     }
+
+    private readonly record struct NamedInteger(int Selector, int Integer);
 }

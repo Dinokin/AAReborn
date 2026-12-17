@@ -44,10 +44,10 @@ internal sealed record AauConversationEndContext(int Target, int Action, CampusC
 
 internal sealed partial class AauModuleSession
 {
-    private AauPlayerTalkContext? _lastTalkState;
     private int _lastTalkLine;
-    private CampusConversationSession? _playerTalk;
+    private AauPlayerTalkContext? _lastTalkState;
     private ModuleActorIdentity? _playerEncounterTarget;
+    private CampusConversationSession? _playerTalk;
 
     static partial void AddConversationOperations(Operations operations)
     {
@@ -60,8 +60,8 @@ internal sealed partial class AauModuleSession
         operations.Expression(AauIntegerOpcode.GetConversationActor, ReadTalkActor);
         operations.Expression(AauIntegerOpcode.GetConversationNpcResponse, ReadTalkNpcResponse);
         operations.Expression(AauIntegerOpcode.GetConversationPcResponse, ReadTalkPlayerResponse);
-        operations.Expression(AauIntegerOpcode.GetConversationAction, static (invocation, _) => new(TalkContext(invocation)?.Action ?? 0));
-        operations.Expression(AauIntegerOpcode.GetConversationAnswerId, static (invocation, _) => new(TalkContext(invocation)?.AnswerAction ?? 0));
+        operations.Expression(AauIntegerOpcode.GetConversationAction, static (invocation, _) => new AauValue(TalkContext(invocation)?.Action ?? 0));
+        operations.Expression(AauIntegerOpcode.GetConversationAnswerId, static (invocation, _) => new AauValue(TalkContext(invocation)?.AnswerAction ?? 0));
         operations.Expression(AauIntegerOpcode.GetConversationCurrentlyAnswering, ReadTalkAnswering);
         operations.Expression(AauIntegerOpcode.GetEffectivePcResponse, ReadPlayerEffective);
         operations.Expression(AauIntegerOpcode.PCTalkAbout, ReadPlayerTalkAbout);
@@ -83,12 +83,14 @@ internal sealed partial class AauModuleSession
         BeginPlayerTalk(conversation);
         bool stateChanged = _lastTalkState?.State != frame.State;
         _lastTalkState = frame;
+
         if (stateChanged)
             DispatchPlayerConversationState(player, frame);
+
         if (stateChanged || _lastTalkLine != frame.Line)
         {
             _lastTalkLine = frame.Line;
-            Dispatch(new(AauEventId.PlayerConversationLine, player, frame));
+            Dispatch(new AauTriggerEvent(AauEventId.PlayerConversationLine, player, frame));
         }
     }
 
@@ -97,7 +99,8 @@ internal sealed partial class AauModuleSession
         if (!ReferenceEquals(_playerTalk, conversation))
             return;
 
-        var closingFrame = _lastTalkState is { } snapshot ? snapshot with { State = AauPlayerTalkState.Closed, Line = _lastTalkLine } : null;
+        AauPlayerTalkContext? closingFrame = _lastTalkState is { } snapshot ? snapshot with { State = AauPlayerTalkState.Closed, Line = _lastTalkLine } : null;
+
         if (_moduleEncounterView is { } view && ReferenceEquals(view.EndingTalk, conversation))
         {
             view.ClosingFrame = closingFrame;
@@ -114,7 +117,7 @@ internal sealed partial class AauModuleSession
 
     private void DispatchPlayerConversationState(int player, AauPlayerTalkContext frame)
     {
-        Dispatch(new(AauEventId.PlayerConversationState, player, frame));
+        Dispatch(new AauTriggerEvent(AauEventId.PlayerConversationState, player, frame));
     }
 
     internal void EndConversationPair(int initiator, int recipient, int action, CampusConversationSession? conversation = null)
@@ -148,7 +151,7 @@ internal sealed partial class AauModuleSession
         if (context.Action == (int)CampusAction.None && _game.Social.AiActivity(seat).ControllerTargetSeat is { } interruptedTarget)
             context = context with { Action = _game.Social.AiActivity(interruptedTarget).ActionId };
 
-        Dispatch(new(AauEventId.ConversationEnded, seat, context));
+        Dispatch(new AauTriggerEvent(AauEventId.ConversationEnded, seat, context));
     }
 
     internal CampusEncounterRequest SelectPlayerEncounterTarget(CampusEncounterRequest request, int player)
@@ -157,8 +160,8 @@ internal sealed partial class AauModuleSession
         if (PlayerTargetOverride() is not { } target || target == player)
             return request;
 
-        var redirected = request.InitiatorSeat == player ? request with { RecipientSeat = target } :
-            request.RecipientSeat == player ? request with { InitiatorSeat = target } : request;
+        CampusEncounterRequest redirected = request.InitiatorSeat == player ? request with { RecipientSeat = target } : request.RecipientSeat == player ? request with { InitiatorSeat = target } : request;
+
         if (ReferenceEquals(redirected, request) || request.ModuleRoute is not { } route)
             return redirected;
 
@@ -169,7 +172,8 @@ internal sealed partial class AauModuleSession
 
     private static void SetPlayerEncounterTarget(Invocation invocation, AauValue[] operands)
     {
-        var session = invocation.Session;
+        AauModuleSession session = invocation.Session;
+
         if (session.CurrentActor(operands[0].Integer) is not { } actor)
             return;
 
@@ -179,27 +183,26 @@ internal sealed partial class AauModuleSession
             session._playerEncounterTarget = actor;
     }
 
-    private int? PlayerTargetOverride()
-    {
-        return _playerEncounterTarget is { } actor && IsCurrentActor(actor) ? actor.Seat : null;
-    }
+    private int? PlayerTargetOverride() => _playerEncounterTarget is { } actor && IsCurrentActor(actor) ? actor.Seat : null;
 
     private static AauValue ReadPlayerTalkAbout(Invocation invocation, AauValue[] _)
     {
-        var session = invocation.Session;
+        AauModuleSession session = invocation.Session;
         int? subject = session.EncounterPerspective is null ? session._playerTalk?.Subject : null;
-        return new(subject ?? session._game.Social.ActiveAutonomy?.ModuleTalkAbout(session.ScriptPlayerSeat) ?? NoSeat);
+
+        return new AauValue(subject ?? session._game.Social.ActiveAutonomy?.ModuleTalkAbout(session.ScriptPlayerSeat) ?? NoSeat);
     }
 
     private static AauValue ReadPlayerTarget(Invocation invocation, AauValue[] _)
     {
-        var session = invocation.Session;
+        AauModuleSession session = invocation.Session;
+
         if (session.EncounterPerspective is { } view)
-            return new(view.Target is { } target && session.IsCurrentActor(target) ? target.Seat : NoSeat);
+            return new AauValue(view.Target is { } target && session.IsCurrentActor(target) ? target.Seat : NoSeat);
 
         int seat = session._game.ModulePlayerSeat;
-        return new(session.PlayerTargetOverride() ?? session._playerTalk?.Partner ?? (invocation.Signal.Context as KeyContext)?.RoomTarget ??
-            session._game.Social.ActiveAutonomy?.ModulePursuitTarget ?? session._game.Social.AiActivity(seat).ControllerTargetSeat ?? NoSeat);
+
+        return new AauValue(session.PlayerTargetOverride() ?? session._playerTalk?.Partner ?? (invocation.Signal.Context as KeyContext)?.RoomTarget ?? session._game.Social.ActiveAutonomy?.ModulePursuitTarget ?? session._game.Social.AiActivity(seat).ControllerTargetSeat ?? NoSeat);
     }
 
     private static AauPlayerTalkContext? TalkContext(Invocation invocation)
@@ -215,18 +218,19 @@ internal sealed partial class AauModuleSession
     private static AauValue ReadTalkActor(Invocation invocation, AauValue[] operands)
     {
         int slot = operands[0].Integer;
-        var session = invocation.Session;
+        AauModuleSession session = invocation.Session;
+
         return invocation.Signal.Id switch
         {
-            AauEventId.PlayerConversationState or AauEventId.PlayerConversationLine or AauEventId.PlayerResponse or AauEventId.PlayerAfterResponse => new(CurrentSeat(TalkContext(invocation)?.Actors)),
-            AauEventId.HighDetailLoaded when invocation.Signal.Context is AauConversationActors actors => new(CurrentSeat(actors)),
-            AauEventId.EncounterPositionChanged or AauEventId.HighDetailLoaded => new(session.HighDetailConversationSeat(slot)),
-            _ => new(NoSeat)
+            AauEventId.PlayerConversationState or AauEventId.PlayerConversationLine or AauEventId.PlayerResponse or AauEventId.PlayerAfterResponse => new AauValue(CurrentSeat(TalkContext(invocation)?.Actors)),
+            AauEventId.HighDetailLoaded when invocation.Signal.Context is AauConversationActors actors => new AauValue(CurrentSeat(actors)),
+            AauEventId.EncounterPositionChanged or AauEventId.HighDetailLoaded => new AauValue(session.HighDetailConversationSeat(slot)),
+            _ => new AauValue(NoSeat)
         };
 
         int CurrentSeat(AauConversationActors? actors)
         {
-            var actor = slot switch
+            ModuleActorIdentity? actor = slot switch
             {
                 0 => actors?.First,
                 1 => actors?.Second,
@@ -237,35 +241,26 @@ internal sealed partial class AauModuleSession
         }
     }
 
-    private static AauValue ReadTalkState(Invocation invocation, AauValue[] _)
-    {
-        return new(invocation.Signal.Context is AauPlayerTalkContext frame ? (int)frame.State : 0);
-    }
+    private static AauValue ReadTalkState(Invocation invocation, AauValue[] _) => new(invocation.Signal.Context is AauPlayerTalkContext frame ? (int)frame.State : 0);
 
     private static AauValue ReadTalkAnswering(Invocation invocation, AauValue[] _)
     {
         // Events 14 and 19 read the bool byte directly. State and line events carry the int snapshot.
         return invocation.Signal.Context switch
         {
-            AauPlayerResponseContext reply => new(reply.Talk.Answering),
-            AauPlayerTalkContext frame => new(frame.Answering ? 1 : 0),
-            _ => new(0)
+            AauPlayerResponseContext reply => new AauValue(reply.Talk.Answering),
+            AauPlayerTalkContext frame => new AauValue(frame.Answering ? 1 : 0),
+            _ => new AauValue(0)
         };
     }
 
-    private static AauValue ReadTalkLine(Invocation invocation, AauValue[] _)
-    {
-        return new((invocation.Signal.Context as AauPlayerTalkContext)?.Line ?? 0);
-    }
+    private static AauValue ReadTalkLine(Invocation invocation, AauValue[] _) => new((invocation.Signal.Context as AauPlayerTalkContext)?.Line ?? 0);
 
-    private static AauValue ReadTalkNpcResponse(Invocation invocation, AauValue[] _)
-    {
-        return new((invocation.Signal.Context as AauPlayerTalkContext)?.NpcResponse ?? 0);
-    }
+    private static AauValue ReadTalkNpcResponse(Invocation invocation, AauValue[] _) => new((invocation.Signal.Context as AauPlayerTalkContext)?.NpcResponse ?? 0);
 
     private static AauValue ReadTalkPlayerResponse(Invocation invocation, AauValue[] _)
     {
-        return new(invocation.Signal.Context switch
+        return new AauValue(invocation.Signal.Context switch
         {
             AauPlayerTalkContext frame => frame.PlayerResponse,
             AauPlayerResponseContext reply when invocation.Signal.Id == AauEventId.PlayerResponse => reply.Original,
@@ -273,15 +268,9 @@ internal sealed partial class AauModuleSession
         });
     }
 
-    private static AauValue ReadPlayerEffective(Invocation invocation, AauValue[] _)
-    {
-        return new(invocation.Signal is { Id: AauEventId.PlayerAfterResponse, Context: AauPlayerResponseContext reply } ? reply.Effective : 0);
-    }
+    private static AauValue ReadPlayerEffective(Invocation invocation, AauValue[] _) => new(invocation.Signal is { Id: AauEventId.PlayerAfterResponse, Context: AauPlayerResponseContext reply } ? reply.Effective : 0);
 
-    private static AauPlayerResponseContext? PendingPlayerResponse(Invocation invocation)
-    {
-        return invocation.Signal.Id == AauEventId.PlayerResponse ? invocation.Signal.Context as AauPlayerResponseContext : null;
-    }
+    private static AauPlayerResponseContext? PendingPlayerResponse(Invocation invocation) => invocation.Signal.Id == AauEventId.PlayerResponse ? invocation.Signal.Context as AauPlayerResponseContext : null;
 
     private static void SetNormalPlayerResponse(Invocation invocation, AauValue[] operands)
     {

@@ -1,171 +1,143 @@
-using Godot;
+using System.Runtime.InteropServices;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.Original.Models;
+using Godot;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed class CharacterRig
 {
     private const int NoBone = -1;
-    private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
+    private readonly int _catalogBoneStart = NoBone;
+    private readonly Dictionary<string, int>? _catalogIndices;
 
     private readonly CharacterRig? _owner;
-    private readonly int _catalogBoneStart = NoBone;
-    internal int SharedBoneCount { private get; set; }
-    public Skeleton3D Skeleton { get; }
 
-    internal CharacterRig(Node3D model, string name)
-    {
-        Skeleton = Create(model, name);
-    }
+    internal CharacterRig(Node3D model, string name) => Skeleton = Create(model, name);
 
     private CharacterRig(CharacterRig mannequin)
     {
         Skeleton = mannequin.Skeleton;
         _owner = mannequin;
+        _catalogIndices = new Dictionary<string, int>(StringComparer.Ordinal);
         _catalogBoneStart = Skeleton.GetBoneCount();
     }
 
-    internal CharacterRig CreateCatalogOutfitRig()
-    {
-        return new(this);
-    }
+    internal int SharedBoneCount { private get; set; }
+    public CharacterSkeleton Skeleton { get; }
+
+    internal bool UseAnimatedGravity { get; init; }
+
+    internal float DynamicContactSolverBias { get; init; }
+
+    internal CharacterRig CreateCatalogOutfitRig() => new(this);
 
     internal void ResetCatalogOutfit()
     {
-        _indices.Clear();
+        _catalogIndices!.Clear();
     }
-
-    internal bool UseAnimatedGravity
-    {
-        get;
-        init;
-    }
-    internal float DynamicContactSolverBias { get; init; }
 
     public int Find(string bone)
     {
-        if (_indices.TryGetValue(bone, out int index))
+        if (_owner is null)
+            return Skeleton.FindBone(bone);
+
+        if (_catalogIndices!.TryGetValue(bone, out int index))
             return index;
 
-        if (_owner is not null && _owner._indices.TryGetValue(bone, out index) && index < _owner.SharedBoneCount)
-            return index;
+        index = Skeleton.FindBone(bone);
 
-        return NoBone;
+        return index < _owner.SharedBoneCount ? index : NoBone;
     }
 
     internal bool MatchesPrefix(CharacterRig other, int count)
     {
-        if (Skeleton.GetBoneCount() < count || other.Skeleton.GetBoneCount() < count)
+        if (!Skeleton.Matches(other.Skeleton, count))
             return false;
 
         for (var bone = 0; bone < count; bone++)
-            if (Skeleton.GetBoneName(bone) != other.Skeleton.GetBoneName(bone) || Skeleton.GetBoneParent(bone) != other.Skeleton.GetBoneParent(bone) || Skeleton.GetBoneRest(bone) != other.Skeleton.GetBoneRest(bone))
+        {
+            if (Skeleton.GetBoneName(bone) != other.Skeleton.GetBoneName(bone))
                 return false;
+        }
 
         return true;
     }
 
     internal void CopyLayout(CharacterRig source, int firstBone)
     {
-        if (firstBone == 0 && _indices.Count > 0)
-        {
+        if (firstBone == 0)
             Skeleton.ClearBones();
-            _indices.Clear();
-        }
 
+        Skeleton.Append(source.Skeleton, firstBone);
         SharedBoneCount = source.SharedBoneCount;
-        var boneCount = source.Skeleton.GetBoneCount();
-        for (var bone = firstBone; bone < boneCount; bone++)
-        {
-            string name = source.Skeleton.GetBoneName(bone);
-            Skeleton.AddBone(name);
-            _indices.Add(name, bone);
-            Skeleton.SetBoneParent(bone, source.Skeleton.GetBoneParent(bone));
-            var rest = source.Skeleton.GetBoneRest(bone);
-            Skeleton.SetBoneRest(bone, rest);
-            Skeleton.SetBonePose(bone, rest);
-        }
+
+        for (int bone = firstBone, count = source.Skeleton.GetBoneCount(); bone < count; bone++)
+            Skeleton.RegisterName(source.Skeleton.GetBoneName(bone));
     }
 
     public void AddFrames(XxFrame root, IReadOnlyDictionary<string, Transform3D> world, Transform3D? origin = null)
     {
+        var frames = new List<CharacterSkeleton.FittedJoint>();
+        List<SliderFrame>? sliders = null;
         Register(root, NoBone, origin ?? Transform3D.Identity);
+        Skeleton.Fit(CollectionsMarshal.AsSpan(frames));
+
+        if (sliders is not null)
+            foreach (SliderFrame slider in sliders)
+            {
+                CharacterSkeleton.FittedJoint fitted = frames[slider.Frame];
+                slider.Transform.AddFrame(Skeleton, fitted.Index, fitted.Frame * slider.Parent);
+            }
 
         void Register(XxFrame frame, int parentBoneIndex, Transform3D parentFrame)
         {
-            if (!world.TryGetValue(frame.Name, out var global))
-            {
+            if (!world.TryGetValue(frame.Name, out Transform3D global))
                 return;
-            }
 
             int boneIndex = Find(frame.Name);
+
             if (boneIndex < 0)
             {
                 int boneCount = Skeleton.GetBoneCount();
+
                 if (_catalogBoneStart != NoBone)
                 {
                     // Only the current garment references these slots. Preserve the native name for neck shadow classification.
-                    boneIndex = _catalogBoneStart + _indices.Count;
-                    string name = $"~catalog{boneIndex}~{frame.Name}";
+                    boneIndex = _catalogBoneStart + _catalogIndices!.Count;
+                    var name = $"~catalog{boneIndex}~{frame.Name}";
+
                     if (boneIndex < boneCount)
                         Skeleton.SetBoneName(boneIndex, name);
                     else
-                        Skeleton.AddBone(name);
+                        Skeleton.RegisterName(name);
                 }
                 else
                 {
                     boneIndex = boneCount;
-                    Skeleton.AddBone(frame.Name);
+                    Skeleton.RegisterName(frame.Name);
                 }
-                _indices.Add(frame.Name, boneIndex);
-                var parentInverse = parentBoneIndex >= 0 ? Skeleton.GetBoneGlobalRest(parentBoneIndex).AffineInverse() : Transform3D.Identity;
-                var local = parentBoneIndex >= 0 ? parentInverse * global : global;
-                Skeleton.SetBoneParent(boneIndex, parentBoneIndex);
-                Skeleton.SetBoneRest(boneIndex, local);
-                Skeleton.SetBonePose(boneIndex, local);
-                AauSliderTransform.ForFrame(frame)?.AddFrame(Skeleton, boneIndex, parentInverse * parentFrame);
+
+                _catalogIndices?.Add(frame.Name, boneIndex);
+
+                if (AauSliderTransform.ForFrame(frame) is { } slider)
+                    (sliders ??= []).Add(new SliderFrame(slider, frames.Count, parentFrame));
+
+                frames.Add(new CharacterSkeleton.FittedJoint(global, boneIndex, parentBoneIndex));
             }
-            foreach (var childFrame in frame.Children)
-            {
+
+            foreach (XxFrame childFrame in frame.Children)
                 Register(childFrame, boneIndex, global);
-            }
         }
     }
 
-
-    internal static void ApplyModelPose(Skeleton3D rig, IReadOnlyDictionary<string, Transform3D> frames)
+    private static CharacterSkeleton Create(Node3D model, string name)
     {
-        rig.ResetBonePoses();
-        int boneCount = rig.GetBoneCount();
-        for (int bone = 0; bone < boneCount; bone++)
-        {
-            string boneName = rig.GetBoneName(bone);
-            if (!frames.TryGetValue(boneName, out var targetModelPose))
-                continue;
-
-            int parentBone = rig.GetBoneParent(bone);
-            if (parentBone >= 0)
-            {
-                string parentName = rig.GetBoneName(parentBone);
-                if (!frames.TryGetValue(parentName, out var parentPose))
-                    parentPose = rig.GetBoneGlobalPose(parentBone);
-
-                targetModelPose = parentPose.AffineInverse() * targetModelPose;
-            }
-
-            rig.SetBonePose(bone, targetModelPose);
-        }
-    }
-
-    private static Skeleton3D Create(Node3D model, string name)
-    {
-        var skeleton = new Skeleton3D
-        {
-            Name = name
-        };
+        var skeleton = new CharacterSkeleton { Name = name };
         model.AddChild(skeleton);
 
         return skeleton;
     }
+
+    private readonly record struct SliderFrame(AauSliderTransform Transform, int Frame, Transform3D Parent);
 }

@@ -17,7 +17,7 @@ internal enum EncounterPairMode
 {
     Mixed = 0,
     Female = 1,
-    Male = 2,
+    Male = 2
 }
 
 internal readonly record struct EncounterPositionId(string Stem, string Name, EncounterStyleCategory Category);

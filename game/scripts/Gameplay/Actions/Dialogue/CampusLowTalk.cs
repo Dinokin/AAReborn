@@ -1,11 +1,12 @@
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
+using AAReborn.Audio;
+using AAReborn.Characters;
 using AAReborn.Characters.Personalities;
+using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Audio;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
 
@@ -17,9 +18,9 @@ internal readonly record struct CampusSpeechCue(int SpeakerSeat, int Room, Chara
 
 internal sealed class CampusVoicePlayback(Task preparation, Func<CampusVoicePlayback, double, double> start)
 {
+    private Action? _onStart;
     private double? _requestedAt;
     private double? _until;
-    private Action? _onStart;
     internal Func<bool>? IsPendingForOwner { get; set; }
 
     internal double? Remaining(double clock)
@@ -37,6 +38,7 @@ internal sealed class CampusVoicePlayback(Task preparation, Func<CampusVoicePlay
         }
 
         _requestedAt ??= clock;
+
         // DEVIATION: original loaded speech synchronously before starting its timer; now the speaking controller waits for preparation. Reason: other campus actors can keep moving during asset reads and decoding.
         if (!preparation.IsCompleted)
             return null;
@@ -63,10 +65,7 @@ internal readonly record struct CampusSpeechLine(int SpeakerSeat, int Personalit
 {
     internal CampusExchangeItemNames? ExchangeItemNames { get; init; }
 
-    internal CharacterVoiceClip Voice(int variant)
-    {
-        return new(Personality, new(FormattableString.Invariant($"_{Suffix}{variant:D2}"), CharacterVoiceSource.Suffix));
-    }
+    internal CharacterVoiceClip Voice(int variant) => new(Personality, new CharacterVoiceAddress(FormattableString.Invariant($"_{Suffix}{variant:D2}"), CharacterVoiceSource.Suffix));
 }
 
 internal sealed partial class CampusLowTalk
@@ -111,67 +110,57 @@ internal sealed partial class CampusLowTalk
     private const int RecentWitnessMaximumClass = 1;
     private const int AloneOtherActorCount = 1;
     private const int MissingSpeechMap = -1;
+    private readonly Func<string, string, byte[]?> _readMember;
 
     private readonly Dictionary<int, ILookup<string, OriginalLowTalkRow>> _rows;
-    private readonly Func<string, string, byte[]?> _readMember;
 
     internal CampusLowTalk(Func<string, string, byte[]?> readMember)
     {
         _readMember = readMember;
-        _rows = OriginalConversationTables.ReadLowTalk(readMember).GroupBy(row => row.Action)
-            .ToDictionary(group => group.Key,
-                group => group.ToLookup(
-                    row => row.Role, StringComparer.Ordinal));
+        _rows = OriginalConversationTables.ReadLowTalk(readMember).GroupBy(row => row.Action).ToDictionary(group => group.Key, group => group.ToLookup(row => row.Role, StringComparer.Ordinal));
     }
 
     internal IEnumerable<CampusSpeechLine> Select(CampusSocialOutcome outcome, ClassData details, CampusSocialState social)
     {
         // An accepted trade updates both cards before the queued dialogue plays.
-        CampusExchangeItemNames? exchangeItemNames = outcome.Action == (int)CampusAction.ExchangeItems
-            ? social.ReadExchangeItemNames(outcome.InitiatorSeat, outcome.RecipientSeat)
-            : null;
-        if (!_rows.TryGetValue(outcome.Action, out var roles))
+        CampusExchangeItemNames? exchangeItemNames = outcome.Action == (int)CampusAction.ExchangeItems ? social.ReadExchangeItemNames(outcome.InitiatorSeat, outcome.RecipientSeat) : null;
+
+        if (!_rows.TryGetValue(outcome.Action, out ILookup<string, OriginalLowTalkRow>? roles))
             yield break;
 
-        foreach (var rows in roles)
+        foreach (IGrouping<string, OriginalLowTalkRow> rows in roles)
         {
             string role = rows.Key;
             bool answers = role is "Psv" or "Ans";
+
             if (role is "Win" or "Lose")
-            {
                 continue;
-            }
 
             int speaker = answers ? outcome.RecipientSeat : outcome.InitiatorSeat;
             int listener = answers ? outcome.InitiatorSeat : outcome.RecipientSeat;
-            if (!details.Roster.TryGetValue(speaker, out var member) ||
-                VoiceCode(member.Personality) is null ||
-                role == "Ans" && outcome.Response == (int)CampusResponse.Refused && !RetainsRepeatedRefusal(outcome.Action) &&
-                social.RecentAttempts(listener, speaker, outcome.Action) > RepeatedSpeechRefusalThreshold)
-            {
-                continue;
-            }
 
-            var row = FindSpeechRow(rows, outcome.Response, MatchCondition);
+            if (!details.Roster.TryGetValue(speaker, out RosterMember? member) || VoiceCode(member.Personality) is null || (role == "Ans" && outcome.Response == (int)CampusResponse.Refused && !RetainsRepeatedRefusal(outcome.Action) && social.RecentAttempts(listener, speaker, outcome.Action) > RepeatedSpeechRefusalThreshold))
+                continue;
+
+            OriginalLowTalkRow? row = FindSpeechRow(rows, outcome.Response, MatchCondition);
+
             if (SpeechSuffix(row, member.Gender) is { } suffix)
                 yield return new CampusSpeechLine(speaker, member.Personality, suffix, outcome.AboutSeat) { ExchangeItemNames = exchangeItemNames };
 
-            bool? MatchCondition(string condition)
-            {
-                return Matches(condition, speaker, listener, outcome.AboutSeat, details, social, studyIntent: outcome.Action == (int)CampusAction.StudyAtHome ? true : null, actionId: outcome.Action, answerPhase: role == "Ans");
-            }
+            bool? MatchCondition(string condition) => Matches(condition, speaker, listener, outcome.AboutSeat, details, social, outcome.Action == (int)CampusAction.StudyAtHome ? true : null, outcome.Action, role == "Ans");
         }
     }
 
     private static OriginalLowTalkRow? FindSpeechRow(IEnumerable<OriginalLowTalkRow> rows, int response, Func<string, bool?> matches)
     {
-        foreach (var row in rows)
+        foreach (OriginalLowTalkRow row in rows)
         {
             if (row.Response != OriginalConversationTables.AnyReactionResponse && row.Response != response)
                 continue;
 
             // Evaluate every authored condition. A false skips the row, while an unknown in an otherwise matching row silences the phase.
             bool? matched = true;
+
             foreach (string condition in row.Conditions)
                 matched &= matches(condition);
 
@@ -188,38 +177,21 @@ internal sealed partial class CampusLowTalk
             return null;
 
         string suffix = gender == FemaleSpeechGender ? row.Female : row.Male;
+
         return suffix.EndsWith('_') && suffix.All(IsSuffixCharacter) ? suffix.ToLowerInvariant() : null;
 
-        static bool IsSuffixCharacter(char character)
-        {
-            return char.IsAsciiLetterOrDigit(character) || character == '_';
-        }
+        static bool IsSuffixCharacter(char character) => char.IsAsciiLetterOrDigit(character) || character == '_';
     }
 
     // Predicate names and enum order are in AA2Play 0x722628. Evaluation follows 441E60.
-    internal static bool? Matches(
-        string conditionToken,
-        int speaker,
-        int listener,
-        int? about,
-        ClassData details,
-        CampusSocialState social,
-        bool? studyIntent = null,
-        int? actionId = null,
-        bool answerPhase = false)
+    internal static bool? Matches(string conditionToken, int speaker, int listener, int? about, ClassData details, CampusSocialState social, bool? studyIntent = null, int? actionId = null, bool answerPhase = false)
     {
         bool negated = conditionToken.StartsWith('!');
         string condition = negated ? conditionToken[1..] : conditionToken;
 
-        int Love(int ownerSeat, int targetSeat)
-        {
-            return social.RelationshipLevel(ownerSeat, targetSeat, LoveSpeechAxis);
-        }
+        int Love(int ownerSeat, int targetSeat) => social.RelationshipLevel(ownerSeat, targetSeat, LoveSpeechAxis);
 
-        int Like(int ownerSeat, int targetSeat)
-        {
-            return social.RelationshipLevel(ownerSeat, targetSeat, LikeSpeechAxis);
-        }
+        int Like(int ownerSeat, int targetSeat) => social.RelationshipLevel(ownerSeat, targetSeat, LikeSpeechAxis);
 
         bool? conditionMatch = condition switch
         {
@@ -237,22 +209,10 @@ internal sealed partial class CampusLowTalk
             "発情" => EffectiveMoodAxis() == ArousedSpeechMood,
             "H未経験" => social.IsEncounterInexperienced(speaker),
             "相手H未経験" => social.IsEncounterInexperienced(listener),
-            "自慰を見られた" => social.HasHistorySeat(
-                listener,
-                WitnessedSoloHistoryEvent,
-                RecentWitnessMaximumClass,
-                speaker),
+            "自慰を見られた" => social.HasHistorySeat(listener, WitnessedSoloHistoryEvent, RecentWitnessMaximumClass, speaker),
             "今日H済み" => social.EncounterTargetState(speaker, listener).ContactCount != 0,
-            "相手にHを見られた" => social.HasHistorySeat(
-                listener,
-                WitnessedEncounterHistoryEvent,
-                RecentWitnessMaximumClass,
-                speaker),
-            "相手のHを見た" => social.HasHistorySeat(
-                speaker,
-                WitnessedEncounterHistoryEvent,
-                RecentWitnessMaximumClass,
-                listener),
+            "相手にHを見られた" => social.HasHistorySeat(listener, WitnessedEncounterHistoryEvent, RecentWitnessMaximumClass, speaker),
+            "相手のHを見た" => social.HasHistorySeat(speaker, WitnessedEncounterHistoryEvent, RecentWitnessMaximumClass, listener),
             "やられたことがある" => social.HasPriorReceivingRoute(listener, speaker),
             "ご褒美H達成済み" => social.EncounterTargetState(speaker, listener).AgreementTo is > 0,
             "アナル嗜好" => social.HasEncounterPreference(speaker, CreatorPreference.AnalPlay),
@@ -291,18 +251,15 @@ internal sealed partial class CampusLowTalk
                 OppositeSexOrientationFirst or OppositeSexOrientationSecond => !SameGender(),
                 EitherSexOrientation => true,
                 SameSexOrientationFirst or SameSexOrientationSecond => SameGender(),
-                _ => false,
+                _ => false
             },
             "浮気者" => social.HasOpinionFlag(speaker, listener, CheaterSpeechOpinionFlag),
-            "愛高が他にいる" => details.Roster.Keys.Any(
-                seat => seat != listener && Love(speaker, seat) == StrongestSpeechRelationshipLevel),
+            "愛高が他にいる" => details.Roster.Keys.Any(seat => seat != listener && Love(speaker, seat) == StrongestSpeechRelationshipLevel),
             "相手以外に浮気者" => social.HasOtherCheater(speaker, listener),
             "羞恥" => EffectiveMoodAxis() == EmbarrassedSpeechMood,
             "二人きり" => SameMapOthers().Count() == AloneOtherActorCount,
-            "同マップで他にH中" => SameMapOthers().Any(
-                seat => seat != listener && social.AiActivity(seat).IsEncounterActive),
-            "嫌か無中以上" => social.RelationshipLevel(speaker, listener, DislikeSpeechAxis) < ModerateSpeechRelationshipBoundary ||
-                social.RelationshipLevel(speaker, listener, HateSpeechAxis) < ModerateSpeechRelationshipBoundary,
+            "同マップで他にH中" => SameMapOthers().Any(seat => seat != listener && social.AiActivity(seat).IsEncounterActive),
+            "嫌か無中以上" => social.RelationshipLevel(speaker, listener, DislikeSpeechAxis) < ModerateSpeechRelationshipBoundary || social.RelationshipLevel(speaker, listener, HateSpeechAxis) < ModerateSpeechRelationshipBoundary,
             "あの人自分" => about == speaker,
             "相手があの人を好き" => about is { } seat && Love(listener, seat) == StrongestSpeechRelationshipLevel,
             "女" => details.Roster[speaker].Gender == FemaleSpeechGender,
@@ -321,56 +278,38 @@ internal sealed partial class CampusLowTalk
             "強制生" => CampusSocialRules.AdditionalFlag("force_condom_enabled") && !CampusSocialRules.AdditionalFlag("force_condom"),
             "強制ゴム" => CampusSocialRules.AdditionalFlag("force_condom_enabled") && CampusSocialRules.AdditionalFlag("force_condom"),
             "帰宅前" => social.SchoolDay is { } day ? day.Period == CampusPeriod.Evening : null,
-            _ => null,
+            _ => null
         };
 
         return negated ? !conditionMatch : conditionMatch;
 
-        int EffectiveMoodAxis()
-        {
-            return CampusSocialRules.AdditionalFlag("everyone_in_mood") ? ArousedSpeechMood : social.MoodAxis(speaker);
-        }
+        int EffectiveMoodAxis() => CampusSocialRules.AdditionalFlag("everyone_in_mood") ? ArousedSpeechMood : social.MoodAxis(speaker);
 
-        bool BothStudents()
-        {
-            return speaker != GameSession.TeacherSeat && listener != GameSession.TeacherSeat;
-        }
+        bool BothStudents() => speaker != GameSession.TeacherSeat && listener != GameSession.TeacherSeat;
 
         IEnumerable<int> SameMapOthers()
         {
             int speakerRoomId = social.AiActivity(speaker).RoomId ?? MissingSpeechMap;
 
-            return details.Roster.Keys.Where(
-                seat => seat != speaker && (social.AiActivity(seat).RoomId ?? MissingSpeechMap) == speakerRoomId);
+            return details.Roster.Keys.Where(seat => seat != speaker && (social.AiActivity(seat).RoomId ?? MissingSpeechMap) == speakerRoomId);
         }
 
-        bool SameGender()
-        {
-            return details.Roster[speaker].Gender == details.Roster[listener].Gender;
-        }
+        bool SameGender() => details.Roster[speaker].Gender == details.Roster[listener].Gender;
 
-        int ChestSize()
-        {
-            return RosterCard.ReadCampusChestSize(details.Roster[speaker].NativeCard!);
-        }
+        int ChestSize() => RosterCard.ReadCampusChestSize(details.Roster[speaker].NativeCard!);
 
-        bool CampusTime(CampusPeriod period)
-        {
-            return details.Weekday != DayOfWeek.Sunday &&
-                    (period is CampusPeriod.Lunch or CampusPeriod.BeforeClubs || period == CampusPeriod.BeforeClass &&
-                        !CampusSchedule.IsExamDay(details.Weekday, details.CycleDay));
-        }
+        bool CampusTime(CampusPeriod period) => details.Weekday != DayOfWeek.Sunday && (period is CampusPeriod.Lunch or CampusPeriod.BeforeClubs || (period == CampusPeriod.BeforeClass && !CampusSchedule.IsExamDay(details.Weekday, details.CycleDay)));
     }
 
     // Explicit 4639B0 exemptions63..66, plus the exact 4E0EE0 action set.
-    private static bool RetainsRepeatedRefusal(int actionId)
-    {
-        return actionId is >= FirstInterruptionRefusalAction and <= (int)CampusAction.ContestEncounter or (int)CampusAction.Grumble or
-        >= (int)CampusAction.Insult and <= (int)CampusAction.ForceEncounter or (int)CampusAction.FollowMe or (int)CampusAction.NeverMind or >= RewardRefusalRangeStartAction and <= (int)CampusAction.PublicSlap or UnpromptedKissRefusalExemptionAction or >= AnnounceCheatingRefusalRangeStartAction and <= UnpromptedEncounterRefusalRangeEndAction;
-    }
+    private static bool RetainsRepeatedRefusal(int actionId) => actionId is >= FirstInterruptionRefusalAction and <= (int)CampusAction.ContestEncounter
+        or (int)CampusAction.Grumble
+        or >= (int)CampusAction.Insult and <= (int)CampusAction.ForceEncounter
+        or (int)CampusAction.FollowMe
+        or (int)CampusAction.NeverMind
+        or >= RewardRefusalRangeStartAction and <= (int)CampusAction.PublicSlap
+        or UnpromptedKissRefusalExemptionAction
+        or >= AnnounceCheatingRefusalRangeStartAction and <= UnpromptedEncounterRefusalRangeEndAction;
 
-    internal static string? VoiceCode(int personality)
-    {
-        return Assets.Instance.Personalities.Find(personality)?.VoiceCode;
-    }
+    internal static string? VoiceCode(int personality) => Assets.Instance.Personalities.Find(personality)?.VoiceCode;
 }

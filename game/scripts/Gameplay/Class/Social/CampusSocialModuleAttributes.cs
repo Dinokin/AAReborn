@@ -26,6 +26,10 @@ internal sealed partial class CampusSocialState
 {
     internal sealed partial class Actor
     {
+        internal const int FirstOpinionFlag = 4;
+        internal const int LastOpinionFlag = 0x55;
+        internal const int OpinionTimerStart = 0x58;
+        internal const int OpinionRecordSize = 0x5c;
         private byte[]? _ownedCard;
 
         internal int ReadCardAttribute(CampusCardAttribute attribute)
@@ -54,52 +58,68 @@ internal sealed partial class CampusSocialState
         internal void SetCardAttribute(CampusCardAttribute attribute, int amount)
         {
             Span<byte> fields = EditableCardFields();
+
             switch (attribute)
             {
                 case CampusCardAttribute.Virtue:
                     Virtue = fields[OriginalCardFields.Virtue] = (byte)amount;
+
                     return;
                 case CampusCardAttribute.Personality:
                     Personality = fields[OriginalCardFields.PersonalityField] = (byte)amount;
+
                     return;
                 case CampusCardAttribute.VoicePitch:
                     fields[OriginalCardFields.VoicePitch] = (byte)amount;
+
                     return;
                 case CampusCardAttribute.Club:
                     Club = fields[RosterCard.NativeClubOffset] = (byte)amount;
+
                     return;
                 case CampusCardAttribute.Sociability:
                     Sociability = fields[OriginalCardFields.Sociability] = (byte)amount;
+
                     return;
                 case CampusCardAttribute.Orientation:
                     Orientation = fields[OriginalCardFields.Orientation] = (byte)amount;
+
                     return;
                 case CampusCardAttribute.FightingStyle:
                     fields[OriginalCardFields.FightingStyle] = (byte)amount;
+
                     return;
                 case CampusCardAttribute.Intelligence:
                     _abilityTiers[(int)CampusAbility.Intelligence] = (byte)amount;
+
                     break;
                 case CampusCardAttribute.Strength:
                     _abilityTiers[(int)CampusAbility.Strength] = (byte)amount;
+
                     break;
                 case CampusCardAttribute.ClubGrade:
                     Grades[(int)CampusAbility.Club] = (byte)amount;
+
                     break;
                 case CampusCardAttribute.IntelligenceGrade:
                     Grades[(int)CampusAbility.Intelligence] = (byte)amount;
+
                     break;
                 case CampusCardAttribute.StrengthGrade:
                     Grades[(int)CampusAbility.Strength] = (byte)amount;
+
                     break;
                 case CampusCardAttribute.ClubScore:
                     AbilityValues[(int)CampusAbility.Club] = amount;
+
                     break;
                 case CampusCardAttribute.IntelligenceScore:
                     AbilityValues[(int)CampusAbility.Intelligence] = amount;
+
                     break;
                 case CampusCardAttribute.StrengthScore:
                     AbilityValues[(int)CampusAbility.Strength] = amount;
+
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(attribute));
@@ -137,22 +157,19 @@ internal sealed partial class CampusSocialState
         {
             EditableCardFields();
             string stored = RosterCard.WriteModuleText(Card, field, text);
-            var updated = field switch
+
+            RosterMember updated = field switch
             {
                 CampusCardText.Family => member with { Family = stored, NativeCard = Card },
                 CampusCardText.Given => member with { Given = stored, NativeCard = Card },
                 CampusCardText.Description => member with { NativeCard = Card },
                 _ => throw new ArgumentOutOfRangeException(nameof(field))
             };
+
             EncounterName = $"{updated.Family} {updated.Given}".Trim();
 
             return updated;
         }
-
-        internal const int FirstOpinionFlag = 4;
-        internal const int LastOpinionFlag = 0x55;
-        internal const int OpinionTimerStart = 0x58;
-        internal const int OpinionRecordSize = 0x5c;
 
         internal byte ModuleOpinion(int seat, int offset)
         {
@@ -166,13 +183,14 @@ internal sealed partial class CampusSocialState
         {
             if (offset >= OpinionTimerStart)
             {
-                var opinion = EditOpinion(seat);
+                OpinionProgress opinion = EditOpinion(seat);
                 int shift = (offset - OpinionTimerStart) * 8;
-                opinion.ConcernDays = (opinion.ConcernDays & ~(byte.MaxValue << shift)) | strength << shift;
+                opinion.ConcernDays = (opinion.ConcernDays & ~(byte.MaxValue << shift)) | (strength << shift);
             }
             else
             {
                 SetOpinionFlag(seat, offset, strength);
+
                 if (Array.IndexOf(ActivityOpinionFields, (OpinionField)offset) >= 0)
                     InvalidateActivityOpinion(seat);
             }
@@ -187,6 +205,7 @@ internal sealed partial class CampusSocialState
             }
 
             CardChanged = true;
+
             return Card.AsSpan(RosterCard.PreviewLength(Card));
         }
     }

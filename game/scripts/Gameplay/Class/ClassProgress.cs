@@ -17,10 +17,8 @@ internal sealed record MoodProgress(int[] Current, int[] Baseline);
 internal sealed record RelationProgress(int[] PendingPoints, int[] Tokens, int[] Counts, int[] Levels)
 {
     public int[] TiedAxes { get; init; } = [];
-    public int MaxCount
-    {
-        get; init;
-    }
+
+    public int MaxCount { get; init; }
 }
 
 internal sealed record MemoryProgress
@@ -31,10 +29,9 @@ internal sealed record MemoryProgress
     public ActionProgress[] ReceivedActions { get; init; } = [];
     public AgreementProgress[][] Agreements { get; init; } = [[], []];
     public RoomRequestProgress[][] RoomRequests { get; init; } = [[], [], [], []];
-    public FixedStatusCounters? FixedCounters
-    {
-        get; init;
-    }
+
+    public FixedStatusCounters? FixedCounters { get; init; }
+
     public int[] ActivityWords { get; init; } = [];
     public EncounterCounterProgress[] EncounterCounters { get; init; } = [];
     public string?[] EncounterPartners { get; init; } = [];
@@ -56,26 +53,15 @@ internal enum MemberStatusCounter
 
 internal sealed record FixedStatusCounters
 {
-    public int FightVictories
-    {
-        get; init;
-    }
-    public int ClassesSkipped
-    {
-        get; init;
-    }
-    public int WinsOverOthers
-    {
-        get; init;
-    }
-    public int PartnerCount
-    {
-        get; init;
-    }
-    public int Rejections
-    {
-        get; init;
-    }
+    public int FightVictories { get; init; }
+
+    public int ClassesSkipped { get; init; }
+
+    public int WinsOverOthers { get; init; }
+
+    public int PartnerCount { get; init; }
+
+    public int Rejections { get; init; }
 
     internal int Counter(MemberStatusCounter counter)
     {
@@ -93,20 +79,14 @@ internal sealed record FixedStatusCounters
 
 internal sealed record ActionProgress(int CounterpartSeat, CampusAction Action, CampusActionRecord Counts);
 internal sealed record AgreementProgress(int CounterpartSeat, int AssessmentKind, int EarnedFlag);
+
 internal sealed record RoomRequestProgress(byte FulfillmentState, int CounterpartSeat, int AboutSeat)
 {
-    public int ActionGroupIndex
-    {
-        get; init;
-    }
-    public int MeetingRoom
-    {
-        get; init;
-    }
-    public CampusAction Action
-    {
-        get; init;
-    }
+    public int ActionGroupIndex { get; init; }
+
+    public int MeetingRoom { get; init; }
+
+    public CampusAction Action { get; init; }
 }
 
 internal sealed record HistoryProgress(int Payload, sbyte AgeClass, int[] Seats, byte? NativeKind = null);
@@ -120,10 +100,7 @@ internal sealed record OpinionProgress(Dictionary<int, byte> Flags)
 
     internal int ConcernDays { get; set; }
 
-    internal byte Flag(int opinionId)
-    {
-        return Flags.GetValueOrDefault(opinionId);
-    }
+    internal byte Flag(int opinionId) => Flags.GetValueOrDefault(opinionId);
 
     internal void SetFlag(int opinionId, byte strength)
     {
@@ -133,32 +110,17 @@ internal sealed record OpinionProgress(Dictionary<int, byte> Flags)
             Flags[opinionId] = strength;
     }
 
-    internal OpinionProgress Copy()
-    {
-        return this with { Flags = new(Flags) };
-    }
+    internal OpinionProgress Copy() => this with { Flags = new Dictionary<int, byte>(Flags) };
 
-    internal static byte InitialFlag(int opinionId)
-    {
-        return opinionId is NoContactHistoryFlag or UnfamiliarFlag ? (byte)1 : (byte)0;
-    }
+    internal static byte InitialFlag(int opinionId) => opinionId is NoContactHistoryFlag or UnfamiliarFlag ? (byte)1 : (byte)0;
 
-    internal static OpinionProgress Initial()
-    {
-        return new(new Dictionary<int, byte>()
-        {
-            [NoContactHistoryFlag] = 1,
-            [UnfamiliarFlag] = 1
-        }) { ConcernDays = InitialConcernDays };
-    }
+    internal static OpinionProgress Initial() => new(new Dictionary<int, byte> { [NoContactHistoryFlag] = 1, [UnfamiliarFlag] = 1 }) { ConcernDays = InitialConcernDays };
 }
 
 internal sealed record RemovedMemberIdentity(Guid CharacterId, string Family, string Given)
 {
-    public int Personality
-    {
-        get; init;
-    }
+    public int Personality { get; init; }
+
     public string VoiceCode { get; init; } = "";
 }
 

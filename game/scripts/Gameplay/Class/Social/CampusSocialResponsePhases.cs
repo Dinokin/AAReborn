@@ -6,7 +6,7 @@ internal enum CampusResponse
 {
     Refused = 0,
     Accepted = 1,
-    Pardon = 2,
+    Pardon = 2
 }
 
 internal sealed partial class CampusSocialState
@@ -34,9 +34,5 @@ internal sealed partial class CampusSocialState
             Modules?.AfterNpcReply(recipient, reply, draw);
     }
 
-    private bool ModuleReplyParticipantsCurrent(Actor initiator, Actor recipient, Actor? subject = null)
-    {
-        return _actors.GetValueOrDefault(initiator.Seat) == initiator && _actors.GetValueOrDefault(recipient.Seat) == recipient &&
-            (subject is null || _actors.GetValueOrDefault(subject.Seat) == subject);
-    }
+    private bool ModuleReplyParticipantsCurrent(Actor initiator, Actor recipient, Actor? subject = null) => _actors.GetValueOrDefault(initiator.Seat) == initiator && _actors.GetValueOrDefault(recipient.Seat) == recipient && (subject is null || _actors.GetValueOrDefault(subject.Seat) == subject);
 }

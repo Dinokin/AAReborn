@@ -1,7 +1,7 @@
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Original;
 using AAReborn.Storage.Installation;
+using Godot;
 
 namespace AAReborn.Storage.Settings;
 
@@ -15,15 +15,15 @@ internal static class SettingsFile
     {
         try
         {
-            using var source = OpenExisting(files, Path.Combine(files.DataDirectory, "setting.ini"));
+            using FileStream? source = OpenExisting(files, Path.Combine(files.DataDirectory, "setting.ini"));
 
-            return new(source);
+            return new OriginalSettingsFormat(source);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             GD.PushWarning($"Could not read setting.ini. {error.Message}");
 
-            return new(null);
+            return new OriginalSettingsFormat(null);
         }
     }
 
@@ -31,18 +31,25 @@ internal static class SettingsFile
     {
         string path = FilePath;
         string pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+
         try
         {
             if (!Assets.Files.DirectoryExists(Assets.DataDirectory))
                 return Error.FileBadPath;
 
             OriginalSettingsFormat.EncodedSettings encoded;
-            using (var source = OpenExisting(Assets.Files, path))
+
+            using (FileStream? source = OpenExisting(Assets.Files, path))
+            {
                 encoded = OriginalSettingsFormat.Encode(source, dirty, getValue, personalityIds);
+            }
 
             using (var writer = new StreamWriter(Assets.Files.CreateNewFile(pending), encoded.Encoding))
+            {
                 writer.Write(encoded.Contents);
-            Assets.Files.MoveFile(pending, path, overwrite: true);
+            }
+
+            Assets.Files.MoveFile(pending, path, true);
 
             return Error.Ok;
         }
@@ -63,23 +70,26 @@ internal static class SettingsFile
     internal static void WriteStartupDisplay(Vector2I size, Window.ModeEnum mode)
     {
         string path = ProjectSettings.GlobalizePath(StartupDisplayPath);
+
         string contents = FormattableString.Invariant($"""
-            config_version=5
-            [display]
-            window/size/window_width_override={size.X}
-            window/size/window_height_override={size.Y}
-            window/size/mode={(int)mode}
-            """);
+                                                       config_version=5
+                                                       [display]
+                                                       window/size/window_width_override={size.X}
+                                                       window/size/window_height_override={size.Y}
+                                                       window/size/mode={(int)mode}
+                                                       """);
+
         try
         {
             if (File.Exists(path) && File.ReadAllText(path) == contents)
                 return;
 
             string pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+
             try
             {
                 File.WriteAllText(pending, contents);
-                File.Move(pending, path, overwrite: true);
+                File.Move(pending, path, true);
             }
             finally
             {
@@ -92,8 +102,5 @@ internal static class SettingsFile
         }
     }
 
-    private static FileStream? OpenExisting(IInstallationFiles files, string path)
-    {
-        return files.FileExists(path) ? files.OpenRead(path) : null;
-    }
+    private static FileStream? OpenExisting(IInstallationFiles files, string path) => files.FileExists(path) ? files.OpenRead(path) : null;
 }

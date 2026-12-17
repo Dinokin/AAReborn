@@ -1,7 +1,8 @@
-using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
 using AAReborn.Content.Original;
-using AAReborn.Gameplay.AI;
+using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
+using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -17,33 +18,13 @@ internal sealed class CampusRomanceRules(float[][] response)
 
     internal static CampusRomanceRules Load(Func<string, string, byte[]?> read)
     {
-        float[][] responseTable = OriginalSocialTables.Read(read, new("jg2_01_00_06.lst", ResponseRows, ResponseColumns, SkipIndex: true));
+        float[][] responseTable = OriginalSocialTables.Read(read, new OriginalCoefficientTableLayout("jg2_01_00_06.lst", ResponseRows, ResponseColumns, true));
 
-        return new(responseTable);
+        return new CampusRomanceRules(responseTable);
     }
 
-    internal readonly record struct Context(
-        bool TopLove,
-        bool NoClubmates,
-        bool NeutralClubmate,
-        bool HostileClubmate,
-        bool IsDatePartner,
-        bool HasOtherDatePartner,
-        bool LovesOrLikesOtherDatePartner,
-        bool RecipientHasLover,
-        bool InitiatorHasLover,
-        bool InRecipientClubRoom,
-        int CycleDay,
-        DayOfWeek Weekday);
-
     // AA2Play 58AC50 uses the romance response family at native action index minus 39.
-    internal int Score(
-        int action,
-        Actor initiator,
-        Actor recipient,
-        CampusSocialRelation relation,
-        CampusActionRecord attempts,
-        Context context)
+    internal int Score(int action, Actor initiator, Actor recipient, CampusSocialRelation relation, CampusActionRecord attempts, Context context)
     {
         int actionColumn = action - (int)CampusAction.RecruitToClub;
         int love = relation.Levels[0], like = relation.Levels[1];
@@ -51,20 +32,16 @@ internal sealed class CampusRomanceRules(float[][] response)
         bool sameGender = recipient.Gender == initiator.Gender;
         bool recipientLovesInitiator = recipient.HasLover(initiator.Seat);
         bool auto = !initiator.IsPlayer || GameSession.EffectiveAutoPlayer;
-        int relationshipBaseRow = love == 0 ? 0 : like == 0 ? 1 : love == 1 || like == 1 ? 2 :
-            relation.Levels[2] != 2 ? 3 : relation.Levels[3] != 2 ? 4 : 5;
+        int relationshipBaseRow = love == 0 ? 0 : like == 0 ? 1 : love == 1 || like == 1 ? 2 : relation.Levels[2] != 2 ? 3 : relation.Levels[3] != 2 ? 4 : 5;
         float score = (int)response[relationshipBaseRow][actionColumn] * response[13][actionColumn];
         int recipientMoodAxis = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? 6 : recipient.Mood.Mode;
         score *= response[MoodRows[recipientMoodAxis]][actionColumn];
+
         if (attempts.Refusals != 0)
-        {
             score *= response[22 + (int)Math.Min(3, attempts.Refusals)][actionColumn];
-        }
 
         if (!auto && attempts.Total >= 3)
-        {
             score *= response[26][actionColumn];
-        }
 
         bool hasGrievance = recipient.Opinion(initiator.Seat, 6);
 
@@ -95,11 +72,13 @@ internal sealed class CampusRomanceRules(float[][] response)
             2 when neutral => 42,
             3 when love != 0 => 43,
             4 when !context.TopLove => 44,
-            _ => -1,
+            _ => -1
         };
+
         bool hasVirtueCoefficient = virtueRow >= 0;
 
         Apply(virtueRow, hasVirtueCoefficient);
+
         if (context.IsDatePartner)
         {
             Apply(56, true);
@@ -132,7 +111,7 @@ internal sealed class CampusRomanceRules(float[][] response)
         bool isSunday = context.Weekday == DayOfWeek.Sunday;
 
         Apply(55, isSunday);
-        bool orientationMismatch = recipient.Orientation == 0 && sameGender || recipient.Orientation == 4 && !sameGender;
+        bool orientationMismatch = (recipient.Orientation == 0 && sameGender) || (recipient.Orientation == 4 && !sameGender);
 
         Apply(57, orientationMismatch);
         bool singlemindedRecipientHasLover = recipient.HasTrait(25) && context.RecipientHasLover;
@@ -149,6 +128,7 @@ internal sealed class CampusRomanceRules(float[][] response)
         bool recipientMelancholic = recipient.HasTrait(12);
 
         Apply(63, recipientMelancholic);
+
         if (!recipientLovesInitiator && (context.RecipientHasLover || context.InitiatorHasLover))
         {
             bool recipientHighVirtue = recipient.Virtue == 3;
@@ -164,21 +144,12 @@ internal sealed class CampusRomanceRules(float[][] response)
         void Apply(int factorRow, bool applies)
         {
             if (applies)
-            {
                 score *= response[factorRow][actionColumn];
-            }
         }
-
     }
 
     // 543A10 selects relationship rows. 53C7A0 inserts five mood-only rows before this family.
-    internal static int EffectRow(
-        int action,
-        int response,
-        Actor initiator,
-        Actor recipient,
-        CampusSocialRelation relation,
-        bool initiatorHasLover)
+    internal static int EffectRow(int action, int response, Actor initiator, Actor recipient, CampusSocialRelation relation, bool initiatorHasLover)
     {
         bool loves = relation.Levels[0] == 0;
         bool neutral = relation.Levels[0] == 2 && relation.Levels[1] == 2;
@@ -196,7 +167,9 @@ internal sealed class CampusRomanceRules(float[][] response)
             (int)CampusAction.AskToBeLovers => relation.Dominates(3) ? 81 : 80,
             (int)CampusAction.BreakUp when response == (int)CampusResponse.Refused => evil ? 85 : 84,
             (int)CampusAction.BreakUp => relation.Levels[2] == 2 && relation.Levels[3] == 2 ? 82 : 83,
-            _ => throw new ArgumentOutOfRangeException(nameof(action)),
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
     }
+
+    internal readonly record struct Context(bool TopLove, bool NoClubmates, bool NeutralClubmate, bool HostileClubmate, bool IsDatePartner, bool HasOtherDatePartner, bool LovesOrLikesOtherDatePartner, bool RecipientHasLover, bool InitiatorHasLover, bool InRecipientClubRoom, int CycleDay, DayOfWeek Weekday);
 }

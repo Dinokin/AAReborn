@@ -1,8 +1,8 @@
-using Godot;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
+using Godot;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -10,29 +10,20 @@ internal sealed partial class CampusAutonomy
 {
     private const float IdleTurnStepDegrees = 45f;
     private const float IdleRadiansPerDegree = 0.017453292f;
-    private readonly Dictionary<int, int> _idleSecondaryMilliseconds = [];
     private const int IdlePoseArousedMood = 6;
     private const int IdlePoseAngryMoodAxis = 3;
     private const int IdlePoseCurrentMoodCount = 9;
 
-    internal sealed record IdleGreetingPose
-    {
-        internal int LastSuccessfulPoseRoom = NoRoutineRoom;
-        internal IdleGreetingPhase Phase = IdleGreetingPhase.None;
-        internal double Started;
-        internal double Until;
-        internal double ReactionMilliseconds;
-    }
-
     private readonly Dictionary<int, IdleGreetingPose> _idleGreetingPoses = [];
+    private readonly Dictionary<int, int> _idleSecondaryMilliseconds = [];
 
     private void ClearIdleGreetingPose(int seat)
     {
-        if (!_idleGreetingPoses.TryGetValue(seat, out var pose) || pose.Phase == IdleGreetingPhase.None)
+        if (!_idleGreetingPoses.TryGetValue(seat, out IdleGreetingPose? pose) || pose.Phase == IdleGreetingPhase.None)
             return;
 
-        var ownedGesture = IdleGreetingGesture(pose.Phase);
-        var motion = _world.Motion(seat);
+        CampusGesture? ownedGesture = IdleGreetingGesture(pose.Phase);
+        CampusActorMotion motion = _world.Motion(seat);
         pose.Phase = IdleGreetingPhase.None;
 
         if (ownedGesture.HasValue && motion is { Action: (int)CampusAction.None, Partner: NoActivitySeat } && motion.Gesture == ownedGesture)
@@ -50,20 +41,20 @@ internal sealed partial class CampusAutonomy
 
         if (!reserved && _social.ActorAt(seat)?.RequestedIdlePose.HasValue == true)
         {
-            var motion = _world.Motion(seat);
-            var phase = _idleGreetingPoses.GetValueOrDefault(seat)?.Phase ?? IdleGreetingPhase.None;
-            if (motion is (false, false) { Action: (int)CampusAction.None, Partner: NoActivitySeat } &&
-                (motion.Gesture is null || motion.Gesture == IdleGreetingGesture(phase)))
+            CampusActorMotion motion = _world.Motion(seat);
+            IdleGreetingPhase phase = _idleGreetingPoses.GetValueOrDefault(seat)?.Phase ?? IdleGreetingPhase.None;
+
+            if (motion is (false, false) { Action: (int)CampusAction.None, Partner: NoActivitySeat } && (motion.Gesture is null || motion.Gesture == IdleGreetingGesture(phase)))
             {
-                var remaining = (int)(Math.Max(0, _ready.GetValueOrDefault(seat) - _clock) * CampusMillisecondsPerSecond);
+                var remaining = (int)(Math.Max(0, _ready.GetValueOrDefault(seat) - Clock) * CampusMillisecondsPerSecond);
                 InitializeIdleGreetingPose(seat, remaining);
             }
         }
 
-        if (!_idleGreetingPoses.TryGetValue(seat, out var pose))
+        if (!_idleGreetingPoses.TryGetValue(seat, out IdleGreetingPose? pose))
             return false;
 
-        if (pose.Phase != IdleGreetingPhase.None && _clock >= pose.Until)
+        if (pose.Phase != IdleGreetingPhase.None && Clock >= pose.Until)
             ClearIdleGreetingPose(seat);
 
         return pose.Phase != IdleGreetingPhase.None;
@@ -72,10 +63,11 @@ internal sealed partial class CampusAutonomy
     private int InitializeIdleGreetingPose(int seat, int duration)
     {
         ClearIdleGreetingPose(seat);
-        if (!TryTargetLocation(seat, out var location) || IsManualPlayer(seat))
+
+        if (!TryTargetLocation(seat, out CampusActorLocation location) || IsManualPlayer(seat))
             return duration;
 
-        if (!_idleGreetingPoses.TryGetValue(seat, out var pose))
+        if (!_idleGreetingPoses.TryGetValue(seat, out IdleGreetingPose? pose))
         {
             pose = new IdleGreetingPose();
             _idleGreetingPoses.Add(seat, pose);
@@ -84,6 +76,7 @@ internal sealed partial class CampusAutonomy
         if (_social.ActorAt(seat) is { RequestedIdlePose: { } requested } actor)
         {
             actor.RequestedIdlePose = null;
+
             if (requested == IdleGreetingPhase.Observation)
                 duration = CampusIdleRules.SoloPoseDuration(_draw);
 
@@ -96,7 +89,8 @@ internal sealed partial class CampusAutonomy
             return duration;
 
         bool alone = !OtherRoomSeats(seat).Any();
-        var effectiveMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") || _social.MoodAxis(seat) == IdlePoseArousedMood;
+        bool effectiveMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") || _social.MoodAxis(seat) == IdlePoseArousedMood;
+
         if (CampusIdleRules.SelectGreetingPose(effectiveMood && alone, ReadVirtue, AngryAwayFromPlayer, _draw) is { } choice)
         {
             duration = choice.DurationMs ?? duration;
@@ -105,15 +99,9 @@ internal sealed partial class CampusAutonomy
 
         return duration;
 
-        int ReadVirtue()
-        {
-            return _social.Virtue(seat);
-        }
+        int ReadVirtue() => _social.Virtue(seat);
 
-        bool AngryAwayFromPlayer()
-        {
-            return _social.CurrentMoodTokenCount(seat, IdlePoseAngryMoodAxis) == IdlePoseCurrentMoodCount && location.Room != _callbacks.PlayerLocation().Room;
-        }
+        bool AngryAwayFromPlayer() => _social.CurrentMoodTokenCount(seat, IdlePoseAngryMoodAxis) == IdlePoseCurrentMoodCount && location.Room != _callbacks.PlayerLocation().Room;
     }
 
     private void StartIdleGreetingPose(int seat, int room, IdleGreetingPhase phase, int duration)
@@ -121,10 +109,11 @@ internal sealed partial class CampusAutonomy
         if (phase == IdleGreetingPhase.None)
             return;
 
-        var pose = _idleGreetingPoses[seat];
+        IdleGreetingPose pose = _idleGreetingPoses[seat];
         pose.Phase = phase;
-        pose.Started = _clock;
-        pose.Until = _clock + duration / CampusMillisecondsPerSecond;
+        pose.Started = Clock;
+        pose.Until = Clock + duration / CampusMillisecondsPerSecond;
+
         if (IdleGreetingGesture(phase) is { } gesture)
         {
             pose.LastSuccessfulPoseRoom = room;
@@ -145,29 +134,40 @@ internal sealed partial class CampusAutonomy
 
     private double IdleDelay(int seat, bool fallen = false, bool suppressTurn = false)
     {
-        var allowIdleTurn = !IsManualPlayer(seat) && !suppressTurn;
-        var choice = CampusIdleRules.Select(_draw, allowIdleTurn, fallen);
+        bool allowIdleTurn = !IsManualPlayer(seat) && !suppressTurn;
+        CampusIdleChoice choice = CampusIdleRules.Select(_draw, allowIdleTurn, fallen);
         _idleSecondaryMilliseconds[seat] = choice.SecondaryMs;
+
         if (choice.TurnStep is { } step)
             TurnActorInPlace(seat, step);
 
-        var duration = InitializeIdleGreetingPose(seat, choice.DurationMs);
+        int duration = InitializeIdleGreetingPose(seat, choice.DurationMs);
 
         return duration / CampusMillisecondsPerSecond;
     }
 
     private void TurnActorInPlace(int seat, int step)
     {
-        if (step == 0 || !TryTargetLocation(seat, out var location))
+        if (step == 0 || !TryTargetLocation(seat, out CampusActorLocation location))
             return;
 
         // 577460 composes the turn with the actor's current basis and keeps their position.
-        var radians = step * IdleTurnStepDegrees * IdleRadiansPerDegree;
-        var basis = location.Pose.Basis * new Basis(Vector3.Up, radians);
+        float radians = step * IdleTurnStepDegrees * IdleRadiansPerDegree;
+        Basis basis = location.Pose.Basis * new Basis(Vector3.Up, radians);
         var pose = new Transform3D(basis, location.Pose.Origin);
+
         if (_world.Location(seat).HasValue)
             _world.Move(seat, location.Room, pose);
         else
             _world.SetPlayerPose(pose);
+    }
+
+    internal sealed record IdleGreetingPose
+    {
+        internal int LastSuccessfulPoseRoom = NoRoutineRoom;
+        internal IdleGreetingPhase Phase = IdleGreetingPhase.None;
+        internal double ReactionMilliseconds;
+        internal double Started;
+        internal double Until;
     }
 }

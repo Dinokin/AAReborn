@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
-using Godot;
 using AAReborn.Formats.Original.Models;
+using Godot;
+using Environment = Godot.Environment;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
@@ -25,10 +26,7 @@ internal sealed partial class CharacterDrawOrder : Node
 
     internal Func<Camera3D?>? SortingCamera { get; init; }
 
-    internal DirectionalLight3D? DirectionalShadowLight
-    {
-        get; init;
-    }
+    internal DirectionalLight3D? DirectionalShadowLight { get; init; }
 
     public override void _EnterTree()
     {
@@ -52,20 +50,14 @@ internal sealed partial class CharacterDrawOrder : Node
         _frames.Clear();
     }
 
-    internal static Godot.Environment CreateDisplayEnvironment()
-    {
-        return new Godot.Environment
-        {
-            AdjustmentEnabled = true,
-            AdjustmentColorCorrection = DisplayColorCorrection.Value
-        };
-    }
+    internal static Environment CreateDisplayEnvironment() => new() { AdjustmentEnabled = true, AdjustmentColorCorrection = DisplayColorCorrection.Value };
 
     private static ImageTexture CreateDisplayColorCorrection()
     {
         // Ordered passes already blend display RGB. Cancel the SDR conversion at the final resolve.
         using var image = Image.CreateEmpty(DisplayColorSamples, 1, false, Image.Format.Rgbf);
-        for (int sample = 0; sample < DisplayColorSamples; sample++)
+
+        for (var sample = 0; sample < DisplayColorSamples; sample++)
         {
             float level = (sample + 0.5f) / DisplayColorSamples;
             image.SetPixel(sample, 0, new Color(level, level, level).SrgbToLinear());
@@ -83,17 +75,7 @@ internal sealed partial class CharacterDrawOrder : Node
 
     internal static MeshInstance3D EncodeBackdrop(Camera3D camera)
     {
-        var backdrop = new MeshInstance3D
-        {
-            Mesh = new QuadMesh { Size = new Vector2(2, 2) },
-            Position = Vector3.Forward * (camera.Near + 1f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = new ShaderMaterial
-            {
-                Shader = GD.Load<Shader>("res://game/shaders/character_backdrop_color.gdshader"),
-                RenderPriority = (int)Material.RenderPriorityMin
-            }
-        };
+        var backdrop = new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(2, 2) }, Position = Vector3.Forward * (camera.Near + 1f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/character_backdrop_color.gdshader"), RenderPriority = (int)Material.RenderPriorityMin } };
         camera.AddChild(backdrop);
 
         return backdrop;
@@ -141,10 +123,12 @@ internal sealed partial class CharacterDrawOrder : Node
 
     private bool BranchOrderChanged()
     {
-        var branches = CollectionsMarshal.AsSpan(_branches);
+        Span<DrawBranch> branches = CollectionsMarshal.AsSpan(_branches);
+
         for (var index = 1; index < branches.Length; index++)
         {
-            ref readonly var branch = ref branches[index];
+            ref readonly DrawBranch branch = ref branches[index];
+
             if (branch.Node.GetIndex() != branch.Sibling)
                 return true;
         }
@@ -160,8 +144,10 @@ internal sealed partial class CharacterDrawOrder : Node
 
         // Godot returns group members in tree order. Visit each shared ancestor once, parent first.
         foreach (Node mesh in GetTree().GetNodesInGroup(OrderedCharacterMesh.DrawGroup))
+        {
             if (mesh.GetViewport() == _viewport)
                 IndexBranch(mesh);
+        }
 
         _indices.Clear();
     }
@@ -184,10 +170,7 @@ internal sealed partial class CharacterDrawOrder : Node
         return index;
     }
 
-    private static DrawView View(Camera3D camera)
-    {
-        return new(camera.IsInsideTree() ? camera.GetCameraTransform() : camera.Transform, camera.Projection == Camera3D.ProjectionType.Orthogonal ? camera.Near : null);
-    }
+    private static DrawView View(Camera3D camera) => new(camera.IsInsideTree() ? camera.GetCameraTransform() : camera.Transform, camera.Projection == Camera3D.ProjectionType.Orthogonal ? camera.Near : null);
 
     private static void CollectFrames(Node node, Transform3D parent, DrawView view, DrawQueue frames)
     {
@@ -217,10 +200,7 @@ internal sealed partial class CharacterDrawOrder : Node
         private readonly List<int> _order = [];
         private readonly List<DrawFrame> _readers = [];
 
-        internal DrawQueue()
-        {
-            _compare = Compare;
-        }
+        internal DrawQueue() => _compare = Compare;
 
         internal void Clear()
         {

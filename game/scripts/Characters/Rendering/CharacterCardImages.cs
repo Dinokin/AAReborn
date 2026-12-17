@@ -1,5 +1,5 @@
-using Godot;
 using AAReborn.Formats.Original.Cards;
+using Godot;
 
 namespace AAReborn.Characters.Rendering;
 
@@ -7,17 +7,12 @@ internal static class CharacterCardImages
 {
     private const int MaximumCoverDimension = 1024;
 
-    internal static Texture2D? CoverTexture(RosterMember member)
-    {
-        return member.NativeCard is { } bytes ? PngTexture(bytes, MaximumCoverDimension) : null;
-    }
+    internal static Texture2D? CoverTexture(RosterMember member) => member.NativeCard is { } bytes ? PngTexture(bytes, MaximumCoverDimension) : null;
 
     internal static ImageTexture? PortraitTexture(string encoded)
     {
         if (encoded.Length == 0)
-        {
             return null;
-        }
 
         byte[] portraitBytes = Marshalls.Base64ToRaw(encoded);
 
@@ -27,9 +22,7 @@ internal static class CharacterCardImages
     private static ImageTexture? PngTexture(byte[] bytes, int maxDimension)
     {
         if (!RosterCard.IsBoundedPng(bytes, maxDimension))
-        {
             return null;
-        }
 
         using var image = new Image();
 

@@ -1,8 +1,8 @@
-using AAReborn.Gameplay.AI;
-using AAReborn.Content.Original;
 using AAReborn.Characters.Personalities;
+using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -19,15 +19,12 @@ internal sealed partial class CampusSocialState
 
     internal bool IsEncounterInexperienced(int owner)
     {
-        var actor = _actors[owner];
+        Actor actor = _actors[owner];
 
         return !actor.HasEncounterExperience && !actor.HasAnalExperience;
     }
 
-    internal bool HasPriorReceivingRoute(int owner, int other)
-    {
-        return _actors[owner].Status.PairEncounterFlag(other);
-    }
+    internal bool HasPriorReceivingRoute(int owner, int other) => _actors[owner].Status.PairEncounterFlag(other);
 
     internal bool HasEncounterPreference(int owner, CreatorPreference preference)
     {
@@ -39,45 +36,30 @@ internal sealed partial class CampusSocialState
     internal bool HasOtherCheater(int owner, int listener)
     {
         const int cheaterOpinion = 7;
-        var actor = _actors[owner];
+        Actor actor = _actors[owner];
 
-        return actor.HasOpinion(listener) && !actor.Opinion(listener, cheaterOpinion) && Enumerable.Range(0, GameSession.SeatCount).Any(
-            seat => seat != owner && actor.Opinion(seat, cheaterOpinion));
+        return actor.HasOpinion(listener) && !actor.Opinion(listener, cheaterOpinion) && Enumerable.Range(0, GameSession.SeatCount).Any(seat => seat != owner && actor.Opinion(seat, cheaterOpinion));
     }
 
-    internal CampusEncounterSession? BeginEncounter(CampusEncounterRequest request, int cycleDay)
-    {
-        return CreateEncounterSession(request, cycleDay, null);
-    }
+    internal CampusEncounterSession? BeginEncounter(CampusEncounterRequest request, int cycleDay) => CreateEncounterSession(request, cycleDay, null);
 
-    internal CampusModuleEncounterRoute? BindModuleEncounterRoute(int initiator, int recipient, int flags)
-    {
-        return ActorAt(initiator) is { } first && ActorAt(recipient) is { } second ? new(flags, first.CharacterId, second.CharacterId) : null;
-    }
+    internal CampusModuleEncounterRoute? BindModuleEncounterRoute(int initiator, int recipient, int flags) => ActorAt(initiator) is { } first && ActorAt(recipient) is { } second ? new CampusModuleEncounterRoute(flags, first.CharacterId, second.CharacterId) : null;
 
     // 44DC90 assigns global+9C=1 before 47A170 constructs the replacement.
-    internal CampusEncounterSession? BeginRestartedEncounter(CampusEncounterRequest request, int cycleDay)
-    {
-        return CreateEncounterSession(request, cycleDay, EncounterRestartFlag);
-    }
+    internal CampusEncounterSession? BeginRestartedEncounter(CampusEncounterRequest request, int cycleDay) => CreateEncounterSession(request, cycleDay, EncounterRestartFlag);
 
     private CampusEncounterSession? CreateEncounterSession(CampusEncounterRequest request, int cycleDay, int? routeFlagsOverride)
     {
         if (EncounterActors(request) is not { } actors)
-        {
             return null;
-        }
 
-        var initiator = actors.Initiator;
-        var recipient = actors.Recipient;
-        var woman = initiator.Gender == 1 ? initiator : recipient;
+        Actor initiator = actors.Initiator;
+        Actor recipient = actors.Recipient;
+        Actor woman = initiator.Gender == 1 ? initiator : recipient;
         int risk = initiator.Gender != recipient.Gender ? woman.CycleRisk(cycleDay) : -1;
         // DEVIATION: 44DC90 replaces the route flags with 1; preserve the module's forced flags on a restart with the same pair.
-        int routeFlags = request.ModuleRoute is { } moduleRoute && moduleRoute.InitiatorId == initiator.CharacterId && moduleRoute.RecipientId == recipient.CharacterId
-            ? moduleRoute.Flags | routeFlagsOverride.GetValueOrDefault() : CampusEncounterLaunch.RouteFlags(request, initiator.IsPlayer, recipient.IsPlayer, routeFlagsOverride);
-        bool protection = request.ModuleStarted
-            ? initiator.Gender != recipient.Gender && CampusEncounterLaunch.UseProtection(recipient, risk, routeFlags)
-            : CampusEncounterLaunch.SelectProtection(initiator, recipient, risk, routeFlags);
+        int routeFlags = request.ModuleRoute is { } moduleRoute && moduleRoute.InitiatorId == initiator.CharacterId && moduleRoute.RecipientId == recipient.CharacterId ? moduleRoute.Flags | routeFlagsOverride.GetValueOrDefault() : CampusEncounterLaunch.RouteFlags(request, initiator.IsPlayer, recipient.IsPlayer, routeFlagsOverride);
+        bool protection = request.ModuleStarted ? initiator.Gender != recipient.Gender && CampusEncounterLaunch.UseProtection(recipient, risk, routeFlags) : CampusEncounterLaunch.SelectProtection(initiator, recipient, risk, routeFlags);
 
         // 478B00 stores the effective protection when it prepares the encounter.
         if (initiator.Gender != recipient.Gender && Modules is { } modules)
@@ -86,33 +68,26 @@ internal sealed partial class CampusSocialState
         return new CampusEncounterSession(request, initiator, recipient, risk, routeFlags, protection);
     }
 
-    private readonly record struct EncounterActorPair(Actor Initiator, Actor Recipient);
-
-    internal bool IsCurrentEncounter(CampusEncounterSession session)
-    {
-        return EncounterActors(session.Request, session) is not null;
-    }
+    internal bool IsCurrentEncounter(CampusEncounterSession session) => EncounterActors(session.Request, session) is not null;
 
     private EncounterActorPair? EncounterActors(CampusEncounterRequest request, CampusEncounterSession? session = null)
     {
-        _actors.TryGetValue(request.InitiatorSeat, out var initiator);
-        _actors.TryGetValue(request.RecipientSeat, out var recipient);
+        _actors.TryGetValue(request.InitiatorSeat, out Actor? initiator);
+        _actors.TryGetValue(request.RecipientSeat, out Actor? recipient);
+
         if (initiator is null || recipient is null || initiator == recipient)
             return null;
 
         if (session is not null && (session.Request != request || !ReferenceEquals(session.Initiator.Actor, initiator) || !ReferenceEquals(session.Recipient.Actor, recipient)))
             return null;
 
-        return new(initiator, recipient);
+        return new EncounterActorPair(initiator, recipient);
     }
 
-    internal CampusEncounterSession? SimulateEncounterSession(
-        CampusEncounterRequest request,
-        int cycleDay,
-        IReadOnlyList<EncounterStyle> styles,
-        Func<int>? draw = null)
+    internal CampusEncounterSession? SimulateEncounterSession(CampusEncounterRequest request, int cycleDay, IReadOnlyList<EncounterStyle> styles, Func<int>? draw = null)
     {
-        var session = BeginEncounter(request, cycleDay);
+        CampusEncounterSession? session = BeginEncounter(request, cycleDay);
+
         if (session is null || styles.Count == 0)
             return null;
 
@@ -124,34 +99,20 @@ internal sealed partial class CampusSocialState
     internal void SimulatePreparedEncounter(CampusEncounterSession session, IReadOnlyList<EncounterStyle> styles, Func<int>? draw = null)
     {
         draw ??= CampusRandom.Draw;
-        session.Simulate(
-            styles,
-            draw);
-        RecordEncounterExit(
-            session.Request,
-            session,
-            draw);
+        session.Simulate(styles, draw);
+        RecordEncounterExit(session.Request, session, draw);
     }
 
-    internal void RecordEncounterExit(CampusEncounterRequest request, CampusEncounterSession? session = null,
-        Func<int>? draw = null)
+    internal void RecordEncounterExit(CampusEncounterRequest request, CampusEncounterSession? session = null, Func<int>? draw = null)
     {
-        FinalizeEncounter(
-            request,
-            session,
-            draw,
-            applyAftermath: true);
+        FinalizeEncounter(request, session, draw, true);
     }
 
     // 4839D0 records 490CE0 snapshots and compatibility before the intervenor's
     // dialogue. 43B7B0 skips the ordinary pair aftermath when a third actor exists.
     internal void RecordInterruptedEncounterExit(CampusEncounterSession session)
     {
-        FinalizeEncounter(
-            session.Request,
-            session,
-            null,
-            applyAftermath: false);
+        FinalizeEncounter(session.Request, session, null, false);
     }
 
     internal void RecordEncounterEndSnapshot(CampusEncounterSession session)
@@ -160,11 +121,7 @@ internal sealed partial class CampusSocialState
             ApplyEncounterEndSnapshot(actors, session);
     }
 
-    private void FinalizeEncounter(
-        CampusEncounterRequest request,
-        CampusEncounterSession? session,
-        Func<int>? draw,
-        bool applyAftermath)
+    private void FinalizeEncounter(CampusEncounterRequest request, CampusEncounterSession? session, Func<int>? draw, bool applyAftermath)
     {
         if (EncounterActors(request, session) is not { } actors)
             return;
@@ -178,39 +135,23 @@ internal sealed partial class CampusSocialState
 
     private void ApplyEncounterEndSnapshot(EncounterActorPair actors, CampusEncounterSession? session)
     {
-        var initiator = actors.Initiator;
-        var recipient = actors.Recipient;
+        Actor initiator = actors.Initiator;
+        Actor recipient = actors.Recipient;
         // 0x490CE0 writes each directional snapshot, including event 74 on an untouched intro.
-        ApplySnapshot(
-            initiator,
-            recipient,
-            session?.Initiator,
-            session?.Recipient,
-            session);
-        ApplySnapshot(
-            recipient,
-            initiator,
-            session?.Recipient,
-            session?.Initiator,
-            session);
+        ApplySnapshot(initiator, recipient, session?.Initiator, session?.Recipient, session);
+        ApplySnapshot(recipient, initiator, session?.Recipient, session?.Initiator, session);
         bool initiatorFirst = CampusEncounterSession.InitiatorComesFirst(initiator, recipient);
-        if (session?.UsesReversedCompatibilityOrder == true)
-        {
-            initiatorFirst = !initiatorFirst;
-        }
 
-        var firstCompatibilityActor = initiatorFirst ? initiator : recipient;
-        var secondCompatibilityActor = initiatorFirst ? recipient : initiator;
+        if (session?.UsesReversedCompatibilityOrder == true)
+            initiatorFirst = !initiatorFirst;
+
+        Actor firstCompatibilityActor = initiatorFirst ? initiator : recipient;
+        Actor secondCompatibilityActor = initiatorFirst ? recipient : initiator;
         int compatibilityDelta = session?.CompatibilityDelta ?? 0;
         ApplyCompatibility(firstCompatibilityActor, secondCompatibilityActor, compatibilityDelta);
     }
 
-    private static void ApplySnapshot(
-        Actor owner,
-        Actor counterpart,
-        CampusEncounterSession.Participant? ownerState,
-        CampusEncounterSession.Participant? partner,
-        CampusEncounterSession? session)
+    private static void ApplySnapshot(Actor owner, Actor counterpart, CampusEncounterSession.Participant? ownerState, CampusEncounterSession.Participant? partner, CampusEncounterSession? session)
     {
         const int encounterHistoryType = 74;
         const int kissHistoryType = 4;
@@ -224,57 +165,50 @@ internal sealed partial class CampusSocialState
         const int otherOwnershipFlags = 0x18;
         const int dangerousCyclePhase = 2;
         owner.Status.RecordEvent(encounterHistoryType, 0, counterpart.Seat);
-        if (ownerState is null || partner is null || session is null)
-        {
-            return;
-        }
 
-        var status = owner.Status;
+        if (ownerState is null || partner is null || session is null)
+            return;
+
+        CampusSocialStatus status = owner.Status;
+
         if (ownerState.StoppedInPublic)
         {
             const int publicStopEvent = 50;
-            owner.Status.RecordEvent(
-                publicStopEvent,
-                0,
-                owner.Seat,
-                counterpart.Seat);
+            owner.Status.RecordEvent(publicStopEvent, 0, owner.Seat, counterpart.Seat);
         }
+
         if (ownerState.Kissed)
-        {
             owner.Status.RecordEvent(kissHistoryType, 0, counterpart.Seat);
-        }
 
         if (session.ContactPartMask != 0)
         {
             status.AddEncounterCounter(EncounterCounterKind.EncounterTotal, 1, capped: false);
+
             if (status.PairEncounterCount(counterpart.Seat) == 0)
-            {
                 status.AddEncounterCounter(EncounterCounterKind.UniquePartners, 1, capped: false);
-            }
 
             if (ownerState.FirstExperience)
             {
                 status.SetEncounterPartner(firstExperiencePartner, counterpart.EncounterName);
                 owner._encounterExperience |= EncounterFirstExperienceFlag;
             }
+
             if (ownerState.FirstAnalExperience)
             {
                 status.SetEncounterPartner(firstAnalExperiencePartner, counterpart.EncounterName);
                 owner._encounterExperience |= EncounterFirstAnalExperienceFlag;
             }
+
             status.SetEncounterPartner(lastEncounterPartner, counterpart.EncounterName);
             status.IncrementContactActivity(counterpart.Seat);
             status.AddEncounterCounter(EncounterCounterKind.PairEncounters, 1, counterpart.Seat);
         }
+
         if ((session.ContactPartMask & firstContactFlag) != 0)
-        {
             status.AddEncounterCounter(EncounterCounterKind.VaginalContacts, 1, counterpart.Seat);
-        }
 
         if ((session.ContactPartMask & secondContactFlag) != 0)
-        {
             status.AddEncounterCounter(EncounterCounterKind.AnalContacts, 1, counterpart.Seat);
-        }
 
         status.AddEncounterCounter(EncounterCounterKind.ProtectionUses, session.ProtectionUses, counterpart.Seat);
         int combinedClimaxCount = ownerState.Climaxes + ownerState.SharedClimaxes + partner.Climaxes;
@@ -284,6 +218,7 @@ internal sealed partial class CampusSocialState
         status.AddEncounterCounter(EncounterCounterKind.WeightedFinishes, weightedFinishCount, counterpart.Seat);
         status.AddEncounterCounter(EncounterCounterKind.AnalFinishes, ownerState.Anal, counterpart.Seat);
         status.AddEncounterCounter(EncounterCounterKind.OralFinishes, ownerState.Oral, counterpart.Seat);
+
         if (owner.Gender != counterpart.Gender)
         {
             int internalAndProtectedFinishCount = ownerState.Internal + ownerState.Protected;
@@ -292,19 +227,18 @@ internal sealed partial class CampusSocialState
 
         bool ownerIsPlayer = session.Request.ModuleStarted ? owner.Seat == session.Request.InitiatorSeat : owner.IsPlayer;
         int ownerRouteMask = !session.Simulated && ownerIsPlayer ? playerOwnershipFlags : otherOwnershipFlags;
+
         if ((session.RouteFlags & ownerRouteMask) != 0)
-        {
             status.SetEncounterCounter(EncounterCounterKind.OwnerRouteFlags, 1, counterpart.Seat);
-        }
 
         bool counterpartIsPlayer = session.Request.ModuleStarted ? counterpart.Seat == session.Request.InitiatorSeat : counterpart.IsPlayer;
+
         if (!session.Simulated && owner.Gender == 1 && counterpartIsPlayer && session.CycleRisk == dangerousCyclePhase)
         {
             status.AddEncounterCounter(EncounterCounterKind.RiskyInternalFinishes, ownerState.Internal, counterpart.Seat);
+
             if ((session.RouteFlags & (ownerRouteMask == playerOwnershipFlags ? otherOwnershipFlags : playerOwnershipFlags)) != 0)
-            {
                 status.SetEncounterCounter(EncounterCounterKind.OtherRouteFlags, 1, counterpart.Seat);
-            }
         }
     }
 
@@ -314,20 +248,15 @@ internal sealed partial class CampusSocialState
         int previousCompatibility = initiator.CompatibilityWith(recipient.Seat);
         int unclampedCompatibility = previousCompatibility + delta;
         int compatibility = Math.Clamp(unclampedCompatibility, 0, EncounterMaximumCompatibility);
-        bool crossedThreshold = EncounterCompatibilityThresholds.Any(
-            threshold => previousCompatibility < threshold && compatibility >= threshold);
+        bool crossedThreshold = EncounterCompatibilityThresholds.Any(threshold => previousCompatibility < threshold && compatibility >= threshold);
         int runtimeValue = crossedThreshold ? 1 : 0;
         initiator.SetCompatibility(recipient.Seat, compatibility);
         recipient.SetCompatibility(initiator.Seat, compatibility);
-        foreach (var (owner, partner) in new[]
-        {
-            (initiator, recipient),
-            (recipient, initiator)
-        })
+
+        foreach ((Actor owner, Actor partner) in new[] { (initiator, recipient), (recipient, initiator) })
         {
             // 0x4793E0 changes compatibility symmetrically, preserving nonzero values at a minimum of 1.
-            foreach (var outsideActor in _actors.Values.Where(
-                actor => actor != owner && actor != partner))
+            foreach (Actor outsideActor in _actors.Values.Where(actor => actor != owner && actor != partner))
             {
                 int old = owner.CompatibilityWith(outsideActor.Seat);
                 int outsideCompatibilityBeforeClamp = old - (owner.HasLover(outsideActor.Seat) ? 0 : delta / EncounterOutsideCompatibilityDivisor);
@@ -336,12 +265,8 @@ internal sealed partial class CampusSocialState
                 owner.SetCompatibility(outsideActor.Seat, updated);
                 outsideActor.SetCompatibility(owner.Seat, updated);
             }
-            owner.Status.RecordRuntimeEvent(
-                compatibilityHistoryType,
-                delta,
-                runtimeValue,
-                owner.Seat,
-                partner.Seat);
+
+            owner.Status.RecordRuntimeEvent(compatibilityHistoryType, delta, runtimeValue, owner.Seat, partner.Seat);
         }
     }
 
@@ -352,52 +277,34 @@ internal sealed partial class CampusSocialState
         RefreshEncounterInterestOpinion(second, first);
     }
 
+    private readonly record struct EncounterActorPair(Actor Initiator, Actor Recipient);
+
     internal sealed partial class Actor
     {
         private readonly Dictionary<int, int> _encounterCompatibility = new();
         internal int _encounterExperience;
-        internal string EncounterName
-        {
-            get; set;
-        }
-        internal bool EncounterCardChanged
-        {
-            get
-            {
-                return _itemsChanged || _encounterExperience != 0 || _encounterCompatibility.Count > 0;
-            }
-        }
 
-        internal bool HasAnalExperience
-        {
-            get
-            {
-                return (_encounterExperience & EncounterFirstAnalExperienceFlag) != 0 || RosterCard.ReadEncounterExperience(Card, anal: true);
-            }
-        }
+        internal string EncounterName { get; set; }
 
-        internal int EncounterPreferences
-        {
-            get
-            {
-                return RosterCard.ReadEncounterPreferences(Card);
-            }
-        }
+        internal bool EncounterCardChanged => _itemsChanged || _encounterExperience != 0 || _encounterCompatibility.Count > 0;
 
-        internal bool HasEncounterPreferenceValue(byte preference)
-        {
-            return RosterCard.HasEncounterPreferenceValue(Card, preference);
-        }
+        internal bool HasAnalExperience => (_encounterExperience & EncounterFirstAnalExperienceFlag) != 0 || RosterCard.ReadEncounterExperience(Card, true);
+
+        internal int EncounterPreferences => RosterCard.ReadEncounterPreferences(Card);
 
         internal bool HasProtectionExclusion => RosterCard.ReadProtectionExclusion(Card);
+
+        internal bool HasEncounterPreferenceValue(byte preference) => RosterCard.HasEncounterPreferenceValue(Card, preference);
 
         internal void SetCompatibility(int seat, int compatibilityScore)
         {
             int previous = CompatibilityWith(seat);
+
             if (compatibilityScore != previous)
             {
                 _encounterCompatibility[seat] = compatibilityScore;
-                if ((previous >= OpinionCompatibilityMinimum) != (compatibilityScore >= OpinionCompatibilityMinimum))
+
+                if (previous >= OpinionCompatibilityMinimum != compatibilityScore >= OpinionCompatibilityMinimum)
                     InvalidateActivityOpinion(seat);
             }
         }
@@ -405,12 +312,12 @@ internal sealed partial class CampusSocialState
         private void WriteEncounterCardFields(Span<byte> nativeCardFields)
         {
             if ((_encounterExperience & EncounterFirstExperienceFlag) != 0)
-                RosterCard.WriteEncounterExperience(nativeCardFields, anal: false, experienced: true);
+                RosterCard.WriteEncounterExperience(nativeCardFields, false, true);
 
             if ((_encounterExperience & EncounterFirstAnalExperienceFlag) != 0)
-                RosterCard.WriteEncounterExperience(nativeCardFields, anal: true, experienced: true);
+                RosterCard.WriteEncounterExperience(nativeCardFields, true, true);
 
-            foreach (var (seat, compatibilityScore) in _encounterCompatibility)
+            foreach ((int seat, int compatibilityScore) in _encounterCompatibility)
                 RosterCard.WriteCompatibility(nativeCardFields, seat, compatibilityScore);
         }
     }

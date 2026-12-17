@@ -42,53 +42,50 @@ internal sealed partial class AauModuleSession
     private const int AnswerOptions = 3;
     private const int NativeNpcStatusCount = 9;
 
-    internal sealed record ForcedNpcPlan(NpcPlan Plan, ModuleActorIdentity? Target, ModuleActorIdentity? About)
-    {
-        internal bool ReplacesCancelledRoutine { get; init; }
-    }
-
     internal bool WatchesNpcReply => HasListeners(AauEventId.NpcResponse) || HasListeners(AauEventId.NpcAfterResponse);
 
     internal AauNpcReplyContext BeforeNpcReply(int recipient, AauNpcReplyContext reply, Func<int> draw)
     {
-        Dispatch(new(AauEventId.NpcResponse, recipient, reply, draw));
+        Dispatch(new AauTriggerEvent(AauEventId.NpcResponse, recipient, reply, draw));
 
         return reply;
     }
 
     internal void AfterNpcReply(int recipient, AauNpcReplyContext reply, Func<int> draw)
     {
-        Dispatch(new(AauEventId.NpcAfterResponse, recipient, reply, draw));
+        Dispatch(new AauTriggerEvent(AauEventId.NpcAfterResponse, recipient, reply, draw));
     }
 
-    internal bool HasReplacementNpcPlan(int seat)
-    {
-        return _members.GetValueOrDefault(seat)?.ForcedPlan is { ReplacesCancelledRoutine: true };
-    }
+    internal bool HasReplacementNpcPlan(int seat) => _members.GetValueOrDefault(seat)?.ForcedPlan is { ReplacesCancelledRoutine: true };
 
     internal NpcPlan? ConsumeForcedNpcPlan(int seat, int actorRoom)
     {
-        if (!_members.TryGetValue(seat, out var member) || member.ForcedPlan is not { } queued)
+        if (!_members.TryGetValue(seat, out ModuleMember? member) || member.ForcedPlan is not { } queued)
             return null;
 
         member.ForcedPlan = null;
-        if (queued.Target is { } target && !IsCurrentActor(target) || queued.About is { } about && !IsCurrentActor(about))
+
+        if ((queued.Target is { } target && !IsCurrentActor(target)) || (queued.About is { } about && !IsCurrentActor(about)))
             return null;
 
-        var plan = queued.Plan;
+        NpcPlan plan = queued.Plan;
+
         return plan.Room == NoRoom ? plan with { Room = actorRoom } : plan;
     }
 
     internal NpcPlan? ReviseNpcPlan(int seat, NpcPlan plan, int actorRoom, Func<int> draw)
     {
-        var eventId = ClassifyNpcPlan(plan);
+        AauEventId eventId = ClassifyNpcPlan(plan);
+
         if (!HasListeners(eventId))
             return plan;
 
-        var identity = _game.ModuleMemberAt(seat)?.CharacterId;
+        Guid? identity = _game.ModuleMemberAt(seat)?.CharacterId;
         bool accepted = DispatchNpcIntent(eventId, seat, plan, draw);
-        if (_closed || _game.ModuleMemberAt(seat)?.CharacterId != identity)
+
+        if (IsClosed || _game.ModuleMemberAt(seat)?.CharacterId != identity)
             return null;
+
         if (accepted)
             return plan;
 
@@ -96,17 +93,18 @@ internal sealed partial class AauModuleSession
         if (ConsumeForcedNpcPlan(seat, actorRoom) is not { } replacement)
             return null;
 
-        var replacementEventId = ClassifyNpcPlan(replacement);
+        AauEventId replacementEventId = ClassifyNpcPlan(replacement);
+
         if (!HasListeners(replacementEventId))
             return replacement;
 
-        return DispatchNpcIntent(replacementEventId, seat, replacement, draw) && !_closed && _game.ModuleMemberAt(seat)?.CharacterId == identity ? replacement : null;
+        return DispatchNpcIntent(replacementEventId, seat, replacement, draw) && !IsClosed && _game.ModuleMemberAt(seat)?.CharacterId == identity ? replacement : null;
     }
 
     private bool DispatchNpcIntent(AauEventId eventId, int seat, NpcPlan plan, Func<int> draw)
     {
         var intent = new AauNpcIntentContext(plan);
-        Dispatch(new(eventId, seat, intent, draw));
+        Dispatch(new AauTriggerEvent(eventId, seat, intent, draw));
 
         return !intent.Cancelled;
     }
@@ -115,6 +113,7 @@ internal sealed partial class AauModuleSession
     {
         if (plan.Action == (int)CampusAction.None && !plan.TargetSeat.HasValue)
             return AauEventId.NpcWalkToRoom;
+
         if (!plan.TargetSeat.HasValue)
             return AauEventId.NpcSoloIntent;
 
@@ -123,38 +122,38 @@ internal sealed partial class AauModuleSession
 
     private void QueueNpcPlan(Invocation invocation, int seat, NpcPlan plan)
     {
-        if (!_members.TryGetValue(seat, out var member))
+        if (!_members.TryGetValue(seat, out ModuleMember? member))
             return;
 
-        var target = CurrentActor(plan.TargetSeat);
-        var about = CurrentActor(plan.AboutSeat);
-        if (plan.TargetSeat.HasValue && target is null || plan.AboutSeat.HasValue && about is null)
+        ModuleActorIdentity? target = CurrentActor(plan.TargetSeat);
+        ModuleActorIdentity? about = CurrentActor(plan.AboutSeat);
+
+        if ((plan.TargetSeat.HasValue && target is null) || (plan.AboutSeat.HasValue && about is null))
             return;
 
-        member.ForcedPlan = new(plan, target, about)
-        {
-            ReplacesCancelledRoutine = invocation.CancelledNpcRoutines?.Contains(new(seat, member.CharacterId)) == true
-        };
+        member.ForcedPlan = new ForcedNpcPlan(plan, target, about) { ReplacesCancelledRoutine = invocation.CancelledNpcRoutines?.Contains(new ModuleActorIdentity(seat, member.CharacterId)) == true };
     }
 
     private void CancelNpcPlan(Invocation invocation, int seat)
     {
-        if (!_members.TryGetValue(seat, out var member))
+        if (!_members.TryGetValue(seat, out ModuleMember? member))
             return;
 
         if (invocation.Signal.Context is AauNpcIntentContext intent)
         {
             intent.Cancelled = true;
+
             return;
         }
 
         member.ForcedPlan = null;
+
         if (_game.Social.ActorAt(seat) is { } actor)
         {
             if (_game.Social.ActiveAutonomy?.RequestModuleRoutineCancellation(actor) == true)
             {
                 actor.NpcStatusOverride = null;
-                (invocation.CancelledNpcRoutines ??= []).Add(new(seat, actor.CharacterId));
+                (invocation.CancelledNpcRoutines ??= []).Add(new ModuleActorIdentity(seat, actor.CharacterId));
             }
             else
             {
@@ -163,17 +162,9 @@ internal sealed partial class AauModuleSession
         }
     }
 
-    private int PendingRoom(int seat)
-    {
-        return _members.GetValueOrDefault(seat)?.NpcRoomTarget ??
-               _game.Social.ActiveAutonomy?.ModuleDestination(seat) ??
-               _game.Social.AiActivity(seat).RoomId ?? NoRoom;
-    }
+    private int PendingRoom(int seat) => _members.GetValueOrDefault(seat)?.NpcRoomTarget ?? _game.Social.ActiveAutonomy?.ModuleDestination(seat) ?? _game.Social.AiActivity(seat).RoomId ?? NoRoom;
 
-    private static AauNpcReplyContext? PendingNpcReply(Invocation invocation)
-    {
-        return invocation.Signal.Id == AauEventId.NpcResponse ? invocation.Signal.Context as AauNpcReplyContext : null;
-    }
+    private static AauNpcReplyContext? PendingNpcReply(Invocation invocation) => invocation.Signal.Id == AauEventId.NpcResponse ? invocation.Signal.Context as AauNpcReplyContext : null;
 
     static partial void AddNpcOperations(Operations operations)
     {
@@ -194,34 +185,31 @@ internal sealed partial class AauModuleSession
         operations.Action(AauActionOpcode.SetMasturbating, SetIdlePosePhase);
         operations.Action(AauActionOpcode.SetActionAboutRoom, SetActionRoom);
         operations.Action(AauActionOpcode.SetRoomTarget, SetNpcTargetRoom);
-        operations.Expression(AauIntegerOpcode.GetNpcResponseTarget, static (invocation, _) => new((invocation.Signal.Context as AauNpcReplyContext)?.Target ?? NoSeat));
-        operations.Expression(AauIntegerOpcode.GetNpcResponseConversation, static (invocation, _) => new((invocation.Signal.Context as AauNpcReplyContext)?.Action ?? (int)CampusAction.None));
-        operations.Expression(AauIntegerOpcode.GetNpcResponseOriginalPercent, static (invocation, _) => new(PendingNpcReply(invocation)?.OriginalChance ?? 0));
-        operations.Expression(AauIntegerOpcode.GetNpcResponseCurrentPercent, static (invocation, _) => new(PendingNpcReply(invocation)?.NormalChance ?? 0));
+        operations.Expression(AauIntegerOpcode.GetNpcResponseTarget, static (invocation, _) => new AauValue((invocation.Signal.Context as AauNpcReplyContext)?.Target ?? NoSeat));
+        operations.Expression(AauIntegerOpcode.GetNpcResponseConversation, static (invocation, _) => new AauValue((invocation.Signal.Context as AauNpcReplyContext)?.Action ?? (int)CampusAction.None));
+        operations.Expression(AauIntegerOpcode.GetNpcResponseOriginalPercent, static (invocation, _) => new AauValue(PendingNpcReply(invocation)?.OriginalChance ?? 0));
+        operations.Expression(AauIntegerOpcode.GetNpcResponseCurrentPercent, static (invocation, _) => new AauValue(PendingNpcReply(invocation)?.NormalChance ?? 0));
         operations.Expression(AauIntegerOpcode.GetNpcResponseOriginalAnswer, ReadOriginalNpcAnswer);
-        operations.Expression(AauIntegerOpcode.GetNpcResponseCurrentAnswer, static (invocation, _) => new(PendingNpcReply(invocation)?.NormalResponse ?? 0));
-        operations.Expression(AauIntegerOpcode.GetNpcResponseEffectivePercent, static (invocation, _) => new(CompletedReply(invocation)?.Chance ?? 0));
-        operations.Expression(AauIntegerOpcode.GetNpcResponseStrongAnswerSuccess, static (invocation, _) => new(CompletedReply(invocation)?.StrongResponse ?? AauNpcReplyContext.Unset));
-        operations.Expression(AauIntegerOpcode.GetNpcResponseAbsoluteAnswerSuccess, static (invocation, _) => new(CompletedReply(invocation)?.AbsoluteResponse ?? AauNpcReplyContext.Unset));
-        operations.Expression(AauBooleanOpcode.GetNpcResponseOriginalAnswerSuccess, static (invocation, _) => new(PendingNpcReply(invocation)?.OriginalResponse == (int)CampusResponse.Accepted));
-        operations.Expression(AauBooleanOpcode.GetNpcResponseCurrentAnswerSuccess, static (invocation, _) => new((invocation.Signal.Context as AauNpcReplyContext)?.NormalResponse == (int)CampusResponse.Accepted));
-        operations.Expression(AauBooleanOpcode.GetNpcResponseEffectiveAnswerSuccess, static (invocation, _) => new(CompletedReply(invocation)?.Response == (int)CampusResponse.Accepted));
+        operations.Expression(AauIntegerOpcode.GetNpcResponseCurrentAnswer, static (invocation, _) => new AauValue(PendingNpcReply(invocation)?.NormalResponse ?? 0));
+        operations.Expression(AauIntegerOpcode.GetNpcResponseEffectivePercent, static (invocation, _) => new AauValue(CompletedReply(invocation)?.Chance ?? 0));
+        operations.Expression(AauIntegerOpcode.GetNpcResponseStrongAnswerSuccess, static (invocation, _) => new AauValue(CompletedReply(invocation)?.StrongResponse ?? AauNpcReplyContext.Unset));
+        operations.Expression(AauIntegerOpcode.GetNpcResponseAbsoluteAnswerSuccess, static (invocation, _) => new AauValue(CompletedReply(invocation)?.AbsoluteResponse ?? AauNpcReplyContext.Unset));
+        operations.Expression(AauBooleanOpcode.GetNpcResponseOriginalAnswerSuccess, static (invocation, _) => new AauValue(PendingNpcReply(invocation)?.OriginalResponse == (int)CampusResponse.Accepted));
+        operations.Expression(AauBooleanOpcode.GetNpcResponseCurrentAnswerSuccess, static (invocation, _) => new AauValue((invocation.Signal.Context as AauNpcReplyContext)?.NormalResponse == (int)CampusResponse.Accepted));
+        operations.Expression(AauBooleanOpcode.GetNpcResponseEffectiveAnswerSuccess, static (invocation, _) => new AauValue(CompletedReply(invocation)?.Response == (int)CampusResponse.Accepted));
         operations.Expression(AauIntegerOpcode.GetNpcRoomTarget, ReadNpcTargetRoom);
         operations.Expression(AauIntegerOpcode.GetNpcActionId, ReadNpcEventAction);
         operations.Expression(AauIntegerOpcode.GetNpcTalkTarget, ReadNpcEventTarget);
-        operations.Expression(AauIntegerOpcode.GetNpcTalkAbout, static (invocation, _) => new((invocation.Signal.Context as AauNpcIntentContext)?.Plan.AboutSeat ?? 0));
+        operations.Expression(AauIntegerOpcode.GetNpcTalkAbout, static (invocation, _) => new AauValue((invocation.Signal.Context as AauNpcIntentContext)?.Plan.AboutSeat ?? 0));
         operations.Expression(AauIntegerOpcode.GetNpcStatus, ReadNpcStatus);
         operations.Expression(AauIntegerOpcode.GetCardLocked, ReadInteractionLock);
         operations.Expression(AauIntegerOpcode.GetMasturbating, ReadIdlePosePhase);
         operations.Expression(AauIntegerOpcode.GetTarget, ReadNpcTarget);
         operations.Expression(AauIntegerOpcode.GetCurrentConvo, ReadNpcAction);
-        operations.Expression(AauIntegerOpcode.GetActionAboutRoom, static (invocation, operands) => new(invocation.Session._members.GetValueOrDefault(operands[0].Integer)?.ActionAboutRoom ?? NoRoom));
+        operations.Expression(AauIntegerOpcode.GetActionAboutRoom, static (invocation, operands) => new AauValue(invocation.Session._members.GetValueOrDefault(operands[0].Integer)?.ActionAboutRoom ?? NoRoom));
     }
 
-    private static AauNpcReplyContext? CompletedReply(Invocation invocation)
-    {
-        return invocation.Signal.Id == AauEventId.NpcAfterResponse ? invocation.Signal.Context as AauNpcReplyContext : null;
-    }
+    private static AauNpcReplyContext? CompletedReply(Invocation invocation) => invocation.Signal.Id == AauEventId.NpcAfterResponse ? invocation.Signal.Context as AauNpcReplyContext : null;
 
     private static void SetNormalResponseSuccess(Invocation invocation, AauValue[] operands)
     {
@@ -268,27 +256,28 @@ internal sealed partial class AauModuleSession
     private static void MoveNpc(Invocation invocation, AauValue[] operands)
     {
         if (operands[1].Integer >= 0)
-            invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new((int)CampusAction.None, null, operands[1].Integer));
+            invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new NpcPlan((int)CampusAction.None, null, operands[1].Integer));
     }
 
     private static void QueueSolo(Invocation invocation, AauValue[] operands)
     {
-        invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new(operands[1].Integer, null, NoRoom));
+        invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new NpcPlan(operands[1].Integer, null, NoRoom));
     }
 
     private static void QueueTalk(Invocation invocation, AauValue[] operands)
     {
-        invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new(operands[1].Integer, operands[2].Integer, NoRoom));
+        invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new NpcPlan(operands[1].Integer, operands[2].Integer, NoRoom));
     }
 
     private static void QueueTalkAbout(Invocation invocation, AauValue[] operands)
     {
-        invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new(operands[1].Integer, operands[2].Integer, NoRoom, operands[3].Integer));
+        invocation.Session.QueueNpcPlan(invocation, operands[0].Integer, new NpcPlan(operands[1].Integer, operands[2].Integer, NoRoom, operands[3].Integer));
     }
 
     private static void SetNpcStatus(Invocation invocation, AauValue[] operands)
     {
         var state = (CampusAiState)(operands[1].Integer % NativeNpcStatusCount);
+
         if (Enum.IsDefined(state) && invocation.Session._game.Social.ActorAt(operands[0].Integer) is { } actor)
         {
             invocation.Session.TrackEncounterActivity(actor);
@@ -299,7 +288,8 @@ internal sealed partial class AauModuleSession
     private static void SetInteractionLock(Invocation invocation, AauValue[] operands)
     {
         int seat = operands[0].Integer;
-        var session = invocation.Session;
+        AauModuleSession session = invocation.Session;
+
         if (session._game.Social.ActorAt(seat) is not { } actor)
             return;
 
@@ -307,15 +297,13 @@ internal sealed partial class AauModuleSession
         actor.NpcInteractionLock = unchecked((byte)operands[1].Integer);
     }
 
-    private static AauValue ReadInteractionLock(Invocation invocation, AauValue[] operands)
-    {
-        return new((int?)invocation.Session._game.Social.ActorAt(operands[0].Integer)?.NpcInteractionLock ?? NoSeat);
-    }
+    private static AauValue ReadInteractionLock(Invocation invocation, AauValue[] operands) => new((int?)invocation.Session._game.Social.ActorAt(operands[0].Integer)?.NpcInteractionLock ?? NoSeat);
 
     private static void SetIdlePosePhase(Invocation invocation, AauValue[] operands)
     {
         int seat = operands[0].Integer;
-        var social = invocation.Session._game.Social;
+        CampusSocialState social = invocation.Session._game.Social;
+
         if ((uint)seat >= GameSession.SeatCount || social.ActorAt(seat) is not { } actor)
             return;
 
@@ -327,23 +315,24 @@ internal sealed partial class AauModuleSession
     private static AauValue ReadIdlePosePhase(Invocation invocation, AauValue[] operands)
     {
         int seat = operands[0].Integer;
+
         if ((uint)seat >= GameSession.SeatCount)
-            return new((int)IdleGreetingPhase.None);
+            return new AauValue((int)IdleGreetingPhase.None);
 
-        var social = invocation.Session._game.Social;
+        CampusSocialState social = invocation.Session._game.Social;
 
-        return social.ActorAt(seat) is { } actor ? new((int)(actor.RequestedIdlePose ?? social.AiActivity(seat).IdlePosePhase)) : new(false);
+        return social.ActorAt(seat) is { } actor ? new AauValue((int)(actor.RequestedIdlePose ?? social.AiActivity(seat).IdlePosePhase)) : new AauValue(false);
     }
 
     private static void SetActionRoom(Invocation invocation, AauValue[] operands)
     {
-        if (invocation.Session._members.TryGetValue(operands[0].Integer, out var member))
+        if (invocation.Session._members.TryGetValue(operands[0].Integer, out ModuleMember? member))
             member.ActionAboutRoom = operands[1].Integer;
     }
 
     private static void SetNpcTargetRoom(Invocation invocation, AauValue[] operands)
     {
-        if (invocation.Session._members.TryGetValue(operands[0].Integer, out var member))
+        if (invocation.Session._members.TryGetValue(operands[0].Integer, out ModuleMember? member))
             member.NpcRoomTarget = operands[1].Integer;
     }
 
@@ -351,21 +340,19 @@ internal sealed partial class AauModuleSession
     {
         return invocation.Signal.Context switch
         {
-            AauNpcIntentContext intent when invocation.Signal.Id is AauEventId.NpcWalkToRoom or AauEventId.NpcSoloIntent => new(intent.Plan.Room),
-            AauNpcIntentContext or AauNpcReplyContext or AauPlayerResponseContext => new(invocation.Session.PendingRoom(invocation.Signal.Seat)),
-            _ => new(0)
+            AauNpcIntentContext intent when invocation.Signal.Id is AauEventId.NpcWalkToRoom or AauEventId.NpcSoloIntent => new AauValue(intent.Plan.Room),
+            AauNpcIntentContext or AauNpcReplyContext or AauPlayerResponseContext => new AauValue(invocation.Session.PendingRoom(invocation.Signal.Seat)),
+            _ => new AauValue(0)
         };
     }
 
-    private static AauValue ReadOriginalNpcAnswer(Invocation invocation, AauValue[] _)
-    {
+    private static AauValue ReadOriginalNpcAnswer(Invocation invocation, AauValue[] _) =>
         // The original integer-table entry advertises Boolean while returning the raw answer inside NPC Response.
-        return PendingNpcReply(invocation) is { } reply ? new(reply.OriginalResponse) : new(false);
-    }
+        PendingNpcReply(invocation) is { } reply ? new AauValue(reply.OriginalResponse) : new AauValue(false);
 
     private static AauValue ReadNpcEventAction(Invocation invocation, AauValue[] _)
     {
-        return new(invocation.Signal.Context switch
+        return new AauValue(invocation.Signal.Context switch
         {
             AauNpcIntentContext intent when invocation.Signal.Id != AauEventId.NpcWalkToRoom => intent.Plan.Action,
             AauPlayerTalkContext talk => talk.Action,
@@ -376,7 +363,7 @@ internal sealed partial class AauModuleSession
 
     private static AauValue ReadNpcEventTarget(Invocation invocation, AauValue[] _)
     {
-        return new(invocation.Signal.Context switch
+        return new AauValue(invocation.Signal.Context switch
         {
             AauNpcIntentContext intent => intent.Plan.TargetSeat ?? 0,
             AauConversationEndContext conversation => conversation.Target,
@@ -386,23 +373,24 @@ internal sealed partial class AauModuleSession
 
     private static AauValue ReadNpcStatus(Invocation invocation, AauValue[] operands)
     {
-        var social = invocation.Session._game.Social;
+        CampusSocialState social = invocation.Session._game.Social;
         int seat = operands[0].Integer;
+
         if (social.ActorAt(seat) is not { } actor)
-            return new(NoSeat);
+            return new AauValue(NoSeat);
+
         if (actor.NpcStatusOverride is { } status)
-            return new((int)status);
+            return new AauValue((int)status);
 
-        return new(invocation.CancelledNpcRoutines?.Contains(new(seat, actor.CharacterId)) == true ? (int)CampusAiState.Idle : social.AiActivity(seat).AiState);
+        return new AauValue(invocation.CancelledNpcRoutines?.Contains(new ModuleActorIdentity(seat, actor.CharacterId)) == true ? (int)CampusAiState.Idle : social.AiActivity(seat).AiState);
     }
 
-    private static AauValue ReadNpcTarget(Invocation invocation, AauValue[] operands)
-    {
-        return new(invocation.Session._game.Social.AiActivity(operands[0].Integer).ControllerTargetSeat ?? NoSeat);
-    }
+    private static AauValue ReadNpcTarget(Invocation invocation, AauValue[] operands) => new(invocation.Session._game.Social.AiActivity(operands[0].Integer).ControllerTargetSeat ?? NoSeat);
 
-    private static AauValue ReadNpcAction(Invocation invocation, AauValue[] operands)
+    private static AauValue ReadNpcAction(Invocation invocation, AauValue[] operands) => new(invocation.Session._game.Social.AiActivity(operands[0].Integer).ActionId);
+
+    internal sealed record ForcedNpcPlan(NpcPlan Plan, ModuleActorIdentity? Target, ModuleActorIdentity? About)
     {
-        return new(invocation.Session._game.Social.AiActivity(operands[0].Integer).ActionId);
+        internal bool ReplacesCancelledRoutine { get; init; }
     }
 }

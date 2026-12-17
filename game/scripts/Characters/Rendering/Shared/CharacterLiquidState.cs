@@ -1,5 +1,5 @@
-using static AAReborn.Content.Original.OriginalLiquidContacts;
 using Godot;
+using static AAReborn.Content.Original.OriginalLiquidContacts;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
@@ -10,7 +10,7 @@ internal enum CharacterLiquidRegion
     LowerFront = 2,
     LowerBack = 3,
     Head = 4,
-    Unmapped = 99,
+    Unmapped = 99
 }
 
 internal sealed class CharacterLiquidState
@@ -26,20 +26,15 @@ internal sealed class CharacterLiquidState
 
     internal bool Covered
     {
-        get
-        {
-            return _regionHits.All(
-                regionHitCount => regionHitCount == MaximumRegionHits);
-        }
+        get { return _regionHits.All(regionHitCount => regionHitCount == MaximumRegionHits); }
     }
 
     internal CharacterLiquidRegion ClassifyHit(string bone, Vector3 localPoint)
     {
         _hitParts ??= ReadHitParts();
-        if (!_hitParts.TryGetValue(bone, out var part))
-        {
+
+        if (!_hitParts.TryGetValue(bone, out HitPart? part))
             return CharacterLiquidRegion.Unmapped;
-        }
 
         bool front = part.Side switch
         {
@@ -51,7 +46,7 @@ internal sealed class CharacterLiquidState
             HitSide.NegativeZ => localPoint.Z <= 0,
             HitSide.Front => true,
             HitSide.Back => false,
-            _ => throw new InvalidDataException("Unknown original liquid contact side."),
+            _ => throw new InvalidDataException("Unknown original liquid contact side.")
         };
 
         return part.Group switch
@@ -59,7 +54,7 @@ internal sealed class CharacterLiquidState
             HitGroup.Head => CharacterLiquidRegion.Head,
             HitGroup.Upper => front ? CharacterLiquidRegion.UpperFront : CharacterLiquidRegion.UpperBack,
             HitGroup.Lower => front ? CharacterLiquidRegion.LowerFront : CharacterLiquidRegion.LowerBack,
-            _ => throw new InvalidDataException("Unknown original liquid contact group."),
+            _ => throw new InvalidDataException("Unknown original liquid contact group.")
         };
     }
 
@@ -72,9 +67,10 @@ internal sealed class CharacterLiquidState
             case CharacterLiquidRegion.LowerFront:
             case CharacterLiquidRegion.LowerBack:
             case CharacterLiquidRegion.Head:
-                int regionIndex = (int)region;
+                var regionIndex = (int)region;
                 _regionHits[regionIndex] = Math.Min(_regionHits[regionIndex] + 1, MaximumRegionHits);
                 Skin.SetHitCount(region, _regionHits[regionIndex]);
+
                 break;
             case CharacterLiquidRegion.Unmapped:
                 return;
@@ -87,9 +83,10 @@ internal sealed class CharacterLiquidState
     {
         if (!mark.Condom)
         {
-            int eligible = 0;
+            var eligible = 0;
             int oldest = -1;
-            for (int index = 0; index < _marks.Count; index++)
+
+            for (var index = 0; index < _marks.Count; index++)
             {
                 if (_marks[index].Condom)
                     continue;
@@ -97,18 +94,20 @@ internal sealed class CharacterLiquidState
                 if (eligible++ == 0)
                     oldest = index;
             }
+
             if (eligible == MaximumMarks)
             {
                 _marks[oldest].Active = false;
                 _marks.RemoveAt(oldest);
             }
         }
+
         _marks.Add(mark);
     }
 
     internal void Attach(Node3D model)
     {
-        foreach (var mark in _marks)
+        foreach (CharacterLiquidEffect.State mark in _marks)
         {
             var effect = CharacterLiquidEffect.Restore(mark, model);
             model.AddChild(effect);
@@ -117,12 +116,10 @@ internal sealed class CharacterLiquidState
 
     internal void Clear()
     {
-        foreach (var mark in _marks)
-        {
+        foreach (CharacterLiquidEffect.State mark in _marks)
             mark.Active = false;
-        }
+
         _marks.Clear();
         Array.Clear(_regionHits);
     }
-
 }

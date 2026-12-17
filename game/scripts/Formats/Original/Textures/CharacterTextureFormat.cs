@@ -10,16 +10,15 @@ internal static class CharacterTextureFormat
     private static readonly string[] SupportedExtensions = [".bmp", ".png", ".tga", ".dds", ".jpg", ".jpeg", ".webp"];
     internal static ReadOnlySpan<string> Extensions => SupportedExtensions;
 
-    internal static bool IsSupported(string path)
-    {
-        return ExtensionPriority(Path.GetExtension(path.AsSpan())) < Extensions.Length;
-    }
+    internal static bool IsSupported(string path) => ExtensionPriority(Path.GetExtension(path.AsSpan())) < Extensions.Length;
 
     internal static int ExtensionPriority(ReadOnlySpan<char> extension)
     {
-        for (int index = 0; index < Extensions.Length; index++)
+        for (var index = 0; index < Extensions.Length; index++)
+        {
             if (extension.Equals(Extensions[index], StringComparison.OrdinalIgnoreCase))
                 return index;
+        }
 
         return Extensions.Length;
     }
@@ -27,22 +26,17 @@ internal static class CharacterTextureFormat
     internal static string Extension(string name, ReadOnlySpan<byte> imageBytes)
     {
         if (imageBytes.StartsWith(PngSignature))
-        {
             return ".png";
-        }
 
         if (imageBytes.StartsWith("DDS "u8))
-        {
             return ".dds";
-        }
 
         if (imageBytes.StartsWith("BM"u8))
-        {
             return ".bmp";
-        }
 
         if (imageBytes is [0xff, 0xd8, 0xff, ..])
             return ".jpg";
+
         if (imageBytes.StartsWith("RIFF"u8) && imageBytes.Length >= 12 && imageBytes.Slice(8, 4).SequenceEqual("WEBP"u8))
             return ".webp";
 
@@ -63,19 +57,18 @@ internal static class CharacterTextureFormat
         };
     }
 
-    internal static Image? DecodeImage(AssetFile file)
-    {
-        return DecodeImage(file.Name, file.Bytes, normalizeDds: true);
-    }
+    internal static Image? DecodeImage(AssetFile file) => DecodeImage(file.Name, file.Bytes, true);
 
     internal static Image? DecodeImage(string name, byte[] textureBytes, bool normalizeDds = false)
     {
         string extension = Extension(name, textureBytes);
+
         if (extension == ".bmp")
             textureBytes = CharacterBitmap.RestoreSignature(textureBytes);
 
         var image = new Image();
         Error decodeResult = Load(image, extension, textureBytes, normalizeDds);
+
         if (decodeResult == Error.Ok)
             return image;
 
@@ -83,5 +76,4 @@ internal static class CharacterTextureFormat
 
         return null;
     }
-
 }

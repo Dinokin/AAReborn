@@ -29,16 +29,13 @@ internal sealed partial class AauModuleCompatibility(GameSession game, IReadOnly
         { "closeCase", static (compatibility, invocation, arguments) => compatibility.CloseInvestigationFromCall(invocation, arguments) }
     };
 
-    private static readonly Dictionary<string, Func<AauModuleCompatibility, string[], int>> IntegerFunctions = new(StringComparer.Ordinal)
-    {
-        { "countStudentsInRoom", static (compatibility, arguments) => compatibility.CountRoomStudents(arguments) },
-        { "skinwalkerCountSkinwalkersInRoom", static (compatibility, arguments) => compatibility.CountRoomStudents(arguments, "Skinwalker") }
-    };
+    private static readonly Dictionary<string, Func<AauModuleCompatibility, string[], int>> IntegerFunctions = new(StringComparer.Ordinal) { { "countStudentsInRoom", static (compatibility, arguments) => compatibility.CountRoomStudents(arguments) }, { "skinwalkerCountSkinwalkersInRoom", static (compatibility, arguments) => compatibility.CountRoomStudents(arguments, "Skinwalker") } };
+
+    private readonly Dictionary<string, AauStoredValue> _classStorage = classStorage;
+    private readonly Func<int, int> _currentRoom = currentRoom;
 
     private readonly GameSession _game = game;
     private readonly IReadOnlyDictionary<int, ModuleMember> _members = members;
-    private readonly Dictionary<string, AauStoredValue> _classStorage = classStorage;
-    private readonly Func<int, int> _currentRoom = currentRoom;
 
     internal static bool SupportsCall(AauOperationKey operation, string definition)
     {
@@ -59,15 +56,13 @@ internal sealed partial class AauModuleCompatibility(GameSession game, IReadOnly
         return separator < 0 ? definition : definition[..separator];
     }
 
-    private static string[] SupplementalArguments(string definition, int nameLength)
-    {
-        return definition.Length == nameLength ? [] : definition[(nameLength + 1)..].Split('\n');
-    }
+    private static string[] SupplementalArguments(string definition, int nameLength) => definition.Length == nameLength ? [] : definition[(nameLength + 1)..].Split('\n');
 
     internal void InvokeProcedure(Invocation invocation, string definition)
     {
         string name = SupplementalName(definition);
-        if (Procedures.TryGetValue(name, out var execute))
+
+        if (Procedures.TryGetValue(name, out Action<AauModuleCompatibility, Invocation, string[]>? execute))
             execute(this, invocation, SupplementalArguments(definition, name.Length));
     }
 
@@ -75,30 +70,27 @@ internal sealed partial class AauModuleCompatibility(GameSession game, IReadOnly
     {
         string name = SupplementalName(definition);
 
-        return new(IntegerFunctions.TryGetValue(name, out var evaluate) ? evaluate(this, SupplementalArguments(definition, name.Length)) : 0);
+        return new AauValue(IntegerFunctions.TryGetValue(name, out Func<AauModuleCompatibility, string[], int>? evaluate) ? evaluate(this, SupplementalArguments(definition, name.Length)) : 0);
     }
 
-    private static int? SupplementalInteger(string[] arguments, int index)
-    {
-        return index < arguments.Length && int.TryParse(arguments[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) ? parsed : null;
-    }
+    private static int? SupplementalInteger(string[] arguments, int index) => index < arguments.Length && int.TryParse(arguments[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) ? parsed : null;
 
     private int CountRoomStudents(string[] arguments, string? flag = null)
     {
         if (SupplementalInteger(arguments, 0) is not int room || room < 0)
             return 0;
 
-        int count = 0;
+        var count = 0;
+
         // DEVIATION: the installed companion has no room-count callbacks; now count active seats in the room, optionally filtered by a card flag. Reason: follow the trigger's witness calculation.
-        foreach (var (seat, member) in _members)
+        foreach ((int seat, ModuleMember member) in _members)
+        {
             if (_currentRoom(seat) == room && (flag is null || member.Storage.GetValueOrDefault(flag) is { Type: AauValueKind.Boolean, Boolean: true }))
                 count++;
+        }
 
         return count;
     }
 
-    private string? SnapshotTargetKey(int seat)
-    {
-        return _game.ModuleMemberAt(seat) is { } card ? FormattableString.Invariant($"{seat} {card.Given} {card.Family}") : null;
-    }
+    private string? SnapshotTargetKey(int seat) => _game.ModuleMemberAt(seat) is { } card ? FormattableString.Invariant($"{seat} {card.Given} {card.Family}") : null;
 }

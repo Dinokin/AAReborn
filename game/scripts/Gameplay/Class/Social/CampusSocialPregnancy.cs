@@ -22,7 +22,7 @@ internal sealed partial class CampusSocialState
 
         void RecordContact(int ownerSeat, int counterpartSeat)
         {
-            var actor = _actors[ownerSeat];
+            Actor actor = _actors[ownerSeat];
             actor.Status.RecordEvent(PregnancyContactHistory, PregnancyContactValue, counterpartSeat);
             actor.Status.RecordEvent(PregnancyConversationHistory, PregnancyContactValue, counterpartSeat);
             actor.RefreshContactHistory(counterpartSeat);
@@ -31,60 +31,45 @@ internal sealed partial class CampusSocialState
 
     internal CampusPregnancyReveal? PregnancyReveal(int motherSeat, int playerPartnerSeat)
     {
-        if (motherSeat == _playerSeat || playerPartnerSeat != _playerSeat ||
-            (_planningPreferences?.AutoPlayer ?? GameSession.EffectiveAutoPlayer) ||
-            !_actors.TryGetValue(motherSeat, out var mother) ||
-            !_actors.ContainsKey(playerPartnerSeat) || mother.Gender != 1 ||
-            mother.HasTrait(PregnancyAsexualTrait) || !HasPregnancyPartner(mother, playerPartnerSeat))
-        {
+        if (motherSeat == _playerSeat || playerPartnerSeat != _playerSeat || (_planningPreferences?.AutoPlayer ?? GameSession.EffectiveAutoPlayer) || !_actors.TryGetValue(motherSeat, out Actor? mother) || !_actors.ContainsKey(playerPartnerSeat) || mother.Gender != 1 || mother.HasTrait(PregnancyAsexualTrait) || !HasPregnancyPartner(mother, playerPartnerSeat))
             return null;
-        }
 
         int love = RelationshipLevel(motherSeat, playerPartnerSeat, PregnancyLoveAxis);
         int like = RelationshipLevel(motherSeat, playerPartnerSeat, PregnancyLikeAxis);
-        if (love >= PregnancyNeutralLevel && like >= PregnancyNeutralLevel)
-        {
-            return null;
-        }
 
-        return new(motherSeat, playerPartnerSeat);
+        if (love >= PregnancyNeutralLevel && like >= PregnancyNeutralLevel)
+            return null;
+
+        return new CampusPregnancyReveal(motherSeat, playerPartnerSeat);
     }
 
     internal int? PregnancyExpulsionSubject(Func<int>? draw = null)
     {
         if (GameSession.EffectiveAutoPlayer)
-        {
             return null;
-        }
 
         var candidates = new List<int>();
-        foreach (var actor in _actors.Values.OrderBy(
-            actor => actor.Seat))
+
+        foreach (Actor actor in _actors.Values.OrderBy(actor => actor.Seat))
         {
             if (actor.Seat == _playerSeat || !HasPregnancyPartner(actor, _playerSeat))
-            {
                 continue;
-            }
 
             int love = RelationshipLevel(actor.Seat, _playerSeat, PregnancyLoveAxis);
             int like = RelationshipLevel(actor.Seat, _playerSeat, PregnancyLikeAxis);
+
             if (love == PregnancyNeutralLevel && like == PregnancyNeutralLevel)
-            {
                 candidates.Add(actor.Seat);
-            }
         }
 
         if (candidates.Count == 0)
-        {
             return null;
-        }
 
         return candidates[CampusRandom.FirstShuffledIndex(candidates.Count, draw ?? CampusRandom.Draw)];
     }
 
     private static bool HasPregnancyPartner(Actor actor, int partner)
     {
-        return actor.Status.Events(PregnancyEventType).Any(
-            pregnancyEvent => pregnancyEvent.Seats.Contains((byte)partner));
+        return actor.Status.Events(PregnancyEventType).Any(pregnancyEvent => pregnancyEvent.Seats.Contains((byte)partner));
     }
 }

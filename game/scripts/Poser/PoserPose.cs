@@ -1,5 +1,5 @@
-using AAReborn.Characters.Rendering.HighDetail;
 using System.Collections.Frozen;
+using AAReborn.Characters.Rendering.HighDetail;
 using Godot;
 
 namespace AAReborn.Poser;

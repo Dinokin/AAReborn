@@ -1,18 +1,15 @@
-using Godot;
 using AAReborn.Formats.Original.Models;
-using AAReborn.Characters.Rendering.HighDetail;
+using Godot;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
 internal partial class CharacterPhysics
 {
     private const ushort LiquidProjectileGroup = 1 << 14;
-
-    internal sealed record LiquidBody(string Bone, RigidBody3D Node);
-
-    private BpsModel? _bodyCollisionAsset;
     private readonly Dictionary<RigidBody3D, string> _liquidAttachmentBones = [];
     private readonly HashSet<CharacterPhysics> _liquidSources = [];
+
+    private BpsModel? _bodyCollisionAsset;
 
     internal void AddBodyCarrier(CharacterRig rig, BpsModel? bodyCollisionAsset, bool ignoresLiquidProjectiles)
     {
@@ -28,8 +25,9 @@ internal partial class CharacterPhysics
     internal void ReplaceEncounterSkirt(CharacterRig rig, BpsModel? skirt)
     {
         _carriers.RemoveAll(static carrier => carrier.IsSkirt);
+
         if (skirt is not null)
-            _carriers.Insert(_bodyCollisionAsset is null ? 0 : 1, new(rig, WithoutLiquidProjectiles(skirt)!, true));
+            _carriers.Insert(_bodyCollisionAsset is null ? 0 : 1, new Carrier(rig, WithoutLiquidProjectiles(skirt)!, true));
     }
 
     private static BpsModel? WithoutLiquidProjectiles(BpsModel? model)
@@ -37,10 +35,7 @@ internal partial class CharacterPhysics
         if (model is null)
             return null;
 
-        return model with
-        {
-            Bodies = Array.ConvertAll(model.Bodies, ExcludeLiquidGroup)
-        };
+        return model with { Bodies = Array.ConvertAll(model.Bodies, ExcludeLiquidGroup) };
     }
 
     private static BpsBody ExcludeLiquidGroup(BpsBody body)
@@ -48,31 +43,29 @@ internal partial class CharacterPhysics
         if ((body.CollidesWith & LiquidProjectileGroup) == 0)
             return body;
 
-        return body with
-        {
-            CollidesWith = (ushort)(body.CollidesWith & ~LiquidProjectileGroup)
-        };
+        return body with { CollidesWith = (ushort)(body.CollidesWith & ~LiquidProjectileGroup) };
     }
 
     internal void RegisterLiquidSource(CharacterPhysics source)
     {
         _liquidSources.Add(source);
-        SetLiquidContactExceptions(source, ignore: true);
+        SetLiquidContactExceptions(source, true);
     }
 
     internal void UnregisterLiquidSource(CharacterPhysics source)
     {
         _liquidSources.Remove(source);
-        SetLiquidContactExceptions(source, ignore: false);
+        SetLiquidContactExceptions(source, false);
     }
 
     private void SetLiquidContactExceptions(CharacterPhysics source, bool ignore, int firstBody = 0)
     {
-        for (var index = firstBody; index < _bodies.Count; index++)
+        for (int index = firstBody; index < _bodies.Count; index++)
         {
-            var body = _bodies[index];
+            Body body = _bodies[index];
+
             // The character collider owns the exception so a pose rebuild discards old exceptions.
-            foreach (var projectile in source._bodies)
+            foreach (Body projectile in source._bodies)
             {
                 if (!HasOneWayCollision(body.Definition, projectile.Definition))
                     continue;
@@ -87,12 +80,10 @@ internal partial class CharacterPhysics
 
     internal LiquidBody[] LiquidBodies()
     {
-        return _bodies.Select(
-            body => new LiquidBody(body.Definition.Name, body.RigidBody)).ToArray();
+        return _bodies.Select(body => new LiquidBody(body.Definition.Name, body.RigidBody)).ToArray();
     }
 
-    internal string? LiquidAttachmentBone(RigidBody3D rigidBody)
-    {
-        return _liquidAttachmentBones.GetValueOrDefault(rigidBody);
-    }
+    internal string? LiquidAttachmentBone(RigidBody3D rigidBody) => _liquidAttachmentBones.GetValueOrDefault(rigidBody);
+
+    internal sealed record LiquidBody(string Bone, RigidBody3D Node);
 }

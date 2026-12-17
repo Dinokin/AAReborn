@@ -2,3 +2,12 @@ Import("env")
 Import("env_modules")
 
 env_modules.add_source_files(env.modules_sources, "*.cpp")
+
+runtime = env_modules.Clone()
+runtime.Prepend(CPPPATH=["#thirdparty/jolt_physics", "#thirdparty/meshoptimizer"])
+if env.dev_build:
+    runtime.Append(CPPDEFINES=["JPH_ENABLE_ASSERTS"])
+if env.editor_build:
+    runtime.Append(CPPDEFINES=["JPH_DEBUG_RENDERER"])
+
+runtime.add_source_files(env.modules_sources, "physics/*.cpp")

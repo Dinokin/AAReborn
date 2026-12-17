@@ -1,22 +1,22 @@
-using AAReborn.Formats.AA2U;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Formats.AA2U;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
+    private bool _mirrorShot;
     private string _shotJoint = "a01_J_Neck_03";
     private ModelRuleTool _shotJointTool = ModelRuleTool.Rotate;
-    private bool _mirrorShot;
+
+    private PhotoFaceSettings CurrentPhotoFace => new(_shotFace, _shotEyes, _shotRightEye, _shotMouth, _shotTongue);
 
     private void ApplyShotFace()
     {
         _preview.PhotoFace(_shotFace with { PhotoRightEye = _shotRightEye }, _shotEyes, _shotMouth, _shotTongue);
         PhotoChanged();
     }
-
-    private PhotoFaceSettings CurrentPhotoFace => new(_shotFace, _shotEyes, _shotRightEye, _shotMouth, _shotTongue);
 
     private void BuildPhotoFace(VBoxContainer page)
     {
@@ -38,7 +38,7 @@ public partial class CreatorScreen
         page.AddChild(actions);
         PhotoAction(actions, "Load pose…", OpenPoseFile);
         PhotoAction(actions, "Save pose…", ChoosePoseDestination);
-        var physics = new Button { Text = _preview.PhotoPhysicsPaused ? "Resume physics" : "Pause physics", CustomMinimumSize = new(0, CreatorControlHeight) };
+        var physics = new Button { Text = _preview.PhotoPhysicsPaused ? "Resume physics" : "Pause physics", CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
         actions.AddChild(physics);
         physics.Pressed += TogglePhysics;
 
@@ -63,32 +63,20 @@ public partial class CreatorScreen
     private void BuildPhotoPose(VBoxContainer page)
     {
         BuildPoseActions(page);
-        var tabs = page.GetParent().GetParent<TabContainer>();
+        TabContainer tabs = page.GetParent().GetParent<TabContainer>();
         PhotoJointControls state = null!;
-        state = new PhotoJointControls
-        {
-            Skeleton = _preview.PhotoSkeleton,
-            Markers = _preview.JointMarkers,
-            Bone = _shotJoint,
-            Tool = _shotJointTool,
-            Mirror = _mirrorShot,
-            Adjustment = GetAdjustment,
-            Rotate = _preview.RotatePhotoBone,
-            ResetLimb = _preview.ResetPhotoIk,
-            Selected = OnSelection
-        };
+        state = new PhotoJointControls { Skeleton = _preview.PhotoSkeleton, Markers = _preview.JointMarkers, Bone = _shotJoint, Tool = _shotJointTool, Mirror = _mirrorShot, Adjustment = GetAdjustment, Rotate = _preview.RotatePhotoBone, ResetLimb = _preview.ResetPhotoIk, Selected = OnSelection };
         PhotoCharacterControls.BuildPose(page, state);
+
         if (state.Pick is null)
             return;
+
         _preview.PhotoBonePicked += state.Pick;
         _preview.PhotoRotationChanged += state.Refresh;
         tabs.TabChanged += OnTab;
         page.TreeExiting += Disconnect;
 
-        Transform3D GetAdjustment()
-        {
-            return _preview.PhotoJoints.GetValueOrDefault(_shotJoint, Transform3D.Identity);
-        }
+        Transform3D GetAdjustment() => _preview.PhotoJoints.GetValueOrDefault(_shotJoint, Transform3D.Identity);
 
         void OnSelection(string? mirror)
         {
@@ -117,18 +105,22 @@ public partial class CreatorScreen
 
     private void LoadShotPose(string path)
     {
-        var source = AauPhotoPose.ReadSource(path);
+        AauPhotoPose.Source source = AauPhotoPose.ReadSource(path);
+
         if (source.Count == 1)
         {
             ApplyShotPose(source.ReadCharacter(0));
+
             return;
         }
 
-        var sheet = OpenCardSheet("Choose a character pose", PhotoPromptSize, photoPrompt: true);
-        var characters = new OptionButton { AccessibilityName = "Scene character", CustomMinimumSize = new(0, CreatorControlHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        CardSheet sheet = OpenCardSheet("Choose a character pose", PhotoPromptSize, photoPrompt: true);
+        var characters = new OptionButton { AccessibilityName = "Scene character", CustomMinimumSize = new Vector2(0, CreatorControlHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         sheet.Content.AddChild(characters);
-        for (int index = 0; index < source.Count; index++)
+
+        for (var index = 0; index < source.Count; index++)
             characters.AddItem($"Character {index + 1}");
+
         characters.Select(0);
         DialogAction(sheet, "Load pose").Pressed += LoadSelected;
 
@@ -150,14 +142,17 @@ public partial class CreatorScreen
     {
         if (pose.Clip is { } clip && (uint)clip > (uint)_preview.LastEditorPoseNumber)
             throw new InvalidDataException("This pose uses a base animation unavailable on this character.");
+
         _preview.PhotoJoints.Clear();
-        foreach (var (bone, transform) in pose.Joints)
+
+        foreach ((string bone, Transform3D transform) in pose.Joints)
         {
             if (_preview.PhotoSkeleton?.FindBone(bone) >= 0)
                 _preview.PhotoJoints.Add(bone, transform);
         }
-        _preview.ApplyEditorPose(pose.Clip ?? _preview.EditorPoseNumber, restorePhotoPose: true, frame: pose.Frame);
-        var settings = CurrentPhotoFace.FromPose(pose.Face);
+
+        _preview.ApplyEditorPose(pose.Clip ?? _preview.EditorPoseNumber, true, pose.Frame);
+        PhotoFaceSettings settings = CurrentPhotoFace.FromPose(pose.Face);
         _shotFace = settings.Expression;
         _shotEyes = settings.LeftEye;
         _shotRightEye = settings.RightEye;

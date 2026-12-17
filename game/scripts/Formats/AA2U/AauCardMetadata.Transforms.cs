@@ -1,5 +1,5 @@
-using Godot;
 using AAReborn.Characters.Appearance;
+using Godot;
 
 namespace AAReborn.Formats.AA2U;
 
@@ -8,9 +8,9 @@ internal sealed partial class AauCardMetadata
     private const int LegacyTransformMatrixBytes = 16 * sizeof(float);
     private const int TransformVectorBytes = 3 * sizeof(float);
     private const int BoneTransformBytes = 3 * TransformVectorBytes;
+    private readonly Dictionary<AauTransformSelector, List<AauSrt>> _boneTransformRules = [];
 
     private readonly Dictionary<AauTransformSelector, List<AauSrt>> _frameTransformRules = [];
-    private readonly Dictionary<AauTransformSelector, List<AauSrt>> _boneTransformRules = [];
 
     private void ReadLegacyBoneTransforms(BinaryReader reader)
     {
@@ -31,38 +31,46 @@ internal sealed partial class AauCardMetadata
         }
 
         int count = ReadCount(reader);
-        var block = BeginModelRules(MetadataTag.BnT2, reader, count);
+        ModelRuleBlock? block = BeginModelRules(MetadataTag.BnT2, reader, count);
+
         for (int remaining = count; remaining > 0; remaining--)
         {
             int start = block is null ? 0 : (int)reader.BaseStream.Position;
             var target = (AauTransformTarget)reader.ReadInt32();
-            var model = ReadAppearanceText(reader);
-            var name = ReadAppearanceText(reader);
+            string model = ReadAppearanceText(reader);
+            string name = ReadAppearanceText(reader);
+
             if (SkipAppearance)
             {
                 Skip(reader, BoneTransformBytes);
+
                 continue;
             }
 
-            var scale = ReadTransformVector(reader);
-            var rotation = ReadTransformVector(reader);
-            var translation = ReadTransformVector(reader);
+            Vector3 scale = ReadTransformVector(reader);
+            Vector3 rotation = ReadTransformVector(reader);
+            Vector3 translation = ReadTransformVector(reader);
+
             if (!scale.IsFinite() || !rotation.IsFinite() || !translation.IsFinite())
                 continue;
 
             var selector = new AauTransformSelector(model, name);
             var adjustment = new AauSrt(scale, rotation, translation);
-            var transformTarget = target & (AauTransformTarget.Frame | AauTransformTarget.Bone);
+            AauTransformTarget transformTarget = target & (AauTransformTarget.Frame | AauTransformTarget.Bone);
+
             if (block is not null && transformTarget is AauTransformTarget.Frame or AauTransformTarget.Bone)
             {
-                var kind = transformTarget == AauTransformTarget.Frame ? AauModelRuleKind.Frame : AauModelRuleKind.Bone;
-                block.Rows.Add(new(new(kind, model, name, "") { Transform = adjustment }, new(start, (int)reader.BaseStream.Position)));
+                AauModelRuleKind kind = transformTarget == AauTransformTarget.Frame ? AauModelRuleKind.Frame : AauModelRuleKind.Bone;
+                block.Rows.Add(new ModelRuleRow(new AauModelRule(kind, model, name, "") { Transform = adjustment }, new TagRange(start, (int)reader.BaseStream.Position)));
             }
+
             if ((target & AauTransformTarget.Frame) != 0)
                 AppendTransform(_frameTransformRules, selector, adjustment);
+
             if ((target & AauTransformTarget.Bone) != 0)
                 AppendTransform(_boneTransformRules, selector, adjustment);
         }
+
         if (block is not null)
             block.End = (int)reader.BaseStream.Position;
     }
@@ -70,16 +78,17 @@ internal sealed partial class AauCardMetadata
     private static void AppendTransform(Dictionary<AauTransformSelector, List<AauSrt>> rules, AauTransformSelector selector, AauSrt adjustment)
     {
         // DEVIATION: original AAU card loading kept the first record per selector; keep them in order because its runtime applies the full sequence.
-        if (!rules.TryGetValue(selector, out var sequence))
+        if (!rules.TryGetValue(selector, out List<AauSrt>? sequence))
             rules.Add(selector, sequence = []);
+
         sequence.Add(adjustment);
     }
 
     private static Vector3 ReadTransformVector(BinaryReader reader)
     {
-        var x = reader.ReadSingle();
-        var y = reader.ReadSingle();
-        var z = reader.ReadSingle();
+        float x = reader.ReadSingle();
+        float y = reader.ReadSingle();
+        float z = reader.ReadSingle();
 
         return new Vector3(x, y, z);
     }

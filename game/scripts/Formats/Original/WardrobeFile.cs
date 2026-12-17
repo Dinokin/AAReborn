@@ -29,15 +29,9 @@ internal static class WardrobeFile
     private const int ShadowLightnessOffset = 0x4f;
     private const int ShirtAdjustmentOffset = 8;
 
-    internal static WardrobeOutfit[] Read(RosterMember member)
-    {
-        return member.Wardrobe?.ToArray() ?? Decode(NativeWardrobe(member));
-    }
+    internal static WardrobeOutfit[] Read(RosterMember member) => member.Wardrobe?.ToArray() ?? Decode(NativeWardrobe(member));
 
-    internal static WardrobeOutfit ReadOutfit(RosterMember member, WardrobeSlot slot)
-    {
-        return DecodeOutfit(NativeWardrobe(member).Slice((int)slot * RecordSize, RecordSize));
-    }
+    internal static WardrobeOutfit ReadOutfit(RosterMember member, WardrobeSlot slot) => DecodeOutfit(NativeWardrobe(member).Slice((int)slot * RecordSize, RecordSize));
 
     private static ReadOnlySpan<byte> NativeWardrobe(RosterMember member)
     {
@@ -50,34 +44,33 @@ internal static class WardrobeFile
     internal static WardrobeOutfit[] Decode(ReadOnlySpan<byte> records)
     {
         var outfits = new WardrobeOutfit[SlotCount];
-        for (int slot = 0; slot < outfits.Length; slot++)
+
+        for (var slot = 0; slot < outfits.Length; slot++)
             outfits[slot] = DecodeOutfit(records.Slice(slot * RecordSize, RecordSize));
 
         return outfits;
     }
 
-    internal static WardrobeOutfit DecodeOutfit(ReadOnlySpan<byte> record)
+    internal static WardrobeOutfit DecodeOutfit(ReadOnlySpan<byte> record) => new()
     {
-        return new WardrobeOutfit
-        {
-            Style = BinaryPrimitives.ReadInt32LittleEndian(record),
-            SkirtLength = record[LengthOffset],
-            Socks = record[SocksOffset],
-            IndoorShoes = record[IndoorShoesOffset],
-            OutdoorShoes = record[OutdoorShoesOffset],
-            Palette = ReadPalette(record.Slice(PaletteOffset, PaletteSize)),
-            SkirtPattern = ReadPattern(record, skirt: true),
-            UnderwearPattern = ReadPattern(record, skirt: false),
-            OnePieceFlag = record[OnePieceOffset],
-            UnderwearFlag = record[UnderwearOffset],
-            SkirtFlag = record[SkirtOffset]
-        };
-    }
+        Style = BinaryPrimitives.ReadInt32LittleEndian(record),
+        SkirtLength = record[LengthOffset],
+        Socks = record[SocksOffset],
+        IndoorShoes = record[IndoorShoesOffset],
+        OutdoorShoes = record[OutdoorShoesOffset],
+        Palette = ReadPalette(record.Slice(PaletteOffset, PaletteSize)),
+        SkirtPattern = ReadPattern(record, true),
+        UnderwearPattern = ReadPattern(record, false),
+        OnePieceFlag = record[OnePieceOffset],
+        UnderwearFlag = record[UnderwearOffset],
+        SkirtFlag = record[SkirtOffset]
+    };
 
     internal static ImmutableArray<uint> ReadPalette(ReadOnlySpan<byte> palette)
     {
-        var colors = ImmutableArray.CreateBuilder<uint>(WardrobeOutfit.PaletteColorCount);
-        for (int colorOffset = 0; colorOffset < PaletteSize; colorOffset += sizeof(uint))
+        ImmutableArray<uint>.Builder colors = ImmutableArray.CreateBuilder<uint>(WardrobeOutfit.PaletteColorCount);
+
+        for (var colorOffset = 0; colorOffset < PaletteSize; colorOffset += sizeof(uint))
             colors.Add(BinaryPrimitives.ReadUInt32LittleEndian(palette[colorOffset..]));
 
         return colors.MoveToImmutable();
@@ -85,7 +78,7 @@ internal static class WardrobeFile
 
     internal static void Encode(WardrobeOutfit[] outfits, Span<byte> records)
     {
-        for (int slot = 0; slot < outfits.Length; slot++)
+        for (var slot = 0; slot < outfits.Length; slot++)
             WriteOutfit(records.Slice(slot * RecordSize, RecordSize), outfits[slot]);
     }
 
@@ -96,11 +89,12 @@ internal static class WardrobeFile
         record[SocksOffset] = outfit.Socks;
         record[IndoorShoesOffset] = outfit.IndoorShoes;
         record[OutdoorShoesOffset] = outfit.OutdoorShoes;
-        for (int part = 0; part < outfit.Palette.Length; part++)
+
+        for (var part = 0; part < outfit.Palette.Length; part++)
             BinaryPrimitives.WriteUInt32LittleEndian(record[(PaletteOffset + part * sizeof(uint))..], outfit.Palette[part]);
 
-        WritePattern(record, skirt: true, outfit.SkirtPattern);
-        WritePattern(record, skirt: false, outfit.UnderwearPattern);
+        WritePattern(record, true, outfit.SkirtPattern);
+        WritePattern(record, false, outfit.UnderwearPattern);
         record[OnePieceOffset] = outfit.OnePieceFlag;
         record[UnderwearOffset] = outfit.UnderwearFlag;
         record[SkirtOffset] = outfit.SkirtFlag;
@@ -110,23 +104,18 @@ internal static class WardrobeFile
     {
         int adjustmentOffset = skirt ? 0 : ShirtAdjustmentOffset;
         int patternOffset = skirt ? PatternOffset : ShirtPatternOffset;
-        var pattern = record[patternOffset..];
+        ReadOnlySpan<byte> pattern = record[patternOffset..];
         int id = BinaryPrimitives.ReadInt32LittleEndian(pattern);
-        var hueBytes = record[(HueOffset + adjustmentOffset)..];
+        ReadOnlySpan<byte> hueBytes = record[(HueOffset + adjustmentOffset)..];
         int hue = BinaryPrimitives.ReadInt32LittleEndian(hueBytes);
-        var lightnessBytes = record[(LightnessOffset + adjustmentOffset)..];
+        ReadOnlySpan<byte> lightnessBytes = record[(LightnessOffset + adjustmentOffset)..];
         int lightness = BinaryPrimitives.ReadInt32LittleEndian(lightnessBytes);
-        var shadowHueBytes = record[(ShadowHueOffset + adjustmentOffset)..];
+        ReadOnlySpan<byte> shadowHueBytes = record[(ShadowHueOffset + adjustmentOffset)..];
         int shadowHue = BinaryPrimitives.ReadInt32LittleEndian(shadowHueBytes);
-        var shadowLightnessBytes = record[(ShadowLightnessOffset + adjustmentOffset)..];
+        ReadOnlySpan<byte> shadowLightnessBytes = record[(ShadowLightnessOffset + adjustmentOffset)..];
         int shadowLightness = BinaryPrimitives.ReadInt32LittleEndian(shadowLightnessBytes);
 
-        return new WardrobePattern(
-            id,
-            hue,
-            lightness,
-            shadowHue,
-            shadowLightness);
+        return new WardrobePattern(id, hue, lightness, shadowHue, shadowLightness);
     }
 
     internal static void WritePattern(Span<byte> record, bool skirt, WardrobePattern patternSettings)
@@ -134,15 +123,15 @@ internal static class WardrobeFile
         // The card stores both texture adjustments before the selection flags and both shadow adjustments after.
         int adjustmentOffset = skirt ? 0 : ShirtAdjustmentOffset;
         int patternOffset = skirt ? PatternOffset : ShirtPatternOffset;
-        var pattern = record[patternOffset..];
+        Span<byte> pattern = record[patternOffset..];
         BinaryPrimitives.WriteInt32LittleEndian(pattern, patternSettings.Id);
-        var hue = record[(HueOffset + adjustmentOffset)..];
+        Span<byte> hue = record[(HueOffset + adjustmentOffset)..];
         BinaryPrimitives.WriteInt32LittleEndian(hue, patternSettings.Hue);
-        var lightness = record[(LightnessOffset + adjustmentOffset)..];
+        Span<byte> lightness = record[(LightnessOffset + adjustmentOffset)..];
         BinaryPrimitives.WriteInt32LittleEndian(lightness, patternSettings.Lightness);
-        var shadowHue = record[(ShadowHueOffset + adjustmentOffset)..];
+        Span<byte> shadowHue = record[(ShadowHueOffset + adjustmentOffset)..];
         BinaryPrimitives.WriteInt32LittleEndian(shadowHue, patternSettings.ShadowHue);
-        var shadowLightness = record[(ShadowLightnessOffset + adjustmentOffset)..];
+        Span<byte> shadowLightness = record[(ShadowLightnessOffset + adjustmentOffset)..];
         BinaryPrimitives.WriteInt32LittleEndian(shadowLightness, patternSettings.ShadowLightness);
     }
 }

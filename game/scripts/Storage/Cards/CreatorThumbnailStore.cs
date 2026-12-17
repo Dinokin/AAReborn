@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
-using Godot;
 using AAReborn.AssetLoading;
+using Godot;
 
 namespace AAReborn.Storage.Cards;
 
@@ -17,16 +17,18 @@ internal sealed class CreatorThumbnailStore(string recipe)
         {
             string imagePath = path + ".png";
             string manifestPath = path + ".json";
+
             if (!File.Exists(imagePath) || !File.Exists(manifestPath))
                 return null;
 
             lock (Publication)
             {
-                var manifest = JsonSerializer.Deserialize<T>(File.ReadAllBytes(manifestPath));
+                T? manifest = JsonSerializer.Deserialize<T>(File.ReadAllBytes(manifestPath));
+
                 if (manifest is null)
                     return null;
 
-                return new(File.ReadAllBytes(imagePath), manifest);
+                return new CreatorThumbnailFile<T>(File.ReadAllBytes(imagePath), manifest);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
@@ -40,6 +42,7 @@ internal sealed class CreatorThumbnailStore(string recipe)
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         byte[] png = image.SavePngToBuffer();
         byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(manifest);
+
         lock (Publication)
         {
             string manifestPath = path + ".json";
@@ -49,10 +52,7 @@ internal sealed class CreatorThumbnailStore(string recipe)
         }
     }
 
-    internal string FilePath(string key)
-    {
-        return Path.Combine(CacheDirectory(), key);
-    }
+    internal string FilePath(string key) => Path.Combine(CacheDirectory(), key);
 
     internal string CacheDirectory()
     {
@@ -65,10 +65,11 @@ internal sealed class CreatorThumbnailStore(string recipe)
     private static void WriteAtomic(string path, byte[] fileBytes)
     {
         string temporary = path + ".tmp";
+
         try
         {
             File.WriteAllBytes(temporary, fileBytes);
-            File.Move(temporary, path, overwrite: true);
+            File.Move(temporary, path, true);
         }
         finally
         {

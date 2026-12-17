@@ -10,52 +10,11 @@ public partial class Assets
     private const string CreatorPersonalityDependency = "personality";
     private CreatorDependencyCapture? _creatorCapture;
 
-    internal sealed class CreatorDependencyCapture : IDisposable
-    {
-        private readonly Assets _assets;
-        private readonly CreatorDependencyCapture? _previous;
-        private readonly Dictionary<(string, string, string), CreatorAssetDependency> _reads = [];
-
-        internal CreatorDependencyCapture(Assets assets)
-        {
-            _assets = assets;
-            _previous = assets._creatorCapture;
-            assets._creatorCapture = this;
-        }
-
-        internal CreatorAssetDependency[] Dependencies => _reads.Values.ToArray();
-
-        internal void Include(CreatorAssetDependency[] dependencies)
-        {
-            foreach (var dependency in dependencies)
-                _reads.TryAdd((dependency.Kind, dependency.Pack, dependency.Member), dependency);
-        }
-
-        internal void Record(string kind, string pack, string member, byte[]? bytes)
-        {
-            var query = (kind, pack, member);
-
-            if (!_reads.ContainsKey(query))
-            {
-                var hash = CreatorAssetDependency.Hash(bytes);
-                _reads[query] = new CreatorAssetDependency(kind, pack, member, hash);
-            }
-        }
-
-        public void Dispose()
-        {
-            _assets._creatorCapture = _previous;
-        }
-    }
-
-    internal CreatorDependencyCapture CaptureCreatorDependencies()
-    {
-        return new CreatorDependencyCapture(this);
-    }
+    internal CreatorDependencyCapture CaptureCreatorDependencies() => new(this);
 
     internal OriginalPersonality? ReadCreatorPersonality(int id)
     {
-        var personality = Personalities.Find(id);
+        OriginalPersonality? personality = Personalities.Find(id);
         _creatorCapture?.Record(CreatorPersonalityDependency, "", id.ToString(CultureInfo.InvariantCulture), CreatorPersonalityBytes(personality));
 
         return personality;
@@ -66,7 +25,7 @@ public partial class Assets
         if (personality is null)
             return null;
 
-        var face = personality.Face;
+        PersonalityFace face = personality.Face;
 
         return JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -80,7 +39,7 @@ public partial class Assets
             face.Mouth,
             face.MouthOpenness,
             face.MouthWidthMaximum,
-            face.MouthWidthMinimum,
+            face.MouthWidthMinimum
         });
     }
 
@@ -96,7 +55,7 @@ public partial class Assets
         if (_creatorCapture is null)
             return packs;
 
-        var matchedPacks = packs.ToArray();
+        string[] matchedPacks = packs.ToArray();
         _creatorCapture.Record("packs", prefix, member, EncodePackListing(matchedPacks));
 
         return matchedPacks;
@@ -119,29 +78,64 @@ public partial class Assets
             case "loose":
                 return _installation?.ReadDataFile(dependency.Member);
             case CreatorPersonalityDependency:
-                return int.TryParse(dependency.Member, NumberStyles.None, CultureInfo.InvariantCulture, out var personality)
-                    ? CreatorPersonalityBytes(Personalities.Find(personality)) : null;
+                return int.TryParse(dependency.Member, NumberStyles.None, CultureInfo.InvariantCulture, out int personality) ? CreatorPersonalityBytes(Personalities.Find(personality)) : null;
             default:
                 return null;
         }
     }
 
-    private static byte[] EncodePackListing(IEnumerable<string> packs)
-    {
-        return Encoding.UTF8.GetBytes(string.Join("\n", packs));
-    }
+    private static byte[] EncodePackListing(IEnumerable<string> packs) => Encoding.UTF8.GetBytes(string.Join("\n", packs));
 
     private byte[]? ReadPatternDependency(CreatorAssetDependency dependency)
     {
-        var installation = _installation;
+        Installation? installation = _installation;
+
         if (installation is null)
             return null;
 
         var slot = int.Parse(dependency.Pack);
-        var patternName = dependency.Member[..^1];
+        string patternName = dependency.Member[..^1];
         var pattern = int.Parse(patternName);
-        var skirt = dependency.Member[^1] == 's';
+        bool skirt = dependency.Member[^1] == 's';
 
         return installation.ReadClothingPattern(slot, pattern, skirt)?.Bytes;
+    }
+
+    internal sealed class CreatorDependencyCapture : IDisposable
+    {
+        private readonly Assets _assets;
+        private readonly CreatorDependencyCapture? _previous;
+        private readonly Dictionary<(string, string, string), CreatorAssetDependency> _reads = [];
+
+        internal CreatorDependencyCapture(Assets assets)
+        {
+            _assets = assets;
+            _previous = assets._creatorCapture;
+            assets._creatorCapture = this;
+        }
+
+        internal CreatorAssetDependency[] Dependencies => _reads.Values.ToArray();
+
+        public void Dispose()
+        {
+            _assets._creatorCapture = _previous;
+        }
+
+        internal void Include(CreatorAssetDependency[] dependencies)
+        {
+            foreach (CreatorAssetDependency dependency in dependencies)
+                _reads.TryAdd((dependency.Kind, dependency.Pack, dependency.Member), dependency);
+        }
+
+        internal void Record(string kind, string pack, string member, byte[]? bytes)
+        {
+            (string kind, string pack, string member) query = (kind, pack, member);
+
+            if (!_reads.ContainsKey(query))
+            {
+                string hash = CreatorAssetDependency.Hash(bytes);
+                _reads[query] = new CreatorAssetDependency(kind, pack, member, hash);
+            }
+        }
     }
 }

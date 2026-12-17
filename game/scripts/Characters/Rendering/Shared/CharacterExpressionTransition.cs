@@ -6,17 +6,12 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed class CharacterExpressionTransition
 {
     internal const int DefaultDurationMilliseconds = 150; // 60CE90: XX+250/+26C/+288 = 0x96.
-    internal enum ChannelState : byte
-    {
-        Idle = 0, Finishing = 1, Blending = 2
-    }
-    internal readonly record struct SampledChannel(int PreviousExpressionIndex, float Progress);
+    private double _begin;
+    private bool _complete = true;
+    private int _currentExpressionIndex;
 
     private int _previousExpressionIndex;
-    private int _currentExpressionIndex;
-    private double _begin;
     private double _transitionEndMilliseconds;
-    private bool _complete = true;
 
     public void Select(int expressionIndex, double animationMilliseconds)
     {
@@ -35,20 +30,28 @@ internal sealed class CharacterExpressionTransition
     public SampledChannel Sample(double animationMilliseconds)
     {
         if (_complete)
-        {
-            return new(_previousExpressionIndex, 1);
-        }
+            return new SampledChannel(_previousExpressionIndex, 1);
 
         if (animationMilliseconds >= _transitionEndMilliseconds)
         {
             _complete = true;
 
-            return new(_previousExpressionIndex, 1);
+            return new SampledChannel(_previousExpressionIndex, 1);
         }
+
         double elapsed = animationMilliseconds - _begin;
         double duration = _transitionEndMilliseconds - _begin;
         float fraction = duration == 0 || elapsed == 0 ? 0 : (float)(elapsed / duration);
 
-        return new(_previousExpressionIndex, fraction);
+        return new SampledChannel(_previousExpressionIndex, fraction);
     }
+
+    internal enum ChannelState : byte
+    {
+        Idle = 0,
+        Finishing = 1,
+        Blending = 2
+    }
+
+    internal readonly record struct SampledChannel(int PreviousExpressionIndex, float Progress);
 }

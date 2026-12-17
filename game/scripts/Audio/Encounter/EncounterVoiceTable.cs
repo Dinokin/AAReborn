@@ -54,41 +54,15 @@ internal enum EncounterVoiceCondition
     VirtueAtMostTwo = 0x80000,
     VirtueAtLeastThree = 0x100000,
     OutsideSexualOrientation = 0x200000,
-    FemalePair = 0x400000,
+    FemalePair = 0x400000
 }
 
 internal sealed partial class EncounterVoiceTable
 {
-    internal enum SelectionTier
-    {
-        Ineligible = 0,
-        Ordinary = 1,
-        Conditional = 2,
-        Once = 3,
-    }
-
-    private enum OptionalFlag
-    {
-        Unspecified = -1,
-        Disabled = 0,
-        Enabled = 1,
-    }
-
     internal const float MinimumMediumSpeed = 1;
     internal const float MaximumMediumSpeed = 2.5f;
     private const int AccumulatedConditionBits = 0xFFDF;
     private const EncounterVoiceCondition NamedConditions = (EncounterVoiceCondition)(((int)EncounterVoiceCondition.FemalePair << 1) - 1);
-
-    internal sealed record Entry(int Id, string Stem, int Kind, bool Loop, int PartMask, int Priority, bool EqualPriorityInterrupt, int Kiss, int PublicSpace, int Preference, int Expression, int Unwilling, int Speed, bool Once)
-    {
-        internal int SourceRecord { get; init; } = -1;
-
-        internal EncounterVoiceCondition? NativeConditions { get; init; }
-
-        internal bool IsVariant { get; init; }
-    }
-
-    internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression, bool? Unwilling, EncounterVoiceCondition Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
 
     private readonly ILookup<int, Entry> _entriesByKind;
 
@@ -100,10 +74,12 @@ internal sealed partial class EncounterVoiceTable
     internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)
     {
         var matches = new List<Entry>();
-        var highestTier = SelectionTier.Ineligible;
-        foreach (var entry in _entriesByKind[voiceKindCode])
+        SelectionTier highestTier = SelectionTier.Ineligible;
+
+        foreach (Entry entry in _entriesByKind[voiceKindCode])
         {
-            var tier = GetTier(entry, context, played);
+            SelectionTier tier = GetTier(entry, context, played);
+
             if (tier == SelectionTier.Ineligible || tier < highestTier)
                 continue;
 
@@ -112,8 +88,10 @@ internal sealed partial class EncounterVoiceTable
                 matches.Clear();
                 highestTier = tier;
             }
+
             matches.Add(entry);
         }
+
         if (matches.Count == 0)
             return null;
 
@@ -124,31 +102,29 @@ internal sealed partial class EncounterVoiceTable
         return matches[(int)((uint)draw() % (uint)matches.Count)];
     }
 
-    internal static bool CanInterrupt(Entry nextVoice, Entry currentVoice)
-    {
-        return nextVoice.Priority > currentVoice.Priority || (nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt);
-    }
+    internal static bool CanInterrupt(Entry nextVoice, Entry currentVoice) => nextVoice.Priority > currentVoice.Priority || (nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt);
 
     internal static SelectionTier GetTier(Entry entry, Context context, ISet<int> played)
     {
-        var matchesOrdinaryRequirements = (entry.PartMask == -1 || (entry.PartMask & context.PartMask) != 0) &&
-                                          Match(entry.Kiss, context.Kiss) && Match(entry.PublicSpace, context.PublicSpace) && Match(entry.Preference, context.Preference) && Match(entry.Expression, context.Expression) &&
-                                          Match(entry.Unwilling, context.Unwilling) && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == context.Speed) && (!entry.Once || !played.Contains(entry.SourceRecord));
+        bool matchesOrdinaryRequirements = (entry.PartMask == -1 || (entry.PartMask & context.PartMask) != 0) && Match(entry.Kiss, context.Kiss) && Match(entry.PublicSpace, context.PublicSpace) && Match(entry.Preference, context.Preference) && Match(entry.Expression, context.Expression) && Match(entry.Unwilling, context.Unwilling) && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == context.Speed) && (!entry.Once || !played.Contains(entry.SourceRecord));
 
         if (!matchesOrdinaryRequirements)
             return SelectionTier.Ineligible;
 
-        var baseTier = entry.Once ? SelectionTier.Once : SelectionTier.Ordinary;
+        SelectionTier baseTier = entry.Once ? SelectionTier.Once : SelectionTier.Ordinary;
+
         if (entry.NativeConditions is not { } required)
             return baseTier;
 
         // Native event flags are sign-extended from a word before mask overlap.
         int signExtendedEventFlags = unchecked((short)context.EventFlags);
+
         if (((int)required & signExtendedEventFlags) != 0)
             return SelectionTier.Once;
 
-        var tested = required & NamedConditions & ~EncounterVoiceCondition.SimultaneousClimax;
-        var active = context.Conditions & ~EncounterVoiceCondition.ExpressionEvent;
+        EncounterVoiceCondition tested = required & NamedConditions & ~EncounterVoiceCondition.SimultaneousClimax;
+        EncounterVoiceCondition active = context.Conditions & ~EncounterVoiceCondition.ExpressionEvent;
+
         if ((tested & active) != tested)
             return SelectionTier.Ineligible;
 
@@ -159,13 +135,33 @@ internal sealed partial class EncounterVoiceTable
     }
 
     // 49B590 uses <1, 1..2.5 and >2.5 (float at 73656C).
-    internal static int SpeedClass(float speed)
+    internal static int SpeedClass(float speed) => speed < MinimumMediumSpeed ? (int)EncounterVoiceSpeed.Slow : speed <= MaximumMediumSpeed ? (int)EncounterVoiceSpeed.Medium : (int)EncounterVoiceSpeed.Fast;
+
+    private static bool Match(int expected, bool? actualValue) => expected == (int)OptionalFlag.Unspecified || (actualValue.HasValue && expected != (int)OptionalFlag.Disabled == actualValue.Value);
+
+    internal enum SelectionTier
     {
-        return speed < MinimumMediumSpeed ? (int)EncounterVoiceSpeed.Slow : speed <= MaximumMediumSpeed ? (int)EncounterVoiceSpeed.Medium : (int)EncounterVoiceSpeed.Fast;
+        Ineligible = 0,
+        Ordinary = 1,
+        Conditional = 2,
+        Once = 3
     }
 
-    private static bool Match(int expected, bool? actualValue)
+    private enum OptionalFlag
     {
-        return expected == (int)OptionalFlag.Unspecified || (actualValue.HasValue && (expected != (int)OptionalFlag.Disabled) == actualValue.Value);
+        Unspecified = -1,
+        Disabled = 0,
+        Enabled = 1
     }
+
+    internal sealed record Entry(int Id, string Stem, int Kind, bool Loop, int PartMask, int Priority, bool EqualPriorityInterrupt, int Kiss, int PublicSpace, int Preference, int Expression, int Unwilling, int Speed, bool Once)
+    {
+        internal int SourceRecord { get; init; } = -1;
+
+        internal EncounterVoiceCondition? NativeConditions { get; init; }
+
+        internal bool IsVariant { get; init; }
+    }
+
+    internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression, bool? Unwilling, EncounterVoiceCondition Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
 }

@@ -1,9 +1,6 @@
 namespace AAReborn.Gameplay.Class.Social;
 
-internal sealed record CampusThreeCharacterEncounter(
-    int InitiatorSeat,
-    int RecipientSeat,
-    int ThirdSeat);
+internal sealed record CampusThreeCharacterEncounter(int InitiatorSeat, int RecipientSeat, int ThirdSeat);
 
 internal sealed partial class CampusSocialState
 {
@@ -18,34 +15,30 @@ internal sealed partial class CampusSocialState
 
     internal bool CompleteThreeCharacterEncounter(CampusThreeCharacterEncounter request)
     {
-        if (!_actors.TryGetValue(request.InitiatorSeat, out var initiator) ||
-            !_actors.TryGetValue(request.RecipientSeat, out var recipient) ||
-            !_actors.TryGetValue(request.ThirdSeat, out var thirdActor))
-        {
+        if (!_actors.TryGetValue(request.InitiatorSeat, out Actor? initiator) || !_actors.TryGetValue(request.RecipientSeat, out Actor? recipient) || !_actors.TryGetValue(request.ThirdSeat, out Actor? thirdActor))
             return false;
-        }
 
         Actor[] participants = [initiator, recipient, thirdActor];
-        for (int participantIndex = 0; participantIndex < ThreeCharacterParticipantCount; participantIndex++)
+
+        for (var participantIndex = 0; participantIndex < ThreeCharacterParticipantCount; participantIndex++)
         {
-            var participantActor = participants[participantIndex];
+            Actor participantActor = participants[participantIndex];
             int nextIndex = (participantIndex + 1) % ThreeCharacterParticipantCount;
-            var nextParticipant = participants[nextIndex];
+            Actor nextParticipant = participants[nextIndex];
             participantActor.Status.AddEncounterCounter(EncounterCounterKind.EncounterTotal, 1, capped: false);
             participantActor.Status.SetEncounterPartner(ThreeCharacterLastPartnerIndex, nextParticipant.EncounterName);
-            for (int partnerOffset = 1; partnerOffset < ThreeCharacterParticipantCount; partnerOffset++)
+
+            for (var partnerOffset = 1; partnerOffset < ThreeCharacterParticipantCount; partnerOffset++)
             {
                 int partnerIndex = (participantIndex + partnerOffset) % ThreeCharacterParticipantCount;
-                var partner = participants[partnerIndex];
+                Actor partner = participants[partnerIndex];
                 CompleteThreeCharacterPair(participantActor, partner);
             }
 
-            foreach (var outsider in _actors.Values)
+            foreach (Actor outsider in _actors.Values)
             {
                 if (participants.Contains(outsider) || outsider.HasLover(participantActor.Seat))
-                {
                     continue;
-                }
 
                 int previousCompatibility = outsider.CompatibilityWith(participantActor.Seat);
                 int minimumCompatibility = previousCompatibility > 0 ? 1 : 0;
@@ -63,6 +56,7 @@ internal sealed partial class CampusSocialState
     {
         ownerActor.Status.IncrementContactActivity(partner.Seat);
         ownerActor.Status.AddEncounterCounter(EncounterCounterKind.PairEncounters, 1, partner.Seat);
+
         if (ownerActor.Gender == 0 || partner.Gender == 0)
         {
             ownerActor.Status.AddEncounterCounter(EncounterCounterKind.VaginalContacts, 1, partner.Seat);
@@ -78,22 +72,19 @@ internal sealed partial class CampusSocialState
         int increased = previousCompatibility + ThreeCharacterCompatibilityGain;
         int compatibility = Math.Clamp(increased, minimumCompatibility, ThreeCharacterMaximumCompatibility);
         ownerActor.SetCompatibility(partner.Seat, compatibility);
-        bool crossedThreshold = false;
+        var crossedThreshold = false;
+
         foreach (int compatibilityThreshold in EncounterCompatibilityThresholds)
         {
             if (previousCompatibility < compatibilityThreshold && compatibility >= compatibilityThreshold)
             {
                 crossedThreshold = true;
+
                 break;
             }
         }
 
         int runtimeValue = crossedThreshold ? 1 : 0;
-        ownerActor.Status.RecordRuntimeEvent(
-            ThreeCharacterCompatibilityEvent,
-            ThreeCharacterCompatibilityGain,
-            runtimeValue,
-            ownerActor.Seat,
-            partner.Seat);
+        ownerActor.Status.RecordRuntimeEvent(ThreeCharacterCompatibilityEvent, ThreeCharacterCompatibilityGain, runtimeValue, ownerActor.Seat, partner.Seat);
     }
 }

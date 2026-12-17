@@ -16,11 +16,13 @@ internal static class OriginalTableFormat
         if (index < 0)
             return null;
 
-        int start = 0;
-        for (int row = 0; start <= table.Length; row++)
+        var start = 0;
+
+        for (var row = 0; start <= table.Length; row++)
         {
-            var tail = table[start..];
+            ReadOnlySpan<byte> tail = table[start..];
             int newline = splitCarriageReturns ? tail.IndexOfAny((byte)'\r', (byte)'\n') : tail.IndexOf((byte)'\n');
+
             if (row == index)
                 return start..(newline < 0 ? table.Length : start + newline);
 
@@ -28,6 +30,7 @@ internal static class OriginalTableFormat
                 break;
 
             start += newline + 1;
+
             if (splitCarriageReturns && table[start - 1] == '\r' && start < table.Length && table[start] == '\n')
                 start++;
         }
@@ -40,14 +43,16 @@ internal static class OriginalTableFormat
         if (index < 0)
             throw new IndexOutOfRangeException();
 
-        for (int column = 0; column < index; column++)
+        for (var column = 0; column < index; column++)
         {
             int separator = row.IndexOf((byte)'\t');
+
             if (separator < 0)
                 return [];
 
             row = row[(separator + 1)..];
         }
+
         int end = row.IndexOf((byte)'\t');
 
         return end < 0 ? row : row[..end];
@@ -59,6 +64,7 @@ internal static class OriginalTableFormat
             yield break;
 
         using var reader = new StringReader(ShiftJis.GetString(bytes));
+
         while (reader.ReadLine() is { } line)
             yield return line;
     }
@@ -77,27 +83,31 @@ internal static class OriginalTableFormat
 
     internal static float[][] ReadPlannerFactors(byte[] bytes)
     {
-        var lines = Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string[] lines = Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
         return Array.ConvertAll(lines, ReadCoefficientRow);
     }
 
     internal static float[][] ReadStrictCoefficients(byte[] bytes, OriginalCoefficientTableLayout layout)
     {
-        var lines = Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        string[] lines = Encoding.ASCII.GetString(bytes).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
         if (lines.Length != layout.Rows)
             throw new InvalidDataException($"Invalid row count in {layout.Name}.");
 
         var coefficients = new float[layout.Rows][];
         int firstCoefficientField = layout.SkipIndex ? 1 : 0;
-        for (int row = 0; row < layout.Rows; row++)
+
+        for (var row = 0; row < layout.Rows; row++)
         {
-            var fields = lines[row].Split('\t');
+            string[] fields = lines[row].Split('\t');
+
             if (fields.Length != layout.Columns + firstCoefficientField)
                 throw new InvalidDataException($"Invalid column count in {layout.Name} at row {row}.");
 
             var rowCoefficients = new float[layout.Columns];
-            for (int column = 0; column < layout.Columns; column++)
+
+            for (var column = 0; column < layout.Columns; column++)
                 rowCoefficients[column] = ReadFiniteFloat(fields[column + firstCoefficientField]) ?? throw new InvalidDataException($"Invalid coefficient in {layout.Name} at row {row}.");
 
             coefficients[row] = rowCoefficients;
@@ -108,27 +118,17 @@ internal static class OriginalTableFormat
 
     internal static int[] ReadCommandCosts(byte[] costTableBytes)
     {
-        return Encoding.ASCII.GetString(costTableBytes)
-            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Select(
-                costText => int.Parse(costText, CultureInfo.InvariantCulture))
-            .ToArray();
+        return Encoding.ASCII.GetString(costTableBytes).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(costText => int.Parse(costText, CultureInfo.InvariantCulture)).ToArray();
     }
 
     private static float[] ReadCoefficientRow(string line)
     {
-        var cells = line.TrimEnd('\r', '\t').Split('\t');
+        string[] cells = line.TrimEnd('\r', '\t').Split('\t');
 
         return Array.ConvertAll(cells, ReadCoefficient);
     }
 
-    private static float ReadCoefficient(string cell)
-    {
-        return ReadFiniteFloat(cell) ?? MissingCoefficient;
-    }
+    private static float ReadCoefficient(string cell) => ReadFiniteFloat(cell) ?? MissingCoefficient;
 
-    internal static float? ReadFiniteFloat(string field)
-    {
-        return float.TryParse(field, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) && float.IsFinite(number) ? number : null;
-    }
+    internal static float? ReadFiniteFloat(string field) => float.TryParse(field, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) && float.IsFinite(number) ? number : null;
 }

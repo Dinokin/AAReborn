@@ -1,10 +1,10 @@
-using Godot;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Ui.Campus.Dialogue;
+using Godot;
 
 namespace AAReborn.Ui.Encounter;
 
@@ -12,12 +12,14 @@ public partial class EncounterScreen
 {
     private CampusConversation? _encounterInterruptionOverlay;
 
+    // Leave GUI events available to the overlaid original conversation controls,
+    // but withhold them from the underlying scene's wheel/camera/playback handlers.
+    private bool IsInterruptionActive => Session.InterruptionPending || _encounterInterruptionOverlay is not null;
+
     internal bool PrepareForInterruption()
     {
         if (_encounterInterruptionOverlay is not null || !Session.TryPrepareInterruption())
-        {
             return false;
-        }
 
         _encounterAi = null;
         StopEncounterAudio();
@@ -30,16 +32,10 @@ public partial class EncounterScreen
         return true;
     }
 
-    internal bool PresentInterruption(
-        CampusEncounterInterruption interruption,
-        ClassData details,
-        CampusPeriod period,
-        Action<CampusEncounterInterruptionResult> finished)
+    internal bool PresentInterruption(CampusEncounterInterruption interruption, ClassData details, CampusPeriod period, Action<CampusEncounterInterruptionResult> finished)
     {
         if (_encounterInterruptionOverlay is not null || !Session.TryPresentInterruption())
-        {
             return false;
-        }
 
         StopEncounterAudio();
         _endButton.Hide();
@@ -52,28 +48,17 @@ public partial class EncounterScreen
         _background.GetNode<CanvasItem>("BackgroundBottomBar").Hide();
         _background.GetNode<CanvasItem>("BackgroundDim").Hide();
         _preferenceHeartLayer?.Hide();
-        if (GetNodeOrNull<SubViewport>("EncounterViewport") is { } viewport)
-        {
-            viewport.ProcessMode = ProcessModeEnum.Disabled;
-        }
 
-        var conversation = new CampusConversation
-        {
-            Name = "EncounterInterruption",
-            RoomId = Session.Request.EncounterRoom,
-            Period = period,
-            PreviousEncounterAppearance = interruption.ActionId == (int)CampusAction.ContestEncounter ? PartnerAppearanceForDialogue() : null
-        };
+        if (GetNodeOrNull<SubViewport>("EncounterViewport") is { } viewport)
+            viewport.ProcessMode = ProcessModeEnum.Disabled;
+
+        var conversation = new CampusConversation { Name = "EncounterInterruption", RoomId = Session.Request.EncounterRoom, Period = period, PreviousEncounterAppearance = interruption.ActionId == (int)CampusAction.ContestEncounter ? PartnerAppearanceForDialogue() : null };
         conversation.Configure(details, GameSession.Instance.Social, interruption.ObserverSeat);
-        conversation.ConfigureEncounterInterruption(
-            interruption,
-            Session.Request,
-            interruptionResult =>
+
+        conversation.ConfigureEncounterInterruption(interruption, Session.Request, interruptionResult =>
         {
             if (_encounterInterruptionOverlay != conversation)
-            {
                 return;
-            }
 
             _encounterInterruptionOverlay = null;
             Session.CompleteInterruption();
@@ -82,6 +67,7 @@ public partial class EncounterScreen
             conversation.QueueFree();
             finished(interruptionResult);
         });
+
         conversation.CueRequested += _ => SelectCueRequested?.Invoke();
         conversation.ThreeCharacterEncounterStarted += encounter => ThreeCharacterEncounterStarted?.Invoke(encounter);
         _encounterInterruptionOverlay = conversation;
@@ -95,7 +81,7 @@ public partial class EncounterScreen
     {
         if (_background.GetParent() != this)
         {
-            _background.Reparent(this, keepGlobalTransform: false);
+            _background.Reparent(this, false);
             MoveChild(_background, 0);
             Resized += ResizeInterruptionBackdrop;
             ResizeInterruptionBackdrop();
@@ -108,8 +94,4 @@ public partial class EncounterScreen
         float scaleY = Size.Y / FrameSize.Y;
         _background.Scale = new Vector2(scaleX, scaleY);
     }
-
-    // Leave GUI events available to the overlaid original conversation controls,
-    // but withhold them from the underlying scene's wheel/camera/playback handlers.
-    private bool IsInterruptionActive => Session.InterruptionPending || _encounterInterruptionOverlay is not null;
 }

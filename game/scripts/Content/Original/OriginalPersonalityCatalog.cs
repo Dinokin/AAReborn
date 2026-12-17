@@ -11,53 +11,37 @@ internal enum PersonalityResourceKind
     GroupConversation,
     CoverBadge,
     RosterBadge,
-    SoundRow,
+    SoundRow
 }
 
 internal sealed record PersonalityResource(string Pack, string Member);
 
 internal sealed record PersonalityFace(int Brow, int Eyes, float EyeOpenness, int Mouth)
 {
-    internal float MouthOpenness
-    {
-        get; init;
-    }
-    internal float? MouthWidthMaximum
-    {
-        get; init;
-    }
-    internal float? MouthWidthMinimum
-    {
-        get; init;
-    }
+    internal float MouthOpenness { get; init; }
+
+    internal float? MouthWidthMaximum { get; init; }
+
+    internal float? MouthWidthMinimum { get; init; }
 }
 
 internal sealed record OriginalPersonality(int Id, int Gender, string VoiceCode, string DisplayName)
 {
     private const int MaximumGaitGroup = 4;
 
-    internal string? PresentationPack
-    {
-        get; init;
-    }
+    internal string? PresentationPack { get; init; }
+
     internal int? SoundBitmapSlot => PresentationPack is null ? Id : null;
-    internal int? EditingPose
-    {
-        get; init;
-    }
-    internal int? CardPose
-    {
-        get; init;
-    }
-    internal int? StandingClip
-    {
-        get; init;
-    }
+
+    internal int? EditingPose { get; init; }
+
+    internal int? CardPose { get; init; }
+
+    internal int? StandingClip { get; init; }
+
     internal int GaitGroup => EditingPose is >= 0 and <= MaximumGaitGroup ? EditingPose.Value : 0;
-    internal required PersonalityFace Face
-    {
-        get; init;
-    }
+
+    internal required PersonalityFace Face { get; init; }
 }
 
 internal readonly record struct OriginalCampusClips(int Standing, int Walking, int Running);
@@ -88,18 +72,14 @@ internal sealed class OriginalPersonalityCatalog
     private const string Registry = "jg2p_00_00_00_00.lst";
     internal static readonly OriginalPersonalityCatalog Empty = new();
     internal static readonly OriginalCampusClips DefaultCampusClips = new(DefaultStanding, WalkBase, RunBase);
-
-    private readonly record struct MovementCoefficientKey(bool Female, int BodyVariant, int Row);
-
-    private readonly Func<string, string, byte[]?>? _read;
-    private readonly Dictionary<MovementCoefficientKey, float> _movementCoefficients = [];
-
-    private readonly Dictionary<int, OriginalPersonality> _definitions = [];
-    private readonly Dictionary<int, PersonalityResource> _stockRosterBadges = [];
-    private readonly Dictionary<string, PersonalityResource> _dialogueOwners = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PersonalityResource> _auditionOwners = new(StringComparer.OrdinalIgnoreCase);
 
-    internal IReadOnlyList<OriginalPersonality> Entries { get; } = [];
+    private readonly Dictionary<int, OriginalPersonality> _definitions = [];
+    private readonly Dictionary<string, PersonalityResource> _dialogueOwners = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<MovementCoefficientKey, float> _movementCoefficients = [];
+
+    private readonly Func<string, string, byte[]?>? _read;
+    private readonly Dictionary<int, PersonalityResource> _stockRosterBadges = [];
 
     private OriginalPersonalityCatalog()
     {
@@ -109,6 +89,7 @@ internal sealed class OriginalPersonalityCatalog
     {
         _read = read;
         AddDefinitions(read(BaseMakerPack, "jg2e_00_01_00_00.lst"), null);
+
         foreach (string pack in memberPacks("jg2p05_", Registry))
             AddDefinitions(read(pack, Registry), pack);
 
@@ -122,46 +103,47 @@ internal sealed class OriginalPersonalityCatalog
         Entries = _definitions.Values.OrderBy(entry => entry.Id).ToArray();
     }
 
-    internal OriginalPersonality? Find(int id)
-    {
-        return _definitions.GetValueOrDefault(id);
-    }
+    internal IReadOnlyList<OriginalPersonality> Entries { get; } = [];
 
-    internal int MotionGroup(int personality)
-    {
-        return Find(personality)?.GaitGroup ?? DefaultGaitOffset;
-    }
+    internal OriginalPersonality? Find(int id) => _definitions.GetValueOrDefault(id);
+
+    internal int MotionGroup(int personality) => Find(personality)?.GaitGroup ?? DefaultGaitOffset;
 
     internal OriginalCampusClips CampusClips(int personality, bool female, int bodyVariant)
     {
-        var definition = Find(personality);
+        OriginalPersonality? definition = Find(personality);
         int gait = CampusGaitOffset(definition?.GaitGroup ?? DefaultGaitOffset, female, bodyVariant);
 
-        return new(definition?.StandingClip ?? DefaultStanding, WalkBase + gait, RunBase + gait);
+        return new OriginalCampusClips(definition?.StandingClip ?? DefaultStanding, WalkBase + gait, RunBase + gait);
     }
 
     internal float CampusMovementCoefficient(int personality, bool female, int bodyVariant, bool running)
     {
         int gait = CampusGaitOffset(MotionGroup(personality), female, bodyVariant);
         int movementRow = (running ? RunBase : WalkBase) + gait - 1;
+
         if (!female && movementRow is >= FirstMaleRunRow and <= LastMaleRunRow)
             movementRow -= MaleRunRowShift;
 
         var key = new MovementCoefficientKey(female, bodyVariant, movementRow);
+
         if (_movementCoefficients.TryGetValue(key, out float cached))
             return cached;
 
         // 56C460 loads female then male tables; 56CAA0 selects the height column after the ID.
         string name = female ? "jg2_00_00_00.lst" : "jg2_00_00_01.lst";
-        var movementTableBytes = _read?.Invoke(BaseDialoguePack, name);
+        byte[]? movementTableBytes = _read?.Invoke(BaseDialoguePack, name);
+
         if (movementTableBytes is null)
             throw new InvalidDataException($"Missing campus movement table '{name}'.");
 
         float coefficient = DefaultCampusMovementCoefficient;
+
         if (OriginalTableFormat.FindRow(movementTableBytes, movementRow) is { } range)
         {
-            var row = ((ReadOnlySpan<byte>)movementTableBytes)[range].TrimEnd("\r\0"u8);
-            var field = OriginalTableFormat.Column(row, bodyVariant + 1);
+            ReadOnlySpan<byte> row = ((ReadOnlySpan<byte>)movementTableBytes)[range].TrimEnd("\r\0"u8);
+            ReadOnlySpan<byte> field = OriginalTableFormat.Column(row, bodyVariant + 1);
+
             if (!field.IsEmpty && float.TryParse(Encoding.ASCII.GetString(field), NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed))
                 coefficient = parsed;
         }
@@ -187,10 +169,7 @@ internal sealed class OriginalPersonalityCatalog
         return $"jg2p05_{voiceCode}_{version}";
     }
 
-    internal string DisplayName(int id)
-    {
-        return Find(id)?.DisplayName ?? (id < 0 ? "Unavailable" : $"Unavailable ({id})");
-    }
+    internal string DisplayName(int id) => Find(id)?.DisplayName ?? (id < 0 ? "Unavailable" : $"Unavailable ({id})");
 
     internal PersonalityResource? Resolve(int id, PersonalityResourceKind kind)
     {
@@ -202,23 +181,17 @@ internal sealed class OriginalPersonalityCatalog
             PersonalityResourceKind.Audition => ResolveTable(personality, BaseAuditionPack, personality.VoiceCode + ".wav", _auditionOwners),
             PersonalityResourceKind.Conversation => ResolveTable(personality, BaseDialoguePack, FormattableString.Invariant($"jg2_02_00_{id:D3}.lst"), _dialogueOwners),
             PersonalityResourceKind.GroupConversation => ResolveTable(personality, BaseDialoguePack, FormattableString.Invariant($"jg2_03_00_{id:D3}.lst"), _dialogueOwners),
-            PersonalityResourceKind.CoverBadge => new(personality.PresentationPack ?? BaseCardArtPack, FormattableString.Invariant($"sp_04_00_{id:D2}.tga")),
-            PersonalityResourceKind.RosterBadge => personality.PresentationPack is { } pack
-                ? new(pack, FormattableString.Invariant($"sp_09_03_{id:D2}.tga"))
-                : _stockRosterBadges.GetValueOrDefault(id),
+            PersonalityResourceKind.CoverBadge => new PersonalityResource(personality.PresentationPack ?? BaseCardArtPack, FormattableString.Invariant($"sp_04_00_{id:D2}.tga")),
+            PersonalityResourceKind.RosterBadge => personality.PresentationPack is { } pack ? new PersonalityResource(pack, FormattableString.Invariant($"sp_09_03_{id:D2}.tga")) : _stockRosterBadges.GetValueOrDefault(id),
             // Play 4CDC60 uses a one-based index for the added personality's Sound graphic.
-            PersonalityResourceKind.SoundRow => personality.PresentationPack is { } soundPack
-                ? new(soundPack, FormattableString.Invariant($"sp_16_02_{id - BasePersonalityCount + 1:D2}.tga"))
-                : null,
-            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+            PersonalityResourceKind.SoundRow => personality.PresentationPack is { } soundPack ? new PersonalityResource(soundPack, FormattableString.Invariant($"sp_16_02_{id - BasePersonalityCount + 1:D2}.tga")) : null,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
 
-    private static PersonalityResource? ResolveTable(OriginalPersonality personality, string stockPack, string member, Dictionary<string, PersonalityResource> owners)
-    {
+    private static PersonalityResource? ResolveTable(OriginalPersonality personality, string stockPack, string member, Dictionary<string, PersonalityResource> owners) =>
         // Play and Maker supply wildcard numeric keys for these filename lookups.
-        return personality.PresentationPack is null ? new(stockPack, member) : owners.GetValueOrDefault(member);
-    }
+        personality.PresentationPack is null ? new PersonalityResource(stockPack, member) : owners.GetValueOrDefault(member);
 
     private void AddDefinitions(byte[]? bytes, string? pack)
     {
@@ -233,35 +206,20 @@ internal sealed class OriginalPersonalityCatalog
         int standingColumn = registered ? 14 : 15;
         int mouthOpennessColumn = registered ? 16 : 10;
         int minimumColumns = registered ? RegisteredColumnCount : BaseColumnCount;
+
         foreach (string[] columns in Rows(bytes))
         {
-            if (columns.Length < minimumColumns || ReadId(columns[idColumn]) is not { } id || id > byte.MaxValue ||
-                registered != (id >= BasePersonalityCount) || ReadId(columns[genderColumn]) is not { } gender || gender is not (0 or 1) ||
-                registered && (ReadId(columns[2]) != 0 || ReadId(columns[3]) != 0) ||
-                !IsFileName(columns[voiceColumn]))
-            {
+            if (columns.Length < minimumColumns || ReadId(columns[idColumn]) is not { } id || id > byte.MaxValue || registered != id >= BasePersonalityCount || ReadId(columns[genderColumn]) is not { } gender || gender is not (0 or 1) || (registered && (ReadId(columns[2]) != 0 || ReadId(columns[3]) != 0)) || !IsFileName(columns[voiceColumn]))
                 continue;
-            }
 
             int? editingPose = ReadIntegerPrefix(columns[editingColumn]);
-            var face = new PersonalityFace(
-                ReadIntegerPrefix(columns[faceColumn]) ?? 0,
-                ReadIntegerPrefix(columns[faceColumn + 1]) ?? 0,
-                OriginalTableFormat.ReadFiniteFloat(columns[faceColumn + 2]) ?? DefaultOpenness,
-                ReadIntegerPrefix(columns[faceColumn + 3]) ?? 0)
+
+            var face = new PersonalityFace(ReadIntegerPrefix(columns[faceColumn]) ?? 0, ReadIntegerPrefix(columns[faceColumn + 1]) ?? 0, OriginalTableFormat.ReadFiniteFloat(columns[faceColumn + 2]) ?? DefaultOpenness, ReadIntegerPrefix(columns[faceColumn + 3]) ?? 0)
             {
-                MouthOpenness = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn]) ?? DefaultOpenness,
-                MouthWidthMaximum = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn + 1]),
-                MouthWidthMinimum = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn + 2]),
+                MouthOpenness = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn]) ?? DefaultOpenness, MouthWidthMaximum = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn + 1]), MouthWidthMinimum = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn + 2])
             };
-            _definitions.TryAdd(id, new(id, gender, columns[voiceColumn], columns[nameColumn])
-            {
-                PresentationPack = pack,
-                EditingPose = editingPose,
-                CardPose = ReadIntegerPrefix(columns[cardPoseColumn]),
-                StandingClip = ReadIntegerPrefix(columns[standingColumn]),
-                Face = face,
-            });
+
+            _definitions.TryAdd(id, new OriginalPersonality(id, gender, columns[voiceColumn], columns[nameColumn]) { PresentationPack = pack, EditingPose = editingPose, CardPose = ReadIntegerPrefix(columns[cardPoseColumn]), StandingClip = ReadIntegerPrefix(columns[standingColumn]), Face = face });
         }
     }
 
@@ -273,7 +231,7 @@ internal sealed class OriginalPersonalityCatalog
                 continue;
 
             string member = columns[RegistrationFileColumn];
-            owners.TryAdd(member, new(pack, member));
+            owners.TryAdd(member, new PersonalityResource(pack, member));
         }
     }
 
@@ -281,16 +239,13 @@ internal sealed class OriginalPersonalityCatalog
     {
         const string characterPrefix = "CHARACTER_";
         const int memberColumn = 2;
+
         foreach (string[] columns in Rows(bytes))
         {
-            if (columns.Length <= memberColumn || !columns[0].StartsWith(characterPrefix, StringComparison.OrdinalIgnoreCase) ||
-                ReadId(columns[0].AsSpan(characterPrefix.Length)) is not { } id || id >= BasePersonalityCount ||
-                !IsFileName(columns[memberColumn]))
-            {
+            if (columns.Length <= memberColumn || !columns[0].StartsWith(characterPrefix, StringComparison.OrdinalIgnoreCase) || ReadId(columns[0].AsSpan(characterPrefix.Length)) is not { } id || id >= BasePersonalityCount || !IsFileName(columns[memberColumn]))
                 continue;
-            }
 
-            _stockRosterBadges.TryAdd(id, new(BaseRosterArtPack, columns[memberColumn]));
+            _stockRosterBadges.TryAdd(id, new PersonalityResource(BaseRosterArtPack, columns[memberColumn]));
         }
     }
 
@@ -300,24 +255,21 @@ internal sealed class OriginalPersonalityCatalog
             yield return line.TrimEnd('\0').Split('\t', StringSplitOptions.RemoveEmptyEntries);
     }
 
-    private static int? ReadId(ReadOnlySpan<char> text)
-    {
-        return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) && id >= 0 ? id : null;
-    }
+    private static int? ReadId(ReadOnlySpan<char> text) => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) && id >= 0 ? id : null;
 
     private static int? ReadIntegerPrefix(string text)
     {
         ReadOnlySpan<char> number = text.AsSpan().TrimStart();
         int start = number.Length > 0 && number[0] is '+' or '-' ? 1 : 0;
         int end = start;
+
         while (end < number.Length && char.IsAsciiDigit(number[end]))
             end++;
 
         return end > start && int.TryParse(number[..end], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int parsed) ? parsed : null;
     }
 
-    private static bool IsFileName(string name)
-    {
-        return name.Length > 0 && name is not ("." or "..") && name.AsSpan().IndexOfAny("/\\:\0") < 0;
-    }
+    private static bool IsFileName(string name) => name.Length > 0 && name is not ("." or "..") && name.AsSpan().IndexOfAny("/\\:\0") < 0;
+
+    private readonly record struct MovementCoefficientKey(bool Female, int BodyVariant, int Row);
 }

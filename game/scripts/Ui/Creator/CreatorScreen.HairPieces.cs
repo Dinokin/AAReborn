@@ -12,14 +12,16 @@ public partial class CreatorScreen
     private void RefreshHairOptions(VBoxContainer panel, bool revealExpanded = false)
     {
         _continuousControls.RemoveAll(panel.IsAncestorOf);
-        foreach (var child in panel.GetChildren())
+
+        foreach (Node child in panel.GetChildren())
         {
             panel.RemoveChild(child);
             child.QueueFree();
         }
 
-        var parent = _properties;
+        VBoxContainer parent = _properties;
         _properties = panel;
+
         try
         {
             BuildHairPieces(panel, _hairPartIndex, revealExpanded);
@@ -34,20 +36,21 @@ public partial class CreatorScreen
 
     private void BuildHairPieces(VBoxContainer panel, int part, bool revealExpanded)
     {
-        string field = $"hair{part}";
-        var styles = CreatorCatalog.Hairs(part);
-        var pieces = Document.ExtraHair(part);
+        var field = $"hair{part}";
+        List<CreatorCatalog.Hair> styles = CreatorCatalog.Hairs(part);
+        IReadOnlyList<AauExtraHair> pieces = Document.ExtraHair(part);
         _expandedHairPieces[part] = Math.Min(_expandedHairPieces[part], pieces.Count);
         var heading = new HBoxContainer();
         panel.AddChild(heading);
-        var title = Text(heading, "Hair pieces");
+        Label title = Text(heading, "Hair pieces");
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         title.VerticalAlignment = VerticalAlignment.Center;
         var add = new Button { Name = "AddHairPiece", Text = "+ Add piece", ToggleMode = true };
         heading.AddChild(add);
         add.Pressed += OpenAdd;
         AddRow(0, (int)Document.Get(field));
-        for (int index = 0; index < pieces.Count; index++)
+
+        for (var index = 0; index < pieces.Count; index++)
             AddRow(index + 1, pieces[index].Slot);
 
         void OpenAdd()
@@ -58,9 +61,12 @@ public partial class CreatorScreen
         List<CreatorCatalog.Choice> Choices(bool additional)
         {
             var choices = new List<CreatorCatalog.Choice>(styles.Count);
-            foreach (var hair in styles)
+
+            foreach (CreatorCatalog.Hair hair in styles)
+            {
                 if (!additional || hair.Model.Length > 0)
-                    choices.Add(new(hair.Id, hair.Name) { HasHairModel = hair.Model.Length > 0 });
+                    choices.Add(new CreatorCatalog.Choice(hair.Id, hair.Name) { HasHairModel = hair.Model.Length > 0 });
+            }
 
             return choices;
         }
@@ -68,9 +74,9 @@ public partial class CreatorScreen
         void Add(int slot)
         {
             CloseCreatorPopover(false);
-            Change(document => document.SetExtraHair(part, pieces.Count, new(checked((byte)slot), 0, NeutralHairAdjustment)));
+            Change(document => document.SetExtraHair(part, pieces.Count, new AauExtraHair(checked((byte)slot), 0, NeutralHairAdjustment)));
             _expandedHairPieces[part] = pieces.Count + 1;
-            RefreshHairOptions(panel, revealExpanded: true);
+            RefreshHairOptions(panel, true);
         }
 
         void AddRow(int rowIndex, int slot)
@@ -80,65 +86,44 @@ public partial class CreatorScreen
             string label = isBase ? "Base" : $"Piece {rowIndex + 1}";
             var row = new HBoxContainer();
             panel.AddChild(row);
-            var fold = new Button
-            {
-                Name = $"HairPieceFold{rowIndex}",
-                Text = $"{(expanded ? "⌄" : "›")}  {label}",
-                AccessibilityName = $"{label} settings",
-                Alignment = HorizontalAlignment.Left,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill
-            };
+            var fold = new Button { Name = $"HairPieceFold{rowIndex}", Text = $"{(expanded ? "⌄" : "›")}  {label}", AccessibilityName = $"{label} settings", Alignment = HorizontalAlignment.Left, SizeFlagsHorizontal = SizeFlags.ExpandFill };
             row.AddChild(fold);
             fold.Pressed += ToggleFold;
-            var selected = styles.Find(hair => hair.Id == slot);
+            CreatorCatalog.Hair? selected = styles.Find(hair => hair.Id == slot);
             string styleName = selected?.Name ?? $"Style {slot:00} (missing)";
-            var pick = new Button
-            {
-                Name = $"HairPieceStyle{rowIndex}",
-                Text = styleName + "  ›",
-                AccessibilityName = $"{label} hairstyle: {styleName}",
-                TooltipText = styleName,
-                CustomMinimumSize = new(0, CatalogMiniatureWidth),
-                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                ExpandIcon = true,
-                ToggleMode = true
-            };
+            var pick = new Button { Name = $"HairPieceStyle{rowIndex}", Text = styleName + "  ›", AccessibilityName = $"{label} hairstyle: {styleName}", TooltipText = styleName, CustomMinimumSize = new Vector2(0, CatalogMiniatureWidth), TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill, ExpandIcon = true, ToggleMode = true };
             row.AddChild(pick);
             pick.AddThemeConstantOverride("icon_max_width", CatalogMiniatureWidth);
+
             if (selected is { Model.Length: > 0 })
-                RegisterCatalogThumbnail(new(pick, field, new(slot, styleName) { HasHairModel = true }, Document.Gender, _propertyScroll) { KeepCaption = true });
+                RegisterCatalogThumbnail(new CatalogThumbnail(pick, field, new CreatorCatalog.Choice(slot, styleName) { HasHairModel = true }, Document.Gender, _propertyScroll) { KeepCaption = true });
+
             pick.Pressed += OpenStyles;
+
             if (!expanded)
                 return;
 
             if (revealExpanded)
                 _propertyScroll.CallDeferred(ScrollContainer.MethodName.EnsureControlVisible, row);
-            string adjustKey = $"hairAdjust{part}";
-            string flipKey = $"hairFlip{part}";
+
+            var adjustKey = $"hairAdjust{part}";
+            var flipKey = $"hairFlip{part}";
+
             if (isBase)
                 FieldSlider(adjustKey);
             else
                 FieldSlider(adjustKey, pieces[rowIndex - 1].Adjustment, Adjust, byte.MaxValue);
+
             var actions = new HBoxContainer();
             panel.AddChild(actions);
             var flip = new CheckBox { Text = "Flip", ButtonPressed = isBase ? Document.Get(flipKey) != 0 : pieces[rowIndex - 1].Flip != 0, SizeFlagsHorizontal = SizeFlags.ExpandFill };
             actions.AddChild(flip);
             SpinBox? variant = null;
             flip.Toggled += Flip;
+
             if (!isBase)
             {
-                variant = new SpinBox
-                {
-                    Name = "HairFlipVariant",
-                    AccessibilityName = "Flip variant",
-                    TooltipText = "Flip variant",
-                    MinValue = 1,
-                    MaxValue = byte.MaxValue,
-                    Value = Math.Max(1, (int)pieces[rowIndex - 1].Flip),
-                    Visible = flip.ButtonPressed,
-                    CustomMinimumSize = new(SliderNumberWidth, CreatorRowHeight)
-                };
+                variant = new SpinBox { Name = "HairFlipVariant", AccessibilityName = "Flip variant", TooltipText = "Flip variant", MinValue = 1, MaxValue = byte.MaxValue, Value = Math.Max(1, (int)pieces[rowIndex - 1].Flip), Visible = flip.ButtonPressed, CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight) };
                 actions.AddChild(variant);
                 variant.ValueChanged += SetFlipVariant;
                 var remove = new Button { Name = "RemoveHairPiece", Text = "Remove", AccessibilityName = $"Remove {label}" };
@@ -160,10 +145,12 @@ public partial class CreatorScreen
             void Replace(int chosen)
             {
                 CloseCreatorPopover(false);
+
                 if (isBase)
                     Change(document => document.Set(field, (uint)chosen));
                 else if (chosen != slot)
                     SetExtra(CurrentExtra() with { Slot = checked((byte)chosen) });
+
                 _expandedHairPieces[part] = rowIndex;
                 RefreshHairOptions(panel);
             }
@@ -198,10 +185,7 @@ public partial class CreatorScreen
                 RefreshHairOptions(panel);
             }
 
-            AauExtraHair CurrentExtra()
-            {
-                return Document.ExtraHair(part)[rowIndex - 1];
-            }
+            AauExtraHair CurrentExtra() => Document.ExtraHair(part)[rowIndex - 1];
 
             void SetExtra(AauExtraHair? piece)
             {

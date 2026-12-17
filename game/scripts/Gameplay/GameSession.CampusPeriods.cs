@@ -9,26 +9,24 @@ namespace AAReborn.Gameplay;
 
 public partial class GameSession
 {
-    private enum ModuleBedroomPeriod
-    {
-        Morning = 0,
-        Sleep = 10
-    }
-
-    private bool _dispatchingModuleSleep;
     private CampusPeriodClock? _campusClock;
     private Func<bool>? _canSaveCampus;
     private Func<CampusSnapshot>? _captureCampusSnapshot;
+
+    private bool _dispatchingModuleSleep;
     private ClassSaveResume? _loadedCampusResume;
 
     internal CampusPeriodClock? ModuleCampusClock => _phase == ClassPhase.Campus ? _campusClock : null;
-    internal int ModuleCurrentPeriod => _dispatchingModuleSleep ? (int)ModuleBedroomPeriod.Sleep : _phase switch
-    {
-        ClassPhase.Night => (int)CampusPeriod.Home,
-        ClassPhase.Morning => (int?)_loadedCampusResume?.Period ?? (int)ModuleBedroomPeriod.Morning,
-        ClassPhase.Campus => (int)(_campusClock?.Period ?? CampusPeriod.BeforeClass),
-        _ => throw new ArgumentOutOfRangeException(nameof(_phase))
-    };
+
+    internal int ModuleCurrentPeriod => _dispatchingModuleSleep
+        ? (int)ModuleBedroomPeriod.Sleep
+        : _phase switch
+        {
+            ClassPhase.Night => (int)CampusPeriod.Home,
+            ClassPhase.Morning => (int?)_loadedCampusResume?.Period ?? (int)ModuleBedroomPeriod.Morning,
+            ClassPhase.Campus => (int)(_campusClock?.Period ?? CampusPeriod.BeforeClass),
+            _ => throw new ArgumentOutOfRangeException(nameof(_phase))
+        };
 
     private void ResetCampusCheckpoint()
     {
@@ -57,17 +55,15 @@ public partial class GameSession
         _captureCampusSnapshot = null;
     }
 
-    internal static bool RequiresSundayStation(DayOfWeek weekday, CampusPeriod period)
-    {
-        return weekday == DayOfWeek.Sunday && period == CampusPeriod.Evening;
-    }
+    internal static bool RequiresSundayStation(DayOfWeek weekday, CampusPeriod period) => weekday == DayOfWeek.Sunday && period == CampusPeriod.Evening;
 
     internal bool StartCampusPeriod(CampusPeriodClock clock, CampusPeriod period, CampusWorld world)
     {
         if (!ReferenceEquals(_campusClock, clock))
             return false;
 
-        var previous = clock.Period;
+        CampusPeriod previous = clock.Period;
+
         if (!clock.Start(period))
             return false;
 
@@ -82,6 +78,7 @@ public partial class GameSession
     {
         // DEVIATION: original enters a separate Sleep phase; now Sleep is visible during module dispatch. Reason: the bedroom advances the day in one action.
         _dispatchingModuleSleep = true;
+
         try
         {
             Modules?.ChangeWorldPeriod((int)CampusPeriod.Home, (int)ModuleBedroomPeriod.Sleep);
@@ -128,6 +125,7 @@ public partial class GameSession
     internal void InitializeCampusWorld(CampusWorld world, CampusActorLocation entrance, bool beginMorning, CampusWorldCheckpoint? snapshot)
     {
         Social.SchoolDay = world.SchoolDay;
+
         if (snapshot is not null)
         {
             world.RestoreCheckpoint(snapshot, Social);
@@ -135,6 +133,7 @@ public partial class GameSession
         else
         {
             world.Initialize(entrance);
+
             if (beginMorning)
                 world.PlaceMorningArrival(Social, CampusRandom.Draw);
         }
@@ -152,8 +151,11 @@ public partial class GameSession
         autonomy?.InitializeLunchWithdrawal(period);
     }
 
-    internal bool CollectScheduledRoomChanges(CampusPeriod period)
+    internal bool CollectScheduledRoomChanges(CampusPeriod period) => _campusClock?.Period != period && Modules?.HasListeners(AauEventId.RoomChanged) == true;
+
+    private enum ModuleBedroomPeriod
     {
-        return _campusClock?.Period != period && Modules?.HasListeners(AauEventId.RoomChanged) == true;
+        Morning = 0,
+        Sleep = 10
     }
 }

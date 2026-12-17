@@ -145,7 +145,7 @@ internal enum AauActionOpcode
     CondomOverride = 141,
     CondomValue = 142,
     SetSkirtState = 143,
-    SetPregnancyRisk = 144,
+    SetPregnancyRisk = 144
 }
 
 internal enum AauIntegerOpcode
@@ -302,7 +302,7 @@ internal enum AauIntegerOpcode
     RelationshipTowards = 150,
     GetDelayedEventPeriod = 151,
     CallLuaIntFunction = 152,
-    GetSkirtState = 153,
+    GetSkirtState = 153
 }
 
 internal enum AauBooleanOpcode
@@ -360,7 +360,7 @@ internal enum AauBooleanOpcode
     GetDelayedEventRequired = 51,
     CallLuaBoolFunction = 52,
     GetCondomOverride = 53,
-    GetCondomValue = 54,
+    GetCondomValue = 54
 }
 
 internal enum AauFloatOpcode
@@ -379,7 +379,7 @@ internal enum AauFloatOpcode
     GetCardOrientationMultiplier = 12,
     GetClassStorageFloat = 13,
     GetCardLikeOrientationMultiplier = 14,
-    CallLuaFloatFunction = 15,
+    CallLuaFloatFunction = 15
 }
 
 internal enum AauStringOpcode
@@ -408,5 +408,5 @@ internal enum AauStringOpcode
     GetClassStorageString = 22,
     GetDelayedEventLabel = 23,
     GetCSVByIndex = 24,
-    CallLuaStringFunction = 25,
+    CallLuaStringFunction = 25
 }

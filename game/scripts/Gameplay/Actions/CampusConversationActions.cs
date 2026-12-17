@@ -9,25 +9,19 @@ internal readonly record struct CampusConversationRequest(CampusAction Action, i
 
 internal readonly record struct CampusConversationContext(ClassData Class, CampusPeriod Period, int Room, int Occupants)
 {
-    internal int? MeetingRoom
-    {
-        get; init;
-    }
-    internal int? FollowRoom
-    {
-        get; init;
-    }
-    internal CampusDeferredCommand? DisplacedCommand
-    {
-        get; init;
-    }
+    internal int? MeetingRoom { get; init; }
+
+    internal int? FollowRoom { get; init; }
+
+    internal CampusDeferredCommand? DisplacedCommand { get; init; }
 }
 
 internal sealed class CampusConversationActions(CampusSocialState social)
 {
     internal bool CanChoose(CampusConversationRequest request, CampusConversationContext context)
     {
-        int action = (int)request.Action;
+        var action = (int)request.Action;
+
         switch (request.Action)
         {
             case >= CampusAction.RecruitToClub and <= CampusAction.BreakUp:
@@ -41,7 +35,8 @@ internal sealed class CampusConversationActions(CampusSocialState social)
 
     internal CampusSocialOutcome? ResolvePlayer(CampusConversationRequest request, CampusConversationContext context, Action<CampusSocialOutcome> beforeEffects)
     {
-        int action = (int)request.Action;
+        var action = (int)request.Action;
+
         switch (request.Action)
         {
             case CampusAction.NeverMind:
@@ -49,8 +44,7 @@ internal sealed class CampusConversationActions(CampusSocialState social)
             case >= CampusAction.RecruitToClub and <= CampusAction.BreakUp:
                 return social.ResolveRomance(action, request.InitiatorSeat, request.RecipientSeat, context.Class, context.Room, beforeEffects: beforeEffects);
             case >= CampusAction.Insult and <= CampusAction.ForceEncounter or >= CampusAction.Caress and <= CampusAction.MeetLater:
-                return social.ResolveConflict(action, request.InitiatorSeat, request.RecipientSeat, request.AboutSeat, meetingRoom: context.MeetingRoom,
-                    beforeEffects: beforeEffects, conversationRoom: context.Room, cycleDay: context.Class.CycleDay, roomOccupants: context.Occupants);
+                return social.ResolveConflict(action, request.InitiatorSeat, request.RecipientSeat, request.AboutSeat, meetingRoom: context.MeetingRoom, beforeEffects: beforeEffects, conversationRoom: context.Room, cycleDay: context.Class.CycleDay, roomOccupants: context.Occupants);
             default:
                 return social.ResolvePlayerConversation(action, request.RecipientSeat, request.AboutSeat, context.Class, context.Period, beforeEffects);
         }
@@ -58,7 +52,8 @@ internal sealed class CampusConversationActions(CampusSocialState social)
 
     internal CampusSocialOutcome? ResolveIncoming(CampusConversationRequest request, CampusConversationContext context, CampusResponse response, Action<CampusSocialOutcome>? beforeRomanceEffects = null)
     {
-        int action = (int)request.Action;
+        var action = (int)request.Action;
+
         switch (request.Action)
         {
             case >= CampusAction.RecruitToClub and <= CampusAction.BreakUp:
@@ -71,9 +66,7 @@ internal sealed class CampusConversationActions(CampusSocialState social)
             case CampusAction.MeetLater:
             case >= CampusAction.Caress and <= CampusAction.Kiss:
             case var _ when CampusSocialState.IsEncounterConversation(action) || CampusSocialState.IsRequestConversation(action):
-                return social.ResolveConflict(action, request.InitiatorSeat, request.RecipientSeat, subject: request.AboutSeat,
-                    playerResponse: (int)response, conversationRoom: context.Room, cycleDay: context.Class.CycleDay, roomOccupants: context.Occupants, details: context.Class, period: context.Period,
-                    meetingRoom: context.MeetingRoom, displacedCommand: context.DisplacedCommand);
+                return social.ResolveConflict(action, request.InitiatorSeat, request.RecipientSeat, request.AboutSeat, playerResponse: (int)response, conversationRoom: context.Room, cycleDay: context.Class.CycleDay, roomOccupants: context.Occupants, details: context.Class, period: context.Period, meetingRoom: context.MeetingRoom, displacedCommand: context.DisplacedCommand);
             default:
                 return social.ResolveIncomingConversation(action, request.InitiatorSeat, request.AboutSeat, (int)response, context.Class, context.Period);
         }
@@ -81,23 +74,20 @@ internal sealed class CampusConversationActions(CampusSocialState social)
 
     internal CampusSocialOutcome? ResolveNpc(CampusConversationRequest request, CampusConversationContext context, Func<int> draw, Action<CampusSocialOutcome> beforeEffects)
     {
-        int action = (int)request.Action;
+        var action = (int)request.Action;
+
         switch (request.Action)
         {
             case CampusAction.SpecialDoorEncounter:
                 return social.ResolveSpecialDoor(request, context, draw, beforeEffects);
             case CampusAction.Confess:
-                return social.ResolveRomance(action, request.InitiatorSeat, request.RecipientSeat, context.Class, context.Room, draw: draw, beforeEffects: beforeEffects);
+                return social.ResolveRomance(action, request.InitiatorSeat, request.RecipientSeat, context.Class, context.Room, draw, beforeEffects);
             case CampusAction.FollowMe:
             case CampusAction.MeetLater:
             case var _ when CampusSocialState.IsEncounterConversation(action) || CampusSocialState.IsRequestConversation(action):
-                return social.ResolveConflict(action, request.InitiatorSeat, request.RecipientSeat, subject: request.AboutSeat, draw: draw,
-                    beforeEffects: beforeEffects, conversationRoom: context.Room, cycleDay: context.Class.CycleDay, roomOccupants: context.Occupants, details: context.Class, period: context.Period,
-                    meetingRoom: context.MeetingRoom, displacedCommand: context.DisplacedCommand, ordinaryFollowRoom: context.FollowRoom);
+                return social.ResolveConflict(action, request.InitiatorSeat, request.RecipientSeat, request.AboutSeat, draw, beforeEffects: beforeEffects, conversationRoom: context.Room, cycleDay: context.Class.CycleDay, roomOccupants: context.Occupants, details: context.Class, period: context.Period, meetingRoom: context.MeetingRoom, displacedCommand: context.DisplacedCommand, ordinaryFollowRoom: context.FollowRoom);
             default:
-                return request.AboutSeat is { } aboutSeat
-                    ? social.ResolveAbout(action, request.InitiatorSeat, request.RecipientSeat, aboutSeat, draw, beforeEffects)
-                    : social.ResolveNpcConversation(action, request.InitiatorSeat, request.RecipientSeat, context.Class, context.Period, draw, beforeEffects);
+                return request.AboutSeat is { } aboutSeat ? social.ResolveAbout(action, request.InitiatorSeat, request.RecipientSeat, aboutSeat, draw, beforeEffects) : social.ResolveNpcConversation(action, request.InitiatorSeat, request.RecipientSeat, context.Class, context.Period, draw, beforeEffects);
         }
     }
 }

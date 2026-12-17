@@ -1,5 +1,5 @@
-using Godot;
 using AAReborn.Ui.Creator;
+using Godot;
 
 namespace AAReborn.Scenes;
 
@@ -12,10 +12,7 @@ public partial class GameRoot
         _music.Stop();
         _menu.Hide();
         Input.SetCustomMouseCursor(null);
-        _creator = new CreatorScreen
-        {
-            Name = "CharacterCreator"
-        };
+        _creator = new CreatorScreen { Name = "CharacterCreator" };
         _creator.Closed += () => FadeTo(CloseCreator, null);
         AddChild(_creator);
     }
@@ -23,9 +20,7 @@ public partial class GameRoot
     private void CloseCreator()
     {
         if (_creator is null)
-        {
             return;
-        }
 
         RemoveChild(_creator);
         _creator.QueueFree();

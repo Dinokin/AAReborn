@@ -4,24 +4,21 @@ namespace AAReborn.Gameplay.Modules;
 
 internal static partial class AauTriggerInterpreter
 {
-    private sealed class LoopBranches
-    {
-        internal List<int> Breaks { get; } = [];
-        internal List<int> Continues { get; } = [];
-    }
-
     private static List<AauAction> Lower(IReadOnlyList<AauAction> actions)
     {
         var instructions = new List<AauAction>();
         Append(actions, null);
+
         return instructions;
 
         void Append(IReadOnlyList<AauAction> siblings, LoopBranches? loop)
         {
             var conditionalExits = new List<int>();
+
             foreach (AauAction action in siblings)
             {
                 var opcode = (AauActionOpcode)action.Id;
+
                 if (opcode is not (AauActionOpcode.ElseIf or AauActionOpcode.Else))
                 {
                     RedirectAll(conditionalExits, instructions.Count);
@@ -38,27 +35,34 @@ internal static partial class AauTriggerInterpreter
                         int exit = Branch(Literal(true));
                         Redirect(header, instructions.Count);
                         conditionalExits.Add(exit);
+
                         break;
                     case AauActionOpcode.Else:
                         Append(action.Children, null);
                         RedirectAll(conditionalExits, instructions.Count);
                         conditionalExits.Clear();
+
                         break;
                     case AauActionOpcode.Loop:
                         AppendLoop(action);
+
                         break;
                     case AauActionOpcode.For:
                         AppendFor(action);
+
                         break;
                     case AauActionOpcode.BreakIf:
                         loop?.Breaks.Add(Branch(action.Parameters[0]));
+
                         break;
                     case AauActionOpcode.ContinueIf:
                         loop?.Continues.Add(Branch(action.Parameters[0]));
+
                         break;
                     default:
                         instructions.Add(action);
                         Append(action.Children, loop);
+
                         break;
                 }
             }
@@ -71,6 +75,7 @@ internal static partial class AauTriggerInterpreter
             var branches = new LoopBranches();
             int head = instructions.Count;
             Append(action.Children, branches);
+
             if (head == instructions.Count)
                 return;
 
@@ -97,12 +102,13 @@ internal static partial class AauTriggerInterpreter
 
         void EmitAssign(AauExpression variable, AauExpression right)
         {
-            instructions.Add(new((int)AauActionOpcode.Assign, [variable, right], []));
+            instructions.Add(new AauAction((int)AauActionOpcode.Assign, [variable, right], []));
         }
 
         int Branch(AauExpression condition)
         {
-            instructions.Add(new((int)AauActionOpcode.JumpIf, [Literal(0), condition], []));
+            instructions.Add(new AauAction((int)AauActionOpcode.JumpIf, [Literal(0), condition], []));
+
             return instructions.Count - 1;
         }
 
@@ -118,18 +124,15 @@ internal static partial class AauTriggerInterpreter
         }
     }
 
-    private static AauExpression Function(AauValueKind type, int id, IReadOnlyList<AauExpression> parameters)
-    {
-        return new(type, id) { Parameters = parameters };
-    }
+    private static AauExpression Function(AauValueKind type, int id, IReadOnlyList<AauExpression> parameters) => new(type, id) { Parameters = parameters };
 
-    private static AauExpression Literal(int integer)
-    {
-        return new(AauValueKind.Integer, (int)AauStructuralExpression.Constant) { Constant = new(integer) };
-    }
+    private static AauExpression Literal(int integer) => new(AauValueKind.Integer, (int)AauStructuralExpression.Constant) { Constant = new AauValue(integer) };
 
-    private static AauExpression Literal(bool boolean)
+    private static AauExpression Literal(bool boolean) => new(AauValueKind.Boolean, (int)AauStructuralExpression.Constant) { Constant = new AauValue(boolean) };
+
+    private sealed class LoopBranches
     {
-        return new(AauValueKind.Boolean, (int)AauStructuralExpression.Constant) { Constant = new(boolean) };
+        internal List<int> Breaks { get; } = [];
+        internal List<int> Continues { get; } = [];
     }
 }

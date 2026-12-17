@@ -7,14 +7,15 @@ internal sealed class QueuedDialogueVoice
 {
     private readonly CancellationTokenSource _cancellation = new();
     private readonly Task<PreparedDialogueVoice?> _preparation;
-    internal PersonalityResource Resource { get; }
-    internal bool Ready => _preparation.IsCompleted;
 
     internal QueuedDialogueVoice(PersonalityResource resource, bool animateMouth)
     {
         Resource = resource;
         _preparation = Assets.Instance.PrepareDialogueVoice(resource, animateMouth, _cancellation.Token);
     }
+
+    internal PersonalityResource Resource { get; }
+    internal bool Ready => _preparation.IsCompleted;
 
     internal PreparedDialogueVoice? Take()
     {

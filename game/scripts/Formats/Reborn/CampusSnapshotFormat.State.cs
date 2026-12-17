@@ -2,6 +2,7 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Events;
 
 namespace AAReborn.Formats.Reborn;
 
@@ -16,17 +17,13 @@ internal static partial class CampusSnapshotFormat
         if (payload.IsEmpty || payload.Length > MaximumPayloadBytes || payload.Span[0] != Version)
             return null;
 
-        using var stream = BinaryFormat.Open(payload);
+        using MemoryStream stream = BinaryFormat.Open(payload);
         using var reader = new BinaryReader(stream);
+
         try
         {
             reader.ReadByte();
-            var snapshot = new CampusSnapshot(CampusWorldCheckpointFormat.ReadPeriod(reader), CampusWorldCheckpointFormat.Read(reader, period), CampusAutonomyCheckpointFormat.Read(reader), ReadPlayer(reader))
-            {
-                Social = ReadSocial(reader),
-                Session = ReadSession(reader),
-                VisibleState = ReadVisibleState(reader)
-            };
+            var snapshot = new CampusSnapshot(CampusWorldCheckpointFormat.ReadPeriod(reader), CampusWorldCheckpointFormat.Read(reader, period), CampusAutonomyCheckpointFormat.Read(reader), ReadPlayer(reader)) { Social = ReadSocial(reader), Session = ReadSession(reader), VisibleState = ReadVisibleState(reader) };
 
             return stream.Position == stream.Length ? snapshot : null;
         }
@@ -58,10 +55,11 @@ internal static partial class CampusSnapshotFormat
     private static CampusSessionCheckpoint ReadSession(BinaryReader reader)
     {
         double playtime = reader.ReadDouble();
+
         if (!double.IsFinite(playtime) || playtime < 0)
             throw new InvalidDataException("Invalid saved class playtime.");
 
-        return new(playtime, ReadMap(reader, ReadCharacterId), ReadMap(reader, ReadCharacterId));
+        return new CampusSessionCheckpoint(playtime, ReadMap(reader, ReadCharacterId), ReadMap(reader, ReadCharacterId));
     }
 
     private static void WriteCharacterId(BinaryWriter writer, Guid characterId)
@@ -71,10 +69,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write(bytes);
     }
 
-    private static Guid ReadCharacterId(BinaryReader reader)
-    {
-        return new Guid(reader.ReadBytes(CharacterIdBytes));
-    }
+    private static Guid ReadCharacterId(BinaryReader reader) => new(reader.ReadBytes(CharacterIdBytes));
 
     private static void WritePlayer(BinaryWriter writer, CampusPlayerCheckpoint checkpoint)
     {
@@ -85,13 +80,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write(checkpoint.AutoPlayerControl);
     }
 
-    private static CampusPlayerCheckpoint ReadPlayer(BinaryReader reader)
-    {
-        return new(ReadPlayerActivities(reader), ReadTravelActions(reader), reader.ReadInt32(), reader.ReadBoolean())
-        {
-            AutoPlayerControl = reader.ReadBoolean()
-        };
-    }
+    private static CampusPlayerCheckpoint ReadPlayer(BinaryReader reader) => new(ReadPlayerActivities(reader), ReadTravelActions(reader), reader.ReadInt32(), reader.ReadBoolean()) { AutoPlayerControl = reader.ReadBoolean() };
 
     private static void WritePlayerActivities(BinaryWriter writer, CampusPlayerActivitiesCheckpoint activities)
     {
@@ -102,15 +91,7 @@ internal static partial class CampusSnapshotFormat
         WriteOptional(writer, activities.HomeEncounter, WriteEncounter);
     }
 
-    private static CampusPlayerActivitiesCheckpoint ReadPlayerActivities(BinaryReader reader)
-    {
-        return new(ReadOptional(reader, ReadDeparture), ReadNullable(reader, ReadInt))
-        {
-            HomeActivity = ReadOptional(reader, ReadOutcome),
-            SkipClass = ReadOptional(reader, ReadOutcome),
-            HomeEncounter = ReadOptional(reader, ReadEncounter)
-        };
-    }
+    private static CampusPlayerActivitiesCheckpoint ReadPlayerActivities(BinaryReader reader) => new(ReadOptional(reader, ReadDeparture), ReadNullable(reader, ReadInt)) { HomeActivity = ReadOptional(reader, ReadOutcome), SkipClass = ReadOptional(reader, ReadOutcome), HomeEncounter = ReadOptional(reader, ReadEncounter) };
 
     private static void WriteDeparture(BinaryWriter writer, StationDeparture outing)
     {
@@ -119,10 +100,7 @@ internal static partial class CampusSnapshotFormat
         WriteList(writer, outing.Participants, WriteInt);
     }
 
-    private static StationDeparture ReadDeparture(BinaryReader reader)
-    {
-        return new(reader.ReadInt32(), ReadSeat(reader), ReadList(reader, ReadSeat, ClassData.SeatCount));
-    }
+    private static StationDeparture ReadDeparture(BinaryReader reader) => new(reader.ReadInt32(), ReadSeat(reader), ReadList(reader, ReadSeat, ClassData.SeatCount));
 
     private static void WriteTravelActions(BinaryWriter writer, CampusPlayerTravelActionsCheckpoint travel)
     {
@@ -134,18 +112,7 @@ internal static partial class CampusSnapshotFormat
         WriteOptional(writer, travel.GroupEncounterApproach, WriteEncounter);
     }
 
-    private static CampusPlayerTravelActionsCheckpoint ReadTravelActions(BinaryReader reader)
-    {
-        return new()
-        {
-            ClothesArrival = ReadNullable(reader, ReadPose),
-            ClubDeskArrival = ReadNullable(reader, ReadPose),
-            StatueArrival = ReadNullable(reader, ReadPose),
-            SpecialDoorEncounter = ReadOptional(reader, ReadEncounter),
-            SkipClassEncounter = ReadOptional(reader, ReadEncounter),
-            GroupEncounterApproach = ReadOptional(reader, ReadEncounter)
-        };
-    }
+    private static CampusPlayerTravelActionsCheckpoint ReadTravelActions(BinaryReader reader) => new() { ClothesArrival = ReadNullable(reader, ReadPose), ClubDeskArrival = ReadNullable(reader, ReadPose), StatueArrival = ReadNullable(reader, ReadPose), SpecialDoorEncounter = ReadOptional(reader, ReadEncounter), SkipClassEncounter = ReadOptional(reader, ReadEncounter), GroupEncounterApproach = ReadOptional(reader, ReadEncounter) };
 
     internal static void WriteSocial(BinaryWriter writer, CampusSocialCheckpoint social)
     {
@@ -154,7 +121,7 @@ internal static partial class CampusSnapshotFormat
         WriteList(writer, social.Daily, WriteSocialAction);
         WriteList(writer, social.GroupCompletions, WriteCompletion);
         WriteList(writer, social.PeriodCompletions, WriteCompletion);
-        var notices = social.HomeroomNotices;
+        CampusHomeroomNotices notices = social.HomeroomNotices;
         writer.Write(notices.InjurySeatA);
         writer.Write(notices.InjurySeatB);
         writer.Write(notices.DismissedTeacherPersonality);
@@ -165,18 +132,10 @@ internal static partial class CampusSnapshotFormat
         WriteList(writer, social.ChangedRelationships, WriteChangedRelationship);
     }
 
-    internal static CampusSocialCheckpoint ReadSocial(BinaryReader reader)
+    internal static CampusSocialCheckpoint ReadSocial(BinaryReader reader) => new(ReadMap(reader, ReadSocialActor), ReadList(reader, ReadSocialAction), ReadList(reader, ReadSocialAction))
     {
-        return new(ReadMap(reader, ReadSocialActor), ReadList(reader, ReadSocialAction), ReadList(reader, ReadSocialAction))
-        {
-            GroupCompletions = ReadList(reader, ReadCompletion),
-            PeriodCompletions = ReadList(reader, ReadCompletion),
-            HomeroomNotices = new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadString()),
-            HighestPopularityTier = ReadNullable(reader, ReadInt),
-            MostPopularSeats = ReadList(reader, ReadSeat, ClassData.SeatCount),
-            ChangedRelationships = ReadList(reader, ReadChangedRelationship, ClassData.SeatCount * ClassData.SeatCount)
-        };
-    }
+        GroupCompletions = ReadList(reader, ReadCompletion), PeriodCompletions = ReadList(reader, ReadCompletion), HomeroomNotices = new CampusHomeroomNotices(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadString()), HighestPopularityTier = ReadNullable(reader, ReadInt), MostPopularSeats = ReadList(reader, ReadSeat, ClassData.SeatCount), ChangedRelationships = ReadList(reader, ReadChangedRelationship, ClassData.SeatCount * ClassData.SeatCount)
+    };
 
     private static void WriteSocialActor(BinaryWriter writer, CampusSocialActorCheckpoint actor)
     {
@@ -189,15 +148,7 @@ internal static partial class CampusSnapshotFormat
         WriteOptional(writer, actor.Baseline, CampusPlanningCheckpointFormat.WriteActorBaseline);
     }
 
-    private static CampusSocialActorCheckpoint ReadSocialActor(BinaryReader reader)
-    {
-        return new(reader.ReadInt32(), ReadNullable(reader, ReadEnum<CampusAiState>), reader.ReadByte(), ReadNullable(reader, ReadIdlePosePhase))
-        {
-            MoodSources = ReadList(reader, ReadMoodSource),
-            HistoryRuntime = ReadList(reader, ReadHistoryRuntime),
-            Baseline = ReadOptional(reader, CampusPlanningCheckpointFormat.ReadActorBaseline)
-        };
-    }
+    private static CampusSocialActorCheckpoint ReadSocialActor(BinaryReader reader) => new(reader.ReadInt32(), ReadNullable(reader, ReadEnum<CampusAiState>), reader.ReadByte(), ReadNullable(reader, ReadIdlePosePhase)) { MoodSources = ReadList(reader, ReadMoodSource), HistoryRuntime = ReadList(reader, ReadHistoryRuntime), Baseline = ReadOptional(reader, CampusPlanningCheckpointFormat.ReadActorBaseline) };
 
     private static void WriteChangedRelationship(BinaryWriter writer, CampusChangedRelationship relationship)
     {
@@ -205,10 +156,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write(relationship.Other);
     }
 
-    private static CampusChangedRelationship ReadChangedRelationship(BinaryReader reader)
-    {
-        return new(ReadSeat(reader), ReadSeat(reader));
-    }
+    private static CampusChangedRelationship ReadChangedRelationship(BinaryReader reader) => new(ReadSeat(reader), ReadSeat(reader));
 
     private static void WriteMoodSource(BinaryWriter writer, CampusMoodSourceCheckpoint source)
     {
@@ -216,10 +164,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write(source.Seat);
     }
 
-    private static CampusMoodSourceCheckpoint ReadMoodSource(BinaryReader reader)
-    {
-        return new(reader.ReadInt32(), ReadSeat(reader));
-    }
+    private static CampusMoodSourceCheckpoint ReadMoodSource(BinaryReader reader) => new(reader.ReadInt32(), ReadSeat(reader));
 
     private static void WriteHistoryRuntime(BinaryWriter writer, CampusHistoryRuntimeCheckpoint history)
     {
@@ -228,10 +173,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write(history.RuntimeValue);
     }
 
-    private static CampusHistoryRuntimeCheckpoint ReadHistoryRuntime(BinaryReader reader)
-    {
-        return new(reader.ReadByte(), ReadCount(reader), reader.ReadInt32());
-    }
+    private static CampusHistoryRuntimeCheckpoint ReadHistoryRuntime(BinaryReader reader) => new(reader.ReadByte(), ReadCount(reader), reader.ReadInt32());
 
     private static void WriteSocialAction(BinaryWriter writer, CampusActionProgressCheckpoint progress)
     {
@@ -244,10 +186,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write(progress.Counts.Ignored);
     }
 
-    private static CampusActionProgressCheckpoint ReadSocialAction(BinaryReader reader)
-    {
-        return new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), new(reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32()));
-    }
+    private static CampusActionProgressCheckpoint ReadSocialAction(BinaryReader reader) => new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), new CampusActionRecord(reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32()));
 
     private static void WriteCompletion(BinaryWriter writer, CampusCompletionCheckpoint completion)
     {
@@ -255,8 +194,5 @@ internal static partial class CampusSnapshotFormat
         writer.Write(completion.Action);
     }
 
-    private static CampusCompletionCheckpoint ReadCompletion(BinaryReader reader)
-    {
-        return new(ReadSeat(reader), reader.ReadInt32());
-    }
+    private static CampusCompletionCheckpoint ReadCompletion(BinaryReader reader) => new(ReadSeat(reader), reader.ReadInt32());
 }

@@ -1,6 +1,6 @@
-using AAReborn.Gameplay.AI;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
@@ -22,7 +22,7 @@ internal enum CampusEndingKind
 {
     PregnancyExpulsion = 12,
     TeacherAbsence = 13,
-    TeacherWitness = 14,
+    TeacherWitness = 14
 }
 
 internal sealed class CampusEvents
@@ -34,52 +34,41 @@ internal sealed class CampusEvents
     private const double AutomaticEffortSeconds = 1;
     private const int TeacherRemovedAnnouncementRow = 81;
     private const int OutingAbsenceResultRow = 213;
+    private int? _effort;
 
     private int _lifetime;
     private double _phaseElapsed;
-    private int? _effort;
     private bool _resultCommitted;
-    internal CampusEventPhase Phase
-    {
-        get; private set;
-    }
-    internal double TransitionElapsed
-    {
-        get; private set;
-    }
-    internal CampusPeriod? PreparedPeriod
-    {
-        get; private set;
-    }
+
+    internal CampusEventPhase Phase { get; private set; }
+
+    internal double TransitionElapsed { get; private set; }
+
+    internal CampusPeriod? PreparedPeriod { get; private set; }
+
     internal bool Prepared => PreparedPeriod.HasValue;
-    internal bool DayAdvanced
-    {
-        get; private set;
-    }
+
+    internal bool DayAdvanced { get; private set; }
+
     internal bool HasEffortChoice => _effort.HasValue;
     internal bool NeedsPeriodPreparation => TransitionElapsed >= PreparationSeconds && !Prepared;
     internal bool PregnancyExpulsionPending { get; set; } = true;
 
-    internal bool CanReveal(double bellRemaining)
-    {
-        return TransitionElapsed >= PreparationSeconds && bellRemaining <= RevealSeconds;
-    }
+    internal bool CanReveal(double bellRemaining) => TransitionElapsed >= PreparationSeconds && bellRemaining <= RevealSeconds;
 
-    internal static bool CanAdvance(CampusPeriod period, bool manual, bool blocked)
-    {
-        return !blocked && (!manual || CampusSchedule.IsFreeTime(period));
-    }
+    internal static bool CanAdvance(CampusPeriod period, bool manual, bool blocked) => !blocked && (!manual || CampusSchedule.IsFreeTime(period));
 
     internal CampusCalendarEnding? TakeCalendarEnding(CampusSocialState social, CampusPeriod period, int? initialPregnancyExpulsion)
     {
         if (PregnancyExpulsionPending)
         {
             PregnancyExpulsionPending = false;
+
             if ((initialPregnancyExpulsion ?? social.PregnancyExpulsionSubject()) is { } subject)
-                return new(CampusEndingKind.PregnancyExpulsion, subject);
+                return new CampusCalendarEnding(CampusEndingKind.PregnancyExpulsion, subject);
         }
 
-        return social.TeacherAbsenceEnding(period) ? new(CampusEndingKind.TeacherAbsence) : null;
+        return social.TeacherAbsenceEnding(period) ? new CampusCalendarEnding(CampusEndingKind.TeacherAbsence) : null;
     }
 
     internal void BeginPeriod()
@@ -111,6 +100,7 @@ internal sealed class CampusEvents
     internal void Reveal(double delta, double? bellRemaining)
     {
         TransitionElapsed += delta;
+
         if (bellRemaining is { } remaining)
             TransitionElapsed = Math.Max(TransitionElapsed, RevealSeconds - remaining);
     }
@@ -120,10 +110,7 @@ internal sealed class CampusEvents
         Phase = CampusEventPhase.Effort;
     }
 
-    internal static bool OffersEffort(CampusPeriod period)
-    {
-        return period is CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or CampusPeriod.ClubActivity;
-    }
+    internal static bool OffersEffort(CampusPeriod period) => period is CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or CampusPeriod.ClubActivity;
 
     internal CampusEffortChoice? AutoChooseEffort(double delta, bool automatic)
     {
@@ -161,35 +148,35 @@ internal sealed class CampusEvents
             return null;
 
         _resultCommitted = true;
+
         switch (period)
         {
             case CampusPeriod.Homeroom:
-                var selection = session.Social.SelectHomeroomAnnouncement(details.Weekday, details.CycleDay, CampusRandom.Draw, newcomerSeat);
-                if ((selection.Row == TeacherRemovedAnnouncementRow || selection.AdditionalRow == TeacherRemovedAnnouncementRow) &&
-                    session.RemovedMemberName(GameSession.TeacherSeat) is { } removedTeacher)
-                    selection = selection with
-                    {
-                        ReplacementName = removedTeacher
-                    };
+                CampusHomeroomSelection selection = session.Social.SelectHomeroomAnnouncement(details.Weekday, details.CycleDay, CampusRandom.Draw, newcomerSeat);
 
-                return new(selection, null, null);
+                if ((selection.Row == TeacherRemovedAnnouncementRow || selection.AdditionalRow == TeacherRemovedAnnouncementRow) && session.RemovedMemberName(GameSession.TeacherSeat) is { } removedTeacher)
+                    selection = selection with { ReplacementName = removedTeacher };
+
+                return new CampusEventResult(selection, null, null);
             case CampusPeriod.Exam:
-                return session.Social.ApplyAssessment(details.CycleDay) is { } assessment ? new(null, assessment.ResultRow, assessment.SoundSlot) : null;
+                return session.Social.ApplyAssessment(details.CycleDay) is { } assessment ? new CampusEventResult(null, assessment.ResultRow, assessment.SoundSlot) : null;
             default:
                 int choice = _effort ?? (int)CampusEffortChoice.WorkNormally;
-                var absentSeats = session.Social.SchoolDay?.TakeOutingAbsences();
+                IReadOnlySet<int>? absentSeats = session.Social.SchoolDay?.TakeOutingAbsences();
+
                 if (session.Social.ApplyScheduledActivity(period, choice, absentSeats) is not { } activity)
                     return null;
 
                 int resultRow = absentSeats?.Contains(details.PlayerSeat) == true ? OutingAbsenceResultRow : activity.ResultRow;
 
-                return new(null, resultRow, activity.PlayerOutcome >= 0 ? OriginalActivityResults.ResultEffect(activity.PlayerOutcome) : null);
+                return new CampusEventResult(null, resultRow, activity.PlayerOutcome >= 0 ? OriginalActivityResults.ResultEffect(activity.PlayerOutcome) : null);
         }
     }
 
     internal CampusSpecialAttackResolution ResolvePlayerEnding(GameSession session, CampusSpecialAttackRequest request)
     {
-        var resolution = session.Social.ResolvePlayerSpecialAttack(request);
+        CampusSpecialAttackResolution resolution = session.Social.ResolvePlayerSpecialAttack(request);
+
         if (resolution.Removal is not null)
         {
             session.ReturnFromCampus();
@@ -202,7 +189,7 @@ internal sealed class CampusEvents
     internal Action AwaitCue(Action completion)
     {
         int lifetime = _lifetime;
-        bool finished = false;
+        var finished = false;
 
         return () =>
         {

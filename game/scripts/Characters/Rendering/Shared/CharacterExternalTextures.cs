@@ -25,9 +25,8 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
     internal static int StockIrisIndex(string name)
     {
         const string prefix = "A00_12_00_00_";
-        if (name.Length > prefix.Length + 4 && name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase) &&
-            byte.TryParse(name.AsSpan(prefix.Length, name.Length - prefix.Length - 4), out byte slot) &&
-            name.Equals(StockIrisFile(char.ToUpperInvariant(name[0]) == 'S' ? 0 : 1, slot), StringComparison.OrdinalIgnoreCase))
+
+        if (name.Length > prefix.Length + 4 && name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase) && byte.TryParse(name.AsSpan(prefix.Length, name.Length - prefix.Length - 4), out byte slot) && name.Equals(StockIrisFile(char.ToUpperInvariant(name[0]) == 'S' ? 0 : 1, slot), StringComparison.OrdinalIgnoreCase))
             return slot;
 
         return -1;
@@ -38,7 +37,7 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
         if (StockIrisIndex(name) < 0 || char.ToUpperInvariant(name[0]) != (gender == 0 ? 'S' : 'A') || PackedTexture(name) is not { } packed)
             return false;
 
-        byte[]? external = embedded ?? Assets.Instance?.ReadDataFile($"{IrisDirectory}/{name}", optional: true);
+        byte[]? external = embedded ?? Assets.Instance?.ReadDataFile($"{IrisDirectory}/{name}", true);
 
         return external is null || external.AsSpan().SequenceEqual(packed);
     }
@@ -49,23 +48,21 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
             return null;
 
         string name = path[(IrisDirectory.Length + 1)..];
+
         return StockIrisIndex(name) < 0 ? null : PackedTexture(name);
     }
 
-    private static byte[]? PackedTexture(string name)
-    {
-        return Assets.Instance?.ReadGlobalTexture(name) ?? Assets.Instance?.ReadMember(StockIrisArchive, name, optional: true) ?? Assets.Instance?.ReadRegisteredMember("jg2e03_", name, optional: true);
-    }
+    private static byte[]? PackedTexture(string name) => Assets.Instance?.ReadGlobalTexture(name) ?? Assets.Instance?.ReadMember(StockIrisArchive, name, true) ?? Assets.Instance?.ReadRegisteredMember("jg2e03_", name, true);
 
     internal static CharacterExternalTextures Resolve(NativeEyeTexturePaths selections, CardModelOverrides? overrides)
     {
-        var eye = ReadTexture(selections.Iris, IrisDirectory, overrides);
-        var highlight = ReadTexture(selections.Highlight, "texture/hilight", overrides);
-        var leftEye = overrides?.FindEyeTexture(ExternalTextureKind.LeftEye) ?? eye;
-        var rightEye = overrides?.FindEyeTexture(ExternalTextureKind.RightEye) ?? eye;
+        AssetFile? eye = ReadTexture(selections.Iris, IrisDirectory, overrides);
+        AssetFile? highlight = ReadTexture(selections.Highlight, "texture/hilight", overrides);
+        AssetFile? leftEye = overrides?.FindEyeTexture(ExternalTextureKind.LeftEye) ?? eye;
+        AssetFile? rightEye = overrides?.FindEyeTexture(ExternalTextureKind.RightEye) ?? eye;
         highlight = overrides?.FindEyeTexture(ExternalTextureKind.Highlight) ?? highlight;
 
-        return new(leftEye, rightEye, highlight);
+        return new CharacterExternalTextures(leftEye, rightEye, highlight);
     }
 
     private static AssetFile? ReadTexture(string? selection, string directory, CardModelOverrides? overrides)
@@ -73,9 +70,10 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
         if (selection is null)
             return null;
 
-        string path = $"{directory}/{selection}";
+        var path = $"{directory}/{selection}";
         string name = Path.GetFileName(path);
-        var edited = overrides?.FindTexture(name);
+        AssetFile? edited = overrides?.FindTexture(name);
+
         if (edited is not null)
             return edited;
 
@@ -87,6 +85,7 @@ internal sealed record CharacterExternalTextures(AssetFile? LeftEye, AssetFile? 
     internal static IReadOnlyList<string> ReferencedPaths(NativeEyeTexturePaths selections)
     {
         var paths = new List<string>();
+
         if (selections.Iris is { } eye)
             paths.Add($"{IrisDirectory}/{eye}");
 

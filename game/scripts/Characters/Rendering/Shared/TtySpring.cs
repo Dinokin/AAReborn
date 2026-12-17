@@ -23,62 +23,67 @@ internal readonly record struct TtySpring(Vector3 Displacement, Vector3 Velocity
     private const int NegativeDepthSideScaleIndex = 34;
     private const int PositiveDepthSideScaleIndex = 35;
 
-    internal static bool CanAdvance(Transform3D anchor, float[] parameters)
-    {
-        return parameters[MassIndex] * ParticleMassScale > 0 && anchor.IsFinite() && !Mathf.IsZeroApprox(anchor.Basis.Determinant());
-    }
+    internal static bool CanAdvance(Transform3D anchor, float[] parameters) => parameters[MassIndex] * ParticleMassScale > 0 && anchor.IsFinite() && !Mathf.IsZeroApprox(anchor.Basis.Determinant());
 
     internal TtySpring Advance(Transform3D anchor, float[] parameters, Vector3 motion, float delta)
     {
         float mass = parameters[MassIndex] * ParticleMassScale;
-        var inverse = anchor.Basis.Inverse();
+        Basis inverse = anchor.Basis.Inverse();
         var gravity = new Vector3(0, parameters[GravityIndex], 0);
         float maximumMotionSquared = Mathf.Max(0, parameters[AnchorMotionLimitSquaredIndex]);
-        var limitedMotion = motion.LimitLength(Mathf.Sqrt(maximumMotionSquared));
-        var acceleration = inverse * (gravity + limitedMotion * (parameters[AnchorMotionGainIndex] / mass));
+        Vector3 limitedMotion = motion.LimitLength(Mathf.Sqrt(maximumMotionSquared));
+        Vector3 acceleration = inverse * (gravity + limitedMotion * (parameters[AnchorMotionGainIndex] / mass));
 
         // The installed TTY groups use a zero-length spring with a fixed second particle.
         acceleration -= Displacement * (parameters[StiffnessIndex] / mass) + Velocity * (parameters[DragIndex] / mass);
+
         if (!Displacement.IsZeroApprox())
         {
-            var direction = Displacement.Normalized();
+            Vector3 direction = Displacement.Normalized();
             acceleration -= direction * (Velocity.Dot(direction) * parameters[RadialDampingIndex] / mass);
         }
 
-        var velocity = Velocity + acceleration * delta;
-        var displacement = (Displacement + velocity * delta).Clamp(Vector(parameters, LowerDisplacementIndex), Vector(parameters, UpperDisplacementIndex));
+        Vector3 velocity = Velocity + acceleration * delta;
+        Vector3 displacement = (Displacement + velocity * delta).Clamp(Vector(parameters, LowerDisplacementIndex), Vector(parameters, UpperDisplacementIndex));
 
-        return new(displacement, velocity);
+        return new TtySpring(displacement, velocity);
     }
 
     internal Transform3D Evaluate(Group outputGroup, float[] springParameters, Transform3D anchor, Transform3D pose)
     {
-        var displacement = Displacement;
-        var scale = Vector(springParameters, OutputScaleIndex);
+        Vector3 displacement = Displacement;
+        Vector3 scale = Vector(springParameters, OutputScaleIndex);
+
         switch (outputGroup.Response)
         {
             case SpringResponse.Combined:
                 Translate();
                 Rotate();
+
                 break;
             case SpringResponse.RotationOnly:
                 Rotate();
+
                 break;
             case SpringResponse.TranslationOnly:
                 Translate();
+
                 break;
             default:
                 Translate();
                 Rotate();
+
                 break;
         }
+
         pose.Basis = pose.Basis.ScaledLocal(scale);
 
         return pose;
 
         void Translate()
         {
-            var translationOffsetLocal = displacement * outputGroup.Translation;
+            Vector3 translationOffsetLocal = displacement * outputGroup.Translation;
+
             if (displacement.Y > 0)
                 translationOffsetLocal.Y = displacement.Y * outputGroup.UpwardTranslation;
 
@@ -95,20 +100,17 @@ internal readonly record struct TtySpring(Vector3 Displacement, Vector3 Velocity
 
         void Rotate()
         {
-            var upper = Vector(springParameters, UpperDisplacementIndex);
-            var lower = Vector(springParameters, LowerDisplacementIndex);
-            var upperAngles = Vector(springParameters, UpperAngleIndex);
-            var lowerAngles = Vector(springParameters, LowerAngleIndex);
+            Vector3 upper = Vector(springParameters, UpperDisplacementIndex);
+            Vector3 lower = Vector(springParameters, LowerDisplacementIndex);
+            Vector3 upperAngles = Vector(springParameters, UpperAngleIndex);
+            Vector3 lowerAngles = Vector(springParameters, LowerAngleIndex);
             float pitch = -Angle(displacement.Y, upper.Y, lower.Y, upperAngles.X, lowerAngles.X) * outputGroup.Rotation;
             float yaw = Angle(displacement.X, upper.X, lower.X, upperAngles.Y, lowerAngles.Y) * outputGroup.Rotation;
             pose.Basis *= new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, pitch);
         }
     }
 
-    internal static Vector3 Vector(float[] parameters, int firstComponentIndex)
-    {
-        return new(parameters[firstComponentIndex], parameters[firstComponentIndex + 1], parameters[firstComponentIndex + 2]);
-    }
+    internal static Vector3 Vector(float[] parameters, int firstComponentIndex) => new(parameters[firstComponentIndex], parameters[firstComponentIndex + 1], parameters[firstComponentIndex + 2]);
 
     private static float Angle(float position, float upper, float lower, float upperAngle, float lowerAngle)
     {

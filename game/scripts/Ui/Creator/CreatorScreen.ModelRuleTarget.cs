@@ -1,23 +1,12 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
+using AAReborn.Characters.Rendering.HighDetail;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private enum ModelTargetField
-    {
-        Model,
-        Frame,
-        Material
-    }
-
-    private readonly record struct TargetChoice(string Native, string? Friendly)
-    {
-        internal string Caption { get; } = Friendly is null ? Native : $"{Friendly} · {Native}";
-    }
-
     private void OpenModelRuleTarget(int index, AauModelRule? existing, Button trigger)
     {
         if (_refreshDelay >= 0)
@@ -26,32 +15,28 @@ public partial class CreatorScreen
             RefreshPreview(false);
         }
 
-        var models = _preview.ModelRuleTargets();
-        var content = OpenCreatorPopover(trigger, new Vector2(320, 340), InspectorPopoverTop);
+        IReadOnlyList<CreatorModelTargets> models = _preview.ModelRuleTargets();
+        VBoxContainer content = OpenCreatorPopover(trigger, new Vector2(320, 340), InspectorPopoverTop);
         bool existingMaterial = existing?.Kind is AauModelRuleKind.Outline or AauModelRuleKind.Shadow;
         var kind = new OptionButton { AccessibilityName = "Rule type", Disabled = existingMaterial };
-        foreach (var option in Enum.GetValues<AauModelRuleKind>())
+
+        foreach (AauModelRuleKind option in Enum.GetValues<AauModelRuleKind>())
         {
             if (existing is not null && option != existing.Kind && (existingMaterial || option is AauModelRuleKind.Outline or AauModelRuleKind.Shadow))
                 continue;
+
             kind.AddItem(option.ToString(), (int)option);
         }
+
         kind.Select(kind.GetItemIndex((int)(existing?.Kind ?? AauModelRuleKind.Frame)));
         content.AddChild(kind);
 
-        var model = Field("Model", existing?.Model ?? "");
-        var frame = Field("Frame", existing?.Frame ?? "");
-        var material = Field("Material", existing?.Material ?? "");
-        var suggestions = new ItemList
-        {
-            Name = "ModelTargetSuggestions",
-            AccessibilityName = "Matching loaded targets",
-            CustomMinimumSize = new(0, 110),
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            AllowReselect = true
-        };
+        LineEdit model = Field("Model", existing?.Model ?? "");
+        LineEdit frame = Field("Frame", existing?.Frame ?? "");
+        LineEdit material = Field("Material", existing?.Material ?? "");
+        var suggestions = new ItemList { Name = "ModelTargetSuggestions", AccessibilityName = "Matching loaded targets", CustomMinimumSize = new Vector2(0, 110), SizeFlagsVertical = SizeFlags.ExpandFill, AllowReselect = true };
         content.AddChild(suggestions);
-        var empty = Text(content, "No matching loaded targets. You can enter a name directly.");
+        Label empty = Text(content, "No matching loaded targets. You can enter a name directly.");
         empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         empty.Modulate = Muted;
         var accept = new Button { Text = existing is null ? "Add rule" : "Set target" };
@@ -71,24 +56,18 @@ public partial class CreatorScreen
         ChangeKind(kind.Selected);
         model.GrabFocus();
 
-        AauModelRuleKind Kind()
-        {
-            return (AauModelRuleKind)kind.GetSelectedId();
-        }
+        AauModelRuleKind Kind() => (AauModelRuleKind)kind.GetSelectedId();
 
-        bool IsMaterial()
-        {
-            return Kind() is AauModelRuleKind.Outline or AauModelRuleKind.Shadow;
-        }
+        bool IsMaterial() => Kind() is AauModelRuleKind.Outline or AauModelRuleKind.Shadow;
 
         LineEdit Field(string label, string current)
         {
             var row = new HBoxContainer();
             content.AddChild(row);
-            var caption = Text(row, label);
-            caption.CustomMinimumSize = new(SliderLabelWidth, CreatorRowHeight);
+            Label caption = Text(row, label);
+            caption.CustomMinimumSize = new Vector2(SliderLabelWidth, CreatorRowHeight);
             caption.VerticalAlignment = VerticalAlignment.Center;
-            var field = OverridePathEdit(label, current, "");
+            LineEdit field = OverridePathEdit(label, current, "");
             field.AccessibilityName = label;
             field.SelectAllOnFocus = true;
             row.AddChild(field);
@@ -114,54 +93,60 @@ public partial class CreatorScreen
             active = field;
             var names = new HashSet<string>(StringComparer.Ordinal);
             string modelName = model.Text;
-            var modelStem = modelName.AsSpan();
+            ReadOnlySpan<char> modelStem = modelName.AsSpan();
+
             if (modelName.EndsWith(".xx", StringComparison.OrdinalIgnoreCase))
                 modelStem = modelStem[..^3];
+
             string? frameName = field == ModelTargetField.Material ? ResolveFrame() : "";
-            var ruleKind = Kind();
-            foreach (var loaded in models)
+            AauModelRuleKind ruleKind = Kind();
+
+            foreach (CreatorModelTargets loaded in models)
             {
                 if (field == ModelTargetField.Model)
                 {
                     names.Add(loaded.Model);
+
                     continue;
                 }
+
                 if (modelName.Length != 0 && !modelStem.SequenceEqual(loaded.Model) && modelName != loaded.Model)
                     continue;
 
                 if (field == ModelTargetField.Frame)
-                {
                     switch (ruleKind)
                     {
                         case AauModelRuleKind.Frame:
                             names.UnionWith(loaded.Frames);
+
                             break;
                         case AauModelRuleKind.Bone:
                             names.UnionWith(loaded.Bones);
+
                             break;
                         case AauModelRuleKind.Outline:
                         case AauModelRuleKind.Shadow:
                             names.UnionWith(loaded.MaterialsByFrame.Keys);
+
                             break;
                         default:
                             throw new ArgumentOutOfRangeException(nameof(field));
                     }
-                }
                 else if (frameName == "")
-                {
-                    foreach (var materials in loaded.MaterialsByFrame.Values)
+                    foreach (string[] materials in loaded.MaterialsByFrame.Values)
                         names.UnionWith(materials);
-                }
-                else if (frameName is not null && loaded.MaterialsByFrame.TryGetValue(frameName, out var materials))
-                {
+                else if (frameName is not null && loaded.MaterialsByFrame.TryGetValue(frameName, out string[]? materials))
                     names.UnionWith(materials);
-                }
             }
+
             choices = new TargetChoice[names.Count];
-            int index = 0;
+            var index = 0;
+
             foreach (string name in names)
-                choices[index++] = new(name, field == ModelTargetField.Frame ? CreatorPoserNames.Find(name) : null);
+                choices[index++] = new TargetChoice(name, field == ModelTargetField.Frame ? CreatorPoserNames.Find(name) : null);
+
             Array.Sort(choices, static (left, right) => string.CompareOrdinal(left.Caption, right.Caption));
+
             if (field == ModelTargetField.Frame)
                 frameChoices = choices;
 
@@ -171,10 +156,12 @@ public partial class CreatorScreen
         void Filter(string query)
         {
             suggestions.Clear();
-            foreach (var choice in choices)
+
+            foreach (TargetChoice choice in choices)
             {
                 if (!choice.Caption.Contains(query, StringComparison.OrdinalIgnoreCase))
                     continue;
+
                 int item = suggestions.AddItem(choice.Caption);
                 suggestions.SetItemMetadata(item, choice.Native);
                 suggestions.SetItemTooltip(item, choice.Caption);
@@ -187,41 +174,50 @@ public partial class CreatorScreen
         void Choose(long selected)
         {
             string choice = suggestions.GetItemMetadata((int)selected).AsString();
+
             switch (active)
             {
                 case ModelTargetField.Model:
                     model.Text = choice;
                     frame.GrabFocus();
+
                     break;
                 case ModelTargetField.Frame:
                     frame.Text = choice;
+
                     if (IsMaterial())
                         material.GrabFocus();
                     else
                         accept.GrabFocus();
+
                     break;
                 case ModelTargetField.Material:
                     material.Text = choice;
                     accept.GrabFocus();
+
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(active));
             }
+
             accept.Disabled = !IsMaterial() && frame.Text.Length == 0;
         }
 
         string? ResolveFrame()
         {
             string entered = frame.Text;
+
             if (entered.Length == 0 || entered == existing?.Frame)
                 return entered;
 
             string? matched = null;
-            bool ambiguous = false;
-            foreach (var choice in frameChoices)
+            var ambiguous = false;
+
+            foreach (TargetChoice choice in frameChoices)
             {
                 if (choice.Native == entered)
                     return entered;
+
                 if (string.Equals(choice.Friendly, entered, StringComparison.OrdinalIgnoreCase))
                 {
                     ambiguous |= matched is not null;
@@ -238,16 +234,31 @@ public partial class CreatorScreen
             {
                 frame.GrabFocus();
                 Filter(frame.Text);
+
                 return;
             }
 
-            var rule = existing ?? new AauModelRule(Kind(), "", "", "") { Color = Colors.Black };
+            AauModelRule rule = existing ?? new AauModelRule(Kind(), "", "", "") { Color = Colors.Black };
             string modelName = model.Text;
+
             if (modelName != existing?.Model && modelName.EndsWith(".xx", StringComparison.OrdinalIgnoreCase))
                 modelName = modelName[..^3];
-            var updated = rule with { Kind = Kind(), Model = modelName, Frame = frameName, Material = IsMaterial() ? material.Text : "" };
+
+            AauModelRule updated = rule with { Kind = Kind(), Model = modelName, Frame = frameName, Material = IsMaterial() ? material.Text : "" };
             CloseCreatorPopover(false);
             CommitModelRule(index, updated);
         }
+    }
+
+    private enum ModelTargetField
+    {
+        Model,
+        Frame,
+        Material
+    }
+
+    private readonly record struct TargetChoice(string Native, string? Friendly)
+    {
+        internal string Caption { get; } = Friendly is null ? Native : $"{Friendly} · {Native}";
     }
 }

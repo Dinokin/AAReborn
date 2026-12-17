@@ -1,21 +1,21 @@
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
 using AAReborn.Characters.Rendering;
+using AAReborn.Content.Original;
 using Godot;
 
 namespace AAReborn.Characters.Creator.Rendering;
 
 internal sealed class CreatorCoverOverlay
 {
-    internal static readonly Vector2I RenderSize = new(800, 1200);
     private const int RenderScale = 4;
-    private readonly Control _canvas = new() { Size = RenderSize, ClipContents = true, MouseFilter = Control.MouseFilterEnum.Ignore };
-    private readonly TextureRect _frame = new() { Size = RenderSize, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
+    internal static readonly Vector2I RenderSize = new(800, 1200);
     private readonly TextureRect _badge = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
-    private readonly Label _family;
-    private readonly Label _given;
     private readonly Vector2 _badgeInset;
+    private readonly Control _canvas = new() { Size = RenderSize, ClipContents = true, MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Label _family;
     private readonly SystemFont _font = new() { MultichannelSignedDistanceField = true };
+    private readonly TextureRect _frame = new() { Size = RenderSize, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Label _given;
     private string? _fontFamily;
 
     internal CreatorCoverOverlay(Node parent, CreatorDocument document)
@@ -23,10 +23,12 @@ internal sealed class CreatorCoverOverlay
         parent.AddChild(_canvas);
         _canvas.AddChild(_frame);
         _canvas.AddChild(_badge);
+
         if (Assets.Instance.PersonalityBadge(document.Personality, PersonalityResourceKind.CoverBadge) is { } texture)
         {
-            using var art = texture.GetImage();
-            var region = art.GetUsedRect();
+            using Image art = texture.GetImage();
+            Rect2I region = art.GetUsedRect();
+
             if (region.HasArea())
             {
                 _badge.Texture = new AtlasTexture { Atlas = texture, Region = region };
@@ -34,8 +36,15 @@ internal sealed class CreatorCoverOverlay
                 _badgeInset = region.Position;
             }
         }
+
         _family = AddName(document.Family);
         _given = AddName(document.Given);
+    }
+
+    internal bool Visible
+    {
+        get => _canvas.Visible;
+        set => _canvas.Visible = value;
     }
 
     internal void Remove()
@@ -47,29 +56,26 @@ internal sealed class CreatorCoverOverlay
     internal void Fit(Vector2 size, Vector2 position = default)
     {
         _canvas.Position = position;
-        _canvas.Scale = size / (Vector2)RenderSize;
-    }
-
-    internal bool Visible
-    {
-        get => _canvas.Visible;
-        set => _canvas.Visible = value;
+        _canvas.Scale = size / RenderSize;
     }
 
     internal void Apply(CoverStyle style)
     {
         _frame.Texture = style.Frame;
         _badge.Visible = style.Badge != CoverBadgeCorner.None;
-        var far = (Vector2)RenderSize - _badge.Size - _badgeInset;
+        Vector2 far = RenderSize - _badge.Size - _badgeInset;
+
         _badge.Position = style.Badge switch
         {
             CoverBadgeCorner.None or CoverBadgeCorner.TopLeft => _badgeInset,
-            CoverBadgeCorner.TopRight => new(far.X, _badgeInset.Y),
-            CoverBadgeCorner.BottomLeft => new(_badgeInset.X, far.Y),
+            CoverBadgeCorner.TopRight => new Vector2(far.X, _badgeInset.Y),
+            CoverBadgeCorner.BottomLeft => new Vector2(_badgeInset.X, far.Y),
             CoverBadgeCorner.BottomRight => far,
             _ => throw new ArgumentOutOfRangeException(nameof(style))
         };
+
         _family.Visible = _given.Visible = style.CharacterName;
+
         if (!style.CharacterName)
             return;
 
@@ -78,9 +84,10 @@ internal sealed class CreatorCoverOverlay
             _fontFamily = style.Font;
             _font.FontNames = string.IsNullOrEmpty(style.Font) ? ["MS PGothic", "Noto Sans CJK JP", "Noto Sans", "Segoe UI"] : [style.Font, "Noto Sans CJK JP", "Noto Sans", "Segoe UI"];
         }
+
         Vector2 origin = style.Position * RenderScale;
         // The original two lines start 31 card pixels apart horizontally and 30 vertically.
-        var indent = new Vector2(31, 30) * (RenderScale * style.NameSize / (float)CoverStyle.DefaultSize);
+        Vector2 indent = new Vector2(31, 30) * (RenderScale * style.NameSize / (float)CoverStyle.DefaultSize);
         SetName(_family, origin, 716);
         SetName(_given, origin + indent.Rotated(Mathf.DegToRad(style.Rotation - CoverStyle.DefaultRotation)), 592);
 
@@ -102,6 +109,7 @@ internal sealed class CreatorCoverOverlay
         label.AddThemeColorOverride("font_outline_color", Colors.Black);
         label.AddThemeConstantOverride("outline_size", 8);
         _canvas.AddChild(label);
+
         return label;
     }
 }

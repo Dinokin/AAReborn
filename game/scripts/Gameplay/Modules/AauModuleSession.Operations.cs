@@ -59,12 +59,12 @@ internal sealed partial class AauModuleSession
         operations.Expression(AauStringOpcode.GetClassStorageString, static (invocation, operands) => invocation.ReadClass(operands));
         operations.Expression(AauBooleanOpcode.GetClassStorageBool, static (invocation, operands) => invocation.ReadClass(operands));
         operations.Expression(AauIntegerOpcode.GetTriggeringCard, static (invocation, _) => invocation.TriggeringCard());
-        operations.Expression(AauIntegerOpcode.GetThisCard, static (invocation, _) => new(invocation.Owner));
-        operations.Expression(AauIntegerOpcode.GetEventID, static (invocation, _) => new((int)invocation.Signal.Id));
-        operations.Expression(AauIntegerOpcode.GetPC, static (invocation, _) => new(invocation.Session.ScriptPlayerSeat));
+        operations.Expression(AauIntegerOpcode.GetThisCard, static (invocation, _) => new AauValue(invocation.Owner));
+        operations.Expression(AauIntegerOpcode.GetEventID, static (invocation, _) => new AauValue((int)invocation.Signal.Id));
+        operations.Expression(AauIntegerOpcode.GetPC, static (invocation, _) => new AauValue(invocation.Session.ScriptPlayerSeat));
         operations.Expression(AauBooleanOpcode.IsSeatFilled, static (invocation, operands) => invocation.HasMember(operands[0].Integer));
         operations.Expression(AauIntegerOpcode.GetRandomInt, static (invocation, operands) => invocation.RandomInteger(operands));
-        operations.Expression(AauFloatOpcode.GetRandomFloat, static (invocation, operands) => new(invocation.RandomFloat(operands[0].Float, operands[1].Float)));
+        operations.Expression(AauFloatOpcode.GetRandomFloat, static (invocation, operands) => new AauValue(invocation.RandomFloat(operands[0].Float, operands[1].Float)));
         operations.Expression(AauBooleanOpcode.RollInt, static (invocation, operands) => invocation.RollChance(operands[0]));
         operations.Expression(AauBooleanOpcode.RollFloat, static (invocation, operands) => invocation.RollChance(operands[0]));
     }
@@ -80,66 +80,55 @@ internal sealed partial class AauModuleSession
         };
     }
 
+    private static bool NeedsNarrowStorageKey(string key) => key.AsSpan().IndexOfAnyInRange('\u0100', char.MaxValue) >= 0;
+
+    private static string NarrowStorageKey(string key)
+    {
+        // AAU narrows each UTF-16 code unit to a byte for its JSON object key.
+        return string.Create(key.Length, key, Narrow);
+
+        static void Narrow(Span<char> destination, string source)
+        {
+            for (var index = 0; index < source.Length; index++)
+                destination[index] = (char)(byte)source[index];
+        }
+    }
+
     internal sealed record Invocation(AauModuleSession Session, int Owner, Guid OwnerId, AauTriggerEvent Signal)
     {
         internal int? EncounterRouteFlags { get; set; }
 
         internal HashSet<ModuleActorIdentity>? CancelledNpcRoutines { get; set; }
 
-        internal AauValue TriggeringCard()
-        {
-            return new(Signal.Id is AauEventId.KeyPressed or AauEventId.EncounterPositionChanged or AauEventId.EncounterEnded
-                ? Session.ScriptPlayerSeat : Signal.Seat);
-        }
+        internal AauValue TriggeringCard() => new(Signal.Id is AauEventId.KeyPressed or AauEventId.EncounterPositionChanged or AauEventId.EncounterEnded ? Session.ScriptPlayerSeat : Signal.Seat);
 
         internal void Apply(int opcode, AauValue[] operands)
         {
             Catalog.Actions[(AauActionOpcode)opcode](this, operands);
         }
 
-        internal AauValue Evaluate(AauOperationKey opcode, AauValue[] operands)
-        {
-            return Catalog.Expressions[opcode](this, operands);
-        }
+        internal AauValue Evaluate(AauOperationKey opcode, AauValue[] operands) => Catalog.Expressions[opcode](this, operands);
 
-        internal int Draw()
-        {
-            return Signal.Draw?.Invoke() ?? CampusRandom.Draw();
-        }
+        internal int Draw() => Signal.Draw?.Invoke() ?? CampusRandom.Draw();
 
-        internal float RandomFloat(float minimum, float maximum)
-        {
-            return minimum + Draw() / (short.MaxValue / (maximum - minimum));
-        }
+        internal float RandomFloat(float minimum, float maximum) => minimum + Draw() / (short.MaxValue / (maximum - minimum));
 
         internal AauValue RandomInteger(AauValue[] operands)
         {
             int width = unchecked(operands[1].Integer - operands[0].Integer + 1);
 
-            return width == 0 ? default : new(unchecked(operands[0].Integer + Draw() % width));
+            return width == 0 ? default : new AauValue(unchecked(operands[0].Integer + Draw() % width));
         }
 
-        internal AauValue RollChance(AauValue chance)
-        {
-            return new(chance.Type == AauValueKind.Integer
-                ? chance.Integer > 0 && 1 + Draw() % 100 <= chance.Integer
-                : chance.Float > 0 && RandomFloat(0, 1) <= chance.Float);
-        }
+        internal AauValue RollChance(AauValue chance) => new(chance.Type == AauValueKind.Integer ? chance.Integer > 0 && 1 + Draw() % 100 <= chance.Integer : chance.Float > 0 && RandomFloat(0, 1) <= chance.Float);
 
-        internal AauValue HasMember(int seat)
-        {
-            return new(Session._members.ContainsKey(seat));
-        }
+        internal AauValue HasMember(int seat) => new(Session._members.ContainsKey(seat));
 
-        internal AauValue ReadCard(AauValue[] operands)
-        {
-            return Session._members.TryGetValue(operands[0].Integer, out var member)
-                ? ReadStoredValue(member.Storage, operands[1].String, operands[2]) : operands[2];
-        }
+        internal AauValue ReadCard(AauValue[] operands) => Session._members.TryGetValue(operands[0].Integer, out ModuleMember? member) ? ReadStoredValue(member.Storage, operands[1].String, operands[2]) : operands[2];
 
         internal void WriteCard(AauValue[] operands)
         {
-            if (!Session._members.TryGetValue(operands[0].Integer, out var member))
+            if (!Session._members.TryGetValue(operands[0].Integer, out ModuleMember? member))
                 return;
 
             member.Store(ResolveStorageKey(member.Storage, operands[1].String), operands[2]);
@@ -147,36 +136,35 @@ internal sealed partial class AauModuleSession
 
         internal void RemoveCard(AauValue[] operands, AauValueKind kind)
         {
-            if (!Session._members.TryGetValue(operands[0].Integer, out var member))
+            if (!Session._members.TryGetValue(operands[0].Integer, out ModuleMember? member))
                 return;
+
             string key = ResolveStorageKey(member.Storage, operands[1].String);
-            if (!member.Storage.TryGetValue(key, out var existing) || existing.Type != kind)
+
+            if (!member.Storage.TryGetValue(key, out AauStoredValue existing) || existing.Type != kind)
                 return;
 
             member.Storage.Remove(key);
             member.StorageChanged = true;
         }
 
-        internal AauValue ReadClass(AauValue[] operands)
-        {
-            return ReadStoredValue(Session._classStorage, operands[0].String, operands[1]);
-        }
+        internal AauValue ReadClass(AauValue[] operands) => ReadStoredValue(Session._classStorage, operands[0].String, operands[1]);
 
         internal void WriteClass(AauValue[] operands)
         {
-            var storage = Session._classStorage;
+            Dictionary<string, AauStoredValue> storage = Session._classStorage;
             storage[ResolveStorageKey(storage, operands[0].String)] = operands[1];
         }
 
         private AauValue ReadStoredValue(Dictionary<string, AauStoredValue> storage, string key, AauValue fallback)
         {
-            if (!storage.TryGetValue(key, out var stored) && (!NeedsImportedStorageKey(key) || !storage.TryGetValue(NarrowStorageKey(key), out stored)))
+            if (!storage.TryGetValue(key, out AauStoredValue stored) && (!NeedsImportedStorageKey(key) || !storage.TryGetValue(NarrowStorageKey(key), out stored)))
                 return fallback;
 
             return (stored.Type, fallback.Type) switch
             {
-                (AauValueKind.Integer, AauValueKind.Float) => new((float)stored.Integer),
-                (AauValueKind.Float, AauValueKind.Integer) => new(unchecked((int)stored.Float)),
+                (AauValueKind.Integer, AauValueKind.Float) => new AauValue((float)stored.Integer),
+                (AauValueKind.Float, AauValueKind.Integer) => new AauValue(unchecked((int)stored.Float)),
                 _ => stored.Type == fallback.Type ? stored.Scalar : fallback
             };
         }
@@ -187,30 +175,11 @@ internal sealed partial class AauModuleSession
                 return key;
 
             string narrowed = NarrowStorageKey(key);
+
             return storage.ContainsKey(narrowed) ? narrowed : key;
         }
 
-        private bool NeedsImportedStorageKey(string key)
-        {
-            return Session._usesImportedStorageKeys && NeedsNarrowStorageKey(key);
-        }
-    }
-
-    private static bool NeedsNarrowStorageKey(string key)
-    {
-        return key.AsSpan().IndexOfAnyInRange('\u0100', char.MaxValue) >= 0;
-    }
-
-    private static string NarrowStorageKey(string key)
-    {
-        // AAU narrows each UTF-16 code unit to a byte for its JSON object key.
-        return string.Create(key.Length, key, Narrow);
-
-        static void Narrow(Span<char> destination, string source)
-        {
-            for (int index = 0; index < source.Length; index++)
-                destination[index] = (char)(byte)source[index];
-        }
+        private bool NeedsImportedStorageKey(string key) => Session._usesImportedStorageKeys && NeedsNarrowStorageKey(key);
     }
 
     private sealed class Operations
@@ -225,22 +194,22 @@ internal sealed partial class AauModuleSession
 
         internal void Expression(AauIntegerOpcode opcode, Func<Invocation, AauValue[], AauValue> handler)
         {
-            Expressions.Add(new(AauOperationKind.Expression, AauValueKind.Integer, (int)opcode), handler);
+            Expressions.Add(new AauOperationKey(AauOperationKind.Expression, AauValueKind.Integer, (int)opcode), handler);
         }
 
         internal void Expression(AauBooleanOpcode opcode, Func<Invocation, AauValue[], AauValue> handler)
         {
-            Expressions.Add(new(AauOperationKind.Expression, AauValueKind.Boolean, (int)opcode), handler);
+            Expressions.Add(new AauOperationKey(AauOperationKind.Expression, AauValueKind.Boolean, (int)opcode), handler);
         }
 
         internal void Expression(AauFloatOpcode opcode, Func<Invocation, AauValue[], AauValue> handler)
         {
-            Expressions.Add(new(AauOperationKind.Expression, AauValueKind.Float, (int)opcode), handler);
+            Expressions.Add(new AauOperationKey(AauOperationKind.Expression, AauValueKind.Float, (int)opcode), handler);
         }
 
         internal void Expression(AauStringOpcode opcode, Func<Invocation, AauValue[], AauValue> handler)
         {
-            Expressions.Add(new(AauOperationKind.Expression, AauValueKind.String, (int)opcode), handler);
+            Expressions.Add(new AauOperationKey(AauOperationKind.Expression, AauValueKind.String, (int)opcode), handler);
         }
     }
 }

@@ -1,11 +1,11 @@
-using Godot;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Characters;
+using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
+using Godot;
 
 namespace AAReborn.Gameplay.Campus;
 
@@ -19,70 +19,57 @@ internal sealed partial class CampusWorld
     private const float PairedGestureMidpointWeight = 0.5f;
     internal const int GroupOutingStationExitVariant = 0;
 
-    private sealed record PairedGesturePlacement(SelectedPlayerIdentity PlayerIdentity, CampusActorLocation Player, SelectedPlayerIdentity PartnerIdentity, CampusActorLocation Partner);
+    private const int MaximumKaraokePartySize = 6;
+    private readonly List<int> _karaokeParty = [];
+    private int? _karaokeCaller;
     private PairedGesturePlacement? _pairedGesture;
+
+    internal int? PairedGesturePartner => _pairedGesture is { } placement && MatchesPairedActor(placement.PartnerIdentity) ? placement.PartnerIdentity.Seat : null;
+
+    internal IEnumerable<int> KaraokeCompanions => _karaokeParty.Where(seat => seat != details.PlayerSeat);
 
     private CampusPairedGestureCheckpoint? CapturePairedGesture()
     {
         if (_pairedGesture is not { } placement)
             return null;
 
-        return new(CaptureActor(placement.PlayerIdentity, placement.Player), CaptureActor(placement.PartnerIdentity, placement.Partner));
+        return new CampusPairedGestureCheckpoint(CaptureActor(placement.PlayerIdentity, placement.Player), CaptureActor(placement.PartnerIdentity, placement.Partner));
 
-        CampusPairedActorCheckpoint CaptureActor(SelectedPlayerIdentity actor, CampusActorLocation origin)
-        {
-            return new(actor.Seat, origin, MatchesPairedActor(actor));
-        }
+        CampusPairedActorCheckpoint CaptureActor(SelectedPlayerIdentity actor, CampusActorLocation origin) => new(actor.Seat, origin, MatchesPairedActor(actor));
     }
 
     private void RestorePairedGestureCheckpoint(CampusPairedGestureCheckpoint? checkpoint)
     {
-        _pairedGesture = checkpoint is null
-            ? null : new(ReadIdentity(checkpoint.Player), checkpoint.Player.Origin, ReadIdentity(checkpoint.Partner), checkpoint.Partner.Origin);
+        _pairedGesture = checkpoint is null ? null : new PairedGesturePlacement(ReadIdentity(checkpoint.Player), checkpoint.Player.Origin, ReadIdentity(checkpoint.Partner), checkpoint.Partner.Origin);
 
         SelectedPlayerIdentity ReadIdentity(CampusPairedActorCheckpoint actor)
         {
             // Loading a native class creates fresh identities for the saved roster.
-            var character = actor.MatchesRoster ? details.Roster.GetValueOrDefault(actor.Seat)?.CharacterId : null;
+            Guid? character = actor.MatchesRoster ? details.Roster.GetValueOrDefault(actor.Seat)?.CharacterId : null;
 
-            return new(actor.Seat, character ?? Guid.Empty);
+            return new SelectedPlayerIdentity(actor.Seat, character ?? Guid.Empty);
         }
     }
-
-    internal int? PairedGesturePartner => _pairedGesture is { } placement && MatchesPairedActor(placement.PartnerIdentity)
-        ? placement.PartnerIdentity.Seat : null;
 
     internal CampusGesture StagePairedGesture(int actionId, int partnerSeat, CampusAffectionGestures gestures, bool playerInitiated)
     {
         int playerSeat = details.PlayerSeat;
-        var partner = _locations[partnerSeat];
-        var playerPose = PlayerLocation.Pose;
-        var playerGesture = playerInitiated ? gestures.Initiator : gestures.Recipient;
-        var partnerGesture = playerInitiated ? gestures.Recipient : gestures.Initiator;
+        CampusActorLocation partner = _locations[partnerSeat];
+        Transform3D playerPose = PlayerLocation.Pose;
+        CampusGesture playerGesture = playerInitiated ? gestures.Initiator : gestures.Recipient;
+        CampusGesture partnerGesture = playerInitiated ? gestures.Recipient : gestures.Initiator;
         bool refused = playerGesture is CampusGesture.RefusalFirst or CampusGesture.RefusalSecond;
-        var initiatorFacing = playerInitiated ? playerPose.Basis : partner.Pose.Basis;
-        var recipientFacing = playerInitiated ? partner.Pose.Basis : playerPose.Basis;
-        var facing = refused ? recipientFacing : AffectionFacing(actionId, initiatorFacing, recipientFacing);
+        Basis initiatorFacing = playerInitiated ? playerPose.Basis : partner.Pose.Basis;
+        Basis recipientFacing = playerInitiated ? partner.Pose.Basis : playerPose.Basis;
+        Basis facing = refused ? recipientFacing : AffectionFacing(actionId, initiatorFacing, recipientFacing);
         var pose = new Transform3D(facing, playerPose.Origin.Lerp(partner.Pose.Origin, PairedGestureMidpointWeight));
-        _pairedGesture = new(new(playerSeat, details.Roster[playerSeat].CharacterId), PlayerLocation, new(partnerSeat, details.Roster[partnerSeat].CharacterId), partner);
+        _pairedGesture = new PairedGesturePlacement(new SelectedPlayerIdentity(playerSeat, details.Roster[playerSeat].CharacterId), PlayerLocation, new SelectedPlayerIdentity(partnerSeat, details.Roster[partnerSeat].CharacterId), partner);
 
         // DEVIATION: original AAReborn moved the partner to the player's starting pose. Both now commit the midpoint. Reason: gameplay and presentation must agree.
-        SetPairedPlayerLocation(playerSeat, new(PlayerLocation.Room, pose));
+        SetPairedPlayerLocation(playerSeat, new CampusActorLocation(PlayerLocation.Room, pose));
         Move(partnerSeat, PlayerLocation.Room, pose);
-        SetMotion(playerSeat, new(false)
-        {
-            Action = actionId,
-            Partner = partnerSeat,
-            Gesture = playerGesture,
-            EyeExpression = playerInitiated ? gestures.InitiatorEyes : gestures.RecipientEyes,
-        });
-        SetMotion(partnerSeat, new(false)
-        {
-            Action = actionId,
-            Partner = playerSeat,
-            Gesture = partnerGesture,
-            EyeExpression = playerInitiated ? gestures.RecipientEyes : gestures.InitiatorEyes,
-        });
+        SetMotion(playerSeat, new CampusActorMotion(false) { Action = actionId, Partner = partnerSeat, Gesture = playerGesture, EyeExpression = playerInitiated ? gestures.InitiatorEyes : gestures.RecipientEyes });
+        SetMotion(partnerSeat, new CampusActorMotion(false) { Action = actionId, Partner = playerSeat, Gesture = partnerGesture, EyeExpression = playerInitiated ? gestures.RecipientEyes : gestures.InitiatorEyes });
 
         return playerGesture;
     }
@@ -97,6 +84,7 @@ internal sealed partial class CampusWorld
         int partnerSeat = placement.PartnerIdentity.Seat;
         bool restorePlayer = details.PlayerSeat == playerSeat && MatchesPairedActor(placement.PlayerIdentity);
         bool restorePartner = MatchesPairedActor(placement.PartnerIdentity) && _locations.ContainsKey(partnerSeat);
+
         if (restorePlayer)
             SetPairedPlayerLocation(playerSeat, placement.Player);
 
@@ -104,40 +92,31 @@ internal sealed partial class CampusWorld
             Move(partnerSeat, placement.Partner.Room, placement.Partner.Pose);
 
         if (restorePlayer)
-            SetMotion(playerSeat, new(false));
+            SetMotion(playerSeat, new CampusActorMotion(false));
 
         if (restorePartner)
-            SetMotion(partnerSeat, new(false));
+            SetMotion(partnerSeat, new CampusActorMotion(false));
 
         return true;
     }
 
-    private bool MatchesPairedActor(SelectedPlayerIdentity actor)
-    {
-        return details.Roster.GetValueOrDefault(actor.Seat)?.CharacterId == actor.CharacterId;
-    }
+    private bool MatchesPairedActor(SelectedPlayerIdentity actor) => details.Roster.GetValueOrDefault(actor.Seat)?.CharacterId == actor.CharacterId;
 
     private void SetPairedPlayerLocation(int seat, CampusActorLocation location)
     {
         SetPlayerLocation(location);
+
         if (_locations.ContainsKey(seat))
             _locations[seat] = location;
     }
 
-    private const int MaximumKaraokePartySize = 6;
-    private readonly List<int> _karaokeParty = [];
-    private int? _karaokeCaller;
-    internal IEnumerable<int> KaraokeCompanions => _karaokeParty.Where(seat => seat != details.PlayerSeat);
-
-    internal bool IsKaraokeActorVisible(int seat)
-    {
-        return seat == _karaokeCaller || _karaokeParty.Contains(seat);
-    }
+    internal bool IsKaraokeActorVisible(int seat) => seat == _karaokeCaller || _karaokeParty.Contains(seat);
 
     internal void PlacePairedReturn(int room, int sourceRoom, int partner)
     {
         // 59F8A0 with shared=1 applies the same authored return anchor to both actors.
         const int returnAnchorVariant = 0;
+
         if (routes.DoorExitAnchor(room, sourceRoom, returnAnchorVariant) is not { } anchor)
             return;
 
@@ -151,11 +130,13 @@ internal sealed partial class CampusWorld
         _karaokeCaller = outing.Initiator;
 
         var candidates = new List<int>();
+
         foreach (int seat in outing.Participants.Distinct())
         {
             if (seat != outing.Initiator && (seat == details.PlayerSeat || Location(seat) is not null))
                 candidates.Add(seat);
         }
+
         if (candidates.Contains(details.PlayerSeat))
             _karaokeParty.Add(details.PlayerSeat);
 
@@ -168,18 +149,22 @@ internal sealed partial class CampusWorld
     internal bool PlaceKaraokeParty(StationDeparture outing, Func<int, Transform3D?> readChair)
     {
         var occupiedChairs = new Dictionary<int, Transform3D>();
-        for (int chair = 0; chair < _karaokeParty.Count; chair++)
+
+        for (var chair = 0; chair < _karaokeParty.Count; chair++)
         {
             if (readChair(chair) is { } pose)
                 occupiedChairs.Add(_karaokeParty[chair], pose);
         }
+
         _karaokeParty.RemoveAll(seat => !occupiedChairs.ContainsKey(seat));
 
-        bool playerSeated = false;
+        var playerSeated = false;
+
         // 59F2E0 transfers the whole party before putting the selected actors in chairs.
         foreach (int seat in outing.Participants.Prepend(outing.Initiator).Distinct())
         {
-            Transform3D? seatPose = occupiedChairs.TryGetValue(seat, out var chairPose) ? chairPose : null;
+            Transform3D? seatPose = occupiedChairs.TryGetValue(seat, out Transform3D chairPose) ? chairPose : null;
+
             if (seat == details.PlayerSeat)
             {
                 playerSeated = seatPose.HasValue;
@@ -197,10 +182,10 @@ internal sealed partial class CampusWorld
     internal void PlaceOutingStationReturn(StationDeparture outing, bool shared, Func<int> draw)
     {
         // 59F8A0 stages the caller at the venue exit. Karaoke first allocates separate points to the invitees.
-        int station = (int)CampusRoom.Station;
-        var arrival = OutingStationArrival(outing.ActionId, (Location(outing.Initiator) ?? PlayerLocation).Pose);
+        var station = (int)CampusRoom.Station;
+        Transform3D arrival = OutingStationArrival(outing.ActionId, (Location(outing.Initiator) ?? PlayerLocation).Pose);
         PlaceOutingActor(outing.Initiator, station, arrival);
-        var invitees = outing.Participants.Where(IsPresentInvitee).Distinct();
+        IEnumerable<int> invitees = outing.Participants.Where(IsPresentInvitee).Distinct();
 
         if (shared)
         {
@@ -211,7 +196,7 @@ internal sealed partial class CampusWorld
         {
             foreach (int seat in invitees)
             {
-                var pose = ReserveRoomPoint(seat, station, draw) is { } anchor ? CampusRoomRoutes.Upright(anchor.Pose) : arrival;
+                Transform3D pose = ReserveRoomPoint(seat, station, draw) is { } anchor ? CampusRoomRoutes.Upright(anchor.Pose) : arrival;
                 PlaceOutingActor(seat, station, pose);
             }
 
@@ -219,10 +204,7 @@ internal sealed partial class CampusWorld
             _karaokeCaller = null;
         }
 
-        bool IsPresentInvitee(int seat)
-        {
-            return seat != outing.Initiator && (seat == details.PlayerSeat || Location(seat) is not null);
-        }
+        bool IsPresentInvitee(int seat) => seat != outing.Initiator && (seat == details.PlayerSeat || Location(seat) is not null);
     }
 
     private void PlaceOutingActor(int seat, int room, Transform3D pose)
@@ -234,7 +216,7 @@ internal sealed partial class CampusWorld
         else
             return;
 
-        SetMotion(seat, new(false));
+        SetMotion(seat, new CampusActorMotion(false));
     }
 
     internal Transform3D OutingStationArrival(int actionId, Transform3D fallback)
@@ -254,15 +236,9 @@ internal sealed partial class CampusWorld
         }
     }
 
-    internal float MovementSpeed(RosterMember member, bool running, float rate = 1)
-    {
-        return TranslationPerSecond * MovementCoefficient(member, running) * rate;
-    }
+    internal float MovementSpeed(RosterMember member, bool running, float rate = 1) => TranslationPerSecond * MovementCoefficient(member, running) * rate;
 
-    internal float TurningRate(RosterMember member, float rate)
-    {
-        return MovementCoefficient(member, false) * rate;
-    }
+    internal float TurningRate(RosterMember member, float rate) => MovementCoefficient(member, false) * rate;
 
     internal float PlayerAnimationRate(CampusSocialState social)
     {
@@ -270,6 +246,7 @@ internal sealed partial class CampusWorld
         int strength = social.AbilityGrade(playerSeat, (int)CampusAbility.Strength);
         // 56C6A0: strength rank and Rainbow; the PC bypasses teacher/mood scaling.
         float rate = (1 + strength * StrengthRatePerGrade) * (social.HasTrait(playerSeat, RainbowMovementTrait) ? RainbowMovementRate : 1);
+
         if (movement.ReadPlayerSpeedMultiplier() is { } multiplier)
             rate *= multiplier;
 
@@ -285,24 +262,22 @@ internal sealed partial class CampusWorld
     }
 
     // Preserve the native gesture index already selected by the controller.
-    internal int? NativeGesture(int actorSeat)
-    {
-        return Motion(actorSeat).Gesture is { } gesture ? (int)gesture : null;
-    }
+    internal int? NativeGesture(int actorSeat) => Motion(actorSeat).Gesture is { } gesture ? (int)gesture : null;
 
     internal int? NativePairedGesture(int actorSeat, int partnerSeat, int action)
     {
-        var actor = Motion(actorSeat);
-        var partner = Motion(partnerSeat);
+        CampusActorMotion actor = Motion(actorSeat);
+        CampusActorMotion partner = Motion(partnerSeat);
 
-        return actor.Action == action && actor.Partner == partnerSeat && partner.Action == action && partner.Partner == actorSeat &&
-            actor.Gesture is { } gesture ? (int)gesture : null;
+        return actor.Action == action && actor.Partner == partnerSeat && partner.Action == action && partner.Partner == actorSeat && actor.Gesture is { } gesture ? (int)gesture : null;
     }
 
     internal CampusControllerMotion ControllerMotion(int actorSeat)
     {
-        var motion = Motion(actorSeat);
+        CampusActorMotion motion = Motion(actorSeat);
 
-        return new(motion.Walking, motion.Running, motion.Rate);
+        return new CampusControllerMotion(motion.Walking, motion.Running, motion.Rate);
     }
+
+    private sealed record PairedGesturePlacement(SelectedPlayerIdentity PlayerIdentity, CampusActorLocation Player, SelectedPlayerIdentity PartnerIdentity, CampusActorLocation Partner);
 }

@@ -1,22 +1,68 @@
+using AAReborn.Gameplay.Campus;
+
 namespace AAReborn.Gameplay.Events;
 
-internal sealed record CampusHomeroomNotices(
-    int InjurySeatA = -1,
-    int InjurySeatB = -1,
-    int DismissedTeacherPersonality = -1,
-    int NewcomerSeat = -1,
-    string DismissedTeacherName = "");
-
-internal sealed record CampusHomeroomSelection(
-    int Row,
-    int? AdditionalRow,
-    CampusHomeroomNotices RemainingNotices,
-    string ReplacementName);
+internal sealed record CampusHomeroomNotices(int InjurySeatA = -1, int InjurySeatB = -1, int DismissedTeacherPersonality = -1, int NewcomerSeat = -1, string DismissedTeacherName = "");
+internal sealed record CampusHomeroomSelection(int Row, int? AdditionalRow, CampusHomeroomNotices RemainingNotices, string ReplacementName);
 
 internal static class CampusScheduledMessages
 {
     private const int OrdinaryMessageRows = 73;
     private const int HomeroomTeacherSeat = 24;
+
+    internal static CampusHomeroomSelection SelectHomeroom(DayOfWeek weekday, int cycleDay, Func<int> draw, CampusHomeroomNotices? notices = null)
+    {
+        // 45D750 case 2 consumes higher-priority flags before 45DDD0 assembles any appendix.
+        CampusHomeroomNotices remaining = notices ?? new CampusHomeroomNotices();
+        bool assessment = CampusSchedule.IsExamDay(weekday, cycleDay);
+        int selectedMessageRow;
+
+        if (HasInjury(remaining))
+        {
+            selectedMessageRow = InjuryRow(remaining);
+            remaining = remaining with { InjurySeatA = -1, InjurySeatB = -1 };
+        }
+        else if (remaining.DismissedTeacherPersonality != -1)
+        {
+            selectedMessageRow = (int)HomeroomMessageRow.DismissedTeacher;
+            remaining = remaining with { DismissedTeacherPersonality = -1 };
+        }
+        else if (assessment)
+        {
+            selectedMessageRow = cycleDay / CampusSchedule.ExamIntervalDays + (int)HomeroomMessageRow.Newcomer;
+        }
+        else if (remaining.NewcomerSeat != -1)
+        {
+            selectedMessageRow = NewcomerRow(remaining.NewcomerSeat);
+        }
+        else
+        {
+            selectedMessageRow = draw() % OrdinaryMessageRows;
+        }
+
+        int? additionalRow = null;
+
+        if (assessment)
+        {
+            if (remaining.NewcomerSeat != -1)
+            {
+                additionalRow = NewcomerRow(remaining.NewcomerSeat);
+            }
+            else if (remaining.DismissedTeacherPersonality != -1)
+            {
+                additionalRow = (int)HomeroomMessageRow.DismissedTeacher;
+                remaining = remaining with { DismissedTeacherPersonality = -1 };
+            }
+        }
+
+        return new CampusHomeroomSelection(selectedMessageRow, additionalRow, remaining, notices?.DismissedTeacherName ?? "");
+    }
+
+    private static bool HasInjury(CampusHomeroomNotices notices) => notices.InjurySeatA != -1 || notices.InjurySeatB != -1;
+
+    private static int InjuryRow(CampusHomeroomNotices notices) => notices.InjurySeatA == -1 ? (int)HomeroomMessageRow.OnlySecondInjured : notices.InjurySeatB == -1 ? (int)HomeroomMessageRow.OnlyFirstInjured : (int)HomeroomMessageRow.BothInjured;
+
+    private static int NewcomerRow(int newcomerSeat) => newcomerSeat == HomeroomTeacherSeat ? (int)HomeroomMessageRow.NewTeacher : (int)HomeroomMessageRow.Newcomer;
 
     private enum HomeroomMessageRow
     {
@@ -29,81 +75,5 @@ internal static class CampusScheduledMessages
         OnlyFirstInjured = 79,
         DismissedTeacher = 81,
         NewTeacher = 219
-    }
-
-    internal static CampusHomeroomSelection SelectHomeroom(
-        DayOfWeek weekday,
-        int cycleDay,
-        Func<int> draw,
-        CampusHomeroomNotices? notices = null)
-    {
-        // 45D750 case 2 consumes higher-priority flags before 45DDD0 assembles any appendix.
-        var remaining = notices ?? new();
-        bool assessment = Campus.CampusSchedule.IsExamDay(weekday, cycleDay);
-        int selectedMessageRow;
-        if (HasInjury(remaining))
-        {
-            selectedMessageRow = InjuryRow(remaining);
-            remaining = remaining with
-            {
-                InjurySeatA = -1,
-                InjurySeatB = -1
-            };
-        }
-        else if (remaining.DismissedTeacherPersonality != -1)
-        {
-            selectedMessageRow = (int)HomeroomMessageRow.DismissedTeacher;
-            remaining = remaining with
-            {
-                DismissedTeacherPersonality = -1
-            };
-        }
-        else if (assessment)
-        {
-            selectedMessageRow = cycleDay / Campus.CampusSchedule.ExamIntervalDays + (int)HomeroomMessageRow.Newcomer;
-        }
-        else if (remaining.NewcomerSeat != -1)
-        {
-            selectedMessageRow = NewcomerRow(remaining.NewcomerSeat);
-        }
-        else
-        {
-            selectedMessageRow = draw() % OrdinaryMessageRows;
-        }
-
-        int? additionalRow = null;
-        if (assessment)
-        {
-            if (remaining.NewcomerSeat != -1)
-            {
-                additionalRow = NewcomerRow(remaining.NewcomerSeat);
-            }
-            else if (remaining.DismissedTeacherPersonality != -1)
-            {
-                additionalRow = (int)HomeroomMessageRow.DismissedTeacher;
-                remaining = remaining with
-                {
-                    DismissedTeacherPersonality = -1
-                };
-            }
-        }
-
-        return new(selectedMessageRow, additionalRow, remaining, notices?.DismissedTeacherName ?? "");
-    }
-
-    private static bool HasInjury(CampusHomeroomNotices notices)
-    {
-        return notices.InjurySeatA != -1 || notices.InjurySeatB != -1;
-    }
-
-    private static int InjuryRow(CampusHomeroomNotices notices)
-    {
-        return notices.InjurySeatA == -1 ? (int)HomeroomMessageRow.OnlySecondInjured
-            : notices.InjurySeatB == -1 ? (int)HomeroomMessageRow.OnlyFirstInjured : (int)HomeroomMessageRow.BothInjured;
-    }
-
-    private static int NewcomerRow(int newcomerSeat)
-    {
-        return newcomerSeat == HomeroomTeacherSeat ? (int)HomeroomMessageRow.NewTeacher : (int)HomeroomMessageRow.Newcomer;
     }
 }

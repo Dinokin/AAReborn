@@ -15,25 +15,18 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     internal const int SecondsPerMinute = 60;
     private const int MillisecondsPerSecond = 1000;
     private const float IdleStaminaFraction = 0.03f;
+    private int[]? _commandCosts;
     private double _elapsed;
     private double _idleElapsed;
     private CampusPeriod? _skipDestination;
-    private int[]? _commandCosts;
 
-    internal CampusPeriod Period
-    {
-        get; private set;
-    }
-    internal bool ScheduledResultShown
-    {
-        get; set;
-    }
+    internal CampusPeriod Period { get; private set; }
+
+    internal bool ScheduledResultShown { get; set; }
+
     internal int ElapsedSeconds => (int)_elapsed;
 
-    internal CampusPeriodCheckpoint CaptureCheckpoint()
-    {
-        return new(_elapsed, _idleElapsed, _skipDestination);
-    }
+    internal CampusPeriodCheckpoint CaptureCheckpoint() => new(_elapsed, _idleElapsed, _skipDestination);
 
     internal void RestoreCheckpoint(CampusPeriodCheckpoint checkpoint, CampusPeriod period)
     {
@@ -86,6 +79,7 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
         int playerSeat = details.PlayerSeat;
         // 448AC0 applies a three-percent capacity cost once per minute.
         _idleElapsed += delta;
+
         if (_idleElapsed >= SecondsPerMinute)
         {
             social.SpendPeriodStamina(playerSeat, (int)(social.StaminaCapacity(playerSeat) * IdleStaminaFraction));
@@ -93,7 +87,7 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
         }
 
         // 4F1340 expires an untimed period only after stamina becomes negative.
-        return social.Stamina(playerSeat) < 0 || _elapsed > 0 && _elapsed >= timing.DeadlineSeconds;
+        return social.Stamina(playerSeat) < 0 || (_elapsed > 0 && _elapsed >= timing.DeadlineSeconds);
     }
 
     internal void AdvanceDuringEncounter(double delta, bool timed)
@@ -116,6 +110,7 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     internal void ChargeConversation(CampusSocialOutcome? outcome, bool timed)
     {
         int playerSeat = details.PlayerSeat;
+
         if (timed || outcome is not { Response: (int)CampusResponse.Accepted } || outcome.InitiatorSeat != playerSeat)
             return;
 
@@ -131,6 +126,7 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     private void ChargeCommand(int action, int seat)
     {
         _commandCosts ??= readMember("jg2p00_00_00", "jg2_00_00_05.lst") is { } costs ? OriginalTableFormat.ReadCommandCosts(costs) : [];
+
         if (CampusSchedule.CommandCost(action, _commandCosts) is { } cost)
             social.SpendPeriodStamina(seat, cost);
     }
@@ -138,6 +134,7 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     internal void ChargeEncounterStyle(EncounterStyle style, CampusEncounterSession session, bool timed)
     {
         int playerSeat = session.Request.ScenePlayerSeat(details.PlayerSeat);
+
         if (timed || social.Stamina(playerSeat) <= 0)
             return;
 
@@ -150,10 +147,7 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
         _skipDestination = CampusSchedule.SkipClassDestination(Period);
     }
 
-    internal CampusPeriod NextPeriod(ClassData details, bool absentFromOuting)
-    {
-        return _skipDestination ?? CampusSchedule.NextPeriod(Period, details.Weekday, details.CycleDay, absentFromOuting);
-    }
+    internal CampusPeriod NextPeriod(ClassData details, bool absentFromOuting) => _skipDestination ?? CampusSchedule.NextPeriod(Period, details.Weekday, details.CycleDay, absentFromOuting);
 
     internal void ClearSkipClass()
     {

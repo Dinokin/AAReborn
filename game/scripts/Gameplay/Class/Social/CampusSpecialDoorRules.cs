@@ -32,8 +32,7 @@ internal static class CampusSpecialDoorRules
             CampusRoom.CampusRoute or CampusRoom.Station => CampusRoom.Station,
             CampusRoom.MaleLockerRoom or CampusRoom.MaleShower => CampusRoom.MaleShower,
             CampusRoom.FemaleLockerRoom or CampusRoom.FemaleShower => CampusRoom.FemaleShower,
-            CampusRoom.OldBuildingFirstFloor or CampusRoom.OldBuildingSecondFloor or CampusRoom.OldBuildingThirdFloor or CampusRoom.Courtyard or CampusRoom.ThirdFloorWalkway or CampusRoom.ArtRoom or CampusRoom.MultipurposeRoom or CampusRoom.JapaneseStyleRoom =>
-                gender == 0 ? CampusRoom.MaleShower : CampusRoom.FemaleShower,
+            CampusRoom.OldBuildingFirstFloor or CampusRoom.OldBuildingSecondFloor or CampusRoom.OldBuildingThirdFloor or CampusRoom.Courtyard or CampusRoom.ThirdFloorWalkway or CampusRoom.ArtRoom or CampusRoom.MultipurposeRoom or CampusRoom.JapaneseStyleRoom => gender == 0 ? CampusRoom.MaleShower : CampusRoom.FemaleShower,
             CampusRoom.MaleRestroom or CampusRoom.FemaleRestroom => room,
             _ => gender == 0 ? CampusRoom.MaleRestroom : CampusRoom.FemaleRestroom
         };
@@ -72,192 +71,14 @@ internal static class CampusSpecialDoorRules
         };
     }
 
-    internal sealed record DoorResponseContext
-    {
-        internal int Love
-        {
-            get;
-            init;
-        } = DefaultNeutralLevel;
-        internal int Like
-        {
-            get;
-            init;
-        } = DefaultNeutralLevel;
-        internal int DislikeLevel
-        {
-            get;
-            init;
-        } = DefaultNeutralLevel;
-        internal int Hate
-        {
-            get;
-            init;
-        } = DefaultNeutralLevel;
-        internal int LoveCount
-        {
-            get; init;
-        }
-        internal int RecipientMoodAxis
-        {
-            get; init;
-        }
-        internal int AmbienceCategory
-        {
-            get;
-            init;
-        } = DefaultAmbienceCategory;
-        internal int Refusals
-        {
-            get; init;
-        }
-        internal int Attempts
-        {
-            get; init;
-        }
-        internal bool ManualPlayer
-        {
-            get; init;
-        }
-        internal bool Grievance
-        {
-            get; init;
-        }
-        internal int InitiatorSociability
-        {
-            get; init;
-        }
-        internal int Virtue
-        {
-            get; init;
-        }
-        internal bool AcceptedConflictFromInitiator
-        {
-            get; init;
-        }
-        internal bool DominantDislike
-        {
-            get; init;
-        }
-        internal bool DominantHate
-        {
-            get; init;
-        }
-        internal bool Lover
-        {
-            get; init;
-        }
-        internal bool ExperiencedPair
-        {
-            get; init;
-        }
-        internal int DaysLovers
-        {
-            get; init;
-        }
-        internal bool HighestLove
-        {
-            get; init;
-        }
-        internal bool KissedInitiator
-        {
-            get; init;
-        }
-        internal bool InitiatorTouchedRecipient
-        {
-            get; init;
-        }
-        internal bool InitiatorHasRecentFirstContactRefusalForRecipient
-        {
-            get; init;
-        }
-        internal byte? OutgoingAgreementEarnedFlag
-        {
-            get; init;
-        }
-        internal byte? IncomingAgreementEarnedFlag
-        {
-            get; init;
-        }
-        internal bool RecipientTeacher
-        {
-            get; init;
-        }
-        internal bool InitiatorTeacher
-        {
-            get; init;
-        }
-        internal bool InitiatorManualPlayer
-        {
-            get; init;
-        }
-        internal int Occupants
-        {
-            get;
-            init;
-        } = DefaultOccupants;
-        internal int CurrentRoomId
-        {
-            get; init;
-        }
-        internal int Compatibility
-        {
-            get; init;
-        }
-        internal bool FemaleWithCycleRiskCodeTwo
-        {
-            get; init;
-        }
-        internal bool BusyPeriod
-        {
-            get; init;
-        }
-        internal bool Morning
-        {
-            get; init;
-        }
-        internal bool RecipientJealousTrait
-        {
-            get; init;
-        }
-        internal bool RecipientViolentTrait
-        {
-            get; init;
-        }
-        internal bool RecipientHasOtherLover
-        {
-            get; init;
-        }
-        internal bool InitiatorHasOtherLover
-        {
-            get; init;
-        }
-        internal bool SingleMinded
-        {
-            get; init;
-        }
-        internal int Orientation
-        {
-            get;
-            init;
-        } = DefaultOrientation;
-        internal bool SameGender
-        {
-            get; init;
-        }
-    }
-
     // 587680 loads 00_10 at +CC. 58CA60 uses its single column for action 102,
     // independently of the ordinary affection (00_07) response table.
     internal static int Score(IReadOnlyList<float> factors, DoorResponseContext context)
     {
         if (factors.Count != ResponseTableRows)
-        {
             throw new ArgumentException("Special-door response table must have 76 rows.", nameof(factors));
-        }
 
-        int baseRow = context.Love == 0 ? 0 : context.Like == 0 ? 1 : context.Love == 1 || context.Like == 1 ? 2 :
-            context.DislikeLevel != 2 ? 3 : context.Hate != 2 ? 4 : 5;
+        int baseRow = context.Love == 0 ? 0 : context.Like == 0 ? 1 : context.Love == 1 || context.Like == 1 ? 2 : context.DislikeLevel != 2 ? 3 : context.Hate != 2 ? 4 : 5;
         float score = (int)factors[baseRow] * factors[AmbienceCategoryRows[Math.Clamp(context.AmbienceCategory, 0, 7)]];
         score *= factors[MoodRows[Math.Clamp(context.RecipientMoodAxis, 0, 8)]];
         int coefficientRow = 22 + Math.Min(3, context.Refusals);
@@ -268,10 +89,9 @@ internal static class CampusSpecialDoorRules
 
         Apply(26, repeatedManualPlayerAttempt);
         Apply(27, context.Grievance);
+
         if ((uint)context.InitiatorSociability <= 4)
-        {
             score *= factors[28 + context.InitiatorSociability];
-        }
 
         bool recipientHasNoLoveTokens = context.LoveCount == 0;
 
@@ -287,15 +107,12 @@ internal static class CampusSpecialDoorRules
         ApplyVirtue(virtue);
 
         Apply(47, context.InitiatorHasRecentFirstContactRefusalForRecipient);
+
         if (context.OutgoingAgreementEarnedFlag is { } received)
-        {
             score *= factors[received == 0 ? 48 : 49];
-        }
 
         if (context.IncomingAgreementEarnedFlag is { } sent)
-        {
             score *= factors[sent == 0 ? 50 : 51];
-        }
 
         bool teacherWithVirtueAboveLow = context.RecipientTeacher && virtue > 1;
 
@@ -303,7 +120,9 @@ internal static class CampusSpecialDoorRules
         bool crowdedRoomWithVirtueAboveNormal = context.Occupants >= 3 && virtue > 2;
 
         Apply(58, crowdedRoomWithVirtueAboveNormal);
-        bool highestVirtueInListedRooms = virtue == 4 && context.CurrentRoomId is (int)CampusRoom.MainGate or (int)CampusRoom.BackStreet or (int)CampusRoom.GymnasiumFront or (int)CampusRoom.CampusRoute or (int)CampusRoom.Rooftop or (int)CampusRoom.CafeteriaFront or (int)CampusRoom.Courtyard or (int)CampusRoom.ThirdFloorWalkway or (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.BallSportsFacility or (int)CampusRoom.MartialArtsHallBack or (int)CampusRoom.MartialArtsHallFront or (int)CampusRoom.Station;
+
+        bool highestVirtueInListedRooms = virtue == 4 &&
+            context.CurrentRoomId is (int)CampusRoom.MainGate or (int)CampusRoom.BackStreet or (int)CampusRoom.GymnasiumFront or (int)CampusRoom.CampusRoute or (int)CampusRoom.Rooftop or (int)CampusRoom.CafeteriaFront or (int)CampusRoom.Courtyard or (int)CampusRoom.ThirdFloorWalkway or (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.BallSportsFacility or (int)CampusRoom.MartialArtsHallBack or (int)CampusRoom.MartialArtsHallFront or (int)CampusRoom.Station;
 
         Apply(59, highestVirtueInListedRooms);
         bool middleCompatibility = context.Compatibility is >= MediumCompatibilityMinimum and <= MediumCompatibilityMaximum;
@@ -315,6 +134,7 @@ internal static class CampusSpecialDoorRules
         bool highVirtueFemaleWithCycleRiskCodeTwo = virtue > 2 && context.FemaleWithCycleRiskCodeTwo;
 
         Apply(62, highVirtueFemaleWithCycleRiskCodeTwo);
+
         if (context.BusyPeriod)
         {
             score *= factors[63];
@@ -325,6 +145,7 @@ internal static class CampusSpecialDoorRules
 
             Apply(67, teacherInitiatorNotManualPlayer);
         }
+
         Apply(68, context.Morning);
         bool highVirtueWithOtherLover = virtue > 2 && !context.Lover && context.RecipientHasOtherLover;
 
@@ -336,8 +157,7 @@ internal static class CampusSpecialDoorRules
 
         Apply(71, singlemindedWithoutFormalLover);
         Apply(72, context.Lover);
-        bool orientationExcludesPairGender = context.Orientation != 2 && (context.Orientation == 0 || !context.SameGender) &&
-            (context.Orientation == 4 || context.SameGender);
+        bool orientationExcludesPairGender = context.Orientation != 2 && (context.Orientation == 0 || !context.SameGender) && (context.Orientation == 4 || context.SameGender);
 
         Apply(73, orientationExcludesPairGender);
         bool leansStraightWithSameGender = context.Orientation == 1 && context.SameGender;
@@ -385,6 +205,7 @@ internal static class CampusSpecialDoorRules
             bool normalVirtueWithNeutralLoveAndLike = virtue == 2 && context.Love == 2 && context.Like == 2;
 
             Apply(38, normalVirtueWithNeutralLoveAndLike);
+
             if (virtue == 3)
             {
                 bool highVirtueWithNeutralLove = context.Love == 2;
@@ -397,6 +218,7 @@ internal static class CampusSpecialDoorRules
 
                 Apply(41, highVirtueWithoutStrongLoveOrLover);
             }
+
             if (virtue == 4)
             {
                 bool highestVirtueWithoutStrongLove = context.Love != 0;
@@ -421,9 +243,7 @@ internal static class CampusSpecialDoorRules
         void Apply(int responseRow, bool condition)
         {
             if (condition)
-            {
                 score *= factors[responseRow];
-            }
         }
     }
 
@@ -433,5 +253,90 @@ internal static class CampusSpecialDoorRules
         int roll = draw() % ResponseLotterySize;
 
         return score > 0 && (score >= GuaranteedResponseChance || roll <= score);
+    }
+
+    internal sealed record DoorResponseContext
+    {
+        internal int Love { get; init; } = DefaultNeutralLevel;
+
+        internal int Like { get; init; } = DefaultNeutralLevel;
+
+        internal int DislikeLevel { get; init; } = DefaultNeutralLevel;
+
+        internal int Hate { get; init; } = DefaultNeutralLevel;
+
+        internal int LoveCount { get; init; }
+
+        internal int RecipientMoodAxis { get; init; }
+
+        internal int AmbienceCategory { get; init; } = DefaultAmbienceCategory;
+
+        internal int Refusals { get; init; }
+
+        internal int Attempts { get; init; }
+
+        internal bool ManualPlayer { get; init; }
+
+        internal bool Grievance { get; init; }
+
+        internal int InitiatorSociability { get; init; }
+
+        internal int Virtue { get; init; }
+
+        internal bool AcceptedConflictFromInitiator { get; init; }
+
+        internal bool DominantDislike { get; init; }
+
+        internal bool DominantHate { get; init; }
+
+        internal bool Lover { get; init; }
+
+        internal bool ExperiencedPair { get; init; }
+
+        internal int DaysLovers { get; init; }
+
+        internal bool HighestLove { get; init; }
+
+        internal bool KissedInitiator { get; init; }
+
+        internal bool InitiatorTouchedRecipient { get; init; }
+
+        internal bool InitiatorHasRecentFirstContactRefusalForRecipient { get; init; }
+
+        internal byte? OutgoingAgreementEarnedFlag { get; init; }
+
+        internal byte? IncomingAgreementEarnedFlag { get; init; }
+
+        internal bool RecipientTeacher { get; init; }
+
+        internal bool InitiatorTeacher { get; init; }
+
+        internal bool InitiatorManualPlayer { get; init; }
+
+        internal int Occupants { get; init; } = DefaultOccupants;
+
+        internal int CurrentRoomId { get; init; }
+
+        internal int Compatibility { get; init; }
+
+        internal bool FemaleWithCycleRiskCodeTwo { get; init; }
+
+        internal bool BusyPeriod { get; init; }
+
+        internal bool Morning { get; init; }
+
+        internal bool RecipientJealousTrait { get; init; }
+
+        internal bool RecipientViolentTrait { get; init; }
+
+        internal bool RecipientHasOtherLover { get; init; }
+
+        internal bool InitiatorHasOtherLover { get; init; }
+
+        internal bool SingleMinded { get; init; }
+
+        internal int Orientation { get; init; } = DefaultOrientation;
+
+        internal bool SameGender { get; init; }
     }
 }

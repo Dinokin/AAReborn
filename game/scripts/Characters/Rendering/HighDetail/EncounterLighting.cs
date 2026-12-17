@@ -1,5 +1,5 @@
-using AAReborn.Gameplay.AI;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
@@ -8,31 +8,6 @@ internal sealed class EncounterLighting
 {
     private const int EveningLightingProfile = 2;
     private const int DayLightingProfile = 1;
-
-    internal int Selector
-    {
-        get;
-    }
-    internal CharacterLightingState Initiator
-    {
-        get;
-    }
-    internal CharacterLightingState Recipient
-    {
-        get;
-    }
-    internal CharacterLightingState Source
-    {
-        get;
-    }
-    private CharacterLightingState OtherCharacter
-    {
-        get;
-    }
-    internal CharacterLightingState Prop
-    {
-        get;
-    }
 
     internal EncounterLighting(CampusPeriod period, bool initiatorIsOriginalSlotZero)
     {
@@ -44,44 +19,34 @@ internal sealed class EncounterLighting
         OtherCharacter = initiatorIsOriginalSlotZero ? Recipient : Initiator;
     }
 
+    internal int Selector { get; }
+
+    internal CharacterLightingState Initiator { get; }
+
+    internal CharacterLightingState Recipient { get; }
+
+    internal CharacterLightingState Source { get; }
+
+    private CharacterLightingState OtherCharacter { get; }
+
+    internal CharacterLightingState Prop { get; }
+
+    internal CharacterLightingBinding InitiatorBinding => new(Initiator, Source);
+
+    internal CharacterLightingBinding RecipientBinding => new(Recipient, Source);
+
+    internal CharacterLightingBinding PropBinding => new(Prop, Source);
+
     // 47A4B6..47A4C8: room IDs do not participate in this choice.
-    internal static int SelectProfile(CampusPeriod period)
-    {
-        return period == CampusPeriod.Evening ? EveningLightingProfile : DayLightingProfile;
-    }
-
-    internal CharacterLightingBinding InitiatorBinding
-    {
-        get
-        {
-            return new(Initiator, Source);
-        }
-    }
-
-    internal CharacterLightingBinding RecipientBinding
-    {
-        get
-        {
-            return new(Recipient, Source);
-        }
-    }
-
-    internal CharacterLightingBinding PropBinding
-    {
-        get
-        {
-            return new(Prop, Source);
-        }
-    }
+    internal static int SelectProfile(CampusPeriod period) => period == CampusPeriod.Evening ? EveningLightingProfile : DayLightingProfile;
 
     internal void Rotate(bool propPresent, Func<int>? draw = null)
     {
         int rotation = (draw ?? CampusRandom.Draw)();
         Source.Rotate(rotation);
         OtherCharacter.CopyOrientationFrom(Source);
+
         if (propPresent)
-        {
             Prop.CopyOrientationFrom(Source);
-        }
     }
 }

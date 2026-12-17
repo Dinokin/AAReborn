@@ -1,43 +1,23 @@
-using AAReborn.Characters.Personalities;
 using AAReborn.Characters.Creator.Rendering;
+using AAReborn.Characters.Personalities;
 
 namespace AAReborn.Characters.Creator;
 
 internal sealed class CreatorHistory
 {
     private const int MaximumUndoEntries = 60;
-    private readonly List<CreatorDocument> _undo = [];
     private readonly List<CreatorDocument> _redo = [];
-    private CreatorDocument _saved = null!;
+    private readonly List<CreatorDocument> _undo = [];
     private CreatorDocument? _gesture;
-    internal CreatorDocument Document
-    {
-        get;
-        private set;
-    } = null!;
-    internal bool CanUndo
-    {
-        get
-        {
-            return _undo.Count > 0 || (_gesture is not null && !Same(_gesture, Document));
-        }
-    }
+    private CreatorDocument _saved = null!;
 
-    internal bool CanRedo
-    {
-        get
-        {
-            return _redo.Count > 0 && (_gesture is null || Same(_gesture, Document));
-        }
-    }
+    internal CreatorDocument Document { get; private set; } = null!;
 
-    internal bool Dirty
-    {
-        get
-        {
-            return !Same(Document, _saved);
-        }
-    }
+    internal bool CanUndo => _undo.Count > 0 || (_gesture is not null && !Same(_gesture, Document));
+
+    internal bool CanRedo => _redo.Count > 0 && (_gesture is null || Same(_gesture, Document));
+
+    internal bool Dirty => !Same(Document, _saved);
 
     internal void Load(CreatorDocument document)
     {
@@ -62,15 +42,12 @@ internal sealed class CreatorHistory
     internal void EndGesture()
     {
         if (_gesture is not { } before)
-        {
             return;
-        }
 
         _gesture = null;
+
         if (!Same(before, Document))
-        {
             RecordUndoSnapshot(before);
-        }
     }
 
     internal void Change(Action<CreatorDocument> change)
@@ -81,12 +58,12 @@ internal sealed class CreatorHistory
 
             return;
         }
-        var before = Document.Clone();
+
+        CreatorDocument before = Document.Clone();
         change(Document);
+
         if (Same(before, Document))
-        {
             return;
-        }
 
         RecordUndoSnapshot(before);
     }
@@ -94,10 +71,9 @@ internal sealed class CreatorHistory
     private void RecordUndoSnapshot(CreatorDocument before)
     {
         _undo.Add(before);
+
         if (_undo.Count > MaximumUndoEntries)
-        {
             _undo.RemoveAt(0);
-        }
 
         _redo.Clear();
     }
@@ -108,7 +84,7 @@ internal sealed class CreatorHistory
             return;
 
         EndGesture();
-        var before = Document.Clone();
+        CreatorDocument before = Document.Clone();
         before.CoverStyle = previousStyle;
         before.Cover = previousCover;
         before.Portrait = previousPortrait;
@@ -118,10 +94,9 @@ internal sealed class CreatorHistory
     internal void Undo()
     {
         EndGesture();
+
         if (!CanUndo)
-        {
             return;
-        }
 
         CreatorDocument redoSnapshot = Document.Clone();
         _redo.Add(redoSnapshot);
@@ -133,10 +108,9 @@ internal sealed class CreatorHistory
     internal void Redo()
     {
         EndGesture();
+
         if (!CanRedo)
-        {
             return;
-        }
 
         CreatorDocument undoSnapshot = Document.Clone();
         _undo.Add(undoSnapshot);
@@ -147,15 +121,8 @@ internal sealed class CreatorHistory
 
     private static bool Same(CreatorDocument a, CreatorDocument b)
     {
-        bool SameItem((CreatorItem Item, string Label) item)
-        {
-            return a.GetItem(item.Item) == b.GetItem(item.Item);
-        }
+        bool SameItem((CreatorItem Item, string Label) item) => a.GetItem(item.Item) == b.GetItem(item.Item);
 
-        return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description &&
-        a.CoverStyle == b.CoverStyle &&
-        a.EmbedCharacterAssets == b.EmbedCharacterAssets && ReferenceEquals(a.EmbeddedAssets, b.EmbeddedAssets) &&
-        a.Cover.AsSpan().SequenceEqual(b.Cover) && a.Portrait.AsSpan().SequenceEqual(b.Portrait) &&
-        a.HasSameLooks(b) && a.HasSamePrograms(b) && CreatorPersonality.Items.All(SameItem);
+        return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description && a.CoverStyle == b.CoverStyle && a.EmbedCharacterAssets == b.EmbedCharacterAssets && ReferenceEquals(a.EmbeddedAssets, b.EmbeddedAssets) && a.Cover.AsSpan().SequenceEqual(b.Cover) && a.Portrait.AsSpan().SequenceEqual(b.Portrait) && a.HasSameLooks(b) && a.HasSamePrograms(b) && CreatorPersonality.Items.All(SameItem);
     }
 }

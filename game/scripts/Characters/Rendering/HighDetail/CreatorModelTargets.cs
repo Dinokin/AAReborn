@@ -7,24 +7,11 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal sealed class CreatorModelTargets
 {
-    internal sealed record BakedPose(Node3D Attachment, IReadOnlyDictionary<string, Transform3D> Frames);
-    private readonly record struct FrameSpace(string? Parent, bool Wrapped);
-    private readonly record struct BoneSpace(Basis BindAxes, AauSliderTransform? Adjustment);
-    private readonly record struct ModelPose(CharacterRig? Rig, BakedPose? Baked, XxFrame Root);
-    private sealed record Catalog(string[] Frames, string[] Bones, IReadOnlyDictionary<string, string[]> MaterialsByFrame)
-    {
-        internal required Dictionary<string, FrameSpace> FrameSpaces { get; init; }
-        internal required Dictionary<string, BoneSpace> BoneSpaces { get; init; }
-    }
+    private readonly BakedPose? _baked;
+    private readonly Lazy<Catalog> _catalog;
 
     private readonly CharacterRig? _rig;
-    private readonly BakedPose? _baked;
     private readonly Basis _rootCorrection;
-    private readonly Lazy<Catalog> _catalog;
-    internal string Model { get; }
-    internal string[] Frames => _catalog.Value.Frames;
-    internal string[] Bones => _catalog.Value.Bones;
-    internal IReadOnlyDictionary<string, string[]> MaterialsByFrame => _catalog.Value.MaterialsByFrame;
 
     private CreatorModelTargets(string filename, XxFrame root, XxMaterial[] table, ModelPose pose)
     {
@@ -32,58 +19,70 @@ internal sealed class CreatorModelTargets
         _rig = pose.Rig;
         _baked = pose.Baked;
         _rootCorrection = pose.Root.AauTransformParent ? pose.Root.Transform.Basis.Inverse() : Basis.Identity;
-        _catalog = new(() => Read(root, table, pose.Root), LazyThreadSafetyMode.None);
+        _catalog = new Lazy<Catalog>(() => Read(root, table, pose.Root), LazyThreadSafetyMode.None);
     }
 
-    internal static CreatorModelTargets Defer(XxModel model, CharacterRig? rig, XxFrame? renderedRoot = null, BakedPose? baked = null)
-    {
-        return new(model.Name, model.Root, model.Materials, new(rig, baked, renderedRoot ?? model.Root));
-    }
+    internal string Model { get; }
+    internal string[] Frames => _catalog.Value.Frames;
+    internal string[] Bones => _catalog.Value.Bones;
+    internal IReadOnlyDictionary<string, string[]> MaterialsByFrame => _catalog.Value.MaterialsByFrame;
+
+    internal static CreatorModelTargets Defer(XxModel model, CharacterRig? rig, XxFrame? renderedRoot = null, BakedPose? baked = null) => new(model.Name, model.Root, model.Materials, new ModelPose(rig, baked, renderedRoot ?? model.Root));
 
     internal CreatorRuleTarget? Resolve(AauModelRule rule)
     {
         string name = rule.Frame;
         int joint = _rig?.Find(name) ?? -1;
+
         if (_rig is not null && joint < 0)
             return null;
+
         if (rule.Kind == AauModelRuleKind.Bone)
         {
-            if (!_catalog.Value.BoneSpaces.TryGetValue(name, out var bone) || rule.Model.Length == 0 && bone.Adjustment?.IncludesWildcard != true)
+            if (!_catalog.Value.BoneSpaces.TryGetValue(name, out BoneSpace bone) || (rule.Model.Length == 0 && bone.Adjustment?.IncludesWildcard != true))
                 return null;
 
             var offset = new Transform3D(bone.BindAxes, bone.BindAxes * (bone.Adjustment?.Transform.Origin ?? Vector3.Zero));
+
             if (_rig is not null)
-                return new(_rig.Skeleton, joint, joint, offset);
-            if (_baked is not null && _baked.Frames.TryGetValue(name, out var bakedBone))
-                return new(_baked.Attachment, -1, -1, bakedBone * offset);
+                return new CreatorRuleTarget(_rig.Skeleton, joint, joint, offset);
+
+            if (_baked is not null && _baked.Frames.TryGetValue(name, out Transform3D bakedBone))
+                return new CreatorRuleTarget(_baked.Attachment, -1, -1, bakedBone * offset);
 
             return null;
         }
-        if (rule.Kind != AauModelRuleKind.Frame || !_catalog.Value.FrameSpaces.TryGetValue(name, out var frame))
+
+        if (rule.Kind != AauModelRuleKind.Frame || !_catalog.Value.FrameSpaces.TryGetValue(name, out FrameSpace frame))
             return null;
 
         if (_rig is not null)
         {
-            var skeleton = _rig.Skeleton;
+            CharacterSkeleton skeleton = _rig.Skeleton;
             int adjusted = joint;
+
             if (frame.Wrapped)
             {
                 adjusted = skeleton.GetBoneParent(joint);
+
                 if (adjusted < 0 || adjusted != _rig.Find("artf_" + name))
                     return null;
             }
+
             int parent = skeleton.GetBoneParent(adjusted);
+
             if (frame.Parent is not null && parent != _rig.Find(frame.Parent))
                 return null;
 
-            return parent < 0 ? new(skeleton, joint, adjusted, new(_rootCorrection, Vector3.Zero)) { WrappedRoot = frame.Wrapped } : new(skeleton, joint, parent, Transform3D.Identity);
+            return parent < 0 ? new CreatorRuleTarget(skeleton, joint, adjusted, new Transform3D(_rootCorrection, Vector3.Zero)) { WrappedRoot = frame.Wrapped } : new CreatorRuleTarget(skeleton, joint, parent, Transform3D.Identity);
         }
-        if (_baked is null || !_baked.Frames.TryGetValue(name, out var posed))
+
+        if (_baked is null || !_baked.Frames.TryGetValue(name, out Transform3D posed))
             return null;
 
-        var axes = frame.Parent is not null ? _baked.Frames[frame.Parent].Basis : _baked.Frames[frame.Wrapped ? "artf_" + name : name].Basis * _rootCorrection;
+        Basis axes = frame.Parent is not null ? _baked.Frames[frame.Parent].Basis : _baked.Frames[frame.Wrapped ? "artf_" + name : name].Basis * _rootCorrection;
 
-        return new(_baked.Attachment, -1, -1, new(axes, posed.Origin));
+        return new CreatorRuleTarget(_baked.Attachment, -1, -1, new Transform3D(axes, posed.Origin));
     }
 
     private static Catalog Read(XxFrame root, XxMaterial[] table, XxFrame renderedRoot)
@@ -95,32 +94,31 @@ internal sealed class CreatorModelTargets
         var boneSpaces = new Dictionary<string, BoneSpace>(StringComparer.Ordinal);
         Visit(root, null, false, false);
 
-        var materialsByFrame = materials.ToDictionary(static pair => pair.Key,
-            static pair => pair.Value.ToArray(), StringComparer.Ordinal);
+        var materialsByFrame = materials.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToArray(), StringComparer.Ordinal);
 
-        return new([.. frames], [.. bones], materialsByFrame)
-        {
-            FrameSpaces = frameSpaces,
-            BoneSpaces = boneSpaces
-        };
+        return new Catalog([.. frames], [.. bones], materialsByFrame) { FrameSpaces = frameSpaces, BoneSpaces = boneSpaces };
 
         void Visit(XxFrame frame, string? parent, bool wrapped, bool rendered)
         {
             rendered |= ReferenceEquals(frame, renderedRoot);
+
             if (!frame.AauTransformParent)
             {
                 frames.Add(frame.Name);
+
                 if (rendered)
-                    frameSpaces.TryAdd(frame.Name, new(parent, wrapped));
+                    frameSpaces.TryAdd(frame.Name, new FrameSpace(parent, wrapped));
             }
 
-            foreach (var bone in frame.Bones)
+            foreach (XxBone bone in frame.Bones)
             {
                 bones.Add(bone.Name);
+
                 if (rendered)
                 {
                     var adjustment = AauSliderTransform.ForBone(frame.Bones, bone.Name);
                     var space = new BoneSpace(bone.Bind.Basis, adjustment);
+
                     if (adjustment?.IncludesWildcard == true)
                         boneSpaces[bone.Name] = space;
                     else
@@ -128,22 +126,34 @@ internal sealed class CreatorModelTargets
                 }
             }
 
-            foreach (var surface in frame.Surfaces)
+            foreach (XxSurface surface in frame.Surfaces)
             {
                 if (surface.MaterialIndex < 0)
                     continue;
 
-                if (!materials.TryGetValue(frame.Name, out var names))
+                if (!materials.TryGetValue(frame.Name, out HashSet<string>? names))
                 {
-                    names = new(StringComparer.Ordinal);
+                    names = new HashSet<string>(StringComparer.Ordinal);
                     materials.Add(frame.Name, names);
                 }
+
                 names.Add(table[surface.MaterialIndex].Name);
             }
 
-            foreach (var child in frame.Children)
+            foreach (XxFrame child in frame.Children)
                 Visit(child, !rendered || frame.AauTransformParent ? parent : frame.Name, frame.AauTransformParent, rendered);
         }
+    }
+
+    internal sealed record BakedPose(Node3D Attachment, IReadOnlyDictionary<string, Transform3D> Frames);
+    private readonly record struct FrameSpace(string? Parent, bool Wrapped);
+    private readonly record struct BoneSpace(Basis BindAxes, AauSliderTransform? Adjustment);
+    private readonly record struct ModelPose(CharacterRig? Rig, BakedPose? Baked, XxFrame Root);
+
+    private sealed record Catalog(string[] Frames, string[] Bones, IReadOnlyDictionary<string, string[]> MaterialsByFrame)
+    {
+        internal required Dictionary<string, FrameSpace> FrameSpaces { get; init; }
+        internal required Dictionary<string, BoneSpace> BoneSpaces { get; init; }
     }
 }
 
@@ -155,62 +165,69 @@ internal sealed record CreatorRuleAdjustment(AauSrt Baseline, AauSrt Factors, Aa
 
 internal sealed record CreatorRuleTarget(Node3D Anchor, int Joint, int AxesJoint, Transform3D Offset)
 {
-    internal CreatorRuleAdjustment Adjustment { private get; set; } = null!;
-    internal bool WrappedRoot { private get; init; }
-    private AauSliderTransform? _unboundSkin;
     private AauSrt _appliedDelta;
     private Vector3 _bindTranslation;
+    private AauSliderTransform? _unboundSkin;
+    internal CreatorRuleAdjustment Adjustment { private get; set; } = null!;
+    internal bool WrappedRoot { private get; init; }
     internal Vector3 Rotation => Adjustment.Baseline.Rotation;
     internal Vector3 TranslationFactors => Adjustment.Factors.Translation;
     internal bool IsValid => GodotObject.IsInstanceValid(Anchor) && Anchor.IsInsideTree();
 
     internal bool PreviewDelta(AauSrt delta, bool wildcardFrame = false)
     {
-        if ((Adjustment.ScopedModel.Length == 0 && !wildcardFrame) || Anchor is not Skeleton3D skeleton || !IsValid)
+        if ((Adjustment.ScopedModel.Length == 0 && !wildcardFrame) || Anchor is not CharacterSkeleton skeleton || !IsValid)
             return false;
 
         bool frame = Adjustment.Kind == AauModelRuleKind.Frame;
-        var binding = Adjustment.ModelBinding;
-        var figure = Adjustment.FigureBinding;
+        AauSliderTransform? binding = Adjustment.ModelBinding;
+        AauSliderTransform? figure = Adjustment.FigureBinding;
+
         if (binding?.HasSlots != true && figure?.HasSlots != true)
         {
             if (frame)
                 return false;
 
             _unboundSkin ??= BindSkin(skeleton);
+
             if (!_unboundSkin.HasSlots)
                 return false;
 
             binding = _unboundSkin;
         }
+
         if (_appliedDelta == delta)
             return true;
 
         _appliedDelta = delta;
-        var baseline = Adjustment.Baseline;
-        var translation = delta.Translation * Adjustment.Factors.Translation;
+        AauSrt baseline = Adjustment.Baseline;
+        Vector3 translation = delta.Translation * Adjustment.Factors.Translation;
         var effective = new AauSrt(baseline.Scale + delta.Scale * Adjustment.Factors.Scale, baseline.Rotation + delta.Rotation, baseline.Translation + translation);
-        var modifier = effective.Transform(frame);
+        Transform3D modifier = effective.Transform(frame);
         binding?.Update(modifier);
         figure?.Update(modifier);
+
         if (!frame)
             _bindTranslation = Offset.Basis * translation;
 
         return true;
     }
 
-    private AauSliderTransform BindSkin(Skeleton3D skeleton)
+    private AauSliderTransform BindSkin(CharacterSkeleton skeleton)
     {
         var binding = new AauSliderTransform(Transform3D.Identity);
-        foreach (var mesh in CharacterModel.Meshes(skeleton.GetParent()))
+
+        foreach (MeshInstance3D mesh in CharacterModel.Meshes(skeleton.GetParent()))
         {
-            if (mesh is not OrderedCharacterMesh { CreatorRuleModel: { } filename, Skin: { } skin } || !Path.GetFileNameWithoutExtension(filename.AsSpan()).SequenceEqual(Adjustment.ScopedModel) || mesh.GetNodeOrNull<Skeleton3D>(mesh.Skeleton) != skeleton)
+            if (mesh is not OrderedCharacterMesh { CreatorRuleModel: { } filename, Skin: { } skin } || !Path.GetFileNameWithoutExtension(filename.AsSpan()).SequenceEqual(Adjustment.ScopedModel) || mesh.GetNodeOrNull<CharacterSkeleton>(mesh.Skeleton) != skeleton)
                 continue;
 
             // The last skin slot is the mesh frame fallback and has no authored XX bind.
             for (int index = 0, end = skin.GetBindCount() - 1; index < end; index++)
+            {
                 if (skin.GetBindBone(index) == Joint)
                     binding.AddBind(skin, index, skin.GetBindPose(index));
+            }
         }
 
         return binding;
@@ -218,12 +235,12 @@ internal sealed record CreatorRuleTarget(Node3D Anchor, int Joint, int AxesJoint
 
     internal Transform3D GetPose()
     {
-        if (Anchor is not Skeleton3D skeleton)
+        if (Anchor is not CharacterSkeleton skeleton)
             return Anchor.GlobalTransform * Offset;
 
-        var jointPose = skeleton.GetBoneGlobalPose(Joint);
-        var axes = AxesJoint == Joint ? jointPose.Basis : skeleton.GetBoneGlobalPose(AxesJoint).Basis;
-        var correction = WrappedRoot && Adjustment.ModelBinding is { } wrapper ? wrapper.Transform.Basis.Inverse() : Offset.Basis;
+        Transform3D jointPose = skeleton.GetBoneGlobalPose(Joint);
+        Basis axes = AxesJoint == Joint ? jointPose.Basis : skeleton.GetBoneGlobalPose(AxesJoint).Basis;
+        Basis correction = WrappedRoot && Adjustment.ModelBinding is { } wrapper ? wrapper.Transform.Basis.Inverse() : Offset.Basis;
 
         return Anchor.GlobalTransform * new Transform3D(axes * correction, jointPose * (Offset.Origin + _bindTranslation));
     }

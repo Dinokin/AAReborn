@@ -43,22 +43,27 @@ internal static partial class AauTriggerInterpreter
         var binder = new Binder(globals, supports);
         var skipped = new List<string>();
         AauBindingFailure failure = AauBindingFailure.None;
-        string detail = "";
+        var detail = "";
+
         foreach (AauTrigger trigger in module.Triggers)
         {
             var slots = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (int index = 0; index < trigger.Locals.Count; index++)
+
+            for (var index = 0; index < trigger.Locals.Count; index++)
                 slots.TryAdd(trigger.Locals[index].Name, index);
 
             binder.Check(trigger, slots);
+
             switch (binder.Failure)
             {
                 case AauBindingFailure.None:
-                    triggers.Add(new(trigger, globals, slots, Lower(trigger.Actions)));
+                    triggers.Add(new AauBoundTrigger(trigger, globals, slots, Lower(trigger.Actions)));
+
                     break;
                 case AauBindingFailure.UndefinedVariable:
                     // AA2Unlimited marks just the trigger with the unresolved reference as broken.
                     skipped.Add(binder.Detail);
+
                     break;
                 default:
                     if (binder.Failure > failure)
@@ -66,17 +71,18 @@ internal static partial class AauTriggerInterpreter
                         failure = binder.Failure;
                         detail = binder.Detail;
                     }
+
                     break;
             }
         }
 
         if (failure != AauBindingFailure.None)
-            return new([], failure, detail);
+            return new AauBindingResult([], failure, detail);
 
         if (triggers.Count == 0 && skipped.Count != 0)
             failure = AauBindingFailure.UndefinedVariable;
 
-        return new(triggers, failure, string.Join(", ", skipped));
+        return new AauBindingResult(triggers, failure, string.Join(", ", skipped));
     }
 
     internal static void Execute(AauBoundTrigger trigger, AauInvocation invocation)
@@ -86,10 +92,10 @@ internal static partial class AauTriggerInterpreter
 
     private sealed class Binder(IDictionary<string, AauValue> globals, Func<AauOperationKey, bool> supports)
     {
-        private AauTrigger _trigger = null!;
-        private IReadOnlyDictionary<string, int> _slots = null!;
-        private AauAction? _precedingAction;
         private bool _hasJump;
+        private AauAction? _precedingAction;
+        private IReadOnlyDictionary<string, int> _slots = null!;
+        private AauTrigger _trigger = null!;
         internal AauBindingFailure Failure { get; private set; }
         internal string Detail { get; private set; } = "";
 
@@ -101,8 +107,9 @@ internal static partial class AauTriggerInterpreter
             _slots = slots;
             _precedingAction = null;
             _hasJump = ContainsJump(trigger.Actions);
+
             foreach (AauEventBinding binding in trigger.Events)
-                CheckOperation(new(AauOperationKind.Event, AauValueKind.Invalid, binding.Id), binding.Parameters);
+                CheckOperation(new AauOperationKey(AauOperationKind.Event, AauValueKind.Invalid, binding.Id), binding.Parameters);
 
             foreach (AauVariable local in trigger.Locals)
             {
@@ -116,10 +123,11 @@ internal static partial class AauTriggerInterpreter
         private void CheckActions(IReadOnlyList<AauAction> actions)
         {
             AauAction? previous = null;
+
             foreach (AauAction action in actions)
             {
                 _precedingAction = previous;
-                CheckOperation(new(AauOperationKind.Action, AauValueKind.Invalid, action.Id), action.Parameters);
+                CheckOperation(new AauOperationKey(AauOperationKind.Action, AauValueKind.Invalid, action.Id), action.Parameters);
                 CheckActions(action.Children);
                 previous = action;
             }
@@ -127,21 +135,23 @@ internal static partial class AauTriggerInterpreter
 
         private void CheckExpression(AauExpression expression)
         {
-            CheckOperation(new(AauOperationKind.Expression, expression.Type, expression.Id), expression.Parameters);
+            CheckOperation(new AauOperationKey(AauOperationKind.Expression, expression.Type, expression.Id), expression.Parameters);
+
             switch ((AauStructuralExpression)expression.Id)
             {
                 case AauStructuralExpression.Constant:
                     if (expression.Constant.Type != expression.Type)
                         Reject(AauBindingFailure.InvalidProgram, "Literal type mismatch.");
+
                     break;
                 case AauStructuralExpression.NamedConstant:
                     if (AauOperationCatalog.NamedConstant(expression.Type, expression.Selector).Type == AauValueKind.Invalid)
                         Reject(AauBindingFailure.InvalidProgram, $"Unknown named constant {expression.Type} {expression.Selector}.");
+
                     break;
                 case AauStructuralExpression.Variable:
                     CheckVariable(expression);
-                    break;
-                default:
+
                     break;
             }
         }
@@ -149,6 +159,7 @@ internal static partial class AauTriggerInterpreter
         private void CheckVariable(AauExpression expression)
         {
             AauValueKind type;
+
             if (globals.TryGetValue(expression.Variable, out AauValue global))
             {
                 type = global.Type;
@@ -160,6 +171,7 @@ internal static partial class AauTriggerInterpreter
             else
             {
                 Reject(AauBindingFailure.UndefinedVariable, expression.Variable);
+
                 return;
             }
 
@@ -174,16 +186,20 @@ internal static partial class AauTriggerInterpreter
                 CheckExpression(parameter);
 
             AauValueKind[]? expected = AauOperationCatalog.Parameters(operation);
+
             if (expected == null)
             {
                 Reject(AauBindingFailure.UnknownOperation, operation.ToString());
+
                 return;
             }
 
             CheckAvailability(operation, parameters);
+
             if (parameters.Count != expected.Length)
             {
                 Reject(AauBindingFailure.InvalidProgram, $"{operation} expects {expected.Length} operands.");
+
                 return;
             }
 
@@ -193,6 +209,7 @@ internal static partial class AauTriggerInterpreter
                     Reject(AauBindingFailure.InvalidProgram, "Assignment requires a variable.");
 
                 CheckType(AauOperationCatalog.ResultType(parameters[0]), parameters[1]);
+
                 if ((AauActionOpcode)operation.Id == AauActionOpcode.For)
                 {
                     CheckType(AauValueKind.Integer, parameters[0]);
@@ -202,7 +219,7 @@ internal static partial class AauTriggerInterpreter
                 return;
             }
 
-            for (int index = 0; index < expected.Length; index++)
+            for (var index = 0; index < expected.Length; index++)
                 CheckType(expected[index], parameters[index]);
         }
 
@@ -220,18 +237,22 @@ internal static partial class AauTriggerInterpreter
                 case (AauOperationKind.Expression, AauValueKind.Integer, (int)AauIntegerOpcode.CallLuaIntFunction):
                     if (parameters is not [var definition] || !SupportsManagedCall(operation, definition) || !supports(operation))
                         Reject(AauBindingFailure.Lua, AauOperationCatalog.Name(operation));
+
                     return;
                 case (AauOperationKind.Expression, AauValueKind.Boolean, (int)AauBooleanOpcode.CallLuaBoolFunction):
                 case (AauOperationKind.Expression, AauValueKind.Float, (int)AauFloatOpcode.CallLuaFloatFunction):
                 case (AauOperationKind.Expression, AauValueKind.String, (int)AauStringOpcode.CallLuaStringFunction):
                     Reject(AauBindingFailure.Lua, AauOperationCatalog.Name(operation));
+
                     return;
                 case (AauOperationKind.Action, _, (int)AauActionOpcode.SetPose):
                 case (AauOperationKind.Expression, AauValueKind.Boolean, (int)AauBooleanOpcode.PoseExists):
                     Reject(AauBindingFailure.Poser, AauOperationCatalog.Name(operation));
+
                     return;
                 case var _ when AauOperationCatalog.OriginalEngineReason(operation) is { } reason:
                     Reject(AauBindingFailure.OriginalEngine, reason);
+
                     return;
                 case (AauOperationKind.Action, _, >= (int)AauActionOpcode.Assign and <= (int)AauActionOpcode.For):
                 case (AauOperationKind.Action, _, (int)AauActionOpcode.EndExecution or (int)AauActionOpcode.ConditionalEndExecution):
@@ -243,6 +264,7 @@ internal static partial class AauTriggerInterpreter
                 default:
                     if (!supports(operation))
                         Reject(AauBindingFailure.UnavailableOperation, $"{operation}: {AauOperationCatalog.Name(operation)}");
+
                     return;
             }
         }
@@ -250,6 +272,7 @@ internal static partial class AauTriggerInterpreter
         private bool SupportsManagedCall(AauOperationKey operation, AauExpression definition)
         {
             definition = CallHead(definition);
+
             if (definition is { Type: AauValueKind.String, Id: (int)AauStructuralExpression.Variable } && !globals.ContainsKey(definition.Variable) && _slots.TryGetValue(definition.Variable, out int slot))
             {
                 if (!_hasJump && _precedingAction is { Id: (int)AauActionOpcode.Assign, Parameters: [var assigned, var assignment], Children.Count: 0 } && assigned.Variable == definition.Variable)
@@ -258,8 +281,7 @@ internal static partial class AauTriggerInterpreter
                     definition = CallHead(_trigger.Locals[slot].Default);
             }
 
-            return definition is { Type: AauValueKind.String, Id: (int)AauStructuralExpression.Constant } &&
-                AauModuleCompatibility.SupportsCall(operation, definition.Constant.String);
+            return definition is { Type: AauValueKind.String, Id: (int)AauStructuralExpression.Constant } && AauModuleCompatibility.SupportsCall(operation, definition.Constant.String);
         }
 
         private static AauExpression CallHead(AauExpression definition)
@@ -272,19 +294,20 @@ internal static partial class AauTriggerInterpreter
 
         private static bool ContainsJump(IReadOnlyList<AauAction> actions)
         {
-            foreach (var action in actions)
+            foreach (AauAction action in actions)
+            {
                 if (action.Id == (int)AauActionOpcode.JumpIf || ContainsJump(action.Children))
                     return true;
+            }
 
             return false;
         }
 
         private static bool WritesVariable(IReadOnlyList<AauAction> actions, string name)
         {
-            foreach (var action in actions)
+            foreach (AauAction action in actions)
             {
-                if (((AauActionOpcode)action.Id is AauActionOpcode.Assign or AauActionOpcode.For && action.Parameters.Count > 0 && action.Parameters[0].Variable == name) ||
-                    WritesVariable(action.Children, name))
+                if (((AauActionOpcode)action.Id is AauActionOpcode.Assign or AauActionOpcode.For && action.Parameters.Count > 0 && action.Parameters[0].Variable == name) || WritesVariable(action.Children, name))
                     return true;
             }
 
@@ -307,24 +330,28 @@ internal static partial class AauTriggerInterpreter
 
         internal void Run()
         {
-            for (int index = 0; index < _locals.Length; index++)
+            for (var index = 0; index < _locals.Length; index++)
             {
                 _locals[index] = Evaluate(bound.Trigger.Locals[index].Default);
+
                 if (_locals[index].Type == AauValueKind.Invalid)
                     return;
             }
 
-            for (int ip = 0; (uint)ip < bound.Instructions.Count; ip++)
+            for (var ip = 0; (uint)ip < bound.Instructions.Count; ip++)
             {
                 invocation.Budget.Consume();
                 AauAction action = bound.Instructions[ip];
+
                 if ((AauActionOpcode)action.Id == AauActionOpcode.Assign)
                 {
                     Assign(action.Parameters[0].Variable, Evaluate(action.Parameters[1]));
+
                     continue;
                 }
 
                 AauValue[]? operands = Arguments(action.Parameters);
+
                 if (operands == null)
                     continue;
 
@@ -333,15 +360,18 @@ internal static partial class AauTriggerInterpreter
                     case AauActionOpcode.JumpIf:
                         if (operands[1].Boolean)
                             ip = unchecked(ip + operands[0].Integer);
+
                         break;
                     case AauActionOpcode.EndExecution:
                         return;
                     case AauActionOpcode.ConditionalEndExecution:
                         if (operands[0].Boolean)
                             return;
+
                         break;
                     default:
                         invocation.Action(action.Id, operands);
+
                         break;
                 }
             }
@@ -358,6 +388,7 @@ internal static partial class AauTriggerInterpreter
         private AauValue Evaluate(AauExpression expression)
         {
             invocation.Budget.Consume();
+
             switch ((AauStructuralExpression)expression.Id)
             {
                 case AauStructuralExpression.Constant:
@@ -366,29 +397,25 @@ internal static partial class AauTriggerInterpreter
                     return bound.Globals.TryGetValue(expression.Variable, out AauValue global) ? global : _locals[bound.LocalSlots[expression.Variable]];
                 case AauStructuralExpression.NamedConstant:
                     return AauOperationCatalog.NamedConstant(expression.Type, expression.Selector);
-                default:
-                    break;
             }
 
             if (expression.Type == AauValueKind.Boolean)
-            {
                 switch ((AauBooleanOpcode)expression.Id)
                 {
                     case AauBooleanOpcode.And:
-                        return new(Evaluate(expression.Parameters[0]).Boolean && Evaluate(expression.Parameters[1]).Boolean);
+                        return new AauValue(Evaluate(expression.Parameters[0]).Boolean && Evaluate(expression.Parameters[1]).Boolean);
                     case AauBooleanOpcode.Or:
-                        return new(Evaluate(expression.Parameters[0]).Boolean || Evaluate(expression.Parameters[1]).Boolean);
-                    default:
-                        break;
+                        return new AauValue(Evaluate(expression.Parameters[0]).Boolean || Evaluate(expression.Parameters[1]).Boolean);
                 }
-            }
 
             AauValue[]? operands = Arguments(expression.Parameters);
+
             if (operands == null)
                 return default;
 
             var operation = new AauOperationKey(AauOperationKind.Expression, expression.Type, expression.Id);
-            var primitive = AauPrimitiveOperations.Find(operation);
+            Func<AauValue[], AauValue>? primitive = AauPrimitiveOperations.Find(operation);
+
             return primitive != null ? primitive(operands) : invocation.Expression(operation, operands);
         }
 
@@ -398,22 +425,27 @@ internal static partial class AauTriggerInterpreter
                 return [];
 
             var operands = new AauValue[expressions.Count];
-            for (int index = 0; index < operands.Length; index++)
+
+            for (var index = 0; index < operands.Length; index++)
             {
-                var expression = expressions[index];
+                AauExpression expression = expressions[index];
                 AauValue result = Evaluate(expression);
+
                 if (result.Type == AauValueKind.Invalid)
                     return null;
 
                 // SetVar copies the complete Value separately. Function handlers read the member named by their parameter.
                 AauValueKind operandType = AauOperationCatalog.ResultType(expression);
-                operands[index] = result.Type == operandType ? result : operandType switch
-                {
-                    AauValueKind.Integer => new(result.Integer),
-                    AauValueKind.Boolean => new(result.Boolean),
-                    AauValueKind.Float => new(result.Float),
-                    _ => throw new InvalidOperationException($"Cannot read a {result.Type} payload as {operandType}.")
-                };
+
+                operands[index] = result.Type == operandType
+                    ? result
+                    : operandType switch
+                    {
+                        AauValueKind.Integer => new AauValue(result.Integer),
+                        AauValueKind.Boolean => new AauValue(result.Boolean),
+                        AauValueKind.Float => new AauValue(result.Float),
+                        _ => throw new InvalidOperationException($"Cannot read a {result.Type} payload as {operandType}.")
+                    };
             }
 
             return operands;

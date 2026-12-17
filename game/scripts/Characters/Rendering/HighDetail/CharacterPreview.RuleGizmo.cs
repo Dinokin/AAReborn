@@ -5,20 +5,21 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {
-    private ModelRuleGizmo? _ruleGizmo;
-    private CreatorRuleTarget? _gizmoTarget;
-    private CreatorRuleTarget? _mirrorDragTarget;
-    private List<CreatorRuleTarget>? _wildcardSources;
-    private List<CreatorRuleTarget>? _wildcardOpposites;
-    private Func<CreatorRuleTarget?>? _renderMirroredPair;
-    private ModelRuleTool _gizmoTool;
     private Vector3 _dragDelta;
     private bool _dragDeltaPending;
-    private AauSrt _poseDelta;
-    private bool _hasPoseDelta;
-    private bool _previewedJoint;
     private int? _dragTouch;
     private Vector2? _editorHoverPoint;
+    private CreatorRuleTarget? _gizmoTarget;
+    private ModelRuleTool _gizmoTool;
+    private bool _hasPoseDelta;
+    private CreatorRuleTarget? _mirrorDragTarget;
+    private AauSrt _poseDelta;
+    private bool _previewedJoint;
+    private Func<CreatorRuleTarget?>? _renderMirroredPair;
+    private ModelRuleGizmo? _ruleGizmo;
+    private List<CreatorRuleTarget>? _wildcardOpposites;
+    private List<CreatorRuleTarget>? _wildcardSources;
+    internal bool IsRuleDragging => _ruleGizmo?.Dragging == true;
 
     private void ClearEditorHover()
     {
@@ -28,11 +29,13 @@ public partial class CharacterPreview
     private void HoverEditorHandles(Vector2? point)
     {
         _editorHoverPoint = point;
+
         if (_photoMarkers is { Visible: true })
         {
             JointMarkers.Hover(point, _photoMarkers);
             point = JointMarkers.GizmoPointer;
         }
+
         HoverRuleGizmo(point);
     }
 
@@ -44,17 +47,18 @@ public partial class CharacterPreview
     internal event Action? RuleDragStarted;
     internal event Action<Vector3>? RuleDragged;
     internal event Action? RuleDragEnded;
-    internal bool IsRuleDragging => _ruleGizmo?.Dragging == true;
 
     internal bool ConfigureRuleGizmo(AauModelRule? rule, ModelRuleTool tool)
     {
         FinishRuleDrag();
         _gizmoTarget = rule is null || _model is null ? null : ResolveRuleTarget(rule);
         _gizmoTool = tool;
+
         if (_gizmoTarget is null)
         {
             if (_ruleGizmo is not null)
                 _ruleGizmo.Hide();
+
             return false;
         }
 
@@ -69,26 +73,31 @@ public partial class CharacterPreview
         if (_ruleGizmo is not null)
             return;
 
-        _ruleGizmo = new() { Name = "ModelRuleGizmo" };
+        _ruleGizmo = new ModelRuleGizmo { Name = "ModelRuleGizmo" };
         _viewport.AddChild(_ruleGizmo);
     }
 
     internal void SetMirrorDragTarget(AauModelRule source, string counterpart, Func<CreatorRuleTarget?> renderPair)
     {
-        var opposite = source with { Frame = counterpart };
+        AauModelRule opposite = source with { Frame = counterpart };
+
         if (source.Model.Length == 0 && source.Kind == AauModelRuleKind.Frame)
         {
             _wildcardSources = [];
             _wildcardOpposites = [];
             _gizmoTarget = ResolveRuleTarget(source, _wildcardSources);
             _mirrorDragTarget = ResolveRuleTarget(opposite, _wildcardOpposites);
+
             if (PrepareWildcardFrames(_wildcardSources) && PrepareWildcardFrames(_wildcardOpposites))
                 return;
 
             _renderMirroredPair = renderPair;
+
             return;
         }
+
         _mirrorDragTarget = ResolveRuleTarget(opposite);
+
         if (_gizmoTarget?.PreviewDelta(default) != true || _mirrorDragTarget?.PreviewDelta(default) != true)
             _renderMirroredPair = renderPair;
 
@@ -96,20 +105,24 @@ public partial class CharacterPreview
         {
             for (int index = frames.Count - 1; index >= 0; index--)
             {
-                var frame = frames[index];
-                if (frame.PreviewDelta(default, wildcardFrame: true))
+                CreatorRuleTarget frame = frames[index];
+
+                if (frame.PreviewDelta(default, true))
                     continue;
 
                 // Several outfit catalogs can refer to the same joint on the shared body rig.
-                bool shared = false;
-                foreach (var other in frames)
+                var shared = false;
+
+                foreach (CreatorRuleTarget other in frames)
                 {
-                    if (other.Anchor == frame.Anchor && other.Joint == frame.Joint && other.PreviewDelta(default, wildcardFrame: true))
+                    if (other.Anchor == frame.Anchor && other.Joint == frame.Joint && other.PreviewDelta(default, true))
                     {
                         shared = true;
+
                         break;
                     }
                 }
+
                 if (!shared)
                     return false;
 
@@ -127,16 +140,20 @@ public partial class CharacterPreview
             if (PhotoBone is not { } bone || PhotoSkeleton is not { } rig || rig.FindBone(bone) is not (>= 0 and var index))
             {
                 _ruleGizmo?.Hide();
+
                 return;
             }
+
             FlushRuleDrag();
             _photoMarkers?.QueueRedraw();
-            var current = PhotoJoints.GetValueOrDefault(bone, Transform3D.Identity).Basis.Orthonormalized();
-            var anchor = rig.GlobalTransform * rig.GetBoneGlobalPose(index);
+            Basis current = PhotoJoints.GetValueOrDefault(bone, Transform3D.Identity).Basis.Orthonormalized();
+            Transform3D anchor = rig.GlobalTransform * rig.GetBoneGlobalPose(index);
             anchor.Basis = _gizmoTool == ModelRuleTool.Move ? Basis.Identity : anchor.Basis.Orthonormalized() * current.Inverse();
             PresentTransformGizmo(anchor, current.GetEuler());
+
             return;
         }
+
         if (_gizmoTarget is null || _ruleGizmo is null)
             return;
 
@@ -145,47 +162,57 @@ public partial class CharacterPreview
             FinishRuleDrag();
             _gizmoTarget = null;
             _ruleGizmo.Hide();
+
             return;
         }
+
         if (_ruleGizmo.Dragging && _dragDeltaPending)
         {
             FlushRuleDrag();
             PreviewRuleDrag();
         }
+
         if (_gizmoTarget is not null)
             PresentRuleGizmo();
     }
 
     private void PresentRuleGizmo()
     {
-        var pose = _gizmoTarget!.GetPose();
+        Transform3D pose = _gizmoTarget!.GetPose();
         bool reflected = pose.Basis.Determinant() < 0;
-        var rotation = _renderMirroredPair is null ? _gizmoTarget.Rotation + _poseDelta.Rotation : _gizmoTarget.Rotation;
+        Vector3 rotation = _renderMirroredPair is null ? _gizmoTarget.Rotation + _poseDelta.Rotation : _gizmoTarget.Rotation;
+
         if (_gizmoTool == ModelRuleTool.Move)
         {
             pose.Basis *= Basis.FromScale(_gizmoTarget.TranslationFactors);
+
             if (_hasPoseDelta && !_previewedJoint)
                 pose.Origin += pose.Basis * _poseDelta.Translation;
         }
+
         PresentTransformGizmo(pose, rotation, reflected);
     }
 
     private void PresentTransformGizmo(Transform3D pose, Vector3 rotation, bool? reflected = null)
     {
         reflected ??= pose.Basis.Determinant() < 0;
+
         switch (_gizmoTool)
         {
             case ModelRuleTool.Move:
                 break;
             case ModelRuleTool.Rotate:
                 pose.Basis = ModelRuleGizmo.RotationAxes(pose.Basis, rotation);
+
                 break;
             case ModelRuleTool.Scale:
-                pose.Basis *= Basis.FromEuler(rotation, EulerOrder.Yxz);
+                pose.Basis *= Basis.FromEuler(rotation);
+
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(_gizmoTool));
         }
+
         _ruleGizmo!.Present(_camera, pose, _gizmoTool, reflected);
     }
 
@@ -198,35 +225,45 @@ public partial class CharacterPreview
         {
             if (_ruleGizmo.Dragging && _dragTouch != touch.Index)
                 return true;
+
             if (_cameraTouch.Active)
                 return false;
+
             if (!HandleRulePointer(touch.Position, touch.Pressed && !touch.Canceled))
                 return false;
+
             _dragTouch = touch.Pressed && !touch.Canceled ? touch.Index : null;
+
             return true;
         }
+
         if (input is InputEventScreenDrag drag && _ruleGizmo.Dragging)
         {
             if (_dragTouch == drag.Index)
-                SampleRuleDrag(drag.Position * (Vector2)_viewport.Size / Size);
+                SampleRuleDrag(drag.Position * _viewport.Size / Size);
+
             return true;
         }
+
         if (input is InputEventMouse && _dragTouch.HasValue)
             return true;
+
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } button)
             return HandleRulePointer(button.Position, button.Pressed);
+
         if (!_ruleGizmo.Dragging)
             return false;
 
         if (input is InputEventMouseMotion motion)
-            SampleRuleDrag(motion.Position * (Vector2)_viewport.Size / Size);
+            SampleRuleDrag(motion.Position * _viewport.Size / Size);
 
         return input is InputEventMouse;
     }
 
     private bool HandleRulePointer(Vector2 position, bool pressed)
     {
-        var pixel = position * (Vector2)_viewport.Size / Size;
+        Vector2 pixel = position * _viewport.Size / Size;
+
         if (pressed)
         {
             if ((_gizmoTarget is null && PhotoBone is null) || !_ruleGizmo!.BeginDrag(pixel))
@@ -237,6 +274,7 @@ public partial class CharacterPreview
             _hasPoseDelta = false;
             _previewedJoint = false;
             GetWindow().FocusExited += FinishRuleDrag;
+
             if (PhotoBone is { } bone)
             {
                 if (_gizmoTool == ModelRuleTool.Move)
@@ -253,6 +291,7 @@ public partial class CharacterPreview
         {
             if (!_ruleGizmo!.Dragging)
                 return false;
+
             SampleRuleDrag(pixel);
             FinishRuleDrag();
         }
@@ -262,7 +301,8 @@ public partial class CharacterPreview
 
     private void SampleRuleDrag(Vector2 pixel)
     {
-        var delta = _ruleGizmo!.Drag(pixel);
+        Vector3 delta = _ruleGizmo!.Drag(pixel);
+
         if (delta.IsFinite() && delta != _dragDelta)
         {
             _dragDelta = delta;
@@ -276,21 +316,25 @@ public partial class CharacterPreview
             return;
 
         _dragDeltaPending = false;
+
         if (PhotoBone is not null)
         {
             if (_gizmoTool == ModelRuleTool.Move)
                 MovePhotoIk(_dragDelta);
             else
                 RotatePhotoBone(_photoDragStart + _dragDelta);
+
             return;
         }
+
         _poseDelta = _gizmoTool switch
         {
-            ModelRuleTool.Move => new(default, default, _dragDelta),
-            ModelRuleTool.Rotate => new(default, _dragDelta, default),
-            ModelRuleTool.Scale => new(_dragDelta, default, default),
+            ModelRuleTool.Move => new AauSrt(default, default, _dragDelta),
+            ModelRuleTool.Rotate => new AauSrt(default, _dragDelta, default),
+            ModelRuleTool.Scale => new AauSrt(_dragDelta, default, default),
             _ => throw new ArgumentOutOfRangeException(nameof(_gizmoTool))
         };
+
         _hasPoseDelta = true;
         RuleDragged?.Invoke(_dragDelta);
     }
@@ -301,8 +345,10 @@ public partial class CharacterPreview
         {
             _gizmoTarget = _renderMirroredPair();
             _previewedJoint = true;
+
             if (_gizmoTarget is null)
                 _ruleGizmo!.Hide();
+
             return;
         }
 
@@ -315,13 +361,18 @@ public partial class CharacterPreview
         {
             _previewedJoint = _gizmoTarget?.PreviewDelta(delta) == true;
             _mirrorDragTarget?.PreviewDelta(default(AauSrt).ApplyMirroredChange(default, delta));
+
             return;
         }
-        var mirrored = default(AauSrt).ApplyMirroredChange(default, delta);
-        foreach (var target in _wildcardSources)
-            target.PreviewDelta(delta, wildcardFrame: true);
-        foreach (var target in _wildcardOpposites!)
-            target.PreviewDelta(mirrored, wildcardFrame: true);
+
+        AauSrt mirrored = default(AauSrt).ApplyMirroredChange(default, delta);
+
+        foreach (CreatorRuleTarget target in _wildcardSources)
+            target.PreviewDelta(delta, true);
+
+        foreach (CreatorRuleTarget target in _wildcardOpposites!)
+            target.PreviewDelta(mirrored, true);
+
         _previewedJoint = true;
     }
 
@@ -332,8 +383,10 @@ public partial class CharacterPreview
 
         GetWindow().FocusExited -= FinishRuleDrag;
         FlushRuleDrag();
+
         if (_hasPoseDelta && _renderMirroredPair is null)
             ApplyRuleDelta(default);
+
         _ruleGizmo.EndDrag();
         _dragTouch = null;
         _poseDelta = default;
@@ -342,6 +395,7 @@ public partial class CharacterPreview
         _wildcardSources = null;
         _wildcardOpposites = null;
         _renderMirroredPair = null;
+
         if (PhotoBone is null)
             RuleDragEnded?.Invoke();
     }

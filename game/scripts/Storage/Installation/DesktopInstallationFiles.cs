@@ -22,53 +22,32 @@ internal sealed class DesktopInstallationFiles(string dataDirectory) : IInstalla
 
         static InstallationEntry ToEntry(FileSystemInfo entry)
         {
-            var attributes = entry.Attributes;
+            FileAttributes attributes = entry.Attributes;
 
-            return new(entry.FullName, entry is DirectoryInfo, (attributes & FileAttributes.Hidden) != 0, (attributes & FileAttributes.ReparsePoint) != 0);
+            return new InstallationEntry(entry.FullName, entry is DirectoryInfo, (attributes & FileAttributes.Hidden) != 0, (attributes & FileAttributes.ReparsePoint) != 0);
         }
     }
 
-    public bool FileExists(string path)
-    {
-        return File.Exists(path);
-    }
+    public bool FileExists(string path) => File.Exists(path);
 
-    public bool DirectoryExists(string path)
-    {
-        return Directory.Exists(path);
-    }
+    public bool DirectoryExists(string path) => Directory.Exists(path);
 
     public bool IsLink(string path)
     {
-        var entry = Directory.Exists(path) ? (FileSystemInfo)new DirectoryInfo(path) : new FileInfo(path);
+        FileSystemInfo entry = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
 
         return entry.LinkTarget is not null || (entry.Exists && (entry.Attributes & FileAttributes.ReparsePoint) != 0);
     }
 
-    public DateTime ModifiedUtc(string path)
-    {
-        return File.GetLastWriteTimeUtc(path);
-    }
+    public DateTime ModifiedUtc(string path) => File.GetLastWriteTimeUtc(path);
 
-    public FileStream OpenRead(string path)
-    {
-        return File.OpenRead(path);
-    }
+    public FileStream OpenRead(string path) => File.OpenRead(path);
 
-    public FileStream OpenArchiveRead(string path)
-    {
-        return new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-    }
+    public FileStream OpenArchiveRead(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
-    public FileStream CreateNewFile(string path)
-    {
-        return new FileStream(path, FileMode.CreateNew, FileAccess.Write);
-    }
+    public FileStream CreateNewFile(string path) => new(path, FileMode.CreateNew, FileAccess.Write);
 
-    public FileStream OpenOrCreateFile(string path)
-    {
-        return new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
-    }
+    public FileStream OpenOrCreateFile(string path) => new(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
 
     public void CreateDirectory(string path)
     {

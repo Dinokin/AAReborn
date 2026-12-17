@@ -1,14 +1,12 @@
 using System.Buffers.Binary;
 using System.Text;
-using Godot;
 using AAReborn.Characters;
+using Godot;
 
 namespace AAReborn.Formats.Original.Cards;
 
 public static partial class RosterCard
 {
-    internal readonly record struct RosterName(byte Gender, string Family, string Given);
-
     private const int MaxPortraitBytes = 4 * 1024 * 1024;
     private const int V103HeaderSize = 0xbc7;
     private const uint NativeCardVersion = 103;
@@ -49,59 +47,42 @@ public static partial class RosterCard
     private static readonly byte[] PngHeader = Convert.FromHexString("89504e470d0a1a0a0000000d49484452");
 
     // 0x537E80 writes live field +6CA to v103 payload offset +6A1.
-    internal static int ReadVoicePitchSelector(ReadOnlySpan<byte> payload)
-    {
-        return payload.Length > NativeVoicePitchOffset ? payload[NativeVoicePitchOffset] : NeutralVoicePitchSelector;
-    }
+    internal static int ReadVoicePitchSelector(ReadOnlySpan<byte> payload) => payload.Length > NativeVoicePitchOffset ? payload[NativeVoicePitchOffset] : NeutralVoicePitchSelector;
 
     internal static int PreviewLength(ReadOnlySpan<byte> bytes)
     {
         if (!bytes.StartsWith(PngHeader))
-        {
             throw new InvalidDataException("Missing card preview PNG.");
-        }
 
         int chunkOffset = PngSignatureBytes;
+
         while (bytes.Length - chunkOffset >= PngChunkOverheadBytes)
         {
-            var sizeField = bytes[chunkOffset..];
+            ReadOnlySpan<byte> sizeField = bytes[chunkOffset..];
             uint chunkPayloadBytes = BinaryPrimitives.ReadUInt32BigEndian(sizeField);
+
             if (chunkPayloadBytes > bytes.Length - chunkOffset - PngChunkOverheadBytes)
-            {
                 break;
-            }
 
             int typeOffset = chunkOffset + sizeof(uint);
             bool isEndChunk = bytes.Slice(typeOffset, PngChunkTypeBytes).SequenceEqual("IEND"u8);
             chunkOffset += (int)chunkPayloadBytes + PngChunkOverheadBytes;
+
             if (isEndChunk && chunkPayloadBytes == 0)
-            {
                 return chunkOffset;
-            }
         }
+
         throw new InvalidDataException("Truncated card preview PNG.");
     }
 
 
-    internal static int ReadCampusBodyVariant(ReadOnlySpan<byte> card, bool female)
-    {
-        return ReadCampusBodyVariantField(NativeFields(card), female);
-    }
+    internal static int ReadCampusBodyVariant(ReadOnlySpan<byte> card, bool female) => ReadCampusBodyVariantField(NativeFields(card), female);
 
-    internal static int ReadCampusBodyVariantField(ReadOnlySpan<byte> fields, bool female)
-    {
-        return fields[female ? NativeHeightOffset : NativeMaleBodyVariantOffset];
-    }
+    internal static int ReadCampusBodyVariantField(ReadOnlySpan<byte> fields, bool female) => fields[female ? NativeHeightOffset : NativeMaleBodyVariantOffset];
 
-    internal static int ReadStoredCampusHeight(ReadOnlySpan<byte> card)
-    {
-        return card[PreviewLength(card) + NativeHeightOffset];
-    }
+    internal static int ReadStoredCampusHeight(ReadOnlySpan<byte> card) => card[PreviewLength(card) + NativeHeightOffset];
 
-    internal static int ReadCampusHeightCategory(byte[]? card)
-    {
-        return card is null ? DefaultCampusHeightCategory : ReadOptionalCampusHeight(card) ?? DefaultCampusHeightCategory;
-    }
+    internal static int ReadCampusHeightCategory(byte[]? card) => card is null ? DefaultCampusHeightCategory : ReadOptionalCampusHeight(card) ?? DefaultCampusHeightCategory;
 
     internal static int? ReadOptionalCampusHeight(ReadOnlySpan<byte> card)
     {
@@ -110,15 +91,9 @@ public static partial class RosterCard
         return (uint)heightFieldOffset < card.Length ? card[heightFieldOffset] : null;
     }
 
-    internal static int ReadCampusChestSize(ReadOnlySpan<byte> card)
-    {
-        return NativeFields(card)[NativeChestSizeOffset];
-    }
+    internal static int ReadCampusChestSize(ReadOnlySpan<byte> card) => NativeFields(card)[NativeChestSizeOffset];
 
-    internal static int ReadCampusFigureField(ReadOnlySpan<byte> fields)
-    {
-        return fields[NativeFigureOffset];
-    }
+    internal static int ReadCampusFigureField(ReadOnlySpan<byte> fields) => fields[NativeFigureOffset];
 
     internal static int CardPersonality(byte[] card)
     {
@@ -129,63 +104,56 @@ public static partial class RosterCard
 
     internal static RosterName ReadRosterName(RosterMember member)
     {
-        var native = NativeFields(member.NativeCard!);
+        ReadOnlySpan<byte> native = NativeFields(member.NativeCard!);
 
-        return new(native[NativeGenderOffset], ReadCreatorText(native.Slice(NativeFamilyNameOffset, NativeNameBytes)), ReadCreatorText(native.Slice(NativeGivenNameOffset, NativeNameBytes)));
+        return new RosterName(native[NativeGenderOffset], ReadCreatorText(native.Slice(NativeFamilyNameOffset, NativeNameBytes)), ReadCreatorText(native.Slice(NativeGivenNameOffset, NativeNameBytes)));
     }
-
-    internal readonly record struct NativeCardLayout(int PreviewBytes, int NativeBytes, byte Gender);
 
     internal static NativeCardLayout ReadLayout(ReadOnlyMemory<byte> card)
     {
-        var bytes = card.Span;
+        ReadOnlySpan<byte> bytes = card.Span;
         int header = PreviewLength(bytes);
-        var nativeFields = bytes[header..];
+        ReadOnlySpan<byte> nativeFields = bytes[header..];
         bool invalidVersion = nativeFields.Length < V103HeaderSize + NativeLengthBytes || !nativeFields.StartsWith(NativeMarker);
+
         if (!invalidVersion)
         {
-            var versionField = nativeFields[NativeVersionOffset..];
+            ReadOnlySpan<byte> versionField = nativeFields[NativeVersionOffset..];
             invalidVersion = BinaryPrimitives.ReadUInt32LittleEndian(versionField) != NativeCardVersion;
         }
-        if (invalidVersion)
-        {
-            throw new InvalidDataException("Expected a version 103 character card.");
-        }
 
-        var gender = nativeFields[NativeGenderOffset];
+        if (invalidVersion)
+            throw new InvalidDataException("Expected a version 103 character card.");
+
+        byte gender = nativeFields[NativeGenderOffset];
+
         if (gender > 1)
-        {
             throw new InvalidDataException("Invalid character card gender.");
-        }
 
         uint portraitLength = BinaryPrimitives.ReadUInt32LittleEndian(nativeFields[NativePortraitLengthOffset..]);
+
         if (portraitLength > nativeFields.Length - V103HeaderSize - NativeLengthBytes)
-        {
             throw new InvalidDataException("Truncated character card portrait.");
-        }
 
         int nativeSize = V103HeaderSize + (int)portraitLength + NativeLengthBytes;
-        var nativeLengthField = nativeFields[(nativeSize - NativeLengthBytes)..];
+        ReadOnlySpan<byte> nativeLengthField = nativeFields[(nativeSize - NativeLengthBytes)..];
+
         if (BinaryPrimitives.ReadUInt32LittleEndian(nativeLengthField) != nativeSize)
-        {
             throw new InvalidDataException("Invalid character card length.");
-        }
 
-        return new(header, nativeSize, gender);
+        return new NativeCardLayout(header, nativeSize, gender);
     }
 
-    internal static RosterMember ReadNative(ReadOnlyMemory<byte> bytes, string filename)
-    {
-        return ProjectMember(bytes.Span, filename, ReadLayout(bytes));
-    }
+    internal static RosterMember ReadNative(ReadOnlyMemory<byte> bytes, string filename) => ProjectMember(bytes.Span, filename, ReadLayout(bytes));
 
     internal static RosterMember ProjectMember(ReadOnlySpan<byte> bytes, string filename, NativeCardLayout layout)
     {
-        var nativeFields = bytes[layout.PreviewBytes..];
-        var familyField = nativeFields[NativeFamilyNameOffset..];
-        var family = ReadName(familyField);
-        var givenField = nativeFields[NativeGivenNameOffset..];
-        var given = ReadName(givenField);
+        ReadOnlySpan<byte> nativeFields = bytes[layout.PreviewBytes..];
+        ReadOnlySpan<byte> familyField = nativeFields[NativeFamilyNameOffset..];
+        string family = ReadName(familyField);
+        ReadOnlySpan<byte> givenField = nativeFields[NativeGivenNameOffset..];
+        string given = ReadName(givenField);
+
         if (family.Length == 0 && given.Length == 0)
         {
             if (filename.Length == 0)
@@ -194,9 +162,7 @@ public static partial class RosterCard
             }
             else
             {
-                string fallbackName = filename.GetBaseName()
-                    .Replace('\n', ' ')
-                    .Replace('\r', ' ');
+                string fallbackName = filename.GetBaseName().Replace('\n', ' ').Replace('\r', ' ');
                 family = LimitFallbackName(fallbackName);
             }
         }
@@ -204,55 +170,47 @@ public static partial class RosterCard
         var portrait = "";
         int consumedBytes = layout.PreviewBytes + layout.NativeBytes;
         int portraitLength = layout.NativeBytes - V103HeaderSize - NativeLengthBytes;
+
         if (portraitLength <= MaxPortraitBytes)
         {
-            var png = nativeFields.Slice(V103HeaderSize, portraitLength);
+            ReadOnlySpan<byte> png = nativeFields.Slice(V103HeaderSize, portraitLength);
+
             if (IsBoundedPng(png, MaximumPortraitDimension))
-            {
                 portrait = Convert.ToBase64String(png);
-            }
         }
 
-        int storedClub = (int)nativeFields[NativeClubOffset];
+        var storedClub = (int)nativeFields[NativeClubOffset];
         int club = Math.Min(storedClub, MaximumClub);
         byte[]? imported = null;
+
         if (bytes.Length >= consumedBytes + CardFooterBytes && AssetFooterStart(bytes) >= 0)
-        {
             imported = bytes.ToArray();
-        }
-        return new RosterMember(
-            family,
-            given,
-            layout.Gender,
-            club,
-            portrait,
-            filename)
-        {
-            NativeCard = bytes[..consumedBytes].ToArray(),
-            ImportedCardData = imported,
-            Personality = nativeFields[NativePersonalityOffset],
-        };
+
+        return new RosterMember(family, given, layout.Gender, club, portrait, filename) { NativeCard = bytes[..consumedBytes].ToArray(), ImportedCardData = imported, Personality = nativeFields[NativePersonalityOffset] };
     }
 
     internal static void WriteNative(BinaryWriter writer, RosterMember member)
     {
         byte[] card = member.NativeCard ?? throw new InvalidDataException("A roster member has no native card.");
         int previewLength = PreviewLength(card);
-        var preview = card.AsSpan(0, previewLength);
-        var aauChunk = AauChunk(preview);
+        Span<byte> preview = card.AsSpan(0, previewLength);
+        ReadOnlySpan<byte> aauChunk = AauChunk(preview);
+
         if (member.ImportedCardData is { Length: > 0 } source)
         {
-            var importedChunk = AauChunkFromCard(source);
+            ReadOnlySpan<byte> importedChunk = AauChunkFromCard(source);
+
             if (!importedChunk.IsEmpty)
                 aauChunk = importedChunk;
         }
 
         WriteCardPreview(writer, preview, aauChunk);
-        var native = card.AsSpan(previewLength);
+        Span<byte> native = card.AsSpan(previewLength);
         writer.Write(native[..NativeClubOffset]);
         byte storedClub = native[NativeClubOffset];
         writer.Write(Math.Min((int)storedClub, MaximumClub) == member.Club ? storedClub : (byte)member.Club);
         int afterClub = NativeClubOffset + sizeof(byte);
+
         if (member.Wardrobe is { } wardrobe)
         {
             writer.Write(native[afterClub..WardrobeFile.Offset]);
@@ -268,7 +226,8 @@ public static partial class RosterCard
     internal static string ReadStorageName(ReadOnlySpan<byte> field)
     {
         Span<byte> name = stackalloc byte[NativeNameBytes];
-        int length = 0;
+        var length = 0;
+
         foreach (byte encoded in field[..NativeNameBytes])
         {
             if (encoded == byte.MaxValue)
@@ -284,23 +243,21 @@ public static partial class RosterCard
     {
         Span<byte> name = stackalloc byte[NativeNameBytes];
         var decodedByteCount = 0;
-        foreach (var encoded in encodedNameSpan[..NativeNameBytes])
+
+        foreach (byte encoded in encodedNameSpan[..NativeNameBytes])
         {
-            var character = encoded ^ byte.MaxValue;
+            int character = encoded ^ byte.MaxValue;
+
             if (character == 0)
-            {
                 break;
-            }
 
             if (character < FirstPrintableAscii || character == AsciiDelete)
-            {
                 return "";
-            }
 
             name[decodedByteCount++] = (byte)character;
         }
 
-        var nameField = name[..decodedByteCount];
+        Span<byte> nameField = name[..decodedByteCount];
         string decodedName = ShiftJis.GetString(nameField).Trim();
 
         return LimitFallbackName(decodedName);
@@ -312,10 +269,9 @@ public static partial class RosterCard
             return name;
 
         var utf16Length = 0;
-        foreach (var rune in name.EnumerateRunes().Take(MaximumNameRunes))
-        {
+
+        foreach (Rune rune in name.EnumerateRunes().Take(MaximumNameRunes))
             utf16Length += rune.Utf16SequenceLength;
-        }
 
         return name[..utf16Length];
     }
@@ -323,19 +279,17 @@ public static partial class RosterCard
     internal static bool IsBoundedPng(ReadOnlySpan<byte> bytes, int maxDimension)
     {
         if (bytes.Length < MinimumPngBytes || !bytes.StartsWith(PngHeader))
-        {
             return false;
-        }
 
-        var dimensions = ReadPngDimensions(bytes);
+        PngDimensions dimensions = ReadPngDimensions(bytes);
 
         return dimensions.Width > 0 && dimensions.Width <= maxDimension && dimensions.Height > 0 && dimensions.Height <= maxDimension;
     }
 
-    internal readonly record struct PngDimensions(uint Width, uint Height);
+    internal static PngDimensions ReadPngDimensions(ReadOnlySpan<byte> bytes) => new(BinaryPrimitives.ReadUInt32BigEndian(bytes[PngWidthOffset..]), BinaryPrimitives.ReadUInt32BigEndian(bytes[PngHeightOffset..]));
+    internal readonly record struct RosterName(byte Gender, string Family, string Given);
 
-    internal static PngDimensions ReadPngDimensions(ReadOnlySpan<byte> bytes)
-    {
-        return new(BinaryPrimitives.ReadUInt32BigEndian(bytes[PngWidthOffset..]), BinaryPrimitives.ReadUInt32BigEndian(bytes[PngHeightOffset..]));
-    }
+    internal readonly record struct NativeCardLayout(int PreviewBytes, int NativeBytes, byte Gender);
+
+    internal readonly record struct PngDimensions(uint Width, uint Height);
 }

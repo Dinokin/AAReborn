@@ -1,28 +1,27 @@
 using System.Globalization;
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering;
 using AAReborn.Settings;
+using Godot;
 
 namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private Label _poseNumber = null!;
-    private Button _nextPose = null!;
-    private Button _previousPose = null!;
-    private Button _faceCameraButton = null!;
     private Button _bodyCameraButton = null!;
+    private Button _faceCameraButton = null!;
+    private Button _nextPose = null!;
+    private Label _poseNumber = null!;
+    private Button _previousPose = null!;
 
     private void BuildPreviewMotionControls(HBoxContainer footer)
     {
         var controls = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
         controls.AddThemeConstantOverride("separation", ToolbarGap);
         footer.AddChild(controls);
-        var poseLabel = Text(controls, "Pose");
+        Label poseLabel = Text(controls, "Pose");
         poseLabel.Modulate = Muted;
         _poseNumber = Text(controls, "");
         _poseNumber.Name = "PreviewPoseNumber";
@@ -36,14 +35,7 @@ public partial class CreatorScreen
 
         Button AddArrow(bool next)
         {
-            var button = new Button
-            {
-                AccessibilityName = next ? "Next preview pose" : "Previous preview pose",
-                Flat = true,
-                Icon = arrows.GetThemeIcon(next ? "up" : "down", "SpinBox"),
-                IconAlignment = HorizontalAlignment.Center,
-                CustomMinimumSize = new(ToolbarIconSize, CreatorControlHeight / 2)
-            };
+            var button = new Button { AccessibilityName = next ? "Next preview pose" : "Previous preview pose", Flat = true, Icon = arrows.GetThemeIcon(next ? "up" : "down", "SpinBox"), IconAlignment = HorizontalAlignment.Center, CustomMinimumSize = new Vector2(ToolbarIconSize, CreatorControlHeight / 2) };
             button.AddThemeStyleboxOverride("normal", arrowBackground);
             button.AddThemeStyleboxOverride("hover", arrowBackground);
             button.AddThemeStyleboxOverride("pressed", arrowBackground);
@@ -56,9 +48,10 @@ public partial class CreatorScreen
             void ChangePose()
             {
                 bool focused = button.HasFocus();
-                _preview.ApplyEditorPose(_preview.AdjacentEditorPose(next), restorePhotoPose: false);
+                _preview.ApplyEditorPose(_preview.AdjacentEditorPose(next), false);
                 PhotoChanged();
                 RefreshPreviewPoseControls();
+
                 if (focused && button.Disabled)
                     (next ? _previousPose : _nextPose).GrabFocus();
             }
@@ -75,26 +68,27 @@ public partial class CreatorScreen
 
     private void RefreshClothingStates()
     {
-        var states = CreatorCatalog.ClothingStates(Document, (WardrobeSlot)_useCase);
+        List<CreatorCatalog.Choice> states = CreatorCatalog.ClothingStates(Document, (WardrobeSlot)_useCase);
         int selectedIndex = states.FindIndex(clothingState => clothingState.Id == _clothingState);
+
         if (selectedIndex < 0)
         {
             selectedIndex = 0;
             _clothingState = states[selectedIndex].Id;
             QueuePreview();
         }
+
         bool changed = _clothingStatePicker.ItemCount != states.Count;
-        for (int itemIndex = 0; !changed && itemIndex < states.Count; itemIndex++)
-        {
+
+        for (var itemIndex = 0; !changed && itemIndex < states.Count; itemIndex++)
             changed = _clothingStatePicker.GetItemId(itemIndex) != states[itemIndex].Id || _clothingStatePicker.GetItemText(itemIndex) != states[itemIndex].Name;
-        }
+
         if (changed)
         {
             _clothingStatePicker.Clear();
-            foreach (var state in states)
-            {
+
+            foreach (CreatorCatalog.Choice state in states)
                 _clothingStatePicker.AddItem(state.Name, state.Id);
-            }
         }
 
         if (_clothingStatePicker.Selected != selectedIndex)
@@ -104,17 +98,19 @@ public partial class CreatorScreen
     private void PlayVoicePreview()
     {
         _voicePreview.Stop();
-        int personalityId = (int)Document.Get("personality");
+        var personalityId = (int)Document.Get("personality");
+
         if (Assets.Instance.VoicePreview(personalityId) is not { } voice)
             return;
 
-        var settings = GameSettings.Instance;
+        GameSettings? settings = GameSettings.Instance;
         float gain = settings?.PersonalityVoiceGain(personalityId) ?? 1f;
+
         if (gain <= 0f)
             return;
 
         _voicePreview.Stream = voice;
-        int voicePitch = (int)Document.Get("voicePitch");
+        var voicePitch = (int)Document.Get("voicePitch");
         _voicePreview.PitchScale = CharacterVoice.PitchScale(voicePitch);
         _voicePreview.VolumeDb = settings?.ChannelVolumeDb("voice", gain) ?? 0;
         _voicePreview.Play();

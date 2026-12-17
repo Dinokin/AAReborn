@@ -1,11 +1,12 @@
-using AAReborn.Gameplay.AI;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Content.Original;
+using AAReborn.Formats.Original;
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
+using Godot;
 
 namespace AAReborn.Gameplay.Class.Social;
 
 internal readonly record struct CampusInterruptionResponses(int Selected, int Partner);
-
 internal readonly record struct CampusInterruptionReply(int SpeakerSeat, int DialogueRow, int? WinnerSeat = null);
 
 internal sealed partial class CampusSocialState
@@ -42,32 +43,31 @@ internal sealed partial class CampusSocialState
     private const int ContestCompetitiveTrait = 27;
     private const int ContestChivalrousTrait = 6;
     private const int ContestSinglemindedTrait = 25;
+    private float[][]? _contestResponse;
+    private float[][]? _contestWeights;
 
     private float[][]? _interruptionResponses;
-    private float[][]? _contestWeights;
-    private float[][]? _contestResponse;
 
     internal CampusInterruptionResponses InterruptionResponses(int player, int selected, int partner)
     {
         // 0x588840 indexes the two columns of jg2_01_00_16 by four directional love levels.
         _interruptionResponses ??= ReadInterruptionTable("jg2_01_00_16.lst", InterruptionResponseRows, InterruptionResponseColumns);
-        int interventionResponseRow = (HasStrongLove(selected, partner) ? 0 : 8) + (HasStrongLove(partner, selected) ? 0 : 4) +
-            (HasStrongLove(selected, player) ? 0 : 2) + (HasStrongLove(partner, player) ? 0 : 1);
+        int interventionResponseRow = (HasStrongLove(selected, partner) ? 0 : 8) + (HasStrongLove(partner, selected) ? 0 : 4) + (HasStrongLove(selected, player) ? 0 : 2) + (HasStrongLove(partner, player) ? 0 : 1);
+
         if (_interruptionResponses.Length == 0)
-        {
-            return new(1, 1);
-        }
+            return new CampusInterruptionResponses(1, 1);
 
         int selectedResponse = (int)_interruptionResponses[interventionResponseRow][0] + (IsNeutral(selected, player) ? 1 : 0);
         int partnerResponse = (int)_interruptionResponses[interventionResponseRow][1] + (IsNeutral(partner, player) ? 1 : 0);
 
-        return new(selectedResponse, partnerResponse);
+        return new CampusInterruptionResponses(selectedResponse, partnerResponse);
     }
 
     internal IEnumerable<CampusInterruptionReply> InterruptionContest(int player, int selected, int partner)
     {
         // 0x4578D0 assigns the selected NPC to answer the challenge and the other NPC to decide.
         int challengeResponse = ContestResponse(player, selected, partner);
+
         int replyDialogueRow = challengeResponse switch
         {
             (int)CampusResponse.Refused => 341,
@@ -75,14 +75,16 @@ internal sealed partial class CampusSocialState
             (int)CampusResponse.Pardon => 443,
             _ => 341
         };
-        yield return new(selected, replyDialogueRow);
-        if (challengeResponse == (int)CampusResponse.Refused)
-        {
-            yield break;
-        }
 
-        yield return new(selected, 342);
+        yield return new CampusInterruptionReply(selected, replyDialogueRow);
+
+        if (challengeResponse == (int)CampusResponse.Refused)
+            yield break;
+
+        yield return new CampusInterruptionReply(selected, 342);
+
         int contestResultCode = ContestResult(player, selected, partner);
+
         int resultRow = contestResultCode switch
         {
             0 or 1 => 343,
@@ -90,13 +92,16 @@ internal sealed partial class CampusSocialState
             3 => 443,
             _ => 345
         };
+
         int? winner = contestResultCode switch
         {
             0 => player,
             1 => selected,
             _ => null
         };
-        yield return new(partner, resultRow, winner);
+
+        yield return new CampusInterruptionReply(partner, resultRow, winner);
+
         int selectedReactionDialogueRow = contestResultCode switch
         {
             0 => 347,
@@ -105,25 +110,21 @@ internal sealed partial class CampusSocialState
             3 => 529,
             _ => 349
         };
-        yield return new(selected, selectedReactionDialogueRow);
+
+        yield return new CampusInterruptionReply(selected, selectedReactionDialogueRow);
     }
 
     private int ContestResponse(int player, int selected, int partner)
     {
         // 0x58F170 builds the challenge response score from jg2_01_00_15.
-        var table = _contestResponse ??= ReadInterruptionTable(
-            "jg2_01_00_15.lst",
-            ContestResponseRows,
-            ContestResponseColumns,
-            skipIndex: true);
+        float[][] table = _contestResponse ??= ReadInterruptionTable("jg2_01_00_15.lst", ContestResponseRows, ContestResponseColumns, true);
+
         if (table.Length == 0)
-        {
             return 0;
-        }
 
         int towardPartner = RelationshipLevel(selected, partner, 0);
         int towardPlayer = RelationshipLevel(selected, player, 0);
-        var actor = _actors[selected];
+        Actor actor = _actors[selected];
         int selectedSociability = actor.Sociability;
         int disposition = Math.Min(ContestMaximumDisposition, selectedSociability);
         int relationIndex = towardPartner * ContestResponseRelationStride + towardPlayer;
@@ -142,38 +143,33 @@ internal sealed partial class CampusSocialState
         score *= actor.HasTrait(ContestAbsentmindedTrait) ? ChallengeResponseFactor(20) : 1;
         score *= actor.HasTrait(ContestCompetitiveTrait) ? ChallengeResponseFactor(21) : 1;
         int roll = CampusRandom.Draw() % ResponseLotterySize;
+
         if (score <= 0)
-        {
             return (int)CampusResponse.Refused;
-        }
 
         float roundingInput = score + ContestScoreRoundingOffset;
         float roundedScore = MathF.Floor(roundingInput);
         float minimumResponseThreshold = Math.Max(MinimumContestScore, roundedScore);
+
         if (minimumResponseThreshold < roll)
-        {
             return (int)CampusResponse.Refused;
-        }
 
         if (score < GuaranteedResponseChance && actor.HasTrait(PardonTraitIndex))
         {
-            var rules = GetRules();
+            CampusSocialRules? rules = GetRules();
+
             if (rules is not null)
             {
                 int ignoreDraw = CampusRandom.Draw();
+
                 if (rules.Ignores((int)CampusAction.NeverMind, ignoreDraw))
-                {
                     return (int)CampusResponse.Pardon;
-                }
             }
         }
 
         return (int)CampusResponse.Accepted;
 
-        float ChallengeResponseFactor(int responseRow)
-        {
-            return table[responseRow][0];
-        }
+        float ChallengeResponseFactor(int responseRow) => table[responseRow][0];
     }
 
     // 44D210 uses the same 588410 / jg2_01_00_14 evaluator as ordinary three-way contests.
@@ -181,17 +177,17 @@ internal sealed partial class CampusSocialState
     internal int ContestResult(int intervenorSeat, int selected, int partner)
     {
         // 0x588410 and 0x58F3A0 evaluate the five possible outcomes against jg2_01_00_14.
-        var weights = _contestWeights ??= ReadInterruptionTable("jg2_01_00_14.lst", ContestWeightRows, ContestOutcomeCount);
+        float[][] weights = _contestWeights ??= ReadInterruptionTable("jg2_01_00_14.lst", ContestWeightRows, ContestOutcomeCount);
+
         if (weights.Length == 0)
-        {
             return ContestFallbackResult;
-        }
 
         bool playerLover = HasLover(partner, intervenorSeat);
         bool selectedLover = HasLover(partner, selected);
         int loveDifference = RelationshipCount(partner, intervenorSeat, 0) - RelationshipCount(partner, selected, 0);
-        var actor = _actors[partner];
+        Actor actor = _actors[partner];
         var scores = new float[ContestOutcomeCount];
+
         if (IsNeutral(partner, intervenorSeat) && IsNeutral(partner, selected))
         {
             Array.Copy(weights[0], scores, scores.Length);
@@ -203,37 +199,34 @@ internal sealed partial class CampusSocialState
             bool chivalrous = actor.HasTrait(ContestChivalrousTrait);
             int pardonRow = actor.HasTrait(PardonTraitIndex) ? IsNeutral(intervenorSeat, selected) || IsNeutral(selected, intervenorSeat) ? 4 : 3 : -1;
             bool singleminded = playerLover != selectedLover && actor.HasTrait(ContestSinglemindedTrait);
-            for (int column = 0; column < scores.Length; column++)
+
+            for (var column = 0; column < scores.Length; column++)
             {
-                scores[column] = weights[relationRow][column] +
-                    (indecisive ? weights[1][column] : 0) +
-                    (chivalrous ? weights[2][column] : 0) +
-                    (pardonRow >= 0 ? weights[pardonRow][column] : 0) +
-                    (singleminded ? weights[12][column] : 0);
+                scores[column] = weights[relationRow][column] + (indecisive ? weights[1][column] : 0) + (chivalrous ? weights[2][column] : 0) + (pardonRow >= 0 ? weights[pardonRow][column] : 0) + (singleminded ? weights[12][column] : 0);
             }
         }
 
         float top = scores.Max();
+
         if (top == 0)
-        {
             return ContestFallbackResult;
-        }
 
         if (scores[ContestPriorityScoreColumn] == top)
-        {
             return ContestPriorityScoreColumn;
-        }
 
         int leader = -1;
-        for (int column = 0; column < ContestOrdinaryOutcomeCount; column++)
+
+        for (var column = 0; column < ContestOrdinaryOutcomeCount; column++)
         {
             if (scores[column] != top)
                 continue;
+
             if (leader >= 0)
                 return ContestFallbackResult;
 
             leader = column;
         }
+
         if (leader < 0)
             return ContestFallbackResult;
 
@@ -242,7 +235,7 @@ internal sealed partial class CampusSocialState
             0 => loveDifference == 0 ? CampusRandom.Draw() % ContestWinnerCount : loveDifference > 0 ? 0 : 1,
             1 => playerLover ? 0 : 1,
             2 => playerLover ? 1 : 0,
-            _ => actor.HasTrait(PardonTraitIndex) ? 3 : 2,
+            _ => actor.HasTrait(PardonTraitIndex) ? 3 : 2
         };
     }
 
@@ -261,30 +254,20 @@ internal sealed partial class CampusSocialState
         };
     }
 
-    internal bool HasStrongLove(int ownerSeat, int targetSeat)
-    {
-        return RelationshipLevel(ownerSeat, targetSeat, 0) == 0;
-    }
+    internal bool HasStrongLove(int ownerSeat, int targetSeat) => RelationshipLevel(ownerSeat, targetSeat, 0) == 0;
 
-    private bool IsNeutral(int ownerSeat, int targetSeat)
-    {
-        return RelationshipLevel(ownerSeat, targetSeat, 0) == 2 && RelationshipLevel(ownerSeat, targetSeat, 1) == 2;
-    }
+    private bool IsNeutral(int ownerSeat, int targetSeat) => RelationshipLevel(ownerSeat, targetSeat, 0) == 2 && RelationshipLevel(ownerSeat, targetSeat, 1) == 2;
 
-    private float[][] ReadInterruptionTable(
-        string name,
-        int rows,
-        int columns,
-        bool skipIndex = false)
+    private float[][] ReadInterruptionTable(string name, int rows, int columns, bool skipIndex = false)
     {
         try
         {
-            return OriginalSocialTables.Read(_read, new(name, rows, columns, skipIndex));
+            return OriginalSocialTables.Read(_read, new OriginalCoefficientTableLayout(name, rows, columns, skipIndex));
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
-            string loadWarningMessage = $"Could not load the original interruption table. {error.Message}";
-            Godot.GD.PushWarning(loadWarningMessage);
+            var loadWarningMessage = $"Could not load the original interruption table. {error.Message}";
+            GD.PushWarning(loadWarningMessage);
 
             return [];
         }

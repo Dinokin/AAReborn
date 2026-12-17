@@ -1,8 +1,8 @@
-using Godot;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using Godot;
 
 namespace AAReborn.Gameplay.Actions;
 

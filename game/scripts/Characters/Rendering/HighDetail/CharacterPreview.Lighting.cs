@@ -1,41 +1,29 @@
-using Godot;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Settings;
+using Godot;
+using Environment = Godot.Environment;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {
     private const float AccessoryAmbientEnergy = 0.65f;
-
-    internal static void ConfigureAccessoryLighting(Godot.Environment environment)
-    {
-        environment.AmbientLightSource = Godot.Environment.AmbientSource.Color;
-        environment.AmbientLightColor = Colors.White;
-        environment.AmbientLightEnergy = AccessoryAmbientEnergy;
-        environment.AmbientLightSkyContribution = 0;
-        environment.ReflectedLightSource = Godot.Environment.ReflectionSource.Sky;
-        environment.Sky = new Sky
-        {
-            RadianceSize = Sky.RadianceSizeEnum.Size64,
-            SkyMaterial = new ProceduralSkyMaterial
-            {
-                SkyTopColor = Colors.White,
-                SkyHorizonColor = Colors.LightGray,
-                GroundHorizonColor = Colors.LightGray,
-                GroundBottomColor = Colors.DimGray
-            }
-        };
-    }
+    private CharacterLightingState? _lighting;
+    private int? _loadedLightingProfile;
 
     // Owners select their native profile explicitly. Null keeps the previous
     // material defaults and 20-degree shadow pass, including for L00 rollback.
-    internal int? LightingProfile
+    internal int? LightingProfile { get; set; }
+
+    internal static void ConfigureAccessoryLighting(Environment environment)
     {
-        get; set;
+        environment.AmbientLightSource = Environment.AmbientSource.Color;
+        environment.AmbientLightColor = Colors.White;
+        environment.AmbientLightEnergy = AccessoryAmbientEnergy;
+        environment.AmbientLightSkyContribution = 0;
+        environment.ReflectedLightSource = Environment.ReflectionSource.Sky;
+        environment.Sky = new Sky { RadianceSize = Sky.RadianceSizeEnum.Size64, SkyMaterial = new ProceduralSkyMaterial { SkyTopColor = Colors.White, SkyHorizonColor = Colors.LightGray, GroundHorizonColor = Colors.LightGray, GroundBottomColor = Colors.DimGray } };
     }
-    private CharacterLightingState? _lighting;
-    private int? _loadedLightingProfile;
 
     private CharacterLightingBinding? PrepareLighting(bool freshSpawn)
     {
@@ -56,14 +44,14 @@ public partial class CharacterPreview
             _lighting = CharacterLightingState.Load(selector);
             _loadedLightingProfile = selector;
         }
-        var shadowTransform = CharacterShadows.DirectionalTransform(_lighting.ShadowDirection);
+
+        Transform3D? shadowTransform = CharacterShadows.DirectionalTransform(_lighting.ShadowDirection);
         // Authored conversation receivers sample the contact map. The directional map adds a second shadow pass on Android.
-        _lightingPass.ShadowEnabled = shadowTransform is not null &&
-            !(_conversation && OS.HasFeature("android")) &&
-            GameSettings.ShadowsEnabled;
+        _lightingPass.ShadowEnabled = shadowTransform is not null && !(_conversation && OS.HasFeature("android")) && GameSettings.ShadowsEnabled;
+
         if (shadowTransform is { } transform)
             _lightingPass.Transform = transform;
 
-        return new(_lighting, _lighting);
+        return new CharacterLightingBinding(_lighting, _lighting);
     }
 }

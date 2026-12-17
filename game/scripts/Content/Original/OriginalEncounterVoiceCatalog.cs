@@ -8,9 +8,12 @@ namespace AAReborn.Content.Original;
 internal static class OriginalEncounterVoiceCatalog
 {
     private const int MinimumColumnCount = 15;
+
     private const int MaximumVariants = 1000;
+
     // UTF-16 native type array 7274B0; parsed by 499110, selected by 49AE40.
     private static readonly string[] Kinds = ["呼吸", "自後", "相後", "挿入", "行為", "相前", "自前", "両前", "相絶", "自絶", "両絶", "精浴", "嗜好", "好間"];
+
     internal static readonly Dictionary<EncounterVoiceCondition, string> ConditionNames = new()
     {
         [EncounterVoiceCondition.FirstInsertionDestination] = "初挿入先",
@@ -35,32 +38,36 @@ internal static class OriginalEncounterVoiceCatalog
         [EncounterVoiceCondition.VirtueAtMostTwo] = "貞操Lv2以下",
         [EncounterVoiceCondition.VirtueAtLeastThree] = "貞操Lv3以上",
         [EncounterVoiceCondition.OutsideSexualOrientation] = "非性愛対象",
-        [EncounterVoiceCondition.FemalePair] = "女同士",
+        [EncounterVoiceCondition.FemalePair] = "女同士"
     };
+
     internal static IReadOnlyList<Entry> Read(byte[] voiceTableBytes)
     {
         var expandedEntries = new List<Entry>();
-        int sourceRecord = 0;
-        foreach (var rowFields in OriginalTableFormat.ReadEncounterRows(voiceTableBytes).Skip(1))
+        var sourceRecord = 0;
+
+        foreach (string[] rowFields in OriginalTableFormat.ReadEncounterRows(voiceTableBytes).Skip(1))
         {
             if (rowFields.Length < MinimumColumnCount || !int.TryParse(rowFields[1], out int voiceRowId) || rowFields[2] is "" or "-")
                 continue;
 
-            var kinds = Enumerable.Range(0, Kinds.Length)
-                .Where(voiceKindIndex => rowFields[0].Contains(Kinds[voiceKindIndex], StringComparison.Ordinal))
-                .ToArray();
+            int[] kinds = Enumerable.Range(0, Kinds.Length).Where(voiceKindIndex => rowFields[0].Contains(Kinds[voiceKindIndex], StringComparison.Ordinal)).ToArray();
+
             if (kinds.Length == 0)
                 continue;
 
             int variants = int.TryParse(rowFields[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedVariantCount) ? parsedVariantCount : 0;
+
             if (variants is < 0 or > MaximumVariants)
                 throw new InvalidDataException("Original voice variant count is invalid.");
 
             EncounterVoiceCondition? nativeConditions = null;
+
             if (rowFields[14] != "-")
             {
                 nativeConditions = EncounterVoiceCondition.None;
-                foreach (var condition in ConditionNames)
+
+                foreach (KeyValuePair<EncounterVoiceCondition, string> condition in ConditionNames)
                 {
                     if (rowFields[14].Contains(condition.Value, StringComparison.Ordinal))
                         nativeConditions |= condition.Key;
@@ -76,6 +83,7 @@ internal static class OriginalEncounterVoiceCatalog
             int preferenceRequirement = ParseOptionalRequirement(rowFields[9]);
             int expressionRequirement = ParseOptionalRequirement(rowFields[10]);
             int unwillingRequirement = ParseOptionalRequirement(rowFields[11]);
+
             int requiredSpeedClass = rowFields[12] switch
             {
                 "遅" => (int)EncounterVoiceSpeed.Slow,
@@ -83,13 +91,16 @@ internal static class OriginalEncounterVoiceCatalog
                 "速" => (int)EncounterVoiceSpeed.Fast,
                 _ => (int)EncounterVoiceSpeed.Any
             };
+
             bool playOnce = rowFields[13] == "1";
             int expandedCount = Math.Max(1, variants);
+
             foreach (int voiceKindCode in kinds)
             {
-                for (int variantIndex = 0; variantIndex < expandedCount; variantIndex++)
+                for (var variantIndex = 0; variantIndex < expandedCount; variantIndex++)
                 {
                     string variantVoiceStem;
+
                     if (variants == 0)
                     {
                         variantVoiceStem = rowFields[2];
@@ -99,24 +110,17 @@ internal static class OriginalEncounterVoiceCatalog
                         FormattableString stem = $"{rowFields[2]}_{variantIndex:00}";
                         variantVoiceStem = FormattableString.Invariant(stem);
                     }
-                    Entry expandedVoiceEntry = new(voiceRowId, variantVoiceStem, voiceKindCode, loopVoice, allowedPartMask, priorityRank, allowEqualPriorityInterrupt,
-                        kissRequirement, publicSpaceRequirement, preferenceRequirement, expressionRequirement, unwillingRequirement, requiredSpeedClass, playOnce)
-                    {
-                        SourceRecord = sourceRecord + variantIndex,
-                        NativeConditions = nativeConditions,
-                        IsVariant = variants != 0,
-                    };
+
+                    Entry expandedVoiceEntry = new(voiceRowId, variantVoiceStem, voiceKindCode, loopVoice, allowedPartMask, priorityRank, allowEqualPriorityInterrupt, kissRequirement, publicSpaceRequirement, preferenceRequirement, expressionRequirement, unwillingRequirement, requiredSpeedClass, playOnce) { SourceRecord = sourceRecord + variantIndex, NativeConditions = nativeConditions, IsVariant = variants != 0 };
                     expandedEntries.Add(expandedVoiceEntry);
                 }
             }
+
             sourceRecord += expandedCount;
         }
 
         return expandedEntries;
     }
 
-    private static int ParseOptionalRequirement(string text)
-    {
-        return int.TryParse(text, out int parsedRequirement) ? parsedRequirement : -1;
-    }
+    private static int ParseOptionalRequirement(string text) => int.TryParse(text, out int parsedRequirement) ? parsedRequirement : -1;
 }

@@ -20,25 +20,14 @@ internal static class OriginalCampusLayouts
     private const int SpriteXColumn = 4;
     private const int SpriteYColumn = 5;
 
-    private sealed record TextureRow(string Name, string File)
-    {
-        private string? _label;
-        internal string Label => _label ??= MapLabel(Name);
-    }
+    internal static Dictionary<string, OriginalCampusSprite> ReadMap(Func<string, string, byte[]?> readMember) => Read(readMember(LayoutPack, "2DMap.lst"), true);
 
-    internal static Dictionary<string, OriginalCampusSprite> ReadMap(Func<string, string, byte[]?> readMember)
-    {
-        return Read(readMember(LayoutPack, "2DMap.lst"), map: true);
-    }
-
-    internal static Dictionary<string, OriginalCampusSprite> ReadClothesSelector(Func<string, string, byte[]?> readMember)
-    {
-        return Read(readMember(LayoutPack, "ClothSelectUI.lst"), map: false);
-    }
+    internal static Dictionary<string, OriginalCampusSprite> ReadClothesSelector(Func<string, string, byte[]?> readMember) => Read(readMember(LayoutPack, "ClothSelectUI.lst"), false);
 
     private static string MapLabel(string name)
     {
         int first = name.IndexOf('_');
+
         if (first < 0)
             return name;
 
@@ -51,32 +40,45 @@ internal static class OriginalCampusLayouts
     {
         var sprites = new Dictionary<string, OriginalCampusSprite>(StringComparer.Ordinal);
         var textures = new List<TextureRow>();
-        bool spriteRows = false;
+        var spriteRows = false;
+
         foreach (string line in OriginalTableFormat.ReadLines(bytes))
         {
             if (line == "SP")
                 spriteRows = true;
 
-            var columns = line.Split('\t');
+            string[] columns = line.Split('\t');
+
             if (!spriteRows && columns.Length >= TextureDefinitionFieldCount)
-                textures.Add(new(columns[TextureLabelColumn], columns[TextureFileColumn]));
-            else if (spriteRows && columns.Length >= SpriteFieldCount &&
+            {
+                textures.Add(new TextureRow(columns[TextureLabelColumn], columns[TextureFileColumn]));
+            }
+            else if (spriteRows &&
+                columns.Length >= SpriteFieldCount &&
                 int.TryParse(columns[SpriteTextureColumn], CultureInfo.InvariantCulture, out int texture) &&
-                texture >= 0 && texture < textures.Count &&
+                texture >= 0 &&
+                texture < textures.Count &&
                 int.TryParse(columns[SpriteWidthColumn], CultureInfo.InvariantCulture, out int width) &&
                 int.TryParse(columns[SpriteHeightColumn], CultureInfo.InvariantCulture, out int height) &&
                 int.TryParse(columns[SpriteXColumn], CultureInfo.InvariantCulture, out int x) &&
                 int.TryParse(columns[SpriteYColumn], CultureInfo.InvariantCulture, out int y))
             {
-                var row = textures[texture];
+                TextureRow row = textures[texture];
                 string name = columns[SpriteNameColumn];
+
                 if (map && name.StartsWith("BG_", StringComparison.Ordinal))
                     name = "BG";
 
-                sprites[name] = new(row.File, map ? row.Label : "", new(x, y, width, height));
+                sprites[name] = new OriginalCampusSprite(row.File, map ? row.Label : "", new Rect2(x, y, width, height));
             }
         }
 
         return sprites;
+    }
+
+    private sealed record TextureRow(string Name, string File)
+    {
+        private string? _label;
+        internal string Label => _label ??= MapLabel(Name);
     }
 }

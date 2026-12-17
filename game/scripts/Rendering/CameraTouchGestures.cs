@@ -15,6 +15,7 @@ internal sealed class CameraTouchGestures
         if (input is InputEventScreenTouch touch)
         {
             Touch(touch.Index, touch.Position, touch.Pressed && !touch.Canceled);
+
             return new CameraTouchUpdate(Vector2.Zero, Vector2.Zero, 1f);
         }
 
@@ -31,17 +32,18 @@ internal sealed class CameraTouchGestures
 
     internal CameraTouchUpdate? Drag(int index, Vector2 position)
     {
-        if (!_positions.TryGetValue(index, out var previous))
+        if (!_positions.TryGetValue(index, out Vector2 previous))
             return null;
 
         _positions[index] = position;
-        var delta = position - previous;
+        Vector2 delta = position - previous;
+
         switch (_positions.Count)
         {
             case 1:
                 return new CameraTouchUpdate(delta, Vector2.Zero, 1f);
             case 2:
-                var other = _positions.First(finger => finger.Key != index).Value;
+                Vector2 other = _positions.First(finger => finger.Key != index).Value;
                 float previousDistance = previous.DistanceTo(other);
                 float distance = position.DistanceTo(other);
                 float scale = Mathf.IsZeroApprox(previousDistance) || Mathf.IsZeroApprox(distance) ? 1f : distance / previousDistance;

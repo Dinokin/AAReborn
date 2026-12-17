@@ -1,5 +1,5 @@
-using AAReborn.Content.Original;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Content.Original;
 
 namespace AAReborn.Gameplay.Encounters;
 
@@ -10,7 +10,7 @@ internal enum EncounterAiStage
     Main,
     Mixed,
     Finish,
-    End,
+    End
 }
 
 internal sealed class EncounterAiSequence
@@ -39,32 +39,17 @@ internal sealed class EncounterAiSequence
     private const double MixedMaximumSpeed = 3.5;
     private const double SlowestSpeedChange = 0.01;
     private const double FastestSpeedChange = 0.3;
+    private readonly Random _random;
 
     private readonly IReadOnlyList<EncounterStyle> _styles;
-    private readonly Random _random;
-    private double _stageStartedAt;
-    private double _nextStageAt;
-    private double _repeatChance;
     private double _finishRepeatChance = InitialRepeatChance;
-    private SpeedTransition? _speedTransition;
-    private bool _wardrobePending;
+    private double _nextStageAt;
     private bool _outfitAdjusted;
+    private double _repeatChance;
+    private SpeedTransition? _speedTransition;
+    private double _stageStartedAt;
     private bool _underwearAdjusted;
-
-    private readonly record struct SpeedTransition(float Start, float Target, double StartedAt, double EndsAt);
-
-    internal EncounterAiStage Stage
-    {
-        get; private set;
-    }
-    internal int Repetition
-    {
-        get; private set;
-    }
-    internal int FinishRepeats
-    {
-        get; private set;
-    }
+    private bool _wardrobePending;
 
     internal EncounterAiSequence(IReadOnlyList<EncounterStyle> styles, Random random, double now)
     {
@@ -73,12 +58,18 @@ internal sealed class EncounterAiSequence
         _nextStageAt = now + DrawBetween(IntroMinimumSeconds, IntroMaximumSeconds);
     }
 
+    internal EncounterAiStage Stage { get; private set; }
+
+    internal int Repetition { get; private set; }
+
+    internal int FinishRepeats { get; private set; }
+
     internal bool Advance(double now)
     {
         if (now < _nextStageAt || Stage == EncounterAiStage.End)
             return false;
 
-        var next = Stage switch
+        EncounterAiStage next = Stage switch
         {
             EncounterAiStage.Intro => EncounterAiStage.Opening,
             EncounterAiStage.Opening => RepeatStage() ? Stage : EncounterAiStage.Main,
@@ -102,15 +93,17 @@ internal sealed class EncounterAiSequence
 
         Stage = next;
         _stageStartedAt = now;
-        _nextStageAt = now + (Stage switch
-        {
-            EncounterAiStage.Opening or EncounterAiStage.Main => DrawBetween(StageMinimumSeconds, StageMaximumSeconds),
-            EncounterAiStage.Mixed => DrawBetween(StageMinimumSeconds, Repetition == 0 ? StageMaximumSeconds : MixedRepeatMaximumSeconds),
-            EncounterAiStage.Finish => FinishSeconds,
-            EncounterAiStage.End => 0,
-            EncounterAiStage.Intro => throw new InvalidOperationException("The encounter AI intro only runs once."),
-            _ => throw new InvalidOperationException("Unknown encounter AI stage.")
-        });
+
+        _nextStageAt = now +
+            Stage switch
+            {
+                EncounterAiStage.Opening or EncounterAiStage.Main => DrawBetween(StageMinimumSeconds, StageMaximumSeconds),
+                EncounterAiStage.Mixed => DrawBetween(StageMinimumSeconds, Repetition == 0 ? StageMaximumSeconds : MixedRepeatMaximumSeconds),
+                EncounterAiStage.Finish => FinishSeconds,
+                EncounterAiStage.End => 0,
+                EncounterAiStage.Intro => throw new InvalidOperationException("The encounter AI intro only runs once."),
+                _ => throw new InvalidOperationException("Unknown encounter AI stage.")
+            };
 
         return true;
     }
@@ -136,6 +129,7 @@ internal sealed class EncounterAiSequence
             return;
 
         _wardrobePending = false;
+
         switch (Stage)
         {
             case EncounterAiStage.Opening:
@@ -143,6 +137,7 @@ internal sealed class EncounterAiSequence
                     apply(EncounterWardrobeControl.Shoes);
                 else if (Repetition == 1)
                     AdjustUnderwear(apply);
+
                 break;
             case EncounterAiStage.Main:
                 if (Repetition != 0)
@@ -152,6 +147,7 @@ internal sealed class EncounterAiSequence
                     _outfitAdjusted = apply(EncounterWardrobeControl.Outfit);
 
                 AdjustUnderwear(apply);
+
                 break;
             case EncounterAiStage.Intro or EncounterAiStage.Mixed or EncounterAiStage.Finish or EncounterAiStage.End:
                 break;
@@ -172,17 +168,15 @@ internal sealed class EncounterAiSequence
             return null;
 
         bool mixed = Stage is EncounterAiStage.Mixed or EncounterAiStage.Finish;
-        bool opening = Stage == EncounterAiStage.Opening || mixed && DrawOneInThree();
-        var ordinary = opening
-            ? (EncounterStyleCategory)_random.Next(OpeningCategoryCount)
-            : DrawOneInThree() ? EncounterStyleCategory.Anal : EncounterStyleCategory.Vaginal;
-        if (Stage == EncounterAiStage.Opening || Stage != EncounterAiStage.Finish && _random.NextDouble() > EarlyFinishPositionChance)
+        bool opening = Stage == EncounterAiStage.Opening || (mixed && DrawOneInThree());
+        EncounterStyleCategory ordinary = opening ? (EncounterStyleCategory)_random.Next(OpeningCategoryCount) : DrawOneInThree() ? EncounterStyleCategory.Anal : EncounterStyleCategory.Vaginal;
+
+        if (Stage == EncounterAiStage.Opening || (Stage != EncounterAiStage.Finish && _random.NextDouble() > EarlyFinishPositionChance))
             return Pick(ordinary);
 
         bool openingFinish = mixed && _random.NextDouble() < OpeningFinishGroupChance;
-        var finish = openingFinish
-            ? EncounterStyleCategory.CaressClimax
-            : EncounterStyleCategory.VaginalClimax;
+        EncounterStyleCategory finish = openingFinish ? EncounterStyleCategory.CaressClimax : EncounterStyleCategory.VaginalClimax;
+
         if (DrawOneInThree())
             finish = openingFinish ? EncounterStyleCategory.OralClimax : EncounterStyleCategory.AnalClimax;
 
@@ -190,14 +184,11 @@ internal sealed class EncounterAiSequence
 
         EncounterStyle? Pick(EncounterStyleCategory category)
         {
-            var candidates = _styles.Where(Matches).ToArray();
+            EncounterStyle[] candidates = _styles.Where(Matches).ToArray();
 
             return candidates.Length == 0 ? null : candidates[_random.Next(candidates.Length)];
 
-            bool Matches(EncounterStyle style)
-            {
-                return style.Category == (int)category && canSelect(style);
-            }
+            bool Matches(EncounterStyle style) => style.Category == (int)category && canSelect(style);
         }
     }
 
@@ -206,9 +197,7 @@ internal sealed class EncounterAiSequence
         return Stage switch
         {
             EncounterAiStage.Intro or EncounterAiStage.End => current,
-            EncounterAiStage.Opening => Repetition == 0
-                ? Interpolate(StandardSpeed, OpeningTargetSpeed, Math.Min((now - _stageStartedAt) / OpeningSpeedRampSeconds, 1))
-                : OpeningTargetSpeed,
+            EncounterAiStage.Opening => Repetition == 0 ? Interpolate(StandardSpeed, OpeningTargetSpeed, Math.Min((now - _stageStartedAt) / OpeningSpeedRampSeconds, 1)) : OpeningTargetSpeed,
             EncounterAiStage.Main => Fluctuate(now, current, MainMinimumSpeed, MainMaximumSpeed),
             EncounterAiStage.Mixed => Fluctuate(now, current, MixedMinimumSpeed, MixedMaximumSpeed),
             EncounterAiStage.Finish => violentInitiator ? FastFinishSpeed : StandardSpeed,
@@ -228,6 +217,7 @@ internal sealed class EncounterAiSequence
     {
         bool repeat = _random.NextDouble() <= _finishRepeatChance;
         _finishRepeatChance *= FinishRepeatDecay;
+
         if (repeat)
             FinishRepeats++;
 
@@ -240,25 +230,18 @@ internal sealed class EncounterAiSequence
             return Interpolate(transition.Start, transition.Target, (now - transition.StartedAt) / (transition.EndsAt - transition.StartedAt));
 
         float start = _speedTransition?.Target ?? current;
-        float target = (float)DrawBetween(minimum, maximum);
+        var target = (float)DrawBetween(minimum, maximum);
         double rate = DrawBetween(SlowestSpeedChange, FastestSpeedChange);
-        _speedTransition = new(start, target, now, now + Math.Abs(target - start) / rate);
+        _speedTransition = new SpeedTransition(start, target, now, now + Math.Abs(target - start) / rate);
 
         return start;
     }
 
-    private bool DrawOneInThree()
-    {
-        return _random.Next(OpeningCategoryCount) == LessLikelyCategory;
-    }
+    private bool DrawOneInThree() => _random.Next(OpeningCategoryCount) == LessLikelyCategory;
 
-    private double DrawBetween(double minimum, double maximum)
-    {
-        return minimum + (maximum - minimum) * _random.NextDouble();
-    }
+    private double DrawBetween(double minimum, double maximum) => minimum + (maximum - minimum) * _random.NextDouble();
 
-    private static float Interpolate(float from, float to, double progress)
-    {
-        return from + (to - from) * (float)progress;
-    }
+    private static float Interpolate(float from, float to, double progress) => from + (to - from) * (float)progress;
+
+    private readonly record struct SpeedTransition(float Start, float Target, double StartedAt, double EndsAt);
 }

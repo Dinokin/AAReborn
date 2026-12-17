@@ -6,14 +6,14 @@ internal static class CreatorNames
 {
     internal static string RandomFamily(int gender)
     {
-        var names = OriginalCreatorNames.Read(gender).Family;
+        string[] names = OriginalCreatorNames.Read(gender).Family;
 
         return names[Random.Shared.Next(names.Length)];
     }
 
     internal static string RandomGiven(int gender)
     {
-        var names = OriginalCreatorNames.Read(gender).Given;
+        string[] names = OriginalCreatorNames.Read(gender).Given;
 
         return names[Random.Shared.Next(names.Length)];
     }

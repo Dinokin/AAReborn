@@ -19,61 +19,55 @@ internal sealed partial class CampusSocialState
         const int maximumHistoryClassExclusive = 3;
         int firstObservedSeat = request.InitiatorSeat;
         int secondObservedSeat = request.RecipientSeat;
+
         if (!_loadedEncounterObserverFactors)
         {
             _loadedEncounterObserverFactors = true;
             _encounterObserverFactors = ReadActivityTable("jg2_01_06_01.lst", ReactionCoefficientRows, observerWeightColumns);
         }
-        if (_encounterObserverFactors is null || observer == firstObservedSeat || observer == secondObservedSeat || firstObservedSeat == secondObservedSeat ||
-            !_actors.TryGetValue(observer, out var actor) || !_actors.TryGetValue(firstObservedSeat, out var firstObservedActor) ||
-            !_actors.TryGetValue(secondObservedSeat, out var secondObservedActor))
-        {
-            return new int[CampusEncounterObserverRules.Tokens.Length];
-        }
 
-        var relationships = _relationships;
-        var firstKey = (observer, firstObservedSeat);
-        if (!relationships.TryGetValue(firstKey, out var toFirst))
-        {
+        if (_encounterObserverFactors is null || observer == firstObservedSeat || observer == secondObservedSeat || firstObservedSeat == secondObservedSeat || !_actors.TryGetValue(observer, out Actor? actor) || !_actors.TryGetValue(firstObservedSeat, out Actor? firstObservedActor) || !_actors.TryGetValue(secondObservedSeat, out Actor? secondObservedActor))
             return new int[CampusEncounterObserverRules.Tokens.Length];
-        }
+
+        Dictionary<(int OwnerSeat, int OtherSeat), CampusSocialRelation> relationships = _relationships;
+        (int observer, int firstObservedSeat) firstKey = (observer, firstObservedSeat);
+
+        if (!relationships.TryGetValue(firstKey, out CampusSocialRelation? toFirst))
+            return new int[CampusEncounterObserverRules.Tokens.Length];
 
         relationships = _relationships;
-        var secondKey = (observer, secondObservedSeat);
-        if (!relationships.TryGetValue(secondKey, out var toSecond))
-        {
-            return new int[CampusEncounterObserverRules.Tokens.Length];
-        }
+        (int observer, int secondObservedSeat) secondKey = (observer, secondObservedSeat);
 
-        var rows = ObserverReactionRows(actor, (firstObservedSeat, toFirst), (secondObservedSeat, toSecond));
+        if (!relationships.TryGetValue(secondKey, out CampusSocialRelation? toSecond))
+            return new int[CampusEncounterObserverRules.Tokens.Length];
+
+        bool[] rows = ObserverReactionRows(actor, (firstObservedSeat, toFirst), (secondObservedSeat, toSecond));
         rows[82] = !CanJoinEncounterGroup(observer, firstObservedSeat, secondObservedSeat);
 
         // 591Dxx iterates class seats strongly loved/liked by the observer. These tests
         // deliberately do not restrict the intermediary to sameRoomOthers.
-        foreach (var affectionTargetActor in _actors.Values)
+        foreach (Actor affectionTargetActor in _actors.Values)
         {
             relationships = _relationships;
-            var observerKey = (observer, affectionTargetActor.Seat);
-            if (!relationships.TryGetValue(observerKey, out var relation) ||
-                relation.Levels[0] != 0 && relation.Levels[1] != 0)
-            {
+            (int observer, int Seat) observerKey = (observer, affectionTargetActor.Seat);
+
+            if (!relationships.TryGetValue(observerKey, out CampusSocialRelation? relation) || (relation.Levels[0] != 0 && relation.Levels[1] != 0))
                 continue;
-            }
 
             rows[83] |= affectionTargetActor.HasLover(firstObservedSeat) || affectionTargetActor.HasLover(secondObservedSeat);
             relationships = _relationships;
-            var otherFirstKey = (affectionTargetActor.Seat, firstObservedSeat);
-            if (relationships.TryGetValue(otherFirstKey, out var otherFirst))
+            (int Seat, int firstObservedSeat) otherFirstKey = (affectionTargetActor.Seat, firstObservedSeat);
+
+            if (relationships.TryGetValue(otherFirstKey, out CampusSocialRelation? otherFirst))
             {
                 relationships = _relationships;
-                var otherSecondKey = (affectionTargetActor.Seat, secondObservedSeat);
-                if (relationships.TryGetValue(otherSecondKey, out var otherSecond))
-                {
-                    rows[84] |= otherFirst.Levels[0] == 0 || otherFirst.Levels[1] == 0 ||
-                        otherSecond.Levels[0] == 0 || otherSecond.Levels[1] == 0;
-                }
+                (int Seat, int secondObservedSeat) otherSecondKey = (affectionTargetActor.Seat, secondObservedSeat);
+
+                if (relationships.TryGetValue(otherSecondKey, out CampusSocialRelation? otherSecond))
+                    rows[84] |= otherFirst.Levels[0] == 0 || otherFirst.Levels[1] == 0 || otherSecond.Levels[0] == 0 || otherSecond.Levels[1] == 0;
             }
         }
+
         rows[91] = HasAgreement(firstObservedSeat) || HasAgreement(secondObservedSeat);
         rows[93] = firstObservedActor.Gender == secondObservedActor.Gender && actor.Orientation < orientationBoundary;
         rows[94] = firstObservedActor.Gender != secondObservedActor.Gender && actor.Orientation > orientationBoundary;
@@ -81,9 +75,7 @@ internal sealed partial class CampusSocialState
         rows[118] = room.EncounterParticipantCount >= crowdSize;
         rows[119] = room.HasObservationMode;
         // 5852F0 reads status88: this-period received acceptances, reset by519FD0.
-        rows[122] = _recent.Any(
-            recentActionEntry => recentActionEntry.Key.Recipient == observer && recentActionEntry.Key.Action == (int)CampusAction.EncourageFriendliness &&
-            recentActionEntry.Value.Acceptances != 0);
+        rows[122] = _recent.Any(recentActionEntry => recentActionEntry.Key.Recipient == observer && recentActionEntry.Key.Action == (int)CampusAction.EncourageFriendliness && recentActionEntry.Value.Acceptances != 0);
         rows[123] = actor.HasTrait(25) && !rows[ObserverLovesOneRow];
         int eligible = EncounterAlternativeCount(actor, room.Others);
         rows[124] = eligible == 1;
@@ -97,17 +89,11 @@ internal sealed partial class CampusSocialState
 
         return CampusEncounterObserverRules.Evaluate(_encounterObserverFactors, rows);
 
-        bool HasAgreement(int counterpartSeat)
-        {
-            return actor.Status.EncounterAgreement(0, counterpartSeat) is not null ||
-            actor.Status.EncounterAgreement(1, counterpartSeat) is not null;
-        }
+        bool HasAgreement(int counterpartSeat) => actor.Status.EncounterAgreement(0, counterpartSeat) is not null || actor.Status.EncounterAgreement(1, counterpartSeat) is not null;
 
         bool HasRecentAcceptedIgnoreRequestAboutSeat(int ignoredSubjectSeat)
         {
-            return actor.Status.Events(ignoreRequestHistoryType).Any(
-                ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 &&
-                    ignoreRequestEvent.Matches(-1, observer, ignoredSubjectSeat));
+            return actor.Status.Events(ignoreRequestHistoryType).Any(ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, observer, ignoredSubjectSeat));
         }
     }
 
@@ -117,60 +103,53 @@ internal sealed partial class CampusSocialState
     {
         const int requiredWomen = 2;
         const int grievanceOpinionOffset = 6;
-        if (GameSession.EffectiveAutoPlayer ||
-            !_actors.TryGetValue(observer, out var actor) || !_actors.TryGetValue(firstParticipantSeat, out var firstParticipantActor) ||
-            !_actors.TryGetValue(secondParticipantSeat, out var secondParticipantActor) || observer == firstParticipantSeat || observer == secondParticipantSeat || firstParticipantSeat == secondParticipantSeat)
-        {
+
+        if (GameSession.EffectiveAutoPlayer || !_actors.TryGetValue(observer, out Actor? actor) || !_actors.TryGetValue(firstParticipantSeat, out Actor? firstParticipantActor) || !_actors.TryGetValue(secondParticipantSeat, out Actor? secondParticipantActor) || observer == firstParticipantSeat || observer == secondParticipantSeat || firstParticipantSeat == secondParticipantSeat)
             return false;
-        }
 
         Actor[] members = [actor, firstParticipantActor, secondParticipantActor];
-        var man = Array.Find(members, member => member.Gender == 0);
+        Actor? man = Array.Find(members, member => member.Gender == 0);
+
         if (man is null || !man.IsPlayer)
             return false;
 
-        int women = 0;
-        foreach (var woman in members)
+        var women = 0;
+
+        foreach (Actor woman in members)
         {
             if (woman.Gender == 0)
                 continue;
+
             if (!woman.HasEncounterExperience || !man.HasLover(woman.Seat))
                 return false;
 
             women++;
         }
+
         if (women != requiredWomen)
             return false;
 
-        foreach (var member in members)
+        foreach (Actor member in members)
         {
-            foreach (var otherParticipant in members)
+            foreach (Actor otherParticipant in members)
             {
                 if (otherParticipant == member)
                     continue;
 
                 if (!member.HasOpinion(otherParticipant.Seat) || member.Opinion(otherParticipant.Seat, grievanceOpinionOffset))
-                {
                     return false;
-                }
 
                 if (member.Gender != 0)
                 {
-                    var relationshipKey = (member.Seat, otherParticipant.Seat);
-                    if (!_relationships.TryGetValue(relationshipKey, out var relation) || relation.Levels[0] != 0)
-                    {
+                    (int, int) relationshipKey = (member.Seat, otherParticipant.Seat);
+
+                    if (!_relationships.TryGetValue(relationshipKey, out CampusSocialRelation? relation) || relation.Levels[0] != 0)
                         return false;
-                    }
                 }
-
             }
 
-            if (Enumerable.Range(0, GameSession.SeatCount).Any(
-                seat =>
-                member.Status.EncounterAgreement(0, seat) is not null || member.Status.EncounterAgreement(1, seat) is not null))
-            {
+            if (Enumerable.Range(0, GameSession.SeatCount).Any(seat => member.Status.EncounterAgreement(0, seat) is not null || member.Status.EncounterAgreement(1, seat) is not null))
                 return false;
-            }
         }
 
         return true;

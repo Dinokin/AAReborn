@@ -2,26 +2,19 @@ namespace AAReborn.AssetLoading;
 
 internal sealed class CampusAssetWorker : IDisposable
 {
-    private sealed record PreparedAsset(IDisposable? Asset, Action Install);
-
     private readonly object _gate = new();
-    private readonly Thread _worker;
     private readonly Assets _source;
-    private Action? _request;
-    private PreparedAsset? _prepared;
+    private readonly Thread _worker;
     private bool _busy;
     private bool _closed;
+    private PreparedAsset? _prepared;
+    private Action? _request;
 
     internal CampusAssetWorker(Assets assets)
     {
         _source = assets;
         assets.Closing += Dispose;
-        _worker = new Thread(() => Run(assets))
-        {
-            IsBackground = true,
-            Name = "Campus asset preparation",
-            Priority = ThreadPriority.BelowNormal
-        };
+        _worker = new Thread(() => Run(assets)) { IsBackground = true, Name = "Campus asset preparation", Priority = ThreadPriority.BelowNormal };
         _worker.Start();
     }
 
@@ -34,6 +27,14 @@ internal sealed class CampusAssetWorker : IDisposable
                 return _busy;
             }
         }
+    }
+
+    public void Dispose()
+    {
+        _source.Closing -= Dispose;
+        Close()?.Dispose();
+        // CPU preparation can finish without waiting on rendering.
+        _worker.Join();
     }
 
     internal bool TryPrepare<T>(Func<T?> prepare, Action<T?> install) where T : class, IDisposable
@@ -54,6 +55,7 @@ internal sealed class CampusAssetWorker : IDisposable
     internal void InstallPrepared()
     {
         PreparedAsset? prepared;
+
         lock (_gate)
         {
             if (_prepared is null)
@@ -67,21 +69,13 @@ internal sealed class CampusAssetWorker : IDisposable
         prepared.Install();
     }
 
-    public void Dispose()
-    {
-        _source.Closing -= Dispose;
-        Close()?.Dispose();
-        // CPU preparation can finish without waiting on rendering.
-        _worker.Join();
-    }
-
     private IDisposable? Close()
     {
         lock (_gate)
         {
             _closed = true;
             _request = null;
-            var prepared = _prepared;
+            PreparedAsset? prepared = _prepared;
             _prepared = null;
             _busy = false;
             Monitor.Pulse(_gate);
@@ -95,9 +89,11 @@ internal sealed class CampusAssetWorker : IDisposable
         try
         {
             using var assets = new Assets.BackgroundReadScope(source);
+
             while (true)
             {
                 Action request;
+
                 lock (_gate)
                 {
                     while (!_closed && _request is null)
@@ -122,6 +118,7 @@ internal sealed class CampusAssetWorker : IDisposable
     private void Prepare<T>(Func<T?> prepare, Action<T?> install) where T : class, IDisposable
     {
         T? asset;
+
         try
         {
             asset = prepare();
@@ -145,8 +142,6 @@ internal sealed class CampusAssetWorker : IDisposable
         asset?.Dispose();
     }
 
-    private static bool IsAssetError(Exception error)
-    {
-        return error is IOException or ArgumentException or InvalidDataException or NotSupportedException or UnauthorizedAccessException;
-    }
+    private static bool IsAssetError(Exception error) => error is IOException or ArgumentException or InvalidDataException or NotSupportedException or UnauthorizedAccessException;
+    private sealed record PreparedAsset(IDisposable? Asset, Action Install);
 }

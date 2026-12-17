@@ -1,8 +1,10 @@
-using AAReborn.Content.Original;
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
+using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
+using Godot;
+using Godot.Collections;
+using Array = Godot.Collections.Array;
 
 namespace AAReborn.Characters.Rendering;
 
@@ -10,37 +12,37 @@ internal static partial class CharacterModel
 {
     private static XxModel ReadModel(string name, CardModelOverrides? overrides)
     {
-        var file = ReadModelAsset(Maker, name, null, overrides);
+        AssetFile? file = ReadModelAsset(Maker, name, null, overrides);
 
         return ParseModelAsset(name, file, overrides);
     }
 
     private static XxModel? ReadSkirtModel(int style, int figure, CardModelOverrides? overrides)
     {
-        var name = FormattableString.Invariant($"A02_{style:D2}_00_{figure:D2}.xx");
+        string name = FormattableString.Invariant($"A02_{style:D2}_00_{figure:D2}.xx");
+
         if (ReadModelAsset(style == 0 ? Maker : Clothing, name, "jg2p01_", overrides) is not { } file)
             return null;
 
         // Native clothing loads resolve A02 by style and figure. Skirtless outfits can supply an empty model.
-        var model = ParseModelAsset(name, file, overrides);
+        XxModel model = ParseModelAsset(name, file, overrides);
 
         return Frames(model.Root).Any(static frame => frame.Surfaces.Length != 0) ? model : null;
     }
 
-    internal static byte[]? ReadModelBytes(string pack, string name, string? registry, CardModelOverrides? overrides)
-    {
-        return ReadModelAsset(pack, name, registry, overrides)?.Bytes;
-    }
+    internal static byte[]? ReadModelBytes(string pack, string name, string? registry, CardModelOverrides? overrides) => ReadModelAsset(pack, name, registry, overrides)?.Bytes;
 
     private static AssetFile? ReadModelAsset(string pack, string name, string? registry, CardModelOverrides? overrides)
     {
-        var file = ReadModelMember(pack, name, overrides, optional: registry is not null);
+        AssetFile? file = ReadModelMember(pack, name, overrides, registry is not null);
+
         if (file is not null || registry is null)
             return file;
 
         if (overrides is not null)
         {
-            var resolved = overrides.ResolveArchive(pack, name);
+            ArchiveMember resolved = overrides.ResolveArchive(pack, name);
+
             if (!resolved.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase) || !resolved.Member.Equals(name, StringComparison.OrdinalIgnoreCase))
             {
                 if (resolved.Pack.Length != 0 && resolved.Member.Length != 0)
@@ -52,7 +54,7 @@ internal static partial class CharacterModel
 
         foreach (string candidate in Assets.Instance.MemberPacks(registry, name))
         {
-            if (ReadModelMember(candidate, name, overrides, optional: true) is { } member)
+            if (ReadModelMember(candidate, name, overrides, true) is { } member)
                 return member;
         }
 
@@ -71,17 +73,15 @@ internal static partial class CharacterModel
 
     private static XxModel ParseModelAsset(string name, AssetFile? file, CardModelOverrides? overrides)
     {
-        var model = ParseModel(name, file?.Bytes, overrides);
+        XxModel model = ParseModel(name, file?.Bytes, overrides);
 
-        return file!.IsReplacement ? model with
-        {
-            IsReplacement = true
-        } : model;
+        return file!.IsReplacement ? model with { IsReplacement = true } : model;
     }
 
     private static XxModel ParseFaceModelAsset(string name, AssetFile? file, CardModelOverrides? overrides)
     {
-        var face = ParseModelAsset(name, file, overrides);
+        XxModel face = ParseModelAsset(name, file, overrides);
+
         return face;
     }
 
@@ -89,7 +89,8 @@ internal static partial class CharacterModel
     {
         if (modelBytes is null)
         {
-            string missingModelMessage = $"Missing character model '{name}'.";
+            var missingModelMessage = $"Missing character model '{name}'.";
+
             throw new InvalidDataException(missingModelMessage);
         }
 
@@ -99,7 +100,8 @@ internal static partial class CharacterModel
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
         {
-            string modelParseMessage = $"Could not read character model '{name}'. {error.Message}";
+            var modelParseMessage = $"Could not read character model '{name}'. {error.Message}";
+
             throw new InvalidDataException(modelParseMessage, error);
         }
     }
@@ -115,17 +117,21 @@ internal static partial class CharacterModel
                 if (OriginalHairCatalog.ReadStock(key.Part) is not { } stock)
                     return null;
 
-                foreach (var row in OriginalHairCatalog.Stock(stock))
-                    if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion, optional: slot == 0) is { } part)
+                foreach (OriginalHairCatalog.Row row in OriginalHairCatalog.Stock(stock))
+                {
+                    if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion, slot == 0) is { } part)
                         return part;
+                }
             }
 
             if (slot == 0)
                 return null;
 
-            foreach (var row in OriginalHairCatalog.Extensions(key.Part))
+            foreach (OriginalHairCatalog.Row row in OriginalHairCatalog.Extensions(key.Part))
+            {
                 if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion) is { } part)
                     return part;
+            }
 
             return null;
         }
@@ -137,34 +143,22 @@ internal static partial class CharacterModel
             FormattableString flipSuffixFormat = $"{key.Flip:D2}";
             string flipSuffix = FormattableString.Invariant(flipSuffixFormat);
             string modelPrefix = lowDetail ? "L" : "AS";
-            string name = template.Replace("%s", modelPrefix, StringComparison.Ordinal)
-                .Replace("%02d", flipSuffix, StringComparison.Ordinal);
-            var hair = ReadModelMember(pack, name, overrides, optional);
-            if (hair is null)
-            {
-                return null;
-            }
+            string name = template.Replace("%s", modelPrefix, StringComparison.Ordinal).Replace("%02d", flipSuffix, StringComparison.Ordinal);
+            AssetFile? hair = ReadModelMember(pack, name, overrides, optional);
 
-            var hairModel = ParseModelAsset(name, hair, overrides);
+            if (hair is null)
+                return null;
+
+            XxModel hairModel = ParseModelAsset(name, hair, overrides);
+
             if (lowDetail)
-            {
-                return new HairPart(hairModel, null, null)
-                {
-                    Kys = ReadModelBytes(pack, Path.ChangeExtension(name, ".kys"), null, overrides),
-                };
-            }
+                return new HairPart(hairModel, null, null) { Kys = ReadModelBytes(pack, Path.ChangeExtension(name, ".kys"), null, overrides) };
 
             string motionName = motionTemplate.Replace("%s", "", StringComparison.Ordinal).Replace("%02d", flipSuffix, StringComparison.Ordinal);
-            byte[]? motion = motionName.EndsWith(".xa", StringComparison.OrdinalIgnoreCase)
-                ? (overrides is null ? Assets.Instance.ReadMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes)
-                : null;
+            byte[]? motion = motionName.EndsWith(".xa", StringComparison.OrdinalIgnoreCase) ? overrides is null ? Assets.Instance.ReadMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes : null;
 
             string hairPhysicsName = Path.ChangeExtension(name, ".bps");
-            BpsModel? hairPhysics = ReadPhysics(
-                pack,
-                hairPhysicsName,
-                null,
-                overrides);
+            BpsModel? hairPhysics = ReadPhysics(pack, hairPhysicsName, null, overrides);
 
             return new HairPart(hairModel, motion, hairPhysics);
         }
@@ -172,138 +166,115 @@ internal static partial class CharacterModel
 
     internal static XxFrame Attachment(XxModel model, string name)
     {
-        var attachment = Frames(model.Root).FirstOrDefault(
-            frame => frame.Name == name || (frame.AauTransformParent && frame.Children[0].Name == name));
+        XxFrame? attachment = Frames(model.Root).FirstOrDefault(frame => frame.Name == name || (frame.AauTransformParent && frame.Children[0].Name == name));
+
         if (attachment is not null)
-        {
             return attachment;
-        }
-        string message = $"Missing character attachment '{name}'.";
+
+        var message = $"Missing character attachment '{name}'.";
+
         throw new InvalidDataException(message);
     }
 
     internal static IEnumerable<MeshInstance3D> Meshes(Node model)
     {
-        foreach (var modelChild in model.GetChildren())
+        foreach (Node modelChild in model.GetChildren())
         {
             if (modelChild is MeshInstance3D mesh)
-            {
                 yield return mesh;
-            }
             else if (modelChild is CharacterTongue or EditorOutfitMeshes)
-            {
-                foreach (var nested in modelChild.GetChildren().OfType<MeshInstance3D>())
-                {
+                foreach (MeshInstance3D nested in modelChild.GetChildren().OfType<MeshInstance3D>())
                     yield return nested;
-                }
-            }
         }
     }
 
     internal static IEnumerable<XxFrame> Frames(XxFrame frame)
     {
         yield return frame;
-        foreach (var childFrame in frame.Children)
+
+        foreach (XxFrame childFrame in frame.Children)
         {
-            foreach (var descendant in Frames(childFrame))
-            {
+            foreach (XxFrame descendant in Frames(childFrame))
                 yield return descendant;
-            }
         }
     }
 
-    // AA2Play 0x52DBC0: adjust only this global frame, leaving descendant globals intact.
-
-    internal readonly record struct SurfaceArrays(Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, int[] SkinIndices, float[] SkinWeights, Vector3[] ClosedPositions, Vector3[] ClosedNormals);
-    private readonly record struct SurfacePose(Dictionary<int, Transform3D>? Bones, Transform3D Frame, XxVertex[]? Vertices = null);
-    private readonly record struct SkinPalette(Dictionary<int, int>? Slots, int Fallback);
-
-    internal static void AddSurface(
-        ArrayMesh mesh,
-        XxSurface surface,
-        Dictionary<int, Transform3D> bones,
-        Transform3D frame,
-        Material material,
-        Dictionary<int, int>? slots,
-        int fallback,
-        XxVertex[]? closed,
-        Dictionary<int, Transform3D>? closedBones,
-        Transform3D closedFrame)
+    internal static void AddSurface(ArrayMesh mesh, XxSurface surface, System.Collections.Generic.Dictionary<int, Transform3D> bones, Transform3D frame, Material material, System.Collections.Generic.Dictionary<int, int>? slots, int fallback, XxVertex[]? closed, System.Collections.Generic.Dictionary<int, Transform3D>? closedBones, Transform3D closedFrame)
     {
         if (surface.Vertices.Length == 0 || surface.Indices.Length == 0)
-        {
             return;
-        }
 
-        SurfacePose? blink = mesh.GetBlendShapeCount() != 0 ? new(closedBones, closedFrame, closed) : null;
-        var arrays = PrepareSurface(surface, new(bones, frame), new(slots, fallback), blink);
+        SurfacePose? blink = mesh.GetBlendShapeCount() != 0 ? new SurfacePose(closedBones, closedFrame, closed) : null;
+        SurfaceArrays arrays = PrepareSurface(surface, new SurfacePose(bones, frame), new SkinPalette(slots, fallback), blink);
         InstallSurface(mesh, surface, material, arrays);
     }
 
     private static SurfaceArrays PrepareSurface(XxSurface surface, SurfacePose pose, SkinPalette palette, SurfacePose? blink = null)
     {
-        var slots = palette.Slots;
+        System.Collections.Generic.Dictionary<int, int>? slots = palette.Slots;
         bool animateBlink = blink.HasValue;
-        var closed = blink.GetValueOrDefault();
+        SurfacePose closed = blink.GetValueOrDefault();
         var positions = new Vector3[surface.Vertices.Length];
         var normals = new Vector3[positions.Length];
         var uvs = new Vector2[positions.Length];
-        var skinIndices = slots is null ? [] : new int[positions.Length * MaximumBoneInfluences];
-        var skinWeights = slots is null ? [] : new float[positions.Length * MaximumBoneInfluences];
-        var closedPositions = animateBlink ? new Vector3[positions.Length] : [];
-        var closedNormals = animateBlink ? new Vector3[positions.Length] : [];
+        int[] skinIndices = slots is null ? [] : new int[positions.Length * MaximumBoneInfluences];
+        float[] skinWeights = slots is null ? [] : new float[positions.Length * MaximumBoneInfluences];
+        Vector3[] closedPositions = animateBlink ? new Vector3[positions.Length] : [];
+        Vector3[] closedNormals = animateBlink ? new Vector3[positions.Length] : [];
         int influenceCount = slots is null && pose.Bones?.Count is not > 0 ? 0 : MaximumBoneInfluences;
-        for (int vertexIndex = 0; vertexIndex < positions.Length; vertexIndex++)
+
+        for (var vertexIndex = 0; vertexIndex < positions.Length; vertexIndex++)
         {
-            var vertex = surface.Vertices[vertexIndex];
-            var closedVertex = closed.Vertices?[vertexIndex] ?? vertex;
+            XxVertex vertex = surface.Vertices[vertexIndex];
+            XxVertex closedVertex = closed.Vertices?[vertexIndex] ?? vertex;
             float total = 0;
-            for (int influenceIndex = 0; influenceIndex < influenceCount; influenceIndex++)
+
+            for (var influenceIndex = 0; influenceIndex < influenceCount; influenceIndex++)
             {
                 int bone = (byte)(vertex.BoneIndices >> (BoneIndexBits * influenceIndex));
                 float influenceWeight = influenceIndex == MaximumBoneInfluences - 1 ? 1 - vertex.Weights.X - vertex.Weights.Y - vertex.Weights.Z : vertex.Weights[influenceIndex];
+
                 if (bone == byte.MaxValue || influenceWeight <= 0)
-                {
                     continue;
-                }
 
                 if (slots is not null)
                 {
                     if (!slots.TryGetValue(bone, out int slot))
-                    {
                         continue;
-                    }
 
                     skinIndices[vertexIndex * MaximumBoneInfluences + influenceIndex] = slot;
                     skinWeights[vertexIndex * MaximumBoneInfluences + influenceIndex] = influenceWeight;
                 }
                 else
                 {
-                    if (!pose.Bones!.TryGetValue(bone, out var transform))
-                    {
+                    if (!pose.Bones!.TryGetValue(bone, out Transform3D transform))
                         continue;
-                    }
 
-                    positions[vertexIndex] += (transform * vertex.Position) * influenceWeight;
-                    normals[vertexIndex] += (transform.Basis * vertex.Normal) * influenceWeight;
+                    positions[vertexIndex] += transform * vertex.Position * influenceWeight;
+                    normals[vertexIndex] += transform.Basis * vertex.Normal * influenceWeight;
+
                     if (animateBlink)
                     {
-                        var blinkTransform = closed.Bones?.GetValueOrDefault(bone, transform) ?? transform;
-                        closedPositions[vertexIndex] += (blinkTransform * closedVertex.Position) * influenceWeight;
-                        closedNormals[vertexIndex] += (blinkTransform.Basis * closedVertex.Normal) * influenceWeight;
+                        Transform3D blinkTransform = closed.Bones?.GetValueOrDefault(bone, transform) ?? transform;
+                        closedPositions[vertexIndex] += blinkTransform * closedVertex.Position * influenceWeight;
+                        closedNormals[vertexIndex] += blinkTransform.Basis * closedVertex.Normal * influenceWeight;
                     }
                 }
+
                 total += influenceWeight;
             }
+
             if (slots is not null)
             {
                 positions[vertexIndex] = vertex.Position;
                 normals[vertexIndex] = vertex.Normal.Normalized();
+
                 if (animateBlink)
                 {
                     closedPositions[vertexIndex] = closedVertex.Position;
                     closedNormals[vertexIndex] = closedVertex.Normal.Normalized();
                 }
+
                 if (total == 0)
                 {
                     skinIndices[vertexIndex * MaximumBoneInfluences] = palette.Fallback;
@@ -311,49 +282,54 @@ internal static partial class CharacterModel
                 }
                 else
                 {
-                    for (int influenceIndex = 0; influenceIndex < MaximumBoneInfluences; influenceIndex++)
-                    {
+                    for (var influenceIndex = 0; influenceIndex < MaximumBoneInfluences; influenceIndex++)
                         skinWeights[vertexIndex * MaximumBoneInfluences + influenceIndex] /= total;
-                    }
                 }
             }
             else
             {
                 positions[vertexIndex] = total > 0 ? positions[vertexIndex] / total : pose.Frame * vertex.Position;
                 normals[vertexIndex] = (total > 0 ? normals[vertexIndex] : pose.Frame.Basis * vertex.Normal).Normalized();
+
                 if (animateBlink)
                 {
                     closedPositions[vertexIndex] = total > 0 ? closedPositions[vertexIndex] / total : closed.Frame * closedVertex.Position;
                     closedNormals[vertexIndex] = (total > 0 ? closedNormals[vertexIndex] : closed.Frame.Basis * closedVertex.Normal).Normalized();
                 }
             }
+
             uvs[vertexIndex] = vertex.Uv;
         }
-        return new(positions, normals, uvs, skinIndices, skinWeights, closedPositions, closedNormals);
+
+        return new SurfaceArrays(positions, normals, uvs, skinIndices, skinWeights, closedPositions, closedNormals);
     }
 
     private static void InstallSurface(ArrayMesh mesh, XxSurface source, Material material, SurfaceArrays surface)
     {
-        using var arrays = new Godot.Collections.Array();
+        using var arrays = new Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = surface.Positions;
         arrays[(int)Mesh.ArrayType.Normal] = surface.Normals;
         arrays[(int)Mesh.ArrayType.TexUV] = surface.Uvs;
         arrays[(int)Mesh.ArrayType.Index] = source.Indices;
+
         if (surface.SkinIndices.Length != 0)
         {
             arrays[(int)Mesh.ArrayType.Bones] = surface.SkinIndices;
             arrays[(int)Mesh.ArrayType.Weights] = surface.SkinWeights;
         }
-        var shapes = new Godot.Collections.Array<Godot.Collections.Array>();
+
+        var shapes = new Array<Array>();
+
         if (surface.ClosedPositions.Length != 0)
         {
-            using var shape = new Godot.Collections.Array();
+            using var shape = new Array();
             shape.Resize((int)Mesh.ArrayType.Max);
             shape[(int)Mesh.ArrayType.Vertex] = surface.ClosedPositions;
             shape[(int)Mesh.ArrayType.Normal] = surface.ClosedNormals;
             shapes.Add(shape);
         }
+
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
         int surfaceIndex = mesh.GetSurfaceCount() - 1;
         mesh.SurfaceSetMaterial(surfaceIndex, material);
@@ -366,7 +342,8 @@ internal static partial class CharacterModel
 
         var positions = new Vector3[surface.Positions.Length];
         var normals = new Vector3[positions.Length];
-        for (int index = 0; index < positions.Length; index++)
+
+        for (var index = 0; index < positions.Length; index++)
         {
             positions[index] = vertices[index].Position;
             normals[index] = vertices[index].Normal.Normalized();
@@ -374,4 +351,10 @@ internal static partial class CharacterModel
 
         return surface with { ClosedPositions = positions, ClosedNormals = normals };
     }
+
+    // AA2Play 0x52DBC0: adjust only this global frame, leaving descendant globals intact.
+
+    internal readonly record struct SurfaceArrays(Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, int[] SkinIndices, float[] SkinWeights, Vector3[] ClosedPositions, Vector3[] ClosedNormals);
+    private readonly record struct SurfacePose(System.Collections.Generic.Dictionary<int, Transform3D>? Bones, Transform3D Frame, XxVertex[]? Vertices = null);
+    private readonly record struct SkinPalette(System.Collections.Generic.Dictionary<int, int>? Slots, int Fallback);
 }

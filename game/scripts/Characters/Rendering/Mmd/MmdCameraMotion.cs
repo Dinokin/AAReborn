@@ -8,15 +8,17 @@ internal static class MmdCameraMotion
     internal static void Apply(Camera3D camera, VmdMotion.CameraPose pose, float translationScale, Transform3D placement)
     {
         // MMD negates its orbit angles before the model-space Z reflection.
-        var orbit = Basis.FromEuler(new Vector3(pose.Rotation.X, pose.Rotation.Y, -pose.Rotation.Z), EulerOrder.Yxz);
+        var orbit = Basis.FromEuler(new Vector3(pose.Rotation.X, pose.Rotation.Y, -pose.Rotation.Z));
         float distance = -pose.Distance * translationScale;
-        var target = MmdBodyMotion.ToScenePosition(pose.Target) * translationScale;
+        Vector3 target = MmdBodyMotion.ToScenePosition(pose.Target) * translationScale;
+
         if (!pose.Perspective && distance < 0)
-            orbit = new(-orbit.X, -orbit.Y, orbit.Z);
+            orbit = new Basis(-orbit.X, -orbit.Y, orbit.Z);
 
         camera.Transform = (placement * new Transform3D(orbit, target + orbit.Z * distance)).Orthonormalized();
 
-        var aspect = pose.Perspective ? Camera3D.KeepAspectEnum.Height : Camera3D.KeepAspectEnum.Width;
+        Camera3D.KeepAspectEnum aspect = pose.Perspective ? Camera3D.KeepAspectEnum.Height : Camera3D.KeepAspectEnum.Width;
+
         if (camera.KeepAspect != aspect)
             camera.KeepAspect = aspect;
 

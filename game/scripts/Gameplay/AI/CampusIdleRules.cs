@@ -3,7 +3,6 @@ using AAReborn.Gameplay.Class.Social;
 namespace AAReborn.Gameplay.AI;
 
 internal readonly record struct CampusIdleChoice(int DurationMs, int SecondaryMs, int? TurnStep);
-
 internal readonly record struct CampusIdlePoseChoice(IdleGreetingPhase Phase, int? DurationMs);
 
 internal static class CampusIdleRules
@@ -28,26 +27,24 @@ internal static class CampusIdleRules
         {
             int virtue = readVirtue();
             int roll = draw() % IdlePoseVirtueRollChoices;
+
             int maximumVirtueRollInclusive = virtue switch
             {
                 0 => 99,
                 1 => 79,
                 2 => 49,
                 3 => 19,
-                _ => -1,
+                _ => -1
             };
+
             if (roll <= maximumVirtueRollInclusive)
-                return new(IdleGreetingPhase.Observation, SoloPoseDuration(draw));
+                return new CampusIdlePoseChoice(IdleGreetingPhase.Observation, SoloPoseDuration(draw));
         }
 
-        return angryAwayFromPlayer() && draw() % IdlePoseAlternativeRollChoices < IdlePoseAlternativeThreshold
-            ? new(IdleGreetingPhase.Alternative, null) : null;
+        return angryAwayFromPlayer() && draw() % IdlePoseAlternativeRollChoices < IdlePoseAlternativeThreshold ? new CampusIdlePoseChoice(IdleGreetingPhase.Alternative, null) : null;
     }
 
-    internal static int SoloPoseDuration(Func<int> draw)
-    {
-        return IdlePoseMinimumMilliseconds + draw() % IdlePoseDelayChoices;
-    }
+    internal static int SoloPoseDuration(Func<int> draw) => IdlePoseMinimumMilliseconds + draw() % IdlePoseDelayChoices;
 
     // 5775D0 -> 577580/577460. Constants are instruction-owned, not PPX coefficients.
     internal static CampusIdleChoice Select(Func<int> draw, bool allowTurn, bool fallen)
@@ -56,6 +53,6 @@ internal static class CampusIdleRules
         int? turn = !fallen && allowTurn ? draw() % TurnStepChoices : null;
         int secondary = SecondaryMinimumMilliseconds + draw() % SecondaryDelayChoices;
 
-        return new(duration, secondary, turn);
+        return new CampusIdleChoice(duration, secondary, turn);
     }
 }

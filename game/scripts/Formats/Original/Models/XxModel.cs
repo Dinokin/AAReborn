@@ -6,38 +6,27 @@ namespace AAReborn.Formats.Original.Models;
 
 internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<string, byte[]> Textures)
 {
-    public string Name
-    {
-        get;
-        init;
-    } = "";
-    internal bool IsReplacement
-    {
-        get; init;
-    }
     private const int ObjectOverrideFormat = 8;
-    internal bool SupportsObjectOverrides
-    {
-        get; private init;
-    }
 
     private const int MaximumBytes = 128 * 1024 * 1024;
+
+    public string Name { get; init; } = "";
+
+    internal bool IsReplacement { get; init; }
+
+    internal bool SupportsObjectOverrides { get; private init; }
 
     internal static XxModel DecodeNative(byte[] bytes, string modelName)
     {
         ArgumentNullException.ThrowIfNull(bytes);
+
         if (bytes.Length > MaximumBytes)
-        {
             throw new InvalidDataException("The AA2 model exceeds the supported size.");
-        }
 
         return new Reader(bytes).ReadModel(modelName);
     }
 
-    internal static XxFrame DecodeReplacementFrame(byte[] bytes, string name)
-    {
-        return Reader.ReadReplacementFrame(bytes, name);
-    }
+    internal static XxFrame DecodeReplacementFrame(byte[] bytes, string name) => Reader.ReadReplacementFrame(bytes, name);
 
     internal void ValidateMaterialIndices()
     {
@@ -77,68 +66,55 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private const float OutlineRateScale = 0.5f;
         private const int NoMaterial = -1;
         private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
+        private int _format;
 
         private int _offset;
-        private int _format;
-        private int VertexBytes
-        {
-            get
-            {
-                return _format == 1 ? 52 : 70;
-            }
-        }
+        private int VertexBytes => _format == 1 ? 52 : 70;
 
         public XxModel ReadModel(string modelName)
         {
-            var header = Take(HeaderBytes);
+            ReadOnlySpan<byte> header = Take(HeaderBytes);
             _format = BinaryPrimitives.ReadInt32LittleEndian(header);
-            if (_format is not (1 or >= 5 and <= 8) || header[4] != 0)
-            {
-                throw new InvalidDataException("Unsupported AA2 model format.");
-            }
 
-            var root = ReadFrame(1);
+            if (_format is not (1 or >= 5 and <= 8) || header[4] != 0)
+                throw new InvalidDataException("Unsupported AA2 model format.");
+
+            XxFrame root = ReadFrame(1);
             Skip(sizeof(uint)); // Material section metadata.
             var materials = new XxMaterial[ReadCount("materials", MinimumMaterialBytes)];
-            for (int i = 0; i < materials.Length; i++)
-            {
+
+            for (var i = 0; i < materials.Length; i++)
                 materials[i] = ReadMaterial();
-            }
 
             var textures = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             int textureCount = ReadCount("textures", MinimumTextureBytes);
-            for (int i = 0; i < textureCount; i++)
+
+            for (var i = 0; i < textureCount; i++)
             {
                 string name = ReadName();
                 Skip(TextureMetadataBytes); // Texture metadata and checksum.
                 int imageByteCount = ReadCount("image bytes", 1);
-                var image = Take(imageByteCount);
+                ReadOnlySpan<byte> image = Take(imageByteCount);
+
                 // Some modded models repeat a texture name. Keep the first embedded image.
                 if (!textures.ContainsKey(name))
                     textures.Add(name, image.ToArray());
             }
 
             if (_format != 1)
-            {
                 Skip(FooterBytes); // Footer.
-            }
 
             if (_offset != bytes.Length)
-            {
                 throw new InvalidDataException("Unexpected data after the AA2 model footer.");
-            }
 
-            return new(root, materials, textures)
-            {
-                Name = modelName,
-                SupportsObjectOverrides = _format == ObjectOverrideFormat
-            };
+            return new XxModel(root, materials, textures) { Name = modelName, SupportsObjectOverrides = _format == ObjectOverrideFormat };
         }
 
         internal static XxFrame ReadReplacementFrame(byte[] bytes, string name)
         {
-            var reader = new Reader(bytes, isObjectReplacement: true) { _format = ObjectOverrideFormat };
-            var frame = reader.ReadFrame(1);
+            var reader = new Reader(bytes, true) { _format = ObjectOverrideFormat };
+            XxFrame frame = reader.ReadFrame(1);
+
             if (reader._offset != bytes.Length)
                 throw new InvalidDataException($"Unexpected data after AA2U object '{name}'.");
 
@@ -148,16 +124,15 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private XxFrame ReadFrame(int depth)
         {
             if (depth > MaximumFrameDepth)
-            {
                 throw new InvalidDataException("The AA2 model frame hierarchy is too deep.");
-            }
 
             string name = ReadName();
             int minimumChildFrameBytes = _format >= 7 ? 200 : _format == 6 ? 136 : 132;
             int childCount = ReadCount("child frames", minimumChildFrameBytes);
-            var transform = ReadTransform();
+            Transform3D transform = ReadTransform();
             int postTransformByteCount = _format >= 7 ? 32 : 16;
-            var frameFlags = Take(postTransformByteCount);
+            ReadOnlySpan<byte> frameFlags = Take(postTransformByteCount);
+
             int minimumSurfaceBytes = _format switch
             {
                 1 => 28,
@@ -167,141 +142,120 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 8 => 501,
                 _ => throw new InvalidDataException("Unsupported AA2 model format.")
             };
+
             int surfaceCount = ReadCount("surfaces", minimumSurfaceBytes);
-            var boundsMin = ReadVector3();
-            var boundsMax = ReadVector3();
+            Vector3 boundsMin = ReadVector3();
+            Vector3 boundsMax = ReadVector3();
             int meshFlagByteCount = _format >= 7 ? 64 : 16;
-            var meshFlags = Take(meshFlagByteCount);
-            XxSortedDraw? sortedDraw = frameFlags[FrameSortedDrawOffset] == 0 ? null : new(
-                frameFlags[FrameDrawPriorityOffset],
-                boundsMin,
-                boundsMax,
-                meshFlags[MeshDisableSortedDepthTestOffset] == 1);
+            ReadOnlySpan<byte> meshFlags = Take(meshFlagByteCount);
+            XxSortedDraw? sortedDraw = frameFlags[FrameSortedDrawOffset] == 0 ? null : new XxSortedDraw(frameFlags[FrameDrawPriorityOffset], boundsMin, boundsMax, meshFlags[MeshDisableSortedDepthTestOffset] == 1);
             bool hidden = meshFlags[0] != 0;
             bool toon = meshFlags[4] == 1;
             bool castsShadow = (meshFlags[MeshShadowFlagsOffset] & MeshCastsShadow) != 0;
             bool shadowReceiver = (meshFlags[MeshShadowFlagsOffset] & MeshReceivesShadow) != 0;
+
             if (_format >= 6)
-            {
                 SkipName();
-            }
 
             XxSurface[] surfaces = [];
             XxBone[] bones = [];
+
             if (surfaceCount != 0)
             {
                 int extraUvCount = Take(1)[0];
                 surfaces = new XxSurface[surfaceCount];
-                for (int i = 0; i < surfaces.Length; i++)
-                {
-                    surfaces[i] = ReadSurface(extraUvCount, new(meshFlags[MeshStencilOffset]));
-                }
+
+                for (var i = 0; i < surfaces.Length; i++)
+                    surfaces[i] = ReadSurface(extraUvCount, new XxMeshStencil(meshFlags[MeshStencilOffset]));
 
                 int duplicateVertexCount = ReadUInt16();
                 Skip(8);
                 int duplicateVertexByteCount = duplicateVertexCount * VertexBytes;
                 Skip(duplicateVertexByteCount);
                 bones = new XxBone[ReadCount("bones", MinimumBoneBytes)];
-                for (int i = 0; i < bones.Length; i++)
+
+                for (var i = 0; i < bones.Length; i++)
                 {
                     string boneName = ReadName();
                     int vertexBoneIndex = ReadInt32();
-                    var bind = ReadTransform();
-                    bones[i] = new XxBone(boneName, bind)
-                    {
-                        VertexBoneIndex = vertexBoneIndex
-                    };
+                    Transform3D bind = ReadTransform();
+                    bones[i] = new XxBone(boneName, bind) { VertexBoneIndex = vertexBoneIndex };
                 }
             }
 
             XxFrame[] children = [];
+
             if (childCount > 0)
             {
                 // Grow as frames are consumed so nested counts cannot repeatedly reserve the same input bytes.
                 var decoded = new List<XxFrame>();
-                for (int index = 0; index < childCount; index++)
+
+                for (var index = 0; index < childCount; index++)
                     decoded.Add(ReadFrame(depth + 1));
 
                 children = decoded.ToArray();
             }
 
-            return new XxFrame(name, transform, surfaces, bones, children)
-            {
-                IsObjectReplacement = isObjectReplacement,
-                Hidden = hidden,
-                Toon = toon,
-                CastsShadow = castsShadow,
-                ShadowReceiver = shadowReceiver,
-                SortedDraw = sortedDraw
-            };
+            return new XxFrame(name, transform, surfaces, bones, children) { IsObjectReplacement = isObjectReplacement, Hidden = hidden, Toon = toon, CastsShadow = castsShadow, ShadowReceiver = shadowReceiver, SortedDraw = sortedDraw };
         }
 
         private XxSurface ReadSurface(int extraUvCount, XxMeshStencil stencil)
         {
             int surfaceFlagByteCount = _format >= 7 ? 64 : 16;
-            var flags = Take(surfaceFlagByteCount);
+            ReadOnlySpan<byte> flags = Take(surfaceFlagByteCount);
             int materialIndex = ReadInt32();
             int indexCount = ReadCount("triangle indices", sizeof(ushort));
+
             if (indexCount % TriangleIndices != 0)
-            {
                 throw new InvalidDataException("An AA2 model surface has an incomplete triangle.");
-            }
 
             int indexByteCount = indexCount * sizeof(ushort);
-            var encodedIndices = Take(indexByteCount);
+            ReadOnlySpan<byte> encodedIndices = Take(indexByteCount);
             var vertices = new XxVertex[ReadCount("vertices", VertexBytes)];
-            for (int i = 0; i < vertices.Length; i++)
+
+            for (var i = 0; i < vertices.Length; i++)
             {
                 int vertexIdByteCount = _format == 1 ? 4 : 2;
                 Skip(vertexIdByteCount); // Native vertex ID.
-                var position = ReadVector3();
-                var weights = ReadVector3();
-                var boneIndexField = Take(sizeof(uint));
+                Vector3 position = ReadVector3();
+                Vector3 weights = ReadVector3();
+                ReadOnlySpan<byte> boneIndexField = Take(sizeof(uint));
                 uint boneIndices = BinaryPrimitives.ReadUInt32LittleEndian(boneIndexField);
-                var normal = ReadVector3();
+                Vector3 normal = ReadVector3();
                 float u = ReadFloat();
                 float v = ReadFloat();
                 var uv = new Vector2(u, v);
-                if (_format != 1)
-                {
-                    Skip(VertexExtraBytes);
-                }
 
-                vertices[i] = new XxVertex(
-                    position,
-                    normal,
-                    uv,
-                    weights,
-                    boneIndices);
+                if (_format != 1)
+                    Skip(VertexExtraBytes);
+
+                vertices[i] = new XxVertex(position, normal, uv, weights, boneIndices);
             }
 
             var indices = new int[indexCount];
-            for (int i = 0; i < indices.Length; i++)
+
+            for (var i = 0; i < indices.Length; i++)
             {
-                var indexField = encodedIndices[(i * sizeof(ushort))..];
+                ReadOnlySpan<byte> indexField = encodedIndices[(i * sizeof(ushort))..];
                 int vertexIndex = BinaryPrimitives.ReadUInt16LittleEndian(indexField);
+
                 if (vertexIndex >= vertices.Length)
-                {
                     throw new InvalidDataException("An AA2 model triangle references a missing vertex.");
-                }
 
                 indices[i] = vertexIndex;
             }
 
-            var edge = _format >= 7 ? Take(VertexExtraBytes) : default;
+            ReadOnlySpan<byte> edge = _format >= 7 ? Take(VertexExtraBytes) : default;
             int uvBytesPerVertex = extraUvCount * 2 * sizeof(float);
+
             if ((long)vertices.Length * uvBytesPerVertex > bytes.Length - _offset)
-            {
                 throw new InvalidDataException("The AA2 model's extra UV data is truncated.");
-            }
 
             int extraUvByteCount = vertices.Length * uvBytesPerVertex;
             Skip(extraUvByteCount);
 
             if (_format != 1)
-            {
                 Skip(SurfaceExtraBytes);
-            }
 
             int surfaceDataBytes = _format switch
             {
@@ -311,20 +265,22 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 7 or 8 => ShadowSurfaceBytes,
                 _ => throw new InvalidDataException("Unsupported AA2 model format.")
             };
-            var surfaceData = Take(surfaceDataBytes);
+
+            ReadOnlySpan<byte> surfaceData = Take(surfaceDataBytes);
             XxHairGloss? sphericalGloss = null;
+
             if (_format >= 8)
             {
                 bool spherical = Take(1)[0] != 0;
+
                 if (spherical)
                 {
                     string reference = ReadName();
-                    var gloss = Take(SphericalGlossBytes);
+                    ReadOnlySpan<byte> gloss = Take(SphericalGlossBytes);
                     float glossOffsetX = Scalar(gloss, 0);
                     float glossOffsetY = Scalar(gloss, 4);
                     float glossOffsetZ = Scalar(gloss, 8);
-                    Vector3 glossLocalOffset = new Vector3(glossOffsetX, glossOffsetY,
-                        glossOffsetZ);
+                    var glossLocalOffset = new Vector3(glossOffsetX, glossOffsetY, glossOffsetZ);
                     float glossDotLimit = Scalar(gloss, 12);
                     sphericalGloss = new XxHairGloss(reference, glossLocalOffset, glossDotLimit);
                 }
@@ -336,6 +292,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             }
 
             XxOutline? outline = null;
+
             if (_format >= 7 && (flags[3] & 1) != 0)
             {
                 float outlineRed = Scalar(edge, 0);
@@ -350,11 +307,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 outline = new XxOutline(color, outlineRate, new Vector2(min, max));
             }
 
-            return new XxSurface(
-                materialIndex,
-                indices,
-                vertices,
-                flags[0])
+            return new XxSurface(materialIndex, indices, vertices, flags[0])
             {
                 Stencil = stencil,
                 TwoSided = flags[2] != 0,
@@ -367,13 +320,13 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 ShadowReceiver = surfaceData.Length >= ShadowSurfaceBytes && surfaceData[280] != 0,
                 ShadowColor = surfaceData.Length >= ShadowSurfaceBytes ? ReadShadowColor(surfaceData) : Colors.Transparent,
                 ShadowFacing = surfaceData.Length >= ShadowSurfaceBytes ? Scalar(surfaceData, 272) : 0,
-                ShadowBlur = surfaceData.Length >= ShadowSurfaceBytes ? Scalar(surfaceData, 276) : 0,
+                ShadowBlur = surfaceData.Length >= ShadowSurfaceBytes ? Scalar(surfaceData, 276) : 0
             };
         }
 
         private static float Scalar(ReadOnlySpan<byte> fieldBlockSpan, int offset)
         {
-            var field = fieldBlockSpan[offset..];
+            ReadOnlySpan<byte> field = fieldBlockSpan[offset..];
             float decodedSurfaceScalar = BinaryPrimitives.ReadSingleLittleEndian(field);
 
             return float.IsFinite(decodedSurfaceScalar) ? decodedSurfaceScalar : 0;
@@ -386,50 +339,43 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             float blue = Scalar(surfaceFieldSpan, 264);
             float alpha = Scalar(surfaceFieldSpan, 268);
 
-            return new Color(
-                red,
-                green,
-                blue,
-                alpha);
+            return new Color(red, green, blue, alpha);
         }
 
         private XxMaterial ReadMaterial()
         {
             string name = ReadName();
             // AA2 writes the diffuse color as negative RGBA components.
-            var diffuse = ReadColor();
-            var ambient = ReadColor();
-            var specular = ReadColor();
-            var emissive = ReadColor();
+            Color diffuse = ReadColor();
+            Color ambient = ReadColor();
+            Color specular = ReadColor();
+            Color emissive = ReadColor();
             float power = ReadFloat();
             var textures = new string[MaterialTextureCount];
             var textureBlends = new byte[MaterialTextureCount];
             var textureCoordinates = new XxTextureCoordinates[MaterialTextureCount];
-            for (int i = 0; i < textures.Length; i++)
+
+            for (var i = 0; i < textures.Length; i++)
             {
                 textures[i] = ReadName();
-                var flags = Take(16);
+                ReadOnlySpan<byte> flags = Take(16);
                 textureBlends[i] = flags[0];
                 textureCoordinates[i] = (XxTextureCoordinates)flags[TextureCoordinateFlagOffset];
             }
-            var slots = Take(MaterialSlotBytes);
+
+            ReadOnlySpan<byte> slots = Take(MaterialSlotBytes);
             int secondaryTextureIndex = slots[SecondaryTextureSlot];
 
-            return new XxMaterial(name, diffuse, Slot(slots[0]) ?? "", ambient, emissive, specular, power, Slot(slots[3]))
-            {
-                SecondaryLayer = ReadSecondaryLayer(),
-                ToonRamp = Slot(slots[ToonRampTextureSlot])
-            };
+            return new XxMaterial(name, diffuse, Slot(slots[0]) ?? "", ambient, emissive, specular, power, Slot(slots[3])) { SecondaryLayer = ReadSecondaryLayer(), ToonRamp = Slot(slots[ToonRampTextureSlot]) };
 
             XxTextureLayer? ReadSecondaryLayer()
             {
                 string? texture = Slot(secondaryTextureIndex);
-                if (string.IsNullOrEmpty(texture))
-                {
-                    return null;
-                }
 
-                var blend = textureBlends[secondaryTextureIndex] switch
+                if (string.IsNullOrEmpty(texture))
+                    return null;
+
+                XxTextureBlend blend = textureBlends[secondaryTextureIndex] switch
                 {
                     0 or 1 or 6 or 8 or 9 => XxTextureBlend.Multiply,
                     2 => XxTextureBlend.AddSigned,
@@ -439,16 +385,13 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                     7 or 10 => XxTextureBlend.Add,
                     11 => XxTextureBlend.Subtract,
                     12 => XxTextureBlend.ReverseSubtract,
-                    _ => XxTextureBlend.Disabled,
+                    _ => XxTextureBlend.Disabled
                 };
 
                 return new XxTextureLayer(texture, blend, textureCoordinates[secondaryTextureIndex]);
             }
 
-            string? Slot(int index)
-            {
-                return index < textures.Length ? textures[index] : null;
-            }
+            string? Slot(int index) => index < textures.Length ? textures[index] : null;
         }
 
         private Color ReadColor()
@@ -462,46 +405,34 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             float storedAlpha = ReadFloat();
             float alpha = MathF.Abs(storedAlpha);
 
-            return new(
-                red,
-                green,
-                blue,
-                alpha);
+            return new Color(red, green, blue, alpha);
         }
 
         internal static void ValidateMaterialIndices(XxFrame frame, int materialCount)
         {
-            foreach (var surface in frame.Surfaces)
+            foreach (XxSurface surface in frame.Surfaces)
             {
                 if (surface.MaterialIndex < NoMaterial || surface.MaterialIndex >= materialCount)
-                {
                     throw new InvalidDataException("An AA2 model surface references a missing material.");
-                }
             }
 
-            foreach (var child in frame.Children)
-            {
+            foreach (XxFrame child in frame.Children)
                 ValidateMaterialIndices(child, materialCount);
-            }
         }
 
         private Transform3D ReadTransform()
         {
             // Native matrices use row vectors. Godot takes the rows as basis columns and origin.
-            var x = ReadVector3();
+            Vector3 x = ReadVector3();
             Skip(sizeof(float));
-            var y = ReadVector3();
+            Vector3 y = ReadVector3();
             Skip(sizeof(float));
-            var z = ReadVector3();
+            Vector3 z = ReadVector3();
             Skip(sizeof(float));
-            var origin = ReadVector3();
+            Vector3 origin = ReadVector3();
             Skip(sizeof(float));
 
-            return new Transform3D(
-                x,
-                y,
-                z,
-                origin);
+            return new Transform3D(x, y, z, origin);
         }
 
         private Vector3 ReadVector3()
@@ -510,17 +441,16 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             float y = ReadFloat();
             float z = ReadFloat();
 
-            return new(x, y, z);
+            return new Vector3(x, y, z);
         }
 
         private string ReadName()
         {
             int nameByteCount = ReadNameLength();
-            var decoded = Take(nameByteCount).ToArray();
-            for (int i = 0; i < decoded.Length; i++)
-            {
+            byte[] decoded = Take(nameByteCount).ToArray();
+
+            for (var i = 0; i < decoded.Length; i++)
                 decoded[i] = (byte)~decoded[i];
-            }
 
             return ShiftJis.GetString(decoded.AsSpan().TrimEnd((byte)0));
         }
@@ -534,10 +464,9 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private int ReadNameLength()
         {
             int nameByteCount = ReadCount("name bytes", 1);
+
             if (nameByteCount > MaximumNameBytes)
-            {
                 throw new InvalidDataException("An AA2 model name exceeds the supported length.");
-            }
 
             return nameByteCount;
         }
@@ -545,9 +474,11 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private int ReadCount(string fieldName, int recordSize)
         {
             int count = ReadInt32();
+
             if (count < 0 || count > (bytes.Length - _offset) / recordSize)
             {
-                string invalidCountMessage = $"Invalid AA2 model count for {fieldName}.";
+                var invalidCountMessage = $"Invalid AA2 model count for {fieldName}.";
+
                 throw new InvalidDataException(invalidCountMessage);
             }
 
@@ -556,26 +487,25 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
         private float ReadFloat()
         {
-            var field = Take(sizeof(float));
+            ReadOnlySpan<byte> field = Take(sizeof(float));
             float decodedModelScalar = BinaryPrimitives.ReadSingleLittleEndian(field);
+
             if (!float.IsFinite(decodedModelScalar))
-            {
                 throw new InvalidDataException("The AA2 model contains a non-finite number.");
-            }
 
             return decodedModelScalar;
         }
 
         private ushort ReadUInt16()
         {
-            var field = Take(sizeof(ushort));
+            ReadOnlySpan<byte> field = Take(sizeof(ushort));
 
             return BinaryPrimitives.ReadUInt16LittleEndian(field);
         }
 
         private int ReadInt32()
         {
-            var field = Take(sizeof(int));
+            ReadOnlySpan<byte> field = Take(sizeof(int));
 
             return BinaryPrimitives.ReadInt32LittleEndian(field);
         }
@@ -588,11 +518,9 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private ReadOnlySpan<byte> Take(int byteCount)
         {
             if ((uint)byteCount > bytes.Length - _offset)
-            {
                 throw new InvalidDataException("The AA2 model is truncated.");
-            }
 
-            var takenBytes = bytes.AsSpan(_offset, byteCount);
+            Span<byte> takenBytes = bytes.AsSpan(_offset, byteCount);
             _offset += byteCount;
 
             return takenBytes;
@@ -600,105 +528,54 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
     }
 }
 
-internal sealed record XxFrame(
-    string Name,
-    Transform3D Transform,
-    XxSurface[] Surfaces,
-    XxBone[] Bones,
-    XxFrame[] Children)
+internal sealed record XxFrame(string Name, Transform3D Transform, XxSurface[] Surfaces, XxBone[] Bones, XxFrame[] Children)
 {
-    internal bool IsObjectReplacement
-    {
-        get; init;
-    }
-    internal XxSortedDraw? SortedDraw
-    {
-        get; init;
-    }
-    public bool Hidden
-    {
-        get; init;
-    }
-    public bool Toon
-    {
-        get; init;
-    }
-    public bool ShadowReceiver
-    {
-        get; init;
-    }
-    internal bool CastsShadow
-    {
-        get; init;
-    }
-    public bool AauTransformParent
-    {
-        get; init;
-    }
+    internal bool IsObjectReplacement { get; init; }
+
+    internal XxSortedDraw? SortedDraw { get; init; }
+
+    public bool Hidden { get; init; }
+
+    public bool Toon { get; init; }
+
+    public bool ShadowReceiver { get; init; }
+
+    internal bool CastsShadow { get; init; }
+
+    public bool AauTransformParent { get; init; }
 }
 
-internal sealed record XxSurface(
-    int MaterialIndex,
-    int[] Indices,
-    XxVertex[] Vertices,
-    byte Flags)
+internal sealed record XxSurface(int MaterialIndex, int[] Indices, XxVertex[] Vertices, byte Flags)
 {
     private const byte DisabledFlag = 1;
 
     internal bool Disabled => (Flags & DisabledFlag) != 0;
 
-    internal byte DrawPriority
-    {
-        get; init;
-    }
-    internal XxMeshStencil Stencil
-    {
-        get; init;
-    }
-    public bool TwoSided
-    {
-        get; init;
-    }
-    public bool MorphNormals
-    {
-        get; init;
-    }
-    public byte AlphaCutoff
-    {
-        get; init;
-    }
-    public XxOutline? Outline
-    {
-        get; init;
-    }
-    public bool Gloss
-    {
-        get; init;
-    }
-    public XxHairGloss? SphericalGloss
-    {
-        get; init;
-    }
-    public bool ShadowReceiver
-    {
-        get; init;
-    }
-    public Color ShadowColor
-    {
-        get; init;
-    }
-    public float ShadowFacing
-    {
-        get; init;
-    }
-    public float ShadowBlur
-    {
-        get; init;
-    }
-    public bool HasShadowOverride
-    {
-        get; init;
-    }
+    internal byte DrawPriority { get; init; }
+
+    internal XxMeshStencil Stencil { get; init; }
+
+    public bool TwoSided { get; init; }
+
+    public bool MorphNormals { get; init; }
+
+    public byte AlphaCutoff { get; init; }
+
+    public XxOutline? Outline { get; init; }
+
+    public bool Gloss { get; init; }
+
+    public XxHairGloss? SphericalGloss { get; init; }
+
+    public bool ShadowReceiver { get; init; }
+
+    public Color ShadowColor { get; init; }
+
+    public float ShadowFacing { get; init; }
+
+    public float ShadowBlur { get; init; }
+
+    public bool HasShadowOverride { get; init; }
 }
 
 internal readonly record struct XxSortedDraw(byte Priority, Vector3 BoundsMin, Vector3 BoundsMax, bool DisableDepthTest);
@@ -712,14 +589,6 @@ internal enum XxStencilOperation
 
 internal readonly record struct XxMeshStencil(byte Flags)
 {
-    private enum Mode : byte
-    {
-        Unmarked = 0,
-        Write = 1,
-        WriteAlternate = 2,
-        Read = 3
-    }
-
     private const byte ModeMask = 3;
     private const byte OutlineWriteFlag = 4;
     private const int ReferenceShift = 3;
@@ -736,31 +605,32 @@ internal readonly record struct XxMeshStencil(byte Flags)
             _ => XxStencilOperation.None
         };
     }
+
+    private enum Mode : byte
+    {
+        Unmarked = 0,
+        Write = 1,
+        WriteAlternate = 2,
+        Read = 3
+    }
 }
 
-internal readonly record struct XxVertex(
-    Vector3 Position,
-    Vector3 Normal,
-    Vector2 Uv,
-    Vector3 Weights,
-    uint BoneIndices);
+internal readonly record struct XxVertex(Vector3 Position, Vector3 Normal, Vector2 Uv, Vector3 Weights, uint BoneIndices);
 
 internal readonly record struct XxBone(string Name, Transform3D Bind)
 {
-    public int VertexBoneIndex
-    {
-        get; init;
-    }
+    public int VertexBoneIndex { get; init; }
 }
 
 internal readonly record struct XxOutline(Color Color, float Rate, Vector2 Limits);
 internal readonly record struct XxHairGloss(string ReferenceFrame, Vector3 LocalOffset, float DotLimit);
+
 internal enum XxTextureCoordinates
 {
     Uv = 0,
     CameraNormal = 1,
     CameraPosition = 2,
-    CameraReflection = 3,
+    CameraReflection = 3
 }
 
 internal enum XxTextureBlend
@@ -773,26 +643,14 @@ internal enum XxTextureBlend
     Add = 5,
     Subtract = 6,
     ReverseSubtract = 7,
-    Disabled = 255,
+    Disabled = 255
 }
 
 internal sealed record XxTextureLayer(string Name, XxTextureBlend Blend, XxTextureCoordinates Coordinates);
-internal readonly record struct XxMaterial(
-    string Name,
-    Color Color,
-    string Texture,
-    Color Ambient,
-    Color Emissive,
-    Color Specular,
-    float Power,
-    string? Gloss)
+
+internal readonly record struct XxMaterial(string Name, Color Color, string Texture, Color Ambient, Color Emissive, Color Specular, float Power, string? Gloss)
 {
-    internal XxTextureLayer? SecondaryLayer
-    {
-        get; init;
-    }
-    internal string? ToonRamp
-    {
-        get; init;
-    }
+    internal XxTextureLayer? SecondaryLayer { get; init; }
+
+    internal string? ToonRamp { get; init; }
 }

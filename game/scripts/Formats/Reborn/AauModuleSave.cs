@@ -7,20 +7,11 @@ namespace AAReborn.Formats.Reborn;
 
 internal readonly record struct AauStoredValue
 {
-    internal AauStoredValue(AauValue scalar)
-    {
-        Scalar = scalar;
-    }
+    internal AauStoredValue(AauValue scalar) => Scalar = scalar;
 
-    internal AauStoredValue(IReadOnlyList<AauStoredValue> list)
-    {
-        List = list;
-    }
+    internal AauStoredValue(IReadOnlyList<AauStoredValue> list) => List = list;
 
-    internal AauStoredValue(IReadOnlyDictionary<string, AauStoredValue> table)
-    {
-        Table = table;
-    }
+    internal AauStoredValue(IReadOnlyDictionary<string, AauStoredValue> table) => Table = table;
 
     internal AauValue Scalar { get; }
     internal IReadOnlyList<AauStoredValue>? List { get; }
@@ -31,23 +22,14 @@ internal readonly record struct AauStoredValue
     internal float Float => Scalar.Float;
     internal string String => Scalar.String;
 
-    internal AauStoredValue Field(string key)
-    {
-        return Table?.GetValueOrDefault(key) ?? default;
-    }
+    internal AauStoredValue Field(string key) => Table?.GetValueOrDefault(key) ?? default;
 
-    public static implicit operator AauStoredValue(AauValue scalar)
-    {
-        return new AauStoredValue(scalar);
-    }
+    public static implicit operator AauStoredValue(AauValue scalar) => new(scalar);
 }
 
 internal readonly record struct AauRelationshipPoints(int Love, int Like, int Dislike, int Hate)
 {
-    internal AauStoredValue ToStoredValue()
-    {
-        return new AauStoredValue([new AauValue(Love), new AauValue(Like), new AauValue(Dislike), new AauValue(Hate)]);
-    }
+    internal AauStoredValue ToStoredValue() => new([new AauValue(Love), new AauValue(Like), new AauValue(Dislike), new AauValue(Hate)]);
 
     internal static AauRelationshipPoints? FromStoredValue(AauStoredValue stored)
     {
@@ -79,14 +61,6 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
     internal const string ImportedStorageKey = RebornStoragePrefix + "ImportedClassStorage";
     private const int NoEncounterSeat = -1;
 
-    private enum CompoundStorageKind : byte
-    {
-        List = 5,
-        Table = 6
-    }
-
-    private delegate T ReadMapValue<T>(ref PayloadReader reader);
-
     internal AauEncounterResume? Encounter { get; init; }
     internal AauModuleWorldSave? World { get; init; }
 
@@ -95,22 +69,25 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         get
         {
             foreach (string key in ClassStorage.Keys)
+            {
                 if (key != ClassNameStorageKey && !IsRebornStorageKey(key))
                     return true;
+            }
 
-            foreach (var member in Members.Values)
+            foreach (AauModuleMemberSave member in Members.Values)
+            {
                 foreach (string key in member.CardStorage.Keys)
+                {
                     if (key != CardStyleStorageKey && !IsRebornStorageKey(key))
                         return true;
+                }
+            }
 
             return false;
         }
     }
 
-    internal static bool IsRebornStorageKey(string key)
-    {
-        return key.StartsWith(RebornStoragePrefix, StringComparison.Ordinal);
-    }
+    internal static bool IsRebornStorageKey(string key) => key.StartsWith(RebornStoragePrefix, StringComparison.Ordinal);
 
     internal static AauModuleSave? Read(ReadOnlyMemory<byte> payload)
     {
@@ -120,21 +97,24 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         try
         {
             var reader = new PayloadReader(payload[sizeof(byte)..]);
-            var classStorage = ReadStorage(ref reader);
-            var count = reader.Count(MinimumMemberBytes, ClassData.SeatCount);
+            Dictionary<string, AauStoredValue> classStorage = ReadStorage(ref reader);
+            int count = reader.Count(MinimumMemberBytes, ClassData.SeatCount);
             var members = new Dictionary<int, AauModuleMemberSave>(count);
+
             for (var index = 0; index < count; index++)
             {
-                var seat = reader.Int32();
+                int seat = reader.Int32();
+
                 if ((uint)seat >= ClassData.SeatCount || members.ContainsKey(seat))
                     return null;
 
                 members.Add(seat, ReadMember(ref reader));
             }
 
-            var encounter = ReadEncounter(ref reader);
-            var world = reader.Boolean() ? ReadWorld(ref reader) : null;
-            if (reader.Remaining != 0 || world is not null && encounter is not null)
+            AauEncounterResume? encounter = ReadEncounter(ref reader);
+            AauModuleWorldSave? world = reader.Boolean() ? ReadWorld(ref reader) : null;
+
+            if (reader.Remaining != 0 || (world is not null && encounter is not null))
                 return null;
 
             return new AauModuleSave(classStorage, members) { Encounter = encounter, World = world };
@@ -150,7 +130,8 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         writer.Write(Version);
         WriteMap(writer, ClassStorage, WriteStoredValue);
         writer.Write(Members.Count);
-        foreach (var (seat, member) in Members.OrderBy(static entry => entry.Key))
+
+        foreach ((int seat, AauModuleMemberSave member) in Members.OrderBy(static entry => entry.Key))
         {
             writer.Write(seat);
             WriteMember(writer, member);
@@ -158,16 +139,18 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
 
         WriteEncounter(writer);
         writer.Write(World is not null);
+
         if (World is { } world)
             WriteWorld(writer, world);
     }
 
     private static AauModuleMemberSave ReadMember(ref PayloadReader reader)
     {
-        var cardStorage = ReadStorage(ref reader);
-        var globals = ReadMap(ref reader);
-        var modifiers = ReadMap(ref reader);
-        return new(cardStorage, globals, reader.Int32()) { Modifiers = modifiers };
+        Dictionary<string, AauStoredValue> cardStorage = ReadStorage(ref reader);
+        Dictionary<string, AauValue> globals = ReadMap(ref reader);
+        Dictionary<string, AauValue> modifiers = ReadMap(ref reader);
+
+        return new AauModuleMemberSave(cardStorage, globals, reader.Int32()) { Modifiers = modifiers };
     }
 
     private static void WriteMember(BinaryWriter writer, AauModuleMemberSave member)
@@ -178,28 +161,25 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         writer.Write(member.ActiveStyle);
     }
 
-    private static Dictionary<string, AauStoredValue> ReadStorage(ref PayloadReader reader)
-    {
-        return ReadMap<AauStoredValue>(ref reader, MinimumMapEntryBytes, ReadStoredValue);
-    }
+    private static Dictionary<string, AauStoredValue> ReadStorage(ref PayloadReader reader) => ReadMap(ref reader, MinimumMapEntryBytes, ReadStoredValue);
 
-    private static AauStoredValue ReadStoredValue(ref PayloadReader reader)
-    {
-        return ReadStoredValue(ref reader, 0);
-    }
+    private static AauStoredValue ReadStoredValue(ref PayloadReader reader) => ReadStoredValue(ref reader, 0);
 
     private static AauStoredValue ReadStoredValue(ref PayloadReader reader, int depth)
     {
         if (depth >= MaximumStorageDepth)
             throw new InvalidDataException("Module storage is nested too deeply.");
 
-        var kind = reader.Byte();
+        byte kind = reader.Byte();
+
         switch ((CompoundStorageKind)kind)
         {
             case CompoundStorageKind.List:
                 var entries = new AauStoredValue[reader.Count(sizeof(byte), MaximumListEntries)];
+
                 for (var index = 0; index < entries.Length; index++)
                     entries[index] = ReadChild(ref reader);
+
                 return new AauStoredValue(entries);
             case CompoundStorageKind.Table:
                 return new AauStoredValue(ReadMap(ref reader, MinimumMapEntryBytes, ReadChild));
@@ -207,10 +187,7 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
                 return ReadScalarValue(ref reader, (AauValueKind)kind);
         }
 
-        AauStoredValue ReadChild(ref PayloadReader child)
-        {
-            return ReadStoredValue(ref child, depth + 1);
-        }
+        AauStoredValue ReadChild(ref PayloadReader child) => ReadStoredValue(ref child, depth + 1);
     }
 
     private static void WriteStoredValue(BinaryWriter writer, AauStoredValue stored)
@@ -230,7 +207,8 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
 
             writer.Write((byte)CompoundStorageKind.List);
             writer.Write(list.Count);
-            foreach (var entry in list)
+
+            foreach (AauStoredValue entry in list)
                 WriteChild(writer, entry);
         }
         else if (stored.Table is { } table)
@@ -256,12 +234,12 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
             case 0:
                 return null;
             case 1:
-                var initiator = reader.Int32();
-                var recipient = reader.Int32();
-                var player = reader.Int32();
-                var target = reader.Int32();
-                if ((uint)initiator >= ClassData.SeatCount || (uint)recipient >= ClassData.SeatCount || initiator == recipient ||
-                    player is < NoEncounterSeat or >= ClassData.SeatCount || target is < NoEncounterSeat or >= ClassData.SeatCount)
+                int initiator = reader.Int32();
+                int recipient = reader.Int32();
+                int player = reader.Int32();
+                int target = reader.Int32();
+
+                if ((uint)initiator >= ClassData.SeatCount || (uint)recipient >= ClassData.SeatCount || initiator == recipient || player is < NoEncounterSeat or >= ClassData.SeatCount || target is < NoEncounterSeat or >= ClassData.SeatCount)
                     throw new InvalidDataException("Invalid scripted encounter seat.");
 
                 return new AauEncounterResume(initiator, recipient, player == NoEncounterSeat ? null : player, target == NoEncounterSeat ? null : target);
@@ -273,7 +251,8 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
     private void WriteEncounter(BinaryWriter writer)
     {
         writer.Write(Encounter is not null);
-        if (Encounter is not { })
+
+        if (Encounter is null)
             return;
 
         writer.Write(Encounter.InitiatorSeat);
@@ -282,18 +261,17 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         writer.Write(Encounter.TargetSeat ?? NoEncounterSeat);
     }
 
-    private static Dictionary<string, AauValue> ReadMap(ref PayloadReader reader)
-    {
-        return ReadMap(ref reader, MinimumMapEntryBytes, ReadValue);
-    }
+    private static Dictionary<string, AauValue> ReadMap(ref PayloadReader reader) => ReadMap(ref reader, MinimumMapEntryBytes, ReadValue);
 
     private static Dictionary<string, T> ReadMap<T>(ref PayloadReader reader, int minimumEntryBytes, ReadMapValue<T> read)
     {
-        var count = reader.Count(minimumEntryBytes);
+        int count = reader.Count(minimumEntryBytes);
         var map = new Dictionary<string, T>(StringComparer.Ordinal);
+
         for (var index = 0; index < count; index++)
         {
-            var name = reader.Text();
+            string name = reader.Text();
+
             if (!map.TryAdd(name, read(ref reader)))
                 throw new InvalidDataException("Duplicate module state key.");
         }
@@ -301,10 +279,7 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         return map;
     }
 
-    private static AauValue ReadValue(ref PayloadReader reader)
-    {
-        return ReadScalarValue(ref reader, (AauValueKind)reader.Byte());
-    }
+    private static AauValue ReadValue(ref PayloadReader reader) => ReadScalarValue(ref reader, (AauValueKind)reader.Byte());
 
     private static AauValue ReadScalarValue(ref PayloadReader reader, AauValueKind kind)
     {
@@ -327,7 +302,8 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
     private static void WriteMap<T>(BinaryWriter writer, IReadOnlyDictionary<string, T> map, Action<BinaryWriter, T> write)
     {
         writer.Write(map.Count);
-        foreach (var (name, entry) in map.OrderBy(static entry => entry.Key, StringComparer.Ordinal))
+
+        foreach ((string name, T entry) in map.OrderBy(static entry => entry.Key, StringComparer.Ordinal))
         {
             WriteText(writer, name);
             write(writer, entry);
@@ -337,21 +313,26 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
     private static void WriteValue(BinaryWriter writer, AauValue entry)
     {
         writer.Write((byte)entry.Type);
+
         switch (entry.Type)
         {
             case AauValueKind.Invalid:
                 break;
             case AauValueKind.Integer:
                 writer.Write(entry.Integer);
+
                 break;
             case AauValueKind.Boolean:
                 writer.Write(entry.Boolean);
+
                 break;
             case AauValueKind.Float:
                 writer.Write(entry.Float);
+
                 break;
             case AauValueKind.String:
                 WriteText(writer, entry.String);
+
                 break;
             default:
                 throw new InvalidDataException("Unknown module state type.");
@@ -361,9 +342,18 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
     private static void WriteText(BinaryWriter writer, string text)
     {
         writer.Write(text.Length);
-        foreach (var codeUnit in text)
+
+        foreach (char codeUnit in text)
             writer.Write((ushort)codeUnit);
     }
+
+    private enum CompoundStorageKind : byte
+    {
+        List = 5,
+        Table = 6
+    }
+
+    private delegate T ReadMapValue<T>(ref PayloadReader reader);
 
     private ref struct PayloadReader(ReadOnlyMemory<byte> payload)
     {
@@ -372,7 +362,8 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
 
         internal int Count(int entryBytes, int maximum = int.MaxValue)
         {
-            var count = Int32();
+            int count = Int32();
+
             if (count < 0 || count > maximum || count > Remaining / entryBytes)
                 throw new InvalidDataException("Invalid module state count.");
 
@@ -382,16 +373,14 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         internal string Text()
         {
             var characters = new char[Count(sizeof(char))];
-            foreach (ref var codeUnit in characters.AsSpan())
+
+            foreach (ref char codeUnit in characters.AsSpan())
                 codeUnit = (char)BinaryPrimitives.ReadUInt16LittleEndian(Take(sizeof(ushort)).Span);
 
             return new string(characters);
         }
 
-        internal byte Byte()
-        {
-            return Take(sizeof(byte)).Span[0];
-        }
+        internal byte Byte() => Take(sizeof(byte)).Span[0];
 
         internal bool Boolean()
         {
@@ -403,46 +392,32 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
             };
         }
 
-        internal int Int32()
-        {
-            return BinaryPrimitives.ReadInt32LittleEndian(Take(sizeof(int)).Span);
-        }
+        internal int Int32() => BinaryPrimitives.ReadInt32LittleEndian(Take(sizeof(int)).Span);
 
-        internal uint UInt32()
-        {
-            return BinaryPrimitives.ReadUInt32LittleEndian(Take(sizeof(uint)).Span);
-        }
+        internal uint UInt32() => BinaryPrimitives.ReadUInt32LittleEndian(Take(sizeof(uint)).Span);
 
-        internal float Single()
-        {
-            return BinaryPrimitives.ReadSingleLittleEndian(Take(sizeof(float)).Span);
-        }
+        internal float Single() => BinaryPrimitives.ReadSingleLittleEndian(Take(sizeof(float)).Span);
 
-        internal double Double()
-        {
-            return BinaryPrimitives.ReadDoubleLittleEndian(Take(sizeof(double)).Span);
-        }
+        internal double Double() => BinaryPrimitives.ReadDoubleLittleEndian(Take(sizeof(double)).Span);
 
         internal Guid Identity()
         {
             var identity = new Guid(Take(GuidBytes).Span);
+
             if (identity == Guid.Empty)
                 throw new InvalidDataException("Invalid module character identity.");
 
             return identity;
         }
 
-        internal ReadOnlyMemory<byte> Bytes(int maximum)
-        {
-            return Take(Count(sizeof(byte), maximum));
-        }
+        internal ReadOnlyMemory<byte> Bytes(int maximum) => Take(Count(sizeof(byte), maximum));
 
         private ReadOnlyMemory<byte> Take(int byteCount)
         {
             if (byteCount > Remaining)
                 throw new InvalidDataException("Truncated module state.");
 
-            var field = _remaining[..byteCount];
+            ReadOnlyMemory<byte> field = _remaining[..byteCount];
             _remaining = _remaining[byteCount..];
 
             return field;

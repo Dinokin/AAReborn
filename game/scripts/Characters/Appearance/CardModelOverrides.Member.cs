@@ -5,20 +5,19 @@ namespace AAReborn.Characters.Appearance;
 
 internal sealed partial class CardModelOverrides
 {
-    internal static CardModelOverrides? FromMember(RosterMember member)
-    {
-        return FromMember(member, member.ActiveAauAppearance);
-    }
+    internal static CardModelOverrides? FromMember(RosterMember member) => FromMember(member, member.ActiveAauAppearance);
 
     internal static CardModelOverrides? FromMember(RosterMember member, AauMemberAppearance? style)
     {
-        var overrideCardBytes = member.ImportedCardData ?? member.NativeCard;
+        byte[]? overrideCardBytes = member.ImportedCardData ?? member.NativeCard;
         CardModelOverrides? overrides = null;
+
         if (overrideCardBytes is { Length: > 0 })
         {
-            var previewByteCount = RosterCard.PreviewLength(overrideCardBytes);
-            if (AauCardMetadata.ReadForModel(overrideCardBytes, previewByteCount, styleIndex: style?.Index) is { } metadata)
-                overrides = new(metadata);
+            int previewByteCount = RosterCard.PreviewLength(overrideCardBytes);
+
+            if (AauCardMetadata.ReadForModel(overrideCardBytes, previewByteCount, style?.Index) is { } metadata)
+                overrides = new CardModelOverrides(metadata);
         }
 
         if (member.EditedAauSliders is { } sliders)

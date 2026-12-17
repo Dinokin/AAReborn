@@ -17,55 +17,44 @@ internal sealed record XlModel
     private const uint LightOrientationVersion = 5;
     private const int LightRangeAndConeScalarCount = 7;
 
-    public uint GlobalAmbient
-    {
-        get;
-    }
-    public IReadOnlyList<XlLight> Lights
-    {
-        get;
-    }
-
     private XlModel(uint ambient, XlLight[] lights)
     {
         GlobalAmbient = ambient;
         Lights = new ReadOnlyCollection<XlLight>(lights);
     }
 
+    public uint GlobalAmbient { get; }
+
+    public IReadOnlyList<XlLight> Lights { get; }
+
     public static XlModel Read(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
 
         if (bytes.Length > MaximumFileBytes)
-        {
             throw new InvalidDataException("The AA2 lighting file exceeds the supported size.");
-        }
 
         return new Reader(bytes).ReadModel();
     }
 
     private ref struct Reader
     {
-        private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(
-            ShiftJisCodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
+        private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
         private int _offset;
         private readonly ReadOnlySpan<byte> _bytes;
 
-        public Reader(ReadOnlySpan<byte> bytes)
-        {
-            _bytes = bytes;
-        }
+        public Reader(ReadOnlySpan<byte> bytes) => _bytes = bytes;
 
         public XlModel ReadModel()
         {
             uint version = UInt32();
+
             if (version is < MinimumVersion or > LightOrientationVersion)
-            {
                 throw new InvalidDataException("Unsupported AA2 lighting version.");
-            }
 
             _ = Byte();
             uint ambient = UInt32();
+
             if (version >= ExtendedHeaderVersion)
                 _ = UInt32();
 
@@ -78,15 +67,12 @@ internal sealed record XlModel
             }
 
             var lights = new XlLight[Byte()];
-            for (int i = 0; i < lights.Length; i++)
-            {
+
+            for (var i = 0; i < lights.Length; i++)
                 lights[i] = ReadLight(version);
-            }
 
             if (_offset != _bytes.Length)
-            {
                 throw new InvalidDataException("Unexpected data after the AA2 lighting records.");
-            }
 
             return new XlModel(ambient, lights);
         }
@@ -98,13 +84,14 @@ internal sealed record XlModel
             string attachment = Name();
             byte engineKind = Byte();
             uint d3dType = UInt32();
-            var diffuse = Vector4();
-            var specular = Vector4();
-            var ambient = Vector4();
+            Vector4 diffuse = Vector4();
+            Vector4 specular = Vector4();
+            Vector4 ambient = Vector4();
             // Rendering uses the matrix and attachment. Validate the disk vectors, range, falloff, attenuation and cone angles before reading the matrix.
             _ = Vector3();
             _ = Vector3();
-            for (int scalar = 0; scalar < LightRangeAndConeScalarCount; scalar++)
+
+            for (var scalar = 0; scalar < LightRangeAndConeScalarCount; scalar++)
                 _ = Float();
 
             float matrixM11 = Float();
@@ -123,29 +110,15 @@ internal sealed record XlModel
             float matrixM42 = Float();
             float matrixM43 = Float();
             float matrixM44 = Float();
-            var matrix = new Matrix4x4(
-                matrixM11,
-                matrixM12,
-                matrixM13,
-                matrixM14,
-                matrixM21,
-                matrixM22,
-                matrixM23,
-                matrixM24,
-                matrixM31,
-                matrixM32,
-                matrixM33,
-                matrixM34,
-                matrixM41,
-                matrixM42,
-                matrixM43,
-                matrixM44);
+            var matrix = new Matrix4x4(matrixM11, matrixM12, matrixM13, matrixM14, matrixM21, matrixM22, matrixM23, matrixM24, matrixM31, matrixM32, matrixM33, matrixM34, matrixM41, matrixM42, matrixM43, matrixM44);
+
             if (version >= ExtendedHeaderVersion)
                 _ = UInt32();
 
             byte flags = version >= LightFlagsVersion ? Byte() : (byte)0;
             float? pitch = null, yaw = null, roll = null;
             Vector3? translation = null;
+
             if (version >= LightOrientationVersion)
             {
                 // 0x483870 passes runtime +0x178/+0x174/+0x17c as yaw/pitch/roll.
@@ -155,36 +128,21 @@ internal sealed record XlModel
                 translation = Vector3();
             }
 
-            return new XlLight(
-                name,
-                attachment,
-                engineKind,
-                d3dType,
-                diffuse,
-                specular,
-                ambient,
-                matrix,
-                flags,
-                pitch,
-                yaw,
-                roll,
-                translation);
+            return new XlLight(name, attachment, engineKind, d3dType, diffuse, specular, ambient, matrix, flags, pitch, yaw, roll, translation);
         }
 
         private string Name()
         {
             uint nameByteCount = UInt32();
-            if (nameByteCount > MaximumNameBytes)
-            {
-                throw new InvalidDataException("The AA2 lighting name exceeds the supported size.");
-            }
 
-            int nameLength = (int)nameByteCount;
+            if (nameByteCount > MaximumNameBytes)
+                throw new InvalidDataException("The AA2 lighting name exceeds the supported size.");
+
+            var nameLength = (int)nameByteCount;
             byte[] encoded = Take(nameLength).ToArray();
-            for (int i = 0; i < encoded.Length; i++)
-            {
+
+            for (var i = 0; i < encoded.Length; i++)
                 encoded[i] = (byte)~encoded[i];
-            }
 
             try
             {
@@ -196,25 +154,21 @@ internal sealed record XlModel
             }
         }
 
-        private byte Byte()
-        {
-            return Take(1)[0];
-        }
+        private byte Byte() => Take(1)[0];
 
         private uint UInt32()
         {
-            var field = Take(sizeof(uint));
+            ReadOnlySpan<byte> field = Take(sizeof(uint));
 
             return BinaryPrimitives.ReadUInt32LittleEndian(field);
         }
 
         private float Float()
         {
-            var field = Take(sizeof(float));
+            ReadOnlySpan<byte> field = Take(sizeof(float));
             float decodedLightingScalar = BinaryPrimitives.ReadSingleLittleEndian(field);
 
-            return float.IsFinite(decodedLightingScalar) ? decodedLightingScalar :
-                throw new InvalidDataException("Invalid AA2 lighting number.");
+            return float.IsFinite(decodedLightingScalar) ? decodedLightingScalar : throw new InvalidDataException("Invalid AA2 lighting number.");
         }
 
         private Vector3 Vector3()
@@ -223,7 +177,7 @@ internal sealed record XlModel
             float y = Float();
             float z = Float();
 
-            return new(x, y, z);
+            return new Vector3(x, y, z);
         }
 
         private Vector4 Vector4()
@@ -233,21 +187,15 @@ internal sealed record XlModel
             float z = Float();
             float w = Float();
 
-            return new(
-                x,
-                y,
-                z,
-                w);
+            return new Vector4(x, y, z, w);
         }
 
         private ReadOnlySpan<byte> Take(int byteCount)
         {
             if ((uint)byteCount > (uint)(_bytes.Length - _offset))
-            {
                 throw new EndOfStreamException("Truncated AA2 lighting data.");
-            }
 
-            var takenBytes = _bytes.Slice(_offset, byteCount);
+            ReadOnlySpan<byte> takenBytes = _bytes.Slice(_offset, byteCount);
             _offset += byteCount;
 
             return takenBytes;
@@ -255,17 +203,4 @@ internal sealed record XlModel
     }
 }
 
-internal sealed record XlLight(
-    string Name,
-    string Attachment,
-    byte EngineKind,
-    uint D3DType,
-    Vector4 Diffuse,
-    Vector4 Specular,
-    Vector4 Ambient,
-    Matrix4x4 OriginalMatrix,
-    byte Flags,
-    float? Pitch,
-    float? Yaw,
-    float? Roll,
-    Vector3? Translation);
+internal sealed record XlLight(string Name, string Attachment, byte EngineKind, uint D3DType, Vector4 Diffuse, Vector4 Specular, Vector4 Ambient, Matrix4x4 OriginalMatrix, byte Flags, float? Pitch, float? Yaw, float? Roll, Vector3? Translation);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using AAReborn.Characters.Appearance;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
@@ -13,17 +14,19 @@ public partial class CreatorScreen
 
     private void BuildSliders()
     {
-        var records = Document.AauSliderValues();
+        AauSliderValue[]? records = Document.AauSliderValues();
+
         if (records is null)
         {
             Hint("This card's AA2U slider data could not be read.");
+
             return;
         }
 
         if (Document.StyleCount > 1)
             Hint($"Editing {Document.StyleName(Document.StyleIndex)}");
 
-        foreach (var control in CreatorAauSliders.Controls)
+        foreach (AauSliderControl control in CreatorAauSliders.Controls)
             BuildAauSlider(control, control.ReadAmount(records));
 
         // Rebuilding same-width rows can leave Godot's scroll range at its empty layout.
@@ -40,37 +43,14 @@ public partial class CreatorScreen
 
         var fields = new HBoxContainer();
         row.AddChild(fields);
-        var track = new HSlider
-        {
-            AccessibilityName = control.Label,
-            MinValue = 0,
-            MaxValue = AauSliderTrackEnd,
-            Step = 1,
-            Scrollable = false,
-            Value = AauSliderPosition(control, initialAmount),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new(SliderWidth, CreatorRowHeight)
-        };
+        var track = new HSlider { AccessibilityName = control.Label, MinValue = 0, MaxValue = AauSliderTrackEnd, Step = 1, Scrollable = false, Value = AauSliderPosition(control, initialAmount), SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(SliderWidth, CreatorRowHeight) };
         fields.AddChild(track);
 
-        string displayedAmount = initialAmount.ToString(CultureInfo.CurrentCulture);
-        var number = new LineEdit
-        {
-            AccessibilityName = $"{control.Label} value",
-            Alignment = HorizontalAlignment.Center,
-            Text = displayedAmount,
-            TooltipText = displayedAmount,
-            CustomMaximumSize = new(AauSliderAmountWidth, -1),
-            CustomMinimumSize = new(AauSliderAmountWidth, CreatorRowHeight)
-        };
+        var displayedAmount = initialAmount.ToString(CultureInfo.CurrentCulture);
+        var number = new LineEdit { AccessibilityName = $"{control.Label} value", Alignment = HorizontalAlignment.Center, Text = displayedAmount, TooltipText = displayedAmount, CustomMaximumSize = new Vector2(AauSliderAmountWidth, -1), CustomMinimumSize = new Vector2(AauSliderAmountWidth, CreatorRowHeight) };
         fields.AddChild(number);
 
-        var reset = new Button
-        {
-            AccessibilityName = $"Reset {control.Label}",
-            Text = "Reset",
-            CustomMinimumSize = new(0, CreatorRowHeight)
-        };
+        var reset = new Button { AccessibilityName = $"Reset {control.Label}", Text = "Reset", CustomMinimumSize = new Vector2(0, CreatorRowHeight) };
         fields.AddChild(reset);
 
         _continuousControls.Add(track);
@@ -112,15 +92,19 @@ public partial class CreatorScreen
             {
                 case Key.Left:
                     track.Value -= AauSliderKeyboardStep;
+
                     break;
                 case Key.Right:
                     track.Value += AauSliderKeyboardStep;
+
                     break;
                 case Key.Home:
                     track.Value = track.MinValue;
+
                     break;
                 case Key.End:
                     track.Value = track.MaxValue;
+
                     break;
                 default:
                     return;
@@ -135,10 +119,10 @@ public partial class CreatorScreen
             if (!_continuousControls.Contains(track) || text == displayedAmount)
                 return;
 
-            if ((!float.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out float amount) &&
-                 !float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out amount)) || !float.IsFinite(amount))
+            if ((!float.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out float amount) && !float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out amount)) || !float.IsFinite(amount))
             {
                 number.Text = displayedAmount;
+
                 return;
             }
 

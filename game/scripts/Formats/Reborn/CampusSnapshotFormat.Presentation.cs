@@ -21,7 +21,7 @@ internal static partial class CampusSnapshotFormat
 
     internal static void WriteVisibleState(BinaryWriter writer, CampusPresentationCheckpoint checkpoint)
     {
-        var ambience = checkpoint.Ambience;
+        CampusAmbienceCheckpoint ambience = checkpoint.Ambience;
         writer.Write(ambience.Delay);
         writer.Write(ambience.Elapsed);
         writer.Write(ambience.SampleElapsed);
@@ -31,7 +31,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write(ambience.ResampleAfterOverride);
         writer.Write(ambience.Initialized);
 
-        var population = checkpoint.Population;
+        CampusPopulationCheckpoint population = checkpoint.Population;
         writer.Write(population.AnimationRemainder);
         WriteMap(writer, population.Animations, WriteAvatar);
         WriteMap(writer, population.StandingPhases, WriteStandingPhase);
@@ -44,24 +44,10 @@ internal static partial class CampusSnapshotFormat
 
     internal static CampusPresentationCheckpoint ReadVisibleState(BinaryReader reader)
     {
-        var ambience = new CampusAmbienceCheckpoint(reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadInt32())
-        {
-            Category = ReadCount(reader, MaximumAmbienceCategory),
-            MillisecondFraction = ReadFraction(reader),
-            ResampleAfterOverride = reader.ReadBoolean(),
-            Initialized = reader.ReadBoolean()
-        };
-        var population = new CampusPopulationCheckpoint(
-            ReadFraction(reader),
-            ReadMap(reader, ReadAvatar),
-            ReadMap(reader, ReadNonnegativeSingle),
-            ReadList(reader, ReadSeat, ClassData.SeatCount));
+        var ambience = new CampusAmbienceCheckpoint(reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadInt32()) { Category = ReadCount(reader, MaximumAmbienceCategory), MillisecondFraction = ReadFraction(reader), ResampleAfterOverride = reader.ReadBoolean(), Initialized = reader.ReadBoolean() };
+        var population = new CampusPopulationCheckpoint(ReadFraction(reader), ReadMap(reader, ReadAvatar), ReadMap(reader, ReadNonnegativeSingle), ReadList(reader, ReadSeat, ClassData.SeatCount));
 
-        return new(ambience, population, ReadOptional(reader, ReadAvatar), ReadSelection(reader))
-        {
-            Voices = ReadList(reader, ReadVoiceCue, ClassData.SeatCount),
-            Captions = ReadList(reader, ReadCaption, ClassData.SeatCount)
-        };
+        return new CampusPresentationCheckpoint(ambience, population, ReadOptional(reader, ReadAvatar), ReadSelection(reader)) { Voices = ReadList(reader, ReadVoiceCue, ClassData.SeatCount), Captions = ReadList(reader, ReadCaption, ClassData.SeatCount) };
     }
 
     private static void WriteStandingPhase(BinaryWriter writer, float phase)
@@ -71,7 +57,7 @@ internal static partial class CampusSnapshotFormat
 
     private static void WriteAvatar(BinaryWriter writer, CampusAvatarCheckpoint checkpoint)
     {
-        var motion = checkpoint.Body;
+        CampusMotionCheckpoint motion = checkpoint.Body;
         WritePlayback(writer, motion.Current);
         WriteNullable(writer, motion.Pending, WritePlayback);
         writer.Write(motion.FadeElapsedMilliseconds);
@@ -87,11 +73,7 @@ internal static partial class CampusSnapshotFormat
     {
         var motion = new CampusMotionCheckpoint(ReadPlayback(reader), ReadNullable(reader, ReadPlayback), reader.ReadUInt32(), ReadNonnegativeSingle(reader));
 
-        return new(motion, ReadEnum<CampusAvatar.Gait>(reader), ReadNullable(reader, ReadEnum<CampusGesture>), ReadNonnegativeSingle(reader))
-        {
-            Eyes = ReadEnum<CampusEyeExpression>(reader),
-            Hair = ReadList(reader, ReadHair, MaximumHairParts)
-        };
+        return new CampusAvatarCheckpoint(motion, ReadEnum<CampusAvatar.Gait>(reader), ReadNullable(reader, ReadEnum<CampusGesture>), ReadNonnegativeSingle(reader)) { Eyes = ReadEnum<CampusEyeExpression>(reader), Hair = ReadList(reader, ReadHair, MaximumHairParts) };
     }
 
     private static void WriteGesture(BinaryWriter writer, CampusGesture gesture)
@@ -106,30 +88,21 @@ internal static partial class CampusSnapshotFormat
         writer.Write(playback.Loops);
     }
 
-    private static CampusMotion.Playback ReadPlayback(BinaryReader reader)
-    {
-        return new(ReadCount(reader, CharacterPose.ClipCount - 1), ReadNonnegativeSingle(reader), ReadCount(reader, int.MaxValue));
-    }
+    private static CampusMotion.Playback ReadPlayback(BinaryReader reader) => new(ReadCount(reader, CharacterPose.ClipCount - 1), ReadNonnegativeSingle(reader), ReadCount(reader, int.MaxValue));
 
     private static void WriteHair(BinaryWriter writer, CampusHairCheckpoint checkpoint)
     {
         WriteList(writer, checkpoint.Chains, WriteHairChain);
     }
 
-    private static CampusHairCheckpoint ReadHair(BinaryReader reader)
-    {
-        return new(ReadList(reader, ReadHairChain, MaximumHairChains));
-    }
+    private static CampusHairCheckpoint ReadHair(BinaryReader reader) => new(ReadList(reader, ReadHairChain, MaximumHairChains));
 
     private static void WriteHairChain(BinaryWriter writer, CampusHairBoneCheckpoint[] chain)
     {
         WriteList(writer, chain, WriteHairBone);
     }
 
-    private static CampusHairBoneCheckpoint[] ReadHairChain(BinaryReader reader)
-    {
-        return ReadList(reader, ReadHairBone, MaximumHairBones);
-    }
+    private static CampusHairBoneCheckpoint[] ReadHairChain(BinaryReader reader) => ReadList(reader, ReadHairBone, MaximumHairBones);
 
     private static void WriteHairBone(BinaryWriter writer, CampusHairBoneCheckpoint bone)
     {
@@ -137,7 +110,8 @@ internal static partial class CampusSnapshotFormat
         WriteVector(writer, bone.PreviousPosition);
         WriteVector(writer, bone.Displacement);
         WriteNullable(writer, bone.LocalPose, WritePose);
-        for (int index = 0; index < CampusHairPhysics.HistoryLength; index++)
+
+        for (var index = 0; index < CampusHairPhysics.HistoryLength; index++)
         {
             WriteVector(writer, bone.SamplePositions[index]);
             writer.Write(bone.SampleDurations[index]);
@@ -146,23 +120,20 @@ internal static partial class CampusSnapshotFormat
 
     private static CampusHairBoneCheckpoint ReadHairBone(BinaryReader reader)
     {
-        var position = ReadVector(reader);
-        var previousPosition = ReadVector(reader);
-        var displacement = ReadVector(reader);
-        var pose = ReadNullable(reader, ReadPose);
+        Vector3 position = ReadVector(reader);
+        Vector3 previousPosition = ReadVector(reader);
+        Vector3 displacement = ReadVector(reader);
+        Transform3D? pose = ReadNullable(reader, ReadPose);
         var positions = new Vector3[CampusHairPhysics.HistoryLength];
         var durations = new uint[CampusHairPhysics.HistoryLength];
-        for (int index = 0; index < positions.Length; index++)
+
+        for (var index = 0; index < positions.Length; index++)
         {
             positions[index] = ReadVector(reader);
             durations[index] = reader.ReadUInt32();
         }
 
-        return new(position, previousPosition, displacement, pose)
-        {
-            SamplePositions = positions,
-            SampleDurations = durations
-        };
+        return new CampusHairBoneCheckpoint(position, previousPosition, displacement, pose) { SamplePositions = positions, SampleDurations = durations };
     }
 
     private static void WriteSelection(BinaryWriter writer, CampusSelectionCheckpoint selection)
@@ -172,6 +143,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write(selection.Hud.TargetShown);
         writer.Write(selection.Hud.CommandMenuOpen);
         writer.Write((int)selection.Hud.Focus);
+
         if (selection.Hud.Focus == CampusHudFocus.CommandChoice)
             writer.Write(selection.Hud.CommandIndex);
 
@@ -182,20 +154,21 @@ internal static partial class CampusSnapshotFormat
     {
         int? seat = ReadNullable(reader, ReadSeat);
         int index = reader.ReadInt32();
+
         if (index is < -1 or >= ClassData.SeatCount)
             throw new InvalidDataException("Invalid room selection index.");
 
         bool targetShown = reader.ReadBoolean();
         bool commandsOpen = reader.ReadBoolean();
-        var focus = ReadEnum<CampusHudFocus>(reader);
+        CampusHudFocus focus = ReadEnum<CampusHudFocus>(reader);
         int commandIndex = focus == CampusHudFocus.CommandChoice ? ReadCount(reader, MaximumHudCommands - 1) : -1;
 
-        return new(seat, index, new(targetShown, commandsOpen, focus, commandIndex) { FocusHidden = reader.ReadBoolean() });
+        return new CampusSelectionCheckpoint(seat, index, new CampusHudCheckpoint(targetShown, commandsOpen, focus, commandIndex) { FocusHidden = reader.ReadBoolean() });
     }
 
     private static void WriteVoiceCue(BinaryWriter writer, CampusVoiceCueCheckpoint checkpoint)
     {
-        var cue = checkpoint.Cue;
+        CampusSpeechCue cue = checkpoint.Cue;
         writer.Write(cue.SpeakerSeat);
         writer.Write(cue.Room);
         writer.Write(cue.Clip.Personality);
@@ -213,13 +186,9 @@ internal static partial class CampusSnapshotFormat
         int speaker = ReadSeat(reader);
         int room = ReadRoom(reader);
         var clip = new CharacterVoiceClip(reader.ReadInt32(), ReadVoiceAddress(reader), ReadNullable(reader, ReadVoiceAddress));
-        var cue = new CampusSpeechCue(speaker, room, clip, ReadNullable(reader, ReadSeat))
-        {
-            ExchangeItemNames = ReadNullable(reader, ReadExchangeItemNames),
-            MeetingRoom = ReadNullable(reader, ReadEnum<CampusRoom>)
-        };
+        var cue = new CampusSpeechCue(speaker, room, clip, ReadNullable(reader, ReadSeat)) { ExchangeItemNames = ReadNullable(reader, ReadExchangeItemNames), MeetingRoom = ReadNullable(reader, ReadEnum<CampusRoom>) };
 
-        return new(cue, reader.ReadBoolean(), ReadNonnegativeSingle(reader));
+        return new CampusVoiceCueCheckpoint(cue, reader.ReadBoolean(), ReadNonnegativeSingle(reader));
     }
 
     private static void WriteVoiceAddress(BinaryWriter writer, CharacterVoiceAddress address)
@@ -230,14 +199,15 @@ internal static partial class CampusSnapshotFormat
             CharacterVoiceSource.Suffix => true,
             _ => throw new ArgumentOutOfRangeException(nameof(address))
         });
+
         writer.Write(address.Name);
     }
 
     private static CharacterVoiceAddress ReadVoiceAddress(BinaryReader reader)
     {
-        var source = reader.ReadBoolean() ? CharacterVoiceSource.Suffix : CharacterVoiceSource.Member;
+        CharacterVoiceSource source = reader.ReadBoolean() ? CharacterVoiceSource.Suffix : CharacterVoiceSource.Member;
 
-        return new(ReadPresentationText(reader, MaximumVoiceNameLength), source);
+        return new CharacterVoiceAddress(ReadPresentationText(reader, MaximumVoiceNameLength), source);
     }
 
     private static void WriteExchangeItemNames(BinaryWriter writer, CampusExchangeItemNames names)
@@ -246,10 +216,7 @@ internal static partial class CampusSnapshotFormat
         writer.Write(names.RecipientItem);
     }
 
-    private static CampusExchangeItemNames ReadExchangeItemNames(BinaryReader reader)
-    {
-        return new(ReadPresentationText(reader, MaximumCaptionLength), ReadPresentationText(reader, MaximumCaptionLength));
-    }
+    private static CampusExchangeItemNames ReadExchangeItemNames(BinaryReader reader) => new(ReadPresentationText(reader, MaximumCaptionLength), ReadPresentationText(reader, MaximumCaptionLength));
 
     private static void WriteMeetingRoom(BinaryWriter writer, CampusRoom room)
     {
@@ -263,10 +230,7 @@ internal static partial class CampusSnapshotFormat
         WriteNullable(writer, caption.Remaining, static (output, duration) => output.Write(duration));
     }
 
-    private static CampusStandaloneBubbleCheckpoint ReadCaption(BinaryReader reader)
-    {
-        return new(ReadSeat(reader), ReadPresentationText(reader, MaximumCaptionLength), ReadNullable(reader, ReadCaptionTime));
-    }
+    private static CampusStandaloneBubbleCheckpoint ReadCaption(BinaryReader reader) => new(ReadSeat(reader), ReadPresentationText(reader, MaximumCaptionLength), ReadNullable(reader, ReadCaptionTime));
 
     private static double ReadCaptionTime(BinaryReader reader)
     {

@@ -7,7 +7,7 @@ public partial class Assets
 
     internal Task<T?> PrepareInBackground<T>(Func<CancellationToken, T?> prepare, CancellationToken cancellation) where T : class
     {
-        _stopBackgroundReads ??= new();
+        _stopBackgroundReads ??= new CancellationTokenSource();
         _backgroundReads ??= [];
         _backgroundReads.RemoveAll(static read => read.IsCompleted);
         var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _stopBackgroundReads.Token);
@@ -60,11 +60,7 @@ public partial class Assets
 
         internal BackgroundReadScope(Assets source, bool suppressMissingAssetLog = false)
         {
-            _assets = new Assets
-            {
-                _installation = source.CopyInstallation(),
-                _suppressMissingAssetLog = suppressMissingAssetLog
-            };
+            _assets = new Assets { _installation = source.CopyInstallation(), _suppressMissingAssetLog = suppressMissingAssetLog };
             _backgroundAssets = _assets;
         }
 

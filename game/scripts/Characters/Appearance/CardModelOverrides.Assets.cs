@@ -8,50 +8,48 @@ internal sealed partial class CardModelOverrides
 {
     private readonly Dictionary<string, byte[]> _attachedAssets = new(StringComparer.OrdinalIgnoreCase);
 
+    internal IReadOnlySet<string> ReferencedAssetPaths => _assetReferences;
+
     internal IReadOnlyList<CharacterEmbeddedAsset> EmbeddedAssets(string? folder = null)
     {
         if (_metadata.HasInlineAssets)
-        {
             throw new InvalidDataException("Legacy inline character assets are not supported for extraction.");
-        }
+
         var embeddedAssets = new List<CharacterEmbeddedAsset>();
         string? prefix = folder is null ? null : folder + "/";
+
         if (_metadata.DecodedAssets.Length > 0)
-        {
-            foreach (var blob in _metadata.Blobs.Values)
+            foreach (AauCardMetadata.Blob blob in _metadata.Blobs.Values)
             {
-                if (_attachedAssets.ContainsKey(blob.Path) || prefix is not null && !blob.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                if (_attachedAssets.ContainsKey(blob.Path) || (prefix is not null && !blob.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
                     continue;
 
                 byte[] bytes = _metadata.DecodedAssets.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
-                embeddedAssets.Add(new(blob.Path, bytes));
+                embeddedAssets.Add(new CharacterEmbeddedAsset(blob.Path, bytes));
             }
-        }
-        foreach (var asset in _attachedAssets)
+
+        foreach (KeyValuePair<string, byte[]> asset in _attachedAssets)
         {
             if (prefix is not null && !asset.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            embeddedAssets.Add(new(asset.Key, asset.Value));
+            embeddedAssets.Add(new CharacterEmbeddedAsset(asset.Key, asset.Value));
         }
 
         return embeddedAssets;
     }
 
-    internal IReadOnlySet<string> ReferencedAssetPaths => _assetReferences;
-
     internal CardModelOverrides WithEmbeddedAssets(CharacterEmbeddedAsset[]? assets)
     {
         _attachedAssets.Clear();
+
         if (assets is not null)
-        {
-            foreach (var asset in assets)
+            foreach (CharacterEmbeddedAsset asset in assets)
             {
                 string path = AauCardMetadata.NormalizeAssetPath(asset.Path);
                 _attachedAssets[path] = asset.Bytes;
                 _assetReferences.Add(path);
             }
-        }
 
         return this;
     }

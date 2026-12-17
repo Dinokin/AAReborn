@@ -8,19 +8,6 @@ namespace AAReborn.Characters.Rendering.Mmd;
 
 internal sealed class MmdFaceMotion
 {
-    private enum Pose
-    {
-        OpenA, SpreadI, RoundedU, OpenE, RoundedO, StrongA, StrongI, StrongU, StrongE, StrongO,
-        OpenSmile, Grin, MouthWide, Pursed, Angular, Cat, OpenCat, TongueMouth,
-        RaisedLeftCorner, RaisedRightCorner, LoweredLeftCorner, LoweredRightCorner,
-        BlinkLeft, BlinkRight, SmileLeft, SmileRight, WinkLeft, WinkRight, HalfClosedLeft, HalfClosedRight,
-        TenseLeft, TenseRight, SquintLeft, SquintRight, WideLeft, WideRight,
-        RaisedLeftBrow, RaisedRightBrow, LoweredLeftBrow, LoweredRightBrow, SeriousLeftBrow, SeriousRightBrow,
-        WorriedLeftBrow, WorriedRightBrow, SmilingLeftBrow, SmilingRightBrow, AngryLeftBrow, AngryRightBrow,
-        AuthoredLeftMouth, AuthoredRightMouth, AuthoredLeftEye, AuthoredRightEye, AuthoredLeftBrow, AuthoredRightBrow,
-        ClosedMouth, TongueOut, Surprise, SmallPupils, Blush, BlushLines, Tears, HideHighlights, Count
-    }
-
     private const float MaximumNativeOpenness = 9;
     private const float VowelStrengthBoost = 0.5f;
     private const float SpreadVowelWidth = 0.35f;
@@ -30,95 +17,155 @@ internal sealed class MmdFaceMotion
     private const string KawakazeModel = "江風";
     private const string TsumidangoMikuModel = "つみ式ミクさん";
 
-    private readonly record struct Mapping(string Name, Pose Pose, string? Alias = null, string? Alternate = null)
-    {
-        internal CharacterFaceAnimation.Side Side { get; init; }
-    }
-
-    private readonly record struct BoundMorph(VmdMotion.MorphTrack Track, Pose Pose, CharacterFaceAnimation.Side Side);
-    private readonly record struct EyeJoint(int Bone, bool Left, Transform3D Rest, Basis ParentAxes)
-    {
-        internal Basis ParentInverse { get; } = ParentAxes.Transposed();
-        internal required Basis TranslationAxes { get; init; }
-    }
-    private readonly record struct IrisJoint(int Bone, Transform3D Rest);
-    private readonly record struct MouthState(float Openness, float Tongue, Transform3D? TongueMotion, CharacterTongue.VowelPose Vowel);
-    private readonly record struct EyeMotion(Vector3 Offset, Basis Rotation);
-
-    private static readonly float[] VowelTongueDrop = [1.33f, .38f, .18f, .65f, 1, 1.33f, .38f, .28f, .65f, 1];
-
-    private static readonly Mapping[] LipMappings =
-    [
-        new("あ", Pose.OpenA), new("い", Pose.SpreadI), new("う", Pose.RoundedU), new("え", Pose.OpenE), new("お", Pose.RoundedO),
-        new("あ2", Pose.StrongA, "ああ"), new("い2", Pose.StrongI, "いー", "いい"), new("う2", Pose.StrongU),
-        new("え2", Pose.StrongE, "えー"), new("お2", Pose.StrongO), new("ん", Pose.ClosedMouth), new("ワ", Pose.OpenSmile)
-    ];
-
-    private static readonly Mapping[] ExpressionMappings =
-    [
-        new("まばたき", Pose.BlinkLeft, "瞬き", "瞬き両"),
-        new("まばたき左", Pose.BlinkLeft, "左まばたき") { Side = Left }, new("まばたき右", Pose.BlinkLeft, "右まばたき") { Side = Right },
-        new("笑い", Pose.SmileLeft), new("なごみ", Pose.SmileLeft), new("にっこり", Pose.SmileLeft),
-        new("ウィンク", Pose.SmileLeft, "ウインク", "ウィンク左") { Side = Left },
-        new("ウィンク右", Pose.SmileLeft, "ウインク右") { Side = Right },
-        new("ウィンク2", Pose.WinkLeft, "ウインク2", "ウィンク2左") { Side = Left },
-        new("ウィンク2右", Pose.WinkLeft, "ウィンク右2", "ウインク右2") { Side = Right },
-        new("じと目", Pose.HalfClosedLeft, "ジト目"), new("半目", Pose.HalfClosedLeft),
-        new("半目左", Pose.HalfClosedLeft, "左半目") { Side = Left }, new("半目右", Pose.HalfClosedLeft, "右半目") { Side = Right },
-        new("キリッ", Pose.TenseLeft), new("こらっ", Pose.SquintLeft), new("はぅ", Pose.SmileLeft),
-        new("見開き", Pose.WideLeft, "目見開き"), new("驚き", Pose.WideLeft), new("びっくり", Pose.Surprise),
-        new("見開き左", Pose.WideLeft, "左目見開き") { Side = Left }, new("見開き右", Pose.WideLeft, "右目見開き") { Side = Right },
-        new("口角上げ", Pose.RaisedLeftCorner), new("口角下げ", Pose.LoweredLeftCorner),
-        new("口角上げ左", Pose.RaisedLeftCorner, "左口角上げ") { Side = Left }, new("口角上げ右", Pose.RaisedLeftCorner, "右口角上げ") { Side = Right },
-        new("口角下げ左", Pose.LoweredLeftCorner, "左口角下げ") { Side = Left }, new("口角下げ右", Pose.LoweredLeftCorner, "右口角下げ") { Side = Right },
-        new("ワ", Pose.OpenSmile), new("にやり", Pose.Grin), new("にやり2", Pose.RaisedLeftCorner),
-        new("口角広げ", Pose.MouthWide, "口広"), new("口すぼめ", Pose.Pursed), new("△", Pose.Angular, "▲"),
-        new("ω", Pose.Cat), new("ω□", Pose.OpenCat), new("ぺろっ", Pose.TongueOut), new("てへぺろ", Pose.TongueOut), new("てへぺろ2", Pose.TongueOut),
-        new("真面目", Pose.SeriousLeftBrow),
-        new("真面目左", Pose.SeriousLeftBrow, "左眉真面目") { Side = Left }, new("真面目右", Pose.SeriousLeftBrow, "右眉真面目") { Side = Right },
-        new("困る", Pose.WorriedLeftBrow),
-        new("困る左", Pose.WorriedLeftBrow, "左眉困り") { Side = Left }, new("困る右", Pose.WorriedLeftBrow, "右眉困り") { Side = Right },
-        new("にこり", Pose.SmilingLeftBrow),
-        new("にこり左", Pose.SmilingLeftBrow, "左眉にこり") { Side = Left }, new("にこり右", Pose.SmilingLeftBrow, "右眉にこり") { Side = Right },
-        new("怒り", Pose.AngryLeftBrow),
-        new("怒り左", Pose.AngryLeftBrow, "左眉怒り") { Side = Left }, new("怒り右", Pose.AngryLeftBrow, "右眉怒り") { Side = Right },
-        new("上", Pose.RaisedLeftBrow, "眉上げ"),
-        new("上左", Pose.RaisedLeftBrow, "左眉上げ") { Side = Left }, new("上右", Pose.RaisedLeftBrow, "右眉上げ") { Side = Right },
-        new("下", Pose.LoweredLeftBrow, "眉下げ"),
-        new("下左", Pose.LoweredLeftBrow, "左眉下げ") { Side = Left }, new("下右", Pose.LoweredLeftBrow, "右眉下げ") { Side = Right },
-        new("瞳小", Pose.SmallPupils), new("照れ", Pose.Blush, "赤面", "頬染め"), new("照れ2", Pose.BlushLines),
-        new("涙", Pose.Tears), new("ハイライト消し", Pose.HideHighlights, "ﾊｲﾗｲﾄ消し")
-    ];
-
     private const string BothEyes = "両目";
     private const string LeftEye = "左目";
     private const string RightEye = "右目";
 
-    internal static bool IsKnownLip(string name)
+    private static readonly float[] VowelTongueDrop = [1.33f, .38f, .18f, .65f, 1, 1.33f, .38f, .28f, .65f, 1];
+
+    private static readonly Mapping[] LipMappings = [new("あ", Pose.OpenA), new("い", Pose.SpreadI), new("う", Pose.RoundedU), new("え", Pose.OpenE), new("お", Pose.RoundedO), new("あ2", Pose.StrongA, "ああ"), new("い2", Pose.StrongI, "いー", "いい"), new("う2", Pose.StrongU), new("え2", Pose.StrongE, "えー"), new("お2", Pose.StrongO), new("ん", Pose.ClosedMouth), new("ワ", Pose.OpenSmile)];
+
+    private static readonly Mapping[] ExpressionMappings =
+    [
+        new("まばたき", Pose.BlinkLeft, "瞬き", "瞬き両"),
+        new("まばたき左", Pose.BlinkLeft, "左まばたき") { Side = Left },
+        new("まばたき右", Pose.BlinkLeft, "右まばたき") { Side = Right },
+        new("笑い", Pose.SmileLeft),
+        new("なごみ", Pose.SmileLeft),
+        new("にっこり", Pose.SmileLeft),
+        new("ウィンク", Pose.SmileLeft, "ウインク", "ウィンク左") { Side = Left },
+        new("ウィンク右", Pose.SmileLeft, "ウインク右") { Side = Right },
+        new("ウィンク2", Pose.WinkLeft, "ウインク2", "ウィンク2左") { Side = Left },
+        new("ウィンク2右", Pose.WinkLeft, "ウィンク右2", "ウインク右2") { Side = Right },
+        new("じと目", Pose.HalfClosedLeft, "ジト目"),
+        new("半目", Pose.HalfClosedLeft),
+        new("半目左", Pose.HalfClosedLeft, "左半目") { Side = Left },
+        new("半目右", Pose.HalfClosedLeft, "右半目") { Side = Right },
+        new("キリッ", Pose.TenseLeft),
+        new("こらっ", Pose.SquintLeft),
+        new("はぅ", Pose.SmileLeft),
+        new("見開き", Pose.WideLeft, "目見開き"),
+        new("驚き", Pose.WideLeft),
+        new("びっくり", Pose.Surprise),
+        new("見開き左", Pose.WideLeft, "左目見開き") { Side = Left },
+        new("見開き右", Pose.WideLeft, "右目見開き") { Side = Right },
+        new("口角上げ", Pose.RaisedLeftCorner),
+        new("口角下げ", Pose.LoweredLeftCorner),
+        new("口角上げ左", Pose.RaisedLeftCorner, "左口角上げ") { Side = Left },
+        new("口角上げ右", Pose.RaisedLeftCorner, "右口角上げ") { Side = Right },
+        new("口角下げ左", Pose.LoweredLeftCorner, "左口角下げ") { Side = Left },
+        new("口角下げ右", Pose.LoweredLeftCorner, "右口角下げ") { Side = Right },
+        new("ワ", Pose.OpenSmile),
+        new("にやり", Pose.Grin),
+        new("にやり2", Pose.RaisedLeftCorner),
+        new("口角広げ", Pose.MouthWide, "口広"),
+        new("口すぼめ", Pose.Pursed),
+        new("△", Pose.Angular, "▲"),
+        new("ω", Pose.Cat),
+        new("ω□", Pose.OpenCat),
+        new("ぺろっ", Pose.TongueOut),
+        new("てへぺろ", Pose.TongueOut),
+        new("てへぺろ2", Pose.TongueOut),
+        new("真面目", Pose.SeriousLeftBrow),
+        new("真面目左", Pose.SeriousLeftBrow, "左眉真面目") { Side = Left },
+        new("真面目右", Pose.SeriousLeftBrow, "右眉真面目") { Side = Right },
+        new("困る", Pose.WorriedLeftBrow),
+        new("困る左", Pose.WorriedLeftBrow, "左眉困り") { Side = Left },
+        new("困る右", Pose.WorriedLeftBrow, "右眉困り") { Side = Right },
+        new("にこり", Pose.SmilingLeftBrow),
+        new("にこり左", Pose.SmilingLeftBrow, "左眉にこり") { Side = Left },
+        new("にこり右", Pose.SmilingLeftBrow, "右眉にこり") { Side = Right },
+        new("怒り", Pose.AngryLeftBrow),
+        new("怒り左", Pose.AngryLeftBrow, "左眉怒り") { Side = Left },
+        new("怒り右", Pose.AngryLeftBrow, "右眉怒り") { Side = Right },
+        new("上", Pose.RaisedLeftBrow, "眉上げ"),
+        new("上左", Pose.RaisedLeftBrow, "左眉上げ") { Side = Left },
+        new("上右", Pose.RaisedLeftBrow, "右眉上げ") { Side = Right },
+        new("下", Pose.LoweredLeftBrow, "眉下げ"),
+        new("下左", Pose.LoweredLeftBrow, "左眉下げ") { Side = Left },
+        new("下右", Pose.LoweredLeftBrow, "右眉下げ") { Side = Right },
+        new("瞳小", Pose.SmallPupils),
+        new("照れ", Pose.Blush, "赤面", "頬染め"),
+        new("照れ2", Pose.BlushLines),
+        new("涙", Pose.Tears),
+        new("ハイライト消し", Pose.HideHighlights, "ﾊｲﾗｲﾄ消し")
+    ];
+
+    private readonly CharacterFaceAnimation? _animation;
+    private readonly PhotoFaceSettings _baseFace;
+    private readonly Basis _baseGaze;
+    private readonly CharacterSkeleton _body;
+    private readonly int _brow;
+    private readonly CharacterFaceEffects.MotionEffects? _effects;
+    private readonly EyeJoint[] _eyes;
+    private readonly IrisJoint[] _irises;
+    private readonly CharacterSkeleton _rig;
+    private readonly CharacterTongue? _tongue;
+    private VmdMotion.Track? _bothEyes, _leftEye, _rightEye, _tongueBone;
+    private bool _hasTongueCue;
+    private float _lastIrisScale = 1;
+    private MouthState? _lastTongue;
+    private BoundMorph[] _lips = [], _expressions = [];
+    private float _translationScale;
+
+    internal MmdFaceMotion(CharacterSkeleton rig, CharacterFaceAnimation? animation, PhotoFaceSettings baseFace, CharacterModel.MotionRig motionRig)
     {
-        return ContainsMapping(LipMappings, MmdTrackLookup.Normalize(name));
+        _baseFace = baseFace;
+        _rig = rig;
+        _animation = animation;
+        _body = motionRig.Body;
+        _tongue = motionRig.Tongue;
+        _effects = motionRig.FaceEffects;
+        animation?.FinishPalette();
+        _brow = rig.FindBone(CharacterAppearanceMotion.BrowBone);
+        Vector2 degrees = baseFace.Expression.PhotoGazeDegrees;
+        _baseGaze = Basis.FromEuler(new Vector3(-Mathf.DegToRad(degrees.Y), Mathf.DegToRad(degrees.X), 0));
+        var eyes = new List<EyeJoint>(4);
+        var irises = new List<IrisJoint>(8);
+
+        for (int bone = 0, count = rig.GetBoneCount(); bone < count; bone++)
+        {
+            string name = rig.GetBoneName(bone);
+            bool left = name.EndsWith("_N_kansokuL", StringComparison.Ordinal) || name.EndsWith("_N_sisenL", StringComparison.Ordinal);
+
+            if (left || name.EndsWith("_N_kansokuR", StringComparison.Ordinal) || name.EndsWith("_N_sisenR", StringComparison.Ordinal))
+            {
+                int parent = rig.GetBoneParent(bone);
+                Basis basis = parent < 0 ? Basis.Identity : rig.GetBoneGlobalRest(parent).Basis;
+                eyes.Add(new EyeJoint(bone, left, rig.GetBoneRest(bone), basis.Orthonormalized()) { TranslationAxes = basis.Inverse() });
+            }
+            else if (name.AsSpan() is [.., '_', 'O', '_', 'm', 'e', 'L' or 'R', >= '0' and <= '3'])
+            {
+                irises.Add(new IrisJoint(bone, rig.GetBoneRest(bone)));
+            }
+        }
+
+        _eyes = [.. eyes];
+        _irises = [.. irises];
     }
+
+    internal int LipLastFrame { get; private set; }
+    internal int ExpressionLastFrame { get; private set; }
+    internal int GazeLastFrame { get; private set; }
+
+    internal static bool IsKnownLip(string name) => ContainsMapping(LipMappings, MmdTrackLookup.Normalize(name));
 
     internal static bool IsKnownExpression(string name)
     {
         string normalized = MmdTrackLookup.Normalize(name);
 
-        return ContainsMapping(ExpressionMappings, normalized)
-            || normalized is "前" or "後" or "眉頭左" or "眉頭右" or "口横" or "口左" or "口右" or "歯無し上" or "歯無し下" or "歯消し"
-                or "星目" or "しいたけ" or "はぁと" or "ハート目" or "グルグル目" or "青ざめ" or "がーん" or "顔影消し";
+        return ContainsMapping(ExpressionMappings, normalized) || normalized is "前" or "後" or "眉頭左" or "眉頭右" or "口横" or "口左" or "口右" or "歯無し上" or "歯無し下" or "歯消し" or "星目" or "しいたけ" or "はぁと" or "ハート目" or "グルグル目" or "青ざめ" or "がーん" or "顔影消し";
     }
 
-    internal static bool IsKnownGaze(string name)
-    {
-        return MmdTrackLookup.Normalize(name) is BothEyes or LeftEye or RightEye or "eyes" or "eye_L" or "eye_R" or "eye.L" or "eye.R"
-            or "あご" or "顎" or "jaw" or "舌" or "舌1" or "tongue" or "tongue1";
-    }
+    internal static bool IsKnownGaze(string name) => MmdTrackLookup.Normalize(name) is BothEyes or LeftEye or RightEye or "eyes" or "eye_L" or "eye_R" or "eye.L" or "eye.R" or "あご" or "顎" or "jaw" or "舌" or "舌1" or "tongue" or "tongue1";
 
     private static bool ContainsMapping(Mapping[] mappings, string name)
     {
-        foreach (var mapping in mappings)
+        foreach (Mapping mapping in mappings)
+        {
             if (name == mapping.Name || name == mapping.Alias || name == mapping.Alternate)
                 return true;
+        }
 
         return false;
     }
@@ -136,103 +183,87 @@ internal sealed class MmdFaceMotion
 
         return
         [
-            new(mouth, openMouth, 8), new(mouth, spreadMouth, 5), new(mouth, pursedMouth, 3), new(mouth, smileMouth, 6), new(mouth, roundedMouth, 7.5f),
-            new(mouth, openMouth, 9), new(mouth, spreadMouth, 7), new(mouth, pursedMouth, 5), new(mouth, smileMouth, 7), new(mouth, roundedMouth, 9),
-            new(mouth, 11, 8), new(mouth, 1, 2), new(mouth, 14, 0), new(mouth, 10, 2), new(mouth, 8, 4),
-            new(mouth, 4, 0), new(mouth, 4, 5), new(mouth, 5, 4),
-            new(mouth, 1, 0, Left), new(mouth, 1, 0, Right), new(mouth, 2, 0, Left), new(mouth, 2, 0, Right),
-            new(eyes, 0, 0, Left), new(eyes, 0, 0, Right), new(eyes, 2, 0, Left), new(eyes, 2, 0, Right),
-            new(eyes, 4, 9, Left), new(eyes, 5, 9, Right), new(eyes, 3, 5, Left), new(eyes, 3, 5, Right),
-            new(eyes, 3, 7, Left), new(eyes, 3, 7, Right), new(eyes, 3, 3, Left), new(eyes, 3, 3, Right),
-            new(eyes, 0, 0, Left) { Amount = WideEyeExpansion }, new(eyes, 0, 0, Right) { Amount = WideEyeExpansion },
-            new(brows, 2, 9, Left), new(brows, 2, 9, Right), new(brows, 1, 9, Left), new(brows, 1, 9, Right),
-            new(brows, 4, 9, Left), new(brows, 4, 9, Right), new(brows, 6, 9, Left), new(brows, 6, 9, Right),
-            new(brows, 5, 9, Left), new(brows, 5, 9, Right), new(brows, 3, 9, Left), new(brows, 3, 9, Right),
-            new(mouth, face.Expression.Mouth, face.Mouth, Left), new(mouth, face.Expression.Mouth, face.Mouth, Right),
-            new(eyes, face.Expression.Eyes, face.LeftEye, Left), new(eyes, face.Expression.Eyes, face.RightEye, Right),
-            new(brows, face.Expression.Brow, face.LeftEye, Left), new(brows, face.Expression.Brow, face.LeftEye, Right)
+            new CharacterFaceAnimation.Shape(mouth, openMouth, 8),
+            new CharacterFaceAnimation.Shape(mouth, spreadMouth, 5),
+            new CharacterFaceAnimation.Shape(mouth, pursedMouth, 3),
+            new CharacterFaceAnimation.Shape(mouth, smileMouth, 6),
+            new CharacterFaceAnimation.Shape(mouth, roundedMouth, 7.5f),
+            new CharacterFaceAnimation.Shape(mouth, openMouth, 9),
+            new CharacterFaceAnimation.Shape(mouth, spreadMouth, 7),
+            new CharacterFaceAnimation.Shape(mouth, pursedMouth, 5),
+            new CharacterFaceAnimation.Shape(mouth, smileMouth, 7),
+            new CharacterFaceAnimation.Shape(mouth, roundedMouth, 9),
+            new CharacterFaceAnimation.Shape(mouth, 11, 8),
+            new CharacterFaceAnimation.Shape(mouth, 1, 2),
+            new CharacterFaceAnimation.Shape(mouth, 14, 0),
+            new CharacterFaceAnimation.Shape(mouth, 10, 2),
+            new CharacterFaceAnimation.Shape(mouth, 8, 4),
+            new CharacterFaceAnimation.Shape(mouth, 4, 0),
+            new CharacterFaceAnimation.Shape(mouth, 4, 5),
+            new CharacterFaceAnimation.Shape(mouth, 5, 4),
+            new CharacterFaceAnimation.Shape(mouth, 1, 0, Left),
+            new CharacterFaceAnimation.Shape(mouth, 1, 0, Right),
+            new CharacterFaceAnimation.Shape(mouth, 2, 0, Left),
+            new CharacterFaceAnimation.Shape(mouth, 2, 0, Right),
+            new CharacterFaceAnimation.Shape(eyes, 0, 0, Left),
+            new CharacterFaceAnimation.Shape(eyes, 0, 0, Right),
+            new CharacterFaceAnimation.Shape(eyes, 2, 0, Left),
+            new CharacterFaceAnimation.Shape(eyes, 2, 0, Right),
+            new CharacterFaceAnimation.Shape(eyes, 4, 9, Left),
+            new CharacterFaceAnimation.Shape(eyes, 5, 9, Right),
+            new CharacterFaceAnimation.Shape(eyes, 3, 5, Left),
+            new CharacterFaceAnimation.Shape(eyes, 3, 5, Right),
+            new CharacterFaceAnimation.Shape(eyes, 3, 7, Left),
+            new CharacterFaceAnimation.Shape(eyes, 3, 7, Right),
+            new CharacterFaceAnimation.Shape(eyes, 3, 3, Left),
+            new CharacterFaceAnimation.Shape(eyes, 3, 3, Right),
+            new CharacterFaceAnimation.Shape(eyes, 0, 0, Left) { Amount = WideEyeExpansion },
+            new CharacterFaceAnimation.Shape(eyes, 0, 0, Right) { Amount = WideEyeExpansion },
+            new CharacterFaceAnimation.Shape(brows, 2, 9, Left),
+            new CharacterFaceAnimation.Shape(brows, 2, 9, Right),
+            new CharacterFaceAnimation.Shape(brows, 1, 9, Left),
+            new CharacterFaceAnimation.Shape(brows, 1, 9, Right),
+            new CharacterFaceAnimation.Shape(brows, 4, 9, Left),
+            new CharacterFaceAnimation.Shape(brows, 4, 9, Right),
+            new CharacterFaceAnimation.Shape(brows, 6, 9, Left),
+            new CharacterFaceAnimation.Shape(brows, 6, 9, Right),
+            new CharacterFaceAnimation.Shape(brows, 5, 9, Left),
+            new CharacterFaceAnimation.Shape(brows, 5, 9, Right),
+            new CharacterFaceAnimation.Shape(brows, 3, 9, Left),
+            new CharacterFaceAnimation.Shape(brows, 3, 9, Right),
+            new CharacterFaceAnimation.Shape(mouth, face.Expression.Mouth, face.Mouth, Left),
+            new CharacterFaceAnimation.Shape(mouth, face.Expression.Mouth, face.Mouth, Right),
+            new CharacterFaceAnimation.Shape(eyes, face.Expression.Eyes, face.LeftEye, Left),
+            new CharacterFaceAnimation.Shape(eyes, face.Expression.Eyes, face.RightEye, Right),
+            new CharacterFaceAnimation.Shape(brows, face.Expression.Brow, face.LeftEye, Left),
+            new CharacterFaceAnimation.Shape(brows, face.Expression.Brow, face.LeftEye, Right)
         ];
-    }
-
-    private readonly CharacterFaceAnimation? _animation;
-    private readonly Skeleton3D _rig;
-    private readonly int _brow;
-    private readonly EyeJoint[] _eyes;
-    private readonly IrisJoint[] _irises;
-    private readonly CharacterTongue? _tongue;
-    private readonly CharacterFaceEffects.MotionEffects? _effects;
-    private readonly PhotoFaceSettings _baseFace;
-    private readonly Basis _baseGaze;
-    private BoundMorph[] _lips = [], _expressions = [];
-    private VmdMotion.Track? _bothEyes, _leftEye, _rightEye, _tongueBone;
-    private MouthState? _lastTongue;
-    private float _lastIrisScale = 1;
-    private bool _hasTongueCue;
-    private readonly Skeleton3D _body;
-    private float _translationScale;
-
-    internal int LipLastFrame { get; private set; }
-    internal int ExpressionLastFrame { get; private set; }
-    internal int GazeLastFrame { get; private set; }
-
-    internal MmdFaceMotion(Skeleton3D rig, CharacterFaceAnimation? animation, PhotoFaceSettings baseFace, CharacterModel.MotionRig motionRig)
-    {
-        _baseFace = baseFace;
-        _rig = rig;
-        _animation = animation;
-        _body = motionRig.Body;
-        _tongue = motionRig.Tongue;
-        _effects = motionRig.FaceEffects;
-        animation?.FinishPalette();
-        _brow = rig.FindBone(CharacterAppearanceMotion.BrowBone);
-        var degrees = baseFace.Expression.PhotoGazeDegrees;
-        _baseGaze = Basis.FromEuler(new(-Mathf.DegToRad(degrees.Y), Mathf.DegToRad(degrees.X), 0));
-        var eyes = new List<EyeJoint>(4);
-        var irises = new List<IrisJoint>(8);
-        for (int bone = 0, count = rig.GetBoneCount(); bone < count; bone++)
-        {
-            string name = rig.GetBoneName(bone);
-            bool left = name.EndsWith("_N_kansokuL", StringComparison.Ordinal) || name.EndsWith("_N_sisenL", StringComparison.Ordinal);
-            if (left || name.EndsWith("_N_kansokuR", StringComparison.Ordinal) || name.EndsWith("_N_sisenR", StringComparison.Ordinal))
-            {
-                int parent = rig.GetBoneParent(bone);
-                var basis = parent < 0 ? Basis.Identity : rig.GetBoneGlobalRest(parent).Basis;
-                eyes.Add(new(bone, left, rig.GetBoneRest(bone), basis.Orthonormalized()) { TranslationAxes = basis.Inverse() });
-            }
-            else if (name.AsSpan() is [.., '_', 'O', '_', 'm', 'e', 'L' or 'R', >= '0' and <= '3'])
-            {
-                irises.Add(new(bone, rig.GetBoneRest(bone)));
-            }
-        }
-
-        _eyes = [.. eyes];
-        _irises = [.. irises];
     }
 
     private BoundMorph[] Bind(MmdTrackLookup lookup, Mapping[] mappings)
     {
         var bound = new List<BoundMorph>(mappings.Length);
-        foreach (var mapping in mappings)
+
+        foreach (Mapping mapping in mappings)
         {
-            var pose = mapping.Pose;
-            var side = mapping.Side;
+            Pose pose = mapping.Pose;
+            CharacterFaceAnimation.Side side = mapping.Side;
+
             // Kawakaze's alternate wink names use the opposite side in the source model.
             if (lookup.ModelName == KawakazeModel && pose == Pose.WinkLeft)
                 side = side == Left ? Right : Left;
+
             if (lookup.ModelName == TsumidangoMikuModel && mapping.Name == "にっこり")
                 pose = Pose.Grin;
 
             if (Supports(pose, side) && lookup.Morph(mapping.Name, mapping.Alias, mapping.Alternate) is { } track)
-                bound.Add(new(track, pose, side));
+                bound.Add(new BoundMorph(track, pose, side));
         }
 
         return [.. bound];
     }
 
-    private bool HasShape(Pose pose)
-    {
-        return _animation?.HasShape((int)pose) == true;
-    }
+    private bool HasShape(Pose pose) => _animation?.HasShape((int)pose) == true;
 
     private bool Supports(Pose pose, CharacterFaceAnimation.Side side)
     {
@@ -253,10 +284,7 @@ internal sealed class MmdFaceMotion
         };
     }
 
-    private static bool IsPair(Pose pose)
-    {
-        return pose is >= Pose.RaisedLeftCorner and <= Pose.AngryLeftBrow;
-    }
+    private static bool IsPair(Pose pose) => pose is >= Pose.RaisedLeftCorner and <= Pose.AngryLeftBrow;
 
     internal bool BindLip(MmdTrackLookup lookup)
     {
@@ -280,9 +308,11 @@ internal sealed class MmdFaceMotion
         if (morph.Pose != Pose.TongueOut)
             return false;
 
-        foreach (var key in morph.Track.Keys)
+        foreach (VmdMotion.Key<float> key in morph.Track.Keys)
+        {
             if (key.Sample > 0)
                 return true;
+        }
 
         return false;
     }
@@ -291,12 +321,16 @@ internal sealed class MmdFaceMotion
     {
         if (_eyes.Length != 0)
             _bothEyes = lookup.Bone(BothEyes, "eyes");
+
         if (_eyes.Any(static eye => eye.Left))
             _leftEye = lookup.Bone(LeftEye, "eye_L", "eye.L");
+
         if (_eyes.Any(static eye => !eye.Left))
             _rightEye = lookup.Bone(RightEye, "eye_R", "eye.R");
+
         if (_tongue?.SupportsMotion == true)
             _tongueBone = lookup.Bone("舌", "tongue");
+
         if (_bothEyes is null && _leftEye is null && _rightEye is null && _tongueBone is null)
             return false;
 
@@ -310,14 +344,16 @@ internal sealed class MmdFaceMotion
     {
         ApplyIris(1);
         _effects?.Apply(_baseFace.Expression, default);
+
         if (_lastTongue.HasValue)
             _tongue?.Apply(_baseFace.Expression.PhotoTongueSample ?? Math.Min(_baseFace.Mouth, MaximumNativeOpenness), _baseFace.Tongue / MaximumNativeOpenness);
     }
 
     private static int LastFrame(BoundMorph[] tracks)
     {
-        int last = 0;
-        foreach (var track in tracks)
+        var last = 0;
+
+        foreach (BoundMorph track in tracks)
             last = Math.Max(last, track.Track.LastFrame);
 
         return last;
@@ -327,12 +363,15 @@ internal sealed class MmdFaceMotion
     {
         Span<float> weights = stackalloc float[(int)Pose.Count];
         weights.Clear();
+
         if (!previewDefault)
         {
             Accumulate(_lips, weights, frame);
             Accumulate(_expressions, weights, frame);
         }
+
         float surprise = weights[(int)Pose.Surprise];
+
         if (surprise > 0)
         {
             weights[(int)Pose.RaisedLeftBrow] = Math.Max(weights[(int)Pose.RaisedLeftBrow], surprise);
@@ -347,6 +386,7 @@ internal sealed class MmdFaceMotion
         ComposeBrow(weights, 0);
         ComposeBrow(weights, 1);
         _animation?.ApplyPalette(weights[..(int)Pose.ClosedMouth]);
+
         if (_brow >= 0 && _animation is not null)
         {
             float openness = _baseFace.LeftEye * (1 - Math.Min(leftClosed, rightClosed));
@@ -354,20 +394,22 @@ internal sealed class MmdFaceMotion
         }
 
         ApplyIris((1 - surprise * IrisContraction) * (1 - weights[(int)Pose.SmallPupils] * IrisContraction), reset);
-        _effects?.Apply(_baseFace.Expression, new(weights[(int)Pose.Blush], weights[(int)Pose.BlushLines], weights[(int)Pose.Tears], weights[(int)Pose.HideHighlights]));
+        _effects?.Apply(_baseFace.Expression, new CharacterFaceEffects.MotionEffects.Weights(weights[(int)Pose.Blush], weights[(int)Pose.BlushLines], weights[(int)Pose.Tears], weights[(int)Pose.HideHighlights]));
         ApplyGaze(frame, previewDefault);
     }
 
     private void ApplyMouth(Span<float> weights, float frame, bool previewDefault)
     {
         float closed = weights[(int)Pose.ClosedMouth];
-        var vowels = weights[(int)Pose.OpenA..(int)Pose.OpenSmile];
+        Span<float> vowels = weights[(int)Pose.OpenA..(int)Pose.OpenSmile];
         float vowelLimit = 1 - closed;
         float vowelStrength = Normalize(vowels, vowelLimit);
+
         if (vowelStrength > 0f && vowelStrength < vowelLimit)
         {
             // DEVIATION: MMD uses the sampled weights directly; give partial vowel shapes more travel on the AA2 face.
             float scale = 1 + VowelStrengthBoost * (vowelLimit - vowelStrength);
+
             foreach (ref float vowel in vowels)
                 vowel *= scale;
 
@@ -386,29 +428,32 @@ internal sealed class MmdFaceMotion
         float rightCorners = Normalize(weights[(int)Pose.RaisedRightCorner..(int)Pose.BlinkLeft], 1, 2);
         bool keyedMouth = closed > 0 || vowelStrength > 0 || expression > 0 || leftCorners > 0 || rightCorners > 0;
         weights[(int)Pose.AuthoredLeftMouth] = weights[(int)Pose.AuthoredRightMouth] = keyedMouth ? 0 : 1;
+
         if (_tongue is null)
             return;
 
         bool authoredTongue = !previewDefault && (_hasTongueCue || _tongueBone is not null);
         float vowelWeight = authoredTongue ? 0 : Math.Max(vowelStrength, weights[(int)Pose.OpenSmile] * vowelLimit);
+
         if (!authoredTongue && !keyedMouth && !_lastTongue.HasValue)
             return;
 
         float tongueDrop = 0;
+
         if (vowelWeight > 0)
         {
-            for (int index = 0; index < vowels.Length; index++)
+            for (var index = 0; index < vowels.Length; index++)
                 tongueDrop += vowels[index] * VowelTongueDrop[index];
 
             tongueDrop = Math.Min(1, Math.Max(tongueDrop, weights[(int)Pose.OpenSmile] * vowelLimit * OpenSmileTongueDrop));
         }
+
         var vowelPose = new CharacterTongue.VowelPose(vowelWeight, tongueDrop, keyedMouth);
         float authoredMouth = keyedMouth ? 0 : _baseFace.Expression.PhotoTongueSample ?? Math.Min(_baseFace.Mouth, MaximumNativeOpenness);
         float mouth = authoredTongue ? Mathf.Lerp(authoredMouth, MaximumNativeOpenness, vowelStrength) : authoredMouth;
-        Transform3D? motion = !previewDefault && _tongueBone?.Sample(frame) is { } authored
-            ? new(new Basis(MmdBodyMotion.ToSceneRotation(authored.Rotation)), MmdBodyMotion.ToScenePosition(authored.Position) * _translationScale)
-            : null;
+        Transform3D? motion = !previewDefault && _tongueBone?.Sample(frame) is { } authored ? new Transform3D(new Basis(MmdBodyMotion.ToSceneRotation(authored.Rotation)), MmdBodyMotion.ToScenePosition(authored.Position) * _translationScale) : null;
         var state = new MouthState(Mathf.Lerp(mouth, Math.Max(mouth, MaximumNativeOpenness * .5f), tongue), keyedMouth ? tongue : _baseFace.Tongue / MaximumNativeOpenness, motion, vowelPose);
+
         if (_lastTongue == state)
             return;
 
@@ -437,10 +482,11 @@ internal sealed class MmdFaceMotion
             return;
 
         _lastIrisScale = scale;
-        foreach (var iris in _irises)
+
+        foreach (IrisJoint iris in _irises)
         {
-            var pose = iris.Rest;
-            pose.Basis *= Basis.FromScale(new(scale, 1, scale));
+            Transform3D pose = iris.Rest;
+            pose.Basis *= Basis.FromScale(new Vector3(scale, 1, scale));
             _rig.SetBonePose(iris.Bone, pose);
         }
     }
@@ -449,9 +495,9 @@ internal sealed class MmdFaceMotion
     {
         if (previewDefault || (_bothEyes is null && _leftEye is null && _rightEye is null))
         {
-            foreach (var eye in _eyes)
+            foreach (EyeJoint eye in _eyes)
             {
-                var pose = eye.Rest;
+                Transform3D pose = eye.Rest;
                 pose.Basis = _baseGaze * pose.Basis;
                 _rig.SetBonePose(eye.Bone, pose);
             }
@@ -459,13 +505,14 @@ internal sealed class MmdFaceMotion
             return;
         }
 
-        var both = _bothEyes?.Sample(frame) ?? new(Vector3.Zero, Quaternion.Identity);
-        var left = EyePose(both, _leftEye?.Sample(frame));
-        var right = EyePose(both, _rightEye?.Sample(frame));
-        foreach (var eye in _eyes)
+        VmdMotion.BonePose both = _bothEyes?.Sample(frame) ?? new VmdMotion.BonePose(Vector3.Zero, Quaternion.Identity);
+        EyeMotion left = EyePose(both, _leftEye?.Sample(frame));
+        EyeMotion right = EyePose(both, _rightEye?.Sample(frame));
+
+        foreach (EyeJoint eye in _eyes)
         {
-            var pose = eye.Rest;
-            var motion = eye.Left ? left : right;
+            Transform3D pose = eye.Rest;
+            EyeMotion motion = eye.Left ? left : right;
             pose.Origin += eye.TranslationAxes * motion.Offset;
             pose.Basis = eye.ParentInverse * motion.Rotation * eye.ParentAxes * pose.Basis;
             _rig.SetBonePose(eye.Bone, pose);
@@ -474,20 +521,22 @@ internal sealed class MmdFaceMotion
 
     private EyeMotion EyePose(VmdMotion.BonePose both, VmdMotion.BonePose? individual)
     {
-        var position = MmdBodyMotion.ToScenePosition(both.Position + (individual?.Position ?? Vector3.Zero)) * _translationScale;
-        var rotation = MmdBodyMotion.ToSceneRotation(both.Rotation * (individual?.Rotation ?? Quaternion.Identity));
+        Vector3 position = MmdBodyMotion.ToScenePosition(both.Position + (individual?.Position ?? Vector3.Zero)) * _translationScale;
+        Quaternion rotation = MmdBodyMotion.ToSceneRotation(both.Rotation * (individual?.Rotation ?? Quaternion.Identity));
 
-        return new(position, new Basis(rotation));
+        return new EyeMotion(position, new Basis(rotation));
     }
 
     private static void Accumulate(BoundMorph[] tracks, Span<float> weights, float frame)
     {
-        foreach (var morph in tracks)
+        foreach (BoundMorph morph in tracks)
         {
             float sample = Mathf.Clamp(morph.Track.Sample(frame), 0, 1);
-            int slot = (int)morph.Pose;
+            var slot = (int)morph.Pose;
+
             if (morph.Side != Right)
                 weights[slot] = Math.Max(weights[slot], sample);
+
             if (morph.Side != Left && IsPair(morph.Pose))
                 weights[slot + 1] = Math.Max(weights[slot + 1], sample);
         }
@@ -496,14 +545,100 @@ internal sealed class MmdFaceMotion
     private static float Normalize(Span<float> weights, float strength, int stride = 1)
     {
         float sum = 0;
-        for (int slot = 0; slot < weights.Length; slot += stride)
+
+        for (var slot = 0; slot < weights.Length; slot += stride)
             sum += weights[slot];
 
         float scale = strength / Math.Max(1, sum);
+
         if (scale != 1)
-            for (int slot = 0; slot < weights.Length; slot += stride)
+            for (var slot = 0; slot < weights.Length; slot += stride)
                 weights[slot] *= scale;
 
         return sum * scale;
     }
+
+    private enum Pose
+    {
+        OpenA,
+        SpreadI,
+        RoundedU,
+        OpenE,
+        RoundedO,
+        StrongA,
+        StrongI,
+        StrongU,
+        StrongE,
+        StrongO,
+        OpenSmile,
+        Grin,
+        MouthWide,
+        Pursed,
+        Angular,
+        Cat,
+        OpenCat,
+        TongueMouth,
+        RaisedLeftCorner,
+        RaisedRightCorner,
+        LoweredLeftCorner,
+        LoweredRightCorner,
+        BlinkLeft,
+        BlinkRight,
+        SmileLeft,
+        SmileRight,
+        WinkLeft,
+        WinkRight,
+        HalfClosedLeft,
+        HalfClosedRight,
+        TenseLeft,
+        TenseRight,
+        SquintLeft,
+        SquintRight,
+        WideLeft,
+        WideRight,
+        RaisedLeftBrow,
+        RaisedRightBrow,
+        LoweredLeftBrow,
+        LoweredRightBrow,
+        SeriousLeftBrow,
+        SeriousRightBrow,
+        WorriedLeftBrow,
+        WorriedRightBrow,
+        SmilingLeftBrow,
+        SmilingRightBrow,
+        AngryLeftBrow,
+        AngryRightBrow,
+        AuthoredLeftMouth,
+        AuthoredRightMouth,
+        AuthoredLeftEye,
+        AuthoredRightEye,
+        AuthoredLeftBrow,
+        AuthoredRightBrow,
+        ClosedMouth,
+        TongueOut,
+        Surprise,
+        SmallPupils,
+        Blush,
+        BlushLines,
+        Tears,
+        HideHighlights,
+        Count
+    }
+
+    private readonly record struct Mapping(string Name, Pose Pose, string? Alias = null, string? Alternate = null)
+    {
+        internal CharacterFaceAnimation.Side Side { get; init; }
+    }
+
+    private readonly record struct BoundMorph(VmdMotion.MorphTrack Track, Pose Pose, CharacterFaceAnimation.Side Side);
+
+    private readonly record struct EyeJoint(int Bone, bool Left, Transform3D Rest, Basis ParentAxes)
+    {
+        internal Basis ParentInverse { get; } = ParentAxes.Transposed();
+        internal required Basis TranslationAxes { get; init; }
+    }
+
+    private readonly record struct IrisJoint(int Bone, Transform3D Rest);
+    private readonly record struct MouthState(float Openness, float Tongue, Transform3D? TongueMotion, CharacterTongue.VowelPose Vowel);
+    private readonly record struct EyeMotion(Vector3 Offset, Basis Rotation);
 }

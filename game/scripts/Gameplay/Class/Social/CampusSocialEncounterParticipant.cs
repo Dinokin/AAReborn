@@ -1,5 +1,4 @@
 using AAReborn.Gameplay.AI;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -10,12 +9,7 @@ internal sealed partial class CampusSocialState
     private float[][]? _encounterParticipantFactors;
     private bool _loadedEncounterParticipantFactors;
 
-    internal CampusEncounterReaction? SelectEncounterParticipantReaction(
-        int participantSeat,
-        CampusEncounterRequest request,
-        IReadOnlyList<int> perceived,
-        IReadOnlyList<int> nearby,
-        Func<int> draw)
+    internal CampusEncounterReaction? SelectEncounterParticipantReaction(int participantSeat, CampusEncounterRequest request, IReadOnlyList<int> perceived, IReadOnlyList<int> nearby, Func<int> draw)
     {
         const int traitCount = 39;
         const int femaleOnlyViolentTrait = 18;
@@ -41,34 +35,35 @@ internal sealed partial class CampusSocialState
         const int groupActionRow = 133;
         const int groupEncounterAction = 117;
         const int crowdSize = 3;
+
         if (!_loadedEncounterParticipantFactors)
         {
             _loadedEncounterParticipantFactors = true;
             _encounterParticipantFactors = ReadActivityTable("jg2_01_06_00.lst", ReactionCoefficientRows, EncounterParticipantColumns);
         }
-        if (_encounterParticipantFactors is null)
-        {
-            return null;
-        }
 
-        var actor = _actors[participantSeat];
+        if (_encounterParticipantFactors is null)
+            return null;
+
+        Actor actor = _actors[participantSeat];
         bool initiator = participantSeat == request.InitiatorSeat;
         int partner = initiator ? request.RecipientSeat : request.InitiatorSeat;
         var rows = new bool[ReactionCoefficientRows];
-        for (int traitId = 0; traitId < traitCount; traitId++)
-        {
+
+        for (var traitId = 0; traitId < traitCount; traitId++)
             rows[1 + traitId] = actor.HasTrait(traitId) && (traitId != femaleOnlyViolentTrait || actor.Gender == 1);
-        }
 
         int participantMood = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? arousedMood : actor.Mood.Mode;
         rows[firstMoodRow + participantMood] = true;
         rows[firstVirtueRow + actor.Virtue] = true;
         rows[teacherRow] = participantSeat == GameSession.TeacherSeat;
-        for (int index = 0; index < perceived.Count; index++)
+
+        for (var index = 0; index < perceived.Count; index++)
         {
             int perceivedSeat = perceived[index];
             rows[perceivedTeacherRow] |= perceivedSeat == GameSession.TeacherSeat;
             rows[perceivedLoverRow] = rows[perceivedLoverRow] || actor.HasLover(perceivedSeat);
+
             if (!rows[perceivedLoveRow] || !rows[perceivedModerateLoveRow])
             {
                 int love = RelationshipLevel(participantSeat, perceivedSeat, loveAxis);
@@ -77,7 +72,8 @@ internal sealed partial class CampusSocialState
             }
         }
 
-        var forcedParticipants = request.GetForcedParticipants(_playerSeat);
+        CampusEncounterForcedParticipants forcedParticipants = request.GetForcedParticipants(_playerSeat);
+
         if (forcedParticipants.Any)
         {
             bool forcedRecipient = initiator ? forcedParticipants.Initiator : forcedParticipants.Recipient;
@@ -87,10 +83,12 @@ internal sealed partial class CampusSocialState
 
         rows[sameGenderRow] = actor.Gender == _actors[partner].Gender;
         rows[crowdRow] = nearby.Count >= crowdSize;
-        int activeEncounterCount = 0;
-        for (int index = 0; index < nearby.Count; index++)
+        var activeEncounterCount = 0;
+
+        for (var index = 0; index < nearby.Count; index++)
         {
-            var activity = AiActivity(nearby[index]);
+            CampusAiActivity activity = AiActivity(nearby[index]);
+
             if (activity.IsEncounterActive)
                 activeEncounterCount++;
 
@@ -100,38 +98,34 @@ internal sealed partial class CampusSocialState
         rows[crowdFlagRow] = activeEncounterCount >= crowdSize;
         rows[groupActionRow] = request.GroupActionId == groupEncounterAction;
         var weights = new int[EncounterParticipantColumns];
-        int total = 0;
-        for (int reactionColumn = 0; reactionColumn < weights.Length; reactionColumn++)
+        var total = 0;
+
+        for (var reactionColumn = 0; reactionColumn < weights.Length; reactionColumn++)
         {
             float reactionWeight = _encounterParticipantFactors[0][reactionColumn];
-            for (int coefficientRow = 1; coefficientRow < rows.Length; coefficientRow++)
+
+            for (var coefficientRow = 1; coefficientRow < rows.Length; coefficientRow++)
             {
                 if (rows[coefficientRow])
-                {
                     reactionWeight *= _encounterParticipantFactors[coefficientRow][reactionColumn];
-                }
             }
 
             weights[reactionColumn] = CampusAiMath.RoundWeight(reactionWeight);
             total = unchecked(total + weights[reactionColumn]);
         }
+
         if (total == 0)
-        {
             return null;
-        }
 
         float roll = CampusRandom.ToUnit(draw()) * total;
-        var selected = CampusAiMath.FindWeightedIndex(weights, roll) is { } selectedColumn ? (CampusEncounterReaction)selectedColumn : CampusEncounterReaction.Continue;
+        CampusEncounterReaction selected = CampusAiMath.FindWeightedIndex(weights, roll) is { } selectedColumn ? (CampusEncounterReaction)selectedColumn : CampusEncounterReaction.Continue;
 
         LoadReactionEffects();
+
         if (_reactionMoods is not null && GetRules() is { } rules)
         {
-            int reactionMoodRow = (int)selected;
-            rules.ApplyMood(
-                _reactionMoods[reactionMoodRow],
-                0,
-                actor,
-                draw);
+            var reactionMoodRow = (int)selected;
+            rules.ApplyMood(_reactionMoods[reactionMoodRow], 0, actor, draw);
         }
 
         return selected;

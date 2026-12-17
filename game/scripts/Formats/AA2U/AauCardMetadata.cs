@@ -1,8 +1,9 @@
 using System.Buffers.Binary;
 using System.Text;
-using Godot;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original.Cards;
+using Godot;
+using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Formats.AA2U;
 
@@ -19,6 +20,507 @@ internal sealed partial class AauCardMetadata
     private const int LegacyModuleVersion = 2;
     private const int MaximumRows = 65536;
     internal const float OutlineRateScale = 0.5f;
+    private readonly Dictionary<string, Blob> _blobs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<AauFileOverride> _importedFileOverrides = [];
+    private readonly Dictionary<string, List<string>> _objects = new(StringComparer.Ordinal);
+
+    private readonly List<Rule> _rules = [];
+    private readonly Dictionary<string, List<string>> _textures = new(StringComparer.Ordinal);
+    private AauModuleCardData? _moduleData;
+    private AauModuleReader? _moduleReader;
+    private Lazy<byte[]>? _packedAssets;
+    private int _parsedEnd;
+    private StyleWalk? _styleWalk;
+
+    private bool ReadingModulesOnly => _moduleReader is not null;
+    private bool SkipAppearance => ReadingModulesOnly || (_styleWalk is { } walk && walk.RequestedIndex != walk.Index);
+    private bool SkipAssets => ReadingModulesOnly || _styleWalk is { RequestedIndex: EnumerateStyles };
+
+    internal IReadOnlyList<Rule> Rules => _rules;
+    internal IReadOnlyList<AauFileOverride> ImportedFileOverrides => _importedFileOverrides;
+    internal Color? OutlineColor { get; private set; }
+    internal IReadOnlyDictionary<string, List<string>> Textures => _textures;
+    internal IReadOnlyDictionary<string, List<string>> Objects => _objects;
+    internal IReadOnlyDictionary<string, Blob> Blobs => _blobs;
+    internal byte[] DecodedAssets => _packedAssets?.Value ?? [];
+    internal string HairHighlight { get; private set; } = "";
+
+    internal string LeftEye { get; private set; } = "";
+
+    internal string RightEye { get; private set; } = "";
+
+    internal string EyeHighlight { get; private set; } = "";
+
+    internal IReadOnlyList<Redirect> Redirects => _redirects;
+    internal string Tan { get; private set; } = "";
+
+    internal bool HasTanColor { get; private set; }
+
+    internal uint TanColor { get; private set; }
+
+    internal IReadOnlyList<SubmeshOutlineRule> SubmeshOutlines => _submeshOutlines;
+    internal IReadOnlyList<SubmeshShadowRule> SubmeshShadows => _submeshShadows;
+    internal IReadOnlyDictionary<AauTransformSelector, List<AauSrt>> FrameTransformRules => _frameTransformRules;
+    internal IReadOnlyDictionary<AauTransformSelector, List<AauSrt>> BoneTransformRules => _boneTransformRules;
+    internal IReadOnlyCollection<string> AssetReferences => _assetReferences;
+    internal bool HasInlineAssets { get; private set; }
+
+    internal AauSliderValue[] SliderRecords { get; private set; } = [];
+
+    internal static AauCardMetadata? Read(byte[] card, int previewLength, bool loadAssets = true) => ReadCard(card, previewLength, loadAssets ? AssetLoadingMode.Validate : AssetLoadingMode.Skip, null);
+
+    internal static AauCardMetadata? ReadForModel(byte[] card, int previewLength, int? styleIndex)
+    {
+        AauCardMetadata? requested = styleIndex is { } index ? new AauCardMetadata { _styleWalk = new StyleWalk(index) } : null;
+
+        return ReadCard(card, previewLength, AssetLoadingMode.OnDemand, requested);
+    }
+
+    private static AauCardMetadata? ReadCard(byte[] card, int previewLength, AssetLoadingMode mode, AauCardMetadata? requested)
+    {
+        int tagStart = RosterCard.FindAauTags(card, previewLength);
+
+        if (tagStart < MinimumTagStart)
+            return null;
+
+        int tagSizeOffset = tagStart - TagPrefixBytes;
+        Span<byte> tagSizeField = card.AsSpan(tagSizeOffset, sizeof(uint));
+        uint tagSize = BinaryPrimitives.ReadUInt32BigEndian(tagSizeField);
+
+        if (tagSize > previewLength - tagStart - TagBytes)
+            return null;
+
+        try
+        {
+            RosterCard.AssetFooter? footer = RosterCard.ReadAssetFooter(card, previewLength);
+            AauCardMetadata overrides = requested ?? new AauCardMetadata();
+            overrides._assetFooter = footer;
+
+            var tagLength = (int)tagSize;
+            using var stream = new MemoryStream(card, tagStart, tagLength, false);
+            using var reader = new BinaryReader(stream);
+            int decodedSize = overrides.ReadTags(reader);
+
+            if (mode != AssetLoadingMode.Skip && footer is { CompressedLength: > 0 })
+            {
+                if (decodedSize == 0 || overrides._blobs.Count == 0)
+                    throw new InvalidDataException("Character card blob metadata is missing.");
+
+                overrides._packedAssets = PackedAssets(card.AsMemory(footer.BlobStart, footer.CompressedLength), decodedSize);
+
+                if (mode == AssetLoadingMode.Validate && overrides.DecodedAssets.Length != decodedSize)
+                    throw new InvalidDataException("Character card blob data is truncated.");
+            }
+
+            return overrides;
+        }
+        catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
+        {
+            return null;
+        }
+    }
+
+    private static Lazy<byte[]> PackedAssets(ReadOnlyMemory<byte> compressed, int decodedSize)
+    {
+        // Model lookups prefer installed files. Only unpack the card if a lookup falls through.
+        return new Lazy<byte[]>(Decode);
+
+        byte[] Decode()
+        {
+            byte[] decoded = compressed.ToArray().Decompress(decodedSize, FileAccess.CompressionMode.Zstd);
+
+            return decoded.Length == decodedSize ? decoded : [];
+        }
+    }
+
+    internal static AauModuleCardData? ReadModuleData(byte[] card)
+    {
+        try
+        {
+            ReadOnlyMemory<byte> chunk = RosterCard.AauChunkMemory(card, RosterCard.PreviewLength(card));
+
+            if (chunk.IsEmpty)
+                return null;
+
+            AauCardMetadata parsed = ReadProgramMetadata(chunk[TagPrefixBytes..^TagBytes]);
+
+            return parsed._assetVersion is LegacyModuleVersion or SupportedVersion ? parsed._moduleData : null;
+        }
+        catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
+        {
+            return null;
+        }
+    }
+
+    private int ReadTags(BinaryReader reader)
+    {
+        Stream stream = reader.BaseStream;
+        var decodedSize = 0;
+
+        while (stream.Length - stream.Position >= TagBytes)
+        {
+            var tagStart = (int)stream.Position;
+            // AAUnlimited writes DWORD tags in little-endian byte order.
+            var tag = (MetadataTag)reader.ReadUInt32();
+
+            switch (tag)
+            {
+                case MetadataTag.Vers:
+                    _assetVersion = reader.ReadInt32();
+
+                    if (_assetVersion is not (LegacyModuleVersion or SupportedVersion))
+                        return 0;
+
+                    break;
+                case MetadataTag.AUSS:
+                    // DEVIATION: original walks every style; the default view stops at the first alternate. Reason: rendering the default only needs its own appearance data.
+                    if (_moduleReader is not null)
+                        Skip(reader, StyleNameBytes);
+                    else if (_styleWalk is { } styles)
+                        styles.ReadName(ReadStyleName(reader), tagStart);
+                    else if (ReadStyleName(reader) != DefaultStyleName)
+                        return decodedSize;
+
+                    break;
+                case MetadataTag.AUDS:
+                    if (_styleWalk is { RequestedIndex: EnumerateStyles } catalog)
+                        catalog.ReadNativeData(ReadBytes(reader, AauCardStyle.PackedBytes), tagStart);
+                    else
+                        Skip(reader, AauCardStyle.PackedBytes);
+
+                    break;
+                case MetadataTag.Blob:
+                    decodedSize = ReadBlobs(reader, decodedSize);
+
+                    break;
+                case MetadataTag.AOvT:
+                    ReadModelRules(reader);
+                    TrackFileRules(reader, AauFileOverrideKind.ArchiveReplacement, tagStart);
+
+                    break;
+                case MetadataTag.HrHl:
+                case MetadataTag.EtLN:
+                case MetadataTag.EtRN:
+                case MetadataTag.EhXN:
+                    ReadNamedTexture(reader, tag, tagStart);
+
+                    break;
+                case MetadataTag.TnRd:
+                    string tan = ReadAppearanceText(reader);
+
+                    if (!SkipAppearance)
+                    {
+                        if (_tanEdits.Name is not null)
+                            _tanBlocks!.Add(new TagRange(tagStart, (int)stream.Position));
+
+                        Tan = tan;
+                        ReferenceTan(Tan);
+                    }
+
+                    break;
+                case MetadataTag.TanS:
+                    Skip(reader, 1);
+
+                    break;
+                case MetadataTag.OlCl:
+                    ReadOutlineColor(reader);
+
+                    break;
+                case MetadataTag.TnCl:
+                    uint tanColor = reader.ReadUInt32();
+
+                    if (!SkipAppearance)
+                    {
+                        if (_tanEdits.Color.HasValue)
+                            _tanBlocks!.Add(new TagRange(tagStart, (int)stream.Position));
+
+                        // AA2U passes TnCl directly to the renderer as an opaque ARGB color.
+                        TanColor = 0xff000000 | tanColor;
+                        HasTanColor = true;
+                    }
+
+                    break;
+                case MetadataTag.HrRd:
+                    Skip(reader, sizeof(uint));
+
+                    break;
+                case MetadataTag.HrA0:
+                case MetadataTag.HrA1:
+                case MetadataTag.HrA2:
+                case MetadataTag.HrA3:
+                    ReadExtraHair(reader, (int)(tag - MetadataTag.HrA0), tagStart);
+
+                    break;
+                case MetadataTag.Slds:
+                    ReadSliders(reader, tagStart);
+
+                    break;
+                case MetadataTag.OvrT:
+                    ReadNamedFileRules(reader, AauFileOverrideKind.TextureReplacement);
+                    TrackFileRules(reader, AauFileOverrideKind.TextureReplacement, tagStart);
+
+                    break;
+                case MetadataTag.OOvr:
+                    ReadNamedFileRules(reader, AauFileOverrideKind.ObjectReplacement);
+                    TrackFileRules(reader, AauFileOverrideKind.ObjectReplacement, tagStart);
+
+                    break;
+                case MetadataTag.ARdr:
+                    ReadRedirects(reader);
+                    TrackFileRules(reader, AauFileOverrideKind.ArchiveRedirect, tagStart);
+
+                    break;
+                case MetadataTag.BnTr:
+                    ReadLegacyBoneTransforms(reader);
+
+                    break;
+                case MetadataTag.BnT2:
+                    ReadBoneTransforms(reader);
+
+                    break;
+                case MetadataTag.SMOL:
+                    ReadSubmeshRules(reader, false);
+
+                    break;
+                case MetadataTag.SMSH:
+                    ReadSubmeshRules(reader, true);
+
+                    break;
+                case MetadataTag.EtLF:
+                case MetadataTag.EtRF:
+                case MetadataTag.EhXF:
+                    int fileBytes = ReadCount(reader, MaximumDecodedBytes);
+                    HasInlineAssets |= !SkipAppearance && fileBytes > 0;
+                    Skip(reader, fileBytes);
+
+                    break;
+                case MetadataTag.File:
+                    SkipFiles(reader);
+
+                    break;
+                case MetadataTag.TrGv when _moduleReader is not null:
+                    IReadOnlyList<AauGlobal> globals = _moduleReader.ReadGlobals();
+
+                    if (!_moduleReader.DiscardPrograms)
+                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { Globals = globals };
+
+                    TrackProgramTag(tagStart, stream);
+
+                    break;
+                case MetadataTag.Trgs when _moduleReader is not null:
+                    _moduleReader.SkipStandaloneTriggers();
+
+                    break;
+                case MetadataTag.TrMd when _moduleReader is not null:
+                    IReadOnlyList<AauModule> modules = _moduleReader.ReadModules();
+
+                    if (!_moduleReader.DiscardPrograms)
+                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { Modules = modules };
+
+                    TrackProgramTag(tagStart, stream);
+
+                    break;
+                case MetadataTag.TrAt when _moduleReader is not null:
+                    IReadOnlyDictionary<string, AauValue> cardStorage = _moduleReader.ReadCardStorage();
+
+                    if (!_moduleReader.DiscardPrograms)
+                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { CardStorage = cardStorage };
+
+                    break;
+                default:
+                    return decodedSize;
+            }
+
+            _parsedEnd = (int)stream.Position;
+        }
+
+        return decodedSize;
+    }
+
+    private int ReadBlobs(BinaryReader reader, int decodedSize)
+    {
+        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        {
+            int storedBlobKind = reader.ReadInt32();
+            string name = ReadText(reader, SkipAssets);
+            uint blobByteCount = reader.ReadUInt32();
+
+            if (SkipAssets)
+                continue;
+
+            if (blobByteCount > MaximumDecodedBytes - decodedSize)
+                throw new InvalidDataException("Invalid card blob extent.");
+
+            var kind = (BlobKind)storedBlobKind;
+            string path = AssetPath(kind, name);
+            _assetReferences.Add(path);
+            _blobs.TryAdd(path, new Blob(path, decodedSize, (int)blobByteCount));
+
+            decodedSize += (int)blobByteCount;
+        }
+
+        return decodedSize;
+    }
+
+    private void ReadModelRules(BinaryReader reader)
+    {
+        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        {
+            string archive = ReadAppearanceText(reader);
+            string member = ReadAppearanceText(reader);
+            string replacement = ReadAppearanceText(reader);
+
+            if (SkipAppearance)
+                continue;
+
+            ReferenceAsset(BlobKind.Override, replacement);
+            string input = ArchiveMemberPath(archive, member);
+            var imported = new AauFileOverride(AauFileOverrideKind.ArchiveReplacement, input, replacement);
+            _importedFileOverrides.Add(imported);
+
+            if (member.Length > 0 && replacement.Length > 0)
+            {
+                var rule = new Rule(archive, member, replacement);
+                _rules.Add(rule);
+            }
+        }
+    }
+
+    private void ReadOutlineColor(BinaryReader reader)
+    {
+        uint outline = reader.ReadUInt32();
+
+        if (SkipAppearance)
+            return;
+
+        float outlineRed = (byte)outline / (float)byte.MaxValue;
+        float outlineGreen = (byte)(outline >> 8) / (float)byte.MaxValue;
+        float outlineBlue = (byte)(outline >> 16) / (float)byte.MaxValue;
+        OutlineColor = new Color(outlineRed, outlineGreen, outlineBlue);
+    }
+
+    private void ReadNamedFileRules(BinaryReader reader, AauFileOverrideKind kind)
+    {
+        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        {
+            string source = ReadAppearanceText(reader);
+            string target = ReadAppearanceText(reader);
+
+            if (SkipAppearance)
+                continue;
+
+            ReferenceAsset(BlobKind.Override, target);
+            var imported = new AauFileOverride(kind, source, target);
+            _importedFileOverrides.Add(imported);
+
+            if (source.Length == 0 || target.Length == 0)
+                continue;
+
+            Dictionary<string, List<string>> rules = kind == AauFileOverrideKind.ObjectReplacement ? _objects : _textures;
+
+            if (!rules.TryGetValue(source, out List<string>? targets))
+            {
+                targets = [];
+                rules.Add(source, targets);
+            }
+
+            targets.Add(target);
+        }
+    }
+
+    private void ReadRedirects(BinaryReader reader)
+    {
+        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        {
+            string sourceArchive = ReadAppearanceText(reader);
+            string sourceMember = ReadAppearanceText(reader);
+            string targetArchive = ReadAppearanceText(reader);
+            string targetMember = ReadAppearanceText(reader);
+
+            if (SkipAppearance)
+                continue;
+
+            string input = ArchiveMemberPath(sourceArchive, sourceMember);
+            string output = ArchiveMemberPath(targetArchive, targetMember);
+            var imported = new AauFileOverride(AauFileOverrideKind.ArchiveRedirect, input, output);
+            _importedFileOverrides.Add(imported);
+
+            if (sourceMember.Length > 0)
+            {
+                var redirect = new Redirect(sourceArchive, sourceMember, targetArchive, targetMember);
+                _redirects.Add(redirect);
+            }
+        }
+    }
+
+    private static string ArchiveMemberPath(string archive, string member) => archive.Length == 0 ? member : $"{archive}/{member}";
+
+    private void SkipFiles(BinaryReader reader)
+    {
+        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        {
+            Skip(reader, sizeof(uint));
+            SkipText(reader, SkipAssets);
+            int inlineFileByteCount = ReadCount(reader, MaximumDecodedBytes);
+            HasInlineAssets |= !SkipAssets && inlineFileByteCount > 0;
+            Skip(reader, inlineFileByteCount);
+        }
+    }
+
+    private static int ReadCount(BinaryReader reader, int maximum = MaximumRows)
+    {
+        int count = reader.ReadInt32();
+
+        return count >= 0 && count <= maximum ? count : throw new InvalidDataException("Invalid card appearance count.");
+    }
+
+    private string ReadAppearanceText(BinaryReader reader) => ReadText(reader, SkipAppearance);
+
+    private static string ReadText(BinaryReader reader, bool skip)
+    {
+        if (skip)
+        {
+            SkipText(reader, true);
+
+            return "";
+        }
+
+        byte[] bytes = ReadBytes(reader, ReadCount(reader, MaximumTextCharacters) * sizeof(char));
+
+        return Encoding.Unicode.GetString(bytes).TrimEnd('\0');
+    }
+
+    private static void SkipText(BinaryReader reader, bool allowLongText = false)
+    {
+        int maximum = allowLongText ? int.MaxValue / sizeof(char) : MaximumTextCharacters;
+        Skip(reader, ReadCount(reader, maximum) * sizeof(char));
+    }
+
+    private static byte[] ReadBytes(BinaryReader reader, int byteCount)
+    {
+        byte[] bytes = reader.ReadBytes(byteCount);
+
+        return bytes.Length == byteCount ? bytes : throw new EndOfStreamException();
+    }
+
+    private static void Skip(BinaryReader reader, int byteCount)
+    {
+        if (byteCount > reader.BaseStream.Length - reader.BaseStream.Position)
+            throw new EndOfStreamException();
+
+        reader.BaseStream.Position += byteCount;
+    }
+
+    internal static void ValidateCardAssets(CharacterEmbeddedAsset[] assets)
+    {
+        foreach (var asset in assets)
+        {
+            if (asset?.Bytes is null || string.IsNullOrEmpty(asset.Path))
+                throw new InvalidDataException("Invalid embedded character asset.");
+
+            NormalizeAssetPath(asset.Path);
+        }
+    }
 
     private enum MetadataTag : uint
     {
@@ -71,469 +573,10 @@ internal sealed partial class AauCardMetadata
 
     private readonly record struct TagRange(int Start, int End);
 
-    private readonly List<Rule> _rules = [];
-    private readonly List<AauFileOverride> _importedFileOverrides = [];
-    private readonly Dictionary<string, List<string>> _textures = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<string>> _objects = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Blob> _blobs = new(StringComparer.OrdinalIgnoreCase);
-    private int _parsedEnd;
-    private Lazy<byte[]>? _packedAssets;
-    private string _hairHighlight = "";
-    private string _leftEye = "";
-    private string _rightEye = "";
-    private string _eyeHighlight = "";
-    private AauModuleReader? _moduleReader;
-    private AauModuleCardData? _moduleData;
-    private StyleWalk? _styleWalk;
-
-    private bool ReadingModulesOnly => _moduleReader is not null;
-    private bool SkipAppearance => ReadingModulesOnly || (_styleWalk is { } walk && walk.RequestedIndex != walk.Index);
-    private bool SkipAssets => ReadingModulesOnly || _styleWalk is { RequestedIndex: EnumerateStyles };
-
     private enum AssetLoadingMode
     {
         Skip,
         Validate,
         OnDemand
-    }
-
-    internal static AauCardMetadata? Read(byte[] card, int previewLength, bool loadAssets = true)
-    {
-        return ReadCard(card, previewLength, loadAssets ? AssetLoadingMode.Validate : AssetLoadingMode.Skip, null);
-    }
-
-    internal static AauCardMetadata? ReadForModel(byte[] card, int previewLength, int? styleIndex)
-    {
-        AauCardMetadata? requested = styleIndex is { } index ? new AauCardMetadata { _styleWalk = new StyleWalk(index) } : null;
-
-        return ReadCard(card, previewLength, AssetLoadingMode.OnDemand, requested);
-    }
-
-    private static AauCardMetadata? ReadCard(byte[] card, int previewLength, AssetLoadingMode mode, AauCardMetadata? requested)
-    {
-        var tagStart = RosterCard.FindAauTags(card, previewLength);
-        if (tagStart < MinimumTagStart)
-            return null;
-
-        var tagSizeOffset = tagStart - TagPrefixBytes;
-        var tagSizeField = card.AsSpan(tagSizeOffset, sizeof(uint));
-        var tagSize = BinaryPrimitives.ReadUInt32BigEndian(tagSizeField);
-        if (tagSize > previewLength - tagStart - TagBytes)
-            return null;
-
-        try
-        {
-            var footer = RosterCard.ReadAssetFooter(card, previewLength);
-            var overrides = requested ?? new AauCardMetadata();
-            overrides._assetFooter = footer;
-
-            var tagLength = (int)tagSize;
-            using var stream = new MemoryStream(card, tagStart, tagLength, false);
-            using var reader = new BinaryReader(stream);
-            var decodedSize = overrides.ReadTags(reader);
-
-            if (mode != AssetLoadingMode.Skip && footer is { CompressedLength: > 0 })
-            {
-                if (decodedSize == 0 || overrides._blobs.Count == 0)
-                    throw new InvalidDataException("Character card blob metadata is missing.");
-
-                overrides._packedAssets = PackedAssets(card.AsMemory(footer.BlobStart, footer.CompressedLength), decodedSize);
-
-                if (mode == AssetLoadingMode.Validate && overrides.DecodedAssets.Length != decodedSize)
-                    throw new InvalidDataException("Character card blob data is truncated.");
-            }
-
-            return overrides;
-        }
-        catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
-        {
-            return null;
-        }
-    }
-
-    private static Lazy<byte[]> PackedAssets(ReadOnlyMemory<byte> compressed, int decodedSize)
-    {
-        // Model lookups prefer installed files. Only unpack the card if a lookup falls through.
-        return new Lazy<byte[]>(Decode);
-
-        byte[] Decode()
-        {
-            byte[] decoded = GD.Decompress(compressed.ToArray(), decodedSize, Godot.FileAccess.CompressionMode.Zstd);
-
-            return decoded.Length == decodedSize ? decoded : [];
-        }
-    }
-
-    internal static AauModuleCardData? ReadModuleData(byte[] card)
-    {
-        try
-        {
-            var chunk = RosterCard.AauChunkMemory(card, RosterCard.PreviewLength(card));
-            if (chunk.IsEmpty)
-                return null;
-
-            var parsed = ReadProgramMetadata(chunk[TagPrefixBytes..^TagBytes]);
-
-            return parsed._assetVersion is LegacyModuleVersion or SupportedVersion ? parsed._moduleData : null;
-        }
-        catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
-        {
-            return null;
-        }
-    }
-
-    private int ReadTags(BinaryReader reader)
-    {
-        var stream = reader.BaseStream;
-        var decodedSize = 0;
-        while (stream.Length - stream.Position >= TagBytes)
-        {
-            var tagStart = (int)stream.Position;
-            // AAUnlimited writes DWORD tags in little-endian byte order.
-            var tag = (MetadataTag)reader.ReadUInt32();
-            switch (tag)
-            {
-                case MetadataTag.Vers:
-                    _assetVersion = reader.ReadInt32();
-                    if (_assetVersion is not (LegacyModuleVersion or SupportedVersion))
-                        return 0;
-
-                    break;
-                case MetadataTag.AUSS:
-                    // DEVIATION: original walks every style; the default view stops at the first alternate. Reason: rendering the default only needs its own appearance data.
-                    if (_moduleReader is not null)
-                        Skip(reader, StyleNameBytes);
-                    else if (_styleWalk is { } styles)
-                        styles.ReadName(ReadStyleName(reader), tagStart);
-                    else if (ReadStyleName(reader) != DefaultStyleName)
-                        return decodedSize;
-
-                    break;
-                case MetadataTag.AUDS:
-                    if (_styleWalk is { RequestedIndex: EnumerateStyles } catalog)
-                        catalog.ReadNativeData(ReadBytes(reader, AauCardStyle.PackedBytes), tagStart);
-                    else
-                        Skip(reader, AauCardStyle.PackedBytes);
-
-                    break;
-                case MetadataTag.Blob:
-                    decodedSize = ReadBlobs(reader, decodedSize);
-                    break;
-                case MetadataTag.AOvT:
-                    ReadModelRules(reader);
-                    TrackFileRules(reader, AauFileOverrideKind.ArchiveReplacement, tagStart);
-                    break;
-                case MetadataTag.HrHl:
-                case MetadataTag.EtLN:
-                case MetadataTag.EtRN:
-                case MetadataTag.EhXN:
-                    ReadNamedTexture(reader, tag, tagStart);
-                    break;
-                case MetadataTag.TnRd:
-                    var tan = ReadAppearanceText(reader);
-                    if (!SkipAppearance)
-                    {
-                        if (_tanEdits.Name is not null)
-                            _tanBlocks!.Add(new(tagStart, (int)stream.Position));
-                        _tan = tan;
-                        ReferenceTan(_tan);
-                    }
-
-                    break;
-                case MetadataTag.TanS:
-                    Skip(reader, 1);
-                    break;
-                case MetadataTag.OlCl:
-                    ReadOutlineColor(reader);
-                    break;
-                case MetadataTag.TnCl:
-                    var tanColor = reader.ReadUInt32();
-                    if (!SkipAppearance)
-                    {
-                        if (_tanEdits.Color.HasValue)
-                            _tanBlocks!.Add(new(tagStart, (int)stream.Position));
-                        // AA2U passes TnCl directly to the renderer as an opaque ARGB color.
-                        _tanColor = 0xff000000 | tanColor;
-                        _hasTanColor = true;
-                    }
-
-                    break;
-                case MetadataTag.HrRd:
-                    Skip(reader, sizeof(uint));
-                    break;
-                case MetadataTag.HrA0:
-                case MetadataTag.HrA1:
-                case MetadataTag.HrA2:
-                case MetadataTag.HrA3:
-                    ReadExtraHair(reader, (int)(tag - MetadataTag.HrA0), tagStart);
-                    break;
-                case MetadataTag.Slds:
-                    ReadSliders(reader, tagStart);
-                    break;
-                case MetadataTag.OvrT:
-                    ReadNamedFileRules(reader, AauFileOverrideKind.TextureReplacement);
-                    TrackFileRules(reader, AauFileOverrideKind.TextureReplacement, tagStart);
-                    break;
-                case MetadataTag.OOvr:
-                    ReadNamedFileRules(reader, AauFileOverrideKind.ObjectReplacement);
-                    TrackFileRules(reader, AauFileOverrideKind.ObjectReplacement, tagStart);
-                    break;
-                case MetadataTag.ARdr:
-                    ReadRedirects(reader);
-                    TrackFileRules(reader, AauFileOverrideKind.ArchiveRedirect, tagStart);
-                    break;
-                case MetadataTag.BnTr:
-                    ReadLegacyBoneTransforms(reader);
-                    break;
-                case MetadataTag.BnT2:
-                    ReadBoneTransforms(reader);
-                    break;
-                case MetadataTag.SMOL:
-                    ReadSubmeshRules(reader, false);
-                    break;
-                case MetadataTag.SMSH:
-                    ReadSubmeshRules(reader, true);
-                    break;
-                case MetadataTag.EtLF:
-                case MetadataTag.EtRF:
-                case MetadataTag.EhXF:
-                    var fileBytes = ReadCount(reader, MaximumDecodedBytes);
-                    _hasInlineAssets |= !SkipAppearance && fileBytes > 0;
-                    Skip(reader, fileBytes);
-                    break;
-                case MetadataTag.File:
-                    SkipFiles(reader);
-                    break;
-                case MetadataTag.TrGv when _moduleReader is not null:
-                    var globals = _moduleReader.ReadGlobals();
-                    if (!_moduleReader.DiscardPrograms)
-                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { Globals = globals };
-                    TrackProgramTag(tagStart, stream);
-                    break;
-                case MetadataTag.Trgs when _moduleReader is not null:
-                    _moduleReader.SkipStandaloneTriggers();
-                    break;
-                case MetadataTag.TrMd when _moduleReader is not null:
-                    var modules = _moduleReader.ReadModules();
-                    if (!_moduleReader.DiscardPrograms)
-                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { Modules = modules };
-                    TrackProgramTag(tagStart, stream);
-                    break;
-                case MetadataTag.TrAt when _moduleReader is not null:
-                    var cardStorage = _moduleReader.ReadCardStorage();
-                    if (!_moduleReader.DiscardPrograms)
-                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { CardStorage = cardStorage };
-                    break;
-                default:
-                    return decodedSize;
-            }
-
-            _parsedEnd = (int)stream.Position;
-        }
-
-        return decodedSize;
-    }
-
-    private int ReadBlobs(BinaryReader reader, int decodedSize)
-    {
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
-        {
-            var storedBlobKind = reader.ReadInt32();
-            var name = ReadText(reader, SkipAssets);
-            var blobByteCount = reader.ReadUInt32();
-            if (SkipAssets)
-                continue;
-
-            if (blobByteCount > MaximumDecodedBytes - decodedSize)
-                throw new InvalidDataException("Invalid card blob extent.");
-
-            var kind = (BlobKind)storedBlobKind;
-            var path = AssetPath(kind, name);
-            _assetReferences.Add(path);
-            _blobs.TryAdd(path, new(path, decodedSize, (int)blobByteCount));
-
-            decodedSize += (int)blobByteCount;
-        }
-
-        return decodedSize;
-    }
-
-    private void ReadModelRules(BinaryReader reader)
-    {
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
-        {
-            var archive = ReadAppearanceText(reader);
-            var member = ReadAppearanceText(reader);
-            var replacement = ReadAppearanceText(reader);
-            if (SkipAppearance)
-                continue;
-
-            ReferenceAsset(BlobKind.Override, replacement);
-            var input = ArchiveMemberPath(archive, member);
-            var imported = new AauFileOverride(AauFileOverrideKind.ArchiveReplacement, input, replacement);
-            _importedFileOverrides.Add(imported);
-            if (member.Length > 0 && replacement.Length > 0)
-            {
-                var rule = new Rule(archive, member, replacement);
-                _rules.Add(rule);
-            }
-        }
-    }
-
-    private void ReadOutlineColor(BinaryReader reader)
-    {
-        var outline = reader.ReadUInt32();
-        if (SkipAppearance)
-            return;
-
-        var outlineRed = (byte)outline / (float)byte.MaxValue;
-        var outlineGreen = (byte)(outline >> 8) / (float)byte.MaxValue;
-        var outlineBlue = (byte)(outline >> 16) / (float)byte.MaxValue;
-        OutlineColor = new Color(outlineRed, outlineGreen, outlineBlue);
-    }
-
-    private void ReadNamedFileRules(BinaryReader reader, AauFileOverrideKind kind)
-    {
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
-        {
-            var source = ReadAppearanceText(reader);
-            var target = ReadAppearanceText(reader);
-            if (SkipAppearance)
-                continue;
-
-            ReferenceAsset(BlobKind.Override, target);
-            var imported = new AauFileOverride(kind, source, target);
-            _importedFileOverrides.Add(imported);
-            if (source.Length == 0 || target.Length == 0)
-                continue;
-
-            var rules = kind == AauFileOverrideKind.ObjectReplacement ? _objects : _textures;
-            if (!rules.TryGetValue(source, out var targets))
-            {
-                targets = [];
-                rules.Add(source, targets);
-            }
-
-            targets.Add(target);
-        }
-    }
-
-    private void ReadRedirects(BinaryReader reader)
-    {
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
-        {
-            var sourceArchive = ReadAppearanceText(reader);
-            var sourceMember = ReadAppearanceText(reader);
-            var targetArchive = ReadAppearanceText(reader);
-            var targetMember = ReadAppearanceText(reader);
-            if (SkipAppearance)
-                continue;
-
-            var input = ArchiveMemberPath(sourceArchive, sourceMember);
-            var output = ArchiveMemberPath(targetArchive, targetMember);
-            var imported = new AauFileOverride(AauFileOverrideKind.ArchiveRedirect, input, output);
-            _importedFileOverrides.Add(imported);
-            if (sourceMember.Length > 0)
-            {
-                var redirect = new Redirect(sourceArchive, sourceMember, targetArchive, targetMember);
-                _redirects.Add(redirect);
-            }
-        }
-    }
-
-    private static string ArchiveMemberPath(string archive, string member)
-    {
-        return archive.Length == 0 ? member : $"{archive}/{member}";
-    }
-
-    private void SkipFiles(BinaryReader reader)
-    {
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
-        {
-            Skip(reader, sizeof(uint));
-            SkipText(reader, SkipAssets);
-            var inlineFileByteCount = ReadCount(reader, MaximumDecodedBytes);
-            _hasInlineAssets |= !SkipAssets && inlineFileByteCount > 0;
-            Skip(reader, inlineFileByteCount);
-        }
-    }
-
-    private static int ReadCount(BinaryReader reader, int maximum = MaximumRows)
-    {
-        var count = reader.ReadInt32();
-
-        return count >= 0 && count <= maximum ? count : throw new InvalidDataException("Invalid card appearance count.");
-    }
-
-    private string ReadAppearanceText(BinaryReader reader)
-    {
-        return ReadText(reader, SkipAppearance);
-    }
-
-    private static string ReadText(BinaryReader reader, bool skip)
-    {
-        if (skip)
-        {
-            SkipText(reader, true);
-            return "";
-        }
-
-        var bytes = ReadBytes(reader, ReadCount(reader, MaximumTextCharacters) * sizeof(char));
-
-        return Encoding.Unicode.GetString(bytes).TrimEnd('\0');
-    }
-
-    private static void SkipText(BinaryReader reader, bool allowLongText = false)
-    {
-        int maximum = allowLongText ? int.MaxValue / sizeof(char) : MaximumTextCharacters;
-        Skip(reader, ReadCount(reader, maximum) * sizeof(char));
-    }
-
-    private static byte[] ReadBytes(BinaryReader reader, int byteCount)
-    {
-        var bytes = reader.ReadBytes(byteCount);
-
-        return bytes.Length == byteCount ? bytes : throw new EndOfStreamException();
-    }
-
-    private static void Skip(BinaryReader reader, int byteCount)
-    {
-        if (byteCount > reader.BaseStream.Length - reader.BaseStream.Position) throw new EndOfStreamException();
-
-        reader.BaseStream.Position += byteCount;
-    }
-
-    internal IReadOnlyList<Rule> Rules => _rules;
-    internal IReadOnlyList<AauFileOverride> ImportedFileOverrides => _importedFileOverrides;
-    internal Color? OutlineColor { get; private set; }
-    internal IReadOnlyDictionary<string, List<string>> Textures => _textures;
-    internal IReadOnlyDictionary<string, List<string>> Objects => _objects;
-    internal IReadOnlyDictionary<string, Blob> Blobs => _blobs;
-    internal byte[] DecodedAssets => _packedAssets?.Value ?? [];
-    internal string HairHighlight => _hairHighlight;
-    internal string LeftEye => _leftEye;
-    internal string RightEye => _rightEye;
-    internal string EyeHighlight => _eyeHighlight;
-    internal IReadOnlyList<Redirect> Redirects => _redirects;
-    internal string Tan => _tan;
-    internal bool HasTanColor => _hasTanColor;
-    internal uint TanColor => _tanColor;
-    internal IReadOnlyList<SubmeshOutlineRule> SubmeshOutlines => _submeshOutlines;
-    internal IReadOnlyList<SubmeshShadowRule> SubmeshShadows => _submeshShadows;
-    internal IReadOnlyDictionary<AauTransformSelector, List<AauSrt>> FrameTransformRules => _frameTransformRules;
-    internal IReadOnlyDictionary<AauTransformSelector, List<AauSrt>> BoneTransformRules => _boneTransformRules;
-    internal IReadOnlyCollection<string> AssetReferences => _assetReferences;
-    internal bool HasInlineAssets => _hasInlineAssets;
-    internal AauSliderValue[] SliderRecords => _sliderRecords;
-
-    internal static void ValidateCardAssets(CharacterEmbeddedAsset[] assets)
-    {
-        foreach (var asset in assets)
-        {
-            if (asset?.Bytes is null || string.IsNullOrEmpty(asset.Path))
-                throw new InvalidDataException("Invalid embedded character asset.");
-
-            NormalizeAssetPath(asset.Path);
-        }
     }
 }

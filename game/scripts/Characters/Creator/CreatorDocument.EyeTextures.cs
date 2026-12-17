@@ -10,11 +10,12 @@ internal sealed partial class CreatorDocument
     private byte[]? _eyeAndHairCard;
     private AauEyeEdits? _importedEyeNames;
     private string _importedHairHighlight = "";
-    private byte[]? _irisAssetCard;
     private IReadOnlyList<CharacterEmbeddedAsset> _importedIris = [];
+    private byte[]? _irisAssetCard;
 
     internal AauEyeEdits? EyeEdits => CurrentLook.EyeEdits;
     internal string? EditedHairHighlight => CurrentLook.EditedHairHighlight;
+
     internal string HairHighlight
     {
         get
@@ -23,6 +24,7 @@ internal sealed partial class CreatorDocument
                 return edited;
 
             ReadImportedEyesAndHair();
+
             return _importedHairHighlight;
         }
     }
@@ -39,9 +41,9 @@ internal sealed partial class CreatorDocument
         if (ReferenceEquals(_eyeAndHairCard, AppearanceCard))
             return;
 
-        var metadata = AppearanceCard.Length == 0 ? null : AauCardMetadata.Read(AppearanceCard, RosterCard.PreviewLength(AppearanceCard), loadAssets: false);
+        AauCardMetadata? metadata = AppearanceCard.Length == 0 ? null : AauCardMetadata.Read(AppearanceCard, RosterCard.PreviewLength(AppearanceCard), false);
 
-        _importedEyeNames = metadata is null ? null : new(metadata.LeftEye, metadata.RightEye, metadata.EyeHighlight);
+        _importedEyeNames = metadata is null ? null : new AauEyeEdits(metadata.LeftEye, metadata.RightEye, metadata.EyeHighlight);
         _importedHairHighlight = metadata?.HairHighlight ?? "";
         _importedExtraHair = metadata?.ExtraHairByPart;
         _eyeAndHairCard = AppearanceCard;
@@ -50,6 +52,7 @@ internal sealed partial class CreatorDocument
     internal string IrisTextureFile(ExternalTextureKind kind)
     {
         string named = GetEyeTextureFile(kind);
+
         if (named.Length == 0 && kind == ExternalTextureKind.RightEye)
             named = GetEyeTextureFile(ExternalTextureKind.LeftEye);
 
@@ -60,27 +63,34 @@ internal sealed partial class CreatorDocument
     {
         if (!ReferenceEquals(_irisAssetCard, ImportedCard))
         {
-            var packed = RosterCard.HasEmbeddedAssets(ImportedCard) ? CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard)) : null;
+            CardModelOverrides? packed = RosterCard.HasEmbeddedAssets(ImportedCard) ? CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard)) : null;
             _importedIris = packed?.EmbeddedAssets(CharacterExternalTextures.IrisDirectory) ?? [];
             _irisAssetCard = ImportedCard;
         }
+
         if (_importedIris.Count == 0 && EmbeddedAssets.Length == 0)
             return [];
 
         var attached = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        foreach (var asset in EmbeddedAssets)
+
+        foreach (CharacterEmbeddedAsset asset in EmbeddedAssets)
         {
             string path = AauCardMetadata.NormalizeAssetPath(asset.Path);
+
             if (path.StartsWith(CharacterExternalTextures.IrisDirectory + "/", StringComparison.OrdinalIgnoreCase))
                 attached[path] = asset.Bytes;
         }
+
         var result = new List<CharacterEmbeddedAsset>(_importedIris.Count + attached.Count);
-        foreach (var asset in _importedIris)
+
+        foreach (CharacterEmbeddedAsset asset in _importedIris)
+        {
             if (!attached.ContainsKey(asset.Path))
                 result.Add(asset with { Bytes = asset.Bytes.ToArray() });
+        }
 
-        foreach (var (path, bytes) in attached)
-            result.Add(new(path, bytes));
+        foreach ((string path, byte[] bytes) in attached)
+            result.Add(new CharacterEmbeddedAsset(path, bytes));
 
         return result;
     }
@@ -93,13 +103,16 @@ internal sealed partial class CreatorDocument
         string left = kind == ExternalTextureKind.LeftEye ? filename : IrisTextureFile(ExternalTextureKind.LeftEye);
         string right = kind == ExternalTextureKind.RightEye ? filename : IrisTextureFile(ExternalTextureKind.RightEye);
         int stock = CharacterExternalTextures.StockIrisIndex(left);
+
         if (stock >= 0)
         {
             Set("eyeTexture", (uint)stock);
+
             if (left.Equals(right, StringComparison.OrdinalIgnoreCase))
             {
-                string path = $"{CharacterExternalTextures.IrisDirectory}/{left}";
-                var embedded = EmbeddedIrisTextures().FirstOrDefault(asset => asset.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+                var path = $"{CharacterExternalTextures.IrisDirectory}/{left}";
+                CharacterEmbeddedAsset? embedded = EmbeddedIrisTextures().FirstOrDefault(asset => asset.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+
                 if (CharacterExternalTextures.MatchesStockIris(Gender, left, embedded?.Bytes))
                 {
                     left = "";
@@ -109,16 +122,13 @@ internal sealed partial class CreatorDocument
         }
 
         // AA2U only applies split textures when both names are present and AA2Edit reads the left one from the native slot.
-        CurrentLook.EyeEdits = (EyeEdits ?? new AauEyeEdits()) with
-        {
-            LeftIris = left,
-            RightIris = right
-        };
+        CurrentLook.EyeEdits = (EyeEdits ?? new AauEyeEdits()) with { LeftIris = left, RightIris = right };
     }
 
     internal string GetEyeTextureFile(ExternalTextureKind kind)
     {
         string? edited = EyeEdits?.Texture(kind);
+
         if (edited is not null)
             return edited;
 
@@ -127,8 +137,10 @@ internal sealed partial class CreatorDocument
 
         ReadImportedEyesAndHair();
         string? overrideName = _importedEyeNames?.Texture(kind);
+
         if (!string.IsNullOrEmpty(overrideName))
             return overrideName;
+
         if (kind == ExternalTextureKind.RightEye)
             return "";
 
@@ -137,7 +149,8 @@ internal sealed partial class CreatorDocument
 
     internal void SetEyeTextureFile(ExternalTextureKind kind, string filename)
     {
-        var previous = EyeEdits ?? new AauEyeEdits();
+        AauEyeEdits previous = EyeEdits ?? new AauEyeEdits();
+
         CurrentLook.EyeEdits = kind switch
         {
             ExternalTextureKind.LeftEye => previous with { LeftIris = filename },

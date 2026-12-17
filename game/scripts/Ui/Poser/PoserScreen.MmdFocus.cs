@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using Godot;
@@ -52,7 +53,7 @@ public partial class PoserScreen
         if (neck < 0 && spine < 0)
             return null;
 
-        Skeleton3D rig = actor.Rig;
+        CharacterSkeleton rig = actor.Rig;
         Transform3D world = rig.GlobalTransform;
         Vector3 current = world * UpperBodyAnchor(rig, neck, spine, false);
 
@@ -64,7 +65,7 @@ public partial class PoserScreen
         return new CameraFocus(current, rest);
     }
 
-    private static Vector3 UpperBodyAnchor(Skeleton3D rig, int neck, int spine, bool rest)
+    private static Vector3 UpperBodyAnchor(CharacterSkeleton rig, int neck, int spine, bool rest)
     {
         int first = neck >= 0 ? neck : spine;
         int second = spine >= 0 ? spine : first;

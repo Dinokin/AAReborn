@@ -6,19 +6,18 @@ namespace AAReborn.Storage.Poser;
 
 internal sealed class PoserSceneAssets(BinaryWriter writer)
 {
-    private enum AssetKind { File, Card, Object }
-    private readonly record struct AssetKey(string Source, AssetKind Kind, string Host);
-    private readonly record struct SiblingPath(int ParentLevels, string Name);
-    private readonly Dictionary<AssetKey, string> _sources = [];
     private readonly HashSet<string> _paths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<AssetKey, string> _sources = [];
     internal IReadOnlySet<string> Paths => _paths;
 
     internal PoserScene Pack(PoserScene scene)
     {
         var items = new PoserItem[scene.Items.Count];
-        for (int index = 0; index < items.Length; index++)
+
+        for (var index = 0; index < items.Length; index++)
         {
-            var item = scene.Items[index];
+            PoserItem item = scene.Items[index];
+
             items[index] = item.Kind switch
             {
                 PoserItemKind.Character => item with { Source = Add(item.Source, AssetKind.Card) },
@@ -26,83 +25,107 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
                 _ => item
             };
         }
-        var environment = scene.Environment;
+
+        PoserEnvironment environment = scene.Environment;
+
         if (environment.Sky == PoserSkyKind.Panorama)
         {
             environment = environment with { PanoramaSource = Add(environment.PanoramaSource) };
         }
         else if (environment.CubeSources is { } faces)
         {
-            foreach (var face in PoserCubeSources.Faces)
+            foreach (PoserCubeFace face in PoserCubeSources.Faces)
                 faces = faces.Assign(face, Add(faces[face]));
+
             environment = environment with { CubeSources = faces };
         }
-        var performance = scene.Performance;
+
+        PoserPerformance? performance = scene.Performance;
+
         if (performance is not null)
         {
             var performers = performance.Performers.ToBuilder();
-            foreach (var (actor, tracks) in performance.Performers)
+
+            foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
                 performers[actor] = tracks with { Body = Add(tracks.Body), Lips = Add(tracks.Lips), Expression = Add(tracks.Expression), Gaze = Add(tracks.Gaze) };
+
             performance = performance with { Performers = performers.ToImmutable(), CameraMotion = Add(performance.CameraMotion), Audio = Add(performance.Audio) };
         }
 
-        return new(items, environment, performance);
+        return new PoserScene(items, environment, performance);
     }
 
     private string Add(string source, AssetKind kind = AssetKind.File, string host = "")
     {
         if (source.Length == 0)
             return "";
+
         var key = new AssetKey(source, kind, host);
-        if (_sources.TryGetValue(key, out var path))
+
+        if (_sources.TryGetValue(key, out string? path))
             return path;
 
         using var asset = new PoserAssetSource(source);
-        string group = $"assets/{_sources.Count}/";
+        var group = $"assets/{_sources.Count}/";
         path = group + asset.Name;
+
         switch (kind)
         {
             case AssetKind.File:
-                using (var input = asset.OpenRead())
+                using (Stream input = asset.OpenRead())
+                {
                     WriteStream(path, input);
+                }
+
                 break;
             case AssetKind.Card:
                 WriteBytes(path, CreatorCardFile.ReadPortableCard(source));
+
                 break;
             case AssetKind.Object:
-                using (var materials = host.Length == 0 ? null : new PoserAssetSource(host))
+                using (PoserAssetSource? materials = host.Length == 0 ? null : new PoserAssetSource(host))
+                {
                     path = WriteModel(group, asset, materials);
+                }
+
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind));
         }
+
         _sources.Add(key, path);
+
         return path;
     }
 
     private string WriteModel(string group, PoserAssetSource model, PoserAssetSource? host)
     {
-        var bytes = model.Read();
+        byte[] bytes = model.Read();
         var siblings = new Dictionary<SiblingPath, byte[]>();
-        int depth = 0;
+        var depth = 0;
         string extension = PoserObjectLoader.CollectDependencies(model, bytes, host, Collect);
         // Give parent-relative texture references room inside this model's private directory.
         var directories = new string[depth + 1];
         directories[0] = group;
-        for (int level = 1; level <= depth; level++)
+
+        for (var level = 1; level <= depth; level++)
             directories[level] = directories[level - 1] + "d/";
+
         string filename = model.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? model.Name : model.Name + extension;
         string path = directories[depth] + filename;
         WriteBytes(path, bytes);
-        foreach (var sibling in siblings)
+
+        foreach (KeyValuePair<SiblingPath, byte[]> sibling in siblings)
             WriteBytes(directories[depth - sibling.Key.ParentLevels] + sibling.Key.Name, sibling.Value);
+
         return path;
 
         void Collect(PoserAssetSource owner, string relative, byte[] content)
         {
             relative = relative.Replace('\\', '/');
             List<string> parts = [];
-            int parents = 0;
+            var parents = 0;
+
             foreach (string part in relative.Split('/'))
             {
                 switch (part)
@@ -111,17 +134,21 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
                         break;
                     case ".." when parts.Count > 0:
                         parts.RemoveAt(parts.Count - 1);
+
                         break;
                     case "..":
                         parents++;
+
                         break;
                     default:
                         parts.Add(part);
+
                         break;
                 }
             }
+
             depth = Math.Max(depth, parents);
-            siblings.TryAdd(new(parents, string.Join('/', parts)), content);
+            siblings.TryAdd(new SiblingPath(parents, string.Join('/', parts)), content);
         }
     }
 
@@ -135,7 +162,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
     private void WriteStream(string path, Stream input)
     {
         WritePath(path);
-        var output = writer.BaseStream;
+        Stream output = writer.BaseStream;
         long header = output.Position;
         writer.Write(0L);
         input.CopyTo(output);
@@ -148,8 +175,20 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
     private void WritePath(string path)
     {
         PoserSceneStore.ValidateEmbeddedPath(path);
+
         if (!_paths.Add(path))
             throw new InvalidDataException($"Conflicting embedded asset names at '{path}'.");
+
         writer.Write(path);
     }
+
+    private enum AssetKind
+    {
+        File,
+        Card,
+        Object
+    }
+
+    private readonly record struct AssetKey(string Source, AssetKind Kind, string Host);
+    private readonly record struct SiblingPath(int ParentLevels, string Name);
 }

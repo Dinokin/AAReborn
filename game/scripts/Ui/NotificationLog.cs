@@ -5,6 +5,7 @@ namespace AAReborn.Ui;
 internal sealed partial class NotificationLog : Control
 {
     private const int MaximumVisibleNotices = 5;
+
     // GDI resolves AA2U's 24 px font cell at weight 800 to Arial Bold with a 20 px em.
     private const int FontSize = 20;
     private const int FontWeight = 700;
@@ -13,9 +14,9 @@ internal sealed partial class NotificationLog : Control
     private const ulong NoticeDurationMilliseconds = 8000;
     private const float HorizontalAnchor = 0.02f;
     private const float VerticalAnchor = 0.75f;
+    private readonly LabelSettings _importantText;
 
     private readonly LabelSettings _regularText;
-    private readonly LabelSettings _importantText;
     private ulong _oldestNoticeStartedAt;
 
     internal NotificationLog()
@@ -23,11 +24,7 @@ internal sealed partial class NotificationLog : Control
         Name = "Notifications";
         MouseFilter = MouseFilterEnum.Ignore;
 
-        var font = new SystemFont
-        {
-            FontNames = ["Arial", "Liberation Sans", "Arimo"],
-            FontWeight = FontWeight,
-        };
+        var font = new SystemFont { FontNames = ["Arial", "Liberation Sans", "Arimo"], FontWeight = FontWeight };
         _regularText = CreateTextStyle(font, new Color("ffbe64"));
         _importantText = CreateTextStyle(font, new Color("ff4619"));
     }
@@ -51,11 +48,13 @@ internal sealed partial class NotificationLog : Control
     public override void _Process(double delta)
     {
         ulong now = Time.GetTicksMsec();
+
         if (now - _oldestNoticeStartedAt <= NoticeDurationMilliseconds)
             return;
 
         RemoveNotice(GetChild(0));
         _oldestNoticeStartedAt = now;
+
         if (GetChildCount() == 0)
             SetProcess(false);
 
@@ -64,7 +63,7 @@ internal sealed partial class NotificationLog : Control
 
     internal void ShowNotice(string message)
     {
-        ShowNotice(message, important: false);
+        ShowNotice(message, false);
     }
 
     internal void ShowNotice(string message, bool important)
@@ -74,16 +73,11 @@ internal sealed partial class NotificationLog : Control
             _oldestNoticeStartedAt = Time.GetTicksMsec();
             SetProcess(true);
         }
+
         if (GetChildCount() == MaximumVisibleNotices)
             RemoveNotice(GetChild(0));
 
-        var notice = new Label
-        {
-            Text = message,
-            LabelSettings = important ? _importantText : _regularText,
-            MouseFilter = MouseFilterEnum.Ignore,
-            AccessibilityLive = important ? AccessibilityServer.AccessibilityLiveMode.Assertive : AccessibilityServer.AccessibilityLiveMode.Polite,
-        };
+        var notice = new Label { Text = message, LabelSettings = important ? _importantText : _regularText, MouseFilter = MouseFilterEnum.Ignore, AccessibilityLive = important ? AccessibilityServer.AccessibilityLiveMode.Assertive : AccessibilityServer.AccessibilityLiveMode.Polite };
         AddChild(notice);
         ArrangeNotices();
     }
@@ -97,8 +91,9 @@ internal sealed partial class NotificationLog : Control
     private void ArrangeNotices()
     {
         int noticeCount = GetChildCount();
-        for (int index = 0; index < noticeCount; index++)
-            GetChild<Label>(index).Position = new(0, (index + 1 - noticeCount) * LineHeight);
+
+        for (var index = 0; index < noticeCount; index++)
+            GetChild<Label>(index).Position = new Vector2(0, (index + 1 - noticeCount) * LineHeight);
     }
 
     private void RemoveNotice(Node notice)
@@ -107,15 +102,5 @@ internal sealed partial class NotificationLog : Control
         notice.QueueFree();
     }
 
-    private static LabelSettings CreateTextStyle(Font font, Color color)
-    {
-        return new()
-        {
-            Font = font,
-            FontSize = FontSize,
-            FontColor = color,
-            OutlineColor = Colors.Black,
-            OutlineSize = OutlineSize,
-        };
-    }
+    private static LabelSettings CreateTextStyle(Font font, Color color) => new() { Font = font, FontSize = FontSize, FontColor = color, OutlineColor = Colors.Black, OutlineSize = OutlineSize };
 }

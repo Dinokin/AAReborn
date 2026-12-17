@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using AAReborn.Formats.Original;
 using Godot;
 
@@ -5,7 +6,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeAnimation
 {
-    private const int ApiVersion = 1;
+    private const int ApiVersion = 5;
     private const string Service = "AARemakeAnimation";
     private static readonly Api* Runtime = Load();
 
@@ -15,19 +16,48 @@ internal static unsafe class NativeAnimation
             throw new InvalidOperationException("Use the remake's Godot editor or template built by native/build.py.");
 
         var api = (Api*)Engine.GetSingleton(Service).Call("get_api", ApiVersion).AsInt64();
+
         if (api == null)
             throw new InvalidOperationException("Rebuild the remake's Godot animation module.");
 
         return api;
     }
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    internal static void Map(Frame[] frames)
+    {
+        fixed (Frame* input = frames)
+        {
+            Runtime->Map(input, frames.Length);
+        }
+    }
+
+    internal static long Joint(in CharacterSkeleton.Request request) => Runtime->Joint(request);
+
+    internal static void Attach(CharacterSkeleton rig, in Transform3D delta, bool reset)
+    {
+        Runtime->Attach(rig.Handle, delta, reset ? 1 : 0);
+    }
+
+    internal static void Submit(CharacterSkeleton rig, Span<Bone> bones, Frame[]? frames = null)
+    {
+        fixed (Frame* input = frames)
+        {
+            fixed (Bone* output = bones)
+            {
+                Runtime->Submit(new Submission { Skeleton = rig.Handle, Frames = input, Bones = output, Count = bones.Length });
+            }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct Api
     {
+        internal delegate* unmanaged[Cdecl]<in Sampling, int> Bind;
         internal delegate* unmanaged[Cdecl]<in Sampling, void> Sample;
         internal delegate* unmanaged[Cdecl]<Frame*, int, void> Map;
         internal delegate* unmanaged[Cdecl]<in Submission, void> Submit;
         internal delegate* unmanaged[Cdecl]<ulong, in Transform3D, int, void> Attach;
+        internal delegate* unmanaged[Cdecl]<in CharacterSkeleton.Request, long> Joint;
     }
 
     internal readonly record struct Segment(int Frame, int Lower, int Upper);
@@ -38,17 +68,15 @@ internal static unsafe class NativeAnimation
         internal int Count;
         internal CharacterPose.TrackMode Encoding;
         internal int Dense;
+        internal int Destination;
         internal Segment Current;
         internal Segment Incoming;
 
-        internal Track(CharacterPose.Track track, byte[] motion)
+        internal Track(CharacterPose.Track track)
         {
             Offset = track.KeysByteOffset;
             Count = track.KeyCount;
             Encoding = track.TransformEncoding;
-            Dense = Count == 1 || CharacterPose.ReadKeyFrame(motion.AsSpan(track.KeyOffset(Count - 1))) < Count ? 1 : 0;
-            Current = new(-1, 0, 0);
-            Incoming = new(-1, 0, 0);
         }
     }
 
@@ -88,29 +116,54 @@ internal static unsafe class NativeAnimation
         internal int Count;
     }
 
-    internal static void Sample(byte[] motion, Track[] tracks, Transform3D[] poses, Playback playback)
+    internal sealed class Motion
     {
-        fixed (byte* bytes = motion)
-        fixed (Track* input = tracks)
-        fixed (Transform3D* output = poses)
-            Runtime->Sample(new Sampling { Bytes = bytes, Tracks = input, Poses = output, Count = tracks.Length, Playback = playback });
-    }
+        private readonly int _active;
+        private readonly byte[] _bytes;
+        private readonly Transform3D[] _poses;
+        private readonly Track[] _tracks;
+        private Playback? _lastSample;
 
-    internal static void Map(Frame[] frames)
-    {
-        fixed (Frame* input = frames)
-            Runtime->Map(input, frames.Length);
-    }
+        internal Motion(byte[] motion, CharacterPose.Track[] tracks)
+        {
+            _bytes = motion;
+            _tracks = new Track[tracks.Length];
+            _poses = new Transform3D[tracks.Length];
 
-    internal static void Attach(Skeleton3D rig, in Transform3D delta, bool reset)
-    {
-        Runtime->Attach(rig.GetInstanceId(), delta, reset ? 1 : 0);
-    }
+            for (var index = 0; index < tracks.Length; index++)
+                _tracks[index] = new Track(tracks[index]);
 
-    internal static void Submit(Skeleton3D rig, Span<Bone> bones, Frame[]? frames = null)
-    {
-        fixed (Frame* input = frames)
-        fixed (Bone* output = bones)
-            Runtime->Submit(new Submission { Skeleton = rig.GetInstanceId(), Frames = input, Bones = output, Count = bones.Length });
+            fixed (byte* bytes = motion)
+            {
+                fixed (Track* bindings = _tracks)
+                {
+                    fixed (Transform3D* poses = _poses)
+                    {
+                        _active = Runtime->Bind(new Sampling { Bytes = bytes, Tracks = bindings, Poses = poses, Count = tracks.Length });
+                    }
+                }
+            }
+        }
+
+        internal ReadOnlySpan<Transform3D> Sample(Playback playback)
+        {
+            if (_active != 0 && _lastSample != playback)
+            {
+                fixed (byte* bytes = _bytes)
+                {
+                    fixed (Track* bindings = _tracks)
+                    {
+                        fixed (Transform3D* poses = _poses)
+                        {
+                            Runtime->Sample(new Sampling { Bytes = bytes, Tracks = bindings, Poses = poses, Count = _active, Playback = playback });
+                        }
+                    }
+                }
+
+                _lastSample = playback;
+            }
+
+            return _poses;
+        }
     }
 }

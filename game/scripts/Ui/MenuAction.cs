@@ -10,5 +10,5 @@ public enum MenuAction
     Sleep = 5,
     Depart = 6,
     Config = 7,
-    Clothes = 8,
+    Clothes = 8
 }

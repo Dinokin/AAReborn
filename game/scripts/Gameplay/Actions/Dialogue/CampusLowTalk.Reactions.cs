@@ -1,25 +1,14 @@
-using AAReborn.Content.Original;
+using AAReborn.Audio;
 using AAReborn.Characters;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Audio;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
 
 internal sealed partial class CampusLowTalk
 {
     private const int FemaleSpeechGender = 1;
-
-    internal enum PublicVoiceCue
-    {
-        Escape = 0,
-        ContestApproach = 1,
-        EveningAcknowledgement = 2,
-        FollowTimeout = 3,
-        InterventionApproach = 4,
-        JoinOrAlternateApproach = 6,
-        TransferFarewell = 7,
-    }
 
     internal static CharacterVoiceClip? PublicVoice(int personality, PublicVoiceCue cue, Func<string, string, byte[]?> readMember)
     {
@@ -29,7 +18,7 @@ internal sealed partial class CampusLowTalk
         string stem = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
         string suffix = "_" + stem;
 
-        return new(personality, new(suffix, CharacterVoiceSource.Suffix));
+        return new CharacterVoiceClip(personality, new CharacterVoiceAddress(suffix, CharacterVoiceSource.Suffix));
     }
 
     internal CharacterVoiceClip? EncounterGroupProposalVoice(RosterMember member)
@@ -39,43 +28,41 @@ internal sealed partial class CampusLowTalk
         const int alternateMalePersonality = 27;
         const string alternateMaleFile = "s04_k0_099_00_00.wav";
         const string maleFallbackSuffix = "_k0_048_00_00";
+
         if (OriginalConversationTables.ReadEncounterProposalFile(_readMember) is not { } file)
             return null;
 
         string suffix = "_" + file[..^VoiceExtensionLength];
-        CharacterVoiceAddress? fallback = member.Gender != MaleProposalGender ? null : member.Personality == alternateMalePersonality
-            ? new(alternateMaleFile, CharacterVoiceSource.Member)
-            : new(maleFallbackSuffix, CharacterVoiceSource.Suffix);
+        CharacterVoiceAddress? fallback = member.Gender != MaleProposalGender ? null : member.Personality == alternateMalePersonality ? new CharacterVoiceAddress(alternateMaleFile, CharacterVoiceSource.Member) : new CharacterVoiceAddress(maleFallbackSuffix, CharacterVoiceSource.Suffix);
 
-        return new(member.Personality, new(suffix, CharacterVoiceSource.Suffix), fallback);
+        return new CharacterVoiceClip(member.Personality, new CharacterVoiceAddress(suffix, CharacterVoiceSource.Suffix), fallback);
     }
 
     //4419C0/441BB0 select each explicit role independently. Unlike Select,
     //these controllers have three participants and roles Re/Contest.
-    internal CampusSpeechLine? ReactionPhase(
-        int actionId,
-        string phase,
-        int response,
-        int speaker,
-        int listener,
-        int about,
-        ClassData details,
-        CampusSocialState social)
+    internal CampusSpeechLine? ReactionPhase(int actionId, string phase, int response, int speaker, int listener, int about, ClassData details, CampusSocialState social)
     {
-        if (!details.Roster.TryGetValue(speaker, out var member) || VoiceCode(member.Personality) is null)
-        {
-            return null;
-        }
-
-        if (!_rows.TryGetValue(actionId, out var roles))
+        if (!details.Roster.TryGetValue(speaker, out RosterMember? member) || VoiceCode(member.Personality) is null)
             return null;
 
-        var row = FindSpeechRow(roles[phase], response, MatchCondition);
+        if (!_rows.TryGetValue(actionId, out ILookup<string, OriginalLowTalkRow>? roles))
+            return null;
+
+        OriginalLowTalkRow? row = FindSpeechRow(roles[phase], response, MatchCondition);
+
         return SpeechSuffix(row, member.Gender) is { } suffix ? new CampusSpeechLine(speaker, member.Personality, suffix, about) : null;
 
-        bool? MatchCondition(string condition)
-        {
-            return Matches(condition, speaker, listener, about, details, social, actionId: actionId, answerPhase: phase == "Ans");
-        }
+        bool? MatchCondition(string condition) => Matches(condition, speaker, listener, about, details, social, actionId: actionId, answerPhase: phase == "Ans");
+    }
+
+    internal enum PublicVoiceCue
+    {
+        Escape = 0,
+        ContestApproach = 1,
+        EveningAcknowledgement = 2,
+        FollowTimeout = 3,
+        InterventionApproach = 4,
+        JoinOrAlternateApproach = 6,
+        TransferFarewell = 7
     }
 }

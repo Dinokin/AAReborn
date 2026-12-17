@@ -9,9 +9,7 @@ internal sealed partial class CampusSocialState
     internal bool CanPlanConcernReport(int actionId, int reporter, int listener)
     {
         if (reporter == listener || !_actors.ContainsKey(reporter) || !_actors.ContainsKey(listener))
-        {
             return false;
-        }
 
         switch (actionId)
         {
@@ -25,40 +23,17 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    internal bool CanResolveConcernReport(int actionId, int reporter, int listener, int subject)
-    {
-        return actionId is (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex &&
-            subject != reporter && subject != listener && _actors.ContainsKey(subject) &&
-            CanPlanConcernReport(actionId, reporter, listener);
-    }
+    internal bool CanResolveConcernReport(int actionId, int reporter, int listener, int subject) => actionId is (int)CampusAction.ReportSeeingDate or (int)CampusAction.ReportSeeingSex && subject != reporter && subject != listener && _actors.ContainsKey(subject) && CanPlanConcernReport(actionId, reporter, listener);
 
-    internal CampusSocialOutcome? ResolveConcernReport(
-        int actionId,
-        int reporter,
-        int listener,
-        int subject,
-        Action<CampusSocialOutcome> startController)
+    internal CampusSocialOutcome? ResolveConcernReport(int actionId, int reporter, int listener, int subject, Action<CampusSocialOutcome> startController)
     {
-        if (!CanResolveConcernReport(
-            actionId,
-            reporter,
-            listener,
-            subject))
-        {
+        if (!CanResolveConcernReport(actionId, reporter, listener, subject))
             return null;
-        }
 
-        var outcome = new CampusSocialOutcome(
-            actionId,
-            reporter,
-            listener,
-            AutomaticAcceptedResponse,
-            AutomaticAcceptedScore,
-            ConcernReportNoEffectRow,
-            subject);
+        var outcome = new CampusSocialOutcome(actionId, reporter, listener, AutomaticAcceptedResponse, AutomaticAcceptedScore, ConcernReportNoEffectRow, subject);
         startController(outcome);
-        var sender = _actors[reporter];
-        var receiver = _actors[listener];
+        Actor sender = _actors[reporter];
+        Actor receiver = _actors[listener];
         RecordPublicPairContact(sender, receiver);
         RecordPairAction(sender, receiver, actionId, AutomaticAcceptedResponse);
         ApplyConcernReportSource(outcome);
@@ -70,23 +45,10 @@ internal sealed partial class CampusSocialState
 
     private CampusSocialOutcome? ResolveManualConcernReport(int actionId, int reporter, int listener, int? subject)
     {
-        if (subject is not { } about || !CanResolveConcernReport(
-            actionId,
-            reporter,
-            listener,
-            about))
-        {
+        if (subject is not { } about || !CanResolveConcernReport(actionId, reporter, listener, about))
             return null;
-        }
 
-        var outcome = new CampusSocialOutcome(
-            actionId,
-            reporter,
-            listener,
-            AutomaticAcceptedResponse,
-            AutomaticAcceptedScore,
-            ConcernReportNoEffectRow,
-            about);
+        var outcome = new CampusSocialOutcome(actionId, reporter, listener, AutomaticAcceptedResponse, AutomaticAcceptedScore, ConcernReportNoEffectRow, about);
         ApplyConcernReportSource(outcome);
 
         return outcome;

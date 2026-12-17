@@ -25,57 +25,53 @@ internal static class CreatorNativePreset
     internal static byte[] Upgrade(byte[] card)
     {
         int header = RosterCard.PreviewLength(card);
-        var sourcePayload = card.AsSpan(header);
-        if (sourcePayload.Length < MinimumHeaderLength)
-        {
-            throw new InvalidDataException("Truncated creator preset.");
-        }
+        Span<byte> sourcePayload = card.AsSpan(header);
 
-        var versionBytes = sourcePayload[VersionOffset..];
+        if (sourcePayload.Length < MinimumHeaderLength)
+            throw new InvalidDataException("Truncated creator preset.");
+
+        Span<byte> versionBytes = sourcePayload[VersionOffset..];
         uint version = BinaryPrimitives.ReadUInt32LittleEndian(versionBytes);
+
         if (version == CurrentVersion)
-        {
             return card.ToArray();
-        }
 
         if (version != LegacyVersion || sourcePayload.Length < LegacyWardrobeOffset + WardrobeRecords * LegacyWardrobeRecordLength + TailHeaderLength)
-        {
             throw new InvalidDataException("Unsupported original creator preset version.");
-        }
 
         var converted = new byte[card.Length + AdditionalBytes];
         card.AsSpan(0, header).CopyTo(converted);
-        var upgradedPayload = converted.AsSpan(header);
+        Span<byte> upgradedPayload = converted.AsSpan(header);
         sourcePayload[..ClubOffset].CopyTo(upgradedPayload);
-        var targetVersionBytes = upgradedPayload[VersionOffset..];
+        Span<byte> targetVersionBytes = upgradedPayload[VersionOffset..];
         BinaryPrimitives.WriteUInt32LittleEndian(targetVersionBytes, CurrentVersion);
         // Version 103 adds one reserved byte before club/appearance.
-        var legacyClub = sourcePayload[ClubOffset..LegacyWardrobeOffset];
-        var currentClub = upgradedPayload[CurrentClubOffset..];
+        Span<byte> legacyClub = sourcePayload[ClubOffset..LegacyWardrobeOffset];
+        Span<byte> currentClub = upgradedPayload[CurrentClubOffset..];
         legacyClub.CopyTo(currentClub);
+
         // Version 102 adds four pattern DWORDs at the end of every disk record.
-        for (int wardrobeSlotIndex = 0; wardrobeSlotIndex < WardrobeRecords; wardrobeSlotIndex++)
+        for (var wardrobeSlotIndex = 0; wardrobeSlotIndex < WardrobeRecords; wardrobeSlotIndex++)
         {
             int sourceOffset = LegacyWardrobeOffset + wardrobeSlotIndex * LegacyWardrobeRecordLength;
-            var sourceRecord = sourcePayload.Slice(sourceOffset, LegacyWardrobeRecordLength);
+            Span<byte> sourceRecord = sourcePayload.Slice(sourceOffset, LegacyWardrobeRecordLength);
             int targetOffset = WardrobeFile.Offset + wardrobeSlotIndex * CurrentWardrobeRecordLength;
-            var targetRecord = upgradedPayload[targetOffset..];
+            Span<byte> targetRecord = upgradedPayload[targetOffset..];
             sourceRecord.CopyTo(targetRecord);
         }
 
         int oldTail = LegacyWardrobeOffset + WardrobeRecords * LegacyWardrobeRecordLength;
-        var sourceTail = sourcePayload[oldTail..];
-        var portraitBytes = upgradedPayload[PortraitLengthOffset..];
+        Span<byte> sourceTail = sourcePayload[oldTail..];
+        Span<byte> portraitBytes = upgradedPayload[PortraitLengthOffset..];
         sourceTail.CopyTo(portraitBytes);
         uint portraitByteLength = BinaryPrimitives.ReadUInt32LittleEndian(portraitBytes);
+
         if (portraitByteLength > upgradedPayload.Length - PortraitDataOffset)
-        {
             throw new InvalidDataException("Truncated creator preset portrait.");
-        }
 
         int deltaOffset = checked(DeltaBaseOffset + (int)portraitByteLength);
-        var deltaBytes = upgradedPayload[deltaOffset..];
-        uint deltaValue = (uint)(deltaOffset + sizeof(uint));
+        Span<byte> deltaBytes = upgradedPayload[deltaOffset..];
+        var deltaValue = (uint)(deltaOffset + sizeof(uint));
         BinaryPrimitives.WriteUInt32LittleEndian(deltaBytes, deltaValue);
 
         return converted;

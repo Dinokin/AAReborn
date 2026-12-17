@@ -1,5 +1,5 @@
-using Godot;
 using AAReborn.Formats.Original.Models;
+using Godot;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
@@ -8,23 +8,18 @@ internal static class CharacterStencil
     private const int WritePriority = -2;
     private const int ReadPriority = -1;
     private const string SpatialDeclaration = "shader_type spatial;";
+    private const string DirectToonSource = "direct_toon_source";
     private static readonly StringName SourcePathMetadata = "stencil_source_path";
     private static readonly StringName TwoSided = "two_sided";
-    private const string DirectToonSource = "direct_toon_source";
     private static readonly Dictionary<StencilShaderKey, Shader> Shaders = [];
     private static readonly Dictionary<Shader, StencilShaderKey> VariantKeys = [];
     private static readonly Dictionary<Shader, Shader> DirectToonShaders = [];
     private static readonly bool UseHardwareToonCulling = OperatingSystem.IsWindows() && RenderingServer.GetCurrentRenderingDriverName() == "vulkan";
 
-    private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass)
-    {
-        internal bool CullFront { get; init; }
-        internal bool StageLighting { get; init; }
-    }
-
     internal static void Apply(Material material, XxMeshStencil stencil)
     {
-        var operation = stencil.Operation(outline: false);
+        XxStencilOperation operation = stencil.Operation(false);
+
         if (operation != XxStencilOperation.None)
             Apply(material, operation, stencil.Reference, CharacterDrawPass.Early);
     }
@@ -32,7 +27,7 @@ internal static class CharacterStencil
     internal static void ApplyCharacterPass(Material material, XxMeshStencil stencil, CharacterDrawPass pass, bool outline = false)
     {
         // AA2Edit 0x401ac1 and AA2Play 0x401b5a enable stencil on the shared character renderer.
-        var operation = stencil.Operation(outline);
+        XxStencilOperation operation = stencil.Operation(outline);
         int reference = operation == XxStencilOperation.None ? 0 : stencil.Reference;
         Apply(material, operation, reference, pass);
     }
@@ -40,6 +35,7 @@ internal static class CharacterStencil
     private static void Apply(Material material, XxStencilOperation operation, int reference, CharacterDrawPass pass)
     {
         bool read = operation == XxStencilOperation.Read;
+
         material.RenderPriority = pass switch
         {
             CharacterDrawPass.Early or CharacterDrawPass.OrderedEarly => read ? ReadPriority : WritePriority,
@@ -49,9 +45,9 @@ internal static class CharacterStencil
 
         if (material is ShaderMaterial custom)
         {
-            var source = custom.Shader;
+            Shader source = custom.Shader;
             bool cullFront = UseHardwareToonCulling && CharacterLighting.IsToonShader(source.ResourcePath) && !custom.GetShaderParameter(TwoSided).AsBool();
-            custom.Shader = ShaderVariant(new(source, operation, reference, pass) { CullFront = cullFront });
+            custom.Shader = ShaderVariant(new StencilShaderKey(source, operation, reference, pass) { CullFront = cullFront });
         }
         else if (material is BaseMaterial3D standard)
         {
@@ -62,6 +58,7 @@ internal static class CharacterStencil
             standard.StencilFlags = (int)(read ? BaseMaterial3D.StencilFlagsEnum.Read : BaseMaterial3D.StencilFlagsEnum.Write);
             standard.StencilCompare = read ? BaseMaterial3D.StencilCompareEnum.NotEqual : BaseMaterial3D.StencilCompareEnum.Always;
             standard.StencilReference = reference;
+
             if (read && standard.Transparency == BaseMaterial3D.TransparencyEnum.Disabled)
             {
                 standard.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
@@ -74,21 +71,17 @@ internal static class CharacterStencil
         }
     }
 
-    internal static string SourceShaderPath(Shader shader)
-    {
-        return shader.ResourcePath.Length == 0 && shader.HasMeta(SourcePathMetadata) ? shader.GetMeta(SourcePathMetadata).AsString() : shader.ResourcePath;
-    }
+    internal static string SourceShaderPath(Shader shader) => shader.ResourcePath.Length == 0 && shader.HasMeta(SourcePathMetadata) ? shader.GetMeta(SourcePathMetadata).AsString() : shader.ResourcePath;
 
-    internal static bool HasHardwareToonCulling(Material? material)
-    {
-        return UseHardwareToonCulling && material is ShaderMaterial { Shader: { } shader } && HardwareCullKey(shader, shader.HasMeta(DirectToonSource)).HasValue;
-    }
+    internal static bool HasHardwareToonCulling(Material? material) => UseHardwareToonCulling && material is ShaderMaterial { Shader: { } shader } && HardwareCullKey(shader, shader.HasMeta(DirectToonSource)).HasValue;
 
     internal static void EnableStageLighting(ShaderMaterial material)
     {
         lock (Shaders)
-            if (VariantKeys.TryGetValue(material.Shader, out var key))
+        {
+            if (VariantKeys.TryGetValue(material.Shader, out StencilShaderKey key))
                 material.Shader = ShaderVariant(key with { StageLighting = true });
+        }
     }
 
     internal static void UseFragmentToonCulling(Material? material)
@@ -97,6 +90,7 @@ internal static class CharacterStencil
             return;
 
         bool direct = shader.HasMeta(DirectToonSource);
+
         if (HardwareCullKey(shader, direct) is not { } key)
             return;
 
@@ -107,14 +101,18 @@ internal static class CharacterStencil
 
     private static StencilShaderKey? HardwareCullKey(Shader shader, bool direct)
     {
-        var source = direct ? shader.GetMeta(DirectToonSource).As<Shader>() : shader;
+        Shader source = direct ? shader.GetMeta(DirectToonSource).As<Shader>() : shader;
+
         lock (Shaders)
-            return VariantKeys.TryGetValue(source, out var key) && key.CullFront ? key : null;
+        {
+            return VariantKeys.TryGetValue(source, out StencilShaderKey key) && key.CullFront ? key : null;
+        }
     }
 
     internal static void SetDirectToonLighting(ShaderMaterial material, bool direct)
     {
-        var source = material.Shader;
+        Shader source = material.Shader;
+
         if (source.HasMeta(DirectToonSource))
         {
             if (!direct)
@@ -122,20 +120,18 @@ internal static class CharacterStencil
 
             return;
         }
+
         if (!direct)
             return;
 
         lock (Shaders)
         {
-            if (VariantKeys.TryGetValue(source, out var key) && key.StageLighting)
+            if (VariantKeys.TryGetValue(source, out StencilShaderKey key) && key.StageLighting)
                 return;
 
-            if (!DirectToonShaders.TryGetValue(source, out var variant))
+            if (!DirectToonShaders.TryGetValue(source, out Shader? variant))
             {
-                variant = new Shader
-                {
-                    Code = source.Code.Replace(SpatialDeclaration, SpatialDeclaration + "\n#define CHARACTER_DIRECT_TOON_LIGHTING", StringComparison.Ordinal)
-                };
+                variant = new Shader { Code = source.Code.Replace(SpatialDeclaration, SpatialDeclaration + "\n#define CHARACTER_DIRECT_TOON_LIGHTING", StringComparison.Ordinal) };
                 variant.SetMeta(SourcePathMetadata, SourceShaderPath(source));
                 variant.SetMeta(DirectToonSource, source);
                 DirectToonShaders.Add(source, variant);
@@ -149,7 +145,7 @@ internal static class CharacterStencil
     {
         lock (Shaders)
         {
-            if (Shaders.TryGetValue(key, out var cached))
+            if (Shaders.TryGetValue(key, out Shader? cached))
                 return cached;
 
             string stencilMode = key.Operation == XxStencilOperation.Read ? "read, compare_not_equal" : "write, compare_always";
@@ -166,5 +162,11 @@ internal static class CharacterStencil
 
             return variant;
         }
+    }
+
+    private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass)
+    {
+        internal bool CullFront { get; init; }
+        internal bool StageLighting { get; init; }
     }
 }

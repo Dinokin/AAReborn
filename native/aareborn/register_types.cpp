@@ -1,9 +1,13 @@
 #include "register_types.h"
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
-#include "scene/3d/skeleton_3d.h"
+#include "rig.h"
+#include "jobs.h"
+
 #include <algorithm>
 #include <cstring>
+
+aa::job_queue* aa::jobs = nullptr;
 
 namespace
 {
@@ -27,6 +31,7 @@ namespace
         int32_t count;
         Encoding encoding;
         int32_t dense;
+        int32_t destination;
         Segment current;
         Segment incoming;
     };
@@ -76,7 +81,7 @@ namespace
         int32_t count;
     };
 
-    static_assert(sizeof(Key) == 52 && sizeof(Track) == 40 && sizeof(Sampling) == 40);
+    static_assert(sizeof(Key) == 52 && sizeof(Track) == 44 && sizeof(Sampling) == 40);
     static_assert(sizeof(Frame) == 104 && sizeof(Bone) == 64 && sizeof(Submission) == 32);
 
     // XA keys follow variable-length names and are not necessarily aligned.
@@ -186,6 +191,31 @@ namespace
         }
     }
 
+    int bind_motion(const Sampling *request)
+    {
+        int active = 0;
+        for (int i = 0; i < request->count; ++i)
+        {
+            auto track = request->tracks[i];
+            const auto *keys = request->bytes + track.offset;
+            track.current = track.incoming = { -1, 0, 0 };
+            if (track.count == 1)
+            {
+                track.dense = 1;
+                request->poses[i] = evaluate(keys, track, 0, track.current);
+                continue;
+            }
+
+            int32_t last;
+            std::memcpy(&last, keys + (track.count - 1) * sizeof(Key), sizeof(last));
+            track.dense = last < track.count;
+            track.destination = i;
+            request->tracks[active++] = track;
+        }
+
+        return active;
+    }
+
     void sample(const Sampling *request)
     {
         for (int i = 0; i < request->count; i++)
@@ -196,7 +226,7 @@ namespace
             if (request->incoming >= 0)
                 pose = pose.interpolate_with(evaluate(keys, track, request->incoming, track.incoming), request->weight);
 
-            request->poses[i] = pose;
+            request->poses[track.destination] = pose;
         }
     }
 
@@ -215,7 +245,7 @@ namespace
 
     void submit(const Submission *request)
     {
-        Skeleton3D *rig = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(ObjectID(request->skeleton)));
+        auto *rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(request->skeleton));
         ERR_FAIL_NULL(rig);
         int previous = -1;
         Transform3D inverse;
@@ -246,22 +276,25 @@ namespace
 
     void attach(uint64_t skeleton, const Transform3D *delta, int reset)
     {
-        Skeleton3D *rig = Object::cast_to<Skeleton3D>(ObjectDB::get_instance(ObjectID(skeleton)));
+        auto *rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(skeleton));
         ERR_FAIL_NULL(rig);
-        if (reset)
-            rig->reset_bone_poses();
-
-        const Vector<int> roots = rig->get_parentless_bones();
-        for (int root : roots)
-            rig->set_bone_pose(root, *delta * rig->get_bone_rest(root));
+        for (int bone = 0; bone < rig->get_bone_count(); ++bone)
+        {
+            if (rig->get_bone_parent(bone) < 0)
+                rig->set_bone_pose(bone, *delta * rig->rest(bone));
+            else if (reset)
+                rig->set_bone_pose(bone, rig->rest(bone));
+        }
     }
 
     struct Api
     {
+        decltype(&bind_motion) bind = bind_motion;
         decltype(&sample) sample_tracks = sample;
         decltype(&map_frames) map = map_frames;
         decltype(&submit) submit_bones = submit;
         decltype(&attach) attach_roots = attach;
+        decltype(&aa::joint_command) joint = aa::joint_command;
     };
 
     const Api api;
@@ -280,7 +313,7 @@ protected:
 public:
     int64_t get_api(int64_t version) const
     {
-        constexpr int64_t api_version = 1;
+        constexpr int64_t api_version = 5;
         return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
     }
 };
@@ -292,7 +325,9 @@ void initialize_aareborn_module(ModuleInitializationLevel level)
     if (level != MODULE_INITIALIZATION_LEVEL_SCENE)
         return;
 
+    GDREGISTER_INTERNAL_CLASS(AACharacterRig);
     GDREGISTER_INTERNAL_CLASS(AARemakeAnimation);
+    aa::jobs = new aa::job_queue;
     runtime = memnew(AARemakeAnimation);
     Engine::get_singleton()->add_singleton(Engine::Singleton("AARemakeAnimation", runtime));
 }
@@ -304,4 +339,7 @@ void uninitialize_aareborn_module(ModuleInitializationLevel level)
 
     Engine::get_singleton()->remove_singleton("AARemakeAnimation");
     memdelete(runtime);
+    delete aa::jobs;
+    aa::jobs = nullptr;
+    aa::release_garment_pipeline();
 }

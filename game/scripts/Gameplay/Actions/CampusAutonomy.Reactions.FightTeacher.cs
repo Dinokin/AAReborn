@@ -8,19 +8,18 @@ internal sealed partial class CampusAutonomy
     // 5959F0 is an optional teacher summons within 592D80's escape command.
     private bool PrepareFightTeacherSummons(int observer, NpcReactionChoice choice)
     {
-        if (observer == GameSession.TeacherSeat || choice.TargetSeat == GameSession.TeacherSeat || choice.OtherSeat == GameSession.TeacherSeat ||
-            !_class.Roster.ContainsKey(GameSession.TeacherSeat) || IsManualPlayer(GameSession.TeacherSeat))
+        if (observer == GameSession.TeacherSeat || choice.TargetSeat == GameSession.TeacherSeat || choice.OtherSeat == GameSession.TeacherSeat || !_class.Roster.ContainsKey(GameSession.TeacherSeat) || IsManualPlayer(GameSession.TeacherSeat))
             return false;
 
-        var activity = ReadAiActivity(GameSession.TeacherSeat);
+        CampusAiActivity activity = ReadAiActivity(GameSession.TeacherSeat);
+
         if (activity.CanBeContacted == false)
             return false;
 
         // 595310 admits task 3 under the ordinary approach interruption guards.
         bool canRedirectApproach = CanReactDuringContactPursuit(activity) && activity.RoomId is >= 0 and < PublicActivityRoomLimit;
-        bool canRedirectContactableTeacher = activity.CanBeContacted == true &&
-            (activity.AiState is (int)CampusAiState.Idle or (int)CampusAiState.LocalRoute or (int)CampusAiState.RoomTravel ||
-             activity is { AiState: (int)CampusAiState.TargetTracking, ActionId: StalkAction } or { AiState: (int)CampusAiState.LookOnly, ActionId: StalkFromAfarAction });
+        bool canRedirectContactableTeacher = activity.CanBeContacted == true && (activity.AiState is (int)CampusAiState.Idle or (int)CampusAiState.LocalRoute or (int)CampusAiState.RoomTravel || activity is { AiState: (int)CampusAiState.TargetTracking, ActionId: StalkAction } or { AiState: (int)CampusAiState.LookOnly, ActionId: StalkFromAfarAction });
+
         if (activity.IsEncounterActive || !(canRedirectApproach || canRedirectContactableTeacher))
             return false;
 

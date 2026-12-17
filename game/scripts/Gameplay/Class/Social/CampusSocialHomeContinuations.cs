@@ -24,25 +24,20 @@ internal sealed partial class CampusSocialState
     {
         int partner = outcome.InitiatorSeat == _playerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
         ConsumeEarnedManualEncounterAgreements(partner);
+
         if (outcome.Action == (int)CampusAction.StudyAtHomeWithEncounter)
         {
-            _actors[_playerSeat].Status.RecordEvent(
-                HomeEncounterHistory,
-                0,
-                _playerSeat,
-                partner);
-            _actors[partner].Status.RecordEvent(
-                HomeEncounterHistory,
-                0,
-                _playerSeat,
-                partner);
+            _actors[_playerSeat].Status.RecordEvent(HomeEncounterHistory, 0, _playerSeat, partner);
+            _actors[partner].Status.RecordEvent(HomeEncounterHistory, 0, _playerSeat, partner);
         }
+
         _pendingEncounters.Add(outcome);
     }
 
     private void ConsumeEarnedManualEncounterAgreements(int partner)
     {
-        var player = _actors[_playerSeat];
+        Actor player = _actors[_playerSeat];
+
         if (player.Status.EncounterAgreement(0, partner) is > 0)
         {
             player.Status.ConsumeEncounterAgreements(partner);

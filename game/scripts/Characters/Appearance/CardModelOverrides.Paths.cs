@@ -8,29 +8,28 @@ internal sealed partial class CardModelOverrides
     internal byte[]? ReadLooseAsset(string dataRelative, bool optional = false)
     {
         string path = AauCardMetadata.NormalizeAssetPath(dataRelative);
-        if (_attachedAssets.TryGetValue(path, out var bytes))
-        {
+
+        if (_attachedAssets.TryGetValue(path, out byte[]? bytes))
             return bytes;
-        }
-        var assets = Assets.Instance;
-        if (assets?.ReadDataFile(path, optional: true) is { } looseBytes)
+
+        Assets? assets = Assets.Instance;
+
+        if (assets?.ReadDataFile(path, true) is { } looseBytes)
             return looseBytes;
 
-        var embedded = ReadPackedAsset(path);
+        byte[]? embedded = ReadPackedAsset(path);
+
         if (embedded is null && !optional)
             assets?.ReportMissingAsset(path);
 
         return embedded;
     }
 
-    internal byte[]? ReadEmbeddedAsset(string path)
-    {
-        return _attachedAssets.TryGetValue(path, out var bytes) ? bytes : ReadPackedAsset(path);
-    }
+    internal byte[]? ReadEmbeddedAsset(string path) => _attachedAssets.TryGetValue(path, out byte[]? bytes) ? bytes : ReadPackedAsset(path);
 
     private byte[]? ReadPackedAsset(string path)
     {
-        if (_metadata.Blobs.TryGetValue(path, out var blob) && blob.DecodedOffset + blob.Length <= _metadata.DecodedAssets.Length)
+        if (_metadata.Blobs.TryGetValue(path, out AauCardMetadata.Blob blob) && blob.DecodedOffset + blob.Length <= _metadata.DecodedAssets.Length)
             return _metadata.DecodedAssets.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
 
         return null;

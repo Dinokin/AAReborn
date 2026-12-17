@@ -1,6 +1,6 @@
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
 using Godot;
 using static AAReborn.Characters.Rendering.HighDetail.PhotoExpression;
 using static AAReborn.Ui.Creator.CreatorScreen;
@@ -9,7 +9,9 @@ namespace AAReborn.Ui.Creator;
 
 internal sealed class PhotoJointControls
 {
-    internal required Skeleton3D? Skeleton { get; init; }
+    internal Action<string, ModelRuleTool>? Pick;
+    internal Action? Refresh;
+    internal required CharacterSkeleton? Skeleton { get; init; }
     internal required PhotoJointMarkers Markers { get; init; }
     internal required string Bone { get; set; }
     internal ModelRuleTool Tool { get; set; }
@@ -18,24 +20,22 @@ internal sealed class PhotoJointControls
     internal required Action<Vector3> Rotate { get; init; }
     internal required Action ResetLimb { get; init; }
     internal required Action<string?> Selected { get; init; }
-    internal Action<string, ModelRuleTool>? Pick;
-    internal Action? Refresh;
 }
 
 internal static class PhotoCharacterControls
 {
     internal static void BuildFace(VBoxContainer page, PhotoFaceSettings initial, Action<PhotoFaceSettings> changed, Action<Slider>? bindGesture = null)
     {
-        var face = initial.Expression;
+        CharacterFaceExpression face = initial.Expression;
         float leftEye = initial.LeftEye, rightEye = initial.RightEye, mouth = initial.Mouth;
 
         void Apply()
         {
-            changed(new(face, leftEye, rightEye, mouth, initial.Tongue));
+            changed(new PhotoFaceSettings(face, leftEye, rightEye, mouth, initial.Tongue));
         }
 
-        Knob("Blush", face.Blush * 100, new(0, 100), n => face = face with { Blush = n / 100f });
-        Knob("Blush lines", face.BlushLines * 100, new(0, 100), n => face = face with { BlushLines = n / 100f });
+        Knob("Blush", face.Blush * 100, new Vector2I(0, 100), n => face = face with { Blush = n / 100f });
+        Knob("Blush lines", face.BlushLines * 100, new Vector2I(0, 100), n => face = face with { BlushLines = n / 100f });
         var tears = new CheckBox { Text = "Tears", ButtonPressed = CharacterFaceEffects.TearsVisible(face.TearMode) };
         var shimmer = new CheckBox { Text = "Eye shimmer", ButtonPressed = CharacterFaceEffects.HighlightShimmer(face.TearMode) };
         var effects = new HBoxContainer();
@@ -44,17 +44,17 @@ internal static class PhotoCharacterControls
         effects.AddChild(shimmer);
         tears.Toggled += UpdateEffects;
         shimmer.Toggled += UpdateEffects;
-        var eyePicker = Expression("Eye expression", face.Eyes, EyeExpressions);
-        var showLeftEye = Knob("Left eye openness", leftEye, new(0, 9), n => leftEye = n);
-        var showRightEye = Knob("Right eye openness", rightEye, new(0, 9), n => rightEye = n);
-        var showGazeYaw = Knob("Horizontal gaze", face.PhotoGazeDegrees.X, new(-GazeLimitDegrees.X, GazeLimitDegrees.X), yaw => face = face with { PhotoGazeDegrees = face.PhotoGazeDegrees with { X = yaw } });
-        var showGazePitch = Knob("Vertical gaze", face.PhotoGazeDegrees.Y, new(-GazeLimitDegrees.Y, GazeLimitDegrees.Y), pitch => face = face with { PhotoGazeDegrees = face.PhotoGazeDegrees with { Y = pitch } });
+        OptionButton eyePicker = Expression("Eye expression", face.Eyes, EyeExpressions);
+        Action<float> showLeftEye = Knob("Left eye openness", leftEye, new Vector2I(0, 9), n => leftEye = n);
+        Action<float> showRightEye = Knob("Right eye openness", rightEye, new Vector2I(0, 9), n => rightEye = n);
+        Action<float> showGazeYaw = Knob("Horizontal gaze", face.PhotoGazeDegrees.X, new Vector2I(-GazeLimitDegrees.X, GazeLimitDegrees.X), yaw => face = face with { PhotoGazeDegrees = face.PhotoGazeDegrees with { X = yaw } });
+        Action<float> showGazePitch = Knob("Vertical gaze", face.PhotoGazeDegrees.Y, new Vector2I(-GazeLimitDegrees.Y, GazeLimitDegrees.Y), pitch => face = face with { PhotoGazeDegrees = face.PhotoGazeDegrees with { Y = pitch } });
         PhotoAction(page, "Center gaze", CenterGaze);
         eyePicker.ItemSelected += SelectEyes;
-        var brows = PhotoRow(page, "Brow expression");
-        var previous = BrowArrow(false);
-        var browNumber = Text(brows, "");
-        var next = BrowArrow(true);
+        HBoxContainer brows = PhotoRow(page, "Brow expression");
+        Button previous = BrowArrow(false);
+        Label browNumber = Text(brows, "");
+        Button next = BrowArrow(true);
         previous.Pressed += () => ChangeBrow(-1);
         next.Pressed += () => ChangeBrow(1);
         RefreshBrow();
@@ -76,6 +76,7 @@ internal static class PhotoCharacterControls
                 showLeftEye(leftEye);
                 showRightEye(rightEye);
             }
+
             face = face with { Eyes = (int)index };
             Apply();
         }
@@ -89,28 +90,23 @@ internal static class PhotoCharacterControls
 
         void UpdateEffects(bool pressed)
         {
-            var mode = (tears.ButtonPressed, shimmer.ButtonPressed) switch
+            CharacterFaceEffects.TearMode mode = (tears.ButtonPressed, shimmer.ButtonPressed) switch
             {
                 (true, true) => CharacterFaceEffects.TearMode.TearsAndShimmer,
                 (true, false) => CharacterFaceEffects.TearMode.Tears,
                 (false, true) => CharacterFaceEffects.TearMode.Shimmer,
                 (false, false) => CharacterFaceEffects.TearMode.None
             };
+
             face = face with { TearMode = (int)mode };
             Apply();
         }
 
         Button BrowArrow(bool forward)
         {
-            var arrow = new Button
-            {
-                Flat = true,
-                AccessibilityName = forward ? "Next brow expression" : "Previous brow expression",
-                Icon = CreatorIcons.HorizontalStepper(brows, forward),
-                IconAlignment = HorizontalAlignment.Center,
-                CustomMinimumSize = new(ToolbarIconSize, CreatorControlHeight)
-            };
+            var arrow = new Button { Flat = true, AccessibilityName = forward ? "Next brow expression" : "Previous brow expression", Icon = CreatorIcons.HorizontalStepper(brows, forward), IconAlignment = HorizontalAlignment.Center, CustomMinimumSize = new Vector2(ToolbarIconSize, CreatorControlHeight) };
             brows.AddChild(arrow);
+
             return arrow;
         }
 
@@ -131,21 +127,24 @@ internal static class PhotoCharacterControls
         OptionButton Expression(string label, int selected, PhotoExpression[] faces)
         {
             var picker = new OptionButton { AccessibilityName = label, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-            foreach (var face in faces)
+
+            foreach (PhotoExpression face in faces)
                 picker.AddItem(face.Caption);
+
             picker.Select(selected);
             PhotoRow(page, label).AddChild(picker);
+
             return picker;
         }
 
         Action<float> Knob(string label, float initial, Vector2I range, Action<float> change)
         {
-            var row = PhotoRow(page, label);
-            var slider = new HSlider { AccessibilityName = label, MinValue = range.X, MaxValue = range.Y, Step = range.Y == 100 ? 1 : 0.1, Value = initial, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(60, CreatorControlHeight), Scrollable = false };
+            HBoxContainer row = PhotoRow(page, label);
+            var slider = new HSlider { AccessibilityName = label, MinValue = range.X, MaxValue = range.Y, Step = range.Y == 100 ? 1 : 0.1, Value = initial, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(60, CreatorControlHeight), Scrollable = false };
             row.AddChild(slider);
             bindGesture?.Invoke(slider);
-            var display = Text(row, Readout(initial));
-            display.CustomMinimumSize = new(36, 0);
+            Label display = Text(row, Readout(initial));
+            display.CustomMinimumSize = new Vector2(36, 0);
             slider.ValueChanged += UpdateFace;
 
             return ShowAmount;
@@ -177,8 +176,10 @@ internal static class PhotoCharacterControls
     {
         var bones = new OptionButton { AccessibilityName = "Pose joint", FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         page.AddChild(bones);
+
         if (state.Skeleton is not { } skeleton)
             return;
+
         var names = new List<JointChoice>();
         PopulateJoints();
         var options = new HBoxContainer();
@@ -188,15 +189,17 @@ internal static class PhotoCharacterControls
         var showAll = new CheckBox { Text = "Display all bones", ButtonPressed = state.Markers.ShowAll };
         options.AddChild(showAll);
         var fields = new SpinBox[3];
-        for (int axis = 0; axis < fields.Length; axis++)
+
+        for (var axis = 0; axis < fields.Length; axis++)
         {
             var field = new SpinBox { MinValue = -180, MaxValue = 180, Step = 1, Format = "%s °", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, AccessibilityName = $"Rotate {"XYZ"[axis]}" };
             PhotoRow(page, $"Rotate {"XYZ"[axis]}").AddChild(field);
             fields[axis] = field;
             field.ValueChanged += Rotate;
         }
-        var reset = PhotoAction(page, "Reset joint", ResetSelection);
-        var help = Text(page, OS.HasFeature("android") ? "Tap a joint for FK. Double-tap it for IK, then drag an arrow." : "Click a joint for FK. Right-click it for IK, then drag an arrow.");
+
+        Button reset = PhotoAction(page, "Reset joint", ResetSelection);
+        Label help = Text(page, OS.HasFeature("android") ? "Tap a joint for FK. Double-tap it for IK, then drag an arrow." : "Click a joint for FK. Right-click it for IK, then drag an arrow.");
         help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         bones.ItemSelected += i => SelectJoint(names[(int)i].Bone, state.Tool);
         mirror.Toggled += ToggleMirror;
@@ -209,15 +212,19 @@ internal static class PhotoCharacterControls
         {
             names.Clear();
             bones.Clear();
+
             for (int index = 0, count = skeleton.GetBoneCount(); index < count; index++)
             {
                 string bone = skeleton.GetBoneName(index);
                 string? label = CreatorPoserNames.Find(bone);
+
                 if (label is not null || state.Markers.ShowAll || bone == state.Bone)
-                    names.Add(new(label ?? bone, bone));
+                    names.Add(new JointChoice(label ?? bone, bone));
             }
+
             names.Sort(static (left, right) => string.CompareOrdinal(left.Label, right.Label));
-            foreach (var (label, bone) in names)
+
+            foreach ((string label, string bone) in names)
             {
                 bones.AddItem(label);
                 bones.SetItemMetadata(bones.ItemCount - 1, bone);
@@ -243,17 +250,21 @@ internal static class PhotoCharacterControls
                 return;
 
             int index = names.FindIndex(item => item.Bone == bone);
+
             if (index < 0)
             {
                 index = 0;
                 tool = ModelRuleTool.Rotate;
             }
+
             state.Bone = names[index].Bone;
             state.Tool = tool;
             bones.Select(index);
             reset.Text = tool == ModelRuleTool.Move ? "Reset IK chain" : "Reset joint";
-            foreach (var field in fields)
+
+            foreach (SpinBox field in fields)
                 field.GetParent<Control>().Visible = tool == ModelRuleTool.Rotate;
+
             string? opposite = names.Find(item => CreatorModelSymmetry.AreOppositeNames(state.Bone, item.Bone)).Bone;
             mirror.Disabled = opposite is null;
             state.Selected(state.Mirror ? opposite : null);
@@ -262,8 +273,9 @@ internal static class PhotoCharacterControls
 
         void ShowRotation()
         {
-            var rotation = state.Adjustment().Basis.GetEuler() * (180f / Mathf.Pi);
-            for (int i = 0; i < fields.Length; i++)
+            Vector3 rotation = state.Adjustment().Basis.GetEuler() * (180f / Mathf.Pi);
+
+            for (var i = 0; i < fields.Length; i++)
                 fields[i].SetValueNoSignal(rotation[i]);
         }
 

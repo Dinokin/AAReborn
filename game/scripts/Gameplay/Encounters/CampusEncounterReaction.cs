@@ -4,5 +4,5 @@ internal enum CampusEncounterReaction
 {
     Continue = 0,
     Stop = 1,
-    StopAlternate = 2,
+    StopAlternate = 2
 }

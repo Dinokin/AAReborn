@@ -1,13 +1,9 @@
-using Godot;
 using AAReborn.Characters.Appearance;
+using Godot;
 
 namespace AAReborn.Gameplay.Campus;
 
-internal sealed record CampusWorldCheckpoint(
-    CampusSchoolDayCheckpoint SchoolDay,
-    CampusPlayerTravelCheckpoint PlayerTravel,
-    IReadOnlyDictionary<int, CampusActorMotion> Motions,
-    IReadOnlyDictionary<int, CampusRoomPointReservation> RoomPoints)
+internal sealed record CampusWorldCheckpoint(CampusSchoolDayCheckpoint SchoolDay, CampusPlayerTravelCheckpoint PlayerTravel, IReadOnlyDictionary<int, CampusActorMotion> Motions, IReadOnlyDictionary<int, CampusRoomPointReservation> RoomPoints)
 {
     internal required CampusActorLocation PlayerLocation { get; init; }
     internal required int[] RosterOrder { get; init; }
@@ -20,11 +16,8 @@ internal sealed record CampusWorldCheckpoint(
 }
 
 internal readonly record struct CampusRoomPointReservation(int Room, string Anchor);
-
 internal sealed record CampusPairedGestureCheckpoint(CampusPairedActorCheckpoint Player, CampusPairedActorCheckpoint Partner);
-
 internal sealed record CampusPairedActorCheckpoint(int Seat, CampusActorLocation Origin, bool MatchesRoster);
-
 internal sealed record CampusSchoolDayCheckpoint(CampusPeriod Period, IReadOnlyDictionary<int, CampusStudentCheckpoint> Students);
 
 internal sealed record CampusStudentCheckpoint(WardrobeSlot Outfit, ClothingPreviewState Clothing, int Room)

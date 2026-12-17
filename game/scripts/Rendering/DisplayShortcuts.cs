@@ -19,12 +19,13 @@ internal static class DisplayShortcuts
             Key.Key8 => "show_3d_objects",
             Key.Key9 => "click_to_move_focus",
             Key.Key0 => "boy_transparency_enabled",
-            _ => null,
+            _ => null
         };
+
         if (setting is null)
             return false;
 
-        var settings = GameSettings.Instance;
+        GameSettings settings = GameSettings.Instance;
         bool enabled = !settings.GetValue("system", setting).AsBool();
         settings.SetValue("system", setting, enabled);
 

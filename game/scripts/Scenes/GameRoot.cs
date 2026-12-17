@@ -1,4 +1,3 @@
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters;
@@ -16,20 +15,12 @@ using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;
 using AAReborn.Ui.Encounter;
 using AAReborn.Ui.Menus;
+using Godot;
 
 namespace AAReborn.Scenes;
 
 public partial class GameRoot : Control
 {
-    private enum PromptAction
-    {
-        Quit = 0,
-        Title = 1,
-        OverwriteSave = 2,
-        DeleteSave = 3,
-        TransferOut = 4,
-    }
-
     private const int TitleMusic = 11;
     private const int SundayBedroomMusic = 13;
     private const uint CampusDepartureMusicFadeMilliseconds = 300;
@@ -44,33 +35,33 @@ public partial class GameRoot : Control
     private const double ConfigFadeSeconds = 0.25;
     private const double SleepFadeSeconds = 1.0;
     private const double SleepRevealSeconds = 0.8;
-    private TitleMenu _menu = null!;
-    private TitlePrompt _exitPrompt = null!;
-    private AudioStreamPlayer _music = null!;
+    private BedroomScreen? _bedroom;
+    private CampusScreen? _campus;
+    private CampusScreen? _campusAwaitingReveal;
+    private AudioStream? _cancelSound;
+    private ClassMenuScreen? _classScreen;
     private AudioStreamPlayer _clickSound = null!;
-    private ColorRect _fade = null!;
+    private ClubSetupScreen? _clubSetup;
+    private AudioStream? _confirmSound;
 
     private Texture2D? _cursor;
-    private AudioStream? _confirmSound;
-    private AudioStream? _cancelSound;
-    private AudioStream? _selectSound;
+    private CampusScreen? _departingCampus;
+    private TitlePrompt _exitPrompt = null!;
+    private ColorRect _fade = null!;
     private AudioStream? _listSound;
+    private TitleMenu _menu = null!;
+    private bool _mouseNavigation;
+    private AudioStreamPlayer _music = null!;
+    private PromptAction _promptAction = PromptAction.Quit;
     private Texture2D? _quitPanel;
+    private bool _quitting;
+    private RosterScreen? _roster;
+    private Control? _rosterOrigin;
+    private AudioStream? _selectSound;
     private SettingsScreen? _settings;
     private Control? _settingsOrigin;
     private Control? _submenuButton;
-    private ClassMenuScreen? _classScreen;
-    private ClubSetupScreen? _clubSetup;
-    private BedroomScreen? _bedroom;
-    private CampusScreen? _departingCampus;
-    private CampusScreen? _campus;
-    private CampusScreen? _campusAwaitingReveal;
-    private RosterScreen? _roster;
-    private Control? _rosterOrigin;
-    private PromptAction _promptAction = PromptAction.Quit;
-    private bool _quitting;
     private bool _subscribed;
-    private bool _mouseNavigation;
 
     public override void _Ready()
     {
@@ -78,15 +69,16 @@ public partial class GameRoot : Control
         _exitPrompt = GetNode<TitlePrompt>("ExitPrompt");
         _music = GetNode<AudioStreamPlayer>("Music");
         _clickSound = GetNode<AudioStreamPlayer>("ClickSound");
-        var transitionLayer = GetNode<CanvasLayer>("TransitionLayer");
+        CanvasLayer transitionLayer = GetNode<CanvasLayer>("TransitionLayer");
         _fade = transitionLayer.GetNode<ColorRect>("Fade");
         transitionLayer.AddChild(_notifications);
         transitionLayer.MoveChild(_notifications, _fade.GetIndex());
 
-        var background = Assets.Instance.Texture("sp_14_00_00.bmp");
+        Texture2D? background = Assets.Instance.Texture("sp_14_00_00.bmp");
         _quitPanel = Assets.Instance.Texture("sp_02_00_00.tga");
-        var yesArt = Assets.Instance.Texture("sp_02_01_00.tga");
-        var noArt = Assets.Instance.Texture("sp_02_01_01.tga");
+        Texture2D? yesArt = Assets.Instance.Texture("sp_02_01_00.tga");
+        Texture2D? noArt = Assets.Instance.Texture("sp_02_01_01.tga");
+
         if (background is null || _quitPanel is null || yesArt is null || noArt is null || !_menu.BindButtons() || !LoadMenuFeedback())
         {
             ShowMissingAssets();
@@ -124,10 +116,9 @@ public partial class GameRoot : Control
             GameSession.Instance.ModuleEncounterRequested -= OpenModuleEncounter;
             GameSettings.Instance.ValueChanged -= ApplySoundSettings;
         }
+
         if (_cursor is not null)
-        {
             Input.SetCustomMouseCursor(null);
-        }
     }
 
     private bool LoadMenuFeedback()
@@ -137,11 +128,9 @@ public partial class GameRoot : Control
         _cancelSound = Sound(MenuSound.Cancel);
         _listSound = Sound(MenuSound.List);
         _cursor = Assets.Instance.Texture("sp_08_00_02.tga");
-        if (_selectSound is null || _confirmSound is null || _cancelSound is null ||
-            _listSound is null || _cursor is null)
-        {
+
+        if (_selectSound is null || _confirmSound is null || _cancelSound is null || _listSound is null || _cursor is null)
             return false;
-        }
 
         Input.SetCustomMouseCursor(_cursor, Input.CursorShape.Arrow, Vector2.Zero);
 
@@ -151,16 +140,13 @@ public partial class GameRoot : Control
     private static AudioStream? Sound(MenuSound cue)
     {
         Assets assets = Assets.Instance;
-        int slot = (int)cue;
-        string cueFileName = $"dse_00_{slot:00}.wav";
+        var slot = (int)cue;
+        var cueFileName = $"dse_00_{slot:00}.wav";
 
         return assets.Sound(cueFileName);
     }
 
-    private static T Instantiate<T>(string path) where T : Node
-    {
-        return GD.Load<PackedScene>(path).Instantiate<T>();
-    }
+    private static T Instantiate<T>(string path) where T : Node => GD.Load<PackedScene>(path).Instantiate<T>();
 
     private void Choose(TitleChoice choice)
     {
@@ -168,23 +154,24 @@ public partial class GameRoot : Control
         {
             case TitleChoice.Quit:
                 OpenPrompt(PromptAction.Quit, _quitPanel);
+
                 break;
             case TitleChoice.Config:
-                FadeTo(
-                    OpenSettings,
-                    _confirmSound,
-                    Colors.Black,
-                    ConfigFadeSeconds);
+                FadeTo(OpenSettings, _confirmSound, Colors.Black, ConfigFadeSeconds);
+
                 break;
             case TitleChoice.NewGame:
             case TitleChoice.LoadGame:
                 FadeTo(() => OpenClassScreen(choice == TitleChoice.NewGame), _confirmSound);
+
                 break;
             case TitleChoice.Creator:
                 FadeTo(OpenCreator, _confirmSound);
+
                 break;
             case TitleChoice.Poser:
                 FadeTo(OpenPoser, _confirmSound);
+
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(choice), choice, null);
@@ -206,20 +193,17 @@ public partial class GameRoot : Control
     {
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
         SetMenuActive(false);
+
         if (newClass)
         {
-            var screen = Instantiate<NewGameScreen>(NewGameScene);
-            screen.Closed += () => FadeTo(
-                ReturnFromClassScreen,
-                _cancelSound);
-            screen.ConfirmRequested += () => FadeTo(
-                OpenClubSetup,
-                _confirmSound);
+            NewGameScreen screen = Instantiate<NewGameScreen>(NewGameScene);
+            screen.Closed += () => FadeTo(ReturnFromClassScreen, _cancelSound);
+            screen.ConfirmRequested += () => FadeTo(OpenClubSetup, _confirmSound);
             _classScreen = screen;
         }
         else
         {
-            var screen = Instantiate<LoadGameScreen>(LoadGameScene);
+            LoadGameScreen screen = Instantiate<LoadGameScreen>(LoadGameScene);
             screen.Closed += CancelLoad;
             screen.LoadRequested += RequestLoad;
             screen.DeleteRequested += RequestDelete;
@@ -227,6 +211,7 @@ public partial class GameRoot : Control
             screen.ListAction += () => PlayClick(_listSound);
             _classScreen = screen;
         }
+
         AddChild(_classScreen);
     }
 
@@ -238,7 +223,7 @@ public partial class GameRoot : Control
 
     private void OpenRoster()
     {
-        OpenRoster(statue: false);
+        OpenRoster(false);
     }
 
     private void OpenRoster(bool statue)
@@ -247,12 +232,15 @@ public partial class GameRoot : Control
         _rosterOrigin = _submenuButton;
         _submenuButton = null;
         _roster = Instantiate<RosterScreen>(RosterScene);
+
         if (_campus is { } campus)
         {
             _roster.ConfigureCampus(statue);
+
             if (!statue)
             {
                 _roster.ReadCampusStatus = campus.ReadRosterStatus;
+
                 _roster.CampusTargetSelected += targetSeat =>
                 {
                     campus.SelectRosterTarget(targetSeat);
@@ -260,6 +248,7 @@ public partial class GameRoot : Control
                 };
             }
         }
+
         _roster.Closed += CloseRoster;
         _roster.OperationFailed += ShowSaveError;
         _roster.TransferOutRequested += RequestTransferOut;
@@ -267,18 +256,19 @@ public partial class GameRoot : Control
         _roster.PickerOpened += () => PlayClick(_selectSound);
         _roster.PickerBacked += () => PlayClick(_cancelSound);
         _roster.CardSelected += () => PlayClick(_listSound);
+
         _roster.WardrobeClosing += (close, applied) =>
         {
             AudioStream? wardrobeCue = applied ? _confirmSound : _cancelSound;
-            FadeTo(
-                close,
-                wardrobeCue);
+            FadeTo(close, wardrobeCue);
         };
+
         _roster.WardrobePresetCue += cue =>
         {
             AudioStream? presetCue = Sound(cue);
             PlayClick(presetCue);
         };
+
         _roster.SeatClicked += () => PlayClick(_confirmSound);
         _roster.ActionRequested += OnSubmenuAction;
         AddChild(_roster);
@@ -291,18 +281,15 @@ public partial class GameRoot : Control
 
     private void CloseRoster(AudioStream? cue)
     {
-        var origin = _rosterOrigin;
+        Control? origin = _rosterOrigin;
         DiscardRoster();
         _bedroom?.RefreshRoom();
         SetMenuActive(true);
+
         if (origin is not null && IsInstanceValid(origin))
-        {
-            origin.GrabFocus(hideFocus: _mouseNavigation);
-        }
+            origin.GrabFocus(_mouseNavigation);
         else
-        {
-            _campus?.RestoreRosterFocus(hideFocus: _mouseNavigation);
-        }
+            _campus?.RestoreRosterFocus(_mouseNavigation);
 
         PlayClick(cue);
     }
@@ -328,26 +315,21 @@ public partial class GameRoot : Control
     private void OpenClubSetup()
     {
         if (_classScreen is null)
-        {
             return;
-        }
 
         _classScreen.Hide();
         _classScreen.ProcessMode = ProcessModeEnum.Disabled;
+
         if (_clubSetup is null)
         {
             _clubSetup = Instantiate<ClubSetupScreen>(ClubSetupScene);
-            _clubSetup.Closed += () => FadeTo(
-                ReturnFromClubSetup,
-                _cancelSound);
-            _clubSetup.Confirmed += () => FadeTo(
-                EnterBedroom,
-                _confirmSound,
-                Colors.White);
+            _clubSetup.Closed += () => FadeTo(ReturnFromClubSetup, _cancelSound);
+            _clubSetup.Confirmed += () => FadeTo(EnterBedroom, _confirmSound, Colors.White);
             _clubSetup.NameClicked += () => PlayClick(_selectSound);
             _clubSetup.CategoryClicked += () => PlayClick(_confirmSound);
             AddChild(_clubSetup);
         }
+
         _clubSetup.Show();
         _clubSetup.ProcessMode = ProcessModeEnum.Inherit;
     }
@@ -355,9 +337,7 @@ public partial class GameRoot : Control
     private void ReturnFromClubSetup()
     {
         if (_clubSetup is null || _classScreen is null)
-        {
             return;
-        }
 
         _clubSetup.Hide();
         _clubSetup.ProcessMode = ProcessModeEnum.Disabled;
@@ -376,12 +356,11 @@ public partial class GameRoot : Control
     private void EnterBedroom()
     {
         if (_classScreen is not NewGameScreen screen || _clubSetup is null)
-        {
             return;
-        }
 
         IReadOnlyList<Club> clubDetails = _clubSetup.ClubDetails();
-        var draft = screen.CreateClass(clubDetails);
+        ClassData draft = screen.CreateClass(clubDetails);
+
         if (ClassSaveFile.ValidateHeaderNames(draft) is { } error)
         {
             ShowSaveError(error.Field switch
@@ -409,15 +388,14 @@ public partial class GameRoot : Control
 
             return;
         }
-        FadeTo(
-            () => LoadBedroom(saveRecord),
-            _confirmSound,
-            Colors.White);
+
+        FadeTo(() => LoadBedroom(saveRecord), _confirmSound, Colors.White);
     }
 
     private void LoadBedroom(ClassSave saveRecord)
     {
         ClearPendingSaves();
+
         try
         {
             GameSession.Instance.ResumeClass(saveRecord);
@@ -428,6 +406,7 @@ public partial class GameRoot : Control
 
             return;
         }
+
         _classScreen?.Hide();
         _classScreen?.QueueFree();
         _classScreen = null;
@@ -441,6 +420,7 @@ public partial class GameRoot : Control
         _bedroom?.QueueFree();
         _submenuButton = null;
         OpenBedroom();
+
         if (GameSession.Instance.IsMorning && saveRecord.Resume is { Period: not null } resume)
             OpenCampus(resume);
     }
@@ -449,9 +429,7 @@ public partial class GameRoot : Control
     {
         _bedroom = Instantiate<BedroomScreen>(BedroomScene);
         _bedroom.ActionRequested += OnSubmenuAction;
-        _bedroom.Closed += () => FadeTo(
-            ReturnFromBedroom,
-            _cancelSound);
+        _bedroom.Closed += () => FadeTo(ReturnFromBedroom, _cancelSound);
         AddChild(_bedroom);
         PlayBedroomMusic();
     }
@@ -463,18 +441,20 @@ public partial class GameRoot : Control
 
     private void DepartForCampus()
     {
-        var saves = GameSession.Instance;
+        GameSession saves = GameSession.Instance;
+
         if (!saves.CanLeaveBedroom || _fade.Visible)
             return;
 
-        var details = saves.ActiveDetails();
-        if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out var player))
+        ClassData? details = saves.ActiveDetails();
+
+        if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out RosterMember? player))
             return;
 
         // The native departure button starts the campus music fade before the room transition (0x447050).
         RequestMusic(CampusMusicRules.DefaultTrack, CampusDepartureMusicFadeMilliseconds);
         PlayClick(_confirmSound);
-        var tween = BeginFade(Colors.Black, 0);
+        Tween tween = BeginFade(Colors.Black, 0);
         _departingCampus = CreateCampus(details, player);
         _departingCampus.PrepareDeparture();
         AddChild(_departingCampus);
@@ -498,14 +478,15 @@ public partial class GameRoot : Control
         _departingCampus = null;
         _campus = campus;
         campus.FinishDeparture();
-        FinishOpeningCampus(resuming: false);
+        FinishOpeningCampus(false);
         Reveal(CreateTween(), CampusEvents.RevealSeconds);
     }
 
     private void OpenCampus(ClassSaveResume resume)
     {
-        var details = GameSession.Instance.ActiveDetails();
-        if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out var player))
+        ClassData? details = GameSession.Instance.ActiveDetails();
+
+        if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out RosterMember? player))
         {
             PlayBedroomMusic();
 
@@ -513,42 +494,38 @@ public partial class GameRoot : Control
         }
 
         _campus = CreateCampus(details, player, resume);
+
         if (resume.Snapshot is not null && _fade.Visible)
             _campus.ProcessMode = ProcessModeEnum.Disabled;
 
         AddChild(_campus);
-        FinishOpeningCampus(resuming: true);
+        FinishOpeningCampus(true);
     }
 
     private CampusScreen CreateCampus(ClassData details, RosterMember player, ClassSaveResume? resume = null)
     {
-        var campus = Instantiate<CampusScreen>(CampusScene);
+        CampusScreen campus = Instantiate<CampusScreen>(CampusScene);
         int? pregnancyExpulsion = resume is null ? GameSession.Instance.Social.PregnancyExpulsionSubject() : null;
         campus.Configure(details, player, pregnancyExpulsion, resume);
         campus.HomeRequested += ReturnFromCampusTransition;
         campus.PeriodStarted += SaveOnPeriodChange;
         campus.NoticeRequested += _notifications.ShowNotice;
+
         campus.CueRequested += cue =>
         {
-            var sound = cue switch
+            AudioStream? sound = cue switch
             {
                 CampusCue.Open => _listSound,
                 CampusCue.Confirm => _confirmSound,
                 CampusCue.Back => _cancelSound,
-                _ => _cancelSound,
+                _ => _cancelSound
             };
+
             PlayClick(sound);
         };
-        campus.RosterRequested += () => FadeTo(
-            OpenRoster,
-            _listSound,
-            Colors.Black,
-            ConfigFadeSeconds);
-        campus.StatueRequested += () => FadeTo(
-            () => OpenRoster(statue: true),
-            _listSound,
-            Colors.Black,
-            ConfigFadeSeconds);
+
+        campus.RosterRequested += () => FadeTo(OpenRoster, _listSound, Colors.Black, ConfigFadeSeconds);
+        campus.StatueRequested += () => FadeTo(() => OpenRoster(true), _listSound, Colors.Black, ConfigFadeSeconds);
         campus.EncountersRequested += OpenEncounter;
         campus.EncounterInterruptionResolved += ContinueCampusEncounterInterruption;
         campus.EncounterTerminalFinished += FinishEncounterTerminal;
@@ -560,7 +537,8 @@ public partial class GameRoot : Control
 
     private void FinishOpeningCampus(bool resuming)
     {
-        var campus = _campus!;
+        CampusScreen campus = _campus!;
+
         if (!campus.RoomAvailable || !GameSession.Instance.TryLeaveBedroom(campus.HasPregnancyExpulsion || resuming))
         {
             DiscardCampus();
@@ -586,9 +564,10 @@ public partial class GameRoot : Control
 
         // DEVIATION: original starts this track during bedroom departure; now campus resumes start it during loading. Reason: direct loads skip departure.
         if (resuming)
-            RequestMusic(CampusMusicRules.DefaultTrack, fadeMilliseconds: 0);
+            RequestMusic(CampusMusicRules.DefaultTrack, 0);
 
         campus.RefreshMusic();
+
         if (!campus.HasPregnancyExpulsion && !resuming)
             SaveOnPeriodChange(CampusPeriod.BeforeClass);
     }
@@ -596,9 +575,10 @@ public partial class GameRoot : Control
     private void ReturnFromCampusTransition()
     {
         // Campus has already reached full black; reveal the bedroom directly.
-        var tween = BeginFade(Colors.Black, 1);
+        Tween tween = BeginFade(Colors.Black, 1);
+
         if (_campus?.ContinuePeriodBell(this) == true)
-            tween.SetIgnoreTimeScale(true);
+            tween.SetIgnoreTimeScale();
 
         ReturnFromCampus();
         SaveOnPeriodChange(CampusPeriod.Home);
@@ -610,12 +590,14 @@ public partial class GameRoot : Control
         DiscardCampus();
         GameSession.Instance.ReturnFromCampus();
         _submenuButton = null;
+
         if (_bedroom is not null)
         {
             _bedroom.RefreshRoom();
             _bedroom.ProcessMode = ProcessModeEnum.Inherit;
             _bedroom.Show();
         }
+
         PlayBedroomMusic();
     }
 
@@ -634,25 +616,17 @@ public partial class GameRoot : Control
     private void Sleep()
     {
         if (!GameSession.Instance.CanSleep)
-        {
             return;
-        }
 
-        FadeTo(
-            () =>
+        FadeTo(() =>
         {
             if (!GameSession.Instance.TrySleep())
-            {
                 return;
-            }
 
             _submenuButton = null;
             _bedroom?.RefreshRoom();
             PlayBedroomMusic();
-        },
-            _confirmSound,
-            duration: SleepFadeSeconds,
-            revealDuration: SleepRevealSeconds);
+        }, _confirmSound, duration: SleepFadeSeconds, revealDuration: SleepRevealSeconds);
     }
 
     private void ReturnFromBedroom()
@@ -674,9 +648,7 @@ public partial class GameRoot : Control
     {
         if (confirmed)
         {
-            FadeTo(
-                CloseSettingsToTitle,
-                _confirmSound);
+            FadeTo(CloseSettingsToTitle, _confirmSound);
 
             return;
         }
@@ -699,58 +671,55 @@ public partial class GameRoot : Control
     private void CloseSettingsToTitle()
     {
         CloseSettings();
+
         if (_bedroom is not null)
-        {
             ReturnFromBedroom();
-        }
     }
 
     private void OnSubmenuAction(MenuAction action, Control button)
     {
         if (action == MenuAction.Clothes && _roster is { } roster)
         {
-            FadeTo(
-                roster.OpenWardrobe,
-                _confirmSound);
+            FadeTo(roster.OpenWardrobe, _confirmSound);
 
             return;
         }
 
         _submenuButton = button;
-        var fromBedroom = _bedroom?.IsAncestorOf(button) == true;
+        bool fromBedroom = _bedroom?.IsAncestorOf(button) == true;
+
         switch (action)
         {
             case MenuAction.Load:
                 LoadFromSubmenu(fromBedroom);
+
                 break;
             case MenuAction.Save:
                 SaveBedroom();
+
                 break;
             case MenuAction.Sleep:
                 Sleep();
+
                 break;
             case MenuAction.Depart:
                 DepartForCampus();
+
                 break;
             case MenuAction.Roster:
-                FadeTo(
-                    OpenRoster,
-                    _confirmSound,
-                    Colors.Black,
-                    ConfigFadeSeconds);
+                FadeTo(OpenRoster, _confirmSound, Colors.Black, ConfigFadeSeconds);
+
                 break;
             case MenuAction.Config:
-                FadeTo(
-                    OpenSettings,
-                    _selectSound,
-                    Colors.Black,
-                    ConfigFadeSeconds);
+                FadeTo(OpenSettings, _selectSound, Colors.Black, ConfigFadeSeconds);
+
                 break;
             case MenuAction.Quit:
             case MenuAction.Title:
             case MenuAction.Clothes:
             default:
                 OpenSubmenuPrompt(action, fromBedroom);
+
                 break;
         }
     }
@@ -758,9 +727,7 @@ public partial class GameRoot : Control
     private void LoadFromSubmenu(bool fromBedroom)
     {
         if (!fromBedroom)
-        {
             PlayClick(_selectSound);
-        }
 
         OpenClassScreen(false);
     }
@@ -768,14 +735,13 @@ public partial class GameRoot : Control
     private void OpenSubmenuPrompt(MenuAction action, bool fromBedroom)
     {
         if (!fromBedroom)
-        {
             PlayClick(_selectSound);
-        }
 
-        var panel = action == MenuAction.Title ? Assets.Instance.Texture("sp_02_00_01.tga") : _quitPanel;
+        Texture2D? panel = action == MenuAction.Title ? Assets.Instance.Texture("sp_02_00_01.tga") : _quitPanel;
+
         if (panel is not null)
         {
-            var prompt = action == MenuAction.Title ? PromptAction.Title : PromptAction.Quit;
+            PromptAction prompt = action == MenuAction.Title ? PromptAction.Title : PromptAction.Quit;
             OpenPrompt(prompt, panel);
         }
     }
@@ -796,7 +762,7 @@ public partial class GameRoot : Control
 
     private void ShowSaveError(string message)
     {
-        var dialog = GetNode<AcceptDialog>("SaveError");
+        AcceptDialog dialog = GetNode<AcceptDialog>("SaveError");
         dialog.DialogText = message;
         ModalDialogInput.PopupCentered(dialog);
     }
@@ -809,11 +775,12 @@ public partial class GameRoot : Control
 
             return;
         }
+
         _promptAction = action;
+
         if (action == PromptAction.Quit)
-        {
             _quitReturnFocus = GetViewport().GuiGetFocusOwner();
-        }
+
         SetMenuActive(false);
 
         _exitPrompt.Open(panel);
@@ -822,14 +789,10 @@ public partial class GameRoot : Control
     private void ApplySoundSettings(string group, string key)
     {
         if (group == "additional" && key == "custom_bgm_enabled")
-        {
             RefreshMusicSources();
-        }
 
         if (group != "sound")
-        {
             return;
-        }
 
         ApplyMusicGain();
         _clickSound.VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects");
@@ -838,9 +801,7 @@ public partial class GameRoot : Control
     private void CancelExit()
     {
         if (_quitting)
-        {
             return;
-        }
 
         PlayClick(_cancelSound);
         _overwriteSave = null;
@@ -851,26 +812,25 @@ public partial class GameRoot : Control
     {
         _exitPrompt.Hide();
         SetMenuActive(true);
+
         if (_promptAction == PromptAction.Quit)
         {
             RestoreQuitFocus();
 
             return;
         }
+
         if (_classScreen is { Visible: true } && _settings is null && _clubSetup is not { Visible: true })
         {
-            _classScreen.RestoreActionFocus(hideFocus: _mouseNavigation);
+            _classScreen.RestoreActionFocus(_mouseNavigation);
 
             return;
         }
+
         if (_promptAction == PromptAction.TransferOut && _roster is not null)
-        {
-            _roster.RestoreActionFocus(hideFocus: _mouseNavigation);
-        }
+            _roster.RestoreActionFocus(_mouseNavigation);
         else
-        {
             RestoreFocus();
-        }
     }
 
     private void SetMenuActive(bool active)
@@ -878,15 +838,11 @@ public partial class GameRoot : Control
         Control? classScreen = _clubSetup is { Visible: true } ? _clubSetup : _classScreen is { Visible: true } ? _classScreen : null;
         Control activeScreen = (Control?)_settings ?? (Control?)_poser ?? (Control?)_creator ?? classScreen ?? (Control?)_roster ?? GetChildren().OfType<Control>().LastOrDefault(IsVisibleEncounter) ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
         activeScreen.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
-        if (_campus is { HasActiveEncounter: true } campus && activeScreen != campus)
-        {
-            campus.ProcessMode = active && _settings is null ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
-        }
 
-        static bool IsVisibleEncounter(Control screen)
-        {
-            return screen is (EncounterScreen or CampusConversation) && screen.IsVisibleInTree();
-        }
+        if (_campus is { HasActiveEncounter: true } campus && activeScreen != campus)
+            campus.ProcessMode = active && _settings is null ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+
+        static bool IsVisibleEncounter(Control screen) => screen is EncounterScreen or CampusConversation && screen.IsVisibleInTree();
     }
 
     private void RestoreFocus()
@@ -909,14 +865,10 @@ public partial class GameRoot : Control
     private async void ConfirmExit()
     {
         if (_quitting)
-        {
             return;
-        }
 
         if (HandleSavePrompt())
-        {
             return;
-        }
 
         if (_settings is not null)
         {
@@ -927,6 +879,7 @@ public partial class GameRoot : Control
 
                 return;
             }
+
             if (!_settings.SaveChanges())
             {
                 DismissPrompt();
@@ -937,9 +890,7 @@ public partial class GameRoot : Control
 
         if (_promptAction == PromptAction.Title && _bedroom is not null)
         {
-            FadeTo(
-                ReturnFromBedroom,
-                _confirmSound);
+            FadeTo(ReturnFromBedroom, _confirmSound);
 
             return;
         }
@@ -968,6 +919,7 @@ public partial class GameRoot : Control
                 return true;
             case PromptAction.TransferOut:
                 DismissPrompt();
+
                 if (_roster?.TransferOut() is { } departing)
                     PlayTransferOutFarewell(departing);
 
@@ -981,19 +933,13 @@ public partial class GameRoot : Control
 
     private void PlayTransferOutFarewell(RosterMember member)
     {
-        var assets = Assets.Instance;
-        if (CampusLowTalk.PublicVoice(member.Personality, CampusLowTalk.PublicVoiceCue.TransferFarewell, assets.ReadMember) is not { } clip ||
-            CharacterVoice.LoadClip(assets, clip) is not { } stream)
+        Assets assets = Assets.Instance;
+
+        if (CampusLowTalk.PublicVoice(member.Personality, CampusLowTalk.PublicVoiceCue.TransferFarewell, assets.ReadMember) is not { } clip || CharacterVoice.LoadClip(assets, clip) is not { } stream)
             return;
 
-        var settings = GameSettings.Instance;
-        var player = new AudioStreamPlayer
-        {
-            Name = "TransferOutFarewell",
-            Stream = stream,
-            PitchScale = CharacterVoice.PitchScale(member),
-            VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(member.Personality)),
-        };
+        GameSettings settings = GameSettings.Instance;
+        var player = new AudioStreamPlayer { Name = "TransferOutFarewell", Stream = stream, PitchScale = CharacterVoice.PitchScale(member), VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(member.Personality)) };
         player.Finished += player.QueueFree;
         AddChild(player);
         player.Play();
@@ -1006,30 +952,17 @@ public partial class GameRoot : Control
         _clickSound.Play();
     }
 
-    private void FadeTo(
-        Action swap,
-        AudioStream? cue,
-        Color? tint = null,
-        double duration = FadeSeconds,
-        double? revealDuration = null)
+    private void FadeTo(Action swap, AudioStream? cue, Color? tint = null, double duration = FadeSeconds, double? revealDuration = null)
     {
         if (_fade.Visible)
-        {
             return;
-        }
 
         PlayClick(cue);
         Color fadeTint = tint ?? Colors.Black;
-        var tween = BeginFade(fadeTint, 0);
-        tween.TweenProperty(
-            _fade,
-            "color:a",
-            1.0,
-            duration);
-        Callable swapCallback = Callable.From(
-            swap);
-        tween.TweenCallback(
-            swapCallback);
+        Tween tween = BeginFade(fadeTint, 0);
+        tween.TweenProperty(_fade, "color:a", 1.0, duration);
+        var swapCallback = Callable.From(swap);
+        tween.TweenCallback(swapCallback);
         double revealSeconds = revealDuration ?? duration;
         Reveal(tween, revealSeconds);
     }
@@ -1044,19 +977,15 @@ public partial class GameRoot : Control
 
     private void Reveal(Tween tween, double duration)
     {
-        tween.TweenProperty(
-            _fade,
-            "color:a",
-            0.0,
-            duration);
-        Callable hideCallback = Callable.From(CompleteSceneReveal);
-        tween.TweenCallback(
-            hideCallback);
+        tween.TweenProperty(_fade, "color:a", 0.0, duration);
+        var hideCallback = Callable.From(CompleteSceneReveal);
+        tween.TweenCallback(hideCallback);
     }
 
     private void CompleteSceneReveal()
     {
         _fade.Hide();
+
         if (_campusAwaitingReveal is not { } campus)
             return;
 
@@ -1088,9 +1017,7 @@ public partial class GameRoot : Control
         }
 
         if (HandleAutoPlayerShortcut(input) || _fade.Visible || HandleQuicksave(input) || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
-        {
             GetViewport().SetInputAsHandled();
-        }
     }
 
     private bool BackWithMouse()
@@ -1098,9 +1025,7 @@ public partial class GameRoot : Control
         if (_exitPrompt.Visible)
         {
             if (!_quitting)
-            {
                 DismissPrompt();
-            }
         }
         else if (_clubSetup is { Visible: true })
         {
@@ -1143,7 +1068,16 @@ public partial class GameRoot : Control
         {
             Error.FileCorrupt => "File corrupt",
             Error.InvalidData => "Invalid data",
-            _ => error.ToString(),
+            _ => error.ToString()
         };
+    }
+
+    private enum PromptAction
+    {
+        Quit = 0,
+        Title = 1,
+        OverwriteSave = 2,
+        DeleteSave = 3,
+        TransferOut = 4
     }
 }

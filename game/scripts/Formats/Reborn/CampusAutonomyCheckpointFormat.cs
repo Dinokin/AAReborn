@@ -1,10 +1,10 @@
-using Godot;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using Godot;
 using static AAReborn.Formats.Reborn.CampusSnapshotFormat;
 using Autonomy = AAReborn.Gameplay.Actions.CampusAutonomy;
 
@@ -89,8 +89,9 @@ internal static class CampusAutonomyCheckpointFormat
             PlanningOrder = ReadSeats(reader),
             Planning = ReadOptional(reader, CampusPlanningCheckpointFormat.Read),
             PlannerRetries = ReadMap(reader, static input => input.ReadByte()),
-            Reactions = new(ReadList(reader, ReadReactionCooldown, MaximumReactionEntries), ReadList(reader, ReadReactionMemory, MaximumReactionEntries))
+            Reactions = new NpcReactionCheckpoint(ReadList(reader, ReadReactionCooldown, MaximumReactionEntries), ReadList(reader, ReadReactionMemory, MaximumReactionEntries))
         };
+
         ValidateReferences(checkpoint);
 
         return checkpoint;
@@ -98,14 +99,13 @@ internal static class CampusAutonomyCheckpointFormat
 
     internal static void ValidateRoster(CampusAutonomyCheckpoint checkpoint, IReadOnlySet<int> seats)
     {
-        foreach (var routine in checkpoint.Routines)
+        foreach (CampusRoutineCheckpoint routine in checkpoint.Routines)
         {
-            if (!seats.Contains(routine.Seat) || routine.Plan.TargetSeat is { } target && !seats.Contains(target) ||
-                routine.Plan.AboutSeat is { } subject && !seats.Contains(subject))
+            if (!seats.Contains(routine.Seat) || (routine.Plan.TargetSeat is { } target && !seats.Contains(target)) || (routine.Plan.AboutSeat is { } subject && !seats.Contains(subject)))
                 throw new InvalidDataException("An autonomy routine references an actor outside the class roster.");
         }
 
-        foreach (var gathering in checkpoint.Gatherings)
+        foreach (CampusGatheringCheckpoint gathering in checkpoint.Gatherings)
         {
             if (!seats.Contains(gathering.Initiator) || !gathering.Invitees.All(seats.Contains))
                 throw new InvalidDataException("An autonomy gathering references an actor outside the class roster.");
@@ -118,17 +118,19 @@ internal static class CampusAutonomyCheckpointFormat
                 if (encounter.UpdatedTask is { } updated)
                     ValidateGroup(updated);
 
-                foreach (var request in encounter.Encounters)
+                foreach (CampusEncounterRequest request in encounter.Encounters)
                     ValidateRequest(request);
             }
         }
 
-        foreach (var approach in checkpoint.EncounterApproaches)
+        foreach (CampusGroupApproachCheckpoint approach in checkpoint.EncounterApproaches)
             ValidateRequest(approach.Request);
 
-        foreach (var contact in checkpoint.PublicContacts)
+        foreach (CampusPublicContactCheckpoint contact in checkpoint.PublicContacts)
+        {
             if (!seats.Contains(contact.Recipient))
                 throw new InvalidDataException("An autonomy contact references an actor outside the class roster.");
+        }
 
         if (!checkpoint.PlanningOrder.All(seats.Contains))
             throw new InvalidDataException("The NPC planning order references an actor outside the class roster.");
@@ -138,7 +140,7 @@ internal static class CampusAutonomyCheckpointFormat
             if (!seats.Contains(group.Initiator) || !group.Participants.All(seats.Contains))
                 throw new InvalidDataException("An autonomy group task references an actor outside the class roster.");
 
-            foreach (var request in group.Encounters)
+            foreach (CampusEncounterRequest request in group.Encounters)
                 ValidateRequest(request);
         }
 
@@ -149,10 +151,7 @@ internal static class CampusAutonomyCheckpointFormat
         }
     }
 
-    internal static bool MatchesPlanningHistory(CampusAutonomyCheckpoint checkpoint, ClassProgress liveProgress, CampusSocialCheckpoint liveSocial)
-    {
-        return checkpoint.Planning is not { } planning || planning.World.MatchesStatusLinks(planning.Input.Actor.Seat, liveProgress, liveSocial);
-    }
+    internal static bool MatchesPlanningHistory(CampusAutonomyCheckpoint checkpoint, ClassProgress liveProgress, CampusSocialCheckpoint liveSocial) => checkpoint.Planning is not { } planning || planning.World.MatchesStatusLinks(planning.Input.Actor.Seat, liveProgress, liveSocial);
 
     private static void WriteRoutine(BinaryWriter writer, CampusRoutineCheckpoint routine)
     {
@@ -196,7 +195,7 @@ internal static class CampusAutonomyCheckpointFormat
 
     private static CampusRoutineCheckpoint ReadRoutine(BinaryReader reader)
     {
-        return new(ReadSeat(reader), ReadPlan(reader), reader.ReadBoolean())
+        return new CampusRoutineCheckpoint(ReadSeat(reader), ReadPlan(reader), reader.ReadBoolean())
         {
             Active = reader.ReadBoolean(),
             GatheringIndex = ReadNullable(reader, ReadInt),
@@ -209,7 +208,7 @@ internal static class CampusAutonomyCheckpointFormat
             ContactTarget = ReadNullable(reader, ReadSeat),
             Points = ReadList(reader, ReadVector),
             MotionActionId = reader.ReadInt32(),
-            Stage = ReadEnum<Autonomy.RoutineStage>(reader),
+            Stage = ReadEnum<CampusAutonomy.RoutineStage>(reader),
             NextRoom = reader.ReadInt32(),
             ExitFrame = ReadOptional(reader, static input => input.ReadString()),
             Until = ReadTime(reader),
@@ -263,33 +262,30 @@ internal static class CampusAutonomyCheckpointFormat
         WriteNullable(writer, gathering.GatherPhase, static (output, phase) => output.Write((int)phase));
     }
 
-    private static CampusGatheringCheckpoint ReadGathering(BinaryReader reader)
+    private static CampusGatheringCheckpoint ReadGathering(BinaryReader reader) => new(reader.ReadInt32(), ReadSeat(reader), reader.ReadInt32(), ReadSeats(reader))
     {
-        return new(reader.ReadInt32(), ReadSeat(reader), reader.ReadInt32(), ReadSeats(reader))
-        {
-            Group = ReadOptional(reader, ReadGroup),
-            Failed = reader.ReadBoolean(),
-            ManualPlayerFollowsInitiator = reader.ReadBoolean(),
-            ManualSpecialDoorTrip = reader.ReadBoolean(),
-            DeferredFollowCommand = ReadNullable(reader, ReadCommand),
-            FollowRoomWalkStarted = reader.ReadBoolean(),
-            WaitingForChoice = reader.ReadBoolean(),
-            PlayerChoice = ReadNullable(reader, ReadInt),
-            GroupSpeechUntil = ReadTime(reader),
-            GroupReplyStarted = reader.ReadBoolean(),
-            WaitingToGather = reader.ReadBoolean(),
-            GroupTravelComplete = reader.ReadBoolean(),
-            WaitingForPlayerGroupProposal = reader.ReadBoolean(),
-            PlayerGroupCallUntil = ReadNullable(reader, ReadTime),
-            GroupReplySeat = ReadNullable(reader, ReadSeat),
-            PlayerGroupTravelDeadline = ReadNullable(reader, ReadTime),
-            VisitUntil = ReadTime(reader),
-            VisitReturnPoses = ReadOptional(reader, ReadVisitPoses),
-            EncounterGroup = ReadOptional(reader, ReadEncounterGathering),
-            Outing = ReadOptional(reader, ReadOuting),
-            GatherPhase = ReadNullable(reader, ReadEnum<Autonomy.NpcGatherPhase>)
-        };
-    }
+        Group = ReadOptional(reader, ReadGroup),
+        Failed = reader.ReadBoolean(),
+        ManualPlayerFollowsInitiator = reader.ReadBoolean(),
+        ManualSpecialDoorTrip = reader.ReadBoolean(),
+        DeferredFollowCommand = ReadNullable(reader, ReadCommand),
+        FollowRoomWalkStarted = reader.ReadBoolean(),
+        WaitingForChoice = reader.ReadBoolean(),
+        PlayerChoice = ReadNullable(reader, ReadInt),
+        GroupSpeechUntil = ReadTime(reader),
+        GroupReplyStarted = reader.ReadBoolean(),
+        WaitingToGather = reader.ReadBoolean(),
+        GroupTravelComplete = reader.ReadBoolean(),
+        WaitingForPlayerGroupProposal = reader.ReadBoolean(),
+        PlayerGroupCallUntil = ReadNullable(reader, ReadTime),
+        GroupReplySeat = ReadNullable(reader, ReadSeat),
+        PlayerGroupTravelDeadline = ReadNullable(reader, ReadTime),
+        VisitUntil = ReadTime(reader),
+        VisitReturnPoses = ReadOptional(reader, ReadVisitPoses),
+        EncounterGroup = ReadOptional(reader, ReadEncounterGathering),
+        Outing = ReadOptional(reader, ReadOuting),
+        GatherPhase = ReadNullable(reader, ReadEnum<CampusAutonomy.NpcGatherPhase>)
+    };
 
     private static void WriteOuting(BinaryWriter writer, CampusOutingCheckpoint outing)
     {
@@ -301,15 +297,7 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(outing.Until);
     }
 
-    private static CampusOutingCheckpoint ReadOuting(BinaryReader reader)
-    {
-        return new(ReadTime(reader), ReadSeats(reader), ReadEnum<Autonomy.NpcOutingPhase>(reader))
-        {
-            ReadinessLatched = reader.ReadBoolean(),
-            HomeDeparted = reader.ReadBoolean(),
-            Until = ReadTime(reader)
-        };
-    }
+    private static CampusOutingCheckpoint ReadOuting(BinaryReader reader) => new(ReadTime(reader), ReadSeats(reader), ReadEnum<CampusAutonomy.NpcOutingPhase>(reader)) { ReadinessLatched = reader.ReadBoolean(), HomeDeparted = reader.ReadBoolean(), Until = ReadTime(reader) };
 
     private static void WriteEncounterGathering(BinaryWriter writer, CampusEncounterGatheringCheckpoint encounter)
     {
@@ -323,17 +311,7 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(encounter.Holding);
     }
 
-    private static CampusEncounterGatheringCheckpoint ReadEncounterGathering(BinaryReader reader)
-    {
-        return new(ReadEnum<Autonomy.EncounterGroupRoute>(reader), ReadEnum<Autonomy.EncounterGroupPhase>(reader), ReadList(reader, ReadEncounter, ClassData.SeatCount))
-        {
-            UpdatedTask = ReadOptional(reader, ReadGroup),
-            ReplySeat = ReadNullable(reader, ReadSeat),
-            LeaderTurn = ReadOptional(reader, ReadTurn),
-            FacingUntil = ReadTime(reader),
-            Holding = reader.ReadBoolean()
-        };
-    }
+    private static CampusEncounterGatheringCheckpoint ReadEncounterGathering(BinaryReader reader) => new(ReadEnum<CampusAutonomy.EncounterGroupRoute>(reader), ReadEnum<CampusAutonomy.EncounterGroupPhase>(reader), ReadList(reader, ReadEncounter, ClassData.SeatCount)) { UpdatedTask = ReadOptional(reader, ReadGroup), ReplySeat = ReadNullable(reader, ReadSeat), LeaderTurn = ReadOptional(reader, ReadTurn), FacingUntil = ReadTime(reader), Holding = reader.ReadBoolean() };
 
     private static void WritePublicContact(BinaryWriter writer, CampusPublicContactCheckpoint contact)
     {
@@ -350,19 +328,7 @@ internal static class CampusAutonomyCheckpointFormat
         WriteQuaternion(writer, contact.TurnTo);
     }
 
-    private static CampusPublicContactCheckpoint ReadPublicContact(BinaryReader reader)
-    {
-        return new(reader.ReadInt32(), ReadSeat(reader), reader.ReadInt32(), reader.ReadInt32())
-        {
-            PendingMover = ReadNullable(reader, ReadInt),
-            RecipientInitialized = reader.ReadBoolean(),
-            WaitMilliseconds = ReadTime(reader),
-            TurnProgress = ReadFloat(reader),
-            TurnRate = ReadFloat(reader),
-            TurnFrom = ReadQuaternion(reader),
-            TurnTo = ReadQuaternion(reader)
-        };
-    }
+    private static CampusPublicContactCheckpoint ReadPublicContact(BinaryReader reader) => new(reader.ReadInt32(), ReadSeat(reader), reader.ReadInt32(), reader.ReadInt32()) { PendingMover = ReadNullable(reader, ReadInt), RecipientInitialized = reader.ReadBoolean(), WaitMilliseconds = ReadTime(reader), TurnProgress = ReadFloat(reader), TurnRate = ReadFloat(reader), TurnFrom = ReadQuaternion(reader), TurnTo = ReadQuaternion(reader) };
 
     private static void WriteGroupApproach(BinaryWriter writer, CampusGroupApproachCheckpoint approach)
     {
@@ -372,12 +338,9 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(approach.PlayerMovementStarted);
     }
 
-    private static CampusGroupApproachCheckpoint ReadGroupApproach(BinaryReader reader)
-    {
-        return new(ReadEncounter(reader), reader.ReadInt32(), ReadNullable(reader, ReadInt), reader.ReadBoolean());
-    }
+    private static CampusGroupApproachCheckpoint ReadGroupApproach(BinaryReader reader) => new(ReadEncounter(reader), reader.ReadInt32(), ReadNullable(reader, ReadInt), reader.ReadBoolean());
 
-    private static void WriteOrdinaryLink(BinaryWriter writer, Autonomy.OrdinaryLinkState link)
+    private static void WriteOrdinaryLink(BinaryWriter writer, CampusAutonomy.OrdinaryLinkState link)
     {
         writer.Write(link.Task);
         writer.Write(link.ActualTask);
@@ -390,23 +353,12 @@ internal static class CampusAutonomyCheckpointFormat
         WriteNullable(writer, link.EntryWaypoint, WriteVector);
     }
 
-    private static Autonomy.OrdinaryLinkState ReadOrdinaryLink(BinaryReader reader)
+    private static CampusAutonomy.OrdinaryLinkState ReadOrdinaryLink(BinaryReader reader) => new()
     {
-        return new()
-        {
-            Task = (int)ReadEnum<Autonomy.OrdinaryLinkTask>(reader),
-            ActualTask = (int)ReadEnum<Autonomy.OrdinaryLinkTask>(reader),
-            Destination = reader.ReadInt32(),
-            ControllerTarget = ReadNullable(reader, ReadSeat),
-            Initialized = reader.ReadBoolean(),
-            PendingInitialization = reader.ReadBoolean(),
-            FacingMilliseconds = ReadTime(reader),
-            Turn = ReadOptional(reader, ReadTurn),
-            EntryWaypoint = ReadNullable(reader, ReadVector)
-        };
-    }
+        Task = (int)ReadEnum<CampusAutonomy.OrdinaryLinkTask>(reader), ActualTask = (int)ReadEnum<CampusAutonomy.OrdinaryLinkTask>(reader), Destination = reader.ReadInt32(), ControllerTarget = ReadNullable(reader, ReadSeat), Initialized = reader.ReadBoolean(), PendingInitialization = reader.ReadBoolean(), FacingMilliseconds = ReadTime(reader), Turn = ReadOptional(reader, ReadTurn), EntryWaypoint = ReadNullable(reader, ReadVector)
+    };
 
-    private static void WriteTurn(BinaryWriter writer, Autonomy.LookOnlyTurn turn)
+    private static void WriteTurn(BinaryWriter writer, CampusAutonomy.LookOnlyTurn turn)
     {
         WriteQuaternion(writer, turn.From);
         WriteQuaternion(writer, turn.To);
@@ -414,12 +366,9 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(turn.Progress);
     }
 
-    private static Autonomy.LookOnlyTurn ReadTurn(BinaryReader reader)
-    {
-        return new(ReadQuaternion(reader), ReadQuaternion(reader), ReadFloat(reader)) { Progress = ReadFloat(reader) };
-    }
+    private static CampusAutonomy.LookOnlyTurn ReadTurn(BinaryReader reader) => new(ReadQuaternion(reader), ReadQuaternion(reader), ReadFloat(reader)) { Progress = ReadFloat(reader) };
 
-    private static void WriteFightObservation(BinaryWriter writer, Autonomy.PublicFightObservation observation)
+    private static void WriteFightObservation(BinaryWriter writer, CampusAutonomy.PublicFightObservation observation)
     {
         writer.Write(observation.LastClock);
         writer.Write(observation.ReactsToEncounter);
@@ -432,21 +381,9 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(observation.PoseActive);
     }
 
-    private static Autonomy.PublicFightObservation ReadFightObservation(BinaryReader reader)
-    {
-        return new(ReadTime(reader), reader.ReadBoolean())
-        {
-            MovementLimitMs = reader.ReadInt32(),
-            MovementElapsedMs = ReadTime(reader),
-            WaitingElapsedMs = ReadTime(reader),
-            Initialized = reader.ReadBoolean(),
-            MovementExpired = reader.ReadBoolean(),
-            ReactInitially = reader.ReadBoolean(),
-            PoseActive = reader.ReadBoolean()
-        };
-    }
+    private static CampusAutonomy.PublicFightObservation ReadFightObservation(BinaryReader reader) => new(ReadTime(reader), reader.ReadBoolean()) { MovementLimitMs = reader.ReadInt32(), MovementElapsedMs = ReadTime(reader), WaitingElapsedMs = ReadTime(reader), Initialized = reader.ReadBoolean(), MovementExpired = reader.ReadBoolean(), ReactInitially = reader.ReadBoolean(), PoseActive = reader.ReadBoolean() };
 
-    private static void WriteIdleGreetingPose(BinaryWriter writer, Autonomy.IdleGreetingPose pose)
+    private static void WriteIdleGreetingPose(BinaryWriter writer, CampusAutonomy.IdleGreetingPose pose)
     {
         writer.Write(pose.LastSuccessfulPoseRoom);
         writer.Write((int)pose.Phase);
@@ -455,17 +392,7 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(pose.ReactionMilliseconds);
     }
 
-    private static Autonomy.IdleGreetingPose ReadIdleGreetingPose(BinaryReader reader)
-    {
-        return new()
-        {
-            LastSuccessfulPoseRoom = reader.ReadInt32(),
-            Phase = ReadIdlePosePhase(reader),
-            Started = ReadTime(reader),
-            Until = ReadTime(reader),
-            ReactionMilliseconds = ReadTime(reader)
-        };
-    }
+    private static CampusAutonomy.IdleGreetingPose ReadIdleGreetingPose(BinaryReader reader) => new() { LastSuccessfulPoseRoom = reader.ReadInt32(), Phase = ReadIdlePosePhase(reader), Started = ReadTime(reader), Until = ReadTime(reader), ReactionMilliseconds = ReadTime(reader) };
 
     private static void WriteDoorTrip(BinaryWriter writer, SpecialDoorTrip trip)
     {
@@ -474,44 +401,32 @@ internal static class CampusAutonomyCheckpointFormat
         WriteOutcome(writer, trip.Outcome);
     }
 
-    private static SpecialDoorTrip ReadDoorTrip(BinaryReader reader)
-    {
-        return new(ReadRoom(reader), ReadSeat(reader), ReadOutcome(reader));
-    }
+    private static SpecialDoorTrip ReadDoorTrip(BinaryReader reader) => new(ReadRoom(reader), ReadSeat(reader), ReadOutcome(reader));
 
-    private static void WritePromisedDate(BinaryWriter writer, Autonomy.PromisedDateActivity date)
+    private static void WritePromisedDate(BinaryWriter writer, CampusAutonomy.PromisedDateActivity date)
     {
         writer.Write(date.Companion);
         writer.Write(date.ActivityOutcomeTier);
         writer.Write(date.Returning);
     }
 
-    private static Autonomy.PromisedDateActivity ReadPromisedDate(BinaryReader reader)
-    {
-        return new(ReadSeat(reader)) { ActivityOutcomeTier = reader.ReadInt32(), Returning = reader.ReadBoolean() };
-    }
+    private static CampusAutonomy.PromisedDateActivity ReadPromisedDate(BinaryReader reader) => new(ReadSeat(reader)) { ActivityOutcomeTier = reader.ReadInt32(), Returning = reader.ReadBoolean() };
 
-    private static void WriteEncounterRoles(BinaryWriter writer, Autonomy.EncounterRoleFlags roles)
+    private static void WriteEncounterRoles(BinaryWriter writer, CampusAutonomy.EncounterRoleFlags roles)
     {
         writer.Write(roles.Aggressor);
         writer.Write(roles.Reluctant);
     }
 
-    private static Autonomy.EncounterRoleFlags ReadEncounterRoles(BinaryReader reader)
-    {
-        return new(reader.ReadBoolean(), reader.ReadBoolean());
-    }
+    private static CampusAutonomy.EncounterRoleFlags ReadEncounterRoles(BinaryReader reader) => new(reader.ReadBoolean(), reader.ReadBoolean());
 
-    private static void WriteEncounterContinuation(BinaryWriter writer, Autonomy.EncounterContinuation continuation)
+    private static void WriteEncounterContinuation(BinaryWriter writer, CampusAutonomy.EncounterContinuation continuation)
     {
         writer.Write(continuation.WinnerSeat);
         writer.Write(continuation.OtherSeat);
     }
 
-    private static Autonomy.EncounterContinuation ReadEncounterContinuation(BinaryReader reader)
-    {
-        return new(ReadSeat(reader), ReadSeat(reader));
-    }
+    private static CampusAutonomy.EncounterContinuation ReadEncounterContinuation(BinaryReader reader) => new(ReadSeat(reader), ReadSeat(reader));
 
     private static void WriteReactionCooldown(BinaryWriter writer, NpcReactionCooldown cooldown)
     {
@@ -520,10 +435,7 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(cooldown.ElapsedMilliseconds);
     }
 
-    private static NpcReactionCooldown ReadReactionCooldown(BinaryReader reader)
-    {
-        return new(ReadSeat(reader), ReadEnum<NpcReactionCategory>(reader), ReadTime(reader));
-    }
+    private static NpcReactionCooldown ReadReactionCooldown(BinaryReader reader) => new(ReadSeat(reader), ReadEnum<NpcReactionCategory>(reader), ReadTime(reader));
 
     private static void WriteReactionMemory(BinaryWriter writer, NpcReactionMemory memory)
     {
@@ -533,41 +445,29 @@ internal static class CampusAutonomyCheckpointFormat
         WriteNullable(writer, memory.Partner, WriteInt);
     }
 
-    private static NpcReactionMemory ReadReactionMemory(BinaryReader reader)
-    {
-        return new(ReadSeat(reader), ReadSeat(reader), ReadEnum<NpcReactionCategory>(reader), ReadNullable(reader, ReadInt));
-    }
+    private static NpcReactionMemory ReadReactionMemory(BinaryReader reader) => new(ReadSeat(reader), ReadSeat(reader), ReadEnum<NpcReactionCategory>(reader), ReadNullable(reader, ReadInt));
 
-    private static void WriteVisitPoses(BinaryWriter writer, Autonomy.TemporaryVisitPose[] poses)
+    private static void WriteVisitPoses(BinaryWriter writer, CampusAutonomy.TemporaryVisitPose[] poses)
     {
         WriteList(writer, poses, WriteVisitPose);
     }
 
-    private static Autonomy.TemporaryVisitPose[] ReadVisitPoses(BinaryReader reader)
-    {
-        return ReadList(reader, ReadVisitPose, ClassData.SeatCount);
-    }
+    private static CampusAutonomy.TemporaryVisitPose[] ReadVisitPoses(BinaryReader reader) => ReadList(reader, ReadVisitPose, ClassData.SeatCount);
 
-    private static void WriteVisitPose(BinaryWriter writer, Autonomy.TemporaryVisitPose visit)
+    private static void WriteVisitPose(BinaryWriter writer, CampusAutonomy.TemporaryVisitPose visit)
     {
         writer.Write(visit.Seat);
         WritePose(writer, visit.Pose);
     }
 
-    private static Autonomy.TemporaryVisitPose ReadVisitPose(BinaryReader reader)
-    {
-        return new(ReadSeat(reader), ReadPose(reader));
-    }
+    private static CampusAutonomy.TemporaryVisitPose ReadVisitPose(BinaryReader reader) => new(ReadSeat(reader), ReadPose(reader));
 
     private static void WriteSeats(BinaryWriter writer, int[] seats)
     {
         WriteList(writer, seats, WriteInt);
     }
 
-    private static int[] ReadSeats(BinaryReader reader)
-    {
-        return ReadList(reader, ReadSeat, ClassData.SeatCount);
-    }
+    private static int[] ReadSeats(BinaryReader reader) => ReadList(reader, ReadSeat, ClassData.SeatCount);
 
     private static void WriteQuaternion(BinaryWriter writer, Quaternion rotation)
     {
@@ -577,10 +477,7 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(rotation.W);
     }
 
-    private static Quaternion ReadQuaternion(BinaryReader reader)
-    {
-        return new(ReadFloat(reader), ReadFloat(reader), ReadFloat(reader), ReadFloat(reader));
-    }
+    private static Quaternion ReadQuaternion(BinaryReader reader) => new(ReadFloat(reader), ReadFloat(reader), ReadFloat(reader), ReadFloat(reader));
 
     private static void WriteCampusPeriod(BinaryWriter writer, CampusPeriod period)
     {
@@ -613,13 +510,13 @@ internal static class CampusAutonomyCheckpointFormat
 
     private static void ValidateReferences(CampusAutonomyCheckpoint checkpoint)
     {
-        if (checkpoint.PlanningOrder.Distinct().Count() != checkpoint.PlanningOrder.Length ||
-            checkpoint.Planning is { } planning && (checkpoint.PlanningOrder.Length == 0 || checkpoint.PlanningOrder[0] != planning.Input.Actor.Seat))
+        if (checkpoint.PlanningOrder.Distinct().Count() != checkpoint.PlanningOrder.Length || (checkpoint.Planning is { } planning && (checkpoint.PlanningOrder.Length == 0 || checkpoint.PlanningOrder[0] != planning.Input.Actor.Seat)))
             throw new InvalidDataException("The pending NPC plan does not match its scheduling order.");
 
         int gatheringCount = checkpoint.Gatherings.Length;
         var activeSeats = new HashSet<int>();
-        foreach (var routine in checkpoint.Routines)
+
+        foreach (CampusRoutineCheckpoint routine in checkpoint.Routines)
         {
             if (routine.GatheringIndex is { } group && (uint)group >= gatheringCount)
                 throw new InvalidDataException("An autonomy routine references a missing gathering.");
@@ -630,22 +527,28 @@ internal static class CampusAutonomyCheckpointFormat
 
         int routineCount = checkpoint.Routines.Length;
         var contactInitiators = new HashSet<int>();
-        foreach (var contact in checkpoint.PublicContacts)
-            if ((uint)contact.InitiatorRoutine >= routineCount || contact.PendingMover is { } mover && (uint)mover >= routineCount || !contactInitiators.Add(contact.InitiatorRoutine))
+
+        foreach (CampusPublicContactCheckpoint contact in checkpoint.PublicContacts)
+        {
+            if ((uint)contact.InitiatorRoutine >= routineCount || (contact.PendingMover is { } mover && (uint)mover >= routineCount) || !contactInitiators.Add(contact.InitiatorRoutine))
                 throw new InvalidDataException("An autonomy contact references an invalid routine.");
+        }
 
         var approachInitiators = new HashSet<int>();
-        foreach (var approach in checkpoint.EncounterApproaches)
+
+        foreach (CampusGroupApproachCheckpoint approach in checkpoint.EncounterApproaches)
         {
-            if ((uint)approach.InitiatorRoutine >= routineCount || approach.RecipientRoutine is { } recipient && (uint)recipient >= routineCount)
+            if ((uint)approach.InitiatorRoutine >= routineCount || (approach.RecipientRoutine is { } recipient && (uint)recipient >= routineCount))
                 throw new InvalidDataException("An autonomy approach references a missing routine.");
 
             if (!approachInitiators.Add(checkpoint.Routines[approach.InitiatorRoutine].Seat))
                 throw new InvalidDataException("More than one autonomy approach for an actor.");
         }
 
-        foreach (var gathering in checkpoint.Gatherings)
+        foreach (CampusGatheringCheckpoint gathering in checkpoint.Gatherings)
+        {
             if (gathering is { Group: null, EncounterGroup: not null })
                 throw new InvalidDataException("An encounter gathering has no group task.");
+        }
     }
 }

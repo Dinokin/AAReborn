@@ -16,6 +16,7 @@ public partial class CampusPopulation : Node3D
     internal const int RosterAnimationPriority = 1;
     private readonly Dictionary<int, AvatarRequest> _avatarRequests = [];
     private readonly Dictionary<int, CampusAvatar?> _avatars = [];
+    private readonly CampusMotion.FrameRequest[] _frames = new CampusMotion.FrameRequest[GameSession.SeatCount];
 
     private readonly HashSet<int> _manualIdleActors = [];
     private readonly Dictionary<int, float> _standingPhases = [];
@@ -117,9 +118,18 @@ public partial class CampusPopulation : Node3D
         var elapsedMilliseconds = (uint)_animationTimeRemainder;
         _animationTimeRemainder -= elapsedMilliseconds;
 
-        // The activity scheduler poses the roster before the separate native KYS pass.
+        var count = 0;
+
         for (var seat = 0; seat < GameSession.SeatCount; seat++)
-            AnimationAvatar(seat, presentation.PlayerAvatar)?.AdvanceBodyMotion(elapsedMilliseconds);
+        {
+            if (AnimationAvatar(seat, presentation.PlayerAvatar) is { } avatar)
+                _frames[count++] = avatar.PrepareBodyMotion(elapsedMilliseconds);
+        }
+
+        CampusMotion.Submit(_frames.AsSpan(0, count));
+
+        for (var seat = 0; seat < GameSession.SeatCount; seat++)
+            AnimationAvatar(seat, presentation.PlayerAvatar)?.UpdateHead();
 
         for (var seat = 0; seat < GameSession.SeatCount; seat++)
             AnimationAvatar(seat, presentation.PlayerAvatar)?.AdvanceHairMotion(elapsedMilliseconds);

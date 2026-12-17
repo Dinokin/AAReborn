@@ -84,10 +84,7 @@ internal sealed partial class AauModuleSession
                 PublishCard(context, actor);
             }
 
-            AauValue Read(Invocation context, AauValue[] operands)
-            {
-                return new(GetActor(context, operands)?.ReadCardAttribute(attribute) ?? -1);
-            }
+            AauValue Read(Invocation context, AauValue[] operands) => new(GetActor(context, operands)?.ReadCardAttribute(attribute) ?? -1);
         }
 
         void Counter(AauActionOpcode write, AauIntegerOpcode read, MemberStatusCounter counter, int missing)
@@ -100,10 +97,7 @@ internal sealed partial class AauModuleSession
                 GetActor(context, p)?.Status.SetCounter(counter, p[1].Integer);
             }
 
-            AauValue Get(Invocation context, AauValue[] p)
-            {
-                return new(GetActor(context, p)?.Status.Counter(counter) ?? missing);
-            }
+            AauValue Get(Invocation context, AauValue[] p) => new(GetActor(context, p)?.Status.Counter(counter) ?? missing);
         }
 
         void PairCounter(AauActionOpcode set, AauIntegerOpcode get, AauIntegerOpcode total, EncounterCounterKind kind)
@@ -126,10 +120,7 @@ internal sealed partial class AauModuleSession
                 context.Session._game.PublishModuleCharacter(actor.Seat, actor.ChangeCardText(member, field, operands[1].String));
             }
 
-            AauValue Read(Invocation context, AauValue[] operands)
-            {
-                return new(GetActor(context, operands) is { } actor ? RosterCard.ReadModuleText(actor.Card, field) : "");
-            }
+            AauValue Read(Invocation context, AauValue[] operands) => new(GetActor(context, operands) is { } actor ? RosterCard.ReadModuleText(actor.Card, field) : "");
         }
 
         void Item(AauActionOpcode set, AauStringOpcode get, CreatorItem item)
@@ -146,10 +137,7 @@ internal sealed partial class AauModuleSession
                 PublishCard(context, actor);
             }
 
-            AauValue Read(Invocation context, AauValue[] operands)
-            {
-                return new(GetActor(context, operands)?.ItemStorageName(item) ?? "");
-            }
+            AauValue Read(Invocation context, AauValue[] operands) => new(GetActor(context, operands)?.ItemStorageName(item) ?? "");
         }
 
         void Partner(AauActionOpcode set, AauStringOpcode get, int slot)
@@ -162,10 +150,7 @@ internal sealed partial class AauModuleSession
                 GetActor(context, operands)?.Status.SetEncounterPartner(slot, NativeClassProgress.NormalizePartnerName(operands[1].String) ?? "");
             }
 
-            AauValue Read(Invocation context, AauValue[] operands)
-            {
-                return new(GetActor(context, operands) is { } actor ? actor.Status.EncounterPartner(slot) ?? "" : "-");
-            }
+            AauValue Read(Invocation context, AauValue[] operands) => new(GetActor(context, operands) is { } actor ? actor.Status.EncounterPartner(slot) ?? "" : "-");
         }
     }
 
@@ -182,14 +167,12 @@ internal sealed partial class AauModuleSession
         };
     }
 
-    private static Actor? GetActor(Invocation context, AauValue[] operands)
-    {
-        return context.Session._game.Social.ActorAt(operands[0].Integer);
-    }
+    private static Actor? GetActor(Invocation context, AauValue[] operands) => context.Session._game.Social.ActorAt(operands[0].Integer);
 
     private static void PublishCard(Invocation context, Actor actor)
     {
-        var game = context.Session._game;
+        GameSession game = context.Session._game;
+
         if (game.ModuleMemberAt(actor.Seat) is not { } member)
             return;
 
@@ -202,6 +185,7 @@ internal sealed partial class AauModuleSession
     private static void SetPairCount(Invocation context, AauValue[] operands, EncounterCounterKind kind)
     {
         int target = operands[1].Integer;
+
         if (context.Session._game.Social.ActorAt(target) != null)
             GetActor(context, operands)?.Status.SetEncounterCounter(kind, operands[2].Integer, target);
     }
@@ -209,21 +193,23 @@ internal sealed partial class AauModuleSession
     private static AauValue PairCount(Invocation context, AauValue[] operands, EncounterCounterKind kind)
     {
         int target = operands[1].Integer;
-        return new(context.Session._game.Social.ActorAt(target) == null ? 0 : GetActor(context, operands)?.Status.EncounterCounter(kind, target) ?? 0);
+
+        return new AauValue(context.Session._game.Social.ActorAt(target) == null ? 0 : GetActor(context, operands)?.Status.EncounterCounter(kind, target) ?? 0);
     }
 
     private static AauValue TotalCount(Invocation context, AauValue[] operands, EncounterCounterKind kind)
     {
         if (GetActor(context, operands) is not { } actor)
-            return new(0);
+            return new AauValue(0);
 
-        int total = 0;
-        for (int seat = 0; seat < GameSession.SeatCount; seat++)
+        var total = 0;
+
+        for (var seat = 0; seat < GameSession.SeatCount; seat++)
         {
             if (seat != actor.Seat && context.Session._game.Social.ActorAt(seat) != null)
                 total = unchecked(total + actor.Status.EncounterCounter(kind, seat));
         }
 
-        return new(total);
+        return new AauValue(total);
     }
 }

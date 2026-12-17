@@ -14,11 +14,13 @@ internal static class OriginalScheduledMessages
         if (OriginalTableFormat.ReadLines(table).ElementAtOrDefault(messageRow) is not { } line)
             yield break;
 
-        int start = 0;
+        var start = 0;
         int separator;
+
         while ((separator = line.IndexOf('\t', start)) >= 0)
         {
             yield return line[start..separator];
+
             start = separator + 1;
         }
 

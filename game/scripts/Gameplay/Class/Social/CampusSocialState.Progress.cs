@@ -6,10 +6,12 @@ internal sealed partial class CampusSocialState
     {
         var members = new Dictionary<Guid, MemberProgress>();
         var rosterSeats = classDetails.Roster.ToDictionary(entry => entry.Key, entry => entry.Value.CharacterId);
-        foreach (var (seat, identity) in rosterSeats)
+
+        foreach ((int seat, Guid identity) in rosterSeats)
         {
             var relationships = new Dictionary<Guid, RelationProgress>();
-            foreach (var (target, targetIdentity) in rosterSeats)
+
+            foreach ((int target, Guid targetIdentity) in rosterSeats)
             {
                 if (target != seat)
                     relationships.Add(targetIdentity, _relationships[(seat, target)].Snapshot());
@@ -18,7 +20,7 @@ internal sealed partial class CampusSocialState
             members.Add(identity, _actors[seat].Snapshot(relationships, rosterSeats, seat == planningSeat ? initialStatus : null));
         }
 
-        return new(InitialDay, NewcomerSeats.ToArray(), members, rosterSeats);
+        return new ClassProgress(InitialDay, NewcomerSeats.ToArray(), members, rosterSeats);
     }
 
     internal sealed partial class Actor
@@ -27,36 +29,33 @@ internal sealed partial class CampusSocialState
         {
             var opinions = new Dictionary<Guid, OpinionProgress>();
             var lovers = new Dictionary<Guid, LoverProgress>();
-            foreach (var (target, identity) in rosterSeats)
+
+            foreach ((int target, Guid identity) in rosterSeats)
             {
                 if (target == Seat)
                     continue;
 
                 opinions.Add(identity, OpinionEntry(target)?.Copy() ?? OpinionProgress.Initial());
-                var lover = ReadLoverProgress(target);
+                LoverProgress lover = ReadLoverProgress(target);
+
                 if (lover.Flag != 0 || lover.DayWord != 0)
                     lovers.Add(identity, lover);
             }
 
-            return new(Mood.Snapshot(), (initialStatus ?? Status).Snapshot())
-            {
-                Relationships = relationships,
-                Opinions = opinions,
-                Lovers = lovers
-            };
+            return new MemberProgress(Mood.Snapshot(), (initialStatus ?? Status).Snapshot()) { Relationships = relationships, Opinions = opinions, Lovers = lovers };
         }
 
-        private LoverProgress ReadLoverProgress(int target)
-        {
-            return _lovers.GetValueOrDefault(target);
-        }
+        private LoverProgress ReadLoverProgress(int target) => _lovers.GetValueOrDefault(target);
 
         private static Dictionary<int, OpinionProgress> RestoreOpinions(Dictionary<Guid, OpinionProgress> saved, Dictionary<Guid, int> seatsByCharacter)
         {
             var restored = new Dictionary<int, OpinionProgress>();
-            foreach (var (identity, opinion) in saved)
+
+            foreach ((Guid identity, OpinionProgress opinion) in saved)
+            {
                 if (seatsByCharacter.TryGetValue(identity, out int seat))
                     restored.Add(seat, opinion);
+            }
 
             return restored;
         }

@@ -23,5 +23,4 @@ internal sealed partial class CampusConversationLines
 
         return ReadDialogueRow(speakerSeat, resultRowIndex, null);
     }
-
 }

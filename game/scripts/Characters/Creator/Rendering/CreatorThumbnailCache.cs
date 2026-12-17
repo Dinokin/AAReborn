@@ -1,8 +1,9 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Storage.Cards;
+using Godot;
 
 namespace AAReborn.Characters.Creator.Rendering;
 
@@ -28,12 +29,15 @@ internal sealed class CreatorThumbnailCache
     internal static string Key(string catalogField, CreatorCatalog.Choice choice, int gender, int patternSlot)
     {
         catalogField = CreatorCatalog.ThumbnailField(catalogField);
-        string identity = choice.FileName is null ? choice.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"file/{choice.FileName}";
+        string identity = choice.FileName is null ? choice.Id.ToString(CultureInfo.InvariantCulture) : $"file/{choice.FileName}";
+
         if (choice.EmbeddedTexture is { } embedded)
             identity += $"/{CreatorAssetDependency.Hash(embedded.Bytes)}";
+
         if (choice.TanMasks is { } masks)
-            foreach (var mask in masks)
+            foreach (CreatorCatalog.TanMask mask in masks)
                 identity += mask.Embedded is null ? "/" + mask.Path : "/" + mask.Path + "/" + CreatorAssetDependency.Hash(mask.Embedded.Bytes);
+
         string variant = catalogField switch
         {
             "hair0" or "hair1" or "hair2" or "hair3" => "/hair-closeup-v1",
@@ -45,7 +49,9 @@ internal sealed class CreatorThumbnailCache
             "eyeTexture" when choice.FileName is not null => "/external-v2",
             _ => ""
         };
+
         string recipeIdentity = $"{Recipe}/{catalogField}/{identity}/{gender}" + variant;
+
         if (catalogField is "face" or "irisShape" or "eyeTexture" or "eyeHighlight" or "eyebrow" or "glasses" or "eyelid" or "upperLash" or "lowerLash" or "lipColor")
             recipeIdentity += "/closeup-v1";
 
@@ -62,8 +68,8 @@ internal sealed class CreatorThumbnailCache
             // RenderSize is logical pixels; FitWindow scales captures with the window.
             // A valid preview from another resolution is reusable, including 240px at 1080p.
             var image = new Image();
-            if (image.LoadPngFromBuffer(file.Png) != Error.Ok ||
-                image.IsEmpty() || image.GetWidth() != image.GetHeight())
+
+            if (image.LoadPngFromBuffer(file.Png) != Error.Ok || image.IsEmpty() || image.GetWidth() != image.GetHeight())
             {
                 image.Dispose();
 
@@ -82,9 +88,10 @@ internal sealed class CreatorThumbnailCache
             if (dependencies.Length == 0)
                 return false;
 
-            foreach (var dependency in dependencies)
+            foreach (CreatorAssetDependency dependency in dependencies)
             {
-                var query = (dependency.Kind, dependency.Pack, dependency.Member);
+                (string Kind, string Pack, string Member) query = (dependency.Kind, dependency.Pack, dependency.Member);
+
                 if (!validated.TryGetValue(query, out string? checksum))
                 {
                     checksum = CreatorAssetDependency.Hash(Assets.Instance.ReadCreatorDependency(dependency));
@@ -101,18 +108,15 @@ internal sealed class CreatorThumbnailCache
 
     internal Texture2D? ReadMemory(string key, Dictionary<(string Kind, string Pack, string Member), string> validated)
     {
-        if (!_memory.TryGetValue(key, out var cachedTexture))
-        {
+        if (!_memory.TryGetValue(key, out (Texture2D Texture, CreatorAssetDependency[] Dependencies) cachedTexture))
             return null;
-        }
 
-        foreach (var dependency in cachedTexture.Dependencies)
+        foreach (CreatorAssetDependency dependency in cachedTexture.Dependencies)
         {
-            var query = (dependency.Kind, dependency.Pack, dependency.Member);
+            (string Kind, string Pack, string Member) query = (dependency.Kind, dependency.Pack, dependency.Member);
+
             if (!validated.TryGetValue(query, out string? checksum) || checksum != dependency.Checksum)
-            {
                 return null;
-            }
         }
 
         Touch(key);
@@ -120,15 +124,13 @@ internal sealed class CreatorThumbnailCache
         return cachedTexture.Texture;
     }
 
-    internal string FilePath(string key)
-    {
-        return _storage.FilePath(key);
-    }
+    internal string FilePath(string key) => _storage.FilePath(key);
 
     internal void Remember(string key, Texture2D texture, CreatorAssetDependency[] dependencies)
     {
         Touch(key);
         _memory[key] = (texture, dependencies);
+
         while (_recent.Count > MaximumMemoryEntries)
         {
             string oldestKey = _recent.First!.Value;

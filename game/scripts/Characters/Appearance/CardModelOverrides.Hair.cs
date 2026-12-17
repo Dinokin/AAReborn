@@ -11,8 +11,5 @@ internal sealed partial class CardModelOverrides
 {
     internal ImmutableDictionary<int, ImmutableArray<AauExtraHair>>? EditedExtraHair { get; set; }
 
-    internal IReadOnlyList<AauExtraHair> ExtraHair(int kind)
-    {
-        return EditedExtraHair is { } edits && edits.TryGetValue(kind, out var layers) ? layers : _metadata.ExtraHair(kind);
-    }
+    internal IReadOnlyList<AauExtraHair> ExtraHair(int kind) => EditedExtraHair is { } edits && edits.TryGetValue(kind, out ImmutableArray<AauExtraHair> layers) ? layers : _metadata.ExtraHair(kind);
 }

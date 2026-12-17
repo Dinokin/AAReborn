@@ -612,11 +612,7 @@ public partial class PoserScreen
         if (reconnectJoints)
             rig.Physics.ReconnectNativeJoints();
 
-        foreach (MmdSkirtCloth skirt in rig.Skirts)
-        {
-            skirt.StageCollisionMask = PoserObjectPhysics.ObjectLayer;
-            skirt.SetRunning(running);
-        }
+        performer.Actor.Garment.SetRunning(running);
     }
 
     private void HoldAfterPhysics(Performer performer)
@@ -669,8 +665,7 @@ public partial class PoserScreen
         else
             ResetPose();
 
-        foreach (MmdSkirtCloth skirt in rig.Skirts)
-            skirt.ResetPose();
+        performer.Actor.Garment.ResetPose();
 
         void ResetPose()
         {

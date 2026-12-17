@@ -22,25 +22,33 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
     private const int FirstSpecialDoorRoom = 45;
     private const int LastSpecialDoorRoom = 52;
 
-    internal static bool IsSpecialDoor(int destination)
-    {
-        return destination is >= FirstSpecialDoorRoom and <= LastSpecialDoorRoom;
-    }
+    internal const double EffortChoiceTimeoutSeconds = 10;
+    private Action<int>? _effort;
+    private double _effortElapsed;
+    private CampusSocialOutcome? _homeActivity;
+    private CampusEncounterRequest? _homeEncounter;
+    private CampusSocialOutcome? _skipClass;
+
+    internal StationDeparture? Departure { get; private set; }
+
+    internal StationDeparture? Outing { get; private set; }
+
+    internal int? PromisedDateOutcome { get; private set; }
+
+    internal CampusGroupInvitation? IncomingGroup { get; private set; }
+
+    internal CampusSocialOutcome SkipClassActivity => _skipClass!;
+
+    internal static bool IsSpecialDoor(int destination) => destination is >= FirstSpecialDoorRoom and <= LastSpecialDoorRoom;
 
     internal static CampusEncounterRequest ArriveAtSpecialDoor(SpecialDoorTrip trip, int player, CampusPeriodClock clock, bool timed)
     {
         clock.ChargeConversation(trip.Outcome, timed);
 
-        return new((int)CampusAction.SpecialDoorEncounter, player, trip.Follower, trip.Destination, CampusEncounterRoute.Invitation) { ModuleRoute = trip.Outcome.ModuleRoute };
+        return new CampusEncounterRequest((int)CampusAction.SpecialDoorEncounter, player, trip.Follower, trip.Destination, CampusEncounterRoute.Invitation) { ModuleRoute = trip.Outcome.ModuleRoute };
     }
 
-    internal static bool AdvanceAfterOuting(DayOfWeek weekday, CampusPeriod period)
-    {
-        return weekday != DayOfWeek.Sunday && period != CampusPeriod.Evening;
-    }
-
-    internal const double EffortChoiceTimeoutSeconds = 10;
-    private double _effortElapsed;
+    internal static bool AdvanceAfterOuting(DayOfWeek weekday, CampusPeriod period) => weekday != DayOfWeek.Sunday && period != CampusPeriod.Evening;
 
     internal void BeginEffortPrompt()
     {
@@ -53,37 +61,8 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
 
         return _effortElapsed >= EffortChoiceTimeoutSeconds ? CampusEffortChoice.WorkNormally : null;
     }
-    private Action<int>? _effort;
-    private CampusSocialOutcome? _homeActivity;
-    private CampusSocialOutcome? _skipClass;
-    private CampusEncounterRequest? _homeEncounter;
 
-    internal StationDeparture? Departure
-    {
-        get; private set;
-    }
-    internal StationDeparture? Outing
-    {
-        get; private set;
-    }
-    internal int? PromisedDateOutcome
-    {
-        get; private set;
-    }
-    internal CampusGroupInvitation? IncomingGroup
-    {
-        get; private set;
-    }
-
-    internal CampusPlayerActivitiesCheckpoint CaptureCheckpoint()
-    {
-        return new(Departure, PromisedDateOutcome)
-        {
-            HomeActivity = _homeActivity,
-            SkipClass = _skipClass,
-            HomeEncounter = _homeEncounter
-        };
-    }
+    internal CampusPlayerActivitiesCheckpoint CaptureCheckpoint() => new(Departure, PromisedDateOutcome) { HomeActivity = _homeActivity, SkipClass = _skipClass, HomeEncounter = _homeEncounter };
 
     internal void RestoreCheckpoint(CampusPlayerActivitiesCheckpoint checkpoint)
     {
@@ -96,7 +75,7 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
 
     internal void OpenGroupInvitation(CampusGroupTask group)
     {
-        IncomingGroup = new(group);
+        IncomingGroup = new CampusGroupInvitation(group);
     }
 
     internal void CloseGroupInvitation()
@@ -104,10 +83,7 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
         IncomingGroup = null;
     }
 
-    internal bool CanPardonGroupInvitation(int player)
-    {
-        return social.HasTrait(player, CampusConversationSession.DeafInterruptionTrait);
-    }
+    internal bool CanPardonGroupInvitation(int player) => social.HasTrait(player, CampusConversationSession.DeafInterruptionTrait);
 
     internal void RememberActivity(CampusSocialOutcome outcome)
     {
@@ -116,24 +92,22 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
             case CampusAction.StudyAtHomeWithEncounter:
             case CampusAction.LewdReward:
                 _homeActivity = outcome;
+
                 break;
             case >= CampusAction.SkipClass and <= CampusAction.SkipClassSurpriseEncounter:
                 _skipClass = outcome;
-                break;
-            default:
+
                 break;
         }
     }
 
     internal CampusSocialOutcome TakeHomeActivity()
     {
-        var outcome = _homeActivity!;
+        CampusSocialOutcome outcome = _homeActivity!;
         _homeActivity = null;
 
         return outcome;
     }
-
-    internal CampusSocialOutcome SkipClassActivity => _skipClass!;
 
     internal void ClearSkipClass()
     {
@@ -147,16 +121,13 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
 
     internal StationDeparture? TakeDeparture()
     {
-        var departure = Departure;
+        StationDeparture? departure = Departure;
         Departure = null;
 
         return departure;
     }
 
-    internal StationDeparture? CancelOutingDeparture(int initiator)
-    {
-        return Departure is { } departure && departure.Initiator == initiator && CampusGroupRules.IsOuting(departure.ActionId) ? TakeDeparture() : null;
-    }
+    internal StationDeparture? CancelOutingDeparture(int initiator) => Departure is { } departure && departure.Initiator == initiator && CampusGroupRules.IsOuting(departure.ActionId) ? TakeDeparture() : null;
 
     internal void BeginOuting(StationDeparture outing)
     {
@@ -171,11 +142,9 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
     internal CampusOutingResult? ResolveOuting(StationDeparture outing, ClassData details, CampusPeriod period)
     {
         bool group = outing.ActionId >= (int)CampusAction.GroupHaveFun;
-        int? tier = group
-            ? social.CompletePlayerGroupOuting(outing.ActionId, outing.Initiator, outing.Participants, details, period)
-            : social.CompletePlayerOuting(outing.ActionId, outing.Initiator, outing.Participants[0], details, period);
+        int? tier = group ? social.CompletePlayerGroupOuting(outing.ActionId, outing.Initiator, outing.Participants, details, period) : social.CompletePlayerOuting(outing.ActionId, outing.Initiator, outing.Participants[0], details, period);
 
-        return tier.HasValue ? new(tier.Value, group) : null;
+        return tier.HasValue ? new CampusOutingResult(tier.Value, group) : null;
     }
 
     internal bool ResolvePromisedDate(StationDeparture outing, CampusAutonomy autonomy)
@@ -205,10 +174,7 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
         PromisedDateOutcome = null;
     }
 
-    internal int? ResolveHomeStudy(StationDeparture outing, int choice)
-    {
-        return social.ApplyPairedActivity((int)CampusAction.StudyAtHome, outing.Initiator, outing.Participants[0], CampusRandom.Draw, choice);
-    }
+    internal int? ResolveHomeStudy(StationDeparture outing, int choice) => social.ApplyPairedActivity((int)CampusAction.StudyAtHome, outing.Initiator, outing.Participants[0], CampusRandom.Draw, choice);
 
     internal void RememberHomeEncounter(CampusEncounterRequest request)
     {
@@ -222,7 +188,7 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
 
         _homeEncounter = null;
 
-        return new(request.ActionId, request.InitiatorSeat, [request.RecipientSeat]);
+        return new StationDeparture(request.ActionId, request.InitiatorSeat, [request.RecipientSeat]);
     }
 
     internal void RequestEffort(Action<int> resolve)
@@ -237,7 +203,7 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
 
     internal void ChooseEffort(int choice)
     {
-        var resolve = _effort;
+        Action<int>? resolve = _effort;
         _effort = null;
         resolve?.Invoke(choice);
     }

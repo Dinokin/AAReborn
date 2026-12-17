@@ -26,11 +26,7 @@ internal sealed class CampusManualFight(CampusSocialState social, CampusSocialOu
         InProgress = false;
     }
 
-    internal bool CanInterrupt(int selected, int other)
-    {
-        return InProgress && Winner is null &&
-            (outcome.InitiatorSeat == selected && outcome.RecipientSeat == other || outcome.InitiatorSeat == other && outcome.RecipientSeat == selected);
-    }
+    internal bool CanInterrupt(int selected, int other) => InProgress && Winner is null && ((outcome.InitiatorSeat == selected && outcome.RecipientSeat == other) || (outcome.InitiatorSeat == other && outcome.RecipientSeat == selected));
 
     internal void Cancel()
     {
@@ -43,6 +39,7 @@ internal sealed class CampusManualFight(CampusSocialState social, CampusSocialOu
             return;
 
         _conversationEnded = true;
+
         if (ReferenceEquals(social.ActorAt(outcome.InitiatorSeat), _initiator) && ReferenceEquals(social.ActorAt(outcome.RecipientSeat), _recipient))
             social.Modules?.EndConversationPair(outcome.InitiatorSeat, outcome.RecipientSeat, outcome.Action);
     }

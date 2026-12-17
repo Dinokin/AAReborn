@@ -1,9 +1,9 @@
-using Godot;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering;
+using Godot;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
 
@@ -14,14 +14,12 @@ internal static class EncounterProps
     internal static Node3D? Build(string member, CharacterLightingBinding lighting)
     {
         if (Assets.Instance.ReadMember(Models, member) is not { } modelBytes)
-        {
             return null;
-        }
 
-        var model = Assets.Instance.ReadModel(modelBytes);
+        XxModel model = Assets.Instance.ReadModel(modelBytes);
         CampusRoomGeometry geometry = null!;
         geometry = new CampusRoomGeometry(model, null, CreateMaterial);
-        var root = geometry.Build();
+        Node3D root = geometry.Build();
         var binding = new CharacterLighting { Name = "CharacterLighting" };
         binding.Configure(lighting);
         root.AddChild(binding);
@@ -44,6 +42,6 @@ internal static class EncounterProps
         float rotation = Mathf.DegToRad(placement.YawDegrees);
         var basis = new Basis(Vector3.Up, rotation);
 
-        return new(basis, placement.Position);
+        return new Transform3D(basis, placement.Position);
     }
 }

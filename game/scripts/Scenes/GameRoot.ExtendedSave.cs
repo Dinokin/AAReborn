@@ -1,5 +1,4 @@
 using AAReborn.AssetLoading;
-using Godot;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
@@ -7,38 +6,25 @@ using AAReborn.Settings;
 using AAReborn.Ui;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Menus;
+using Godot;
 
 namespace AAReborn.Scenes;
 
 public partial class GameRoot
 {
-    private enum SaveTrigger
-    {
-        BedroomButton,
-        Quicksave,
-        Autosave,
-    }
-
-    private sealed record SaveRequest(BedroomScreen Bedroom, CampusScreen? Campus, CampusPeriod? Period, SaveTrigger Trigger)
-    {
-        internal bool Confirmed { get; init; }
-    }
-
     private readonly NotificationLog _notifications = new();
     private SaveRequest? _overwriteSave;
-    private SaveRequest? _pendingQuicksave;
     private SaveRequest? _pendingAutosave;
+    private SaveRequest? _pendingQuicksave;
     private bool _saveCallbackScheduled;
 
     private bool HandleQuicksave(InputEvent input)
     {
-        if (input is not InputEventKey { Pressed: false, Echo: false } key || GameCameraShortcuts.Code(key) != Key.F3 ||
-            _bedroom is not { } bedroom || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
-        {
+        if (input is not InputEventKey { Pressed: false, Echo: false } key || GameCameraShortcuts.Code(key) != Key.F3 || _bedroom is not { } bedroom || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
             return false;
-        }
 
         var request = new SaveRequest(bedroom, _campus, _campus?.Period, SaveTrigger.Quicksave);
+
         if (CanSaveRequestedMoment(request))
             _pendingQuicksave = request;
 
@@ -47,8 +33,7 @@ public partial class GameRoot
 
     private void SaveOnPeriodChange(CampusPeriod period)
     {
-        _pendingAutosave = _bedroom is { } bedroom && ExtendedSaveOptions.ShouldAutosave(period)
-            ? new(bedroom, _campus, period, SaveTrigger.Autosave) : null;
+        _pendingAutosave = _bedroom is { } bedroom && ExtendedSaveOptions.ShouldAutosave(period) ? new SaveRequest(bedroom, _campus, period, SaveTrigger.Autosave) : null;
     }
 
     private void SchedulePendingSaves()
@@ -63,14 +48,14 @@ public partial class GameRoot
     private void ProcessPendingSaves()
     {
         _saveCallbackScheduled = false;
+
         if (_pendingQuicksave is { } quicksave)
         {
             _pendingQuicksave = null;
+
             if (MatchesSaveMoment(quicksave) && CanSaveRequestedMoment(quicksave))
-            {
                 if (SaveClass(quicksave) == Error.Ok && _pendingAutosave is { } simultaneous && MatchesSaveMoment(simultaneous))
                     _pendingAutosave = null;
-            }
         }
 
         if (_pendingAutosave is not { Period: { } period } autosave)
@@ -87,19 +72,12 @@ public partial class GameRoot
             _pendingAutosave = null;
     }
 
-    private bool MatchesSaveMoment(SaveRequest request)
-    {
-        return ReferenceEquals(request.Bedroom, _bedroom) && ReferenceEquals(request.Campus, _campus) &&
-            (request.Campus is { } campus ? campus.Period == request.Period : request.Period != CampusPeriod.Home || GameSession.Instance.CanSleep);
-    }
+    private bool MatchesSaveMoment(SaveRequest request) => ReferenceEquals(request.Bedroom, _bedroom) && ReferenceEquals(request.Campus, _campus) && (request.Campus is { } campus ? campus.Period == request.Period : request.Period != CampusPeriod.Home || GameSession.Instance.CanSleep);
 
     private bool CanSaveRequestedMoment(SaveRequest request)
     {
-        if (_fade.Visible || _settings is not null || _classScreen is not null || _roster is not null || _exitPrompt.Visible ||
-            GetNodeOrNull<AcceptDialog>("SaveError")?.Visible == true)
-        {
+        if (_fade.Visible || _settings is not null || _classScreen is not null || _roster is not null || _exitPrompt.Visible || GetNodeOrNull<AcceptDialog>("SaveError")?.Visible == true)
             return false;
-        }
 
         return request.Campus is { } campus ? campus.CanSaveSnapshot() : request.Bedroom.IsVisibleInTree() && request.Bedroom.CanProcess();
     }
@@ -114,18 +92,20 @@ public partial class GameRoot
     private void SaveBedroom()
     {
         if (_bedroom is { } bedroom)
-            SaveClass(new(bedroom, null, null, SaveTrigger.BedroomButton));
+            SaveClass(new SaveRequest(bedroom, null, null, SaveTrigger.BedroomButton));
     }
 
     private void ConfirmSaveOverwrite()
     {
-        var request = _overwriteSave;
+        SaveRequest? request = _overwriteSave;
         _overwriteSave = null;
         DismissPrompt();
+
         if (request is null || !MatchesSaveMoment(request))
             return;
 
         request = request with { Confirmed = true };
+
         if (request.Trigger == SaveTrigger.BedroomButton)
             SaveClass(request);
         else
@@ -134,7 +114,8 @@ public partial class GameRoot
 
     private Error SaveClass(SaveRequest request)
     {
-        var saveError = GameSession.Instance.SaveActive(request.Confirmed);
+        Error saveError = GameSession.Instance.SaveActive(request.Confirmed);
+
         if (saveError == Error.Busy)
             return saveError;
 
@@ -152,9 +133,7 @@ public partial class GameRoot
 
         if (saveError != Error.Ok)
         {
-            string message = saveError == Error.AlreadyExists
-                ? "This class name is already in use. Save manually to confirm replacing the existing save."
-                : $"Could not save this class. {ErrorDescription(saveError)}.";
+            string message = saveError == Error.AlreadyExists ? "This class name is already in use. Save manually to confirm replacing the existing save." : $"Could not save this class. {ErrorDescription(saveError)}.";
             ShowSaveError(message);
         }
         else if (request.Trigger == SaveTrigger.BedroomButton)
@@ -169,5 +148,17 @@ public partial class GameRoot
         }
 
         return saveError;
+    }
+
+    private enum SaveTrigger
+    {
+        BedroomButton,
+        Quicksave,
+        Autosave
+    }
+
+    private sealed record SaveRequest(BedroomScreen Bedroom, CampusScreen? Campus, CampusPeriod? Period, SaveTrigger Trigger)
+    {
+        internal bool Confirmed { get; init; }
     }
 }

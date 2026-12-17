@@ -1,7 +1,7 @@
 using AAReborn.Characters;
-using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Campus;
@@ -17,7 +17,7 @@ internal enum CampusPeriod
     ClubActivity = 7,
     Evening = 8,
     Home = 9,
-    Exam = 11,
+    Exam = 11
 }
 
 internal sealed record CampusSundayArrival(ClassData Details, CampusPeriod Period, Func<IEnumerable<int>>? ReadPresentSeats = null);
@@ -41,56 +41,43 @@ internal static class CampusSchedule
     private const int FirstGroupCostAction = 116;
     private const int SecondGroupCostAction = (int)CampusAction.GroupEncounter;
     private const int GroupCommandCostOffset = 48;
-    private static readonly int[] ClubRooms =
-    [
-        (int)CampusRoom.AthleticField,
-        (int)CampusRoom.Pool,
-        (int)CampusRoom.BallSportsFacility,
-        (int)CampusRoom.Gymnasium,
-        (int)CampusRoom.MartialArtsHall,
-        (int)CampusRoom.ArtRoom,
-        (int)CampusRoom.JapaneseStyleRoom,
-        (int)CampusRoom.MultipurposeRoom
-    ];
+
+    private static readonly int[] ClubRooms = [(int)CampusRoom.AthleticField, (int)CampusRoom.Pool, (int)CampusRoom.BallSportsFacility, (int)CampusRoom.Gymnasium, (int)CampusRoom.MartialArtsHall, (int)CampusRoom.ArtRoom, (int)CampusRoom.JapaneseStyleRoom, (int)CampusRoom.MultipurposeRoom];
 
     internal static bool SundayWantsToArrive(int actorSeat, CampusSocialState social, Func<int> draw, CampusSundayArrival context)
     {
         // 55DE30 reads native 6C4; the social actor maps serialized sociability at 69B.
-        var member = context.Details.Roster[actorSeat];
+        RosterMember member = context.Details.Roster[actorSeat];
+
         if (member.NativeCard is null)
-        {
             return false;
-        }
 
         int sociability = social.Sociability(actorSeat);
         ReadOnlySpan<int> rates = [10, 25, 40, 55, 70];
-        if ((uint)sociability >= rates.Length)
-        {
-            return false;
-        }
 
-        if (SundayLottery(
-            rates[sociability],
-            draw))
-        {
+        if ((uint)sociability >= rates.Length)
+            return false;
+
+        if (SundayLottery(rates[sociability], draw))
             return true;
-        }
 
         if (context.ReadPresentSeats is null)
-        {
             return false;
-        }
-        bool hasCompany = false;
-        int arrivalTicketCount = 0;
+
+        var hasCompany = false;
+        var arrivalTicketCount = 0;
+
         foreach (int presentSeat in context.ReadPresentSeats())
         {
             hasCompany = true;
+
             arrivalTicketCount += social.RelationshipLevel(actorSeat, presentSeat, SundayLoveAxis) switch
             {
                 SundayHighRelationshipLevel => SundayStrongLoveTickets,
                 SundayMiddleRelationshipLevel => SundayModerateLoveTickets,
                 _ => 0
             };
+
             arrivalTicketCount += social.RelationshipLevel(actorSeat, presentSeat, SundayLikeAxis) switch
             {
                 SundayHighRelationshipLevel => SundayStrongLikeTickets,
@@ -98,30 +85,20 @@ internal static class CampusSchedule
                 _ => 0
             };
         }
+
         if (!hasCompany)
             return false;
 
-        if (arrivalTicketCount >= SundayArrivalLotteryTickets || SundayLottery(
-            arrivalTicketCount,
-            draw))
-        {
+        if (arrivalTicketCount >= SundayArrivalLotteryTickets || SundayLottery(arrivalTicketCount, draw))
             return true;
-        }
 
         // 5199A0 checks either date-promise vector; this third roll is morning-only.
-        return context.Period == CampusPeriod.BeforeClass &&
-            context.Details.Roster.Keys.Any(
-                datePartnerSeat => social.HasDatePromise(actorSeat, datePartnerSeat)) && SundayLottery(
-                    SundayDateArrivalChance,
-                    draw);
+        return context.Period == CampusPeriod.BeforeClass && context.Details.Roster.Keys.Any(datePartnerSeat => social.HasDatePromise(actorSeat, datePartnerSeat)) && SundayLottery(SundayDateArrivalChance, draw);
     }
 
     private static bool SundayLottery(int chance, Func<int> draw)
     {
-        var tickets = Enumerable.Range(0, SundayArrivalLotteryTickets)
-            .Select(
-                ticketIndex => ticketIndex < chance)
-            .ToArray();
+        bool[] tickets = Enumerable.Range(0, SundayArrivalLotteryTickets).Select(ticketIndex => ticketIndex < chance).ToArray();
         CampusRandom.Shuffle(tickets, draw);
 
         int ticket = draw() % SundayArrivalLotteryTickets;
@@ -136,7 +113,7 @@ internal static class CampusSchedule
             CampusPeriod.BeforeClass => CampusPeriod.Lunch,
             CampusPeriod.Lunch => CampusPeriod.BeforeClubs,
             CampusPeriod.BeforeClubs or CampusPeriod.Evening or CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or CampusPeriod.ClubActivity or CampusPeriod.Home or CampusPeriod.Exam => CampusPeriod.Evening,
-            _ => throw new ArgumentOutOfRangeException(nameof(period)),
+            _ => throw new ArgumentOutOfRangeException(nameof(period))
         };
     }
 
@@ -148,7 +125,7 @@ internal static class CampusSchedule
             >= FirstShiftedCostAction and <= (int)CampusAction.FollowMe => action - 1,
             (int)CampusAction.SpecialDoorEncounter => SpecialDoorCommandCostRow,
             FirstGroupCostAction or SecondGroupCostAction => action - GroupCommandCostOffset,
-            _ => -1,
+            _ => -1
         };
 
         return (uint)costRow < costs.Count ? costs[costRow] : null;
@@ -156,20 +133,15 @@ internal static class CampusSchedule
 
     internal static int ClubRoomId(int actorSeat, ClassData details)
     {
-        if (!details.Roster.TryGetValue(actorSeat, out var member) || (uint)member.Club >= details.Clubs.Count)
-        {
+        if (!details.Roster.TryGetValue(actorSeat, out RosterMember? member) || (uint)member.Club >= details.Clubs.Count)
             return ClubRooms[0];
-        }
 
         int clubCategory = details.Clubs[member.Club].Category;
 
         return (uint)clubCategory < ClubRooms.Length ? ClubRooms[clubCategory] : ClubRooms[0];
     }
 
-    internal static bool IsFreeTime(CampusPeriod period)
-    {
-        return period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs or CampusPeriod.Evening;
-    }
+    internal static bool IsFreeTime(CampusPeriod period) => period is CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs or CampusPeriod.Evening;
 
     // The original day counter rolls over every 42 days. Every second Saturday has an exam.
     internal static CampusPeriod NextPeriod(CampusPeriod period, DayOfWeek weekday, int day, bool playerAbsent = false)
@@ -181,17 +153,12 @@ internal static class CampusSchedule
             (CampusPeriod.Homeroom, DayOfWeek.Saturday) when IsExamDay(weekday, day) => CampusPeriod.Exam,
             (CampusPeriod.Lunch, DayOfWeek.Saturday) => CampusPeriod.ClubActivity,
             (CampusPeriod.Exam, _) => CampusPeriod.Evening,
-            (CampusPeriod.BeforeClass or CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Lunch or
-                CampusPeriod.AfternoonLessons or CampusPeriod.BeforeClubs or CampusPeriod.ClubActivity or CampusPeriod.Evening or CampusPeriod.Home,
-                DayOfWeek.Sunday or DayOfWeek.Monday or DayOfWeek.Tuesday or DayOfWeek.Wednesday or DayOfWeek.Thursday or DayOfWeek.Friday or DayOfWeek.Saturday) => period + 1,
-            _ => period + 1,
+            (CampusPeriod.BeforeClass or CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Lunch or CampusPeriod.AfternoonLessons or CampusPeriod.BeforeClubs or CampusPeriod.ClubActivity or CampusPeriod.Evening or CampusPeriod.Home, DayOfWeek.Sunday or DayOfWeek.Monday or DayOfWeek.Tuesday or DayOfWeek.Wednesday or DayOfWeek.Thursday or DayOfWeek.Friday or DayOfWeek.Saturday) => period + 1,
+            _ => period + 1
         };
     }
 
-    internal static bool IsExamDay(DayOfWeek weekday, int cycleDay)
-    {
-        return weekday == DayOfWeek.Saturday && cycleDay % ExamIntervalDays == 0;
-    }
+    internal static bool IsExamDay(DayOfWeek weekday, int cycleDay) => weekday == DayOfWeek.Saturday && cycleDay % ExamIntervalDays == 0;
 
     internal static int? ActivityRoomId(CampusPeriod period, ClassData details, RosterMember player)
     {
@@ -203,13 +170,11 @@ internal static class CampusSchedule
                 DayOfWeek.Tuesday or DayOfWeek.Thursday => (int)CampusRoom.Pool,
                 DayOfWeek.Wednesday => (int)CampusRoom.Gymnasium,
                 DayOfWeek.Sunday or DayOfWeek.Monday or DayOfWeek.Friday or DayOfWeek.Saturday => (int)CampusRoom.AthleticField,
-                _ => (int)CampusRoom.AthleticField,
+                _ => (int)CampusRoom.AthleticField
             },
-            CampusPeriod.ClubActivity when player.Club >= 0 && player.Club < details.Clubs.Count &&
-                details.Clubs[player.Club].Category is >= 0 and < ClubCategoryCount => ClubRooms[details.Clubs[player.Club].Category],
-            CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs or CampusPeriod.ClubActivity or
-                CampusPeriod.Evening or CampusPeriod.Home => null,
-            _ => null,
+            CampusPeriod.ClubActivity when player.Club >= 0 && player.Club < details.Clubs.Count && details.Clubs[player.Club].Category is >= 0 and < ClubCategoryCount => ClubRooms[details.Clubs[player.Club].Category],
+            CampusPeriod.BeforeClass or CampusPeriod.Lunch or CampusPeriod.BeforeClubs or CampusPeriod.ClubActivity or CampusPeriod.Evening or CampusPeriod.Home => null,
+            _ => null
         };
     }
 }

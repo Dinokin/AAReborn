@@ -1,3 +1,4 @@
+using AAReborn.Characters;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
@@ -9,27 +10,25 @@ namespace AAReborn.Gameplay.AI;
 internal sealed partial class NpcPlanner
 {
     private const int MeetingRoomGenderExemptionTrait = 28;
-    private enum DeferralChoice
-    {
-        MeetLater,
-        NeverMind,
-        FollowMe
-    }
 
     internal int? SelectFollowResponseRoom(int currentRoom, int gender, bool allowPrivate, Func<int, int> occupants)
     {
         var choices = new List<int>();
-        for (int room = 0; room < CampusRoomId.PublicRoomCount; room++)
+
+        for (var room = 0; room < CampusRoomId.PublicRoomCount; room++)
         {
             if (room == currentRoom || (CampusRoom)room is CampusRoom.Infirmary or CampusRoom.CampusRoute or CampusRoom.Station || occupants(room) != 0)
                 continue;
+
             bool privateRoom = (CampusRoom)room is >= CampusRoom.MaleLockerRoom and <= CampusRoom.FemaleShower or CampusRoom.MaleRestroom or CampusRoom.FemaleRestroom;
+
             if (privateRoom && (!allowPrivate || CampusIntrusionReactionRules.WrongGenderRoom(room, gender)))
                 continue;
 
             const int privateRoomWeight = 5;
             int copies = privateRoom ? privateRoomWeight : 1;
-            for (int copy = 0; copy < copies; copy++)
+
+            for (var copy = 0; copy < copies; copy++)
                 choices.Add(room);
         }
 
@@ -40,8 +39,7 @@ internal sealed partial class NpcPlanner
 
     internal NpcPlan CheckOrdinaryContact(NpcPlan plan, int actor, ContactEnvironment environment, ref byte deferralCount)
     {
-        if (plan.OrdinaryGroup is not { } group || plan.TargetSeat is not { } target ||
-            _contactChecks.Length == 0 || Factor(_contactChecks, environment.CheckRow, group) != 0)
+        if (plan.OrdinaryGroup is not { } group || plan.TargetSeat is not { } target || _contactChecks.Length == 0 || Factor(_contactChecks, environment.CheckRow, group) != 0)
             return plan;
 
         // 4E64A0 applies the defer marker before the action-specific multiplier.
@@ -74,64 +72,49 @@ internal sealed partial class NpcPlanner
             CampusAction.MurderNotice => 44,
             CampusAction.UnpromptedEncounter => 45,
             CampusAction.SpecialDoorEncounter => 46,
-            _ => -1,
+            _ => -1
         };
+
         bool multiplyDeferral = deferralCount != 0;
         int sociability = Math.Clamp(environment.Social.Sociability(actor), 0, PlannerMaximumSociability);
-        var choices = Enum.GetValues<DeferralChoice>().Select(WeightChoice);
+        IEnumerable<ChoiceWeight> choices = Enum.GetValues<DeferralChoice>().Select(WeightChoice);
         var choice = (DeferralChoice)Pick(choices, drawWhenEmpty: true, fallback: (int)DeferralChoice.MeetLater);
         var command = new CampusDeferredCommand(plan.Action, plan.AboutSeat, group);
+
         if (choice == DeferralChoice.FollowMe)
         {
             deferralCount = unchecked((byte)(deferralCount + 1));
 
-            return plan with
-            {
-                Action = (int)CampusAction.FollowMe,
-                AboutSeat = null,
-                DisplacedCommand = command
-            };
+            return plan with { Action = (int)CampusAction.FollowMe, AboutSeat = null, DisplacedCommand = command };
         }
 
         deferralCount = 0;
         int room = choice == DeferralChoice.MeetLater ? SelectMeetingRoom(command, actor, target, environment) : -1;
 
-        return room >= 0
-            ? plan with
-            {
-                Action = (int)CampusAction.MeetLater,
-                AboutSeat = null,
-                DisplacedCommand = command,
-                OrderRoom = room
-            }
-            : plan with
-            {
-                Action = (int)CampusAction.NeverMind,
-                AboutSeat = null
-            };
+        return room >= 0 ? plan with { Action = (int)CampusAction.MeetLater, AboutSeat = null, DisplacedCommand = command, OrderRoom = room } : plan with { Action = (int)CampusAction.NeverMind, AboutSeat = null };
 
         ChoiceWeight WeightChoice(DeferralChoice candidate)
         {
-            int column = (int)candidate;
-            double weight = (double)Factor(_deferralWeights, 0, column) * Factor(_deferralWeights, group + 1, column) *
-                Factor(_deferralWeights, 14 + sociability, column);
+            var column = (int)candidate;
+            double weight = (double)Factor(_deferralWeights, 0, column) * Factor(_deferralWeights, group + 1, column) * Factor(_deferralWeights, 14 + sociability, column);
+
             if (multiplyDeferral)
                 weight *= Factor(_deferralWeights, 19, column);
+
             if (actionRow >= 0)
                 weight *= Factor(_deferralWeights, actionRow, column);
 
-            return new(column, CampusAiMath.RoundWeight(weight));
+            return new ChoiceWeight(column, CampusAiMath.RoundWeight(weight));
         }
     }
 
-    internal readonly record struct ContactEnvironment(int CheckRow, CampusPeriod Period, ClassData Class, CampusSocialState Social);
-
     private int SelectMeetingRoom(CampusDeferredCommand command, int actor, int target, ContactEnvironment environment)
     {
-        var member = environment.Class.Roster[actor];
+        RosterMember member = environment.Class.Roster[actor];
         bool teacher = actor == GameSession.TeacherSeat;
         int genderRow = 1 + member.Gender * 2 + environment.Class.Roster[target].Gender;
         int clubCategory = (uint)member.Club < environment.Class.Clubs.Count ? environment.Class.Clubs[member.Club].Category : 0;
+
         int actionRow = (CampusAction)command.Action switch
         {
             >= CampusAction.HaveFun and <= CampusAction.GoToKaraoke => 19,
@@ -140,8 +123,9 @@ internal sealed partial class NpcPlanner
             CampusAction.DoClubActivity => 22 + clubCategory,
             CampusAction.RecruitToClub => 30 + clubCategory,
             CampusAction.SpecialDoorEncounter => teacher ? 38 : 39,
-            _ => -1,
+            _ => -1
         };
+
         bool applyGender = !environment.Social.HasTrait(actor, MeetingRoomGenderExemptionTrait);
         bool applyPeriod = environment.Period is CampusPeriod.BeforeClass or CampusPeriod.Lunch;
 
@@ -150,18 +134,22 @@ internal sealed partial class NpcPlanner
         ChoiceWeight WeightRoom(int room)
         {
             double weight = Factor(_meetingRoomWeights, 0, room);
+
             if (applyGender)
                 weight *= Factor(_meetingRoomWeights, genderRow, room);
+
             if (teacher)
                 weight *= Factor(_meetingRoomWeights, 5, room);
 
             weight *= Factor(_meetingRoomWeights, command.Group + 6, room);
+
             if (actionRow >= 0)
                 weight *= Factor(_meetingRoomWeights, actionRow, room);
+
             if (applyPeriod)
                 weight *= Factor(_meetingRoomWeights, 40, room);
 
-            return new(room, CampusAiMath.RoundWeight(weight));
+            return new ChoiceWeight(room, CampusAiMath.RoundWeight(weight));
         }
     }
 
@@ -169,4 +157,13 @@ internal sealed partial class NpcPlanner
     {
         return coefficientRows.All(row => (uint)row >= table.Length || (uint)column >= table[row].Length || table[row][column] > 0);
     }
+
+    private enum DeferralChoice
+    {
+        MeetLater,
+        NeverMind,
+        FollowMe
+    }
+
+    internal readonly record struct ContactEnvironment(int CheckRow, CampusPeriod Period, ClassData Class, CampusSocialState Social);
 }

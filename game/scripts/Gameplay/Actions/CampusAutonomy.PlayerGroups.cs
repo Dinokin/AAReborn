@@ -8,69 +8,50 @@ internal sealed partial class CampusAutonomy
 {
     private const int PlayerGroupProposalRowOffset = 14;
     private const double PlayerGroupTravelDeadlineSeconds = 30;
-    internal Func<double>? PlayerGroupCall
-    {
-        get; set;
-    }
 
-    internal CampusGroupTask? PreparePlayerGroup(
-        int groupActionId,
-        int proposalRoom,
-        CampusPeriod period,
-        int? aboutSeat = null)
+    internal Func<double>? PlayerGroupCall { get; set; }
+
+    internal CampusGroupTask? PreparePlayerGroup(int groupActionId, int proposalRoom, CampusPeriod period, int? aboutSeat = null)
     {
         int player = _class.PlayerSeat;
         var available = new List<NpcCandidate>();
+
         foreach (int candidateSeat in _world.Locations.Keys)
         {
-            if (_world.Location(candidateSeat) is { } location && (location.Room == proposalRoom || groupActionId == (int)CampusAction.GatherAround) &&
-                CanJoinPlayerGroup(candidateSeat))
+            if (_world.Location(candidateSeat) is { } location && (location.Room == proposalRoom || groupActionId == (int)CampusAction.GatherAround) && CanJoinPlayerGroup(candidateSeat))
             {
                 var candidate = new NpcCandidate(candidateSeat, location.Room);
                 available.Add(candidate);
             }
         }
 
-        var group = CampusGroupRules.Begin(new(groupActionId, new(player, proposalRoom), period, aboutSeat), available, GroupContext, includeManualPlayer: false);
+        CampusGroupTask? group = CampusGroupRules.Begin(new CampusGroupProposal(groupActionId, new NpcCandidate(player, proposalRoom), period, aboutSeat), available, GroupContext, false);
+
         if (group is { ActionId: EncounterGroupAction, Participants.Count: > 0 })
-        {
-            group = group with
-            {
-                Encounters = SelectEncounterGroupPairs(group, proposalRoom)
-            };
-        }
+            group = group with { Encounters = SelectEncounterGroupPairs(group, proposalRoom) };
 
         return group;
     }
 
     private bool CanJoinPlayerGroup(int candidateSeat)
     {
-        var activity = ReadAiActivity(candidateSeat);
-        if (activity.CanBeContacted == false || activity.IsEncounterActive || activity.PreserveActivity || activity.InteractionLocked || activity.HasGroupEncounterPairContext ||
-            activity.ActionId is GroupExcludedSpecialDoorEncounterAction or GroupExcludedPromisedDateAction || _manualInteractionSeats.Contains(candidateSeat))
-        {
+        CampusAiActivity activity = ReadAiActivity(candidateSeat);
+
+        if (activity.CanBeContacted == false || activity.IsEncounterActive || activity.PreserveActivity || activity.InteractionLocked || activity.HasGroupEncounterPairContext || activity.ActionId is GroupExcludedSpecialDoorEncounterAction or GroupExcludedPromisedDateAction || _manualInteractionSeats.Contains(candidateSeat))
             return false;
-        }
 
         // 5A8F50 permits normal room movement. A scheduled interaction still reserves both its actors.
-        if (_routines.TryGetValue(candidateSeat, out var routine) && routine.Plan.Action != (int)CampusAction.None)
-        {
+        if (_routines.TryGetValue(candidateSeat, out Routine? routine) && routine.Plan.Action != (int)CampusAction.None)
             return false;
-        }
 
-        return !_routines.Values.Any(
-            otherRoutine => otherRoutine.Plan.TargetSeat == candidateSeat);
+        return !_routines.Values.Any(otherRoutine => otherRoutine.Plan.TargetSeat == candidateSeat);
     }
 
     internal void StartPlayerGroup(CampusGroupTask group)
     {
         if (group.ActionId != EncounterGroupAction)
-        {
             foreach (int participantSeat in group.Participants)
-            {
                 InterruptForPlayer(participantSeat);
-            }
-        }
 
         StartGathering(new Gathering(group));
     }
@@ -81,11 +62,8 @@ internal sealed partial class CampusAutonomy
         gathering.WaitingForPlayerGroupProposal = true;
         int proposalSpeakerSeat = group.Initiator;
         int proposalDialogueRow = group.ActionId - PlayerGroupProposalRowOffset;
-        PlayGroupSpeech(
-            gathering,
-            proposalSpeakerSeat,
-            proposalDialogueRow,
-            null);
+        PlayGroupSpeech(gathering, proposalSpeakerSeat, proposalDialogueRow, null);
+
         if (gathering.PendingVoice is { } voice)
             voice.WhenStarted(StartCall);
         else
@@ -95,9 +73,10 @@ internal sealed partial class CampusAutonomy
         {
             // The actor variants call 56CDD0 mode 3 (low animation 51) before routing.
             double motionDuration = PlayerGroupCall?.Invoke() ?? 0;
+
             if (group.Participants.Count > 0)
             {
-                gathering.PlayerGroupCallUntil = _clock + motionDuration;
+                gathering.PlayerGroupCallUntil = Clock + motionDuration;
                 gathering.GroupSpeechUntil = Math.Max(gathering.GroupSpeechUntil, gathering.PlayerGroupCallUntil.Value);
             }
         }
@@ -107,12 +86,13 @@ internal sealed partial class CampusAutonomy
     {
         // 59FAF0 links the stationary invitees to the caller when the call gesture finishes.
         gathering.PlayerGroupCallUntil = null;
-        if (!TryTargetLocation(group.Initiator, out var caller))
+
+        if (!TryTargetLocation(group.Initiator, out CampusActorLocation caller))
             return;
 
         foreach (int seat in group.Participants)
         {
-            if (_routines.TryGetValue(seat, out var attendee) && _world.Location(seat) is { } location && location.Room == caller.Room)
+            if (_routines.TryGetValue(seat, out Routine? attendee) && _world.Location(seat) is { } location && location.Room == caller.Room)
                 attendee.GroupProposalTurn = BeginLookOnlyTurn(seat, location.Pose, caller.Pose.Origin);
         }
     }
@@ -121,26 +101,24 @@ internal sealed partial class CampusAutonomy
     {
         // EveryOnePcActor waits for the caller, then one accepted attendee, before assigning routes.
         if (BeginGroupReply(gathering, group))
-        {
             return false;
-        }
 
         gathering.WaitingForPlayerGroupProposal = false;
+
         foreach (int participant in group.Participants)
         {
-            if (_routines.TryGetValue(participant, out var attendee))
+            if (_routines.TryGetValue(participant, out Routine? attendee))
                 attendee.GroupProposalTurn = null;
         }
 
         if (group.Participants.Count == 0 || MovePlayerForGroup?.Invoke(group.DestinationRoom, UsesGroupRoomPlacement(gathering)) != true)
-        {
             return true;
-        }
 
-        gathering.PlayerGroupTravelDeadline = _clock + PlayerGroupTravelDeadlineSeconds;
+        gathering.PlayerGroupTravelDeadline = Clock + PlayerGroupTravelDeadlineSeconds;
+
         foreach (int participant in group.Participants)
         {
-            var routine = _routines[participant];
+            Routine routine = _routines[participant];
             PrepareGatheringLeg(routine, gathering);
         }
 

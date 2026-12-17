@@ -5,31 +5,21 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
 {
-    internal enum EncounterInterruptionRole
-    {
-        Observer = 0,
-        Target = 1,
-        Other = 2,
-    }
-
     private const int StopEncounterAction = 67;
     private const int EncounterFirstContactHistoryType = 0;
     private const int EncounterSecondContactHistoryType = 1;
 
     internal void RecordEncounterInterruptionContacts(int observer, int selected, int otherSeat)
     {
-        var observerActor = _actors[observer];
-        var selectedActor = _actors[selected];
+        Actor observerActor = _actors[observer];
+        Actor selectedActor = _actors[selected];
         RecordPublicPairContact(observerActor, selectedActor);
-        var otherActor = _actors[otherSeat];
+        Actor otherActor = _actors[otherSeat];
         RecordPublicPairContact(observerActor, otherActor);
         RecordPublicPairContact(selectedActor, otherActor);
     }
 
-    internal CampusConversationInterruptionOutcome? ResolveNpcEncounterInterruption(
-        CampusEncounterInterruption interruption,
-        CampusEncounterRequest original,
-        Func<int> draw)
+    internal CampusConversationInterruptionOutcome? ResolveNpcEncounterInterruption(CampusEncounterInterruption interruption, CampusEncounterRequest original, Func<int> draw)
     {
         const int contestHistory = 25;
         const int contestedHistory = 26;
@@ -42,20 +32,15 @@ internal sealed partial class CampusSocialState
         int observer = interruption.ObserverSeat;
         int selected = interruption.TargetSeat;
         int otherSeat = interruption.OtherSeat;
-        if (!CanResolveConversationInterruption(
-            actionId,
-            observer,
-            selected,
-            otherSeat))
-        {
+
+        if (!CanResolveConversationInterruption(actionId, observer, selected, otherSeat))
             return null;
-        }
 
         Actor[] roles = [_actors[observer], _actors[selected], _actors[otherSeat]];
         int controllerResponse = actionId == (int)CampusAction.ContestEncounter ? (int)CampusResponse.Accepted : (int)CampusResponse.Refused;
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
-        bool targetHasAcceptedIgnoreRequest = roles[(int)EncounterInterruptionRole.Target].Status.Events(ignoreRequestHistoryType).Any(
-            ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, selected, observer));
+        bool targetHasAcceptedIgnoreRequest = roles[(int)EncounterInterruptionRole.Target].Status.Events(ignoreRequestHistoryType).Any(ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, selected, observer));
+
         if (!targetHasAcceptedIgnoreRequest)
         {
             RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
@@ -67,34 +52,26 @@ internal sealed partial class CampusSocialState
 
         int contestResult = -1;
         int? winner = null;
+
         if (actionId == StopEncounterAction)
-        {
             ApplyEffects();
-        }
 
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Other]);
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Target], roles[(int)EncounterInterruptionRole.Other]);
+
         if (actionId == (int)CampusAction.ContestEncounter)
         {
             //43CE70 keeps5882E0's provisional effects and draws, then forces acceptance.
-            if (ResolveConversationChallenge(
-                observer,
-                selected,
-                otherSeat,
-                draw,
-                actionId) is null)
+            if (ResolveConversationChallenge(observer, selected, otherSeat, draw, actionId) is null)
                 return null;
 
-            contestResult = ConversationContestResult(
-                observer,
-                selected,
-                otherSeat,
-                draw);
+            contestResult = ConversationContestResult(observer, selected, otherSeat, draw);
+
             if (contestResult is (int)EncounterInterruptionRole.Observer or (int)EncounterInterruptionRole.Target)
             {
                 winner = contestResult == (int)EncounterInterruptionRole.Observer ? observer : selected;
-                var losingActor = contestResult == (int)EncounterInterruptionRole.Observer ? roles[(int)EncounterInterruptionRole.Target] : roles[(int)EncounterInterruptionRole.Observer];
+                Actor losingActor = contestResult == (int)EncounterInterruptionRole.Observer ? roles[(int)EncounterInterruptionRole.Target] : roles[(int)EncounterInterruptionRole.Observer];
                 losingActor.SetOpinion(otherSeat, contestOtherOpinionOffset, true);
                 losingActor.RefreshGrievance(otherSeat);
                 losingActor.SetOpinion(winner.Value, contestWinnerOpinionOffset, true);
@@ -102,48 +79,24 @@ internal sealed partial class CampusSocialState
             }
 
             ApplyEffects();
-            roles[(int)EncounterInterruptionRole.Other].Status.RecordEvent(
-                contestedHistory,
-                winner ?? -1,
-                selected,
-                observer);
-            roles[(int)EncounterInterruptionRole.Target].Status.RecordEvent(
-                contestHistory,
-                winner == observer ? 0 : winner == selected ? 1 : -1,
-                otherSeat,
-                selected);
-            roles[(int)EncounterInterruptionRole.Observer].Status.RecordEvent(
-                contestHistory,
-                winner == selected ? 0 : winner == observer ? 1 : -1,
-                otherSeat,
-                observer);
-            if (winner is { } victor)
-            {
-                _actors[victor].Status.IncrementFixedCounter(contestResultCounter);
-            }
+            roles[(int)EncounterInterruptionRole.Other].Status.RecordEvent(contestedHistory, winner ?? -1, selected, observer);
+            roles[(int)EncounterInterruptionRole.Target].Status.RecordEvent(contestHistory, winner == observer ? 0 : winner == selected ? 1 : -1, otherSeat, selected);
+            roles[(int)EncounterInterruptionRole.Observer].Status.RecordEvent(contestHistory, winner == selected ? 0 : winner == observer ? 1 : -1, otherSeat, observer);
 
-            foreach (var contactOwner in roles)
+            if (winner is { } victor)
+                _actors[victor].Status.IncrementFixedCounter(contestResultCounter);
+
+            foreach (Actor contactOwner in roles)
             {
-                foreach (var recipient in roles)
+                foreach (Actor recipient in roles)
                 {
                     if (recipient != contactOwner)
-                    {
                         contactOwner.RefreshContactHistory(recipient.Seat);
-                    }
                 }
             }
         }
 
-        return new(
-            actionId,
-            observer,
-            selected,
-            otherSeat,
-            controllerResponse,
-            0,
-            controllerResponse,
-            contestResult,
-            winner);
+        return new CampusConversationInterruptionOutcome(actionId, observer, selected, otherSeat, controllerResponse, 0, controllerResponse, contestResult, winner);
 
         void ApplyEffects()
         {
@@ -151,18 +104,18 @@ internal sealed partial class CampusSocialState
             {
                 (int)EncounterInterruptionRole.Observer => (int)EncounterInterruptionRole.Target,
                 (int)EncounterInterruptionRole.Target => (int)EncounterInterruptionRole.Observer,
-                _ => contestResult,
+                _ => contestResult
             };
-            var outcome = new CampusEncounterInterruptionResult(
-                interruption,
-                controllerResponse,
-                partnerSelection,
-                winner,
-                false);
-            ApplyEncounterInterruption(
-                outcome,
-                original,
-                draw);
+
+            var outcome = new CampusEncounterInterruptionResult(interruption, controllerResponse, partnerSelection, winner, false);
+            ApplyEncounterInterruption(outcome, original, draw);
         }
+    }
+
+    internal enum EncounterInterruptionRole
+    {
+        Observer = 0,
+        Target = 1,
+        Other = 2
     }
 }

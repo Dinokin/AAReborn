@@ -11,51 +11,33 @@ internal static class CampusFightReactionRules
 
     internal static int[] Evaluate(float[][] table, ReadOnlySpan<bool> rows)
     {
-        if (table.Length != TableRows || rows.Length != TableRows || table.Any(
-            coefficientRow => coefficientRow.Length != TableColumns))
-        {
+        if (table.Length != TableRows || rows.Length != TableRows || table.Any(coefficientRow => coefficientRow.Length != TableColumns))
             throw new ArgumentException("Fight reactions require136 rows and seven native columns.");
-        }
 
         var reactionWeights = new int[TableColumns];
-        for (int reactionColumn = 0; reactionColumn < TableColumns; reactionColumn++)
+
+        for (var reactionColumn = 0; reactionColumn < TableColumns; reactionColumn++)
         {
             float reactionWeight = table[0][reactionColumn];
-            for (int ordinaryFactorRow = 1; ordinaryFactorRow <= 53; ordinaryFactorRow++)
+
+            for (var ordinaryFactorRow = 1; ordinaryFactorRow <= 53; ordinaryFactorRow++)
             {
                 if (rows[ordinaryFactorRow])
-                {
                     reactionWeight *= table[ordinaryFactorRow][reactionColumn];
-                }
             }
 
-            foreach (int relationshipFactorRow in new[]
-            {
-                59,
-                63,
-                64,
-                65,
-                70
-            })
+            foreach (int relationshipFactorRow in new[] { 59, 63, 64, 65, 70 })
             {
                 if (rows[relationshipFactorRow])
-                {
                     reactionWeight *= table[relationshipFactorRow][reactionColumn];
-                }
             }
 
             reactionWeight *= table[rows[126] ? 126 : 127][reactionColumn];
-            foreach (int lateFactorRow in new[]
-            {
-                129,
-                130,
-                131
-            })
+
+            foreach (int lateFactorRow in new[] { 129, 130, 131 })
             {
                 if (rows[lateFactorRow])
-                {
                     reactionWeight *= table[lateFactorRow][reactionColumn];
-                }
             }
 
             reactionWeights[reactionColumn] = CampusAiMath.RoundWeight(reactionWeight);

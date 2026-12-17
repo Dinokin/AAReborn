@@ -14,7 +14,8 @@ internal readonly record struct PhotoFaceSettings(CharacterFaceExpression Expres
             return this with { Expression = Expression with { PhotoGazeDegrees = Vector2.Zero } };
 
         var limit = (Vector2)PhotoExpression.GazeLimitDegrees;
-        var expression = Expression with
+
+        CharacterFaceExpression expression = Expression with
         {
             Eyes = Math.Clamp(face.Eye, 0, PhotoExpression.EyeExpressions.Length - 1),
             Brow = Math.Max(0, face.Brow) % PhotoExpression.BrowExpressionCount,
@@ -26,19 +27,8 @@ internal readonly record struct PhotoFaceSettings(CharacterFaceExpression Expres
             PhotoTongueSample = face.TongueSample is { } sample ? Math.Clamp(sample, 0, 9) : null
         };
 
-        return new(expression, Math.Clamp(face.EyeOpen, 0, 9), Math.Clamp(face.RightEyeOpen ?? face.EyeOpen, 0, 9),
-            Math.Clamp(face.ExtendedMouthOpen ?? face.MouthOpen, 0, 18), Math.Clamp(face.Tongue, 0, 9));
+        return new PhotoFaceSettings(expression, Math.Clamp(face.EyeOpen, 0, 9), Math.Clamp(face.RightEyeOpen ?? face.EyeOpen, 0, 9), Math.Clamp(face.ExtendedMouthOpen ?? face.MouthOpen, 0, 18), Math.Clamp(face.Tongue, 0, 9));
     }
 
-    internal AauPhotoFace ToPose()
-    {
-        return new(Expression.Eyes, LeftEye, Expression.Brow, Expression.Mouth, Math.Min(9, Mouth), Expression.Blush * 9, Expression.TearMode, Tongue)
-        {
-            RightEyeOpen = RightEye != LeftEye ? RightEye : null,
-            GazeDegrees = Expression.PhotoGazeDegrees,
-            BlushLines = Expression.BlushLines * 9,
-            ExtendedMouthOpen = Mouth > 9 ? Mouth : null,
-            TongueSample = Expression.PhotoTongueSample
-        };
-    }
+    internal AauPhotoFace ToPose() => new(Expression.Eyes, LeftEye, Expression.Brow, Expression.Mouth, Math.Min(9, Mouth), Expression.Blush * 9, Expression.TearMode, Tongue) { RightEyeOpen = RightEye != LeftEye ? RightEye : null, GazeDegrees = Expression.PhotoGazeDegrees, BlushLines = Expression.BlushLines * 9, ExtendedMouthOpen = Mouth > 9 ? Mouth : null, TongueSample = Expression.PhotoTongueSample };
 }

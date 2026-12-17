@@ -1,23 +1,22 @@
-using Godot;
 using AAReborn.Gameplay;
 using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
+using Godot;
 
 namespace AAReborn.Scenes;
 
 public partial class GameRoot
 {
-    private bool _screenshotPending;
     private Control? _quitReturnFocus;
+    private bool _screenshotPending;
 
     private void RestoreQuitFocus()
     {
-        var focus = _quitReturnFocus;
+        Control? focus = _quitReturnFocus;
         _quitReturnFocus = null;
+
         if (!_mouseNavigation && focus is not null && IsInstanceValid(focus) && focus.IsVisibleInTree() && focus.CanProcess())
-        {
             focus.GrabFocus();
-        }
     }
 
     private bool HandleAutoPlayerShortcut(InputEvent input)
@@ -35,17 +34,17 @@ public partial class GameRoot
     private bool HandleGlobalShortcut(InputEvent input)
     {
         if (input is not InputEventKey { Pressed: true, Echo: false } key || key.CtrlPressed || key.AltPressed || key.MetaPressed)
-        {
             return false;
-        }
 
         Key code = key.PhysicalKeycode == Key.None ? key.Keycode : key.PhysicalKeycode;
+
         if (code is Key.Print or Key.F11)
         {
             CaptureScreenshot();
 
             return true;
         }
+
         if (code == Key.Escape)
         {
             if (_exitPrompt.Visible)
@@ -66,10 +65,9 @@ public partial class GameRoot
 
             return true;
         }
+
         if (_exitPrompt.Visible)
-        {
             return false;
-        }
 
         switch (code)
         {
@@ -84,9 +82,7 @@ public partial class GameRoot
             case Key.A:
             case Key.S:
                 if (_creator is not null || _poser is not null || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
-                {
                     return false;
-                }
 
                 SendShortcutWheel(code);
 
@@ -105,11 +101,7 @@ public partial class GameRoot
             return;
         }
 
-        FadeTo(
-            OpenSettings,
-            _selectSound,
-            Colors.Black,
-            ConfigFadeSeconds);
+        FadeTo(OpenSettings, _selectSound, Colors.Black, ConfigFadeSeconds);
     }
 
     private void ShowShortcutSettings()
@@ -121,11 +113,7 @@ public partial class GameRoot
             return;
         }
 
-        FadeTo(
-            OpenShortcutSettings,
-            _selectSound,
-            Colors.Black,
-            ConfigFadeSeconds);
+        FadeTo(OpenShortcutSettings, _selectSound, Colors.Black, ConfigFadeSeconds);
     }
 
     private void OpenShortcutSettings()
@@ -136,14 +124,8 @@ public partial class GameRoot
 
     private void SendShortcutWheel(Key key)
     {
-        var position = GetViewport().GetMousePosition();
-        var wheel = new InputEventMouseButton
-        {
-            ButtonIndex = key == Key.A ? MouseButton.WheelDown : MouseButton.WheelUp,
-            Position = position,
-            GlobalPosition = position,
-            Pressed = true,
-        };
+        Vector2 position = GetViewport().GetMousePosition();
+        var wheel = new InputEventMouseButton { ButtonIndex = key == Key.A ? MouseButton.WheelDown : MouseButton.WheelUp, Position = position, GlobalPosition = position, Pressed = true };
         GetViewport().PushInput(wheel);
         _mouseNavigation = false;
     }
@@ -151,18 +133,17 @@ public partial class GameRoot
     private async void CaptureScreenshot()
     {
         if (_screenshotPending)
-        {
             return;
-        }
 
         _screenshotPending = true;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        using var screenshot = GetViewport().GetTexture().GetImage();
+        using Image screenshot = GetViewport().GetTexture().GetImage();
         Error result = ScreenshotFile.Save(screenshot).Status;
         _screenshotPending = false;
+
         if (result != Error.Ok)
         {
-            string message = $"Could not save the screenshot: {ErrorDescription(result)}.";
+            var message = $"Could not save the screenshot: {ErrorDescription(result)}.";
             ShowSaveError(message);
         }
     }

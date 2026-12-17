@@ -1,9 +1,11 @@
-using Godot;
-using GodotDictionary = Godot.Collections.Dictionary;
 using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
 using AAReborn.Storage.Settings;
+using Godot;
+using GodotDictionary = Godot.Collections.Dictionary;
 
 namespace AAReborn.Settings;
 
@@ -27,66 +29,14 @@ public partial class GameSettings : Node
     internal const string AssetCacheSizeKey = "asset_cache_mib";
     private static readonly Setting AssetCacheSizeSetting = new(AssetByteCache.DefaultSizeMiB, 0, int.MaxValue);
     internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
-    internal static readonly string[] RelationshipRates =
-    [
-        "pc_to_npc_love", "pc_to_npc_hate", "npc_to_pc_love", "npc_to_pc_hate",
-        "npc_to_npc_love", "npc_to_npc_hate",
-    ];
 
-    public static GameSettings Instance
-    {
-        get;
-        private set;
-    } = null!;
-    public event Action<string, string>? ValueChanged;
+    internal static readonly string[] RelationshipRates = ["pc_to_npc_love", "pc_to_npc_hate", "npc_to_pc_love", "npc_to_pc_hate", "npc_to_npc_love", "npc_to_npc_hate"];
 
-    internal static bool StoredAutoPlayer => Instance?.GetValue("additional", AutoPlayerKey).AsBool() == true;
-    internal bool SubtitlesEnabled => GetValue("additional", SubtitlesEnabledKey).AsBool();
-
-    internal static float? CampusPlayerSpeedMultiplier()
-    {
-        return Instance?.GetValue("additional", "pc_speed_enabled").AsBool() == true
-            ? Instance.GetValue("additional", "pc_speed").AsSingle() : null;
-    }
-
-    private readonly record struct Setting(Variant Default, double Minimum = 0, double Maximum = 0)
-    {
-        public Variant Normalize(Variant settingInput)
-        {
-            if (Default.VariantType == Variant.Type.Bool)
-            {
-                return settingInput.VariantType == Variant.Type.Bool ? settingInput : default;
-            }
-
-            if (settingInput.VariantType is not (Variant.Type.Int or Variant.Type.Float))
-            {
-                return default;
-            }
-
-            double number = settingInput.AsDouble();
-            if (!double.IsFinite(number))
-            {
-                return default;
-            }
-
-            double bounded = Math.Clamp(number, Minimum, Maximum);
-
-            if (Default.VariantType == Variant.Type.Int)
-            {
-                int rounded = (int)Math.Round(bounded, MidpointRounding.AwayFromZero);
-
-                return Variant.From(rounded);
-            }
-
-            double snapped = Mathf.Snapped(bounded, SettingPrecision);
-
-            return Variant.From(snapped);
-        }
-    }
+    private readonly HashSet<(string Group, string Key)> _dirty = [];
 
     private readonly Dictionary<string, Dictionary<string, Setting>> _schema = new()
     {
-        ["system"] = new()
+        ["system"] = new Dictionary<string, Setting>
         {
             ["show_shadows"] = new(true),
             ["show_outlines"] = new(true),
@@ -102,16 +52,12 @@ public partial class GameSettings : Node
             ["boy_opacity"] = new(DefaultBoyOpacityPercent, 0, MaximumVolumePercent),
             ["boy_red"] = new(DefaultRedPercent, 0, MaximumVolumePercent),
             ["boy_green"] = new(MaximumVolumePercent, 0, MaximumVolumePercent),
-            ["boy_blue"] = new(MaximumVolumePercent, 0, MaximumVolumePercent),
+            ["boy_blue"] = new(MaximumVolumePercent, 0, MaximumVolumePercent)
         },
-        ["sound"] = new(),
-        [ExtendedSaveOptions.Group] = new(),
-        [EncounterAiOptions.Group] = new()
-        {
-            [EncounterAiOptions.MasterKey] = new(false),
-            [EncounterAiOptions.EvilLoversKey] = new(false),
-        },
-        ["additional"] = new()
+        ["sound"] = new Dictionary<string, Setting>(),
+        [ExtendedSaveOptions.Group] = new Dictionary<string, Setting>(),
+        [EncounterAiOptions.Group] = new Dictionary<string, Setting> { [EncounterAiOptions.MasterKey] = new(false), [EncounterAiOptions.EvilLoversKey] = new(false) },
+        ["additional"] = new Dictionary<string, Setting>
         {
             [AssetCacheSizeKey] = AssetCacheSizeSetting,
             [SubtitlesEnabledKey] = new(false),
@@ -159,12 +105,19 @@ public partial class GameSettings : Node
             ["always_accept_pc_action"] = new(false),
             ["max_training_bonus"] = new(false),
             ["skip_intimate_scene"] = new(false),
-            ["everyone_in_mood"] = new(false),
-        },
+            ["everyone_in_mood"] = new(false)
+        }
     };
 
     private readonly Dictionary<string, GodotDictionary> _values = new();
-    private readonly HashSet<(string Group, string Key)> _dirty = [];
+
+    public static GameSettings Instance { get; private set; } = null!;
+
+    internal static bool StoredAutoPlayer => Instance?.GetValue("additional", AutoPlayerKey).AsBool() == true;
+    internal bool SubtitlesEnabled => GetValue("additional", SubtitlesEnabledKey).AsBool();
+    public event Action<string, string>? ValueChanged;
+
+    internal static float? CampusPlayerSpeedMultiplier() => Instance?.GetValue("additional", "pc_speed_enabled").AsBool() == true ? Instance.GetValue("additional", "pc_speed").AsSingle() : null;
 
     public override void _Ready()
     {
@@ -173,51 +126,56 @@ public partial class GameSettings : Node
 
         foreach (string rate in RelationshipRates)
         {
-            _schema["additional"][rate + "_enabled"] = new(false);
-            _schema["additional"][rate] = new(1, 0, MaximumRelationshipRate);
+            _schema["additional"][rate + "_enabled"] = new Setting(false);
+            _schema["additional"][rate] = new Setting(1, 0, MaximumRelationshipRate);
         }
 
-        foreach (var period in ExtendedSaveOptions.AutosavePeriods)
-            _schema[ExtendedSaveOptions.Group][ExtendedSaveOptions.AutosavePeriodSetting(period)] = new(false);
+        foreach (CampusPeriod period in ExtendedSaveOptions.AutosavePeriods)
+            _schema[ExtendedSaveOptions.Group][ExtendedSaveOptions.AutosavePeriodSetting(period)] = new Setting(false);
 
         if (HasDesktopResolution)
         {
-            var additional = _schema["additional"];
-            additional[ResolutionWidthKey] = new(MinimumResolutionWidth, MinimumResolutionWidth, int.MaxValue);
-            additional[ResolutionHeightKey] = new(MinimumResolutionHeight, MinimumResolutionHeight, int.MaxValue);
-            additional[FullscreenKey] = new(false);
+            Dictionary<string, Setting> additional = _schema["additional"];
+            additional[ResolutionWidthKey] = new Setting(MinimumResolutionWidth, MinimumResolutionWidth, int.MaxValue);
+            additional[ResolutionHeightKey] = new Setting(MinimumResolutionHeight, MinimumResolutionHeight, int.MaxValue);
+            additional[FullscreenKey] = new Setting(false);
         }
 
         Instance = this;
         Assets.Instance.Mounted += LoadInstallationSettings;
+
         if (Assets.Instance.OpenedFiles is { } files)
+        {
             LoadInstallationSettings(SettingsFile.Read(files));
+        }
         else
         {
             ApplySettings([]);
-            ApplyDisplaySettings(applyWindow: false);
+            ApplyDisplaySettings(false);
         }
     }
 
     internal static int AssetCacheSizeMiB(Variant saved)
     {
-        var normalized = AssetCacheSizeSetting.Normalize(saved);
+        Variant normalized = AssetCacheSizeSetting.Normalize(saved);
 
         return normalized.VariantType == Variant.Type.Nil ? AssetByteCache.DefaultSizeMiB : normalized.AsInt32();
     }
 
     private void LoadInstallationSettings(OriginalSettingsFormat saved)
     {
-        foreach (var personality in Assets.Instance.Personalities.Entries)
+        foreach (OriginalPersonality personality in Assets.Instance.Personalities.Entries)
             AddSoundPair(PersonalitySoundChannel(personality.Id));
 
         ApplySettings(saved.Read(Assets.Instance.Personalities.Entries.Select(personality => personality.Id)));
-        ApplyDisplaySettings(applyWindow: true);
+        ApplyDisplaySettings(true);
+
         if (HasDesktopResolution)
             RememberStartupDisplay();
 
         if (SubtitlesEnabled)
             _ = Assets.Instance.Subtitles;
+
         ApplyCursorMode();
         ApplyWorldSpeed();
     }
@@ -225,14 +183,13 @@ public partial class GameSettings : Node
     public override void _ExitTree()
     {
         if (Instance != this)
-        {
             return;
-        }
 
         if (Assets.Instance is { } assets)
         {
             assets.Mounted -= LoadInstallationSettings;
             Error result = Save();
+
             if (result != Error.Ok)
                 GD.PushWarning($"Could not save game settings: {result}");
         }
@@ -245,34 +202,26 @@ public partial class GameSettings : Node
     {
         lock (_values)
         {
-            return _values.TryGetValue(group, out var values) && values.TryGetValue(key, out Variant storedSetting)
-                ? storedSetting
-                : default;
+            return _values.TryGetValue(group, out GodotDictionary? values) && values.TryGetValue(key, out Variant storedSetting) ? storedSetting : default;
         }
     }
 
     internal static Color BoyTransparencyColor()
     {
-        var settings = Instance;
-        return new Color(
-            (settings?.GetValue("system", "boy_red").AsSingle() ?? DefaultRedPercent) / MaximumVolumePercent,
-            (settings?.GetValue("system", "boy_green").AsSingle() ?? MaximumVolumePercent) / MaximumVolumePercent,
-            (settings?.GetValue("system", "boy_blue").AsSingle() ?? MaximumVolumePercent) / MaximumVolumePercent,
-            (settings?.GetValue("system", "boy_opacity").AsSingle() ?? DefaultBoyOpacityPercent) / MaximumVolumePercent);
+        GameSettings? settings = Instance;
+
+        return new Color((settings?.GetValue("system", "boy_red").AsSingle() ?? DefaultRedPercent) / MaximumVolumePercent, (settings?.GetValue("system", "boy_green").AsSingle() ?? MaximumVolumePercent) / MaximumVolumePercent, (settings?.GetValue("system", "boy_blue").AsSingle() ?? MaximumVolumePercent) / MaximumVolumePercent, (settings?.GetValue("system", "boy_opacity").AsSingle() ?? DefaultBoyOpacityPercent) / MaximumVolumePercent);
     }
 
     public bool SetValue(string group, string key, Variant requestedSetting)
     {
-        if (!_schema.TryGetValue(group, out var groupSchema) || !groupSchema.TryGetValue(key, out Setting setting))
-        {
+        if (!_schema.TryGetValue(group, out Dictionary<string, Setting>? groupSchema) || !groupSchema.TryGetValue(key, out Setting setting))
             return false;
-        }
 
         Variant normalized = setting.Normalize(requestedSetting);
+
         if (normalized.VariantType == Variant.Type.Nil)
-        {
             return false;
-        }
 
         lock (_values)
         {
@@ -282,41 +231,50 @@ public partial class GameSettings : Node
             _values[group][key] = normalized;
         }
 
-        var dirtyKey = (group, key);
+        (string group, string key) dirtyKey = (group, key);
         _dirty.Add(dirtyKey);
-        switch ((group, key))
+
+        switch (group, key)
         {
             case ("additional", AssetCacheSizeKey):
                 Assets.Instance.SetAssetCacheSizeMiB(normalized.AsInt32());
+
                 break;
             case ("additional", "cursor_unlocked"):
                 ApplyCursorMode();
+
                 break;
             case ("additional", "global_speed_enabled"):
             case ("additional", "global_speed"):
                 ApplyWorldSpeed();
+
                 break;
             case ("additional", SubtitlesEnabledKey) when normalized.AsBool():
                 _ = Assets.Instance.Subtitles;
+
                 break;
             case ("additional", ResolutionWidthKey or ResolutionHeightKey or FullscreenKey):
                 ScheduleWindowSettings();
+
                 break;
             case ("additional", FramerateKey):
                 Engine.MaxFps = normalized.AsInt32();
+
                 break;
             case ("additional", VSyncKey):
                 ApplyVSync();
+
                 break;
             case ("additional", AntialiasingKey):
                 ViewportResolution.ApplyAntialiasing(GetTree().Root, ActiveAntialiasing);
+
                 break;
             case ("additional", ShadowResolutionKey):
                 ApplyDirectionalShadowResolution();
-                break;
-            default:
+
                 break;
         }
+
         ValueChanged?.Invoke(group, key);
 
         return true;
@@ -324,26 +282,22 @@ public partial class GameSettings : Node
 
     public void ResetAll()
     {
-        foreach (var (group, groupSchema) in _schema)
+        foreach ((string group, Dictionary<string, Setting> groupSchema) in _schema)
         {
-            foreach (var (key, setting) in groupSchema)
-            {
+            foreach ((string key, Setting setting) in groupSchema)
                 SetValue(group, key, setting.Default);
-            }
         }
     }
 
     private void ApplyCursorMode()
     {
-        Input.MouseMode = GetValue("additional", "cursor_unlocked").AsBool()
-            ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Confined;
+        Input.MouseMode = GetValue("additional", "cursor_unlocked").AsBool() ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Confined;
     }
 
     private void ApplyWorldSpeed()
     {
         // 416A80 / 4D79E0 select the scaled engine clock used by 615230.
-        Engine.TimeScale = GetValue("additional", "global_speed_enabled").AsBool()
-            ? GetValue("additional", "global_speed").AsDouble() : 1;
+        Engine.TimeScale = GetValue("additional", "global_speed_enabled").AsBool() ? GetValue("additional", "global_speed").AsDouble() : 1;
     }
 
     public float ChannelVolumeDb(string channel, float gain = 1f)
@@ -351,24 +305,21 @@ public partial class GameSettings : Node
         string volumeKey = channel + "_volume";
         float volume = GetValue("sound", volumeKey).AsSingle() * gain;
         string enabledKey = channel + "_enabled";
+
         if (!GetValue("sound", enabledKey).AsBool() || volume <= 0f)
-        {
             return MutedVolumeDb;
-        }
 
         float volumeRatio = volume / MaximumVolumePercent;
 
         return Mathf.Lerp(MinimumChannelVolumeDb, 0f, volumeRatio);
     }
 
-    public static string PersonalitySoundChannel(int personalityId)
-    {
-        return FormattableString.Invariant($"Personality{personalityId}");
-    }
+    public static string PersonalitySoundChannel(int personalityId) => FormattableString.Invariant($"Personality{personalityId}");
 
     public float PersonalityVoiceGain(int personalityId)
     {
         string channel = PersonalitySoundChannel(personalityId);
+
         if (GetValue("sound", channel + "_enabled") is { VariantType: Variant.Type.Bool } enabled && !enabled.AsBool())
             return 0f;
 
@@ -380,16 +331,14 @@ public partial class GameSettings : Node
     public Error Save()
     {
         if (_dirty.Count == 0)
-        {
             return Error.Ok;
-        }
 
         // DEVIATION: the old save used effective options; now writes stored preferences. Reason: class-only overrides expire with the class.
-        var result = SettingsFile.Write(_dirty, GetValue, Assets.Instance.Personalities.Entries.Select(personality => personality.Id));
+        Error result = SettingsFile.Write(_dirty, GetValue, Assets.Instance.Personalities.Entries.Select(personality => personality.Id));
+
         if (result == Error.Ok)
         {
-            if (HasDesktopResolution && (_dirty.Contains(("additional", ResolutionWidthKey)) ||
-                _dirty.Contains(("additional", ResolutionHeightKey)) || _dirty.Contains(("additional", FullscreenKey))))
+            if (HasDesktopResolution && (_dirty.Contains(("additional", ResolutionWidthKey)) || _dirty.Contains(("additional", ResolutionHeightKey)) || _dirty.Contains(("additional", FullscreenKey))))
                 RememberStartupDisplay();
 
             _dirty.Clear();
@@ -400,24 +349,54 @@ public partial class GameSettings : Node
 
     private void AddSoundPair(string channel)
     {
-        _schema["sound"][channel + "_enabled"] = new(true);
-        _schema["sound"][channel + "_volume"] = new(DefaultChannelVolumePercent, 0, MaximumVolumePercent);
+        _schema["sound"][channel + "_enabled"] = new Setting(true);
+        _schema["sound"][channel + "_volume"] = new Setting(DefaultChannelVolumePercent, 0, MaximumVolumePercent);
     }
 
     private void ApplySettings(Dictionary<(string, string), Variant> saved)
     {
-        foreach (var (group, groupSchema) in _schema)
+        foreach ((string group, Dictionary<string, Setting> groupSchema) in _schema)
         {
             var groupValues = new GodotDictionary();
-            foreach (var (key, setting) in groupSchema)
+
+            foreach ((string key, Setting setting) in groupSchema)
             {
-                var savedKey = (group, key);
-                Variant normalized = saved.TryGetValue(savedKey, out Variant savedValue)
-                    ? setting.Normalize(savedValue)
-                    : default;
+                (string group, string key) savedKey = (group, key);
+                Variant normalized = saved.TryGetValue(savedKey, out Variant savedValue) ? setting.Normalize(savedValue) : default;
                 groupValues[key] = normalized.VariantType == Variant.Type.Nil ? setting.Default : normalized;
             }
+
             _values[group] = groupValues;
+        }
+    }
+
+    private readonly record struct Setting(Variant Default, double Minimum = 0, double Maximum = 0)
+    {
+        public Variant Normalize(Variant settingInput)
+        {
+            if (Default.VariantType == Variant.Type.Bool)
+                return settingInput.VariantType == Variant.Type.Bool ? settingInput : default;
+
+            if (settingInput.VariantType is not (Variant.Type.Int or Variant.Type.Float))
+                return default;
+
+            double number = settingInput.AsDouble();
+
+            if (!double.IsFinite(number))
+                return default;
+
+            double bounded = Math.Clamp(number, Minimum, Maximum);
+
+            if (Default.VariantType == Variant.Type.Int)
+            {
+                var rounded = (int)Math.Round(bounded, MidpointRounding.AwayFromZero);
+
+                return Variant.From(rounded);
+            }
+
+            double snapped = Mathf.Snapped(bounded, SettingPrecision);
+
+            return Variant.From(snapped);
         }
     }
 }

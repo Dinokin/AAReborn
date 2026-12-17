@@ -5,13 +5,6 @@ namespace AAReborn.Formats.Original.Textures;
 
 internal static class CharacterDds
 {
-    private enum CompressionCode : uint
-    {
-        Dxt1 = 0x31545844,
-        Dxt3 = 0x33545844,
-        Dxt5 = 0x35545844
-    }
-
     private const int HeaderBytes = 128;
     private const int HeaderSizeOffset = 4;
     private const uint LegacyHeaderBytes = 124;
@@ -38,48 +31,51 @@ internal static class CharacterDds
         // Legacy 2D DXT files can declare fewer mip levels than their payload contains.
         // Godot requires a complete chain when mipmaps are enabled. DDS header layout:
         // https://github.com/microsoft/DirectXTex/blob/main/DirectXTex/DDS.h
-        if (ddsBytes.Length >= HeaderBytes && ddsBytes.AsSpan(0, SignatureBytes).SequenceEqual("DDS "u8) &&
-            Read(ddsBytes, HeaderSizeOffset) == LegacyHeaderBytes && Read(ddsBytes, PixelFormatSizeOffset) == PixelFormatBytes && Read(ddsBytes, CubemapFlagsOffset) == 0)
+        if (ddsBytes.Length >= HeaderBytes && ddsBytes.AsSpan(0, SignatureBytes).SequenceEqual("DDS "u8) && Read(ddsBytes, HeaderSizeOffset) == LegacyHeaderBytes && Read(ddsBytes, PixelFormatSizeOffset) == PixelFormatBytes && Read(ddsBytes, CubemapFlagsOffset) == 0)
         {
             var code = (CompressionCode)Read(ddsBytes, CompressionCodeOffset);
+
             int blockBytes = code switch
             {
                 CompressionCode.Dxt1 => Dxt1BlockBytes,
                 CompressionCode.Dxt3 or CompressionCode.Dxt5 => DxtAlphaBlockBytes,
                 _ => 0
             };
+
             uint width = Read(ddsBytes, WidthOffset);
             uint height = Read(ddsBytes, HeightOffset);
+
             if (blockBytes != 0 && width is > 0 and <= MaximumDimension && height is > 0 and <= MaximumDimension)
             {
                 long total = 0;
                 long top = 0;
-                int levels = 0;
-                for (uint mipWidth = width, mipHeight = height; ;)
+                var levels = 0;
+
+                for (uint mipWidth = width, mipHeight = height;;)
                 {
                     uint widthBlocks = (mipWidth + BlockDimension - 1) / BlockDimension;
                     uint heightBlocks = (mipHeight + BlockDimension - 1) / BlockDimension;
                     long mipByteCount = (long)widthBlocks * heightBlocks * blockBytes;
+
                     if (levels == 0)
-                    {
                         top = mipByteCount;
-                    }
 
                     total += mipByteCount;
                     levels++;
+
                     if (mipWidth == 1 && mipHeight == 1)
-                    {
                         break;
-                    }
+
                     uint reducedWidth = mipWidth / MipmapReduction;
                     mipWidth = Math.Max(1u, reducedWidth);
                     uint reducedHeight = mipHeight / MipmapReduction;
                     mipHeight = Math.Max(1u, reducedHeight);
                 }
+
                 if (ddsBytes.Length - HeaderBytes == total && Read(ddsBytes, MipmapCountOffset) != levels)
                 {
                     ddsBytes = (byte[])ddsBytes.Clone();
-                    uint mipmapCount = (uint)levels;
+                    var mipmapCount = (uint)levels;
                     Write(ddsBytes, MipmapCountOffset, mipmapCount);
                     uint mipmapHeaderFlags = Read(ddsBytes, HeaderFlagsOffset) | MipmapHeaderFlag;
                     Write(ddsBytes, HeaderFlagsOffset, mipmapHeaderFlags);
@@ -99,21 +95,29 @@ internal static class CharacterDds
                 }
             }
         }
-        var decodeResult = image.LoadDdsFromBuffer(ddsBytes);
+
+        Error decodeResult = image.LoadDdsFromBuffer(ddsBytes);
 
         return decodeResult == Error.Ok && !keepCompressed && image.IsCompressed() ? image.Decompress() : decodeResult;
     }
 
     private static uint Read(byte[] ddsBytes, int byteOffset)
     {
-        var fieldBytes = ddsBytes.AsSpan(byteOffset, sizeof(uint));
+        Span<byte> fieldBytes = ddsBytes.AsSpan(byteOffset, sizeof(uint));
 
         return BinaryPrimitives.ReadUInt32LittleEndian(fieldBytes);
     }
 
     private static void Write(byte[] ddsBytes, int byteOffset, uint fieldValue)
     {
-        var fieldBytes = ddsBytes.AsSpan(byteOffset, sizeof(uint));
+        Span<byte> fieldBytes = ddsBytes.AsSpan(byteOffset, sizeof(uint));
         BinaryPrimitives.WriteUInt32LittleEndian(fieldBytes, fieldValue);
+    }
+
+    private enum CompressionCode : uint
+    {
+        Dxt1 = 0x31545844,
+        Dxt3 = 0x33545844,
+        Dxt5 = 0x35545844
     }
 }

@@ -1,3 +1,4 @@
+using AAReborn.Formats.AA2U;
 using Godot;
 
 namespace AAReborn.Gameplay.Modules;
@@ -9,12 +10,14 @@ internal sealed partial class AauModuleSession
     internal void ReceiveKey(Key key, int? roomTarget = null)
     {
         int player = ScriptPlayerSeat;
+
         if (player < 0)
             return;
 
         int virtualKey = VirtualKey(key);
+
         if (virtualKey != 0)
-            Dispatch(new(AauEventId.KeyPressed, player, new KeyContext(virtualKey, roomTarget)));
+            Dispatch(new AauTriggerEvent(AauEventId.KeyPressed, player, new KeyContext(virtualKey, roomTarget)));
     }
 
     internal bool ClearAutoPlayer()
@@ -32,8 +35,8 @@ internal sealed partial class AauModuleSession
         operations.Action(AauActionOpcode.AutoPC, static (invocation, operands) => invocation.Session.AutoPlayer = operands[0].Boolean);
         operations.Action(AauActionOpcode.Notification, static (invocation, operands) => invocation.Session._game.ShowModuleNotice(operands[0].String, operands[1].Boolean));
         operations.Action(AauActionOpcode.WriteLog, static (_, operands) => GD.Print(operands[0].String));
-        operations.Expression(AauBooleanOpcode.GetAutoPC, static (_, _) => new(GameSession.EffectiveAutoPlayer));
-        operations.Expression(AauIntegerOpcode.GetKeyPressVal, static (invocation, _) => new((invocation.Signal.Context as KeyContext)?.Code ?? -1));
+        operations.Expression(AauBooleanOpcode.GetAutoPC, static (_, _) => new AauValue(GameSession.EffectiveAutoPlayer));
+        operations.Expression(AauIntegerOpcode.GetKeyPressVal, static (invocation, _) => new AauValue((invocation.Signal.Context as KeyContext)?.Code ?? -1));
     }
 
     private static int VirtualKey(Key key)

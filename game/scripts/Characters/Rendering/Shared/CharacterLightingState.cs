@@ -1,7 +1,7 @@
-using Godot;
-using Matrix = System.Numerics.Matrix4x4;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Original.Models;
+using Godot;
+using Matrix = System.Numerics.Matrix4x4;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
@@ -23,11 +23,6 @@ internal sealed class CharacterLightingState
 
     private readonly Matrix[] _matrices;
     private readonly float[] _yaw;
-    internal XlModel Profile
-    {
-        get;
-    }
-    internal event Action? Changed;
 
     internal CharacterLightingState(XlModel profile)
     {
@@ -37,93 +32,16 @@ internal sealed class CharacterLightingState
         Reset();
     }
 
-    internal static CharacterLightingState Load(int selector)
-    {
-        if ((uint)selector > MaximumProfileSelector)
-        {
-            throw new ArgumentOutOfRangeException(nameof(selector));
-        }
-
-        string archive = selector == 0 ? "jg2e01_00_00" : "jg2p01_00_00";
-        FormattableString lightingProfileNameFormat = $"L{selector:00}_00_00_00.xl";
-        string member = FormattableString.Invariant(lightingProfileNameFormat);
-        var lightingProfileBytes = Assets.Instance.ReadMember(archive, member);
-        if (lightingProfileBytes is null)
-        {
-            string message = $"The original lighting profile '{member}' is missing.";
-            throw new FileNotFoundException(message, member);
-        }
-
-        XlModel lightingProfile = XlModel.Read(lightingProfileBytes);
-
-        return new CharacterLightingState(lightingProfile);
-    }
-
-    internal void Reset()
-    {
-        for (int lightIndex = 0; lightIndex < _matrices.Length; lightIndex++)
-        {
-            _matrices[lightIndex] = Profile.Lights[lightIndex].OriginalMatrix;
-            _yaw[lightIndex] = Profile.Lights[lightIndex].Yaw ?? 0;
-        }
-        Changed?.Invoke();
-    }
-
-    internal void Rotate(int nativeRandom)
-    {
-        if ((uint)nativeRandom > NativeRandomMaximum)
-        {
-            throw new ArgumentOutOfRangeException(nameof(nativeRandom));
-        }
-        // 483870: one draw for all lights, with the original float32 constants.
-        // X87 keeps the products wider until the single FSTP to float32.
-        float delta = (float)(nativeRandom * (double)NativeRandomReciprocal * DegreesPerRevolution * RadiansPerDegree);
-        for (int lightIndex = 0; lightIndex < _matrices.Length; lightIndex++)
-        {
-            var light = Profile.Lights[lightIndex];
-            _yaw[lightIndex] += delta;
-            float yaw = _yaw[lightIndex];
-            float pitch = light.Pitch ?? 0;
-            float roll = light.Roll ?? 0;
-            _matrices[lightIndex] = Matrix.CreateFromYawPitchRoll(yaw, pitch, roll);
-            _matrices[lightIndex].Translation = light.Translation ?? System.Numerics.Vector3.Zero;
-        }
-        Changed?.Invoke();
-    }
-
-    internal void CopyOrientationFrom(CharacterLightingState sourceLightingState)
-    {
-        if (_matrices.Length != sourceLightingState._matrices.Length)
-        {
-            throw new InvalidDataException("The paired original light sets have different sizes.");
-        }
-
-        Array.Copy(sourceLightingState._matrices, _matrices, _matrices.Length);
-        Array.Copy(sourceLightingState._yaw, _yaw, _yaw.Length);
-        Changed?.Invoke();
-    }
-
-    internal Vector3 Direction(int profileLightIndex)
-    {
-        var matrix = _matrices[profileLightIndex];
-
-        float directionX = -matrix.M31;
-        float directionY = -matrix.M32;
-        float directionZ = -matrix.M33;
-
-        return new Vector3(directionX, directionY, directionZ).Normalized();
-    }
+    internal XlModel Profile { get; }
 
     internal Vector3 ShadowDirection
     {
         get
         {
-            for (int lightIndex = 0; lightIndex < Profile.Lights.Count; lightIndex++)
+            for (var lightIndex = 0; lightIndex < Profile.Lights.Count; lightIndex++)
             {
                 if (Profile.Lights[lightIndex].EngineKind == ShadowLightKind)
-                {
                     return Direction(lightIndex);
-                }
             }
 
             return Vector3.Zero;
@@ -134,24 +52,96 @@ internal sealed class CharacterLightingState
     {
         get
         {
-            float ambientRed = (Profile.GlobalAmbient >> RedChannelShift & byte.MaxValue) / (float)byte.MaxValue;
-            float ambientGreen = (Profile.GlobalAmbient >> GreenChannelShift & byte.MaxValue) / (float)byte.MaxValue;
+            float ambientRed = ((Profile.GlobalAmbient >> RedChannelShift) & byte.MaxValue) / (float)byte.MaxValue;
+            float ambientGreen = ((Profile.GlobalAmbient >> GreenChannelShift) & byte.MaxValue) / (float)byte.MaxValue;
             float ambientBlue = (Profile.GlobalAmbient & byte.MaxValue) / (float)byte.MaxValue;
 
-            return new(ambientRed,
-        ambientGreen, ambientBlue);
+            return new Vector3(ambientRed, ambientGreen, ambientBlue);
         }
     }
 
     internal IEnumerable<int> OrdinaryLights
     {
-        get
+        get { return Enumerable.Range(0, Profile.Lights.Count).Where(lightIndex => Profile.Lights[lightIndex].EngineKind is not (ExcludedOrdinaryLightKind or ShadowLightKind) && (Profile.Lights[lightIndex].Flags & ExcludedOrdinaryLightFlag) == 0).Take(MaximumOrdinaryLights); }
+    }
+
+    internal event Action? Changed;
+
+    internal static CharacterLightingState Load(int selector)
+    {
+        if ((uint)selector > MaximumProfileSelector)
+            throw new ArgumentOutOfRangeException(nameof(selector));
+
+        string archive = selector == 0 ? "jg2e01_00_00" : "jg2p01_00_00";
+        FormattableString lightingProfileNameFormat = $"L{selector:00}_00_00_00.xl";
+        string member = FormattableString.Invariant(lightingProfileNameFormat);
+        byte[]? lightingProfileBytes = Assets.Instance.ReadMember(archive, member);
+
+        if (lightingProfileBytes is null)
         {
-            return Enumerable.Range(0, Profile.Lights.Count)
-        .Where(
-            lightIndex => Profile.Lights[lightIndex].EngineKind is not (ExcludedOrdinaryLightKind or ShadowLightKind) && (Profile.Lights[lightIndex].Flags & ExcludedOrdinaryLightFlag) == 0)
-                .Take(MaximumOrdinaryLights);
+            var message = $"The original lighting profile '{member}' is missing.";
+
+            throw new FileNotFoundException(message, member);
         }
+
+        var lightingProfile = XlModel.Read(lightingProfileBytes);
+
+        return new CharacterLightingState(lightingProfile);
+    }
+
+    internal void Reset()
+    {
+        for (var lightIndex = 0; lightIndex < _matrices.Length; lightIndex++)
+        {
+            _matrices[lightIndex] = Profile.Lights[lightIndex].OriginalMatrix;
+            _yaw[lightIndex] = Profile.Lights[lightIndex].Yaw ?? 0;
+        }
+
+        Changed?.Invoke();
+    }
+
+    internal void Rotate(int nativeRandom)
+    {
+        if ((uint)nativeRandom > NativeRandomMaximum)
+            throw new ArgumentOutOfRangeException(nameof(nativeRandom));
+
+        // 483870: one draw for all lights, with the original float32 constants.
+        // X87 keeps the products wider until the single FSTP to float32.
+        var delta = (float)(nativeRandom * (double)NativeRandomReciprocal * DegreesPerRevolution * RadiansPerDegree);
+
+        for (var lightIndex = 0; lightIndex < _matrices.Length; lightIndex++)
+        {
+            XlLight light = Profile.Lights[lightIndex];
+            _yaw[lightIndex] += delta;
+            float yaw = _yaw[lightIndex];
+            float pitch = light.Pitch ?? 0;
+            float roll = light.Roll ?? 0;
+            _matrices[lightIndex] = Matrix.CreateFromYawPitchRoll(yaw, pitch, roll);
+            _matrices[lightIndex].Translation = light.Translation ?? System.Numerics.Vector3.Zero;
+        }
+
+        Changed?.Invoke();
+    }
+
+    internal void CopyOrientationFrom(CharacterLightingState sourceLightingState)
+    {
+        if (_matrices.Length != sourceLightingState._matrices.Length)
+            throw new InvalidDataException("The paired original light sets have different sizes.");
+
+        Array.Copy(sourceLightingState._matrices, _matrices, _matrices.Length);
+        Array.Copy(sourceLightingState._yaw, _yaw, _yaw.Length);
+        Changed?.Invoke();
+    }
+
+    internal Vector3 Direction(int profileLightIndex)
+    {
+        Matrix matrix = _matrices[profileLightIndex];
+
+        float directionX = -matrix.M31;
+        float directionY = -matrix.M32;
+        float directionZ = -matrix.M33;
+
+        return new Vector3(directionX, directionY, directionZ).Normalized();
     }
 }
 

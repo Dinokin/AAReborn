@@ -8,6 +8,7 @@ internal sealed partial class CampusSocialStatus
     internal CampusSocialStatus(MemoryProgress? saved, CampusSocialState.Actor? activityOpinionOwner = null)
     {
         _activityOpinionOwner = activityOpinionOwner;
+
         if (saved is null)
             return;
 
@@ -16,23 +17,17 @@ internal sealed partial class CampusSocialStatus
         RestoreActions(_actions[0], saved.ReceivedActions);
         RestoreActions(_actions[1], saved.SentActions);
 
-        for (int direction = 0; direction < _agreements.Length; direction++)
+        for (var direction = 0; direction < _agreements.Length; direction++)
         {
-            foreach (var agreement in saved.Agreements[direction])
-                _agreements[direction].Add(new(agreement.CounterpartSeat, agreement.AssessmentKind, agreement.EarnedFlag));
+            foreach (AgreementProgress agreement in saved.Agreements[direction])
+                _agreements[direction].Add(new Agreement(agreement.CounterpartSeat, agreement.AssessmentKind, agreement.EarnedFlag));
         }
 
-        for (int vector = 0; vector < _roomRequests.Length; vector++)
+        for (var vector = 0; vector < _roomRequests.Length; vector++)
         {
-            foreach (var request in saved.RoomRequests[vector])
+            foreach (RoomRequestProgress request in saved.RoomRequests[vector])
             {
-                _roomRequests[vector].Add(new RoomRequest(
-                    request.FulfillmentState,
-                    request.CounterpartSeat,
-                    request.AboutSeat,
-                    request.ActionGroupIndex,
-                    request.MeetingRoom,
-                    (int)request.Action));
+                _roomRequests[vector].Add(new RoomRequest(request.FulfillmentState, request.CounterpartSeat, request.AboutSeat, request.ActionGroupIndex, request.MeetingRoom, (int)request.Action));
             }
         }
 
@@ -48,13 +43,13 @@ internal sealed partial class CampusSocialStatus
         saved.ActivityWords.CopyTo(_activityWords, 0);
 
         // Encounter results compare reloaded names using the original packed name field.
-        for (int index = 0; index < saved.EncounterPartners.Length; index++)
+        for (var index = 0; index < saved.EncounterPartners.Length; index++)
             _encounterPartners[index] = NativeClassProgress.NormalizePartnerName(saved.EncounterPartners[index]);
 
-        foreach (var counter in saved.EncounterCounters)
-            _encounterCounters.Add(new(counter.Kind, counter.CounterpartSeat), counter.Count);
+        foreach (EncounterCounterProgress counter in saved.EncounterCounters)
+            _encounterCounters.Add(new EncounterCounterKey(counter.Kind, counter.CounterpartSeat), counter.Count);
 
-        foreach (var (historyType, entries) in saved.History)
+        foreach ((int historyType, HistoryProgress[] entries) in saved.History)
             _events.Add(historyType, entries.Select(entry => RestoreEvent(historyType, entry)).ToList());
 
         InvalidateChangedIntrusionOpinions();
@@ -62,7 +57,7 @@ internal sealed partial class CampusSocialStatus
 
     internal MemoryProgress Snapshot()
     {
-        return new()
+        return new MemoryProgress
         {
             OutgoingDates = _outgoingDates.ToArray(),
             IncomingDates = _incomingDates.ToArray(),
@@ -70,14 +65,7 @@ internal sealed partial class CampusSocialStatus
             ReceivedActions = CaptureActions(_actions[0]),
             Agreements = _agreements.Select(CaptureAgreements).ToArray(),
             RoomRequests = _roomRequests.Select(CaptureRequests).ToArray(),
-            FixedCounters = new()
-            {
-                FightVictories = Counter(MemberStatusCounter.FightVictories),
-                ClassesSkipped = Counter(MemberStatusCounter.ClassesSkipped),
-                WinsOverOthers = Counter(MemberStatusCounter.WinsOverOthers),
-                PartnerCount = Counter(MemberStatusCounter.PartnerCount),
-                Rejections = Counter(MemberStatusCounter.Rejections)
-            },
+            FixedCounters = new FixedStatusCounters { FightVictories = Counter(MemberStatusCounter.FightVictories), ClassesSkipped = Counter(MemberStatusCounter.ClassesSkipped), WinsOverOthers = Counter(MemberStatusCounter.WinsOverOthers), PartnerCount = Counter(MemberStatusCounter.PartnerCount), Rejections = Counter(MemberStatusCounter.Rejections) },
             ActivityWords = (int[])_activityWords.Clone(),
             EncounterCounters = _encounterCounters.Select(entry => new EncounterCounterProgress(entry.Key.Kind, entry.Key.Seat, entry.Value)).ToArray(),
             EncounterPartners = (string?[])_encounterPartners.Clone(),
@@ -87,23 +75,25 @@ internal sealed partial class CampusSocialStatus
 
     private static void RestoreActions(List<SeatActions> direction, ActionProgress[] saved)
     {
-        foreach (var counterpart in saved.GroupBy(action => action.CounterpartSeat))
+        foreach (IGrouping<int, ActionProgress> counterpart in saved.GroupBy(action => action.CounterpartSeat))
         {
             var actions = new List<StoredAction>();
-            foreach (var action in counterpart)
-                actions.Add(new((int)action.Action, action.Counts));
 
-            direction.Add(new(counterpart.Key, actions));
+            foreach (ActionProgress action in counterpart)
+                actions.Add(new StoredAction((int)action.Action, action.Counts));
+
+            direction.Add(new SeatActions(counterpart.Key, actions));
         }
     }
 
     private static ActionProgress[] CaptureActions(List<SeatActions> direction)
     {
         var actions = new List<ActionProgress>();
-        foreach (var counterpart in direction)
+
+        foreach (SeatActions counterpart in direction)
         {
-            foreach (var action in counterpart.Actions)
-                actions.Add(new(counterpart.CounterpartSeat, (CampusAction)action.ActionId, action.Counts));
+            foreach (StoredAction action in counterpart.Actions)
+                actions.Add(new ActionProgress(counterpart.CounterpartSeat, (CampusAction)action.ActionId, action.Counts));
         }
 
         return actions.ToArray();
@@ -114,33 +104,19 @@ internal sealed partial class CampusSocialStatus
         return agreements.Select(static agreement => new AgreementProgress(agreement.CounterpartSeat, agreement.AssessmentKind, agreement.EarnedFlag)).ToArray();
     }
 
-    private static RoomRequestProgress[] CaptureRequests(List<RoomRequest> requests)
-    {
-        return requests.Select(CaptureRequest).ToArray();
-    }
+    private static RoomRequestProgress[] CaptureRequests(List<RoomRequest> requests) => requests.Select(CaptureRequest).ToArray();
 
-    private static RoomRequestProgress CaptureRequest(RoomRequest request)
-    {
-        return new(request.FulfillmentState, request.CounterpartSeat, request.AboutSeat)
-        {
-            ActionGroupIndex = request.ActionGroupIndex,
-            MeetingRoom = request.MeetingRoom,
-            Action = (CampusAction)request.SavedAction
-        };
-    }
+    private static RoomRequestProgress CaptureRequest(RoomRequest request) => new(request.FulfillmentState, request.CounterpartSeat, request.AboutSeat) { ActionGroupIndex = request.ActionGroupIndex, MeetingRoom = request.MeetingRoom, Action = (CampusAction)request.SavedAction };
 
     private static CampusSocialEvent RestoreEvent(int historyType, HistoryProgress entry)
     {
-        return new(entry.Payload, entry.AgeClass, Array.ConvertAll(entry.Seats, seat => (byte)seat), entry.NativeKind ?? (byte)historyType);
+        return new CampusSocialEvent(entry.Payload, entry.AgeClass, Array.ConvertAll(entry.Seats, seat => (byte)seat), entry.NativeKind ?? (byte)historyType);
     }
 
-    private static HistoryProgress[] CaptureEvents(KeyValuePair<int, List<CampusSocialEvent>> history)
-    {
-        return history.Value.Select(CaptureEvent).ToArray();
-    }
+    private static HistoryProgress[] CaptureEvents(KeyValuePair<int, List<CampusSocialEvent>> history) => history.Value.Select(CaptureEvent).ToArray();
 
     private static HistoryProgress CaptureEvent(CampusSocialEvent entry)
     {
-        return new(entry.Payload, entry.Class, Array.ConvertAll(entry.Seats, seat => (int)seat), entry.HistoryType);
+        return new HistoryProgress(entry.Payload, entry.Class, Array.ConvertAll(entry.Seats, seat => (int)seat), entry.HistoryType);
     }
 }

@@ -13,10 +13,10 @@ public static partial class RosterCard
 
     internal static NativeEyeTexturePaths ReadEyeTexturePaths(ReadOnlySpan<byte> payload)
     {
-        var iris = payload[NativeEyeEnabledOffset] == 0 ? null : ReadCreatorText(payload.Slice(NativeEyeNameOffset, NativeNameBytes));
-        var highlight = payload[NativeHighlightEnabledOffset] == 0 ? null : ReadCreatorText(payload.Slice(NativeHighlightNameOffset, NativeNameBytes));
+        string? iris = payload[NativeEyeEnabledOffset] == 0 ? null : ReadCreatorText(payload.Slice(NativeEyeNameOffset, NativeNameBytes));
+        string? highlight = payload[NativeHighlightEnabledOffset] == 0 ? null : ReadCreatorText(payload.Slice(NativeHighlightNameOffset, NativeNameBytes));
 
-        return new(iris, highlight);
+        return new NativeEyeTexturePaths(iris, highlight);
     }
 
     internal static void ProjectStyleEyeTextureNames(ReadOnlySpan<byte> styleNames, Span<byte> payload)
@@ -32,7 +32,7 @@ public static partial class RosterCard
     private static void CopyInvertedEyeTextureNames(ReadOnlySpan<byte> source, Span<byte> destination)
     {
         // AUDS stores the live character buffers. AA2 inverts both buffers in its card payload.
-        for (int index = 0; index < source.Length; index++)
+        for (var index = 0; index < source.Length; index++)
             destination[index] = (byte)(source[index] ^ byte.MaxValue);
     }
 

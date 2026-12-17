@@ -9,23 +9,14 @@ internal sealed partial class CampusConversationLines
     private const int FemaleDialogueGender = 1;
     private ILookup<(int Action, string Role), OriginalDialogueCondition>? _reactions;
 
-    internal CampusConversationLine[] IncomingReply(
-        int actionId,
-        int speaker,
-        int? subject,
-        int responseCode,
-        CampusSocialOutcome? outcome = null)
+    internal CampusConversationLine[] IncomingReply(int actionId, int speaker, int? subject, int responseCode, CampusSocialOutcome? outcome = null)
     {
         // 458910 uses 460C90's ReactReact path, which preserves 460CF0's opening flags.
         if (actionId == (int)CampusAction.InviteToEncounter && responseCode == (int)CampusResponse.Accepted && outcome is not null)
-        {
             outcome.ReplyFlags = _openingEncounterFlags;
-        }
 
         if (responseCode == (int)CampusResponse.Pardon)
-        {
             return ReadDialogueRow(speaker, PardonReplyRow, subject);
-        }
 
         // 460C90 disables the repeated-refusal override when selecting the NPC's follow-up.
         return SelectIncomingReaction(actionId, speaker, subject, responseCode);
@@ -34,9 +25,7 @@ internal sealed partial class CampusConversationLines
     internal CampusConversationLine[] GustReply(int speaker, int responseCode)
     {
         if (responseCode == (int)CampusResponse.Pardon)
-        {
             return ReadDialogueRow(speaker, 529, null);
-        }
 
         return SelectIncomingReaction((int)CampusAction.GustOfWind, speaker, null, responseCode);
     }
@@ -46,21 +35,15 @@ internal sealed partial class CampusConversationLines
         int listener = details.PlayerSeat;
         _reactions ??= DialogueConditions("ReactReact.lst");
         string replyRole = responseCode == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
-        foreach (var conditionRecord in _reactions[(actionId, replyRole)])
+
+        foreach (OriginalDialogueCondition conditionRecord in _reactions[(actionId, replyRole)])
         {
             if (conditionRecord.Conditions.All(Matches))
-            {
-                return actionId == (int)CampusAction.ExchangeItems
-                    ? ReadDialogueRow(speaker, conditionRecord.Row, subject, new(speaker, listener))
-                    : ReadDialogueRow(speaker, conditionRecord.Row, subject);
-            }
+                return actionId == (int)CampusAction.ExchangeItems ? ReadDialogueRow(speaker, conditionRecord.Row, subject, new ExchangeParticipants(speaker, listener)) : ReadDialogueRow(speaker, conditionRecord.Row, subject);
         }
 
         return [];
 
-        bool Matches(string condition)
-        {
-            return CampusLowTalk.Matches(condition, speaker, listener, subject, details, social) == true;
-        }
+        bool Matches(string condition) => CampusLowTalk.Matches(condition, speaker, listener, subject, details, social) == true;
     }
 }

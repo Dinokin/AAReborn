@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Class;
@@ -18,15 +19,17 @@ internal static class AauClassStorageJson
     internal static AauModuleSave? Read(Stream stream, ClassData details)
     {
         // AAU writes its narrow strings directly. Latin-1 keeps each original byte intact for card record keys.
-        using var utf8 = Encoding.CreateTranscodingStream(stream, Encoding.Latin1, Encoding.UTF8, leaveOpen: true);
+        using Stream utf8 = Encoding.CreateTranscodingStream(stream, Encoding.Latin1, Encoding.UTF8, true);
         using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = int.MaxValue });
+
         if (document.RootElement.ValueKind != JsonValueKind.Object)
             return null;
 
         var seats = new Dictionary<string, int>(details.Roster.Count, StringComparer.Ordinal);
-        foreach (var (seat, member) in details.Roster)
+
+        foreach ((int seat, RosterMember member) in details.Roster)
         {
-            var card = member.NativeCard!;
+            byte[] card = member.NativeCard!;
             string given = RosterCard.ReadModuleText(card, CampusCardText.Given);
             string family = RosterCard.ReadModuleText(card, CampusCardText.Family);
             seats.Add(string.Create(CultureInfo.InvariantCulture, $"{seat} {given} {family}"), seat);
@@ -34,9 +37,11 @@ internal static class AauClassStorageJson
 
         var classStorage = new Dictionary<string, AauStoredValue>(StringComparer.Ordinal);
         var members = new Dictionary<int, AauModuleMemberSave>();
-        foreach (var property in document.RootElement.EnumerateObject())
+
+        foreach (JsonProperty property in document.RootElement.EnumerateObject())
         {
             string key = property.Name;
+
             if (AauModuleSave.IsRebornStorageKey(key))
                 continue;
 
@@ -45,7 +50,8 @@ internal static class AauClassStorageJson
                 if (property.Value.ValueKind == JsonValueKind.Object)
                 {
                     classStorage.Remove(key);
-                    var storage = ReadTable(property.Value, 0, cardStorage: true);
+                    Dictionary<string, AauStoredValue> storage = ReadTable(property.Value, 0, true);
+
                     if (storage.Count != 0)
                         members[seat] = ReadMember(storage);
                     else
@@ -61,10 +67,12 @@ internal static class AauClassStorageJson
         }
 
         var imported = new AauModuleSave(classStorage, members);
+
         if (!imported.HasStoredModuleValues && !members.Values.Any(static member => member.ActiveStyle != 0))
             return null;
 
         classStorage.Add(AauModuleSave.ImportedStorageKey, new AauValue(true));
+
         return imported;
     }
 
@@ -74,14 +82,10 @@ internal static class AauClassStorageJson
             return imported;
 
         var members = new Dictionary<int, AauModuleMemberSave>(saved.Members);
-        foreach (var (seat, member) in imported.Members)
+
+        foreach ((int seat, AauModuleMemberSave member) in imported.Members)
         {
-            members[seat] = members.TryGetValue(seat, out var existing) ? existing with
-            {
-                CardStorage = AddMissing(existing.CardStorage, member.CardStorage),
-                ActiveStyle = existing.ActiveStyle == 0 ? member.ActiveStyle : existing.ActiveStyle,
-                Modifiers = AddMissing(existing.Modifiers, member.Modifiers)
-            } : member;
+            members[seat] = members.TryGetValue(seat, out AauModuleMemberSave? existing) ? existing with { CardStorage = AddMissing(existing.CardStorage, member.CardStorage), ActiveStyle = existing.ActiveStyle == 0 ? member.ActiveStyle : existing.ActiveStyle, Modifiers = AddMissing(existing.Modifiers, member.Modifiers) } : member;
         }
 
         return saved with { ClassStorage = AddMissing(saved.ClassStorage, imported.ClassStorage), Members = members };
@@ -90,11 +94,13 @@ internal static class AauClassStorageJson
         {
             if (current.Count == 0)
                 return additions;
+
             if (additions.Count == 0)
                 return current;
 
             var combined = new Dictionary<string, T>(current, StringComparer.Ordinal);
-            foreach (var (key, entry) in additions)
+
+            foreach ((string key, T entry) in additions)
                 combined.TryAdd(key, entry);
 
             return combined;
@@ -103,20 +109,23 @@ internal static class AauClassStorageJson
 
     private static AauModuleMemberSave ReadMember(Dictionary<string, AauStoredValue> storage)
     {
-        var style = storage.GetValueOrDefault(AauModuleSave.CardStyleStorageKey);
+        AauStoredValue style = storage.GetValueOrDefault(AauModuleSave.CardStyleStorageKey);
         var member = new AauModuleMemberSave(storage, ReadOnlyDictionary<string, AauValue>.Empty, style.Type == AauValueKind.Integer && style.Integer > 0 ? style.Integer : 0);
+
         if (storage.GetValueOrDefault(CardDataKey).Table is not { } cardData)
             return member;
 
         var modifiers = new Dictionary<string, AauValue>(StringComparer.Ordinal);
+
         foreach (string attribute in Attributes)
         {
             if (cardData.GetValueOrDefault(attribute) is { Type: AauValueKind.Integer } total)
                 modifiers.Add(attribute, total.Scalar);
+
             AddModifiers(attribute, cardData.GetValueOrDefault(attribute + "Mods").Table);
         }
 
-        foreach (var (key, entry) in cardData)
+        foreach ((string key, AauStoredValue entry) in cardData)
         {
             if (entry.Type == AauValueKind.Integer && IsTraitKey(key, TraitPrefix))
                 modifiers.Add(key, entry.Scalar);
@@ -131,9 +140,11 @@ internal static class AauClassStorageJson
             if (contributions is null)
                 return;
 
-            foreach (var (name, amount) in contributions)
+            foreach ((string name, AauStoredValue amount) in contributions)
+            {
                 if (amount.Type == AauValueKind.Integer)
                     modifiers[attribute + "/" + name] = amount.Scalar;
+            }
         }
     }
 
@@ -142,16 +153,19 @@ internal static class AauClassStorageJson
         if (!key.StartsWith(prefix, StringComparison.Ordinal))
             return false;
 
-        var trait = key.AsSpan(prefix.Length);
+        ReadOnlySpan<char> trait = key.AsSpan(prefix.Length);
+
         return !trait.IsEmpty && (trait.Length == 1 || trait[0] != '0') && int.TryParse(trait, NumberStyles.None, CultureInfo.InvariantCulture, out _);
     }
 
     private static Dictionary<string, AauStoredValue> ReadTable(JsonElement table, int depth, bool cardStorage = false)
     {
         var entries = new Dictionary<string, AauStoredValue>(StringComparer.Ordinal);
-        foreach (var property in table.EnumerateObject())
+
+        foreach (JsonProperty property in table.EnumerateObject())
         {
             string key = property.Name;
+
             if (!cardStorage || !AauModuleSave.IsRebornStorageKey(key))
                 StoreProperty(entries, key, property.Value, depth);
         }
@@ -185,21 +199,25 @@ internal static class AauClassStorageJson
             case JsonValueKind.Number:
                 if (!element.TryGetDouble(out double number))
                     return null;
+
                 if (number is >= int.MinValue and <= int.MaxValue && number == Math.Truncate(number))
                     return new AauStoredValue(new AauValue((int)number));
 
-                float narrowed = (float)number;
+                var narrowed = (float)number;
+
                 return float.IsFinite(narrowed) ? new AauStoredValue(new AauValue(narrowed)) : null;
             case JsonValueKind.Object:
                 return new AauStoredValue(ReadTable(element, depth + 1));
             case JsonValueKind.Array:
                 int count = element.GetArrayLength();
+
                 if (count > AauModuleSave.MaximumListEntries)
                     return null;
 
                 var items = new AauStoredValue[count];
-                int index = 0;
-                foreach (var item in element.EnumerateArray())
+                var index = 0;
+
+                foreach (JsonElement item in element.EnumerateArray())
                 {
                     if (ReadValue(item, depth + 1) is not { } child)
                         return null;
@@ -222,7 +240,7 @@ internal static class AauClassStorageJson
 
         static void WidenBytes(Span<char> destination, string source)
         {
-            for (int index = 0; index < source.Length; index++)
+            for (var index = 0; index < source.Length; index++)
                 destination[index] = source[index] <= byte.MaxValue ? unchecked((char)(sbyte)source[index]) : source[index];
         }
     }

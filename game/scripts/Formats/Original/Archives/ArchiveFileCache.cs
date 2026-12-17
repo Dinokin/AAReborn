@@ -10,24 +10,22 @@ internal sealed class ArchiveFileCache : IDisposable
     private const int WindowsTooManyOpenFiles = 4;
     private const int UnixSystemFileLimit = 23;
     private const int UnixProcessFileLimit = 24;
-    private readonly Lock _gate = new();
     private readonly IInstallationFiles _files;
-    private readonly Dictionary<string, ArchiveSource> _sources = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private readonly Lock _gate = new();
     private readonly LinkedList<ArchiveFile> _resident = new();
+    private readonly Dictionary<string, ArchiveSource> _sources = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private int _capacity;
     private int _owners = 1;
     private volatile bool _stopWarming;
     private Task _warming = Task.CompletedTask;
-
-    internal string[] PpPaths { get; }
-    internal string[] PpxPaths { get; }
 
     internal ArchiveFileCache(IInstallationFiles files)
     {
         _files = files;
         List<string> pp = [];
         List<string> ppx = [];
-        foreach (var path in files.FilesIn(files.DataDirectory))
+
+        foreach (string path in files.FilesIn(files.DataDirectory))
         {
             if (path.EndsWith(".pp", StringComparison.OrdinalIgnoreCase))
                 pp.Add(path);
@@ -36,7 +34,7 @@ internal sealed class ArchiveFileCache : IDisposable
             else
                 continue;
 
-            _sources.Add(path, new(path));
+            _sources.Add(path, new ArchiveSource(path));
         }
 
         if (_sources.Count == 0)
@@ -49,22 +47,36 @@ internal sealed class ArchiveFileCache : IDisposable
         _capacity = _sources.Count > available ? (int)Math.Max(1, available) : int.MaxValue;
     }
 
+    internal string[] PpPaths { get; }
+    internal string[] PpxPaths { get; }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (--_owners == 0)
+                TrimIdle(0);
+        }
+    }
+
     private static long AvailableDescriptors()
     {
         if (!OperatingSystem.IsAndroid() && !OperatingSystem.IsLinux())
             return long.MaxValue;
 
         const string limitName = "Max open files";
+
         try
         {
-            foreach (var line in File.ReadLines("/proc/self/limits"))
+            foreach (string line in File.ReadLines("/proc/self/limits"))
             {
                 if (!line.StartsWith(limitName, StringComparison.Ordinal))
                     continue;
 
-                var limits = line.AsSpan(limitName.Length).TrimStart();
+                ReadOnlySpan<char> limits = line.AsSpan(limitName.Length).TrimStart();
                 int separator = limits.IndexOf(' ');
-                if (separator >= 0 && long.TryParse(limits[..separator], out var softLimit))
+
+                if (separator >= 0 && long.TryParse(limits[..separator], out long softLimit))
                     return softLimit - Directory.GetFileSystemEntries("/proc/self/fd").Length - ReservedDescriptors;
 
                 break;
@@ -90,14 +102,14 @@ internal sealed class ArchiveFileCache : IDisposable
 
     private void WarmPpFiles(CancellationToken cancellation)
     {
-        foreach (var path in PpPaths)
+        foreach (string path in PpPaths)
         {
             if (_stopWarming || cancellation.IsCancellationRequested)
                 return;
 
             try
             {
-                using var file = Open(path);
+                using ArchiveFile file = Open(path);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -151,12 +163,15 @@ internal sealed class ArchiveFileCache : IDisposable
     private ArchiveFile Acquire(ArchiveSource source)
     {
         ArchiveFile file;
+
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_owners == 0, this);
+
             if (source.Resident is { } node)
             {
                 file = node.Value;
+
                 if (_capacity != int.MaxValue)
                 {
                     _resident.Remove(node);
@@ -166,9 +181,10 @@ internal sealed class ArchiveFileCache : IDisposable
             else
             {
                 TrimIdle(_capacity - 1);
-                file = new(this, source);
+                file = new ArchiveFile(this, source);
                 source.Resident = _resident.AddFirst(file);
             }
+
             file.Readers++;
         }
 
@@ -184,21 +200,26 @@ internal sealed class ArchiveFileCache : IDisposable
             lock (_gate)
             {
                 file.Readers--;
+
                 if (source.Resident?.Value == file)
                     Remove(source.Resident);
             }
+
             throw;
         }
     }
 
     private void TrimIdle(int target)
     {
-        var node = _resident.Last;
+        LinkedListNode<ArchiveFile>? node = _resident.Last;
+
         while (_resident.Count > target && node is not null)
         {
-            var previous = node.Previous;
+            LinkedListNode<ArchiveFile>? previous = node.Previous;
+
             if (node.Value.Readers == 0)
                 Remove(node);
+
             node = previous;
         }
     }
@@ -207,7 +228,7 @@ internal sealed class ArchiveFileCache : IDisposable
     {
         _resident.Remove(node);
         node.Value.Source.Resident = null;
-        node.Value.Close(keepIdentity: _owners > 0);
+        node.Value.Close(_owners > 0);
     }
 
     private void Release(ArchiveFile file)
@@ -215,42 +236,31 @@ internal sealed class ArchiveFileCache : IDisposable
         lock (_gate)
         {
             file.Readers--;
+
             if (file.Readers == 0 && (_owners == 0 || _resident.Count > _capacity))
                 Remove(file.Source.Resident!);
         }
     }
 
-    public void Dispose()
-    {
-        lock (_gate)
-        {
-            if (--_owners == 0)
-                TrimIdle(0);
-        }
-    }
-
     internal sealed class ArchiveSource(string path)
     {
-        internal LinkedListNode<ArchiveFile>? Resident { get; set; }
-        internal long Length { get; private set; } = -1;
-        private sealed record DirectoryRange(long HeaderSize, long TableOffset);
-        private DirectoryRange? _directory;
         private byte[]? _digest;
+        private DirectoryRange? _directory;
         private DateTime? _modifiedUtc;
         private bool _unreadableDirectory;
+        internal LinkedListNode<ArchiveFile>? Resident { get; set; }
+        internal long Length { get; private set; } = -1;
 
         internal FileStream Open(IInstallationFiles files)
         {
-            var stream = files.OpenArchiveRead(path);
+            FileStream stream = files.OpenArchiveRead(path);
+
             try
             {
                 long length = stream.Length;
-                if (Length >= 0 && (Length != length || _unreadableDirectory ||
-                    (_modifiedUtc.HasValue && File.GetLastWriteTimeUtc(stream.SafeFileHandle) != _modifiedUtc) ||
-                    (_digest is not null && !_digest.AsSpan().SequenceEqual(HashDirectory(stream, _directory!)))))
-                {
+
+                if (Length >= 0 && (Length != length || _unreadableDirectory || (_modifiedUtc.HasValue && File.GetLastWriteTimeUtc(stream.SafeFileHandle) != _modifiedUtc) || (_digest is not null && !_digest.AsSpan().SequenceEqual(HashDirectory(stream, _directory!)))))
                     throw new InvalidDataException($"Archive '{Path.GetFileName(path)}' changed. Reopen the AA2 installation.");
-                }
 
                 Length = length;
 
@@ -259,13 +269,14 @@ internal sealed class ArchiveFileCache : IDisposable
             catch
             {
                 stream.Dispose();
+
                 throw;
             }
         }
 
         internal void RememberDirectory(long headerSize, long tableOffset)
         {
-            _directory = new(headerSize, tableOffset);
+            _directory = new DirectoryRange(headerSize, tableOffset);
         }
 
         internal void CaptureIdentity(FileStream stream)
@@ -296,9 +307,11 @@ internal sealed class ArchiveFileCache : IDisposable
             void Append(long offset, long length)
             {
                 Span<byte> buffer = stackalloc byte[8192];
+
                 while (length > 0)
                 {
                     int count = RandomAccess.Read(stream.SafeFileHandle, buffer[..(int)Math.Min(length, buffer.Length)], offset);
+
                     if (count == 0)
                         throw new EndOfStreamException();
 
@@ -308,29 +321,33 @@ internal sealed class ArchiveFileCache : IDisposable
                 }
             }
         }
+
+        private sealed record DirectoryRange(long HeaderSize, long TableOffset);
     }
 
     internal sealed class ArchiveFile(ArchiveFileCache cache, ArchiveSource source) : IDisposable
     {
-        private sealed record OpenFile(FileStream Stream)
-        {
-            internal SafeFileHandle Handle { get; } = Stream.SafeFileHandle;
-        }
-
-        private readonly Lazy<OpenFile> _opened = new(() => new(source.Open(cache._files)));
+        private readonly Lazy<OpenFile> _opened = new(() => new OpenFile(source.Open(cache._files)));
         internal ArchiveSource Source { get; } = source;
         internal FileStream Stream => _opened.Value.Stream;
         internal long Length => Source.Length;
         internal int Readers { get; set; }
 
+        public void Dispose()
+        {
+            cache.Release(this);
+        }
+
         internal byte[] ReadBytes(long offset, int length)
         {
             var bytes = new byte[length];
-            var handle = _opened.Value.Handle;
-            int completed = 0;
+            SafeFileHandle handle = _opened.Value.Handle;
+            var completed = 0;
+
             while (completed < length)
             {
                 int read = RandomAccess.Read(handle, bytes.AsSpan(completed), offset + completed);
+
                 if (read == 0)
                     throw new EndOfStreamException();
 
@@ -345,14 +362,15 @@ internal sealed class ArchiveFileCache : IDisposable
             if (!_opened.IsValueCreated)
                 return;
 
-            using var stream = _opened.Value.Stream;
+            using FileStream stream = _opened.Value.Stream;
+
             if (keepIdentity)
                 Source.CaptureIdentity(stream);
         }
 
-        public void Dispose()
+        private sealed record OpenFile(FileStream Stream)
         {
-            cache.Release(this);
+            internal SafeFileHandle Handle { get; } = Stream.SafeFileHandle;
         }
     }
 }

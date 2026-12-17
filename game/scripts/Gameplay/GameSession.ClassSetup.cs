@@ -1,7 +1,6 @@
-using AAReborn.Storage.Cards;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
-using AAReborn.Gameplay.Class;
+using AAReborn.Storage.Cards;
 using Godot;
 
 namespace AAReborn.Gameplay;
@@ -20,35 +19,29 @@ public partial class GameSession
         if (_active is not { } active)
             return RosterRandomization.InvalidRoster;
 
-        var roster = active.Roster.Count == SeatCount ? new Dictionary<int, RosterMember>() : new(active.Roster);
+        Dictionary<int, RosterMember> roster = active.Roster.Count == SeatCount ? new Dictionary<int, RosterMember>() : new Dictionary<int, RosterMember>(active.Roster);
         var occupiedNames = roster.Values.Select(RosterCard.ReadRosterName).ToHashSet();
-        IEnumerable<int> vacantSeats = Enumerable.Range(0, SeatCount).Where(
-            seatIndex => !roster.ContainsKey(seatIndex));
-        var vacancies = new Queue<int>(
-            vacantSeats);
-        var initialSize = roster.Count;
-        var cards = CharacterCards.Catalog();
+        IEnumerable<int> vacantSeats = Enumerable.Range(0, SeatCount).Where(seatIndex => !roster.ContainsKey(seatIndex));
+        var vacancies = new Queue<int>(vacantSeats);
+        int initialSize = roster.Count;
+        List<CharacterCard> cards = CharacterCards.Catalog();
         // 0x4BD310 filters against the occupied seats before adding any new members.
         cards.RemoveAll(MatchesOccupiedSeat);
-        for (var cardIndex = cards.Count - 1; cardIndex > 0; cardIndex--)
+
+        for (int cardIndex = cards.Count - 1; cardIndex > 0; cardIndex--)
         {
             var swap = (int)(GD.Randi() % (uint)(cardIndex + 1));
             (cards[cardIndex], cards[swap]) = (cards[swap], cards[cardIndex]);
         }
 
-        foreach (var card in cards)
+        foreach (CharacterCard card in cards)
         {
             if (vacancies.Count == 0)
-            {
                 break;
-            }
 
             int maximumClubIndex = active.Clubs.Count - 1;
-            var club = GD.RandRange(0, maximumClubIndex);
-            roster[vacancies.Dequeue()] = card.Member with
-            {
-                Club = club
-            };
+            int club = GD.RandRange(0, maximumClubIndex);
+            roster[vacancies.Dequeue()] = card.Member with { Club = club };
         }
 
         if (roster.Count == initialSize)
@@ -56,9 +49,6 @@ public partial class GameSession
 
         return ReplaceRoster(roster) ? RosterRandomization.Changed : RosterRandomization.InvalidRoster;
 
-        bool MatchesOccupiedSeat(CharacterCard card)
-        {
-            return occupiedNames.Contains(RosterCard.ReadRosterName(card.Member));
-        }
+        bool MatchesOccupiedSeat(CharacterCard card) => occupiedNames.Contains(RosterCard.ReadRosterName(card.Member));
     }
 }

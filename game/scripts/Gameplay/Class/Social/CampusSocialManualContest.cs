@@ -9,24 +9,19 @@ internal enum CampusConversationContestResult
     ApproachedParticipant = 1,
     Neither = 2,
     Pardon = 3,
-    Unresolved = 4,
+    Unresolved = 4
 }
 
 internal sealed partial class CampusSocialState
 {
-    internal CampusResponse ResolveManualContestChallenge(CampusManualIntervention task, Func<int> draw)
-    {
+    internal CampusResponse ResolveManualContestChallenge(CampusManualIntervention task, Func<int> draw) =>
         // 44CD80 supplies the approached NPC as 5882E0's responder.
-        return (CampusResponse?)ResolveConversationChallenge(task.Observer, task.OtherSeat, task.Selected, draw) ?? CampusResponse.Refused;
-    }
+        (CampusResponse?)ResolveConversationChallenge(task.Observer, task.OtherSeat, task.Selected, draw) ?? CampusResponse.Refused;
 
     internal CampusConversationContestResult SelectManualContestResult(CampusManualIntervention task, Func<int> draw)
     {
-        var result = (CampusConversationContestResult)ConversationContestResult(
-            task.Observer,
-            task.Selected,
-            task.OtherSeat,
-            draw);
+        var result = (CampusConversationContestResult)ConversationContestResult(task.Observer, task.Selected, task.OtherSeat, draw);
+
         if (result == CampusConversationContestResult.Neither && _actors[task.OtherSeat].HasTrait(PardonTraitIndex))
             return CampusConversationContestResult.Pardon;
 
@@ -39,12 +34,13 @@ internal sealed partial class CampusSocialState
         {
             const int contestOtherOpinionOffset = 0x45;
             const int contestWinnerOpinionOffset = 0x46;
-            var losingActor = _actors[chosen == task.Observer ? task.Selected : task.Observer];
+            Actor losingActor = _actors[chosen == task.Observer ? task.Selected : task.Observer];
             losingActor.SetOpinion(task.OtherSeat, contestOtherOpinionOffset, true);
             losingActor.RefreshGrievance(task.OtherSeat);
             losingActor.SetOpinion(chosen, contestWinnerOpinionOffset, true);
             losingActor.RefreshGrievance(chosen);
         }
+
         RecordConversationContestDecision(task.Observer, task.Selected, task.OtherSeat, winner);
     }
 
@@ -57,6 +53,7 @@ internal sealed partial class CampusSocialState
         _actors[other].Status.RecordEvent(contestedActorHistoryType, winner ?? -1, selected, observer);
         _actors[selected].Status.RecordEvent(contestParticipantHistoryType, winner == observer ? 0 : winner == selected ? 1 : -1, other, selected);
         _actors[observer].Status.RecordEvent(contestParticipantHistoryType, winner == selected ? 0 : winner == observer ? 1 : -1, other, observer);
+
         if (winner is { } victor)
             _actors[victor].Status.IncrementFixedCounter(contestResultCounter);
     }
@@ -94,12 +91,13 @@ internal sealed partial class CampusSocialState
                 CampusConversationContestResult.ChallengeAvoided => owner == ManualInterventionRole.Selected ? 9 : owner == ManualInterventionRole.Observer ? 10 : 11,
                 CampusConversationContestResult.Neither => owner == ManualInterventionRole.Other ? 16 : 15,
                 CampusConversationContestResult.Pardon => owner == ManualInterventionRole.Other ? 17 : 18,
-                CampusConversationContestResult.Observer or CampusConversationContestResult.ApproachedParticipant or CampusConversationContestResult.Unresolved =>
-                    owner == ManualInterventionRole.Other ? 14 : (int)owner == (int)result ? 12 : 13,
-                _ => throw new ArgumentOutOfRangeException(nameof(result)),
+                CampusConversationContestResult.Observer or CampusConversationContestResult.ApproachedParticipant or CampusConversationContestResult.Unresolved => owner == ManualInterventionRole.Other ? 14 : (int)owner == (int)result ? 12 : 13,
+                _ => throw new ArgumentOutOfRangeException(nameof(result))
             };
-            var actor = roles[(int)owner];
-            var points = CampusEncounterInterruptionEffects.MoodPoints(_conversationInterruptMoods![moodRow], _conversationInterruptTraits!, actor.HasTrait);
+
+            Actor actor = roles[(int)owner];
+            int[] points = CampusEncounterInterruptionEffects.MoodPoints(_conversationInterruptMoods![moodRow], _conversationInterruptTraits!, actor.HasTrait);
+
             if (points.Sum() == 0)
                 return;
 
@@ -111,16 +109,17 @@ internal sealed partial class CampusSocialState
         void ApplyRelationship(int block, ManualInterventionRole owner, ManualInterventionRole recipient)
         {
             int row = (int)result + 1;
-            var table = _conversationContestRelations!;
+            float[][] table = _conversationContestRelations!;
+
             if ((uint)row >= table.Length)
                 return;
 
-            var points = table[row].Skip(block * relationshipWidth).Take(relationshipWidth).Select(
-                point => (int)point).ToArray();
+            int[] points = table[row].Skip(block * relationshipWidth).Take(relationshipWidth).Select(point => (int)point).ToArray();
+
             if (points.Sum() != 0)
             {
-                var ownerActor = roles[(int)owner];
-                var recipientActor = roles[(int)recipient];
+                Actor ownerActor = roles[(int)owner];
+                Actor recipientActor = roles[(int)recipient];
                 _rules!.ApplyRelationshipValues(points, ownerActor, recipientActor, _relationships[(ownerActor.Seat, recipientActor.Seat)], draw, requireTransformedSum: false);
             }
         }

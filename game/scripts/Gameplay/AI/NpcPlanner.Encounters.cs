@@ -1,6 +1,7 @@
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.AI;
 
@@ -18,19 +19,11 @@ internal sealed partial class NpcPlanner
             (int)CampusAction.ForceEncounter => !Setting("disable_commands") && !Setting("disable_sexual_acts_outside_scenes"),
             (int)CampusAction.Touch => !Setting("disable_close_contact"),
             (int)CampusAction.InviteToEncounter => !Setting("disable_intimate_actions"),
-            _ => false,
+            _ => false
         };
     }
 
-    private void EmitEncounterActionFlags(
-        SortedSet<int> coefficientRows,
-        int action,
-        int actorSeat,
-        int actorRoom,
-        int actorMoodAxis,
-        ClassData details,
-        IReadOnlyList<NpcCandidate> subjects,
-        CampusSocialState social)
+    private void EmitEncounterActionFlags(SortedSet<int> coefficientRows, int action, int actorSeat, int actorRoom, int actorMoodAxis, ClassData details, IReadOnlyList<NpcCandidate> subjects, CampusSocialState social)
     {
         const int recentAliasCount = 3;
         const int requestKissAction = 70;
@@ -39,12 +32,12 @@ internal sealed partial class NpcPlanner
         const int encounterReactionHistoryType = 53;
         const int dangerousCycleRisk = 2;
         // The remaining stock 05_02 factors for these four actions are emitted by 0x57B1E0.
-        var roster = details.Roster.Keys.Where(
-            other => other != actorSeat).ToArray();
+        int[] roster = details.Roster.Keys.Where(other => other != actorSeat).ToArray();
         int virtue = social.Virtue(actorSeat);
         bool actorIsExploitable = social.HasTrait(actorSeat, 35);
 
         AddCoefficientRowIf(coefficientRows, 93, actorIsExploitable);
+
         if (virtue is 3 or 4)
         {
             int coefficientRow = 150 + virtue;
@@ -55,54 +48,42 @@ internal sealed partial class NpcPlanner
         bool actorReceivedAcceptedReprimandToday = social.HasDailyReceived(actorSeat, (int)CampusAction.Reprimand, acceptedOnly: true);
 
         AddCoefficientRowIf(coefficientRows, 212, actorReceivedAcceptedReprimandToday);
+
         if (action is (int)CampusAction.AskToShow or (int)CampusAction.ForceEncounter)
         {
             bool scheming = social.HasTrait(actorSeat, 28);
             bool actorIsNotScheming = !scheming;
 
             AddCoefficientRowIf(coefficientRows, 208, actorIsNotScheming);
-            bool schemingActorHasExploitablePeer = scheming && roster.Any(
-                other => social.HasTrait(other, 35));
+            bool schemingActorHasExploitablePeer = scheming && roster.Any(other => social.HasTrait(other, 35));
 
             AddCoefficientRowIf(coefficientRows, 233, schemingActorHasExploitablePeer);
 
             return;
         }
 
-        var lovers = roster.Where(
-            other => social.HasLover(actorSeat, other)).ToArray();
-        bool strongLove = Enumerable.Range(0, GameSession.SeatCount).Any(
-            other => social.OrdinaryMatrixLevel(actorSeat, other, 0) == 0);
-        bool hasPeriodAcceptedTouchWithPeer = roster.Any(
-            other => AcceptedRecently(other, (int)CampusAction.Touch));
+        int[] lovers = roster.Where(other => social.HasLover(actorSeat, other)).ToArray();
+        bool strongLove = Enumerable.Range(0, GameSession.SeatCount).Any(other => social.OrdinaryMatrixLevel(actorSeat, other, 0) == 0);
+        bool hasPeriodAcceptedTouchWithPeer = roster.Any(other => AcceptedRecently(other, (int)CampusAction.Touch));
 
         AddCoefficientRowIf(coefficientRows, 168, hasPeriodAcceptedTouchWithPeer);
-        bool hasExactlyOneOtherSubjectInCurrentRoom = subjects.Count(
-            roomCandidate => roomCandidate.Seat != actorSeat && roomCandidate.Room == actorRoom) == 1;
+        bool hasExactlyOneOtherSubjectInCurrentRoom = subjects.Count(roomCandidate => roomCandidate.Seat != actorSeat && roomCandidate.Room == actorRoom) == 1;
 
         AddCoefficientRowIf(coefficientRows, 170, hasExactlyOneOtherSubjectInCurrentRoom);
         AddCoefficientRowIf(coefficientRows, 204, strongLove);
-        bool matrixHasModerateLove = Enumerable.Range(0, GameSession.SeatCount).Any(
-            other => social.OrdinaryMatrixLevel(actorSeat, other, 0) == 1);
+        bool matrixHasModerateLove = Enumerable.Range(0, GameSession.SeatCount).Any(other => social.OrdinaryMatrixLevel(actorSeat, other, 0) == 1);
 
         AddCoefficientRowIf(coefficientRows, 205, matrixHasModerateLove);
+
         if (action == (int)CampusAction.Touch)
         {
-            bool hasPeriodAcceptedKissWithPeer = roster.Any(
-                other => AcceptedRecently(other, (int)CampusAction.Kiss));
+            bool hasPeriodAcceptedKissWithPeer = roster.Any(other => AcceptedRecently(other, (int)CampusAction.Kiss));
 
             AddCoefficientRowIf(coefficientRows, 167, hasPeriodAcceptedKissWithPeer);
-            bool loverHasNoAcceptedTouchToday = lovers.Any(
-                other => social.DailyConversation(actorSeat, other, (int)CampusAction.Touch).Acceptances == 0 &&
-                social.DailyConversation(other, actorSeat, (int)CampusAction.Touch).Acceptances == 0);
+            bool loverHasNoAcceptedTouchToday = lovers.Any(other => social.DailyConversation(actorSeat, other, (int)CampusAction.Touch).Acceptances == 0 && social.DailyConversation(other, actorSeat, (int)CampusAction.Touch).Acceptances == 0);
 
             AddCoefficientRowIf(coefficientRows, 227, loverHasNoAcceptedTouchToday);
-            bool loverHasNoAcceptedPeriodAffectionOrKissAlias = lovers.Any(
-                other => !AcceptedRecently(other, (int)CampusAction.Hug) && !AcceptedRecently(other, (int)CampusAction.Kiss) &&
-                !AcceptedRecently(other, (int)CampusAction.Touch) && !AcceptedRecently(other, requestKissAction) &&
-                !Enumerable.Range(PlannerGoodMorningKissAction, recentAliasCount).Any(
-                    kissAliasActionId => social.HasRecentAction(actorSeat, other, kissAliasActionId) ||
-                    social.HasRecentAction(other, actorSeat, kissAliasActionId)));
+            bool loverHasNoAcceptedPeriodAffectionOrKissAlias = lovers.Any(other => !AcceptedRecently(other, (int)CampusAction.Hug) && !AcceptedRecently(other, (int)CampusAction.Kiss) && !AcceptedRecently(other, (int)CampusAction.Touch) && !AcceptedRecently(other, requestKissAction) && !Enumerable.Range(PlannerGoodMorningKissAction, recentAliasCount).Any(kissAliasActionId => social.HasRecentAction(actorSeat, other, kissAliasActionId) || social.HasRecentAction(other, actorSeat, kissAliasActionId)));
 
             AddCoefficientRowIf(coefficientRows, 229, loverHasNoAcceptedPeriodAffectionOrKissAlias);
 
@@ -112,36 +93,22 @@ internal sealed partial class NpcPlanner
         bool femaleActorHasHighVirtueAndDangerousCycleRisk = details.Roster[actorSeat].Gender != 0 && virtue > 2 && social.CycleRisk(actorSeat, details.CycleDay) == dangerousCycleRisk;
 
         AddCoefficientRowIf(coefficientRows, 16, femaleActorHasHighVirtueAndDangerousCycleRisk);
-        bool stronglyLovedPeerRecentlyWitnessedActorSoloEncounter = roster.Any(
-            other => social.RelationshipLevel(actorSeat, other, 0) == 0 &&
-            social.HasHistoryEvent(
-                other,
-                soloEncounterWitnessHistoryType,
-                null,
-                1,
-                actorSeat));
+        bool stronglyLovedPeerRecentlyWitnessedActorSoloEncounter = roster.Any(other => social.RelationshipLevel(actorSeat, other, 0) == 0 && social.HasHistoryEvent(other, soloEncounterWitnessHistoryType, null, 1, actorSeat));
 
         AddCoefficientRowIf(coefficientRows, 177, stronglyLovedPeerRecentlyWitnessedActorSoloEncounter);
-        bool actorSentCheatingAnnouncementToday = roster.Any(
-            other => social.DailyConversation(actorSeat, other, announceCheatingAction).Total != 0);
+        bool actorSentCheatingAnnouncementToday = roster.Any(other => social.DailyConversation(actorSeat, other, announceCheatingAction).Total != 0);
 
         AddCoefficientRowIf(coefficientRows, 180, actorSentCheatingAnnouncementToday);
-        bool actorRecentlyReactedToEncounter = social.HasHistoryEvent(
-            actorSeat,
-            encounterReactionHistoryType,
-            null,
-            1);
+        bool actorRecentlyReactedToEncounter = social.HasHistoryEvent(actorSeat, encounterReactionHistoryType, null, 1);
 
         AddCoefficientRowIf(coefficientRows, 192, actorRecentlyReactedToEncounter);
         bool teacherHasAboveLowVirtue = actorSeat == GameSession.TeacherSeat && virtue > 1;
 
         AddCoefficientRowIf(coefficientRows, 210, teacherHasAboveLowVirtue);
-        bool loverHasNoPairEncounterCount = lovers.Any(
-            other => social.EncounterTargetState(actorSeat, other).PairCount == 0);
+        bool loverHasNoPairEncounterCount = lovers.Any(other => social.EncounterTargetState(actorSeat, other).PairCount == 0);
 
         AddCoefficientRowIf(coefficientRows, 224, loverHasNoPairEncounterCount);
-        bool loverHasNoContactCount = lovers.Any(
-            other => social.EncounterTargetState(actorSeat, other).ContactCount == 0);
+        bool loverHasNoContactCount = lovers.Any(other => social.EncounterTargetState(actorSeat, other).ContactCount == 0);
 
         AddCoefficientRowIf(coefficientRows, 228, loverHasNoContactCount);
         bool tsundereActorHasNoStrongMatrixLove = social.HasTrait(actorSeat, 5) && !strongLove;
@@ -151,19 +118,14 @@ internal sealed partial class NpcPlanner
 
         AddCoefficientRowIf(coefficientRows, 255, actorIsNotAroused);
 
-        bool AcceptedRecently(int counterpartSeat, int actionId)
-        {
-            return social.RecentAcceptances(actorSeat, counterpartSeat, actionId) != 0 ||
-            social.RecentAcceptances(counterpartSeat, actorSeat, actionId) != 0;
-        }
-
+        bool AcceptedRecently(int counterpartSeat, int actionId) => social.RecentAcceptances(actorSeat, counterpartSeat, actionId) != 0 || social.RecentAcceptances(counterpartSeat, actorSeat, actionId) != 0;
     }
 
     private void EmitEncounterRecipientFlags(SortedSet<int> coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, RecipientAffection affection)
     {
-        var ((actorSeat, _), _, details, social) = inputs;
-        var (action, recipientCandidate, _, _) = evaluation;
-        var (love, lover, primaryAxes) = affection;
+        ((int actorSeat, _), _, ClassData details, CampusSocialState social) = inputs;
+        (int action, NpcCandidate recipientCandidate, _, _) = evaluation;
+        (int love, bool lover, RelationshipAxes primaryAxes) = affection;
         const int announceCheatingAction = 89;
         const int ignoreShowWearOrForceResultHistoryType = 66;
         const int firstContactRefusalHistoryType = 49;
@@ -192,10 +154,10 @@ internal sealed partial class NpcPlanner
         bool actorOrientationRejectsRecipientGender = orientation < 0;
 
         AddCoefficientRowIf(coefficientRows, 29, actorOrientationRejectsRecipientGender);
+
         if (action is (int)CampusAction.AskToShow or (int)CampusAction.ForceEncounter)
         {
-            bool actorHasPositiveIgnoreShowWearOrForceResultWithRecipient = social.History(actorSeat, ignoreShowWearOrForceResultHistoryType).Any(
-                entry => entry.Payload > 0 && entry.Matches(actorSeat, recipient));
+            bool actorHasPositiveIgnoreShowWearOrForceResultWithRecipient = social.History(actorSeat, ignoreShowWearOrForceResultHistoryType).Any(entry => entry.Payload > 0 && entry.Matches(actorSeat, recipient));
 
             AddCoefficientRowIf(coefficientRows, 203, actorHasPositiveIgnoreShowWearOrForceResultWithRecipient);
         }
@@ -206,7 +168,7 @@ internal sealed partial class NpcPlanner
             bool targetHasOtherLover = social.HasOtherLover(recipient, actorSeat);
             bool actorHasLover = lover || social.HasOtherLover(actorSeat, recipient);
             bool singleMinded = social.HasTrait(actorSeat, 25);
-            var (rank, previousRank) = LoveRanks(actorSeat, recipient, social);
+            (bool rank, bool previousRank) = LoveRanks(actorSeat, recipient, social);
             bool recipientSentAcceptedReprimandToActorToday = social.DailyConversation(recipient, actorSeat, (int)CampusAction.Reprimand).Acceptances != 0;
 
             AddCoefficientRowIf(coefficientRows, 279, recipientSentAcceptedReprimandToActorToday);
@@ -231,29 +193,23 @@ internal sealed partial class NpcPlanner
             bool actorOrientationPartiallyMatchesRecipientGender = orientation == 0;
 
             AddCoefficientRowIf(coefficientRows, 319, actorOrientationPartiallyMatchesRecipientGender);
-            if (action == (int)CampusAction.ForceEncounter)
-            {
-                return;
-            }
 
-            var history = social.EncounterTargetState(actorSeat, recipient);
+            if (action == (int)CampusAction.ForceEncounter)
+                return;
+
+            CampusEncounterTargetState history = social.EncounterTargetState(actorSeat, recipient);
             bool indecisive = social.HasTrait(actorSeat, 26);
-            bool hadTouchToday = social.DailyConversation(actorSeat, recipient, (int)CampusAction.Touch).Acceptances != 0 ||
-                social.DailyConversation(recipient, actorSeat, (int)CampusAction.Touch).Acceptances != 0;
+            bool hadTouchToday = social.DailyConversation(actorSeat, recipient, (int)CampusAction.Touch).Acceptances != 0 || social.DailyConversation(recipient, actorSeat, (int)CampusAction.Touch).Acceptances != 0;
             bool bothOrientationsRejectPairing = orientation < 0 && OrientationPair(recipient, sameGender, social) < 0;
 
             AddCoefficientRowIf(coefficientRows, 34, bothOrientationsRejectPairing);
-            bool hasRecentFirstContactRefusalWithRecipient = social.HasHistorySeat(
-                actorSeat,
-                firstContactRefusalHistoryType,
-                2,
-                recipient);
+            bool hasRecentFirstContactRefusalWithRecipient = social.HasHistorySeat(actorSeat, firstContactRefusalHistoryType, 2, recipient);
 
             AddCoefficientRowIf(coefficientRows, 38, hasRecentFirstContactRefusalWithRecipient);
-            bool lowestVirtueActorHasPrimaryHateForRecipient = virtue == 0 && ((primaryAxes & RelationshipAxes.Hate) != 0);
+            bool lowestVirtueActorHasPrimaryHateForRecipient = virtue == 0 && (primaryAxes & RelationshipAxes.Hate) != 0;
 
             AddCoefficientRowIf(coefficientRows, 39, lowestVirtueActorHasPrimaryHateForRecipient);
-            bool lowVirtueActorHasPrimaryDislikeOrHateForRecipient = virtue == 1 && ((primaryAxes & (RelationshipAxes.Dislike | RelationshipAxes.Hate)) != 0);
+            bool lowVirtueActorHasPrimaryDislikeOrHateForRecipient = virtue == 1 && (primaryAxes & (RelationshipAxes.Dislike | RelationshipAxes.Hate)) != 0;
 
             AddCoefficientRowIf(coefficientRows, 40, lowVirtueActorHasPrimaryDislikeOrHateForRecipient);
             bool normalVirtueActorLacksNonneutralLoveForRecipient = virtue == 2 && love > 1;
@@ -292,6 +248,7 @@ internal sealed partial class NpcPlanner
             bool tsundereActorLacksStrongLoveForRecipient = social.HasTrait(actorSeat, 5) && love != 0;
 
             AddCoefficientRowIf(coefficientRows, 299, tsundereActorLacksStrongLoveForRecipient);
+
             if (action == (int)CampusAction.Touch)
             {
                 bool loverHasNoAcceptedTouchToday = lover && !hadTouchToday;
@@ -325,68 +282,31 @@ internal sealed partial class NpcPlanner
             bool compatibilityIsInUpperBand = history.Compatibility >= secondCompatibilityMinimum;
 
             AddCoefficientRowIf(coefficientRows, 225, compatibilityIsInUpperBand);
-            bool topLovedRecipientHasNoPairCountOrCheatingAnnouncementDespiteOtherRecipient = history.PairCount == 0 && love < 2 && rank &&
-                social.DailyConversation(actorSeat, recipient, announceCheatingAction).Total == 0 &&
-                details.Roster.Keys.Any(
-                    other => social.DailyConversation(actorSeat, other, announceCheatingAction).Total != 0);
+            bool topLovedRecipientHasNoPairCountOrCheatingAnnouncementDespiteOtherRecipient = history.PairCount == 0 && love < 2 && rank && social.DailyConversation(actorSeat, recipient, announceCheatingAction).Total == 0 && details.Roster.Keys.Any(other => social.DailyConversation(actorSeat, other, announceCheatingAction).Total != 0);
 
             AddCoefficientRowIf(coefficientRows, 233, topLovedRecipientHasNoPairCountOrCheatingAnnouncementDespiteOtherRecipient);
-            bool stronglyLovedRecipientHasDayClassReactionContainingActor = love == 0 && social.HasHistorySeat(
-                recipient,
-                encounterReactionHistoryType,
-                2,
-                actorSeat);
+            bool stronglyLovedRecipientHasDayClassReactionContainingActor = love == 0 && social.HasHistorySeat(recipient, encounterReactionHistoryType, 2, actorSeat);
 
             AddCoefficientRowIf(coefficientRows, 251, stronglyLovedRecipientHasDayClassReactionContainingActor);
-            bool actorHasDayClassReactionContainingStronglyLovedRecipient = love == 0 && social.HasHistorySeat(
-                actorSeat,
-                encounterReactionHistoryType,
-                2,
-                recipient);
+            bool actorHasDayClassReactionContainingStronglyLovedRecipient = love == 0 && social.HasHistorySeat(actorSeat, encounterReactionHistoryType, 2, recipient);
 
             AddCoefficientRowIf(coefficientRows, 252, actorHasDayClassReactionContainingStronglyLovedRecipient);
-            bool stronglyLovedRecipientHasContinuationReactionWithActorFirst = love == 0 && social.HasHistoryEvent(
-                recipient,
-                encounterReactionHistoryType,
-                1,
-                null,
-                actorSeat);
+            bool stronglyLovedRecipientHasContinuationReactionWithActorFirst = love == 0 && social.HasHistoryEvent(recipient, encounterReactionHistoryType, 1, null, actorSeat);
 
             AddCoefficientRowIf(coefficientRows, 253, stronglyLovedRecipientHasContinuationReactionWithActorFirst);
-            bool stronglyLovedRecipientEscapedContinuationWithActorFirst = love == 0 && social.HasHistoryEvent(
-                recipient,
-                continuationEscapeHistoryType,
-                null,
-                null,
-                actorSeat);
+            bool stronglyLovedRecipientEscapedContinuationWithActorFirst = love == 0 && social.HasHistoryEvent(recipient, continuationEscapeHistoryType, null, null, actorSeat);
 
             AddCoefficientRowIf(coefficientRows, 254, stronglyLovedRecipientEscapedContinuationWithActorFirst);
-            bool stronglyLovedRecipientWitnessedActorSoloEncounterByDayClass = love == 0 && social.HasHistoryEvent(
-                recipient,
-                soloEncounterWitnessHistoryType,
-                null,
-                2,
-                actorSeat);
+            bool stronglyLovedRecipientWitnessedActorSoloEncounterByDayClass = love == 0 && social.HasHistoryEvent(recipient, soloEncounterWitnessHistoryType, null, 2, actorSeat);
 
             AddCoefficientRowIf(coefficientRows, 255, stronglyLovedRecipientWitnessedActorSoloEncounterByDayClass);
-            bool actorWitnessedStronglyLovedRecipientSoloEncounterByDayClass = love == 0 && social.HasHistoryEvent(
-                actorSeat,
-                soloEncounterWitnessHistoryType,
-                null,
-                2,
-                recipient);
+            bool actorWitnessedStronglyLovedRecipientSoloEncounterByDayClass = love == 0 && social.HasHistoryEvent(actorSeat, soloEncounterWitnessHistoryType, null, 2, recipient);
 
             AddCoefficientRowIf(coefficientRows, 256, actorWitnessedStronglyLovedRecipientSoloEncounterByDayClass);
-            bool nonneutralLovedLowestVirtueRecipientHasOverTwoContactPartners = love < 2 && social.Virtue(recipient) == 0 && Enumerable.Range(0, GameSession.SeatCount).Count(
-                other =>
-                social.EncounterTargetState(recipient, other).ContactCount != 0) > contactPartnerThreshold;
+            bool nonneutralLovedLowestVirtueRecipientHasOverTwoContactPartners = love < 2 && social.Virtue(recipient) == 0 && Enumerable.Range(0, GameSession.SeatCount).Count(other => social.EncounterTargetState(recipient, other).ContactCount != 0) > contactPartnerThreshold;
 
             AddCoefficientRowIf(coefficientRows, 257, nonneutralLovedLowestVirtueRecipientHasOverTwoContactPartners);
-            bool hasRecentUnidentifiedHistoryWithRecipient = social.HasHistorySeat(
-                actorSeat,
-                UnidentifiedHistoryType,
-                1,
-                recipient);
+            bool hasRecentUnidentifiedHistoryWithRecipient = social.HasHistorySeat(actorSeat, UnidentifiedHistoryType, 1, recipient);
 
             AddCoefficientRowIf(coefficientRows, 269, hasRecentUnidentifiedHistoryWithRecipient);
             bool loverHasNoContactCount = lover && history.ContactCount == 0;
@@ -395,11 +315,7 @@ internal sealed partial class NpcPlanner
             bool nonloverHasPairCountWithoutContactCount = !lover && history.PairCount != 0 && history.ContactCount == 0;
 
             AddCoefficientRowIf(coefficientRows, 297, nonloverHasPairCountWithoutContactCount);
-            bool pervertedActorHasNoPeriodClassCompatibilityHistory = social.HasTrait(actorSeat, 13) && !social.HasHistoryEvent(
-                actorSeat,
-                compatibilityDeltaHistoryType,
-                null,
-                1);
+            bool pervertedActorHasNoPeriodClassCompatibilityHistory = social.HasTrait(actorSeat, 13) && !social.HasHistoryEvent(actorSeat, compatibilityDeltaHistoryType, null, 1);
 
             AddCoefficientRowIf(coefficientRows, 298, pervertedActorHasNoPeriodClassCompatibilityHistory);
             bool actorWasRefusedCurrentActionByRecipientToday = social.DailyConversation(actorSeat, recipient, action).Refusals != 0;
@@ -418,6 +334,5 @@ internal sealed partial class NpcPlanner
 
             AddCoefficientRowIf(coefficientRows, 346, pervertedActorHasNoPairEncounterCountWithRecipient);
         }
-
     }
 }

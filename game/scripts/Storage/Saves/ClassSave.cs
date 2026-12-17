@@ -6,16 +6,9 @@ namespace AAReborn.Storage.Saves;
 
 internal sealed record ClassSaveSummary(string Id, long SavedAt, long PlaytimeMs, string University, int Year, int ClassNumber, int Boys, int Girls);
 
-public sealed record ClassSave(
-    string Id,
-    long SavedAt,
-    long PlaytimeMs,
-    ClassData SavedClass)
+public sealed record ClassSave(string Id, long SavedAt, long PlaytimeMs, ClassData SavedClass)
 {
-    internal ClassSaveTrailer? Trailer
-    {
-        get; init;
-    }
+    internal ClassSaveTrailer? Trailer { get; init; }
 
     internal ClassSaveResume? Resume => Trailer?.Resume;
     internal AauModuleSave? ModuleState => Trailer?.ModuleState;

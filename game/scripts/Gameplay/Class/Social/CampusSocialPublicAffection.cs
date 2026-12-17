@@ -17,46 +17,20 @@ internal sealed partial class CampusSocialState
         _actors[recipient].Status.RecordEvent(KissHistory, 0, initiator);
     }
 
-    internal bool CanResolvePublicAffection(int action, int initiator, int recipient)
-    {
-        return action is >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug && !CampusSocialRules.AdditionalFlag("disable_close_contact") &&
-        CanResolveConflict(action, initiator, recipient) && !HasFightIgnoreHistory(recipient, initiator);
-    }
+    internal bool CanResolvePublicAffection(int action, int initiator, int recipient) => action is >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug && !CampusSocialRules.AdditionalFlag("disable_close_contact") && CanResolveConflict(action, initiator, recipient) && !HasFightIgnoreHistory(recipient, initiator);
 
-    internal CampusSocialOutcome? ResolvePublicAffection(
-        int action,
-        int initiator,
-        int recipient,
-        Func<int> draw,
-        int conversationRoom,
-        int cycleDay,
-        int roomOccupants,
-        Action<CampusSocialOutcome> beforeOutcomeHistory,
-        ClassData details,
-        CampusPeriod period)
+    internal CampusSocialOutcome? ResolvePublicAffection(int action, int initiator, int recipient, Func<int> draw, int conversationRoom, int cycleDay, int roomOccupants, Action<CampusSocialOutcome> beforeOutcomeHistory, ClassData details, CampusPeriod period)
     {
         if (!CanResolvePublicAffection(action, initiator, recipient))
-        {
             return null;
-        }
 
         RecordPublicPairContact(_actors[initiator], _actors[recipient]);
 
-        var outcome = ResolveConflict(
-            action,
-            initiator,
-            recipient,
-            draw: draw,
-            beforeOutcomeHistory: preHistoryOutcome =>
-            {
-                beforeOutcomeHistory(preHistoryOutcome);
-                RecordConversationContact(initiator, recipient); // 43CC2F and 43CC54 follow the public contact history.
-            },
-            conversationRoom: conversationRoom,
-            cycleDay: cycleDay,
-            roomOccupants: roomOccupants,
-            details: details,
-            period: period);
+        CampusSocialOutcome? outcome = ResolveConflict(action, initiator, recipient, draw: draw, beforeOutcomeHistory: preHistoryOutcome =>
+        {
+            beforeOutcomeHistory(preHistoryOutcome);
+            RecordConversationContact(initiator, recipient); // 43CC2F and 43CC54 follow the public contact history.
+        }, conversationRoom: conversationRoom, cycleDay: cycleDay, roomOccupants: roomOccupants, details: details, period: period);
 
         if (outcome is not null)
             RefreshEncounterOpinions(_actors[initiator], _actors[recipient]);
@@ -64,13 +38,9 @@ internal sealed partial class CampusSocialState
         return outcome;
     }
 
-    internal void RecordPublicAffectionWitness(
-        int observer,
-        int action,
-        int visible,
-        int partner)
+    internal void RecordPublicAffectionWitness(int observer, int action, int visible, int partner)
     {
-        if (action is (int)CampusAction.Hug or (int)CampusAction.Kiss or (int)CampusAction.Touch or (int)CampusAction.RequestHug or (int)CampusAction.RequestKiss && observer != visible && observer != partner && _actors.TryGetValue(observer, out var actor))
+        if (action is (int)CampusAction.Hug or (int)CampusAction.Kiss or (int)CampusAction.Touch or (int)CampusAction.RequestHug or (int)CampusAction.RequestKiss && observer != visible && observer != partner && _actors.TryGetValue(observer, out Actor? actor))
         {
             int witnessHistoryType = action switch
             {
@@ -79,11 +49,8 @@ internal sealed partial class CampusSocialState
                 (int)CampusAction.Touch => PublicTouchWitnessHistory,
                 _ => throw new InvalidOperationException()
             };
-            actor.Status.RecordEvent(
-                witnessHistoryType,
-                0,
-                visible,
-                partner);
+
+            actor.Status.RecordEvent(witnessHistoryType, 0, visible, partner);
         }
     }
 

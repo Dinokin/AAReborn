@@ -304,9 +304,7 @@ public partial class SettingsScreen : Control
         }
 
         foreach (string key in new[] { "boy_opacity", "boy_red", "boy_green", "boy_blue" })
-        {
             Bind("system", key, UpdatePreview);
-        }
     }
 
     private void BuildSound()
