@@ -1,11 +1,40 @@
-﻿using System.Runtime.InteropServices;
-using AAReborn.Characters.Rendering.Shared;
+﻿using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Godot;
 
-namespace AAReborn.Rendering.Poser;
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class JoltGarment
 {
+    internal static bool LayoutValid => Unsafe.SizeOf<Joint>() == 8 &&
+        Unsafe.SizeOf<Source>() == 40 &&
+        Unsafe.SizeOf<Input>() == 104 &&
+        Marshal.OffsetOf<Source>(nameof(Source.Affected)) == 32 &&
+        Marshal.OffsetOf<Input>(nameof(Input.Left)) == 64 &&
+        Marshal.OffsetOf<Input>(nameof(Input.CaptureCount)) == 100
+    ;
+
+    private IList<MeshInstance3D> _skirt = [];
+
+    internal bool HoldFront
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+
+            field = value;
+            Refit();
+        }
+    }
+
+    internal void SetSkirt(IList<MeshInstance3D> meshes)
+    {
+        _skirt = meshes;
+        Refit();
+    }
+
     private string? FindPrefix(Skin skin)
     {
         int count = _rig.GetBoneCount();
@@ -33,7 +62,10 @@ internal sealed partial class JoltGarment
         Clear();
         _dirty = false;
         _version = _rig.GetVersion();
-        int hip = _rig.FindBone("a01_J_Hip_010");
+        int hip = _rig.FindBone("a01_J_Kosi_010");
+
+        if (hip < 0)
+            hip = _rig.FindBone("a01_J_Hip_010");
 
         if (hip < 0 || !_rig.IsVisibleInTree())
             return;
@@ -44,11 +76,11 @@ internal sealed partial class JoltGarment
         if (!left.Valid || !right.Valid)
             return;
 
-        _hip = hip;
-        _legLength = _rig.GetBoneGlobalRest(hip).Origin.DistanceTo(_rig.GetBoneGlobalRest(left.Foot).Origin);
         var groups = new Dictionary<string, int>(StringComparer.Ordinal);
         var body = new List<MeshInstance3D>();
         var garments = new List<Replacement>();
+        _hip = hip;
+        _legLength = _rig.GetBoneGlobalRest(hip).Origin.DistanceTo(_rig.GetBoneGlobalRest(left.Foot).Origin);
         var sources = new List<Source>();
 
         foreach (MeshInstance3D node in _rig.GetParent().FindChildren("*", "MeshInstance3D", true, false))
@@ -57,6 +89,9 @@ internal sealed partial class JoltGarment
                 continue;
 
             string? prefix = FindPrefix(skin);
+
+            if (prefix is null && _skirt.Contains(node))
+                prefix = string.Empty;
 
             if (prefix is null)
             {
@@ -105,10 +140,7 @@ internal sealed partial class JoltGarment
             fixed (Joint* roles = joints)
             {
                 var input = new Input { Sources = (nint)meshes, Joints = (nint)roles, World = _rig.GlobalTransform, Left = left, Right = right, Count = sources.Count, Bones = joints.Length, Hip = hip };
-
-                if (_rig.Send(CharacterSkeleton.Command.FitGarment, fields: &input) == 0)
-                    return;
-
+                Runtime!.Bind(NativeCharacter.Part.Garment, _rig.Handle, (int)Operation.Fit, ref input);
                 _captureCount = input.CaptureCount;
             }
         }
@@ -131,13 +163,15 @@ internal sealed partial class JoltGarment
             var skin = (Skin)replacement.Skin.Duplicate();
             skin.AddBind(hip, Transform3D.Identity);
             _replacements.Add(replacement);
-            replacement.Dynamic.SetMeta("_aa_garment", true);
             replacement.Node.Mesh = replacement.Dynamic;
             CharacterSurface.Rebind(replacement.Node, skin);
-
-            if (!replacement.Dynamic.HasMeta("_aa_gpu_skinned"))
-                _cpuSkins.Add(skin.GetInstanceId());
         }
+    }
+
+    private enum Operation
+    {
+        Fit = 0,
+        Contacts = 1
     }
 
     [StructLayout(LayoutKind.Sequential)]

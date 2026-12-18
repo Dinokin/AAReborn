@@ -23,20 +23,19 @@ void AACharacterRig::skin_changed(int64_t skin)
     }
 }
 
-void AACharacterRig::geometry_changed(ObjectID skin)
+void AACharacterRig::geometry_changed(int64_t mesh)
 {
-    // A vertex update after pose publication still needs a new skeleton version for skinning.
+    // Deferred cloth can land after pose publication. Forward+ checks the skeleton version before skinning.
     const auto frame = Engine::get_singleton()->get_frames_drawn();
     for (auto& binding : bindings_)
     {
-        if (binding.skin != skin)
+        if (binding.dynamic_meshes.empty() || binding.submitted_frame == frame || binding.transforms.empty())
             continue;
-        if (binding.submitted_frame == frame || binding.transforms.empty())
-            return;
+        if (std::find(binding.dynamic_meshes.begin(), binding.dynamic_meshes.end(), ObjectID(mesh)) == binding.dynamic_meshes.end())
+            continue;
 
         RenderingServer::get_singleton()->skeleton_bone_set_transform(binding.palette, 0, binding.transforms.front());
         binding.submitted_frame = frame;
-        return;
     }
 }
 
@@ -58,7 +57,7 @@ bool AACharacterRig::upload(skin_binding& binding)
         binding.published = 0;
     }
 
-    bool submitted = false;
+    auto submitted = false;
     for (auto index = 0; index < count; ++index)
     {
         int joint = skin->get_bind_bone(index);
@@ -195,8 +194,6 @@ bool AACharacterRig::pick(MeshInstance3D& mesh, aa_ray& ray)
 
 void AACharacterRig::publish()
 {
-    ERR_FAIL_COND(garment && !flush_garment());
-
     for (const auto& mount : mounts)
     {
         auto node = ObjectDB::get_instance<Node3D>(ObjectID(mount.instance));
@@ -229,28 +226,49 @@ bool AACharacterRig::attach(uint64_t instance)
     if (!mesh || mesh->get_skin().is_null())
         return false;
 
-    if (mesh->get_mesh().is_valid() && mesh->get_mesh()->has_meta(SNAME("_aa_gpu_skinned")))
+    auto dynamic = false;
+    const Ref<Mesh> geometry = mesh->get_mesh();
+    if (geometry.is_valid())
+        for (auto section = 0; section < geometry->get_surface_count(); ++section)
+        {
+            if (geometry->surface_get_format(section) & Mesh::ARRAY_FLAG_USE_DYNAMIC_UPDATE)
+            {
+                dynamic = true;
+                break;
+            }
+        }
+
+    if (dynamic && geometry->has_meta(SNAME("_aa_gpu_skinned")))
     {
         RenderingServer::get_singleton()->instance_attach_skeleton(mesh->get_instance(), RID());
-
         return true;
     }
 
     ObjectID skin = mesh->get_skin()->get_instance_id();
     auto server = RenderingServer::get_singleton();
-    auto binding = std::find_if(bindings_.begin(), bindings_.end(), [skin](const skin_binding& entry)
-    {
-        return entry.skin == skin;
-    });
+    auto binding = std::find_if(bindings_.begin(), bindings_.end(), [skin](const skin_binding& entry) { return entry.skin == skin; });
     if (binding == bindings_.end())
     {
         bindings_.emplace_back();
         binding = bindings_.end() - 1;
         binding->skin = skin;
         binding->palette = server->skeleton_create();
-        mesh->get_skin()->connect_changed(callable_mp(this, &AACharacterRig::skin_changed).bind(int64_t(skin)));
+        mesh->get_skin()->connect_changed(callable_mp(this, &AACharacterRig::skin_changed).bind(static_cast<int64_t>(skin)));
         if (get_bone_count())
             upload(*binding);
+    }
+
+    if (dynamic)
+    {
+        ObjectID id = geometry->get_instance_id();
+        auto& meshes = binding->dynamic_meshes;
+        if (std::find(meshes.begin(), meshes.end(), id) == meshes.end())
+        {
+            auto expired = std::remove_if(meshes.begin(), meshes.end(), [](ObjectID previous) { return !ObjectDB::get_instance(previous); });
+            meshes.erase(expired, meshes.end());
+            meshes.push_back(id);
+            geometry->connect_changed(callable_mp(this, &AACharacterRig::geometry_changed).bind(static_cast<int64_t>(id)));
+        }
     }
 
     server->instance_attach_skeleton(mesh->get_instance(), binding->palette);
@@ -306,7 +324,7 @@ namespace aa
 
     static Transform3D campus_sample(const campus_key* keys, int count, float frame)
     {
-        int lower = 0;
+        auto lower = 0;
         int upper = count - 1;
         while (lower + 1 < upper)
         {
@@ -431,10 +449,10 @@ namespace aa
 
     static bool apply_campus(const campus_frame* frames, int count)
     {
-        static thread_local std::vector<campus_binding*> actors, samples;
+        thread_local std::vector<campus_binding*> actors, samples;
         actors.clear();
         samples.clear();
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             const auto& input = frames[i];
             auto rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.id));
@@ -639,7 +657,7 @@ namespace aa
         {
             case command::thumbnail:
                 {
-                    auto skin = ObjectDB::get_instance<Skin>(ObjectID(uint64_t(request.argument)));
+                    auto skin = ObjectDB::get_instance<Skin>(ObjectID(static_cast<uint64_t>(request.argument)));
                     if (!skin)
                         return -1;
 
@@ -647,7 +665,7 @@ namespace aa
                     RID handle = RID::from_uint64(*static_cast<uint64_t*>(request.fields));
                     int count = skin->get_bind_count();
                     server->skeleton_allocate_data(handle, count);
-                    for (int bind = 0; bind < count; ++bind)
+                    for (auto bind = 0; bind < count; ++bind)
                     {
                         int bone = skin->get_bind_bone(bind);
                         if (bone < 0 || bone >= rig->get_bone_count())
@@ -673,15 +691,6 @@ namespace aa
                 }
             case command::expression:
                 apply_expression(*rig, *static_cast<joint_expression*>(request.fields));
-                break;
-            case command::capture_garment:
-                return rig->capture_garment(request.fields, index);
-            case command::fit_garment:
-                return rig->fit_garment(request.fields);
-            case command::step_garment:
-                return rig->step_garment(request.fields) ? 0 : -1;
-            case command::clear_garment:
-                rig->garment.reset();
                 break;
             case command::campus:
                 return -1;
@@ -722,7 +731,6 @@ namespace aa
             case command::create:
                 return -1;
             case command::clear:
-                rig->garment.reset();
                 rig->campus.reset();
                 rig->expression.clear();
                 rig->clear_joints();
@@ -745,7 +753,7 @@ namespace aa
                 rig->set_bone_pose(index, *f);
                 break;
             case command::parents:
-                for (int i = 0; i < index; ++i)
+                for (auto i = 0; i < index; ++i)
                 {
                     auto& joint = static_cast<joint_pose*>(request.fields)[i];
                     if (joint.index >= rig->get_bone_count())
@@ -776,7 +784,7 @@ namespace aa
 
                     int parent = rig->get_bone_parent(index);
                     const auto& pose = rig->poses[index];
-                    *static_cast<joint_state*>(request.fields) = { parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent), pose.local.origin, pose.rotation, pose.scale };
+                    *static_cast<joint_state*>(request.fields) = {parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent), pose.local.origin, pose.rotation, pose.scale};
                     break;
                 }
             case command::blend_poses:
@@ -789,8 +797,7 @@ namespace aa
                         if (joint.index < 0 || joint.index >= rig->get_bone_count())
                             return -1;
 
-                        if (batch.weight == 1)
-                            rig->set_bone_pose(joint.index, joint.local);
+                        if (batch.weight == 1) { rig->set_bone_pose(joint.index, joint.local); }
                         else
                         {
                             auto blended = rig->get_bone_pose(joint.index).interpolate_with(joint.local, batch.weight);
@@ -869,15 +876,12 @@ namespace aa
                 break;
             case command::bind:
                 return rig->attach(static_cast<uint64_t>(request.argument)) ? 0 : -1;
-            case command::geometry_changed:
-                rig->geometry_changed(ObjectID(uint64_t(request.argument)));
-                break;
             case command::children:
                 return rig->children(index, static_cast<int*>(request.fields));
             case command::add:
                 return rig->add();
             case command::link:
-                if (index < 0 || index >= rig->get_bone_count() || !rig->link(index, int(request.argument)))
+                if (index < 0 || index >= rig->get_bone_count() || !rig->link(index, static_cast<int>(request.argument)))
                     return -1;
                 break;
             case command::begin:

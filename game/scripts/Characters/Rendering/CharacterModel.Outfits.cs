@@ -1,4 +1,4 @@
-using AAReborn.Characters.Appearance;
+﻿using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
@@ -81,8 +81,6 @@ internal static partial class CharacterModel
         }
 
         SkirtFrames? skirtBranches = null;
-        BpsModel? skirtCarrier = null;
-        var skirtCarrierRead = false;
 
         if (context.Encounter)
         {
@@ -125,9 +123,7 @@ internal static partial class CharacterModel
 
             if (meshes.Count > 0)
             {
-                if (!context.Poser)
-                    context.Physics?.AddAccessoryCarrier(garmentTarget.Rig, ReadSkirtPhysics(), true, true);
-
+                result.SkirtMeshes = meshes;
                 result.AnimateSkirt = context.Conversation;
 
                 if (context.EditWardrobe)
@@ -222,13 +218,7 @@ internal static partial class CharacterModel
             if (meshes.Count == 0)
                 return new EncounterClothing.Garment([]);
 
-            if (!skirtCarrierRead)
-            {
-                skirtCarrier = ReadSkirtPhysics();
-                skirtCarrierRead = true;
-            }
-
-            return new EncounterClothing.Garment(meshes.ToArray(), skirtCarrier);
+            return new EncounterClothing.Garment(meshes.ToArray());
 
             bool SelectedSkirtFrame(string name) => skirtFrames.VisibleAtLength(name, selected);
 
@@ -270,13 +260,6 @@ internal static partial class CharacterModel
         bool IsConversationAccessory(string name) => conversationAccessoryFrames?.Contains(name) == true || conversationAccessoryOverlay?.Name == name;
 
         bool IsBodyFrameEnabled(string name) => !hiddenPreviewFrames.Contains(name) && !bloodFramesInBody.Contains(name);
-
-        BpsModel? ReadSkirtPhysics()
-        {
-            string name = FormattableString.Invariant($"A02_{bodyColors.Style:D2}_00_01.bps");
-
-            return ReadPhysics(bodyColors.Style == 0 ? Maker : Clothing, name, "jg2p01_", context.Overrides);
-        }
     }
 
     internal sealed partial class EditorOutfitMeshes : Node3D
@@ -290,7 +273,6 @@ internal static partial class CharacterModel
     {
         public required EncounterClothing.Target Target { get; init; }
         public bool Poser { get; init; }
-        public required CharacterPhysics? Physics { get; init; }
         public required Dictionary<string, Transform3D> Rig { get; init; }
         public required XxModel Legs { get; init; }
         public required CharacterLegSelection LegSelection { get; init; }
@@ -319,6 +301,7 @@ internal static partial class CharacterModel
         public Action? SelectSkirt { get; set; }
         public Action? LiftSkirt { get; set; }
         public Action<int>? SelectAccessory { get; set; }
+        public List<MeshInstance3D>? SkirtMeshes { get; set; }
         public bool AnimateSkirt { get; set; }
         public bool HasSkirt { get; set; }
         public Func<EncounterClothing.Target, EncounterClothing.Footwear, EncounterClothing.Garment>? BuildLegs { get; set; }

@@ -1,4 +1,4 @@
-using AAReborn.Characters.Rendering.Shared;
+﻿using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Rendering;
 using Godot;
 
@@ -121,8 +121,6 @@ public partial class CharacterPreview
     private void SetModelPhysicsPaused(bool paused)
     {
         _model?.GetNodeOrNull<CharacterPhysics>("CharacterPhysics")?.SetSimulationPaused(paused);
-        _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.SetPhysicsProcess(!paused);
-        _model?.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics")?.SetPhysicsProcess(!paused);
         _editorAnimation?.SetPhysicsProcess(!paused);
     }
 

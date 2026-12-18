@@ -1,19 +1,25 @@
 ﻿using System.Runtime.InteropServices;
 
-namespace AAReborn.Rendering.Poser;
+namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class JoltGarment
 {
     private const string Marker = "a01_J_SK_";
 
+    internal static bool IsSkirt(string name)
+    {
+        return name.Contains(Marker, StringComparison.Ordinal) || name.Contains("a01_N_SK_", StringComparison.Ordinal);
+    }
+
     private Limb FindLimb(char side) => new(_rig.FindBone($"a01_J_Upleg{side}_010"), _rig.FindBone($"a01_J_Leg{side}_01"), _rig.FindBone($"a01_J_Foot{side}_01"));
 
     private static int Row(string name) => int.TryParse(name.AsSpan(name.LastIndexOf('_') + 1), out int row) ? row : 0;
 
-    internal static bool IsSkirt(string name) => name.Contains(Marker, StringComparison.Ordinal) || name.Contains("a01_N_SK_", StringComparison.Ordinal);
-
-    private static Joint Classify(string name)
+    private Joint Classify(string name)
     {
+        if (HoldFront && name.Contains("_SK_F", StringComparison.Ordinal))
+            return new Joint(Role.None, 0);
+
         if (IsSkirt(name))
             return new Joint(Role.Row, Row(name));
 

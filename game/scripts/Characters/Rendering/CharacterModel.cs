@@ -38,7 +38,6 @@ internal static partial class CharacterModel
     private const int BoneIndexBits = 8;
     private const int RgbaBytes = 4;
     private const int CardFaceSlotOffset = OriginalCardFields.Face;
-    private const int ChestFieldBytes = 8;
     internal const int MaximumSkirtLength = 2;
     private const int FirstSkirtLiftConversationClip = 45;
     private const int LastSkirtLiftConversationClip = 47;
@@ -47,7 +46,6 @@ internal static partial class CharacterModel
     private const int LastFemaleStockOutfit = 7;
     private const int NakedFemaleOutfitSlot = 5;
     private const string StockFemaleMosaicFrame = "A00_O_Smoza00";
-    private const string GlutePreset = "A00_01_00_00.tty";
     private const int NoConversationClip = -1;
     private const float WaistDepthMinimum = 0.75f;
     private const float SlimWaistDepthMaximum = 1.10f;
@@ -348,6 +346,7 @@ internal static partial class CharacterModel
             model.AddChild(physics);
 
             var bodyRig = new CharacterRig(model, "BodyRig");
+            physics.Hair = new JoltHair(bodyRig.Skeleton);
             bodyRig.AddFrames(skeleton.Root, rig);
             ruleTargets?.Add(CreatorModelTargets.Defer(skeleton, bodyRig));
             int baseBoneCount = bodyRig.Skeleton.GetBoneCount();
@@ -380,39 +379,11 @@ internal static partial class CharacterModel
             FormattableString legsNameFormat = $"{sex}01_00_{height:D2}_00.xx";
             string legsModelName = FormattableString.Invariant(legsNameFormat);
             XxModel legs = prepared?.Legs ?? ReadModel(legsModelName, overrides);
-            CharacterChestPhysics? chestPhysics = null;
-            CharacterGlutePhysics? glutePhysics = null;
-            BpsModel? bodyCarrier = null;
 
-            if (!catalog && (male || figure < FigureCount))
+            if (encounter is not null && !male && figure < FigureCount && !encounter.BodyOnly)
             {
-                FormattableString bodyPhysicsName = $"{prefix}_00_{(male ? height : figure):D2}_00.bps";
-                bodyCarrier = ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides);
-                physics.AddBodyCarrier(bodyRig, bodyCarrier, male);
-            }
-
-            if (!catalog && !male && figure < FigureCount)
-            {
-                FormattableString chestPresetName = $"A00_00_00_{appearance[OriginalCardFields.ChestSoftness]:D2}.tty";
-                // Native 0x52D9F0 uses the clothed bank for the full dressed and underwear variants.
-                bool clothed = slot != NakedFemaleOutfitSlot && (encounter is null && conversationClothing is null ? previewOutfit is not { BodyVariant: 0 } : (EncounterMotion.BodyVariant)bodyVariant is EncounterMotion.BodyVariant.Dressed or EncounterMotion.BodyVariant.Underwear);
-                Dictionary<string, Transform3D> rest = RestPose();
-
-                var fit = new CharacterChestFit(rest, figure, clothed, appearance.Slice(OriginalCardFields.ChestSize, ChestFieldBytes));
-                byte[]? chestPresetBytes = ReadModelBytes(Maker, FormattableString.Invariant(chestPresetName), null, overrides);
-                chestPhysics = CharacterChestPhysics.Create(bodyRig.Skeleton, chestPresetBytes, figure, chest, clothed, fit);
-
-                if (chestPhysics is not null)
-                    model.AddChild(chestPhysics);
-
-                // Native presets 0 and 2 pass the authored pose through. A bare rig starts with preset 1.
-                if (displayOutfit is { BodyVariant: (int)ClothingPreviewState.Naked })
-                {
-                    glutePhysics = CharacterGlutePhysics.Create(bodyRig.Skeleton, ReadModelBytes(Maker, GlutePreset, null, overrides), rest);
-
-                    if (glutePhysics is not null)
-                        model.AddChild(glutePhysics);
-                }
+                FormattableString bodyPhysicsName = $"{prefix}_00_{figure:D2}_00.bps";
+                physics.AddBodyCarrier(bodyRig, ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides));
             }
 
             if (!male && figure < FigureCount && prepared is null)
@@ -486,7 +457,6 @@ internal static partial class CharacterModel
             var context = new OutfitBuildContext
             {
                 Target = new EncounterClothing.Target(model, bodyRig),
-                Physics = physics,
                 Poser = staged,
                 Rig = rig,
                 Legs = legs,
@@ -520,6 +490,21 @@ internal static partial class CharacterModel
                 var bloodMeshes = new List<MeshInstance3D>();
                 AddMeshes(model, bloodModel, bloodModel.Root, Transform3D.Identity, bodyColors, ModelVisibility(bloodModel, bloodFrames.Contains, bloodFrames.Contains), rig, skinRig: bodyRig, created: bloodMeshes, preparedMeshes: prepared?.Meshes(bloodModel));
                 CharacterBodyVisibility.InitializeBlood(bloodMeshes);
+            }
+
+            if (!male)
+                physics.Secondary.SetChestSoftness((ChestSoftness)appearance[OriginalCardFields.ChestSoftness]);
+
+            bodyRig.Skeleton.AddChild(physics.Secondary);
+
+            if (!male)
+            {
+                physics.Cloth = new JoltGarment { Name = "Garment" };
+
+                if (geometry?.SkirtMeshes is { } skirtMeshes)
+                    physics.Cloth.SetSkirt(skirtMeshes);
+
+                bodyRig.Skeleton.AddChild(physics.Cloth);
             }
 
             bool hasSkirt = geometry?.HasSkirt == true;
@@ -654,8 +639,6 @@ internal static partial class CharacterModel
             if (cardPose != null)
                 faceController?.SelectCardEyes(cardPose.Face);
 
-            MmdHairTorsoContact? torsoContact = motionPalette is not null && bodyCarrier is not null ? MmdHairTorsoContact.Create(bodyRig, bodyCarrier) : null;
-            List<MmdHairDamping>? hairDamping = motionPalette is null ? null : [];
             var creatorHairParts = new Dictionary<int, CreatorHairPart>();
             CreatorHairLayer[][]? creatorHairLayers = liveSliders ? new CreatorHairLayer[HairPartCount][] : null;
 
@@ -703,7 +686,7 @@ internal static partial class CharacterModel
             MotionRig? motionRig = null;
 
             if (motionPalette is not null)
-                motionRig = new MotionRig(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics) { Tongue = tongue, FaceEffects = new CharacterFaceEffects.MotionEffects(faceMeshes!), Chest = chestPhysics, Glutes = glutePhysics, HairDamping = hairDamping!, MoveHead = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"]) };
+                motionRig = new MotionRig(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics) { Tongue = tongue, FaceEffects = new CharacterFaceEffects.MotionEffects(faceMeshes!), MoveHead = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"]) };
 
             if (photoPosing)
             {
@@ -983,32 +966,12 @@ internal static partial class CharacterModel
                         RefreshEditorAttachments();
                     }
 
-                    if (!male && changes.ChestFit && figure < FigureCount)
-                    {
-                        if (chestPhysics is not null)
-                        {
-                            model.RemoveChild(chestPhysics);
-                            chestPhysics.QueueFree();
-                        }
+                    if (!male && changes.ChestFit)
+                        physics.Secondary.SetChestSoftness((ChestSoftness)updatedCardFields[OriginalCardFields.ChestSoftness]);
 
-                        bool clothed = previewOutfit is not { BodyVariant: 0 } && slot != NakedFemaleOutfitSlot;
-                        Span<byte> chestFields = updatedCardFields.AsSpan(OriginalCardFields.ChestSize, ChestFieldBytes);
-                        var fit = new CharacterChestFit(RestPose(), figure, clothed, chestFields);
-                        var presetName = $"A00_00_00_{updatedCardFields[OriginalCardFields.ChestSoftness]:D2}.tty";
-                        byte[]? preset = ReadModelBytes(Maker, presetName, null, overrides);
-                        chestPhysics = CharacterChestPhysics.Create(bodyRig.Skeleton, preset, figure, chest, clothed, fit);
-
-                        if (chestPhysics is not null)
-                            model.AddChild(chestPhysics);
-                    }
-
-                    // The preview refresh reapplies the authored rig before the next physics tick.
-                    if (rigChanged || changes.Face || changes.Glasses || (!male && changes.ChestFit))
-                        chestPhysics?.ApplyPose();
-
-                    if (rigChanged)
-                        glutePhysics?.ApplyPose();
-
+                    physics.Secondary.Refit();
+                    physics.Hair.Refit();
+                    physics.Cloth?.Refit();
                     currentShape = updatedCardFields.ToArray();
                 });
 
@@ -1063,12 +1026,6 @@ internal static partial class CharacterModel
                         physics.RebuildForPose(RefreshPose);
                     else
                         RefreshPose();
-
-                    if (editorAnimation is not null)
-                    {
-                        chestPhysics?.ApplyPose();
-                        glutePhysics?.ApplyPose();
-                    }
 
                     colors.UpdateHairGlossProjections();
 
@@ -1132,10 +1089,11 @@ internal static partial class CharacterModel
                 model.AddChild(meshes);
                 model.MoveChild(meshes, 0);
                 catalogRig!.ResetCatalogOutfit();
-                OutfitBuildContext garmentContext = context with { Target = new EncounterClothing.Target(meshes, catalogRig), Physics = null, EditWardrobe = false };
+                OutfitBuildContext garmentContext = context with { Target = new EncounterClothing.Target(meshes, catalogRig), EditWardrobe = false };
                 var palette = new Appearance(context.CardFields, garment, male, height, source.Slot, overrides, outdoorShoes, false) { MosaicAnimation = new CharacterMosaicAnimation(), UseCase = activeUseCase };
                 meshes.AddChild(palette.MosaicAnimation);
-                BuildOutfitGeometry(garmentContext, new OutfitSource(garment, fitted, selectedSkirt), palette);
+                OutfitGeometry catalogGeometry = BuildOutfitGeometry(garmentContext, new OutfitSource(garment, fitted, selectedSkirt), palette);
+                physics.Cloth?.SetSkirt(catalogGeometry.SkirtMeshes ?? []);
             }
 
             Transform3D UpdateGlassesOffset(List<MeshInstance3D> meshes)
@@ -1229,12 +1187,13 @@ internal static partial class CharacterModel
                 XxFrame hairRoot = Attachment(hair.Model, "AS00_N_kami");
                 IEnumerable<XxFrame> frames = Frames(hairRoot);
                 Dictionary<string, Transform3D>? hairPose = CharacterAppearanceMotion.AdjustHair(frames, hair.Motion, adjustment);
-                CharacterRig? hairRig = hair.Physics is not null || liveSliders ? new CharacterRig(model, rigName) { UseAnimatedGravity = true, DynamicContactSolverBias = motionPalette is not null ? MmdHairDamping.ContactSolverBias : 0f } : null;
+                var hairRig = new CharacterRig(model, rigName);
                 var hairMeshes = new List<MeshInstance3D>();
                 Func<string, bool> hairVisibility = ModelVisibility(hair.Model, static name => name.StartsWith("A00_O_kami", StringComparison.Ordinal));
-                AddMeshes(model, hair.Model, hairRoot, head, colors, hairVisibility, pose: hairPose, skinRig: hairRig, created: hairMeshes, skinRigidFrames: liveSliders, preparedMeshes: prepared?.Meshes(hair.Model));
+                AddMeshes(model, hair.Model, hairRoot, head, colors, hairVisibility, pose: hairPose, skinRig: hairRig, created: hairMeshes, skinRigidFrames: true, preparedMeshes: prepared?.Meshes(hair.Model));
 
-                var part = new CreatorHairPart(hairMeshes, hairRig, hair.Physics, UpdateHairPose);
+                physics.Hair.Attach(hairRig.Skeleton, hairMeshes);
+                var part = new CreatorHairPart(hairMeshes, hairRig, UpdateHairPose);
 
                 if (ruleTargets is not null)
                 {
@@ -1244,14 +1203,6 @@ internal static partial class CharacterModel
 
                 foreach (MeshInstance3D mesh in part.Meshes)
                     mesh.Show();
-
-                if (part.Rig is not null)
-                {
-                    physics.AddAccessoryCarrier(part.Rig, part.Physics, male || key.Part == FrontHairPartIndex);
-
-                    if (hairDamping is not null && part.Physics is not null)
-                        MmdHairDamping.Attach(part.Rig, part.Physics, hairDamping, torsoContact?.Bind(part.Rig.Skeleton, hairMeshes));
-                }
 
                 return part;
 
@@ -1352,7 +1303,7 @@ internal static partial class CharacterModel
 
                 if (part.Rig is not null)
                 {
-                    physics.RemoveCarrier(part.Rig);
+                    physics.Hair.Detach(part.Rig.Skeleton);
                     model.RemoveChild(part.Rig.Skeleton);
                     part.Rig.Skeleton.Free();
                 }
@@ -2266,21 +2217,16 @@ internal static partial class CharacterModel
         internal required Action<bool> MoveHead { get; init; }
         internal CharacterTongue? Tongue { get; init; }
         internal CharacterFaceEffects.MotionEffects? FaceEffects { get; init; }
-        internal CharacterChestPhysics? Chest { get; init; }
-        internal CharacterGlutePhysics? Glutes { get; init; }
-        internal required List<MmdHairDamping> HairDamping { get; init; }
 
         internal void ResetSprings()
         {
-            Chest?.ResetForPose();
-            Glutes?.ResetForPose();
-
-            foreach (MmdHairDamping hair in HairDamping)
-                hair.ResetForPose();
+            Physics.Secondary.Refit();
+            Physics.Hair.Reset();
+            Physics.Cloth?.Refit();
         }
     }
 
-    internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics)
+    internal readonly record struct HairPart(XxModel Model, byte[]? Motion)
     {
         internal byte[]? Kys { get; init; }
     }

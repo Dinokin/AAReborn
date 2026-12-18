@@ -1,4 +1,4 @@
-using AAReborn.Formats.Original.Models;
+﻿using AAReborn.Formats.Original.Models;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -11,39 +11,10 @@ internal partial class CharacterPhysics
 
     private BpsModel? _bodyCollisionAsset;
 
-    internal void AddBodyCarrier(CharacterRig rig, BpsModel? bodyCollisionAsset, bool ignoresLiquidProjectiles)
+    internal void AddBodyCarrier(CharacterRig rig, BpsModel? bodyCollisionAsset)
     {
-        _bodyCollisionAsset = ignoresLiquidProjectiles ? WithoutLiquidProjectiles(bodyCollisionAsset) : bodyCollisionAsset;
-        AddCarrier(rig, _bodyCollisionAsset);
-    }
-
-    internal void AddAccessoryCarrier(CharacterRig rig, BpsModel? model, bool ignoresLiquidProjectiles, bool isSkirt = false)
-    {
-        AddCarrier(rig, ignoresLiquidProjectiles ? WithoutLiquidProjectiles(model) : model, isSkirt);
-    }
-
-    internal void ReplaceEncounterSkirt(CharacterRig rig, BpsModel? skirt)
-    {
-        _carriers.RemoveAll(static carrier => carrier.IsSkirt);
-
-        if (skirt is not null)
-            _carriers.Insert(_bodyCollisionAsset is null ? 0 : 1, new Carrier(rig, WithoutLiquidProjectiles(skirt)!, true));
-    }
-
-    private static BpsModel? WithoutLiquidProjectiles(BpsModel? model)
-    {
-        if (model is null)
-            return null;
-
-        return model with { Bodies = Array.ConvertAll(model.Bodies, ExcludeLiquidGroup) };
-    }
-
-    private static BpsBody ExcludeLiquidGroup(BpsBody body)
-    {
-        if ((body.CollidesWith & LiquidProjectileGroup) == 0)
-            return body;
-
-        return body with { CollidesWith = (ushort)(body.CollidesWith & ~LiquidProjectileGroup) };
+        _bodyCollisionAsset = bodyCollisionAsset;
+        AddCarrier(rig, bodyCollisionAsset);
     }
 
     internal void RegisterLiquidSource(CharacterPhysics source)

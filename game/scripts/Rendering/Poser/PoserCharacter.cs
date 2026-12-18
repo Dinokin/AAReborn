@@ -1,4 +1,4 @@
-using AAReborn.Characters;
+﻿using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
@@ -15,11 +15,8 @@ internal sealed partial class PoserCharacter : Node3D
     private Action<float, float, double> _animateFace = null!;
     private CharacterConversationAnimation _animation = null!;
     private PoserPose? _applied;
-    private CharacterChestPhysics? _chest;
-    private CharacterGlutePhysics? _glute;
     private CharacterPhysics _physics = null!;
     private Action<CharacterFaceExpression, float?> _setFace = null!;
-    internal JoltGarment Garment { get; } = new();
     internal CharacterModel.MotionRig? MotionRig { get; private set; }
     internal CharacterSkeleton Rig { get; private set; } = null!;
     internal ModelRuleTool JointTool { get; set; } = ModelRuleTool.Rotate;
@@ -57,15 +54,9 @@ internal sealed partial class PoserCharacter : Node3D
 
             actor._animation.PhotoJoints = actor.Adjustments;
             actor._animation.ProcessMode = ProcessModeEnum.Disabled;
-            actor._chest = built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics");
-
-            if (!performer && actor._chest is not null)
-                actor._chest.ProcessMode = ProcessModeEnum.Disabled;
-
             actor.Rig = built.Model.GetNode<CharacterSkeleton>("BodyRig");
             actor._physics = built.Model.GetNode<CharacterPhysics>("CharacterPhysics");
-            actor.Rig.AddChild(actor.Garment);
-            actor._glute = built.Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics");
+            actor._physics.Cloth?.EnableStage(PoserObjectPhysics.ObjectLayer);
 
             foreach (MeshInstance3D mesh in CharacterModel.Meshes(built.Model))
             {
@@ -117,7 +108,7 @@ internal sealed partial class PoserCharacter : Node3D
     internal PoserPose PausePhysics(PoserPose pose)
     {
         var joints = new Dictionary<string, Transform3D>(pose.Joints, StringComparer.Ordinal);
-        Garment.CapturePose(joints);
+        _physics.Cloth?.CapturePose(joints);
 
         return pose with { PhysicsPaused = true, Joints = joints };
     }
@@ -165,34 +156,22 @@ internal sealed partial class PoserCharacter : Node3D
             if (startSimulation)
                 _physics.StaticPose = false;
 
-            _physics.ProcessMode = pose.PhysicsPaused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+            _physics.SetSimulationPaused(pose.PhysicsPaused);
 
-            if (_chest is not null)
-                _chest.ProcessMode = pose.PhysicsPaused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
-
-            _glute?.SetPhysicsProcess(!pose.PhysicsPaused);
-            Garment.SetRunning(!pose.PhysicsPaused);
-
-            if (pose.PhysicsPaused)
-                Garment.ResetPose();
+            if (_physics.Cloth is { } cloth)
+                cloth.Authored = pose.PhysicsPaused;
         }
 
         if (_applied?.Clip != pose.Clip || _applied.Frame != pose.Frame || startSimulation)
-        {
             _animation.SelectClip(pose.Clip, true, pose.Frame);
-            _chest?.ApplyPose();
-        }
         else if (jointsChanged && !pausing)
-        {
             _animation.RefreshPose(true);
-            _chest?.ApplyPose();
-        }
 
         if ((pose.PhysicsPaused || resuming) && Adjustments.Count != 0)
             ApplySkirtJoints();
 
         if (!pose.PhysicsPaused && (_applied?.Clip != pose.Clip || _applied.Frame != pose.Frame))
-            Garment.ResetPose();
+            _physics.Cloth?.Refit();
 
         if (_applied?.Face != pose.Face)
             _setFace(pose.Face.Expression with { PhotoRightEye = pose.Face.RightEye }, pose.Face.Tongue);
@@ -218,7 +197,6 @@ internal sealed partial class PoserCharacter : Node3D
         if (_applied?.PhysicsPaused == true)
             ApplySkirtJoints();
 
-        _chest?.ApplyPose();
 
         if (_applied is { } pose)
             _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);

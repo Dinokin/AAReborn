@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
@@ -229,10 +229,7 @@ internal static partial class CharacterModel
             if (loaded is not { } hair)
                 return;
 
-            if (hair.Physics is not null)
-                PrepareModel(hair.Model, new HashSet<string>(StringComparer.Ordinal), cancellation, Attachment(hair.Model, "AS00_N_kami"));
-            else
-                _textureSources.Add(hair.Model.Textures);
+            PrepareModel(hair.Model, new HashSet<string>(StringComparer.Ordinal), cancellation, Attachment(hair.Model, "AS00_N_kami"));
         }
 
         private void PrepareModel(XxModel model, HashSet<string> bones, CancellationToken cancellation, XxFrame? root = null)

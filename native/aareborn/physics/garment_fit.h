@@ -3,7 +3,6 @@
 namespace cloth
 {
     constexpr auto metres = .0875f;
-    constexpr auto contacts_per_leg = 5;
     static_assert(collider_count == 2 * contacts_per_leg + 1);
 
     point3 point(const Float3& p) { return {p.x, p.y, p.z}; }
@@ -36,75 +35,65 @@ namespace cloth
 
     struct body_samples
     {
-        std::vector<point3> visible, covered;
-        float mid;
-
-        section cross_section(point3 axis, float band, float fallback, bool pelvis = false) const
+        struct sample
         {
-            for (auto* samples : {&visible, &covered})
+            point3 position;
+            int bone;
+        };
+
+        std::vector<sample> visible, covered;
+
+        struct slice
+        {
+            point3 center, axis;
+            float band, fallback;
+            int bone;
+        };
+
+        section cross_section(const slice& cut) const
+        {
+            // Encounter rest poses can be seated or inverted. Slice across the limb, in its own skin group.
+            for (const auto* samples : {&visible, &covered})
             {
-                spatial_bounds bounds {{FLT_MAX,FLT_MAX,FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
-                for (auto p : *samples)
+                float radius_squared = 0;
+                for (const auto& vertex : *samples)
                 {
-                    if (std::abs(p.y - axis.y) <= band && (pelvis || (p.x - mid) * (axis.x - mid) > 0))
-                        bounds.expand(p);
+                    if (vertex.bone != cut.bone)
+                        continue;
+
+                    auto delta = vertex.position - cut.center;
+                    float along = delta.dot(cut.axis);
+                    if (std::abs(along) <= cut.band)
+                        radius_squared = std::max(radius_squared, squared(delta) - along * along);
                 }
 
-                if (bounds.high.z <= bounds.low.z)
-                    continue;
-
-                auto center = (bounds.low + bounds.high) * .5f;
-                if (pelvis)
-                    return {{(bounds.high.x - bounds.low.x) * .5f, axis.y, center.z}, (bounds.high.z - bounds.low.z) * .5f};
-
-                float radius = 0;
-                for (auto p : *samples)
-                {
-                    if (std::abs(p.y - axis.y) <= band && (p.x - mid) * (axis.x - mid) > 0)
-                        radius = std::max(radius, squared({p.x - center.x, 0, p.z - center.z}));
-                }
-
-                return {{center.x, axis.y, center.z}, std::sqrt(radius)};
+                if (radius_squared > 0)
+                    return {cut.center, std::sqrt(radius_squared)};
             }
 
-            return {pelvis ? point3 {fallback * 1.75f, axis.y, axis.z} : axis, fallback};
+            return {cut.center, cut.fallback};
         }
 
-        surface_contact foot(point3 ankle, float length) const
+        surface_contact foot(point3 ankle, int bone, float length) const
         {
-            spatial_bounds sole {ankle, ankle};
-            point3 size {};
-            for (auto p : visible)
+            point3 toe = ankle;
+            float reach = 0;
+            for (const auto& vertex : visible)
             {
-                if ((p.x - mid) * (ankle.x - mid) <= 0 || p.y > ankle.y)
+                if (vertex.bone != bone)
                     continue;
 
-                sole.high = sole.low + size;
-                sole.expand(p);
-                size = sole.high - sole.low;
+                float distance = squared(vertex.position - ankle);
+                if (distance > reach)
+                {
+                    reach = distance;
+                    toe = vertex.position;
+                }
             }
 
-            if (size.z <= 0 || std::max(size.x, size.y) <= 0)
-            {
-                sole.low = ankle - point3 {.1f, .2f, .1f} * length;
-                size = point3 {.2f, .2f, .5f} * length;
-            }
-
-            auto end = sole.low + size;
-            auto center = sole.low + size * .5f;
-            float radius = std::min(size.z * .4f, std::max(size.x, size.y) * .5f);
-            point3 heel {center.x, center.y, sole.low.z + radius}, toe {center.x, center.y, end.z - radius};
-            float outer = radius * radius;
-            for (auto p : visible)
-            {
-                if (p.x < sole.low.x || p.x > end.x || p.y < sole.low.y || p.y > end.y || p.z < sole.low.z || p.z > end.z)
-                    continue;
-
-                outer = std::max(outer, squared(p - point3 {center.x, center.y, std::clamp(p.z, heel.z, toe.z)}));
-            }
-
-            radius = std::sqrt(outer);
-            return {heel, toe, radius, radius};
+            float radius = length * .14f;
+            auto end = ankle + (toe - ankle) * .8f;
+            return {ankle, end, radius, radius};
         }
 
         struct leg_samples
@@ -117,25 +106,49 @@ namespace cloth
             auto [upper,knee,ankle] = leg;
             float length = (upper - knee).length();
             float band = length * .09f;
-            auto thigh = cross_section(upper + (knee - upper) * .24f, band, length * .21f);
-            auto lower = cross_section(upper + (knee - upper) * .82f, band, length * .15f);
-            auto joint = cross_section(knee, band, length * .13f);
-            auto calf = cross_section(knee + (ankle - knee) * .32f, band, length * .13f);
-            auto shin = cross_section(ankle, band * .5f, length * .09f);
+            auto femur = (knee - upper).normalized();
+            auto shin_axis = (ankle - knee).normalized();
+            auto thigh = cross_section({upper + (knee - upper) * thigh_start, femur, band, length * .21f, joints.hip});
+            auto lower = cross_section({upper + (knee - upper) * thigh_end, femur, band, length * .15f, joints.hip});
+            auto joint = cross_section({knee, shin_axis, band, length * .13f, joints.knee});
+            auto calf = cross_section({knee + (ankle - knee) * .32f, shin_axis, band, length * .13f, joints.knee});
+            auto shin = cross_section({ankle, shin_axis, band * .5f, length * .09f, joints.knee});
             out[0] = {joints.hip, {thigh.center, lower.center, thigh.radius, lower.radius}};
             out[1] = {joints.hip, {lower.center, joint.center, lower.radius, joint.radius}};
             out[2] = {joints.knee, {joint.center, calf.center, joint.radius, calf.radius}};
             out[3] = {joints.knee, {calf.center, shin.center, calf.radius, shin.radius}};
-            out[4] = {joints.foot, foot(ankle, length)};
+            out[4] = {joints.foot, foot(ankle, joints.foot, length)};
         }
 
-        surface_contact pelvis(point3 left, point3 right) const
+        surface_contact pelvis(point3 left, point3 right, point3 up, int waist) const
         {
             float span = (left - right).length();
-            auto section = cross_section((left + right) * .5f, span * .24f, span * .55f, true);
-            auto lateral = (left - right).normalized() * std::max(0.f, section.center.x - section.radius);
-            point3 center {mid, section.center.y, section.center.z};
-            return {center - lateral, center + lateral, section.radius, section.radius};
+            auto center = (left + right) * .5f;
+            auto side = (left - right).normalized();
+            auto forward = side.cross(up).normalized();
+            float band = span * .24f;
+            for (const auto* samples : {&visible, &covered})
+            {
+                spatial_bounds bounds {{FLT_MAX,FLT_MAX,FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+                for (const auto& vertex : *samples)
+                {
+                    auto delta = vertex.position - center;
+                    if (vertex.bone == waist && std::abs(delta.dot(up)) <= band)
+                        bounds.expand({delta.dot(side), 0, delta.dot(forward)});
+                }
+
+                if (bounds.high.z <= bounds.low.z)
+                    continue;
+
+                float radius = (bounds.high.z - bounds.low.z) * .5f;
+                center = center + forward * ((bounds.high.z + bounds.low.z) * .5f);
+                auto lateral = side * std::max(0.f, (bounds.high.x - bounds.low.x) * .5f - radius);
+                return {center - lateral, center + lateral, radius, radius};
+            }
+
+            float radius = span * .55f;
+            auto lateral = side * (radius * .75f);
+            return {center - lateral, center + lateral, radius, radius};
         }
     };
 
@@ -520,12 +533,12 @@ namespace cloth
 
     struct panel
     {
-        std::unique_ptr<simulation_sheet> sheet;
+        handle sheet = 0;
         std::vector<surface_particle> rest;
         std::vector<uint32_t> faces;
         std::vector<int> bones;
 
-        surface_pattern pattern() const { return {rest.data(), faces.data(), static_cast<int>(rest.size()), static_cast<int>(faces.size())}; }
+        surface_pattern pattern() const { return {rest.data(), faces.data(), static_cast<int>(rest.size()), static_cast<int>(faces.size()), bones.empty()}; }
 
         point3 capture(point3 target, const Float3* positions, float units) const
         {
@@ -556,18 +569,20 @@ namespace cloth
 
 struct garment_state
 {
+    uint64_t rig = 0;
+    uint64_t advanced = UINT64_MAX;
     int hip = -1;
     float units = 0;
     point3 rest_hip {};
     point3 origin {};
     std::array<collider_fit, collider_count> fit {};
     std::vector<cloth::panel> panels;
-
+    bool reset = false, has_pose = false, submitted = false, dirty = false;
 
     bool displaced(point3 position) const
     {
         constexpr auto teleport = .5f;
 
-        return cloth::squared(position - origin) > teleport * teleport;
+        return !reset && cloth::squared(position - origin) > teleport * teleport;
     }
 };

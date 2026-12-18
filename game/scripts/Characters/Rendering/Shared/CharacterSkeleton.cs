@@ -1,5 +1,4 @@
 ﻿using System.Runtime.InteropServices;
-using AAReborn.Characters.Rendering.Mmd;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -8,6 +7,10 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 {
     private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
     private readonly List<string> _names = [];
+    private JoltBody? _body;
+    private JoltGarment? _garment;
+
+    private JoltHair? _hair;
     private ulong _mountVersion = ulong.MaxValue;
     private List<Mount>? _mounts;
     private ulong _version;
@@ -18,7 +21,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         ProcessPriority = int.MaxValue;
     }
 
-    internal MmdHairDamping? HairDamping { get; set; }
     internal ulong Handle { get; }
 
     internal int Send(Command action, int index = -1, void* fields = null, long argument = 0)
@@ -177,11 +179,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Send(Command.Thumbnail, fields: &handle, argument: (long)skin.GetInstanceId());
     }
 
-    internal void GeometryChanged(ulong skin)
-    {
-        Send(Command.GeometryChanged, argument: (long)skin);
-    }
-
     internal void ClearBones()
     {
         Send(Command.Clear);
@@ -318,12 +315,36 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 
     private void RefreshMounts()
     {
+        _body = null;
+        _garment = null;
+        _hair = null;
         _mounts?.Clear();
 
         for (int index = 0, count = GetChildCount(); index < count; index++)
         {
-            if (GetChild(index) is not CharacterMount mount)
-                continue;
+            CharacterMount mount;
+
+            switch (GetChild(index))
+            {
+                case JoltBody body:
+                    _body = body;
+
+                    continue;
+                case JoltGarment garment:
+                    _garment = garment;
+
+                    continue;
+                case HairLockModifier hair:
+                    _hair = hair.Simulation;
+
+                    continue;
+                case CharacterMount attachment:
+                    mount = attachment;
+
+                    break;
+                default:
+                    continue;
+            }
 
             int bone = mount.Bind(this);
 
@@ -341,48 +362,24 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         _mountVersion = _version;
     }
 
-    public override void _Ready()
-    {
-        SetPhysicsProcess(HairDamping is not null);
-
-        if (HairDamping is null)
-            return;
-
-        ProcessPhysicsPriority = int.MaxValue;
-        SetProcess(false);
-    }
-
     public override void _Process(double delta)
     {
         if (_mountVersion != _version)
             RefreshMounts();
 
-        Send(Command.Publish);
-    }
+        NativeCharacter? runtime = _body?.Runtime ?? _garment?.Runtime ?? _hair?.Runtime;
 
-    public override void _PhysicsProcess(double delta)
-    {
-        if (_mountVersion != _version)
-            RefreshMounts();
-
-        if (HairDamping is not { Active: true } damping)
+        if (runtime is null)
         {
             Send(Command.Publish);
 
             return;
         }
 
-        Send(Command.Begin);
-
-        try
-        {
-            damping.Apply(this, delta);
-            Send(Command.Publish);
-        }
-        finally
-        {
-            Send(Command.Restore);
-        }
+        _body?.Prepare();
+        _garment?.Prepare();
+        _hair?.Prepare(delta);
+        runtime.Simulate(this, delta, _garment);
     }
 
     internal readonly record struct ChainPose(Transform3D Parent, Transform3D Root, Vector3 Middle, Vector3 End);
@@ -415,7 +412,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Link = 31,
         Begin = 32,
         Restore = 33,
-        GeometryChanged = 34,
         Children = 35,
         Fit = 36,
         Append = 37,
@@ -429,10 +425,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         BindExpressions = 45,
         Expression = 46,
         Campus = 47,
-        FitGarment = 48,
-        StepGarment = 49,
-        ClearGarment = 50,
-        CaptureGarment = 51,
         Thumbnail = 52,
         BindCampus = 53,
         Parents = 54,

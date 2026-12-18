@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using AAReborn.Formats.Original;
 using Godot;
 
@@ -6,9 +6,11 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeAnimation
 {
-    private const int ApiVersion = 5;
+    private const int ApiVersion = 7;
     private const string Service = "AARemakeAnimation";
     private static readonly Api* Runtime = Load();
+
+    internal static nint Simulation => Runtime->Simulation;
 
     private static Api* Load()
     {
@@ -58,6 +60,7 @@ internal static unsafe class NativeAnimation
         internal delegate* unmanaged[Cdecl]<in Submission, void> Submit;
         internal delegate* unmanaged[Cdecl]<ulong, in Transform3D, int, void> Attach;
         internal delegate* unmanaged[Cdecl]<in CharacterSkeleton.Request, long> Joint;
+        internal nint Simulation;
     }
 
     internal readonly record struct Segment(int Frame, int Lower, int Upper);

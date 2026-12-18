@@ -1,4 +1,4 @@
-using AAReborn.Characters.Rendering;
+﻿using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
@@ -612,7 +612,14 @@ public partial class PoserScreen
         if (reconnectJoints)
             rig.Physics.ReconnectNativeJoints();
 
-        performer.Actor.Garment.SetRunning(running);
+        rig.Physics.Secondary.SetRunning(running);
+        rig.Physics.Hair.SetRunning(running);
+
+        if (rig.Physics.Cloth is { } cloth)
+        {
+            cloth.Authored = false;
+            cloth.SetRunning(running);
+        }
     }
 
     private void HoldAfterPhysics(Performer performer)
@@ -665,7 +672,7 @@ public partial class PoserScreen
         else
             ResetPose();
 
-        performer.Actor.Garment.ResetPose();
+        rig.Physics.Cloth?.Refit();
 
         void ResetPose()
         {

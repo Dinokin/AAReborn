@@ -84,8 +84,8 @@ internal partial class CharacterConversationAnimation : Node
             animation._breathingClockMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
         }
 
-        if (!playback.Editor)
-            rig.Physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(animation.CurrentClip);
+        if (!playback.Editor && rig.Physics.Cloth is { } cloth)
+            cloth.HoldFront = !WritesFrontSkirt(animation.CurrentClip);
 
         model.AddChild(animation);
 
@@ -96,7 +96,7 @@ internal partial class CharacterConversationAnimation : Node
     {
         _skirtTimeline = previous?._skirtTimeline ?? new Timeline(xa, _timeline.CurrentClip, previous?._timeline);
         BindSkirtTracks();
-        ApplySkirtFrames(true);
+        ApplySkirtFrames();
     }
 
     internal void SelectClip(int clip, bool restorePhotoPose = false, float? frame = null)
@@ -204,10 +204,9 @@ internal partial class CharacterConversationAnimation : Node
 
         if (rebuildPhysics || _appliedClip != _timeline.CurrentClip)
         {
-            if (!_editorAnimation)
-                _physics.ConversationSkirtFrontWriteback = WritesFrontSkirt(_timeline.CurrentClip);
+            if (!_editorAnimation && _physics.Cloth is { } cloth)
+                cloth.HoldFront = !WritesFrontSkirt(_timeline.CurrentClip);
 
-            // DEVIATION: 0x472290 resets skirt bodies by tag when restoring write-back; Reborn uses its full BPS rebuild after the crossfade. Reason: rebind joints and reset velocities in the completed pose.
             _physics.RebuildForPose(ResetPose);
         }
         else
@@ -258,9 +257,8 @@ internal partial class CharacterConversationAnimation : Node
     private void ApplyFrames(bool resetPoses)
     {
         NativeAnimation.Submit(_rig, _bones, _pose.Frames);
-        _physics.RememberSkirtPoses(_rig, _bones);
 
-        ApplySkirtFrames(resetPoses);
+        ApplySkirtFrames();
 
         if (PhotoJoints is { Count: > 0 })
             foreach ((string name, Transform3D offset) in PhotoJoints)
@@ -338,7 +336,7 @@ internal partial class CharacterConversationAnimation : Node
         _skirtBones = new NativeAnimation.Bone[_skirtTracks.Length];
     }
 
-    private void ApplySkirtFrames(bool resetPoses)
+    private void ApplySkirtFrames()
     {
         if (_skirtTimeline is not { } timeline)
             return;
@@ -350,8 +348,7 @@ internal partial class CharacterConversationAnimation : Node
         {
             ref readonly Transform3D pose = ref poses[track.Track];
 
-            if (_physics.PrepareAnimationBone(_rig, track.Bone, pose, resetPoses))
-                _skirtBones[count++] = new NativeAnimation.Bone { Index = track.Bone, Frame = -1, Pose = pose };
+            _skirtBones[count++] = new NativeAnimation.Bone { Index = track.Bone, Frame = -1, Pose = pose };
         }
 
         if (count > 0)

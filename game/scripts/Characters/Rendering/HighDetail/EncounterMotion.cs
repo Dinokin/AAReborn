@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
@@ -1354,7 +1354,6 @@ internal sealed class EncounterMotion
         private Transform3D[] _baseline = [];
         private NativeAnimation.Bone[] _batch = [];
         private CharacterSkeleton.JointPose[] _changes = [];
-        private CharacterChestPhysics? _chestPhysics;
         private EncounterClothing _clothing;
         private CharacterFaceExpression? _faceExpression;
         private float _fadeSeconds;
@@ -1362,13 +1361,12 @@ internal sealed class EncounterMotion
         private Motion? _fadingMotion;
         private BoundTrack[] _fadingTracks = [];
         private BoundTrack[] _firstVariationTracks = [];
-        private CharacterGlutePhysics? _glutePhysics;
         private int _neck;
         private Transform3D _neckInverse;
         private PhysicsReset _pendingPhysicsReset;
         private CharacterSkeleton _rig = null!;
         private BoundTrack[] _secondVariationTracks = [];
-        private bool _skirtCarrierChanged;
+        private bool _skirtChanged;
         private BoundTrack[] _tracks = [];
 
         internal Visual(ParticipantModel participant, Motion motion, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared)
@@ -1384,8 +1382,6 @@ internal sealed class EncounterMotion
             Model = built.Model;
             _clothing = built.Clothing!;
             Physics = Model.GetNode<CharacterPhysics>("CharacterPhysics");
-            _chestPhysics = Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics");
-            _glutePhysics = Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics");
             _changeFace = built.ChangeConversationPose;
 
             void BindFace(Action<float, float, double> animate)
@@ -1417,7 +1413,7 @@ internal sealed class EncounterMotion
 
         internal void SetGluteAnimationSides(GluteAnimationSides sides)
         {
-            _glutePhysics?.SetAnimatedSides(sides);
+            Physics.Secondary.AnimatedSides = sides;
         }
 
         internal void AnimateFace(CharacterFaceExpression expression, float eyes, float mouth, double delta)
@@ -1483,14 +1479,12 @@ internal sealed class EncounterMotion
                 _clothing.ReplaceBody(next, Physics);
                 _clothing = next;
                 body.Model.Free();
-                _chestPhysics = Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics");
-                _glutePhysics = Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics");
                 _fit.Clear();
                 firstNewBone = 0;
             }
             else if (_clothing.Apply(change.Parts!, Physics) && sameMotion)
             {
-                _skirtCarrierChanged = true;
+                _skirtChanged = true;
             }
 
             Array.Resize(ref _baseline, _rig.GetBoneCount());
@@ -1612,6 +1606,24 @@ internal sealed class EncounterMotion
             ResetTracks(_secondVariationTracks);
 
             _tracks = tracks;
+
+            if (Physics.Cloth is { } cloth)
+            {
+                var animatesSkirt = false;
+
+                foreach (ref readonly BoundTrack track in tracks.AsSpan())
+                {
+                    if (!_rig.GetBoneName(track.Bone).Contains("a01_J_SK_", StringComparison.Ordinal))
+                        continue;
+
+                    animatesSkirt = true;
+
+                    break;
+                }
+
+                cloth.Authored = animatesSkirt;
+            }
+
             ReserveTracks(tracks.Length, firstVariationTracks.Length, secondVariationTracks.Length);
 
             _firstVariationTracks = firstVariationTracks;
@@ -1643,8 +1655,7 @@ internal sealed class EncounterMotion
 
                     Transform3D local = _baseline[track.Bone];
 
-                    if (Physics.PrepareAnimationBone(_rig, track.Bone, local, false))
-                        _changes[count++] = new CharacterSkeleton.JointPose(track.Bone, local);
+                    _changes[count++] = new CharacterSkeleton.JointPose(track.Bone, local);
                 }
 
                 _rig.SetBonePoses(_changes.AsSpan(0, count));
@@ -1672,27 +1683,23 @@ internal sealed class EncounterMotion
             bool resetPhysics = _pendingPhysicsReset != PhysicsReset.Keep && (_fadingTracks.Length == 0 || elapsed >= _fadeSeconds);
             var sample = new PoseSample(frame, fadeWeight, new Variation(firstFrame, firstWeight), new Variation(secondFrame, secondWeight));
 
-            if ((resetPhysics || _skirtCarrierChanged) && Model.IsInsideTree())
+            if ((resetPhysics || _skirtChanged) && Model.IsInsideTree())
                 RebuildPose(sample, resetPhysics);
             else
                 ApplyPose(sample, resetPhysics);
 
-            _skirtCarrierChanged = false;
+            _skirtChanged = false;
 
             if (resetPhysics)
                 _pendingPhysicsReset = PhysicsReset.Keep;
-
-            // Render-frame samples can run after the physics tick. Apply its current result to the fresh pose.
-            if (Model.IsInsideTree())
-                _chestPhysics?.ApplyPose();
         }
 
         private void RebuildPose(PoseSample sample, bool resetPhysics)
         {
             if (resetPhysics)
-                Physics.RebuildForPose(Apply, _pendingPhysicsReset == PhysicsReset.ClearSkirt);
+                Physics.RebuildForPose(Apply);
             else
-                Physics.RebuildSkirtForPose(Apply);
+                Apply();
 
             void Apply()
             {
@@ -1714,8 +1721,7 @@ internal sealed class EncounterMotion
                 if (_fadingPose.TryGetValue(track.Bone, out Transform3D fading))
                     sampledLocalPose = fading.InterpolateWith(sampledLocalPose, sample.FadeWeight);
 
-                if (Physics.PrepareAnimationBone(_rig, track.Bone, sampledLocalPose, resetPhysics))
-                    _batch[count++] = new NativeAnimation.Bone { Index = track.Bone, Frame = -1, Pose = sampledLocalPose };
+                _batch[count++] = new NativeAnimation.Bone { Index = track.Bone, Frame = -1, Pose = sampledLocalPose };
             }
 
             if (count > 0)
@@ -1725,17 +1731,15 @@ internal sealed class EncounterMotion
             if (_anatomyFollowsPelvis && _anatomyAttachment is { } anatomy)
                 _rig.SetBoneGlobalPose(anatomy.Bone, _rig.GetBoneGlobalPose(anatomy.Pelvis) * anatomy.FromPelvis);
 
-            Blend(_firstVariationTracks, sample.First, resetPhysics);
-            Blend(_secondVariationTracks, sample.Second, resetPhysics);
+            Blend(_firstVariationTracks, sample.First);
+            Blend(_secondVariationTracks, sample.Second);
 
-            if (Model.IsInsideTree())
-                _glutePhysics?.ApplyPose();
 
             Transform3D headDelta = _rig.GetBoneGlobalPose(_neck) * _neckInverse;
             CharacterModel.MoveHead(_attachments, headDelta, resetPhysics);
         }
 
-        private void Blend(BoundTrack[] tracks, Variation variation, bool resetPhysics)
+        private void Blend(BoundTrack[] tracks, Variation variation)
         {
             if (variation.Weight <= 0)
                 return;
@@ -1746,23 +1750,10 @@ internal sealed class EncounterMotion
             {
                 Transform3D pose = track.At(variation.Frame);
 
-                if (!resetPhysics && Physics.WritesBone(_rig, track.Bone))
-                    Physics.BlendAnimationBone(_rig, track.Bone, pose, variation.Weight);
-                else
-                    _changes[count++] = new CharacterSkeleton.JointPose(track.Bone, pose);
+                _changes[count++] = new CharacterSkeleton.JointPose(track.Bone, pose);
             }
 
-            Span<CharacterSkeleton.JointPose> changes = _changes.AsSpan(0, count);
-
-            if (resetPhysics)
-            {
-                _rig.BlendPoses(changes, variation.Weight);
-                Physics.RememberSkirtPoses(_rig, changes);
-            }
-            else
-            {
-                _rig.SetBonePoses(changes, variation.Weight);
-            }
+            _rig.SetBonePoses(_changes.AsSpan(0, count), variation.Weight);
         }
 
         private readonly record struct Variation(float Frame, float Weight);

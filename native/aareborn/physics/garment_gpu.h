@@ -5,6 +5,7 @@ namespace
 {
     using Device = RenderingDevice;
     constexpr uint32_t garment_group_size = 64;
+
     struct garment_pipeline
     {
         RID shader;
@@ -18,7 +19,7 @@ namespace
 
             attempted = true;
 
-            ::String error;
+            String error;
             Device::ShaderStageSPIRVData stage;
             stage.shader_stage = Device::SHADER_STAGE_COMPUTE;
             stage.spirv = device.shader_compile_spirv_from_source(stage.shader_stage, garment_shader, Device::SHADER_LANGUAGE_GLSL, &error);
@@ -28,7 +29,7 @@ namespace
                 return false;
             }
 
-            ::Vector<Device::ShaderStageSPIRVData> stages;
+            Vector<Device::ShaderStageSPIRVData> stages;
             stages.push_back(stage);
             shader = device.shader_create_from_spirv(stages, "AA garment reconstruction");
             if (shader.is_valid())
@@ -51,13 +52,9 @@ namespace
         float sign;
         Float4 weights, offset, normal, tangent;
 
-        static Float4 pack_vector(Vec3Arg vector)
-        {
-            return Float4(vector.GetX(), vector.GetY(), vector.GetZ(), 0);
-        }
+        static Float4 pack_vector(Vec3Arg vector) { return Float4(vector.GetX(), vector.GetY(), vector.GetZ(), 0); }
 
-        explicit gpu_mapping(const mapping& m) : a(m.a), b(m.b), c(m.c), sign(m.sign),
-            weights(m.a == UINT32_MAX ? Float4(0, 0, 0, 0) : pack_vector(m.weights)), offset(pack_vector(m.offset)), normal(pack_vector(m.normal)), tangent(pack_vector(m.tangent)) {}
+        explicit gpu_mapping(const mapping& m) : a(m.a), b(m.b), c(m.c), sign(m.sign), weights(m.a == UINT32_MAX ? Float4(0, 0, 0, 0) : pack_vector(m.weights)), offset(pack_vector(m.offset)), normal(pack_vector(m.normal)), tangent(pack_vector(m.tangent)) {}
     };
 
     static_assert(sizeof(gpu_mapping) == 80);
@@ -69,6 +66,7 @@ namespace
             RID mesh;
             RID mapping_buffer;
             RID uniform_set;
+
             struct parameters
             {
                 uint32_t count, stride;
@@ -106,14 +104,16 @@ namespace
                 return;
 
             for (auto& surface : draws)
+            {
                 if (surface.mapping_buffer.is_valid())
                     device->free_rid(surface.mapping_buffer);
+            }
 
             if (particles.is_valid())
                 device->free_rid(particles);
         }
 
-        template<class Group, class Sheet>
+        template <class Group, class Sheet>
         bool bind(const Group& group, int hip, Sheet& sheet)
         {
             auto device = Device::get_singleton();
@@ -121,7 +121,7 @@ namespace
             if (!device || !server->is_on_render_thread() || group.sources.size() != group.streams.size())
                 return false;
 
-            particle_count = uint32_t(sheet.positions.size());
+            particle_count = static_cast<uint32_t>(sheet.positions.size());
             for (size_t i = 0; i < group.sources.size(); ++i)
             {
                 auto* source = group.sources[i];
@@ -135,9 +135,9 @@ namespace
                 surface.mesh = mesh->get_rid();
                 const auto& geometry = sheet.simulation.draws[i];
                 uint32_t pairs = (mesh->surface_get_format(0) & Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS) ? 4u : 2u;
-                uint32_t palette = particle_count * 3 + uint32_t(joints.size()) * matrix_floats;
-                surface.params = {uint32_t(geometry.vertices.size()), uint32_t(geometry.stride / sizeof(uint32_t)), geometry.units, pairs, palette, {}};
-                for (int bind = 0; bind < skin->get_bind_count(); ++bind)
+                uint32_t palette = particle_count * 3 + static_cast<uint32_t>(joints.size()) * matrix_floats;
+                surface.params = {static_cast<uint32_t>(geometry.vertices.size()), static_cast<uint32_t>(geometry.stride / sizeof(uint32_t)), geometry.units, pairs, palette, {}};
+                for (auto bind = 0; bind < skin->get_bind_count(); ++bind)
                     joints.push_back({skin->get_bind_bone(bind), skin->get_bind_pose(bind), bounds[bind]});
                 joints.push_back({hip, Transform3D(), AABB(Vector3(), Vector3(-1, -1, -1))});
             }
@@ -146,7 +146,7 @@ namespace
                 return false;
 
             const size_t upload_size = particle_count * sizeof(Float3) + joints.size() * matrix_floats * sizeof(float);
-            particles = device->storage_buffer_create(uint32_t(upload_size));
+            particles = device->storage_buffer_create(static_cast<uint32_t>(upload_size));
             if (particles.is_null())
                 return false;
 
@@ -168,12 +168,12 @@ namespace
                         max_offset = std::max(max_offset, vertex.offset.LengthSq());
                 }
 
-                uint32_t size = uint32_t(bindings.size() * sizeof(gpu_mapping));
+                auto size = static_cast<uint32_t>(bindings.size() * sizeof(gpu_mapping));
                 surface.mapping_buffer = device->storage_buffer_create(size, Span<uint8_t>(reinterpret_cast<const uint8_t*>(bindings.data()), size));
                 if (surface.mapping_buffer.is_null())
                     return false;
 
-                ::Vector<Device::Uniform> uniforms;
+                Vector<Device::Uniform> uniforms;
                 uniforms.push_back(Device::Uniform(Device::UNIFORM_TYPE_STORAGE_BUFFER, 0, surface.mapping_buffer));
                 uniforms.push_back(Device::Uniform(Device::UNIFORM_TYPE_STORAGE_BUFFER, 1, particles));
                 uniforms.push_back(Device::Uniform(Device::UNIFORM_TYPE_STORAGE_BUFFER, 2, buffer));
@@ -190,29 +190,35 @@ namespace
             return true;
         }
 
-        void snapshot(AACharacterRig& rig, std::vector<Float3>& positions)
+        template <bool detect_changes>
+        bool snapshot(AACharacterRig& rig, std::vector<Float3>& positions)
         {
+            auto changed = false;
             hip_pose = rig.get_bone_global_pose(joints.back().index);
             fixed_bounds = AABB(hip_pose.origin, Vector3());
             auto* palette = reinterpret_cast<uint8_t*>(positions.data() + particle_count);
             for (const auto& joint : joints)
             {
-                int index = unsigned(joint.index) < unsigned(rig.get_bone_count()) ? joint.index : 0;
+                int index = static_cast<unsigned>(joint.index) < static_cast<unsigned>(rig.get_bone_count()) ? joint.index : 0;
                 auto pose = rig.get_bone_global_pose(index) * joint.pose;
                 if (joint.bounds.size.x >= 0)
                     fixed_bounds.merge_with(pose.xform(joint.bounds));
 
                 float rows[matrix_floats];
-                for (int row = 0; row < 3; ++row)
+                for (auto row = 0; row < 3; ++row)
                 {
-                    for (int column = 0; column < 3; ++column)
+                    for (auto column = 0; column < 3; ++column)
                         rows[row * 4 + column] = pose.basis[row][column];
                     rows[row * 4 + 3] = pose.origin[row];
                 }
 
+                if constexpr (detect_changes)
+                    changed |= memcmp(palette, rows, sizeof(rows)) != 0;
                 memcpy(palette, rows, sizeof(rows));
                 palette += sizeof(rows);
             }
+
+            return changed;
         }
 
         void update_bounds(const std::vector<Float3>& positions)
@@ -234,7 +240,7 @@ namespace
             if (published_bounds.encloses(bounds))
                 return;
 
-            constexpr float margin_metres = .05f;
+            constexpr auto margin_metres = .05f;
             published_bounds = bounds.grow(margin_metres / units);
             for (const auto& surface : draws)
                 RenderingServer::get_singleton()->mesh_set_custom_aabb(surface.mesh, published_bounds);
@@ -244,11 +250,13 @@ namespace
         {
             auto device = Device::get_singleton();
             for (const auto& surface : draws)
+            {
                 if (!device->uniform_set_is_valid(surface.uniform_set))
                     return false;
+            }
 
             update_bounds(positions);
-            if (device->buffer_update(particles, 0, uint32_t(positions.size() * sizeof(Float3)), positions.data()) != OK)
+            if (device->buffer_update(particles, 0, static_cast<uint32_t>(positions.size() * sizeof(Float3)), positions.data()) != OK)
                 return false;
 
             auto commands = device->compute_list_begin();

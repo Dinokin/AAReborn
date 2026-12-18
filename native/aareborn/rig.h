@@ -2,7 +2,6 @@
 #include "hierarchy.h"
 #include <memory>
 
-struct garment_state;
 #include "core/object/ref_counted.h"
 #include "core/math/transform_3d.h"
 #include "core/templates/rid.h"
@@ -36,6 +35,14 @@ struct aa_local_pose
     bool dirty = false;
     bool saved = false;
 
+    void assign(const Transform3D& pose)
+    {
+        rotation = pose.basis.get_rotation_quaternion();
+        scale = pose.basis.get_scale();
+        local.origin = pose.origin;
+        dirty = true;
+    }
+
     const Transform3D& matrix()
     {
         if (dirty)
@@ -48,7 +55,10 @@ struct aa_local_pose
     }
 };
 
-namespace aa { struct campus_binding; }
+namespace aa
+{
+    struct campus_binding;
+}
 
 class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pose, Transform3D>
 {
@@ -61,10 +71,12 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pos
             std::vector<Transform3D> transforms;
             uint64_t published = 0;
             uint64_t submitted_frame = UINT64_MAX;
+            std::vector<ObjectID> dynamic_meshes;
         };
 
         std::vector<skin_binding> bindings_;
         void skin_changed(int64_t skin);
+        void geometry_changed(int64_t mesh);
         bool upload(skin_binding& binding);
 
     protected:
@@ -77,16 +89,12 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pos
             int index;
         };
 
-        std::shared_ptr<garment_state> garment;
-        int capture_garment(void* output, int capacity);
-        int fit_garment(void* input);
-        bool step_garment(void* frame);
-        bool flush_garment();
+        const Transform3D& get_bone_global_rest(int index) { return world<true>(index); }
         std::shared_ptr<aa::campus_binding> campus;
         std::vector<aa_expression_joint> expression;
         std::vector<rig_mount> mounts;
         void publish();
-        void geometry_changed(ObjectID skin);
+
         void palette(Skin& skin, Transform3D* output);
         bool pick(MeshInstance3D& mesh, aa_ray& ray);
         bool attach(uint64_t instance);
@@ -120,7 +128,6 @@ namespace aa
         link = 31,
         begin = 32,
         restore = 33,
-        geometry_changed = 34,
         children = 35,
         fit = 36,
         append = 37,
@@ -134,10 +141,6 @@ namespace aa
         bind_expressions = 45,
         expression = 46,
         campus = 47,
-        fit_garment = 48,
-        step_garment = 49,
-        clear_garment = 50,
-        capture_garment = 51,
         thumbnail = 52,
         bind_campus = 53,
         parents = 54,

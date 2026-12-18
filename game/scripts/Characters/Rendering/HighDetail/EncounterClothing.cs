@@ -1,6 +1,5 @@
-using AAReborn.Characters.Rendering.Shared;
+﻿using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original.Models;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
@@ -47,9 +46,7 @@ internal sealed partial class EncounterClothing : Node
         _legs.Add(_active.Legs, BuildLegs(target, _active.Legs));
         Garment skirt = _active.Skirt == HiddenSkirt ? new Garment([]) : BuildSkirt(target, _active.Skirt);
         _skirts.Add(_active.Skirt, skirt);
-
-        if (skirt.Carrier is { } carrier)
-            physics.AddAccessoryCarrier(Rig, carrier, true, true);
+        physics.Cloth?.SetSkirt(skirt.Meshes);
     }
 
     internal Change Prepare(CharacterModel.EncounterOutfit outfit)
@@ -85,7 +82,7 @@ internal sealed partial class EncounterClothing : Node
     internal bool Apply(Change change, CharacterPhysics physics)
     {
         var model = (Node3D)GetParent();
-        bool carrierChanged = _skirts[_active.Skirt].Carrier is null != change.Skirt.Carrier is null;
+        bool skirtChanged = _active.Skirt != change.Selection.Skirt;
 
         if (change.Staging is { } stage)
             Rig.CopyLayout(stage.Rig, Rig.Skeleton.GetBoneCount());
@@ -97,20 +94,20 @@ internal sealed partial class EncounterClothing : Node
             _legs[change.Selection.Legs] = change.Legs;
         }
 
-        if (_active.Skirt != change.Selection.Skirt)
+        if (skirtChanged)
         {
             Store(_skirts[_active.Skirt]);
             Install(change.Skirt, model, GetIndex() + 1 + change.Legs.Meshes.Length);
             _skirts[change.Selection.Skirt] = change.Skirt;
 
-            if (carrierChanged)
-                physics.ReplaceEncounterSkirt(Rig, change.Skirt.Carrier);
+            physics.Secondary.Refit();
+            physics.Cloth?.SetSkirt(change.Skirt.Meshes);
         }
 
         _active = change.Selection;
         change.Staging?.Model.Free();
 
-        return carrierChanged;
+        return skirtChanged;
     }
 
     private void Store(Garment garment)
@@ -138,19 +135,15 @@ internal sealed partial class EncounterClothing : Node
         foreach (Node node in BodyNodes)
             node.Free();
 
-        // The staged skins and spring chains use the staged skeleton's exact bone order.
-        physics.ForgetSkirtPose();
+        // The staged skins use the staged skeleton's exact bone order.
         Rig.CopyLayout(next.Rig, 0);
         next.Rig = Rig;
-        physics.ReplaceEncounterSkirt(Rig, next._skirts[next._active.Skirt].Carrier);
+        physics.Secondary.Refit();
+        physics.Hair.Refit();
+        physics.Cloth?.SetSkirt(next._skirts[next._active.Skirt].Meshes);
 
         foreach (Node node in next.BodyNodes)
         {
-            if (node is CharacterChestPhysics chest)
-                chest.BindSkeleton(Rig.Skeleton);
-            else if (node is CharacterGlutePhysics glute)
-                glute.BindSkeleton(Rig.Skeleton);
-
             node.Reparent(model, false);
             model.MoveChild(node, bodyIndex++);
         }
@@ -185,7 +178,9 @@ internal sealed partial class EncounterClothing : Node
     internal readonly record struct FootwearState(bool Socks, bool Shoes, bool SocksChanged);
 
     internal readonly record struct Target(Node3D Model, CharacterRig Rig);
-    internal sealed record Garment(MeshInstance3D[] Meshes, BpsModel? Carrier = null);
+
+    internal sealed record Garment(MeshInstance3D[] Meshes);
+
     internal readonly record struct Selection(Footwear Legs, int Skirt);
 
     internal sealed record Change(Selection Selection, Garment Legs, Garment Skirt, Target? Staging);

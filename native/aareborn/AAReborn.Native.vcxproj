@@ -38,7 +38,7 @@
     <ItemGroup>
         <ClCompile Include="register_types.cpp"/>
         <ClCompile Include="rig.cpp"/>
-        <ClCompile Include="physics\garment.cpp"/>
+        <ClCompile Include="physics\character.cpp"/>
         <ClInclude Include="physics\garment_fit.h"/>
         <ClInclude Include="physics\lanes.h"/>
         <ClInclude Include="physics\dihedral.h"/>
@@ -47,6 +47,18 @@
         <ClInclude Include="physics\garment_gpu.h"/>
         <ClInclude Include="physics\garment_shader.h"/>
         <ClInclude Include="physics\surface.inl"/>
+        <ClInclude Include="physics\binding.h"/>
+        <ClInclude Include="physics\body.inl"/>
+        <ClInclude Include="physics\deformation.h"/>
+        <ClInclude Include="physics\deformation.inl"/>
+        <ClInclude Include="physics\garment.inl"/>
+        <ClInclude Include="physics\hair.inl"/>
+        <ClInclude Include="physics\hair_draw.inl"/>
+        <ClInclude Include="physics\hair_fit.h"/>
+        <ClInclude Include="physics\math.h"/>
+        <ClInclude Include="physics\secondary.inl"/>
+        <ClInclude Include="physics\secondary_fit.h"/>
+        <ClInclude Include="physics\slots.h"/>
         <ClInclude Include="rig.h"/>
         <ClInclude Include="hierarchy.h"/>
         <ClInclude Include="jobs.h"/>

@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
@@ -152,15 +152,12 @@ internal static partial class CharacterModel
             XxModel hairModel = ParseModelAsset(name, hair, overrides);
 
             if (lowDetail)
-                return new HairPart(hairModel, null, null) { Kys = ReadModelBytes(pack, Path.ChangeExtension(name, ".kys"), null, overrides) };
+                return new HairPart(hairModel, null) { Kys = ReadModelBytes(pack, Path.ChangeExtension(name, ".kys"), null, overrides) };
 
             string motionName = motionTemplate.Replace("%s", "", StringComparison.Ordinal).Replace("%02d", flipSuffix, StringComparison.Ordinal);
             byte[]? motion = motionName.EndsWith(".xa", StringComparison.OrdinalIgnoreCase) ? overrides is null ? Assets.Instance.ReadMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes : null;
 
-            string hairPhysicsName = Path.ChangeExtension(name, ".bps");
-            BpsModel? hairPhysics = ReadPhysics(pack, hairPhysicsName, null, overrides);
-
-            return new HairPart(hairModel, motion, hairPhysics);
+            return new HairPart(hairModel, motion);
         }
     }
 

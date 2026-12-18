@@ -161,7 +161,7 @@ namespace aa
                 finish_locked(job, lock);
             }
 
-            template<class Actor>
+            template <class Actor>
             void finish(const std::vector<Actor*>& actors)
             {
                 std::unique_lock lock(mutex_);
@@ -194,5 +194,7 @@ namespace aa
     };
 
     extern job_queue* jobs;
-    void release_garment_pipeline();
+    const void* simulation_api();
+    void flush_garments();
+    void shutdown_simulation();
 }

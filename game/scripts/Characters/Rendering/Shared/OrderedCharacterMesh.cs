@@ -1,4 +1,4 @@
-using AAReborn.Formats.Original.Models;
+﻿using AAReborn.Formats.Original.Models;
 using Godot;
 using Array = Godot.Collections.Array;
 
@@ -185,6 +185,8 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         if (_hasHardwareCullMaterials)
             ClearHardwareCullBinding();
 
+        long[]? copies = null;
+
         for (int surface = 0, surfaceCount = source.GetSurfaceCount(); surface < surfaceCount; surface++)
         {
             ArrayMesh geometry = DrawGeometry(source, surface);
@@ -196,17 +198,16 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
                 outline.SetInstanceShaderParameter(DeformedOutlineDepthParameter, DeformedOutlineDepth);
 
             _draws.Add(new SurfaceDraws(color, outline));
+
+            if (geometry != source && (source.SurfaceGetFormat(surface) & Mesh.ArrayFormat.FlagUseDynamicUpdate) != 0)
+            {
+                copies ??= new long[surfaceCount];
+                copies[surface] = unchecked((long)geometry.GetInstanceId());
+            }
         }
 
-        if (_draws.Count > 1 && source.HasMeta("_aa_garment"))
-        {
-            var copies = new long[_draws.Count];
-
-            for (var surface = 0; surface < copies.Length; surface++)
-                copies[surface] = (long)_draws[surface].Color.Mesh.GetInstanceId();
-
+        if (copies is not null)
             source.SetMeta("_aa_split_draws", copies);
-        }
 
         int blendShapeCount = source.GetBlendShapeCount();
 

@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters.Appearance;
@@ -390,7 +390,6 @@ public partial class CharacterPreview : TextureRect
     internal void Display(RosterMember selected, int useCase = 0, bool resetCamera = true, bool outdoorShoes = false, int? conversationClip = null, CharacterModel.EncounterOutfit? previewOutfit = null, CharacterModel.ConversationLiquid? conversationLiquid = null, CharacterModel.ConversationClothing? conversationClothing = null, CharacterModel.PreparedEncounterModels? preparedModels = null)
     {
         using var assetContext = new Assets.CharacterAssetContext(selected);
-        CharacterChestPhysics? previousChest = EditorInput && !resetCamera ? _model?.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics") : null;
         int editorPoseNumber = EditorInput && !resetCamera ? EditorPoseNumber : 0;
         bool resetView = resetCamera && (_conversationView ?? _secondParticipant)?.PreviewAvailable != true;
 
@@ -440,12 +439,6 @@ public partial class CharacterPreview : TextureRect
 
                 ApplyPhotoSettings();
                 _editorAnimation?.RefreshPose();
-                built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.ApplyPose();
-                built.Model.GetNodeOrNull<CharacterGlutePhysics>("GlutePhysics")?.ApplyPose();
-
-                if (previousChest is not null)
-                    built.Model.GetNodeOrNull<CharacterChestPhysics>("ChestPhysics")?.KeepSpringMotion(previousChest);
-
                 _animateFace?.Invoke(_editorEyeOpenness, 0, 0);
             }
 

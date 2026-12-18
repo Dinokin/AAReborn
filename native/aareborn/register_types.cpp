@@ -3,6 +3,8 @@
 #include "core/object/class_db.h"
 #include "rig.h"
 #include "jobs.h"
+#include "servers/rendering/rendering_server.h"
+#include "core/object/callable_mp.h"
 
 #include <algorithm>
 #include <cstring>
@@ -47,9 +49,9 @@ namespace
 
     struct Sampling
     {
-        const uint8_t *bytes;
-        Track *tracks;
-        Transform3D *poses;
+        const uint8_t* bytes;
+        Track* tracks;
+        Transform3D* poses;
         int32_t count;
         float frame;
         float incoming;
@@ -76,8 +78,8 @@ namespace
     struct Submission
     {
         uint64_t skeleton;
-        Frame *frames;
-        Bone *bones;
+        Frame* frames;
+        Bone* bones;
         int32_t count;
     };
 
@@ -85,14 +87,14 @@ namespace
     static_assert(sizeof(Frame) == 104 && sizeof(Bone) == 64 && sizeof(Submission) == 32);
 
     // XA keys follow variable-length names and are not necessarily aligned.
-    int32_t key_frame(const uint8_t *keys, int index)
+    int32_t key_frame(const uint8_t* keys, int index)
     {
         int32_t frame;
         std::memcpy(&frame, keys + index * sizeof(Key), sizeof(frame));
         return frame;
     }
 
-    void locate(const uint8_t *keys, int last, int frame, Segment &segment)
+    void locate(const uint8_t* keys, int last, int frame, Segment& segment)
     {
         if (segment.frame == frame)
             return;
@@ -104,7 +106,7 @@ namespace
         }
 
         segment.frame = frame;
-        int low = 0;
+        auto low = 0;
         int high = last;
         while (low + 1 < high)
         {
@@ -138,67 +140,60 @@ namespace
         segment.upper = key_frame(keys, low) == frame + 1 ? low : high;
     }
 
-    Quaternion rotation(const Key &key)
-    {
-        return Quaternion(key.first.x, key.first.y, key.first.z, key.second.x).normalized();
-    }
+    Quaternion rotation(const Key& key) { return Quaternion(key.first.x, key.first.y, key.first.z, key.second.x).normalized(); }
 
-    Transform3D evaluate(const uint8_t *keys, const Track &track, float frame, Segment &segment)
+    Transform3D evaluate(const uint8_t* keys, const Track& track, float frame, Segment& segment)
     {
         int last = track.count - 1;
         // Sparse selection probes the following integer frame even during extrapolation.
         constexpr int last_probe = INT32_MAX - 1;
-        int whole = frame >= float(INT32_MAX) ? last_probe : static_cast<int>(frame);
+        int whole = frame >= static_cast<float>(INT32_MAX) ? last_probe : static_cast<int>(frame);
         if (track.dense)
         {
             segment.lower = std::clamp(whole, 0, last);
             segment.upper = std::clamp(whole + 1, 0, last);
         }
-        else
-        {
-            locate(keys, last, whole, segment);
-        }
+        else { locate(keys, last, whole, segment); }
 
         Key from;
         Key to;
         std::memcpy(&from, keys + segment.lower * sizeof(Key), sizeof(Key));
         std::memcpy(&to, keys + segment.upper * sizeof(Key), sizeof(Key));
-        float blend = from.frame == to.frame ? 0 : (frame - from.frame) / (float(to.frame) - from.frame);
+        float blend = from.frame == to.frame ? 0 : (frame - from.frame) / (static_cast<float>(to.frame) - from.frame);
 
         switch (track.encoding)
         {
             case Encoding::Basis:
-            {
-                Transform3D start(Basis(from.first, from.second, from.third), Vector3());
-                Transform3D end(Basis(to.first, to.second, to.third), Vector3());
-                return start.interpolate_with(end, blend);
-            }
+                {
+                    Transform3D start(Basis(from.first, from.second, from.third), Vector3());
+                    Transform3D end(Basis(to.first, to.second, to.third), Vector3());
+                    return start.interpolate_with(end, blend);
+                }
             case Encoding::Euler:
-            {
-                Vector3 position = from.first.lerp(to.first, blend);
-                Vector3 angles = from.second.lerp(to.second, blend);
-                Vector3 scale = from.third.lerp(to.third, blend);
-                Vector3 pivot = from.fourth.lerp(to.fourth, blend);
-                Basis basis = Basis::from_euler(angles, EulerOrder::ZYX).scaled_local(scale);
-                return Transform3D(basis, position + pivot - basis.xform(pivot));
-            }
-            case Encoding::Quaternion:
-            default:
-            {
-                Quaternion orientation = rotation(from).slerp(rotation(to), blend).normalized();
-                return Transform3D(Basis(orientation).scaled_local(from.fourth.lerp(to.fourth, blend)), from.third.lerp(to.third, blend));
-            }
+                {
+                    Vector3 position = from.first.lerp(to.first, blend);
+                    Vector3 angles = from.second.lerp(to.second, blend);
+                    Vector3 scale = from.third.lerp(to.third, blend);
+                    Vector3 pivot = from.fourth.lerp(to.fourth, blend);
+                    Basis basis = Basis::from_euler(angles, EulerOrder::ZYX).scaled_local(scale);
+                    return Transform3D(basis, position + pivot - basis.xform(pivot));
+                }
+            case Encoding::Quaternion: default:
+                {
+                    Quaternion orientation = rotation(from).slerp(rotation(to), blend).normalized();
+                    return Transform3D(Basis(orientation).scaled_local(from.fourth.lerp(to.fourth, blend)), from.third.lerp(to.third, blend));
+                }
         }
     }
 
-    int bind_motion(const Sampling *request)
+    int bind_motion(const Sampling* request)
     {
-        int active = 0;
-        for (int i = 0; i < request->count; ++i)
+        auto active = 0;
+        for (auto i = 0; i < request->count; ++i)
         {
             auto track = request->tracks[i];
-            const auto *keys = request->bytes + track.offset;
-            track.current = track.incoming = { -1, 0, 0 };
+            const auto* keys = request->bytes + track.offset;
+            track.current = track.incoming = {-1, 0, 0};
             if (track.count == 1)
             {
                 track.dense = 1;
@@ -216,12 +211,12 @@ namespace
         return active;
     }
 
-    void sample(const Sampling *request)
+    void sample(const Sampling* request)
     {
-        for (int i = 0; i < request->count; i++)
+        for (auto i = 0; i < request->count; i++)
         {
-            Track &track = request->tracks[i];
-            const uint8_t *keys = request->bytes + track.offset;
+            Track& track = request->tracks[i];
+            const uint8_t* keys = request->bytes + track.offset;
             Transform3D pose = evaluate(keys, track, request->frame, track.current);
             if (request->incoming >= 0)
                 pose = pose.interpolate_with(evaluate(keys, track, request->incoming, track.incoming), request->weight);
@@ -230,11 +225,11 @@ namespace
         }
     }
 
-    void map_frames(Frame *frames, int count)
+    void map_frames(Frame* frames, int count)
     {
-        for (int i = 0; i < count; i++)
+        for (auto i = 0; i < count; i++)
         {
-            Frame &frame = frames[i];
+            Frame& frame = frames[i];
             if (frame.parent >= 0 && frames[frame.parent].changed)
                 frame.changed = 1;
 
@@ -243,15 +238,15 @@ namespace
         }
     }
 
-    void submit(const Submission *request)
+    void submit(const Submission* request)
     {
-        auto *rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(request->skeleton));
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(request->skeleton));
         ERR_FAIL_NULL(rig);
         int previous = -1;
         Transform3D inverse;
-        for (int i = 0; i < request->count; i++)
+        for (auto i = 0; i < request->count; i++)
         {
-            Bone &bone = request->bones[i];
+            Bone& bone = request->bones[i];
             if (bone.frame >= 0)
             {
                 bone.pose = request->frames[bone.frame].global;
@@ -264,21 +259,19 @@ namespace
                     }
                     bone.pose = inverse * bone.pose;
                 }
-                else if (bone.parent_bone >= 0)
-                {
-                    bone.pose = rig->get_bone_global_pose(bone.parent_bone).affine_inverse() * bone.pose;
-                }
+                else
+                    if (bone.parent_bone >= 0) { bone.pose = rig->get_bone_global_pose(bone.parent_bone).affine_inverse() * bone.pose; }
             }
 
             rig->set_bone_pose(bone.index, bone.pose);
         }
     }
 
-    void attach(uint64_t skeleton, const Transform3D *delta, int reset)
+    void attach(uint64_t skeleton, const Transform3D* delta, int reset)
     {
-        auto *rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(skeleton));
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(skeleton));
         ERR_FAIL_NULL(rig);
-        for (int bone = 0; bone < rig->get_bone_count(); ++bone)
+        for (auto bone = 0; bone < rig->get_bone_count(); ++bone)
         {
             if (rig->get_bone_parent(bone) < 0)
                 rig->set_bone_pose(bone, *delta * rig->rest(bone));
@@ -295,6 +288,7 @@ namespace
         decltype(&submit) submit_bones = submit;
         decltype(&attach) attach_roots = attach;
         decltype(&aa::joint_command) joint = aa::joint_command;
+        const void* simulation = aa::simulation_api();
     };
 
     const Api api;
@@ -302,23 +296,22 @@ namespace
 
 class AARemakeAnimation : public Object
 {
-    GDCLASS(AARemakeAnimation, Object);
+        GDCLASS(AARemakeAnimation, Object);
 
-protected:
-    static void _bind_methods()
-    {
-        ClassDB::bind_method(D_METHOD("get_api", "version"), &AARemakeAnimation::get_api);
-    }
+    protected:
+        static void _bind_methods() { ClassDB::bind_method(D_METHOD("get_api", "version"), &AARemakeAnimation::get_api); }
 
-public:
-    int64_t get_api(int64_t version) const
-    {
-        constexpr int64_t api_version = 5;
-        return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
-    }
+    public:
+        void flush_garments() { aa::flush_garments(); }
+
+        int64_t get_api(int64_t version) const
+        {
+            constexpr int64_t api_version = 7;
+            return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
+        }
 };
 
-static AARemakeAnimation *runtime;
+static AARemakeAnimation* runtime;
 
 void initialize_aareborn_module(ModuleInitializationLevel level)
 {
@@ -329,6 +322,7 @@ void initialize_aareborn_module(ModuleInitializationLevel level)
     GDREGISTER_INTERNAL_CLASS(AARemakeAnimation);
     aa::jobs = new aa::job_queue;
     runtime = memnew(AARemakeAnimation);
+    RenderingServer::get_singleton()->connect(SNAME("frame_pre_draw"), callable_mp(runtime, &AARemakeAnimation::flush_garments));
     Engine::get_singleton()->add_singleton(Engine::Singleton("AARemakeAnimation", runtime));
 }
 
@@ -341,5 +335,5 @@ void uninitialize_aareborn_module(ModuleInitializationLevel level)
     memdelete(runtime);
     delete aa::jobs;
     aa::jobs = nullptr;
-    aa::release_garment_pipeline();
+    aa::shutdown_simulation();
 }

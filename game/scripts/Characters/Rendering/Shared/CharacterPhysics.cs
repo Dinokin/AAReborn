@@ -1,7 +1,4 @@
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using AAReborn.Formats.Original.Models;
-using AAReborn.Gameplay.AI;
+﻿using AAReborn.Formats.Original.Models;
 using Godot;
 using SixDofJointAxisFlag = Godot.PhysicsServer3D.G6DofJointAxisFlag;
 using Param = Godot.PhysicsServer3D.G6DofJointAxisParam;
@@ -21,9 +18,6 @@ internal partial class CharacterPhysics : Node3D
     private const int NoBone = -1;
     private const int SupportedJointType = 0;
     private const int BpsCollisionLayerCount = 16;
-    private const float BulletLimitErrorReduction = 0.2f;
-    private const float BulletLinearSleepThreshold = 0.8f;
-    private const float BulletAngularSleepThreshold = 1f;
 
     private const float LinearSpringStabilityScale = 0.20f;
 
@@ -34,124 +28,63 @@ internal partial class CharacterPhysics : Node3D
     private readonly List<Body> _bodies = [];
     private readonly List<Carrier> _carriers = [];
     private readonly List<Joint> _joints = [];
-    private readonly List<RigidBody3D> _movedCreatorAnchors = [];
-    private readonly Dictionary<int, Basis> _skirtAnimationBases = [];
-    private readonly Dictionary<int, Transform3D> _skirtAnimationPoses = [];
-    private readonly List<Rid> _sleepingCreatorBodies = [];
-    private readonly HashSet<WrittenBone> _writtenBones = [];
     private bool _simulationPaused;
-    private CharacterSkeleton? _skirtRig;
     private int _synchronizedJoints;
     private Body[] _writeback = [];
 
     internal bool UseUpperCollisionLayers { get; set; }
 
+    internal JoltBody Secondary { get; } = new() { Name = "SecondaryMotion" };
+    internal JoltHair Hair { get; set; } = null!;
+    internal JoltGarment? Cloth { get; set; }
     internal bool StaticPose { get; set; }
     internal bool IsolateContacts { get; init; }
 
     internal bool IsCreatorPreview { get; init; }
 
-    internal bool? ConversationSkirtFrontWriteback { get; set; }
+
+    public override void _EnterTree()
+    {
+        if (Hair is null)
+            return;
+
+        Secondary.Runtime = new NativeCharacter(Hair.Body);
+        Hair.Runtime = Secondary.Runtime;
+
+        if (Cloth is not null)
+            Cloth.Runtime = Secondary.Runtime;
+    }
 
     internal void SetSimulationPaused(bool paused)
     {
+        Secondary.SetRunning(!paused);
+        Hair?.SetRunning(!paused);
+        Cloth?.SetRunning(!paused);
         _simulationPaused = paused;
         SetPhysicsProcess(!paused && _bodies.Count > 0);
     }
 
-    internal bool WritesBone(CharacterSkeleton rig, int bone) => _writtenBones.Contains(new WrittenBone(rig, bone));
-
-    private void IndexWriteback()
+    private bool WritesBone(CharacterSkeleton rig, int bone)
     {
-        _writtenBones.Clear();
-
         foreach (Body body in _writeback)
-            _writtenBones.Add(new WrittenBone(body.Rig.Skeleton, body.Bone));
-    }
+        {
+            if (body.Bone == bone && body.Rig.Skeleton == rig)
+                return true;
+        }
 
-    internal Transform3D GetAnimationBonePose(CharacterSkeleton rig, int bone) => rig == _skirtRig && _skirtAnimationPoses.TryGetValue(bone, out Transform3D pose) ? pose : rig.GetBonePose(bone);
-
-    internal void BlendAnimationBone(CharacterSkeleton rig, int bone, in Transform3D target, float weight)
-    {
-        if (rig != _skirtRig)
-            return;
-
-        ref Transform3D stored = ref CollectionsMarshal.GetValueRefOrNullRef(_skirtAnimationPoses, bone);
-
-        if (!Unsafe.IsNullRef(ref stored))
-            stored = stored.InterpolateWith(target, weight);
-    }
-
-    internal void RememberSkirtPoses(CharacterSkeleton rig, ReadOnlySpan<CharacterSkeleton.JointPose> poses)
-    {
-        if (rig != _skirtRig || _skirtAnimationPoses.Count == 0)
-            return;
-
-        foreach (ref readonly CharacterSkeleton.JointPose pose in poses)
-            RememberSkirtPose(pose.Index, pose.Local);
+        return false;
     }
 
     internal void SetAnimationBonePose(CharacterSkeleton rig, int bone, Transform3D pose, bool writePhysicsBone = false)
     {
-        if (PrepareAnimationBone(rig, bone, pose, writePhysicsBone))
+        if (writePhysicsBone || !WritesBone(rig, bone))
             rig.SetBonePose(bone, pose);
     }
 
-    internal bool PrepareAnimationBone(CharacterSkeleton rig, int bone, in Transform3D pose, bool writePhysicsBone)
-    {
-        // Skirt gravity reads the animated pose while BPS owns the visible pose of these bones.
-        if (rig == _skirtRig)
-            RememberSkirtPose(bone, pose);
-
-        return writePhysicsBone || !WritesBone(rig, bone);
-    }
-
-    internal void RememberSkirtPoses(CharacterSkeleton rig, ReadOnlySpan<NativeAnimation.Bone> bones)
-    {
-        if (rig != _skirtRig || _skirtAnimationPoses.Count == 0)
-            return;
-
-        foreach (ref readonly NativeAnimation.Bone bone in bones)
-            RememberSkirtPose(bone.Index, bone.Pose);
-    }
-
-    private void RememberSkirtPose(int bone, in Transform3D pose)
-    {
-        ref Transform3D stored = ref CollectionsMarshal.GetValueRefOrNullRef(_skirtAnimationPoses, bone);
-
-        if (!Unsafe.IsNullRef(ref stored))
-            stored = pose;
-    }
-
-    private void CaptureSkirtAnimationPose()
-    {
-        if (_skirtRig is not { } rig)
-            return;
-
-        foreach (Body body in _writeback)
-        {
-            if (body.Rig.Skeleton == rig)
-                _skirtAnimationPoses[body.Bone] = rig.GetBonePose(body.Bone);
-        }
-    }
-
-    private Basis SkirtAnimationBasis(CharacterSkeleton rig, int bone)
-    {
-        if (_skirtAnimationBases.TryGetValue(bone, out Basis basis))
-            return basis;
-
-        int parent = rig.GetBoneParent(bone);
-        Basis local = GetAnimationBonePose(rig, bone).Basis;
-        basis = parent >= 0 ? SkirtAnimationBasis(rig, parent) * local : local;
-        _skirtAnimationBases.Add(bone, basis);
-
-        return basis;
-    }
-
-    public void AddCarrier(CharacterRig rig, BpsModel? model, bool isSkirt = false)
+    public void AddCarrier(CharacterRig rig, BpsModel? model)
     {
         if (model is not null)
-            _carriers.Add(new Carrier(rig, model, isSkirt));
+            _carriers.Add(new Carrier(rig, model));
     }
 
     internal void RemoveCarrier(CharacterRig rig)
@@ -159,8 +92,11 @@ internal partial class CharacterPhysics : Node3D
         _carriers.RemoveAll(carrier => ReferenceEquals(carrier.Rig, rig));
     }
 
-    internal void RebuildForPose(Action setPose, bool clearEncounterSkirt = false)
+    internal void RebuildForPose(Action setPose)
     {
+        Secondary.Refit();
+        Hair?.Reset();
+        Cloth?.Refit();
         UpdateCharacterContactExceptions(false);
         // The old joints are anchored to the old pose. Recreate them with the new bodies
         // instead of teleporting the existing colliders and carrying their velocities across.
@@ -174,16 +110,11 @@ internal partial class CharacterPhysics : Node3D
 
         _bodies.Clear();
 
-        // An accessory rebuild can leave the current skirt animation in place.
-        if (_skirtRig is { } rig)
-            foreach ((int bone, Transform3D pose) in _skirtAnimationPoses)
-                rig.SetBonePose(bone, pose);
-
         setPose();
         BindBodies();
 
-        if (clearEncounterSkirt)
-            ReduceEncounterSkirtOverlap();
+        if (Secondary.IsNodeReady() && Secondary.GetParent() is CharacterSkeleton rig && rig.IsVisibleInTree())
+            Secondary.Runtime?.Change(NativeCharacter.Part.Body, NativeCharacter.ActionKind.Prime);
     }
 
     public override void _Ready()
@@ -242,7 +173,6 @@ internal partial class CharacterPhysics : Node3D
         }
 
         _liquidAttachmentBones.Clear();
-        ForgetSkirtPose();
 
         foreach (Carrier carrier in _carriers)
             BindCarrier(carrier);
@@ -251,62 +181,9 @@ internal partial class CharacterPhysics : Node3D
         UpdateCharacterContactExceptions(true);
     }
 
-    internal void ForgetSkirtPose()
-    {
-        _skirtRig = null;
-        _skirtAnimationPoses.Clear();
-        _skirtAnimationBases.Clear();
-    }
-
-    internal void RebuildSkirtForPose(Action applyPose)
-    {
-        for (int index = _joints.Count - 1; index >= 0; index--)
-        {
-            Joint joint = _joints[index];
-
-            if (!joint.BodyA.IsSkirt)
-                continue;
-
-            PhysicsServer3D.FreeRid(joint.Rid);
-            _joints.RemoveAt(index);
-
-            if (index < _synchronizedJoints)
-                _synchronizedJoints--;
-        }
-
-        for (int index = _bodies.Count - 1; index >= 0; index--)
-        {
-            Body body = _bodies[index];
-
-            if (!body.IsSkirt)
-                continue;
-
-            if (_skirtAnimationPoses.TryGetValue(body.Bone, out Transform3D pose))
-                body.Rig.Skeleton.SetBonePose(body.Bone, pose);
-
-            RemoveChild(body.RigidBody);
-            body.RigidBody.QueueFree();
-            _bodies.RemoveAt(index);
-        }
-
-        ForgetSkirtPose();
-        _writeback = Array.FindAll(_writeback, static body => !body.IsSkirt);
-        IndexWriteback();
-        applyPose();
-        int firstNewBody = _bodies.Count;
-
-        foreach (Carrier carrier in _carriers)
-        {
-            if (carrier.IsSkirt)
-                BindCarrier(carrier);
-        }
-
-        FinishBinding(firstNewBody);
-    }
-
     private void BindCarrier(Carrier carrier)
     {
-        (CharacterRig rig, BpsModel model, bool isSkirt) = carrier;
+        (CharacterRig rig, BpsModel model) = carrier;
         var bodies = new Body?[model.Bodies.Length];
 
         for (var bodyIndex = 0; bodyIndex < bodies.Length; bodyIndex++)
@@ -316,14 +193,20 @@ internal partial class CharacterPhysics : Node3D
             if (boneIndex >= 0)
             {
                 BpsBody bodyDefinition = model.Bodies[bodyIndex];
-                Body? body = CreateBody(rig, boneIndex, bodyDefinition, isSkirt);
+
+                if (ReferenceEquals(model, _bodyCollisionAsset))
+                {
+                    if ((bodyDefinition.CollidesWith & LiquidProjectileGroup) == 0)
+                        continue;
+
+                    bodyDefinition = bodyDefinition with { MotionState = BpsMotionState.Kinematic };
+                }
+
+                Body? body = CreateBody(rig, boneIndex, bodyDefinition);
                 bodies[bodyIndex] = body;
 
                 if (body is null)
                     continue;
-
-                if (isSkirt && bodyDefinition.LocalGravity && !body.RigidBody.Freeze)
-                    _skirtRig = rig.Skeleton;
 
                 if (ReferenceEquals(model, _bodyCollisionAsset))
                     _liquidAttachmentBones.Add(body.RigidBody, bodyDefinition.Name);
@@ -339,7 +222,7 @@ internal partial class CharacterPhysics : Node3D
 
     private void FinishBinding(int firstNewBody)
     {
-        // Bullet's BPS masks require permission from both bodies. Godot can collide on a one-way match.
+        // BPS masks require permission from both bodies. Godot can collide on a one-way match.
         for (var bodyIndexA = 0; bodyIndexA < _bodies.Count; bodyIndexA++)
         {
             for (int bodyIndexB = Math.Max(firstNewBody, bodyIndexA + 1); bodyIndexB < _bodies.Count; bodyIndexB++)
@@ -359,8 +242,6 @@ internal partial class CharacterPhysics : Node3D
             SetLiquidContactExceptions(source, true, firstNewBody);
 
         _writeback = _bodies.Where(HasBoneWriteback).OrderBy(body => body.Bone).ToArray();
-        IndexWriteback();
-        CaptureSkirtAnimationPose();
         SetMeta("dynamic_bodies", _writeback.Length);
         SetMeta("constraints", _joints.Count);
         SetPhysicsProcess(!_simulationPaused && _bodies.Count > 0);
@@ -370,10 +251,6 @@ internal partial class CharacterPhysics : Node3D
     {
         if (body.RigidBody.Freeze)
             return false;
-
-        // 0x472290 switches only the front skirt tags during conversation clips 36–38.
-        if (body.IsSkirt && body.Definition.SkirtChain != BpsSkirtChain.Other && ConversationSkirtFrontWriteback is { } enabled)
-            return enabled;
 
         return body.Definition.Writeback;
     }
@@ -415,6 +292,16 @@ internal partial class CharacterPhysics : Node3D
     {
         UpdateCharacterContactExceptions(false);
         ClearJoints();
+        NativeCharacter? runtime = Secondary.Runtime;
+        Secondary.Runtime = null;
+
+        if (Hair is not null)
+            Hair.Runtime = null;
+
+        if (Cloth is not null)
+            Cloth.Runtime = null;
+
+        runtime?.Release();
     }
 
     private void ClearJoints()
@@ -428,27 +315,12 @@ internal partial class CharacterPhysics : Node3D
 
     internal void ApplyWind(Vector3 direction, float strength)
     {
-        foreach (Body body in _bodies)
-        {
-            if (body.RigidBody.Freeze)
-                continue;
-
-            var weights = new Vector3(CampusRandom.DrawUnit(), CampusRandom.DrawUnit(), CampusRandom.DrawUnit());
-            Vector3 weightedDirection = direction * weights;
-            float magnitude = CampusRandom.DrawUnit() * strength;
-
-            // DEVIATION: original integrated BPS impulses in Bullet; now Godot uses its physics tick and bound body mass. Reason: Godot owns rigid-body integration.
-            if (weightedDirection != Vector3.Zero && magnitude != 0)
-                body.RigidBody.ApplyCentralImpulse(weightedDirection.Normalized() * magnitude * body.Definition.LinearFactor);
-        }
+        Secondary.Runtime?.SetWind(direction * strength);
     }
 
     public override void _PhysicsProcess(double delta)
     {
-        _skirtAnimationBases.Clear();
-        _movedCreatorAnchors.Clear();
         var step = (float)delta;
-        bool preserveSleep = IsCreatorPreview && CaptureCreatorSleep();
 
         foreach (Body body in _bodies)
         {
@@ -456,24 +328,15 @@ internal partial class CharacterPhysics : Node3D
             {
                 Transform3D bone = body.Rig.Skeleton.GetBoneGlobalPose(body.Bone);
                 Transform3D boundTransform = RigidTransform(bone, body.Definition.Local);
-                Transform3D previousTransform = body.RigidBody.Transform;
 
-                if (previousTransform.IsEqualApprox(boundTransform))
-                    continue;
-
-                body.RigidBody.Transform = boundTransform;
-
-                if (!IsCreatorPreview)
-                    continue;
-
-                _movedCreatorAnchors.Add(body.RigidBody);
-                preserveSleep = preserveSleep && IsSlowAnchorMotion(previousTransform, boundTransform, step);
+                if (!body.RigidBody.Transform.IsEqualApprox(boundTransform))
+                    body.RigidBody.Transform = boundTransform;
             }
             else if (body.Definition.LocalGravity && !body.RigidBody.Sleeping)
             {
                 CharacterSkeleton skeleton = body.Rig.Skeleton;
                 // AA2 rebuilds the animated frame matrices before it samples the bone Y axis for gravity (0x60CCE0, 0x62C5E0).
-                Vector3 boneUp = body.IsSkirt ? SkirtAnimationBasis(skeleton, body.Bone).Y : body.AnimatedGravity is { } reference ? skeleton.GetBoneGlobalPose(reference.RootBone).Basis * reference.BoneUpInRootSpace : skeleton.GetBoneGlobalPose(body.Bone).Basis.Y;
+                Vector3 boneUp = body.AnimatedGravity is { } reference ? skeleton.GetBoneGlobalPose(reference.RootBone).Basis * reference.BoneUpInRootSpace : skeleton.GetBoneGlobalPose(body.Bone).Basis.Y;
                 RigidBody3D rigidBody = body.RigidBody;
                 Vector3 worldGravityForce = (GlobalBasis * boneUp).Normalized() * (body.Definition.Gravity * body.RigidBody.Mass);
                 rigidBody.ApplyCentralForce(worldGravityForce);
@@ -488,50 +351,9 @@ internal partial class CharacterPhysics : Node3D
 
         foreach (Body body in _writeback)
             WriteBone(body);
-
-        foreach (RigidBody3D anchor in _movedCreatorAnchors)
-            anchor.ForceUpdateTransform();
-
-        // DEVIATION: original Bullet keeps activation state when a static BPS anchor moves; now Creator restores sleep after slow anchor updates. Reason: Godot wakes neighbors on static transform changes.
-        if (preserveSleep && _movedCreatorAnchors.Count != 0)
-            RestoreCreatorSleep();
     }
 
-    private bool CaptureCreatorSleep()
-    {
-        _sleepingCreatorBodies.Clear();
-
-        foreach (Body body in _bodies)
-        {
-            if (body.RigidBody.Freeze)
-                continue;
-
-            Rid rid = body.RigidBody.GetRid();
-
-            if (PhysicsServer3D.BodyGetState(rid, PhysicsServer3D.BodyState.Sleeping).AsBool())
-                _sleepingCreatorBodies.Add(rid);
-        }
-
-        return _sleepingCreatorBodies.Count != 0;
-    }
-
-    private void RestoreCreatorSleep()
-    {
-        foreach (Rid rid in _sleepingCreatorBodies)
-        {
-            if (!PhysicsServer3D.BodyGetState(rid, PhysicsServer3D.BodyState.Sleeping).AsBool())
-                PhysicsServer3D.BodySetState(rid, PhysicsServer3D.BodyState.Sleeping, true);
-        }
-    }
-
-    private static bool IsSlowAnchorMotion(Transform3D previous, Transform3D current, float step)
-    {
-        float maximumTranslation = BulletLinearSleepThreshold * step;
-
-        return previous.Origin.DistanceSquaredTo(current.Origin) < maximumTranslation * maximumTranslation && previous.Basis.GetRotationQuaternion().AngleTo(current.Basis.GetRotationQuaternion()) < BulletAngularSleepThreshold * step;
-    }
-
-    private Body? CreateBody(CharacterRig rig, int bone, BpsBody bodyDefinition, bool isSkirt)
+    private Body? CreateBody(CharacterRig rig, int bone, BpsBody bodyDefinition)
     {
         Transform3D pose = rig.Skeleton.GetBoneGlobalPose(bone);
 
@@ -580,9 +402,7 @@ internal partial class CharacterPhysics : Node3D
             PhysicsMaterialOverride = new PhysicsMaterial
             {
                 Friction = Mathf.Clamp(bodyDefinition.Friction, 0, 1),
-                // Bullet multiplies restitution: a fixed body with 1 leaves the
-                // accessory's bounce unchanged. Godot adds it instead, where
-                // the neutral value is 0. Copying 1 made every contact elastic.
+                // A fixed BPS collider with restitution 1 leaves the other body's bounce unchanged.
                 Bounce = bodyDefinition.Mass <= 0 && bodyDefinition.Restitution == 1 ? 0 : Mathf.Clamp(bodyDefinition.Restitution, 0, 1)
             }
         };
@@ -600,7 +420,7 @@ internal partial class CharacterPhysics : Node3D
         AddChild(rigidBody);
         int parentBoneIndex = rig.Skeleton.GetBoneParent(bone);
         Vector3 parentOrigin = parentBoneIndex >= 0 && bodyDefinition.Revision && bodyDefinition.CopyTranslation ? rig.Skeleton.GetBoneGlobalPose(parentBoneIndex).AffineInverse() * initial.Origin : Vector3.Zero;
-        var boundBody = new Body(rig, bone, bodyDefinition, rigidBody, pose, initial, parentBoneIndex, parentOrigin) { IsSkirt = isSkirt };
+        var boundBody = new Body(rig, bone, bodyDefinition, rigidBody, pose, initial, parentBoneIndex, parentOrigin);
 
         if (bodyDefinition.LocalGravity && rig.UseAnimatedGravity)
         {
@@ -625,11 +445,11 @@ internal partial class CharacterPhysics : Node3D
         if (freeAxisFactor == Vector3.One)
             return Vector3.Zero;
 
-        // DEVIATION: Bullet scales angular response per world axis; Godot uses scaled local inertia. Reason: apply the factor to both springs and contacts from the first step.
+        // Scale local inertia so the BPS angular factors affect both springs and contacts.
         if (shape is SphereShape3D sphere)
             return Vector3.One * (SphereInertiaFactor * mass * sphere.Radius * sphere.Radius) / freeAxisFactor;
 
-        // GodotPhysics3D uses the capsule's bounding box to compute its automatic inertia.
+        // Approximate capsule inertia with its bounding box.
         Vector3 size = shape switch
         {
             CapsuleShape3D capsule => new Vector3(2f * capsule.Radius, capsule.Height, 2f * capsule.Radius),
@@ -721,9 +541,6 @@ internal partial class CharacterPhysics : Node3D
         for (var axisIndex = 0; axisIndex < AxisCount; axisIndex++)
         {
             var axis = (Vector3.Axis)axisIndex;
-            // Godot uses LinearRestitution to correct positional limit error.
-            PhysicsServer3D.Generic6DofJointSetParam(rid, axis, Param.LinearRestitution, BulletLimitErrorReduction);
-            PhysicsServer3D.Generic6DofJointSetParam(rid, axis, Param.AngularErp, BulletLimitErrorReduction);
             PhysicsServer3D.Generic6DofJointSetParam(rid, axis, Param.LinearLowerLimit, jointDefinition.LinearLower[axisIndex]);
             PhysicsServer3D.Generic6DofJointSetParam(rid, axis, Param.LinearUpperLimit, jointDefinition.LinearUpper[axisIndex]);
             bool enableLinearLimit = jointDefinition.LinearLower[axisIndex] <= jointDefinition.LinearUpper[axisIndex];
@@ -942,7 +759,7 @@ internal partial class CharacterPhysics : Node3D
         Transform3D parentPose = body.ParentBone >= 0 ? skeleton.GetBoneGlobalPose(body.ParentBone) : Transform3D.Identity;
 
         // AA2 revises the active rigid transform before removing the local BPS offset.
-        // Its writeback reads the settled transform directly once Bullet puts the body to sleep.
+        // Sleeping bodies use the settled transform directly.
         if (body.Definition.Revision && !body.RigidBody.Sleeping)
         {
             Basis basis = body.RigidRest.Basis;
@@ -1011,7 +828,7 @@ internal partial class CharacterPhysics : Node3D
     private readonly record struct SpringInertia(Vector3 EffectiveMass, Vector3 VelocityRetention);
     private readonly record struct AngularDynamics(Basis InverseInertia, Basis CenterInertia, Vector3 WeightedPivotOffset, float VelocityRetention);
     private readonly record struct GravityReference(int RootBone, Vector3 BoneUpInRootSpace);
-    private readonly record struct Carrier(CharacterRig Rig, BpsModel Model, bool IsSkirt);
+    private readonly record struct Carrier(CharacterRig Rig, BpsModel Model);
 
     private sealed record Body(CharacterRig Rig, int Bone, BpsBody Definition, RigidBody3D RigidBody, Transform3D BoneRest, Transform3D RigidRest, int ParentBone, Vector3 ParentRestOrigin)
     {
@@ -1022,11 +839,7 @@ internal partial class CharacterPhysics : Node3D
         internal double TotalAngularStiffness { get; set; }
 
         internal GravityReference? AnimatedGravity { get; set; }
-
-        internal bool IsSkirt { get; init; }
     }
 
     private sealed record Joint(Rid Rid, Body BodyA, Body BodyB, BpsJoint Definition, Transform3D FrameA, Vector3 AngularRest, bool HasLinearSpring, float MaximumAngularStiffness);
-
-    private readonly record struct WrittenBone(CharacterSkeleton Rig, int Bone);
 }

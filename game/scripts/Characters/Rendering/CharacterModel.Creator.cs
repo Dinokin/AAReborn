@@ -1,7 +1,6 @@
-using AAReborn.Characters.Appearance;
+﻿using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
-using AAReborn.Formats.Original.Models;
 using Godot;
 
 namespace AAReborn.Characters.Rendering;
@@ -48,7 +47,7 @@ internal static partial class CharacterModel
 
     private readonly record struct CreatorHairLayer(AauExtraHair Selection, CreatorHairPart? Part);
 
-    private sealed record CreatorHairPart(List<MeshInstance3D> Meshes, CharacterRig? Rig, BpsModel? Physics, Action<byte, Transform3D> Update)
+    private sealed record CreatorHairPart(List<MeshInstance3D> Meshes, CharacterRig Rig, Action<byte, Transform3D> Update)
     {
         internal CreatorModelTargets? RuleTargets { get; set; }
     }
