@@ -379,10 +379,13 @@ internal static partial class CharacterModel
             string legsModelName = FormattableString.Invariant(legsNameFormat);
             XxModel legs = prepared?.Legs ?? ReadModel(legsModelName, overrides);
 
-            if (encounter is not null && !male && figure < FigureCount && !encounter.BodyOnly)
+            if (!catalog && (male || figure < FigureCount))
             {
-                FormattableString bodyPhysicsName = $"{prefix}_00_{figure:D2}_00.bps";
-                physics.SetLiquidTarget(ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides));
+                FormattableString bodyPhysicsName = $"{prefix}_00_{(male ? height : figure):D2}_00.bps";
+                physics.Hair.Colliders = ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides);
+
+                if (!male && encounter is { BodyOnly: false })
+                    physics.SetLiquidTarget(physics.Hair.Colliders);
             }
 
             if (!male && figure < FigureCount && prepared is null)
@@ -1191,7 +1194,9 @@ internal static partial class CharacterModel
                 Func<string, bool> hairVisibility = ModelVisibility(hair.Model, static name => name.StartsWith("A00_O_kami", StringComparison.Ordinal));
                 AddMeshes(model, hair.Model, hairRoot, head, colors, hairVisibility, pose: hairPose, skinRig: hairRig, created: hairMeshes, skinRigidFrames: true, preparedMeshes: prepared?.Meshes(hair.Model));
 
-                physics.Hair.Attach(hairRig.Skeleton, hairMeshes);
+                if (hair.Physics is { Bodies.Length: > 0 } hairPhysics)
+                    physics.Hair.Attach(hairRig.Skeleton, hairPhysics);
+
                 var part = new CreatorHairPart(hairMeshes, hairRig, UpdateHairPose);
 
                 if (ruleTargets is not null)
@@ -2225,7 +2230,7 @@ internal static partial class CharacterModel
         }
     }
 
-    internal readonly record struct HairPart(XxModel Model, byte[]? Motion)
+    internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics = null)
     {
         internal byte[]? Kys { get; init; }
     }

@@ -7,35 +7,35 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal partial class CharacterPhysics
 {
     private const ushort LiquidProjectileGroup = 1 << 14;
-    internal CharacterSkeleton TargetSkeleton => Hair.Body;
-    private BpsModel? _collisionAsset;
-    private Target[] _targets = [];
     private LiquidBody[] _colliders = [];
+    private BpsModel? _collisionAsset;
     private int _streams;
     private ulong _targetVersion = ulong.MaxValue;
+    private Target[] _targets = [];
+    internal CharacterSkeleton TargetSkeleton => Hair.Body;
 
     internal void SetLiquidTarget(BpsModel? asset)
     {
         _collisionAsset = asset;
     }
 
-    internal string ContactBone(int index)
-    {
-        return _targets[index].Definition.Name;
-    }
+    internal string ContactBone(int index) => _targets[index].Definition.Name;
 
     private void FitTargets()
     {
         ulong version = TargetSkeleton.GetVersion();
+
         if (_collisionAsset is not null && version != _targetVersion)
         {
             var targets = new List<Target>();
+
             foreach (BpsBody definition in _collisionAsset.Bodies)
             {
                 if ((definition.CollidesWith & LiquidProjectileGroup) == 0)
                     continue;
 
                 int bone = TargetSkeleton.FindBone(definition.Name);
+
                 if (bone >= 0)
                     targets.Add(new Target(bone, definition));
             }
@@ -51,10 +51,12 @@ internal partial class CharacterPhysics
     private unsafe void SubmitTargets(Operation operation, float seconds)
     {
         Transform3D world = TargetSkeleton.GlobalTransform;
+
         for (var i = 0; i < _targets.Length; i++)
         {
             ref readonly Target target = ref _targets[i];
             Transform3D pose = TargetSkeleton.GetBoneGlobalPose(target.Bone);
+
             if (operation == Operation.Targets)
                 _colliders[i] = LiquidBody.Create(target.Definition, pose);
 
@@ -71,6 +73,7 @@ internal partial class CharacterPhysics
     internal static Transform3D RigidTransform(Transform3D bone, Transform3D local)
     {
         var normalized = new Transform3D(new Basis(bone.Basis.X.Normalized(), bone.Basis.Y.Normalized(), bone.Basis.Z.Normalized()), bone.Origin);
+
         return (normalized * local).Orthonormalized();
     }
 
@@ -80,15 +83,19 @@ internal partial class CharacterPhysics
             FitTargets();
 
         fixed (LiquidBody* body = bodies)
-        fixed (Link* joint = links)
-        fixed (Particle* particle = particles)
         {
-            var request = new LaunchInput((nint)body, (nint)joint, (nint)particle, bodies.Length, links.Length, 0);
-            Submit(Operation.Launch, ref request);
-            _streams++;
-            SetPhysicsProcess(true);
+            fixed (Link* joint = links)
+            {
+                fixed (Particle* particle = particles)
+                {
+                    var request = new LaunchInput((nint)body, (nint)joint, (nint)particle, bodies.Length, links.Length, 0);
+                    Submit(Operation.Launch, ref request);
+                    _streams++;
+                    SetPhysicsProcess(true);
 
-            return request.Id;
+                    return request.Id;
+                }
+            }
         }
     }
 
@@ -107,6 +114,7 @@ internal partial class CharacterPhysics
             return;
 
         Submit(Operation.Remove, ref id);
+
         if (--_streams == 0)
             SetPhysicsProcess(false);
     }
@@ -143,12 +151,9 @@ internal partial class CharacterPhysics
 
     internal readonly record struct Pose(Vector3 Origin, Quaternion Rotation)
     {
-        internal static Pose From(Transform3D transform)
-        {
-            return new Pose(transform.Origin, transform.Basis.GetRotationQuaternion());
-        }
-
         internal Transform3D Transform => new(new Basis(Rotation), Origin);
+
+        internal static Pose From(Transform3D transform) => new(transform.Origin, transform.Basis.GetRotationQuaternion());
     }
 
     internal record struct Particle(Pose Transform, Vector3 Velocity, float Gravity, int Attached, int Contact, Vector3 ContactPoint);
@@ -175,19 +180,21 @@ internal partial class CharacterPhysics
         private static float Damping(float damping)
         {
             int ticks = Engine.PhysicsTicksPerSecond;
+
             return ticks * (1 - Mathf.Pow(1 - Mathf.Clamp(damping, 0, 1), 1f / ticks));
         }
     }
 
     internal readonly record struct Link(int First, int Second, Pose Parent, Pose Child, Vector3 LinearLower, Vector3 AngularLower, Vector3 LinearUpper, Vector3 AngularUpper, Vector3 LinearStiffness, Vector3 AngularStiffness, Vector3 LinearDamping, Vector3 AngularDamping)
     {
-        internal static Link Create(BpsJoint joint, LiquidBody[] bodies)
+        internal static Link Create(BpsJoint joint, ReadOnlySpan<LiquidBody> bodies, int first, int second)
         {
-            Transform3D parent = bodies[joint.BodyAIndex].Rest.Transform.AffineInverse() * bodies[joint.BodyBIndex].Rest.Transform * joint.Local;
+            Transform3D parent = bodies[first].Rest.Transform.AffineInverse() * bodies[second].Rest.Transform * joint.Local;
+
             if (joint.ParentBasis is { } basis)
                 parent.Basis = basis;
 
-            return new Link(joint.BodyAIndex, joint.BodyBIndex, Pose.From(parent), Pose.From(joint.Local), joint.LinearLower, joint.AngularLower, joint.LinearUpper, joint.AngularUpper, joint.LinearStiffness, joint.AngularStiffness, joint.LinearDamping, joint.AngularDamping);
+            return new Link(first, second, Pose.From(parent), Pose.From(joint.Local), joint.LinearLower, joint.AngularLower, joint.LinearUpper, joint.AngularUpper, joint.LinearStiffness, joint.AngularStiffness, joint.LinearDamping, joint.AngularDamping);
         }
     }
 }

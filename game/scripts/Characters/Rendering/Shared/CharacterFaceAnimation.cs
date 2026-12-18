@@ -50,11 +50,11 @@ internal sealed partial class CharacterFaceAnimation
     private CharacterFaceExpression _expression;
     private float[] _eyeSamples = [];
     private float _lastBrowBlend = float.NaN;
-    private FaceBlend _lastPose;
     private float _lastEye = float.NaN;
     private float _lastEyeBlend = float.NaN;
     private float _lastMouth = float.NaN;
     private float _lastMouthBlend = float.NaN;
+    private FaceBlend _lastPose;
     private float[] _mouthSamples = [];
 
     internal CharacterFaceAnimation(IEnumerable<XxFrame> frames, Motion motion, int browStyle, CharacterFaceExpression expression)
@@ -691,6 +691,7 @@ internal sealed partial class CharacterFaceAnimation
                     ChannelBlend channel = pose.For(channels[slot]);
                     int firstShape = slot * ChannelBlendShapeCount;
                     ChannelBlend previous = _lastPose.For(channels[slot]);
+
                     if (!reset && channel == previous)
                         continue;
 
@@ -728,22 +729,12 @@ internal sealed partial class CharacterFaceAnimation
         return new SampleBlend(lowerSampleIndex, range > 0 ? (openness - times[lowerSampleIndex]) / range : 0);
     }
 
-    private readonly record struct Weights(SampleBlend Sample, float Amount = 1)
-    {
-        internal float At(int slot)
-        {
-            if (slot == Sample.Lower)
-                return Amount * (1 - Sample.Fraction);
-
-            return slot == Sample.Lower + 1 ? Amount * Sample.Fraction : 0;
-        }
-    }
-
     private static void SetWeights(MeshInstance3D mesh, int offset, Weights current, Weights? previous = null)
     {
-        for (int slot = 0; slot < ChannelSampleCount; slot++)
+        for (var slot = 0; slot < ChannelSampleCount; slot++)
         {
             float weight = current.At(slot);
+
             if (previous is not { } last || last.At(slot) != weight)
                 mesh.SetBlendShapeValue(offset + slot, weight);
         }
@@ -777,6 +768,17 @@ internal sealed partial class CharacterFaceAnimation
         }
 
         return new BakedVertices(positions, normals);
+    }
+
+    private readonly record struct Weights(SampleBlend Sample, float Amount = 1)
+    {
+        internal float At(int slot)
+        {
+            if (slot == Sample.Lower)
+                return Amount * (1 - Sample.Fraction);
+
+            return slot == Sample.Lower + 1 ? Amount * Sample.Fraction : 0;
+        }
     }
 
     private enum TimedMouthExpression

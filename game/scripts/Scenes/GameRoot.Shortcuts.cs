@@ -139,9 +139,11 @@ public partial class GameRoot
 
         _screenshotPending = true;
         Error result;
+
         try
         {
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;
 

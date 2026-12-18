@@ -161,6 +161,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
         using Image? image = prepared.TextureImage;
         SharedMaterialKey? shared = prepared.Shared is { } identity && (image is not null || prepared.Cached is not null) ? new SharedMaterialKey(materialKey, identity) : null;
+
         if (shared is { } key && SharedMaterials.TryGetValue(key, out WeakReference<StandardMaterial3D>? entry) && entry.TryGetTarget(out StandardMaterial3D? existing) && GodotObject.IsInstanceValid(existing))
         {
             _materials.Add(materialKey, existing);

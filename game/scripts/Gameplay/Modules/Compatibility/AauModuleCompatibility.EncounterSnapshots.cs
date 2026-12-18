@@ -42,9 +42,7 @@ internal sealed partial class AauModuleCompatibility
         Actor? subject = _game.Social.ActorAt(request.SubjectSeat);
 
         foreach (EncounterSnapshotTarget target in EncounterSnapshotTargets(request.SubjectSeat))
-        {
             snapshot.Add(target.Key, subject is null ? default : new AauStoredValue(new Dictionary<string, AauStoredValue>(StringComparer.Ordinal) { ["incoming"] = CaptureEncounterStats(target.Actor, subject.Seat), ["outgoing"] = CaptureEncounterStats(subject, target.Actor.Seat) }));
-        }
 
         request.Storage.Store(request.Key, new AauStoredValue(snapshot));
     }

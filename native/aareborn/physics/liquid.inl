@@ -1,7 +1,20 @@
 namespace liquid
 {
-    enum class operation : int32_t { targets, launch, advance, sync, remove };
-    enum class shape_type : int32_t { sphere, capsule, box };
+    enum class operation : int32_t
+    {
+        targets,
+        launch,
+        advance,
+        sync,
+        remove
+    };
+
+    enum class shape_type : int32_t
+    {
+        sphere,
+        capsule,
+        box
+    };
 
     struct pose
     {
@@ -87,7 +100,7 @@ namespace liquid
         static constexpr ObjectLayer collider = 0;
         static constexpr ObjectLayer drop = 1;
         static constexpr ObjectLayer fixed = 2;
-        static constexpr float gravity = 9.8f;
+        static constexpr auto gravity = 9.8f;
         PhysicsSystem physics;
         JobSystemSingleThreaded jobs {cMaxPhysicsJobs};
         TempAllocatorImplWithMallocFallback scratch {512 * 1024};
@@ -163,11 +176,26 @@ namespace liquid
                 physics.RemoveConstraint(joint);
             shot.joints.clear();
             for (const auto& part : shot.particles)
+            {
                 if (part.body)
                     destroy(part.body->GetID());
+            }
         }
 
         Body* create(const body_input& input, const pose& transform, particle* part, uint64_t tag)
+        {
+            ObjectLayer layer = part ? (input.mass > 0 ? drop : fixed) : collider;
+            return create_body(physics.GetBodyInterface(), input, transform, {layer, tag, layer == drop});
+        }
+
+        struct body_options
+        {
+            ObjectLayer layer;
+            uint64_t tag;
+            bool dynamic;
+        };
+
+        static Body* create_body(BodyInterface& bodies, const body_input& input, const pose& transform, body_options options)
         {
             JPH::RefConst<Shape> shape;
             switch (input.shape)
@@ -185,12 +213,11 @@ namespace liquid
                     return nullptr;
             }
 
-            bool dynamic = part && input.mass > 0;
-            BodyCreationSettings settings(shape, Vec3(transform.origin), Quat(transform.rotation), dynamic ? EMotionType::Dynamic : EMotionType::Kinematic, part ? (dynamic ? drop : fixed) : collider);
-            settings.mUserData = tag;
+            BodyCreationSettings settings(shape, Vec3(transform.origin), Quat(transform.rotation), options.dynamic ? EMotionType::Dynamic : EMotionType::Kinematic, options.layer);
+            settings.mUserData = options.tag;
             settings.mFriction = input.friction;
             settings.mRestitution = input.bounce;
-            if (dynamic)
+            if (options.dynamic)
             {
                 settings.mMotionQuality = EMotionQuality::LinearCast;
                 settings.mLinearDamping = input.drag;
@@ -199,7 +226,7 @@ namespace liquid
                 settings.mMassPropertiesOverride.mMass = input.mass;
                 settings.mInertiaMultiplier = input.angular_factor.x > 0 ? 1 / input.angular_factor.x : 1;
                 uint axes = 0;
-                for (int axis = 0; axis < 3; ++axis)
+                for (auto axis = 0; axis < 3; ++axis)
                 {
                     if (Vec3(input.linear_factor)[axis] != 0)
                         axes |= 1u << axis;
@@ -210,10 +237,9 @@ namespace liquid
                     settings.mAllowedDOFs = static_cast<EAllowedDOFs>(axes);
             }
 
-            auto& bodies = physics.GetBodyInterface();
             Body* body = bodies.CreateBody(settings);
             if (body)
-                bodies.AddBody(body->GetID(), dynamic ? EActivation::Activate : EActivation::DontActivate);
+                bodies.AddBody(body->GetID(), options.dynamic ? EActivation::Activate : EActivation::DontActivate);
 
             return body;
         }
@@ -222,7 +248,7 @@ namespace liquid
         {
             clear_targets();
             targets.reserve(input.count);
-            for (int i = 0; i < input.count; ++i)
+            for (auto i = 0; i < input.count; ++i)
             {
                 const auto& spec = input.targets[i];
                 Body* body = create(spec, spec.rest, nullptr, i);
@@ -242,7 +268,15 @@ namespace liquid
             if (!a.IsDynamic() && !b.IsDynamic())
                 return;
 
+            auto* constraint = make_joint(a, b, joint, ESwingType::Cone);
+            shot.joints.emplace_back(constraint);
+            physics.AddConstraint(constraint);
+        }
+
+        static SixDOFConstraint* make_joint(Body& a, Body& b, const link& joint, ESwingType swing)
+        {
             SixDOFConstraintSettings settings;
+            settings.mSwingType = swing;
             settings.mSpace = EConstraintSpace::LocalToBodyCOM;
             settings.mPosition1 = Vec3(joint.parent.origin);
             settings.mAxisX1 = Quat(joint.parent.rotation).RotateAxisX();
@@ -251,7 +285,7 @@ namespace liquid
             settings.mAxisX2 = Quat(joint.child.rotation).RotateAxisX();
             settings.mAxisY2 = Quat(joint.child.rotation).RotateAxisY();
             using axis = SixDOFConstraintSettings::EAxis;
-            for (int i = 0; i < axis::Num; ++i)
+            for (auto i = 0; i < axis::Num; ++i)
             {
                 float lower = Vec3(joint.lower[i / 3])[i % 3];
                 float upper = Vec3(joint.upper[i / 3])[i % 3];
@@ -270,12 +304,13 @@ namespace liquid
             }
 
             auto* constraint = static_cast<SixDOFConstraint*>(settings.Create(a, b));
-            for (int i = 0; i < axis::Num; ++i)
+            for (auto i = 0; i < axis::Num; ++i)
+            {
                 if (settings.mMotorSettings[i].mSpringSettings.mMode == ESpringMode::StiffnessAndDamping)
                     constraint->SetMotorState(static_cast<axis>(i), EMotorState::Position);
+            }
 
-            shot.joints.emplace_back(constraint);
-            physics.AddConstraint(constraint);
+            return constraint;
         }
 
         bool spawn(launch& input)
@@ -284,7 +319,7 @@ namespace liquid
             auto& shot = *streams.find(id);
             shot.particles.resize(input.count);
             auto& bodies = physics.GetBodyInterface();
-            for (int i = 0; i < input.count; ++i)
+            for (auto i = 0; i < input.count; ++i)
             {
                 auto& part = shot.particles[i];
                 const auto& spec = input.bodies[i];
@@ -309,7 +344,7 @@ namespace liquid
             }
 
             shot.joints.reserve(input.joint_count);
-            for (int i = 0; i < input.joint_count; ++i)
+            for (auto i = 0; i < input.joint_count; ++i)
                 connect(shot, input.joints[i]);
 
             input.id = id;
@@ -329,12 +364,12 @@ namespace liquid
         bool sync(const stream_frame& input)
         {
             auto* shot = streams.find(input.id);
-            if (!shot || int(shot->particles.size()) != input.count)
+            if (!shot || static_cast<int>(shot->particles.size()) != input.count)
                 return false;
 
             auto& bodies = physics.GetBodyInterface();
-            bool attached = false;
-            for (int i = 0; i < input.count; ++i)
+            auto attached = false;
+            for (auto i = 0; i < input.count; ++i)
             {
                 auto& part = shot->particles[i];
                 auto& state = input.frames[i];
@@ -361,19 +396,21 @@ namespace liquid
 
             if (attached)
                 for (const auto& joint : shot->joints)
+                {
                     if (!joint->GetBody1()->IsDynamic() && !joint->GetBody2()->IsDynamic())
                         joint->SetEnabled(false);
+                }
 
             return true;
         }
 
         bool advance(const frame& input)
         {
-            if (input.count != int(targets.size()) || input.seconds <= 0)
+            if (input.count != static_cast<int>(targets.size()) || input.seconds <= 0)
                 return false;
 
             auto& bodies = physics.GetBodyInterface();
-            for (int i = 0; i < input.count; ++i)
+            for (auto i = 0; i < input.count; ++i)
             {
                 const auto& transform = input.targets[i].rest;
                 bodies.MoveKinematic(targets[i].body, Vec3(transform.origin), Quat(transform.rotation), input.seconds);
@@ -394,52 +431,52 @@ namespace liquid
         {
             case operation::targets:
             case operation::advance:
-            {
-                if (input.size != sizeof(frame))
-                    return false;
-
-                auto& update = *static_cast<frame*>(input.payload);
-                if (update.count < 0 || (update.count && !update.targets))
-                    return false;
-
-                return command == operation::targets ? simulation->bind_targets(update) : simulation->advance(update);
-            }
-            case operation::launch:
-            {
-                if (input.size != sizeof(launch))
-                    return false;
-
-                auto& request = *static_cast<launch*>(input.payload);
-                if (!request.bodies || !request.frames || request.count <= 0 || request.joint_count < 0 || (request.joint_count && !request.joints))
-                    return false;
-
-                for (int i = 0; i < request.joint_count; ++i)
                 {
-                    const auto& joint = request.joints[i];
-                    if (unsigned(joint.first) >= unsigned(request.count) || unsigned(joint.second) >= unsigned(request.count) || joint.first == joint.second)
+                    if (input.size != sizeof(frame))
                         return false;
+
+                    auto& update = *static_cast<frame*>(input.payload);
+                    if (update.count < 0 || (update.count && !update.targets))
+                        return false;
+
+                    return command == operation::targets ? simulation->bind_targets(update) : simulation->advance(update);
                 }
-                return simulation->spawn(request);
-            }
+            case operation::launch:
+                {
+                    if (input.size != sizeof(launch))
+                        return false;
+
+                    auto& request = *static_cast<launch*>(input.payload);
+                    if (!request.bodies || !request.frames || request.count <= 0 || request.joint_count < 0 || (request.joint_count && !request.joints))
+                        return false;
+
+                    for (auto i = 0; i < request.joint_count; ++i)
+                    {
+                        const auto& joint = request.joints[i];
+                        if (static_cast<unsigned>(joint.first) >= static_cast<unsigned>(request.count) || static_cast<unsigned>(joint.second) >= static_cast<unsigned>(request.count) || joint.first == joint.second)
+                            return false;
+                    }
+                    return simulation->spawn(request);
+                }
             case operation::sync:
                 return input.size == sizeof(stream_frame) && simulation->sync(*static_cast<stream_frame*>(input.payload));
             case operation::remove:
-            {
-                if (input.size != sizeof(handle))
-                    return false;
+                {
+                    if (input.size != sizeof(handle))
+                        return false;
 
-                handle id = *static_cast<handle*>(input.payload);
-                auto* shot = simulation->streams.find(id);
-                if (!shot)
-                    return false;
+                    handle id = *static_cast<handle*>(input.payload);
+                    auto* shot = simulation->streams.find(id);
+                    if (!shot)
+                        return false;
 
-                simulation->clear(*shot);
-                simulation->streams.erase(id);
-                if (--simulation->active == 0)
-                    simulation.reset();
+                    simulation->clear(*shot);
+                    simulation->streams.erase(id);
+                    if (--simulation->active == 0)
+                        simulation.reset();
 
-                return true;
-            }
+                    return true;
+                }
             default:
                 return false;
         }

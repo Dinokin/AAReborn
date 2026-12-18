@@ -1,126 +1,220 @@
 ﻿using System.Runtime.InteropServices;
+using AAReborn.Formats.Original.Models;
+using AAReborn.Gameplay.AI;
 using Godot;
+using static AAReborn.Characters.Rendering.Shared.CharacterPhysics;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class JoltHair
 {
+    private const int SupportedJointType = 0;
+    private readonly List<WindBody> _windBodies = [];
+
+    private static bool HasLimits(BpsBody definition)
+    {
+        for (var axis = 0; axis < 3; axis++)
+        {
+            if (definition.RevisionLower[axis] <= definition.RevisionUpper[axis] || (definition.CopyTranslation && definition.PositionLower[axis] <= definition.PositionUpper[axis]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static int FindBone(CharacterSkeleton rig, BpsModel model, int index)
+    {
+        BpsBody definition = model.Bodies[index];
+        int bone = rig.FindBone(definition.Name);
+
+        if (bone >= 0 || definition.Mass > 0)
+            return bone;
+
+        // Some modded attachments rename the parent without updating its BPS anchor.
+        foreach (BpsJoint joint in model.Joints)
+        {
+            if (joint.Type != SupportedJointType || joint.BodyAIndex != index)
+                continue;
+
+            int child = rig.FindBone(model.Bodies[joint.BodyBIndex].Name);
+
+            if (child < 0)
+                continue;
+
+            int parent = rig.GetBoneParent(child);
+
+            if (parent < 0 || (bone >= 0 && bone != parent))
+                return -1;
+
+            bone = parent;
+        }
+
+        return bone;
+    }
+
+    internal unsafe void ApplyWind(Vector3 direction, float strength)
+    {
+        if (_dirty || _enabled != true || _windBodies.Count == 0)
+            return;
+
+        Span<WindBody> impulses = CollectionsMarshal.AsSpan(_windBodies);
+
+        foreach (ref WindBody target in impulses)
+        {
+            var weights = new Vector3(CampusRandom.DrawUnit(), CampusRandom.DrawUnit(), CampusRandom.DrawUnit());
+            float magnitude = CampusRandom.DrawUnit() * strength;
+            target.Impulse = (direction * weights).Normalized() * magnitude * target.LinearFactor;
+        }
+
+        fixed (WindBody* targets = impulses)
+        {
+            var input = new WindInput((nint)targets, impulses.Length);
+            Runtime!.Bind(NativeCharacter.Part.Hair, body.Handle, (int)Operation.Wind, ref input);
+        }
+    }
+
     private unsafe void Bind()
     {
-        var sources = new List<Source>();
-        ContactBones bones = CollectContacts(sources);
-        var attachments = new Attachment[_parts.Count];
-        var count = 0;
+        _windBodies.Clear();
+        var bodyCount = 0;
+        var jointCount = 0;
+        var largestPart = 0;
 
-        for (var i = 0; i < _parts.Count; i++)
+        foreach (HairLockModifier part in _parts)
         {
-            HairLockModifier part = _parts[i];
-            int first = sources.Count;
+            bodyCount += part.Physics.Bodies.Length;
+            jointCount += part.Physics.Joints.Length;
+            largestPart = Math.Max(largestPart, part.Physics.Bodies.Length);
+        }
 
-            foreach (MeshInstance3D node in part.Sources)
+        int capacity = bodyCount + (Colliders?.Bodies.Length ?? 0);
+        var bodies = new List<LiquidBody>(capacity);
+        var bones = new List<BoneBinding>(capacity);
+        var links = new List<Link>(jointCount);
+        const int stackBodyLimit = 128;
+        Span<int> indices = largestPart <= stackBodyLimit ? stackalloc int[largestPart] : new int[largestPart];
+        ushort groups = 0;
+        ushort masks = 0;
+
+        foreach (HairLockModifier part in _parts)
+        {
+            BpsModel model = part.Physics;
+            CharacterSkeleton rig = part.Rig;
+            part.Version = rig.GetVersion();
+
+            for (var index = 0; index < model.Bodies.Length; index++)
             {
-                if (!node.IsVisibleInTree() || node.Skin is not { } skin || node.Mesh is not ArrayMesh mesh)
+                BpsBody definition = model.Bodies[index];
+                int bone = FindBone(rig, model, index);
+
+                if (bone < 0 || !SupportedShape(definition.Shape))
+                {
+                    indices[index] = -1;
+
+                    continue;
+                }
+
+                indices[index] = bodies.Count;
+                var spec = LiquidBody.Create(definition, rig.GetBoneGlobalRest(bone));
+                Motion motion = Motion.None;
+
+                if (spec.Mass > 0)
+                {
+                    if (definition.Writeback)
+                        motion |= Motion.Write;
+
+                    if (definition.CopyTranslation)
+                        motion |= Motion.Translate;
+
+                    if (definition.LocalGravity)
+                        motion |= Motion.LocalGravity;
+
+                    if (definition.Revision && HasLimits(definition))
+                        motion |= Motion.Revise;
+
+                    _windBodies.Add(new WindBody(bodies.Count, spec.LinearFactor, default));
+                    groups |= spec.Group;
+                    masks |= spec.Mask;
+                }
+
+                bodies.Add(spec);
+                bones.Add(new BoneBinding(rig.Handle, bone, motion, definition.Local, definition.Gravity, definition.RevisionLower, definition.RevisionUpper, definition.PositionLower, definition.PositionUpper));
+            }
+
+            ReadOnlySpan<LiquidBody> boundBodies = CollectionsMarshal.AsSpan(bodies);
+
+            foreach (BpsJoint joint in model.Joints)
+            {
+                if (joint.Type != SupportedJointType)
                     continue;
 
-                sources.Add(new Source { Rig = part.Rig.Handle, Mesh = mesh.GetInstanceId(), Skin = skin.GetInstanceId(), Node = node.GetInstanceId(), Role = node.Name.ToString().Contains("kami", StringComparison.OrdinalIgnoreCase) ? Role.RigidCandidate : Role.Rigged });
-            }
+                int first = indices[joint.BodyAIndex];
+                int second = indices[joint.BodyBIndex];
 
-            part.Version = part.Rig.GetVersion();
-            int joints = part.Rig.GetBoneCount();
-            attachments[i] = new Attachment(part.Rig.Handle, joints, sources.Count - first);
-            count += joints;
+                if (first >= 0 && second >= 0)
+                    links.Add(Link.Create(joint, boundBodies, first, second));
+            }
         }
 
-        var movable = new byte[count];
-        var offset = 0;
+        if (_windBodies.Count == 0)
+            return;
 
-        for (var i = 0; i < _parts.Count; i++)
-        {
-            CharacterSkeleton rig = _parts[i].Rig;
-
-            for (var bone = 1; bone < attachments[i].Bones; bone++)
+        if (Colliders is not null)
+            foreach (BpsBody definition in Colliders.Bodies)
             {
-                string name = rig.GetBoneName(bone);
+                if ((definition.Group & masks) == 0 || (definition.CollidesWith & groups) == 0)
+                    continue;
 
-                if (name.Contains("_J_", StringComparison.Ordinal) && !name.EndsWith("top", StringComparison.OrdinalIgnoreCase))
-                    movable[offset + bone] = 1;
+                int bone = body.FindBone(definition.Name);
+
+                if (bone < 0 || !SupportedShape(definition.Shape))
+                    continue;
+
+                bodies.Add(LiquidBody.Create(definition, body.GetBoneGlobalRest(bone)) with { Mass = 0 });
+                bones.Add(new BoneBinding(body.Handle, bone, Motion.None, definition.Local, 0, default, default, default, default));
             }
 
-            offset += attachments[i].Bones;
-        }
-
-        Span<Source> geometry = CollectionsMarshal.AsSpan(sources);
-        var input = new Input { World = body.GlobalTransform, PartCount = attachments.Length, SourceCount = geometry.Length, BoneCount = count, Bones = bones };
-
-        fixed (Attachment* parts = attachments)
+        fixed (LiquidBody* shapes = CollectionsMarshal.AsSpan(bodies))
         {
-            fixed (Source* meshes = geometry)
+            fixed (BoneBinding* bindings = CollectionsMarshal.AsSpan(bones))
             {
-                fixed (byte* joints = movable)
+                fixed (Link* joints = CollectionsMarshal.AsSpan(links))
                 {
-                    input.Parts = (nint)parts;
-                    input.Sources = (nint)meshes;
-                    input.Movable = (nint)joints;
-                    Runtime!.Bind(NativeCharacter.Part.Hair, body.Handle, (int)Operation.Fit, ref input);
+                    var input = new Chains((nint)shapes, (nint)bindings, (nint)joints, bodies.Count, links.Count);
+                    Runtime!.Bind(NativeCharacter.Part.Hair, body.Handle, (int)Operation.Chains, ref input);
                 }
             }
         }
-
-        foreach (ref Source source in geometry)
-        {
-            if (source.Used != 0)
-                Replace(ref source);
-        }
-
-        if (_replacements.Count == 0)
-            return;
-
-        fixed (Source* meshes = geometry)
-        {
-            var destinations = new Input { Sources = (nint)meshes, SourceCount = geometry.Length };
-            Runtime.Bind(NativeCharacter.Part.Hair, body.Handle, (int)Operation.Destinations, ref destinations);
-        }
     }
+
+    private static bool SupportedShape(BpsShape shape)
+    {
+        return shape switch
+        {
+            BpsShape.Sphere or BpsShape.Capsule or BpsShape.Box => true,
+            _ => false
+        };
+    }
+
+    [Flags]
+    private enum Motion
+    {
+        None = 0,
+        Write = 1,
+        Translate = 2,
+        LocalGravity = 4,
+        Revise = 8
+    }
+
+    private readonly record struct BoneBinding(ulong Rig, int Bone, Motion Motion, Transform3D Local, float Gravity, Vector3 AngleMin, Vector3 AngleMax, Vector3 PositionMin, Vector3 PositionMax);
+    private readonly record struct Chains(nint Bodies, nint Bones, nint Links, int BodyCount, int LinkCount);
+
+    private readonly record struct WindInput(nint Impulses, int Count);
+    private record struct WindBody(int Index, Vector3 LinearFactor, Vector3 Impulse);
 
     private enum Operation
     {
-        Fit = 0,
-        Destinations = 1
-    }
-
-    private enum Role
-    {
-        Body = 0,
-        Face = 1,
-        Rigged = 2,
-        RigidCandidate = 3
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Attachment(ulong Rig, int Bones, int Sources);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private record struct Source
-    {
-        internal ulong Rig;
-        internal ulong Mesh;
-        internal ulong Skin;
-        internal ulong Node;
-        internal ulong Destination;
-        internal Role Role;
-        internal int Used;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private record struct Input
-    {
-        internal nint Parts;
-        internal nint Sources;
-        internal nint Movable;
-        internal Transform3D World;
-        internal int PartCount;
-        internal int SourceCount;
-        internal int BoneCount;
-        internal ContactBones Bones;
+        Chains = 2,
+        Wind = 3
     }
 }

@@ -76,8 +76,7 @@ namespace cloth
 
             for (int parent = bone; parent >= 0; parent = rig.get_bone_parent(parent))
             {
-                if (parent == input.hip || parent == input.left.hip || parent == input.left.knee || parent == input.left.foot ||
-                    parent == input.right.hip || parent == input.right.knee || parent == input.right.foot)
+                if (parent == input.hip || parent == input.left.hip || parent == input.left.knee || parent == input.left.foot || parent == input.right.hip || parent == input.right.knee || parent == input.right.foot)
                 {
                     leg[i] = parent;
                     break;
@@ -159,7 +158,7 @@ namespace cloth
 
         joint_matrix matrix {{xyz(frame.basis[0]), xyz(frame.basis[1]), xyz(frame.basis[2])}, xyz(frame.origin)};
         surface_contact shapes[collider_count];
-        if (!update_contacts({state.rig, matrix, {}, 0, collider_count}, state.fit.data(), shapes))
+        if (!update_contacts({state.rig, matrix, collider_count}, state.fit.data(), shapes))
             return false;
 
         for (auto i = 0; i < collider_count; ++i)
@@ -226,8 +225,8 @@ namespace cloth
                 else
                 {
                     // Raised skirts can be skinned only to the waist. Keep the waistband fixed and free the hem.
-                    constexpr float waistband = .15f;
-                    constexpr float hem = .8f;
+                    constexpr auto waistband = .15f;
+                    constexpr auto hem = .8f;
                     influence = pivot < 0 ? std::clamp((position.y / pivot - waistband) / (hem - waistband), 0.f, 1.f) : 0;
                 }
 
@@ -283,7 +282,7 @@ namespace cloth
             int count = skin->get_bind_count();
             transforms.assign(count, Transform3D());
             rows.assign(count, 0);
-            bool skirt_chain = false;
+            auto skirt_chain = false;
             auto inverse = rig.world<true>(input.hip).affine_inverse();
             for (auto i = 0; i < count; ++i)
             {
@@ -338,7 +337,7 @@ namespace cloth
                     if (mesh->get_surface_count() == 1 && !mesh->get_blend_shape_count())
                     {
                         stream.bounds.resize(count, AABB(Vector3(), Vector3(-1, -1, -1)));
-                        for (int i = 0; i < arrays.vertices.size(); ++i)
+                        for (auto i = 0; i < arrays.vertices.size(); ++i)
                         {
                             if (stream.vertices[i].influence > 0)
                                 continue;
@@ -380,7 +379,7 @@ namespace cloth
 
         auto pattern = mesh.pattern();
         pattern.waist_only = group.bones.empty();
-        auto sheet = create_sheet(actor, pattern, pose, fiber_type::cloth);
+        auto sheet = create_sheet(actor, pattern, pose);
         if (!sheet)
             return false;
 
@@ -480,8 +479,10 @@ namespace cloth
         float scale = state.units / metres;
         inverse = inverse.scaled(Vector3(scale, scale, scale));
         for (const auto& vertex : samples.visible)
+        {
             if (vertex.bone == input.hip)
                 envelope.sample(xyz(inverse.xform(vector(vertex.position))));
+        }
 
         surface_fit fit {envelope, pivot, state.units, {}, {}, {}};
         for (auto& sources : groups)
@@ -512,7 +513,7 @@ namespace cloth
             if (!previous)
                 return false;
 
-            auto id = create_sheet(actor, panel.pattern(), pose, fiber_type::cloth);
+            auto id = create_sheet(actor, panel.pattern(), pose);
             if (!id)
                 return false;
 
@@ -617,7 +618,7 @@ bool garment_flush(handle actor, character_state& character)
     {
         if (state.dirty)
             complete(actor, panel.sheet);
-        else if (!deform(actor, {panel.sheet, state.rig, nullptr, 0}))
+        else if (!deform(actor, panel.sheet))
             valid = false;
     }
 
@@ -633,10 +634,10 @@ bool garment_step(handle actor, character_state& character, const simulation_fra
     auto origin = cloth::xyz(frame.world.origin);
     bool displaced = state.displaced(origin);
     double elapsed = state.advanced == frame.frame ? 0 : std::clamp(frame.seconds, 0., .1);
-    if (state.dirty || !character.modes.running[int(simulation_part::garment)] || (!elapsed && state.has_pose && !state.reset && !displaced))
+    if (state.dirty || !character.modes.running[static_cast<int>(simulation_part::garment)] || (!elapsed && state.has_pose && !state.reset && !displaced))
     {
         // A paused refit leaves the old surface visible until Prepare can replace it.
-        if (!state.has_pose || state.reset || unsigned(state.hip) >= unsigned(rig.get_bone_count()))
+        if (!state.has_pose || state.reset || static_cast<unsigned>(state.hip) >= static_cast<unsigned>(rig.get_bone_count()))
             return true;
 
         for (auto& panel : state.panels)

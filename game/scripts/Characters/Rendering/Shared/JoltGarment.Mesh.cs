@@ -82,7 +82,7 @@ internal sealed partial class JoltGarment
             string? prefix = FindPrefix(skin);
 
             if (prefix is null && _skirt.Contains(node))
-                prefix = string.Empty;
+                prefix = "";
 
             if (prefix is null)
             {

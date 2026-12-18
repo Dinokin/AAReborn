@@ -201,9 +201,7 @@ internal sealed partial class CampusSocialState
             bool singleminded = playerLover != selectedLover && actor.HasTrait(ContestSinglemindedTrait);
 
             for (var column = 0; column < scores.Length; column++)
-            {
                 scores[column] = weights[relationRow][column] + (indecisive ? weights[1][column] : 0) + (chivalrous ? weights[2][column] : 0) + (pardonRow >= 0 ? weights[pardonRow][column] : 0) + (singleminded ? weights[12][column] : 0);
-            }
         }
 
         float top = scores.Max();

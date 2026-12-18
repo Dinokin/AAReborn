@@ -14,7 +14,9 @@ internal static class ScreenshotFile
         Error Encode()
         {
             using (screenshot)
+            {
                 return Save(screenshot, installation).Status;
+            }
         }
     }
 
@@ -35,6 +37,7 @@ internal static class ScreenshotFile
         try
         {
             byte[] png = screenshot.SavePngToBuffer();
+
             if (png.Length == 0)
                 return new SavedImage(Error.FileCantWrite, path);
 

@@ -53,8 +53,6 @@
         <ClInclude Include="physics\deformation.inl"/>
         <ClInclude Include="physics\garment.inl"/>
         <ClInclude Include="physics\hair.inl"/>
-        <ClInclude Include="physics\hair_draw.inl"/>
-        <ClInclude Include="physics\hair_fit.h"/>
         <ClInclude Include="physics\liquid.inl"/>
         <ClInclude Include="physics\math.h"/>
         <ClInclude Include="physics\secondary.inl"/>

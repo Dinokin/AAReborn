@@ -13,6 +13,7 @@ internal partial class CharacterPhysics : Node3D
         SetPhysicsProcess(false);
         Secondary.Runtime = new NativeCharacter(Hair.Body);
         Hair.Runtime = Secondary.Runtime;
+
         if (Cloth is not null)
             Cloth.Runtime = Secondary.Runtime;
     }
@@ -22,6 +23,7 @@ internal partial class CharacterPhysics : Node3D
         NativeCharacter? runtime = Secondary.Runtime;
         Secondary.Runtime = null;
         Hair.Runtime = null;
+
         if (Cloth is not null)
             Cloth.Runtime = null;
 
@@ -43,6 +45,7 @@ internal partial class CharacterPhysics : Node3D
         Hair.Reset();
         Cloth?.Refit();
         setPose();
+
         if (_streams > 0)
             FitTargets();
 
@@ -53,5 +56,6 @@ internal partial class CharacterPhysics : Node3D
     internal void ApplyWind(Vector3 direction, float strength)
     {
         Secondary.Runtime?.SetWind(direction * strength);
+        Hair.ApplyWind(direction, strength);
     }
 }

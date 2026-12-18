@@ -20,8 +20,10 @@ namespace
             {
                 indices.reserve(vertices.size() + width - 1);
                 for (unsigned index = 0; index < vertices.size(); ++index)
+                {
                     if (vertices[index].mInvMass > 0)
                         indices.push_back(index);
+                }
 
                 count = static_cast<unsigned>(indices.size());
                 if (count % width)
@@ -141,7 +143,7 @@ namespace
 
         // The private sheet world contains only single, unscaled, non-sensor colliders.
         // Read Jolt's stored slopes directly to avoid recomputing them with different rounding.
-        template<auto Shapes, auto Start, auto Top, auto Bottom, auto Sine, auto Tangent>
+        template <auto Shapes, auto Start, auto Top, auto Bottom, auto Sine, auto Tangent>
         struct plane_adapter
         {
             friend bool generate_planes(const plane_targets& targets, JPH::SoftBodyMotionProperties& body, JPH::SoftBodyUpdateContext& context)
@@ -163,8 +165,7 @@ namespace
                         return false;
 
                     const auto& shape = static_cast<const tapered&>(*leaf.mShape);
-                    contacts.frames[index] = {&leaf.mTransform, leaf.mTransform.InversedRotationTranslation(), shape.*Top, shape.*Bottom,
-                                              shape.GetTopRadius(), shape.GetBottomRadius(), shape.*Sine, shape.*Tangent};
+                    contacts.frames[index] = {&leaf.mTransform, leaf.mTransform.InversedRotationTranslation(), shape.*Top, shape.*Bottom, shape.GetTopRadius(), shape.GetBottomRadius(), shape.*Sine, shape.*Tangent};
                 }
 
                 contacts.apply(targets, body.GetVertices().data());
@@ -173,7 +174,6 @@ namespace
             }
         };
 
-        template struct plane_adapter<&JPH::SoftBodyMotionProperties::mCollidingShapes, &JPH::SoftBodyMotionProperties::StartFirstIteration,
-                                      &tapered::mTopCenter, &tapered::mBottomCenter, &tapered::mSinAlpha, &tapered::mTanAlpha>;
+        template struct plane_adapter<&JPH::SoftBodyMotionProperties::mCollidingShapes, &JPH::SoftBodyMotionProperties::StartFirstIteration, &tapered::mTopCenter, &tapered::mBottomCenter, &tapered::mSinAlpha, &tapered::mTanAlpha>;
     }
 }

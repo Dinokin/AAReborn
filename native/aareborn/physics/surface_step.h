@@ -23,10 +23,7 @@ namespace
             unsigned depth;
             unsigned index;
 
-            bool operator<(const ready_constraint& other) const
-            {
-                return depth != other.depth ? depth < other.depth : index > other.index;
-            }
+            bool operator<(const ready_constraint& other) const { return depth != other.depth ? depth < other.depth : index > other.index; }
         };
 
         using indices = std::array<unsigned, width>;
@@ -125,8 +122,8 @@ namespace
                 auto denominator = product_of(length, sum(sum(first, second), softness));
                 auto skip = less(denominator, splat(minimum_denominator));
                 auto shift = divide(scale(difference(length, load_values(batch.rest)), delta), select(skip, splat(1), denominator));
-                correction{difference(zero_lane(), first), skip}.apply(vertices, batch.vertex[0], a, shift);
-                correction{second, skip}.apply(vertices, batch.vertex[1], b, shift);
+                correction {difference(zero_lane(), first), skip}.apply(vertices, batch.vertex[0], a, shift);
+                correction {second, skip}.apply(vertices, batch.vertex[1], b, shift);
             }
         }
 
@@ -170,7 +167,7 @@ namespace
 
         // Explicit instantiation permits naming private members here. Keep this adapter
         // confined to our translation unit so Jolt's definitions and ABI stay intact.
-        template<auto Groups, auto Skin, auto Edges, auto LongRange, auto Collisions, auto Integrate, auto Finalize, auto States, auto Valid>
+        template <auto Groups, auto Skin, auto Edges, auto LongRange, auto Collisions, auto Integrate, auto Finalize, auto States, auto Valid>
         struct jolt_adapter
         {
             // build_surface creates one identity bind and one unit-weight constraint per vertex.
@@ -191,8 +188,7 @@ namespace
             friend void prepare(surface_step& step, const motion& body)
             {
                 const auto& settings = *body.GetSettings();
-                if (body.GetUpdatePosition() || settings.mDihedralBendConstraints.empty() || !settings.mVolumeConstraints.empty() ||
-                    !settings.mRodStretchShearConstraints.empty() || !settings.mRodBendTwistConstraints.empty())
+                if (body.GetUpdatePosition() || settings.mDihedralBendConstraints.empty() || !settings.mVolumeConstraints.empty() || !settings.mRodStretchShearConstraints.empty() || !settings.mRodBendTwistConstraints.empty())
                     return;
 
                 step.targets.bind(body.GetVertices());
@@ -289,8 +285,6 @@ namespace
             }
         };
 
-        template struct jolt_adapter<&JPH::SoftBodySharedSettings::mUpdateGroups, &motion::ApplySkinConstraints, &motion::ApplyEdgeConstraints,
-                                     &motion::ApplyLRAConstraints, &motion::ApplyCollisionConstraintsAndUpdateVelocities, &motion::StartNextIteration, &motion::UpdateSoftBodyState,
-                                     &motion::mSkinState, &motion::mSkinStatePreviousPositionValid>;
+        template struct jolt_adapter<&JPH::SoftBodySharedSettings::mUpdateGroups, &motion::ApplySkinConstraints, &motion::ApplyEdgeConstraints, &motion::ApplyLRAConstraints, &motion::ApplyCollisionConstraintsAndUpdateVelocities, &motion::StartNextIteration, &motion::UpdateSoftBodyState, &motion::mSkinState, &motion::mSkinStatePreviousPositionValid>;
     }
 }

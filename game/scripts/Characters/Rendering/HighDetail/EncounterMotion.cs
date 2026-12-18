@@ -1313,7 +1313,6 @@ internal sealed class EncounterMotion
         private readonly byte[]? _card;
         private readonly AauMemberAppearance? _cardStyle;
         private readonly Action<int, CharacterFaceExpression?>? _changeFace;
-        private int[] _outgoingByBone = [];
         private readonly Dictionary<int, Transform3D> _fit = [];
         private readonly Motion _fittingMotion;
         private CharacterModel.EncounterAnatomyAttachment? _anatomyAttachment;
@@ -1331,6 +1330,7 @@ internal sealed class EncounterMotion
         private BoundTrack[] _firstVariationTracks = [];
         private int _neck;
         private Transform3D _neckInverse;
+        private int[] _outgoingByBone = [];
         private PhysicsReset _pendingPhysicsReset;
         private CharacterSkeleton _rig = null!;
         private BoundTrack[] _secondVariationTracks = [];
@@ -1475,8 +1475,10 @@ internal sealed class EncounterMotion
             CharacterLighting.ForModel(Model)?.Refresh();
 
             foreach (Node child in Model.GetChildren())
+            {
                 if (child is CharacterDisplaySettings display)
                     display.RefreshMeshes();
+            }
         }
 
         internal void UpdatePartTracks(Prepared prepared)
@@ -1561,6 +1563,7 @@ internal sealed class EncounterMotion
             _fadingTracks = transition.FadeSeconds > 0 ? _tracks : [];
             _fadingMotion = transition.FadeSeconds > 0 ? transition.Outgoing : null;
             _fadingFrame = transition.Outgoing?.Frame(transition.Elapsed) ?? 0;
+
             if (_fadingMotion is not null)
             {
                 if (_outgoingByBone.Length < _baseline.Length)
@@ -1568,9 +1571,10 @@ internal sealed class EncounterMotion
                 else
                     Array.Clear(_outgoingByBone);
 
-                for (int index = 0; index < _fadingTracks.Length; index++)
+                for (var index = 0; index < _fadingTracks.Length; index++)
                 {
                     int bone = _fadingTracks[index].Bone;
+
                     if ((uint)bone < _outgoingByBone.Length)
                         _outgoingByBone[bone] = index + 1;
                 }
@@ -1694,6 +1698,7 @@ internal sealed class EncounterMotion
                 if (sample.Fade.Weight < 1 && (uint)track.Bone < _outgoingByBone.Length)
                 {
                     int outgoing = _outgoingByBone[track.Bone] - 1;
+
                     if (outgoing >= 0)
                         sampledLocalPose = _fadingTracks[outgoing].At(sample.Fade.Frame).InterpolateWith(sampledLocalPose, sample.Fade.Weight);
                 }

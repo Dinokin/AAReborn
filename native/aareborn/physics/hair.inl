@@ -1,427 +1,336 @@
 namespace hair
 {
-    point3 point(const Vector3& v) { return {v.x, v.y, v.z}; }
-
-    joint_matrix matrix(const Transform3D& t) { return {{point(t.basis[0]), point(t.basis[1]), point(t.basis[2])}, point(t.origin)}; }
-
-    void sample(const source_mesh& source, std::vector<point3>& samples)
+    enum class binding_operation : int32_t
     {
-        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(source.rig));
-        auto* skin = ObjectDB::get_instance<Skin>(ObjectID(source.skin));
-        auto* mesh = ObjectDB::get_instance<ArrayMesh>(ObjectID(source.mesh));
-        std::vector<Transform3D> fitted;
-        if (!rig || !skin || !mesh || !fit_skin(*rig, *skin, fitted))
-            return;
+        chains = 2,
+        wind = 3
+    };
 
-        for (auto i = 0; i < mesh->get_surface_count(); ++i)
+    enum motion : int32_t
+    {
+        write = 1,
+        translate = 2,
+        local_gravity = 4,
+        revise = 8
+    };
+
+    struct bone_binding
+    {
+        uint64_t rig;
+        int32_t bone, flags;
+        Transform3D local;
+        float gravity;
+        Vector3 angle_min, angle_max, position_min, position_max;
+    };
+
+    struct wind_body
+    {
+        int32_t index;
+        Float3 linear_factor, impulse;
+    };
+
+    struct wind_input
+    {
+        const wind_body* impulses;
+        int32_t count;
+    };
+
+    static_assert(sizeof(wind_body) == 28 && sizeof(wind_input) == 16);
+
+    struct chain_input
+    {
+        const liquid::body_input* bodies;
+        const bone_binding* bones;
+        const liquid::link* links;
+        int32_t count, link_count;
+    };
+
+    static_assert(sizeof(bone_binding) == 120 && sizeof(chain_input) == 32);
+
+    struct segment
+    {
+        bone_binding binding;
+        Body* body;
+        uint16_t group, mask;
+        Basis rest;
+        Vector3 parent_offset;
+        Transform3D inverse;
+    };
+
+    struct chains final : BroadPhaseLayerInterface, ObjectVsBroadPhaseLayerFilter, ObjectLayerPairFilter
+    {
+        static constexpr auto maximum_delta = .1;
+        static constexpr auto reset_distance_squared = .25f;
+        static constexpr auto gravity = 9.81f;
+        std::vector<segment> segments;
+        std::vector<int> output;
+        std::vector<JPH::Ref<TwoBodyConstraint>> constraints;
+        PhysicsSystem physics;
+        JobSystemSingleThreaded jobs {cMaxPhysicsJobs};
+        TempAllocatorImplWithMallocFallback scratch {128 * 1024};
+        uint64_t sampled = UINT64_MAX;
+        Vector3 origin;
+        bool reset = true;
+
+        uint GetNumBroadPhaseLayers() const override { return 1; }
+        BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer) const override { return BroadPhaseLayer(0); }
+        #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+        const char* GetBroadPhaseLayerName(BroadPhaseLayer) const override { return "Hair"; }
+        #endif
+        bool ShouldCollide(ObjectLayer, BroadPhaseLayer) const override { return true; }
+
+        bool ShouldCollide(ObjectLayer first, ObjectLayer second) const override
         {
-            fit_surface surface;
-            if (!surface.read(*mesh, i, static_cast<int>(fitted.size())) || !surface.stride)
-                continue;
+            const auto& a = segments[first];
+            const auto& b = segments[second];
+            return (a.group & b.mask) && (b.group & a.mask);
+        }
 
-            const auto* vertices = surface.vertices.ptr();
-            const auto* bones = surface.bones.ptr();
-            const auto* weights = surface.weights.ptr();
-            for (auto vertex = 0; vertex < surface.vertices.size(); vertex += 3)
+        ~chains()
+        {
+            for (const auto& joint : constraints)
+                physics.RemoveConstraint(joint);
+
+            for (const auto& part : segments)
             {
-                Vector3 position;
-                int first = vertex * surface.stride;
-                for (int slot = first; slot < first + surface.stride; ++slot)
-                {
-                    if (weights[slot] > 0)
-                        position += fitted[bones[slot]].xform(vertices[vertex]) * weights[slot];
-                }
-
-                samples.push_back(point(position));
+                auto id = part.body->GetID();
+                physics.GetBodyInterface().RemoveBody(id);
+                physics.GetBodyInterface().DestroyBody(id);
             }
         }
-    }
 
-    bool fit_contacts(const fit_input& input, AACharacterRig& body, hair_state& state, hair_guides& guides)
-    {
-        const auto& bones = input.bones;
-        for (int bone : {bones.neck, bones.spine, bones.collar, bones.left, bones.right, bones.left_elbow, bones.right_elbow})
+        bool bind(const chain_input& input)
         {
-            if (bone < 0 || bone >= body.get_bone_count())
+            if (!input.bodies || !input.bones || input.count <= 0 || uint(input.count) >= cObjectLayerInvalid || input.link_count < 0 || (input.link_count && !input.links))
                 return false;
-        }
 
-        auto rest = [&body](int bone) { return body.get_bone_global_rest(bone).origin; };
-        auto left = rest(bones.left), right = rest(bones.right);
-        float shoulder = left.distance_to(right) * .5f;
-        if (shoulder <= 0)
-            return false;
-
-        std::vector<point3> torso, face;
-        for (auto i = 0; i < input.source_count; ++i)
-        {
-            const source_mesh& source = input.sources[i];
-            if (source.role != mesh_role::face && source.role != mesh_role::body)
-                break;
-
-            sample(source, source.role == mesh_role::face ? face : torso);
-        }
-
-        auto fit = [&](int index, int bone, Vector3 start, Vector3 end, float radius)
-        {
-            radius = radius_from(bone == bones.neck ? face : torso, point(start), point(end), radius) * units;
-            if (index < scalp_count) { guides.scalp[index] = {point((start - state.head) * units), point((end - state.head) * units), radius, radius}; }
-            else
+            const uint capacity = std::max(64, input.count);
+            physics.Init(capacity, 1, capacity * 8, capacity * 4, *this, *this, *this);
+            auto& bodies = physics.GetBodyInterface();
+            segments.reserve(input.count);
+            for (auto i = 0; i < input.count; ++i)
             {
-                auto inverse = body.get_bone_global_rest(bone).affine_inverse();
-                start = inverse.xform(start);
-                end = inverse.xform(end);
-            }
-
-            state.contacts[index] = {bone, {point(start), point(end), radius, radius}};
-        };
-
-        constexpr Vector3 up(0, 1, 0);
-        Vector3 center = state.head + up * (shoulder * .76f);
-        fit(0, bones.neck, center, center + up * (shoulder * .27f), shoulder * .69f);
-        fit(1, bones.neck, center + Vector3(-.19f, -.19f, .14f) * shoulder, center + Vector3(.19f, -.19f, .14f) * shoulder, shoulder * .53f);
-        fit(2, bones.neck, state.head + Vector3(0, .1f, .16f) * shoulder, center + Vector3(0, -.23f, .16f) * shoulder, shoulder * .42f);
-        fit(3, bones.collar, rest(bones.collar), rest(bones.neck), shoulder * .32f);
-        auto upper = left.lerp(right, .5f);
-        fit(4, bones.spine, upper.lerp(left, .3f), left, shoulder * .39f);
-        fit(5, bones.left, left, rest(bones.left_elbow), shoulder * .35f);
-        fit(6, bones.spine, upper.lerp(right, .3f), right, shoulder * .39f);
-        fit(7, bones.right, right, rest(bones.right_elbow), shoulder * .35f);
-        for (int i = -1; i <= 1; ++i)
-        {
-            Vector3 offset(i * shoulder * .55f, 0, 0);
-            fit(9 + i, bones.spine, rest(bones.spine) + offset, upper + offset, shoulder * .57f);
-        }
-
-        return true;
-    }
-
-    bool read_pose(const hair_state& state, const Transform3D& world, surface_pose& pose)
-    {
-        auto* anchor = ObjectDB::get_instance<AACharacterRig>(ObjectID(state.parts.front().rig));
-        float scale = world.basis.get_column(0).length();
-        if (!anchor || !anchor->get_bone_count() || scale == 0)
-            return false;
-
-        Transform3D frame(world.basis.orthonormalized().scaled(Vector3(units, units, units)), world.origin * world_scale(scale));
-        Transform3D head = frame * anchor->get_bone_pose(0) * state.inverse;
-        auto rotation = head.basis.orthonormalized().get_rotation_quaternion();
-        pose.translation = float3(head.xform(state.head));
-        pose.rotation = {rotation.x, rotation.y, rotation.z, rotation.w};
-        surface_contact contacts[collider_count];
-        collider_input input {state.body, matrix(frame), matrix(head), scalp_count, collider_count};
-        if (!update_contacts(input, state.contacts.data(), contacts))
-            return false;
-
-        static_assert(sizeof(contacts) == sizeof(pose.contacts));
-        std::memcpy(pose.contacts, contacts, sizeof(contacts));
-        return true;
-    }
-
-    struct hair_fitting
-    {
-        const fit_input& input;
-        hair_state& state;
-        hair_guides guides;
-        std::vector<draw_stream> streams;
-
-        void read_mesh(AACharacterRig& rig, int source_index, std::vector<joint>& joints)
-        {
-            auto& source = input.sources[source_index];
-            auto* skin = ObjectDB::get_instance<Skin>(ObjectID(source.skin));
-            auto* mesh = ObjectDB::get_instance<ArrayMesh>(ObjectID(source.mesh));
-            std::vector<Transform3D> fitted;
-            if (!skin || !mesh || !fit_skin(rig, *skin, fitted))
-                return;
-
-            for (auto surface = 0; surface < mesh->get_surface_count(); ++surface)
-            {
-                fit_surface geometry;
-                if (!geometry.read(*mesh, surface, static_cast<int>(fitted.size())) || !geometry.stride)
-                    continue;
-
-                const auto* vertices = geometry.vertices.ptr();
-                const auto* bindings = geometry.bones.ptr();
-                const auto* weights = geometry.weights.ptr();
-                auto weighted = false;
-                int rigid = -1;
-                for (auto slot = 0; slot < geometry.bones.size(); ++slot)
-                {
-                    if (weights[slot] <= 0)
-                        continue;
-
-                    int bind = bindings[slot];
-                    if (rigid == -1)
-                        rigid = bind;
-                    else if (rigid != bind)
-                        rigid = -2;
-
-                    int bone = skin->get_bind_bone(bind);
-                    if (bone < 0 || bone >= static_cast<int>(joints.size()) || !joints[bone].movable)
-                        continue;
-
-                    auto& joint = joints[bone];
-                    auto position = fitted[bind].xform(vertices[slot / geometry.stride]);
-                    joint.include(point((position - state.head) * units), weights[slot]);
-                    weighted |= joint.child >= 0 || (joint.parent >= 0 && joints[joint.parent].movable);
-                }
-
-                if (weighted || rigid < 0 || source.role != mesh_role::rigid_candidate || mesh->get_blend_shape_count() || geometry.indices.is_empty())
-                    continue;
-
-                const auto& fit = fitted[rigid];
-                std::vector<point3> points(geometry.vertices.size());
-                for (auto vertex = 0; vertex < static_cast<int>(points.size()); ++vertex)
-                    points[vertex] = point((fit.xform(vertices[vertex]) - state.head) * units);
-
-                auto guide = guides.generate(points, geometry.indices.ptr(), static_cast<int>(geometry.indices.size()));
-                if (guide.empty())
-                    continue;
-
-                Basis to_local = fit.basis.inverse().scaled(Vector3(1, 1, 1) / units);
-                streams.push_back({source_index, surface, geometry.vertices, std::move(guide), to_local});
-                source.used = 1;
-            }
-        }
-
-        bool bind_parts()
-        {
-            auto source = 0;
-            while (source < input.source_count && (input.sources[source].role == mesh_role::body || input.sources[source].role == mesh_role::face))
-                ++source;
-
-            auto first = 0;
-            state.parts.reserve(input.part_count);
-            for (auto part = 0; part < input.part_count; ++part)
-            {
-                const auto& attachment = input.parts[part];
-                auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(attachment.rig));
-                if (!rig || attachment.bones <= 0 || rig->get_bone_count() != attachment.bones || attachment.bones > input.bone_count - first)
+                const auto& spec = input.bodies[i];
+                const auto& bone = input.bones[i];
+                auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(bone.rig));
+                if (!rig || bone.bone < 0 || bone.bone >= rig->get_bone_count())
                     return false;
 
-                if (attachment.sources < 0 || attachment.sources > input.source_count - source)
+                Body* body = liquid::world::create_body(bodies, spec, spec.rest, {ObjectLayer(i), 0, spec.mass > 0});
+                if (!body)
                     return false;
 
-                std::vector<joint> joints(attachment.bones);
-                for (auto bone = 1; bone < attachment.bones; ++bone)
-                {
-                    auto& joint = joints[bone];
-                    joint.movable = input.movable[first + bone] != 0;
-                    joint.parent = rig->get_bone_parent(bone);
-                    joint.point = point((rig->get_bone_global_rest(bone).origin - state.head) * units);
-                }
-                first += attachment.bones;
-                link_children(joints);
+                int parent = rig->get_bone_parent(bone.bone);
+                const auto& q = spec.rest.rotation;
+                Vector3 center(spec.rest.origin.x, spec.rest.origin.y, spec.rest.origin.z);
+                Vector3 offset = parent < 0 ? center : rig->get_bone_global_rest(parent).affine_inverse().xform(center);
+                segments.push_back({bone, body, spec.group, spec.mask, Basis(Quaternion(q.x, q.y, q.z, q.w)), offset, bone.local.inverse()});
+                if (body->IsDynamic())
+                    bodies.SetGravityFactor(body->GetID(), bone.flags & local_gravity ? 0.f : -bone.gravity / gravity);
+                if (bone.flags & write)
+                    output.push_back(i);
+            }
 
-                for (auto i = 0; i < attachment.sources; ++i, ++source)
+            std::sort(output.begin(), output.end(), [this](int a, int b) { return segments[a].binding.bone < segments[b].binding.bone; });
+            constraints.reserve(input.link_count);
+            for (auto i = 0; i < input.link_count; ++i)
+            {
+                const auto& link = input.links[i];
+                if (link.first < 0 || link.first >= input.count || link.second < 0 || link.second >= input.count || link.first == link.second)
+                    return false;
+
+                auto& a = *segments[link.first].body;
+                auto& b = *segments[link.second].body;
+                if (!a.IsDynamic() && !b.IsDynamic())
+                    continue;
+
+                auto* joint = liquid::world::make_joint(a, b, link, ESwingType::Pyramid);
+                joint->SetTargetOrientationBS(a.GetRotation().Conjugated() * b.GetRotation());
+                constraints.emplace_back(joint);
+                physics.AddConstraint(joint);
+            }
+
+            return true;
+        }
+
+        static Vector3 limited(Vector3 components, const Vector3& lower, const Vector3& upper)
+        {
+            // BPS uses reversed bounds to leave an axis free.
+            for (auto axis = 0; axis < 3; ++axis)
+            {
+                if (lower[axis] <= upper[axis])
+                    components[axis] = std::clamp(components[axis], lower[axis], upper[axis]);
+            }
+
+            return components;
+        }
+
+        bool apply_wind(const wind_input& input)
+        {
+            if (!input.impulses || input.count < 0 || static_cast<size_t>(input.count) > segments.size())
+                return false;
+
+            auto& bodies = physics.GetBodyInterface();
+            for (auto i = 0; i < input.count; ++i)
+            {
+                const auto& target = input.impulses[i];
+                if (static_cast<size_t>(target.index) >= segments.size())
+                    return false;
+
+                Vec3 impulse(target.impulse);
+                if (!impulse.IsNearZero())
+                    bodies.AddImpulse(segments[target.index].body->GetID(), impulse);
+            }
+
+            return true;
+        }
+
+        bool advance(const simulation_frame& frame, const Transform3D& world)
+        {
+            auto& bodies = physics.GetBodyInterface();
+            auto seconds = static_cast<float>(std::min(frame.seconds, maximum_delta));
+            bool initialize = reset || frame.seconds > maximum_delta || origin.distance_squared_to(frame.world.origin) > reset_distance_squared;
+            uint64_t current_rig = 0;
+            AACharacterRig* rig = nullptr;
+            for (const auto& part : segments)
+            {
+                const auto& bone = part.binding;
+                auto id = part.body->GetID();
+                bool dynamic = part.body->IsDynamic();
+
+                if (dynamic && !initialize && !(bone.flags & local_gravity))
+                    continue;
+
+                if (current_rig != bone.rig)
                 {
-                    auto& mesh = input.sources[source];
-                    if (mesh.rig != attachment.rig || (mesh.role != mesh_role::rigged && mesh.role != mesh_role::rigid_candidate))
+                    current_rig = bone.rig;
+                    rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(current_rig));
+                    if (!rig)
                         return false;
-
-                    read_mesh(*rig, source, joints);
                 }
 
-                auto pivots = guides.locks(joints);
-                hair_part binding {attachment.rig, {}};
-                binding.joints.reserve(pivots.size());
-                for (const auto& pivot : pivots)
+                Transform3D pose = world * rig->get_bone_global_pose(bone.bone);
+                if (initialize || !dynamic)
                 {
-                    int parent = joints[pivot.bone].parent;
-                    Basis inverse = parent < 0 ? Basis() : rig->get_bone_global_rest(parent).basis.inverse();
-                    auto d = pivot.direction;
-                    binding.joints.push_back({pivot.bone, pivot.start, pivot.end, Vector3(d.x, d.y, d.z), rig->get_bone_global_rest(pivot.bone).basis, inverse, static_cast<int>(pivot.root)});
+                    for (auto axis = 0; axis < 3; ++axis)
+                        pose.basis.set_column(axis, pose.basis.get_column(axis).normalized());
+
+                    auto target = pose * bone.local;
+                    auto rotation = target.basis.get_rotation_quaternion();
+                    Vec3 position(float3(target.origin));
+                    Quat orientation(rotation.x, rotation.y, rotation.z, rotation.w);
+                    if (initialize)
+                        bodies.SetPositionRotationAndVelocity(id, position, orientation, Vec3::sZero(), Vec3::sZero());
+                    else
+                        bodies.MoveKinematic(id, position, orientation, seconds);
                 }
 
-                state.parts.push_back(std::move(binding));
+                if (dynamic && (bone.flags & local_gravity))
+                {
+                    auto acceleration = pose.basis.get_column(1).normalized() * bone.gravity;
+                    bodies.AddForce(id, Vec3(float3(acceleration)) / part.body->GetMotionProperties()->GetInverseMass());
+                }
             }
 
-            return first == input.bone_count && source == input.source_count;
+            reset = false;
+            origin = frame.world.origin;
+            sampled = frame.frame;
+            constexpr float substeps_per_second = 120;
+            int steps = std::max(1, static_cast<int>(std::ceil(seconds * substeps_per_second - .0001f)));
+            return physics.Update(seconds, steps, &scratch, &jobs) == EPhysicsUpdateError::None;
+        }
+
+        bool apply(const simulation_frame& frame, AACharacterRig& rig)
+        {
+            float scale = frame.world.basis.get_column(0).length();
+            if (scale == 0)
+                return true;
+
+            Transform3D world(frame.world.basis.orthonormalized(), frame.world.origin / scale);
+            if (sampled != frame.frame && frame.seconds > 0 && !advance(frame, world))
+                return false;
+
+            if (reset)
+                return true;
+
+            auto inverse = world.inverse();
+            for (int index : output)
+            {
+                const auto& part = segments[index];
+                const auto& bone = part.binding;
+                if (bone.rig != frame.rig)
+                    continue;
+
+                auto q = part.body->GetRotation();
+                auto p = part.body->GetPosition();
+                Transform3D rigid = inverse * Transform3D(Basis(Quaternion(q.GetX(), q.GetY(), q.GetZ(), q.GetW())), Vector3(p.GetX(), p.GetY(), p.GetZ()));
+                int parent = rig.get_bone_parent(bone.bone);
+                Transform3D parent_pose = parent < 0 ? Transform3D() : rig.get_bone_global_pose(parent);
+                auto parent_inverse = parent_pose.affine_inverse();
+                if ((bone.flags & revise) && part.body->IsActive())
+                {
+                    auto angles = (part.rest.transposed() * rigid.basis).get_euler(EulerOrder::ZYX);
+                    rigid.basis = part.rest * Basis::from_euler(limited(angles, bone.angle_min, bone.angle_max), EulerOrder::ZYX);
+                    if ((bone.flags & translate) && parent >= 0)
+                    {
+                        auto displacement = parent_inverse.xform(rigid.origin) - part.parent_offset;
+                        rigid.origin = parent_pose.xform(part.parent_offset + limited(displacement, bone.position_min, bone.position_max));
+                    }
+                }
+
+                auto local = parent_inverse * rigid * part.inverse;
+                auto& pose = rig.modify(bone.bone);
+                pose.rotation = local.basis.get_rotation_quaternion();
+                pose.dirty = true;
+                if (bone.flags & translate)
+                    pose.local.origin = local.origin;
+            }
+
+            return true;
         }
     };
 
-    bool destinations(character_state& character, const fit_input& input)
+    bool bind(std::unique_ptr<chains>& simulation, const binding_input& input)
     {
-        auto* sheet = character.sheets.find(character.hair.sheet);
-        if (!sheet || sheet->pending)
-            return false;
-
-        for (auto& stream : sheet->hair_draws)
+        switch (static_cast<binding_operation>(input.operation))
         {
-            if (stream.source >= input.source_count)
-                return false;
+            case binding_operation::chains:
+                {
+                    if (input.size != sizeof(chain_input))
+                        return false;
 
-            const auto& source = input.sources[stream.source];
-            auto* node = ObjectDB::get_instance<MeshInstance3D>(ObjectID(source.node));
-            auto* target = ObjectDB::get_instance<ArrayMesh>(ObjectID(source.destination));
-            if (!node || !target || node->get_mesh().ptr() != target || stream.draw.surface >= target->get_surface_count())
-                return false;
+                    auto fitted = std::make_unique<chains>();
+                    if (!fitted->bind(*static_cast<const chain_input*>(input.payload)))
+                        return false;
 
-            stream.draw.mesh = source.destination;
+                    simulation = std::move(fitted);
+                    return true;
+                }
+            case binding_operation::wind:
+                return simulation && input.size == sizeof(wind_input) && simulation->apply_wind(*static_cast<const wind_input*>(input.payload));
+            default:
+                return false;
         }
-
-        return true;
     }
 
-    bool fit(handle actor, hair_state& state, const fit_input& input)
+    bool change(std::unique_ptr<chains>& simulation, change_action action)
     {
-        if (!input.part_count)
-            return true;
-
-        auto* body = ObjectDB::get_instance<AACharacterRig>(ObjectID(state.body));
-        auto* anchor = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.parts[0].rig));
-        if (!body || !anchor || !anchor->get_bone_count())
-            return false;
-
-        const auto& root = anchor->get_bone_global_rest(0);
-        if (root.basis.determinant() == 0 || input.world.basis.get_column(0).length_squared() == 0)
-            return true;
-
-        state.origin = input.world.origin;
-        state.head = root.origin;
-        state.inverse = root.affine_inverse();
-        hair_fitting fitting {input, state, {}, {}};
-        if (!fit_contacts(input, *body, state, fitting.guides))
-            return true;
-
-        if (!fitting.bind_parts())
-            return false;
-
-        auto& guides = fitting.guides;
-        if (guides.particles.empty())
-            return true;
-
-        surface_pose pose;
-        if (!read_pose(state, input.world, pose))
-            return false;
-
-        surface_pattern pattern {guides.particles.data(), guides.triangles.data(), static_cast<int>(guides.particles.size()), static_cast<int>(guides.triangles.size())};
-        state.sheet = create_sheet(actor, pattern, pose, fiber_type::hair);
-        if (!state.sheet)
-            return false;
-
-        for (const auto& stream : fitting.streams)
+        switch (action)
         {
-            hair_surface surface {stream.vertices.ptr(), stream.weights.data(), stream.to_local, static_cast<int>(stream.vertices.size()), stream.surface, stream.source};
-            if (bind_hair(actor, state.sheet, pattern, surface) < 0)
-            {
-                destroy_sheet(actor, std::exchange(state.sheet, 0));
-                return false;
-            }
-        }
-
-        return true;
-    }
-}
-
-bool hair_bind(handle actor, character_state& character, const binding_input& binding)
-{
-    if (!binding.payload || binding.size != sizeof(hair::fit_input))
-        return false;
-
-    auto& input = *static_cast<const hair::fit_input*>(binding.payload);
-    if (input.part_count < 0 || input.source_count < 0 || input.bone_count < 0 || (input.part_count && !input.parts) || (input.source_count && !input.sources) || (input.bone_count && !input.movable))
-        return false;
-
-    switch (static_cast<hair::binding_operation>(binding.operation))
-    {
-        case hair::binding_operation::destinations:
-            return character.hair.body == binding.rig && hair::destinations(character, input);
-        case hair::binding_operation::fit:
-            {
-                hair_state state {};
-                state.body = binding.rig;
-                state.frame = character.hair.frame;
-                if (!hair::fit(actor, state, input))
-                    return false;
-
-                if (character.hair.sheet)
-                    destroy_sheet(actor, character.hair.sheet);
-
-                character.hair = std::move(state);
+            case change_action::invalidate:
+            case change_action::release:
+                simulation.reset();
                 return true;
-            }
-        default:
-            return false;
+            case change_action::reset:
+                if (simulation)
+                    simulation->reset = true;
+
+                return true;
+            case change_action::run:
+            case change_action::suspend:
+                return true;
+            case change_action::prime: default:
+                return false;
+        }
     }
-}
-
-bool hair_change(handle actor, character_state& character, const simulation_change& change)
-{
-    auto& state = character.hair;
-    switch (change.action)
-    {
-        case change_action::invalidate:
-        case change_action::release:
-            if (state.sheet)
-                destroy_sheet(actor, state.sheet);
-
-            state = hair::released(state.frame);
-            return true;
-        case change_action::reset:
-            state.reset = true;
-            return true;
-        case change_action::run:
-        case change_action::suspend:
-            return true;
-        case change_action::prime: default:
-            return false;
-    }
-}
-
-bool hair_submit(handle actor, character_state& character, const simulation_frame& frame)
-{
-    auto& state = character.hair;
-    if (!state.sheet || !hair::can_advance(state.frame, frame.frame, frame.seconds))
-        return true;
-
-    surface_pose pose;
-    if (!hair::read_pose(state, frame.world, pose))
-        return false;
-
-    pose.wind = float3(frame.wind);
-    bool reset = state.reset || hair::reset_required(hair::point(state.origin), hair::point(frame.world.origin), frame.seconds);
-    step_interval interval {std::min(frame.seconds, hair::maximum_delta), reset};
-    if (!submit(actor, state.sheet, pose, interval))
-        return false;
-
-    state.frame = frame.frame;
-    state.sampled = true;
-    state.origin = frame.world.origin;
-    state.reset = false;
-    state.pending = true;
-    return true;
-}
-
-bool hair_finish(handle actor, character_state& character)
-{
-    auto& state = character.hair;
-    if (!state.pending)
-        return true;
-
-    state.pending = false;
-    return deform(actor, {state.sheet, 0, nullptr, 0}) != 0;
-}
-
-bool hair_apply(handle actor, character_state& character, const simulation_frame& frame)
-{
-    const auto& state = character.hair;
-    if (!state.sheet)
-        return true;
-
-    for (const auto& part : state.parts)
-    {
-        if (part.rig != frame.rig)
-            continue;
-
-        if (!hair_submit(actor, character, frame) || !hair_finish(actor, character))
-            return false;
-
-        if (!state.sampled || part.joints.empty())
-            return true;
-
-        return deform(actor, {state.sheet, part.rig, part.joints.data(), static_cast<int>(part.joints.size())}) != 0;
-    }
-
-    return true;
 }

@@ -54,7 +54,7 @@ namespace
             float mass = density_kg * 2 * fit.radius * fit.radius * fit.depth;
             float freedom = fit.radius * (0.36f - 0.21f * fit.support) * fit.flexibility;
             constexpr uint iterations = 3;
-            constexpr float gravity = 9.81f;
+            constexpr auto gravity = 9.81f;
             float sag = freedom * 0.30f;
             float compliance = sag / (mass * gravity);
             float volume_compliance = 0;

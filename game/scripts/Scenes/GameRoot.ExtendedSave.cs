@@ -67,6 +67,7 @@ public partial class GameRoot
             {
                 SaveRequest? simultaneous = _pendingAutosave;
                 Error result = await SaveClassAsync(quicksave);
+
                 if (!IsInstanceValid(this) || !IsInsideTree())
                     return;
 

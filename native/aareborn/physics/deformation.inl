@@ -1,60 +1,23 @@
-int deform(handle actor, const deformation& input)
+bool deform(handle actor, handle id)
 {
-    simulation_sheet* sheet = lookup(actor, input.sheet);
+    simulation_sheet* sheet = lookup(actor, id);
     if (!sheet)
-        return 0;
+        return false;
 
     if (sheet->pending)
-        complete(actor, input.sheet);
+        complete(actor, id);
 
-    if (!input.count)
+    if (sheet->gpu)
+        return sheet->gpu->dispatch(sheet->positions, sheet->simulation);
+
+    for (const auto& stream : sheet->streams)
     {
-        if (sheet->gpu)
-            return sheet->gpu->dispatch(sheet->positions, sheet->simulation);
-
-        for (const auto& stream : sheet->streams)
-            if (!stream.upload())
-                return 0;
-
-        for (const auto& stream : sheet->hair_draws)
-            if (!stream.draw.upload())
-                return 0;
-
-        return 1;
+        if (!stream.upload())
+            return false;
     }
 
-    auto rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.rig));
-    if (!rig || !input.joints)
-        return 0;
-
-    auto center = [sheet](int index)
-    {
-        const Float3* pair = sheet->positions.data() + index;
-        return Vector3(pair[0].x + pair[1].x, pair[0].y + pair[1].y, pair[0].z + pair[1].z) * .5f;
-    };
-
-    Basis previous;
-    for (int i = 0; i < input.count; ++i)
-    {
-        const auto& joint = input.joints[i];
-        if (uint32_t(joint.bone) >= uint32_t(rig->get_bone_count()) || uint32_t(joint.start) >= sheet->positions.size() - 1 || uint32_t(joint.end) >= sheet->positions.size() - 1)
-            return 0;
-
-        Vector3 direction = center(joint.end) - center(joint.start);
-        if (direction.length_squared() < 1e-10f)
-            continue;
-
-        Basis swing(Quaternion(joint.direction, direction.normalized()));
-        Basis local = joint.parent_inverse * (joint.root ? swing : previous.transposed() * swing) * joint.rest;
-        auto& pose = rig->modify(joint.bone);
-        pose.rotation = local.get_rotation_quaternion();
-        pose.dirty = true;
-        previous = swing;
-    }
-
-    return 1;
+    return true;
 }
-
 
 void reset_part(handle actor, part_motion& part)
 {

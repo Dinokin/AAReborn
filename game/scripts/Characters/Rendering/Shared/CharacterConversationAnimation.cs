@@ -427,8 +427,6 @@ internal partial class CharacterConversationAnimation : Node
 
         [ThreadStatic] private static Dictionary<string, WeakReference<MotionSamples>>? _motions;
 
-        private Clip[] Clips => _motion.Clips;
-
         private readonly MotionSamples _motion;
         private ClipPlaybackState _currentPlayback;
         private double _fadeElapsed;
@@ -445,6 +443,8 @@ internal partial class CharacterConversationAnimation : Node
             float frame = phaseSource is null ? clip.InitialFrame : Mathf.Lerp(clip.InitialFrame, clip.Reverse ? clip.StartFrame : clip.EndFrame, phaseSource.Progress);
             _currentPlayback = new ClipPlaybackState(initialClip, frame);
         }
+
+        private Clip[] Clips => _motion.Clips;
 
         internal Track[] Tracks => _motion.Tracks;
 

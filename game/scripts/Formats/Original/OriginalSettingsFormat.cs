@@ -171,9 +171,7 @@ internal sealed class OriginalSettingsFormat(Stream? source)
         AddRate("npc_to_npc_hate", "NpcBadRate");
 
         foreach (CampusPeriod period in ExtendedSaveOptions.AutosavePeriods)
-        {
             fields.Add(new Field(ExtendedSaveOptions.Group, ExtendedSaveOptions.AutosavePeriodSetting(period), ExtendedSaveSection, FormattableString.Invariant($"Period{(int)period}"), Scale.Boolean));
-        }
 
         Add(EncounterAiOptions.Group, EncounterAiSection, Scale.Boolean, (EncounterAiOptions.MasterKey, "HAI"), (EncounterAiOptions.EvilLoversKey, "EvilLoversHAI"));
         Add("additional", "AARebornSubtitles", Scale.Boolean, (GameSettings.SubtitlesEnabledKey, "Enabled"));

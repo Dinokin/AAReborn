@@ -41,12 +41,11 @@ namespace aa::motion_math
             auto columns = other.transposed();
             return basis {*this * columns.x, *this * columns.y, *this * columns.z}.transposed();
         }
-
     };
 
     struct joint
     {
-        motion_math::basis basis;
+        basis basis;
         vector origin;
     };
 }

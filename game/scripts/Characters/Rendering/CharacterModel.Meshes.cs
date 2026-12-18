@@ -157,7 +157,7 @@ internal static partial class CharacterModel
             string motionName = motionTemplate.Replace("%s", "", StringComparison.Ordinal).Replace("%02d", flipSuffix, StringComparison.Ordinal);
             byte[]? motion = motionName.EndsWith(".xa", StringComparison.OrdinalIgnoreCase) ? overrides is null ? Assets.Instance.ReadMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes : null;
 
-            return new HairPart(hairModel, motion);
+            return new HairPart(hairModel, motion, ReadPhysics(pack, Path.ChangeExtension(name, ".bps"), null, overrides));
         }
     }
 
@@ -329,6 +329,7 @@ internal static partial class CharacterModel
 
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
         shapes.Clear();
+
         if (material is not null)
             mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
     }

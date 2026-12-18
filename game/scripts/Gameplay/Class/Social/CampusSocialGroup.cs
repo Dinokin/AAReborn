@@ -360,9 +360,7 @@ internal sealed partial class CampusSocialState
     private void ApplyGroupContacts(Actor initiator, Actor[] attendees, CampusSocialRules rules, Func<int> draw)
     {
         foreach (Actor attendee in attendees)
-        {
             ApplyGroupRelationship(5, initiator, attendee, rules, draw);
-        }
 
         Actor[] contacts = attendees.Append(initiator).ToArray();
 
@@ -650,9 +648,7 @@ internal sealed partial class CampusSocialState
         int moodRow = relationshipBaseRow + outcomeTier + (action is >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GroupGoToKaraoke ? 1 : 0);
 
         foreach (Actor actor in contacts)
-        {
             rules.ApplyTrainingMood(moodRow, actor, draw);
-        }
     }
 
     private bool LoadGroupTables()

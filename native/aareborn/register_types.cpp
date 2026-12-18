@@ -281,10 +281,7 @@ namespace
         }
     }
 
-    int64_t decode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length)
-    {
-        return Compression::decompress(destination, capacity, source, length, Compression::MODE_ZSTD);
-    }
+    int64_t decode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length) { return Compression::decompress(destination, capacity, source, length, Compression::MODE_ZSTD); }
 
     struct Api
     {

@@ -78,7 +78,6 @@ internal sealed partial class JoltBody : Node
             Runtime?.Change(Part.Body, ActionKind.Run);
         else
             Clear();
-
     }
 
     internal void Refit()

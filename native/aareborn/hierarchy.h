@@ -65,10 +65,7 @@ namespace aa
                 modifying_ = false;
             }
 
-            bool pose_changed(int index, uint64_t published) const
-            {
-                return joints_[index].revision > published;
-            }
+            bool pose_changed(int index, uint64_t published) const { return joints_[index].revision > published; }
 
             int add()
             {

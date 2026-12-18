@@ -18,11 +18,11 @@ public partial class CampusRoomView : Control
     private const float VisibleFrameBottom = 0.88f;
     private const float RoomCameraFar = 10000;
     private const float HintScale = 0.5f;
-    private readonly Dictionary<string, Texture2D?> _backdropTextures = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<RoomArtKey, RoomArt> _roomArt = [];
     private const int RecentRoomLimit = 16;
+    private readonly Dictionary<string, Texture2D?> _backdropTextures = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RoomArtKey> _recentRooms = new(RecentRoomLimit);
     private readonly HashSet<Texture2D> _retainedBackdrops = [];
+    private readonly Dictionary<RoomArtKey, RoomArt> _roomArt = [];
     private bool _artChanged;
     private Camera3D? _camera;
     private Door? _clickedDoor;
@@ -312,7 +312,8 @@ public partial class CampusRoomView : Control
             return;
 
         _artChanged = false;
-        bool removed = false;
+        var removed = false;
+
         foreach ((RoomArtKey key, RoomArt art) in _roomArt)
         {
             if (rooms.Contains(key) || _recentRooms.Contains(key))
@@ -328,8 +329,10 @@ public partial class CampusRoomView : Control
 
         // A room can share its base texture with another room or its evening variant.
         foreach (RoomArt art in _roomArt.Values)
+        {
             foreach (LoadedBackdrop backdrop in art.Backdrops)
                 _retainedBackdrops.Add(backdrop.Texture);
+        }
 
         foreach ((string file, Texture2D? texture) in _backdropTextures)
         {
@@ -460,12 +463,14 @@ public partial class CampusRoomView : Control
                 _layers = layers;
                 _camera = camera;
                 PresentedRoom = roomId;
+
                 if (PresentedEvening != evening)
                     _recentRooms.Clear();
 
                 PresentedEvening = evening;
                 var key = new RoomArtKey(roomId, evening);
                 _recentRooms.Remove(key);
+
                 if (_recentRooms.Count == RecentRoomLimit)
                     _recentRooms.RemoveAt(0);
 

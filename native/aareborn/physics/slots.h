@@ -50,12 +50,14 @@ namespace aa
                 return slots_[index].item.get();
             }
 
-            template<class Visit>
+            template <class Visit>
             void for_each(Visit visit)
             {
                 for (auto& slot : slots_)
+                {
                     if (slot.item)
                         visit(*slot.item);
+                }
             }
 
             bool erase(handle handle)

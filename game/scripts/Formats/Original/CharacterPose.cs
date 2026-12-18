@@ -220,9 +220,12 @@ internal static class CharacterPose
 
             const int transformSize = KeySize - sizeof(int);
             ReadOnlySpan<byte> first = bytes.Slice(KeysByteOffset + sizeof(int), transformSize);
-            for (int index = 1; index < KeyCount; index++)
+
+            for (var index = 1; index < KeyCount; index++)
+            {
                 if (!bytes.Slice(KeyOffset(index) + sizeof(int), transformSize).SequenceEqual(first))
                     return KeyCount;
+            }
 
             Vector3 scale = ReadQuaternionKey(bytes[KeysByteOffset..]).Scale;
 

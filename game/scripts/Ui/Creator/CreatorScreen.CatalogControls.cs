@@ -161,9 +161,7 @@ public partial class CreatorScreen
         int id = choices.Count == 0 ? 0 : choices[^1].Id + 1;
 
         foreach (string file in files.Where(file => file.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
-        {
             choices.Add(new CreatorCatalog.Choice(id++, file) { FileName = file, EmbeddedTexture = embedded?.GetValueOrDefault(file) });
-        }
     }
 
     private void CatalogChoices(string label, string catalogField, List<CreatorCatalog.Choice> options, int selected, Action<int> changed, int patternSlot = 0)

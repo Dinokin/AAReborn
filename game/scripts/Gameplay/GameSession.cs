@@ -25,9 +25,9 @@ public partial class GameSession : Node
     private const int PlaytimeMillisecondsPerSecond = 1000;
 
     private ClassData? _active;
+    private int _classGeneration;
     private double _elapsedMs;
     private ClassPhase _phase;
-    private int _classGeneration;
     private string _savedId = "";
 
     public static GameSession Instance { get; private set; } = null!;

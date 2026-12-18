@@ -10,14 +10,14 @@ namespace AAReborn.Ui.Campus;
 public partial class CampusScreen
 {
     private const int RoomArtBudget = 4;
-    private readonly List<CampusRoomView.RoomArtKey> _warmRooms = new(RoomArtBudget);
     private readonly HashSet<CampusRoomView.RoomArtKey> _roomRequests = [];
-    private RoomWindow? _roomWindow;
+    private readonly List<CampusRoomView.RoomArtKey> _warmRooms = new(RoomArtBudget);
     private int[] _arrivalRooms = [];
     private CampusAssetWorker? _assetWorker;
     private bool _departureInitialized;
     private PlayerAvatarPreparation? _playerPreparation;
     private bool _preparingDeparture;
+    private RoomWindow? _roomWindow;
 
     internal bool HasPregnancyExpulsion => _initialPregnancyExpulsion is not null;
 
@@ -160,8 +160,10 @@ public partial class CampusScreen
             return;
 
         foreach (int exit in _room.Routes.GetExits(_currentRoom))
+        {
             if (_population.PrepareNextAvatar(worker, exit))
                 return;
+        }
 
         _population.PrepareNextAvatar(worker);
     }
@@ -174,9 +176,10 @@ public partial class CampusScreen
         if (!_preparingDeparture && Travel.NextRoom is { } travelRoom && PreparingDestinationAvatars(worker, travelRoom))
             return true;
 
-        for (int index = 1; index < _warmRooms.Count; index++)
+        for (var index = 1; index < _warmRooms.Count; index++)
         {
             CampusRoomView.RoomArtKey key = _warmRooms[index];
+
             if (PrepareRoom(worker, key.RoomId, key.Evening))
                 return true;
         }
@@ -189,13 +192,12 @@ public partial class CampusScreen
         bool evening = _room.PresentedEvening;
         int? destination = Travel.NextRoom;
         CampusPeriod nextPeriod = NextRequestedPeriod();
-        int? activity = nextPeriod == CampusPeriod.Evening
-            ? _details.Weekday == DayOfWeek.Sunday ? (int)CampusRoom.Station : _currentRoom
-            : CampusSchedule.ActivityRoomId(nextPeriod, _details, _player);
-        CampusRoomView.RoomArtKey? next = activity is { } room ? new(room, nextPeriod == CampusPeriod.Evening) : null;
-        var window = new RoomWindow(new(_currentRoom, evening), destination, next);
+        int? activity = nextPeriod == CampusPeriod.Evening ? _details.Weekday == DayOfWeek.Sunday ? (int)CampusRoom.Station : _currentRoom : CampusSchedule.ActivityRoomId(nextPeriod, _details, _player);
+        CampusRoomView.RoomArtKey? next = activity is { } room ? new CampusRoomView.RoomArtKey(room, nextPeriod == CampusPeriod.Evening) : null;
+        var window = new RoomWindow(new CampusRoomView.RoomArtKey(_currentRoom, evening), destination, next);
 
         bool changed = _roomWindow != window;
+
         if (changed)
         {
             _roomWindow = window;
@@ -203,7 +205,7 @@ public partial class CampusScreen
             _warmRooms.Add(window.Current);
 
             if (destination is { } target)
-                Include(new(target, evening));
+                Include(new CampusRoomView.RoomArtKey(target, evening));
 
             if (next is { } scheduled)
                 Include(scheduled);
@@ -213,7 +215,7 @@ public partial class CampusScreen
                 if (_warmRooms.Count == RoomArtBudget)
                     break;
 
-                Include(new(exit, evening));
+                Include(new CampusRoomView.RoomArtKey(exit, evening));
             }
 
             _roomRequests.IntersectWith(_warmRooms);
@@ -227,8 +229,6 @@ public partial class CampusScreen
                 _warmRooms.Add(key);
         }
     }
-
-    private readonly record struct RoomWindow(CampusRoomView.RoomArtKey Current, int? Destination, CampusRoomView.RoomArtKey? Activity);
 
     private bool PrepareRoom(CampusAssetWorker worker, int roomId, bool evening)
     {
@@ -276,6 +276,8 @@ public partial class CampusScreen
                 GameSession.Instance.Social.SchoolDay = null;
         }
     }
+
+    private readonly record struct RoomWindow(CampusRoomView.RoomArtKey Current, int? Destination, CampusRoomView.RoomArtKey? Activity);
 
     private sealed class PlayerAvatarPreparation(RosterMember member, CharacterAppearanceState appearance)
     {

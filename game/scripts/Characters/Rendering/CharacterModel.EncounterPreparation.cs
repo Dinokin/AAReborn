@@ -322,9 +322,9 @@ internal static partial class CharacterModel
     internal sealed class PreparedTextures
     {
         private const int SharedLimit = 4096;
+        private const int MaximumBytes = 16 * 1024 * 1024;
         private static readonly Lock SharedGate = new();
         private static readonly Dictionary<EmbeddedTexture, WeakReference<TextureData>> Shared = [];
-        private const int MaximumBytes = 16 * 1024 * 1024;
         private readonly Lock _gate = new();
         private readonly Dictionary<byte[], TextureData> _textures = new(ReferenceEqualityComparer.Instance);
         private int _bytes;
@@ -364,7 +364,7 @@ internal static partial class CharacterModel
 
         private static TextureData? Decode(string name, byte[] bytes, int remaining)
         {
-            EmbeddedTexture key = EmbeddedTexture.Identify(name, bytes, true);
+            var key = EmbeddedTexture.Identify(name, bytes, true);
             WeakReference<TextureData> slot;
 
             lock (SharedGate)
@@ -385,6 +385,7 @@ internal static partial class CharacterModel
                     return ready;
 
                 using Image? image = CharacterTextureFormat.DecodeImage(name, bytes, true);
+
                 if (image is null || image.IsEmpty())
                     return null;
 

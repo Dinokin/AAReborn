@@ -56,6 +56,7 @@ public partial class CampusRoomView
         _clickedDoor = null;
         _specialDoorButtons.Clear();
         PresentedRoom = destination;
+
         if (PresentedEvening != evening)
             _recentRooms.Clear();
 

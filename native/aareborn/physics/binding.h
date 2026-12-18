@@ -112,29 +112,35 @@ struct fit_surface
         if (vertices.is_empty() || weights.size() != bones.size() || (!normals.is_empty() && normals.size() != vertices.size()) || (!tangents.is_empty() && tangents.size() != vertices.size() * 4))
             return false;
 
-        stride = int(bones.size() / vertices.size());
+        stride = static_cast<int>(bones.size() / vertices.size());
         if ((stride != 0 && stride != 4 && stride != 8) || bones.size() != stride * vertices.size())
             return false;
 
         for (int bone : bones)
-            if (unsigned(bone) >= unsigned(bind_count))
+        {
+            if (static_cast<unsigned>(bone) >= static_cast<unsigned>(bind_count))
                 return false;
+        }
         for (int index : indices)
-            if (unsigned(index) >= unsigned(vertices.size()))
+        {
+            if (static_cast<unsigned>(index) >= static_cast<unsigned>(vertices.size()))
                 return false;
+        }
 
         return true;
     }
-};bool fit_skin(AACharacterRig& rig, const Skin& skin, std::vector<Transform3D>& fitted)
+};
+
+bool fit_skin(AACharacterRig& rig, const Skin& skin, std::vector<Transform3D>& fitted)
 {
-    bool valid = false;
+    auto valid = false;
     fitted.resize(skin.get_bind_count());
-    for (int i = 0; i < skin.get_bind_count(); ++i)
+    for (auto i = 0; i < skin.get_bind_count(); ++i)
     {
         int bone = skin.get_bind_bone(i);
-        if (unsigned(bone) < unsigned(rig.get_bone_count()))
+        if (static_cast<unsigned>(bone) < static_cast<unsigned>(rig.get_bone_count()))
         {
-            fitted[i] = rig.world < true > (bone) * skin.get_bind_pose(i);
+            fitted[i] = rig.world<true>(bone) * skin.get_bind_pose(i);
             valid = true;
         }
         else { fitted[i] = Transform3D(); }

@@ -101,7 +101,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         UpdateShadowCaster(mesh, meshChanged, directionalShadows);
         bool newCaster = !hadCaster && _shadowCaster is not null;
         bool refreshMaterials = meshChanged || newCaster || _submittedRevision != _materialRevision;
-        bool shadowChanged = false;
+        var shadowChanged = false;
         bool reposition = meshChanged || rendererDepth != _submittedDepth || drawIndex != _submittedIndex;
         _submittedRevision = _materialRevision;
         _submittedDepth = rendererDepth;
@@ -175,10 +175,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
         return drawIndex;
 
-        static bool CastsShadow(ShaderMaterial? depth)
-        {
-            return depth is not null && !depth.GetShaderParameter(SkipSurface).AsBool();
-        }
+        static bool CastsShadow(ShaderMaterial? depth) => depth is not null && !depth.GetShaderParameter(SkipSurface).AsBool();
     }
 
     private void SplitSurfaces(ArrayMesh source)

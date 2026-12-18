@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
-using System.Runtime.InteropServices;
 using System.Globalization;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using AAReborn.AssetLoading;
@@ -21,14 +22,14 @@ internal sealed class PpxAssetIndex
     private const byte UncompressedChunk = 0;
     private const byte ZstandardChunk = 2;
 
-    private static readonly StringComparer ArchiveOrder = StringComparer.Create(CultureInfo.GetCultureInfo("en-150"), false);
-
     private const int MaxScratchBytes = 32 * 1024 * 1024;
-    private byte[]? _scratch;
+
+    private static readonly StringComparer ArchiveOrder = StringComparer.Create(CultureInfo.GetCultureInfo("en-150"), false);
     private readonly AssetByteCache _cache;
 
     private readonly ArchiveDirectory _directory;
     private readonly ArchiveFileCache _files;
+    private byte[]? _scratch;
 
     internal PpxAssetIndex(ArchiveFileCache files, AssetByteCache cache, CancellationToken cancellation)
     {
@@ -260,6 +261,7 @@ internal sealed class PpxAssetIndex
         Chunk chunk = member.Chunk;
         // Readers already waiting for this chunk share the decode. Only the last reader returns the buffer.
         Interlocked.Increment(ref chunk.Readers);
+
         lock (chunk)
         {
             try
@@ -273,6 +275,7 @@ internal sealed class PpxAssetIndex
                 if (Interlocked.Decrement(ref chunk.Readers) == 0 && chunk.Decoded is { } buffer)
                 {
                     chunk.Decoded = null;
+
                     if (buffer.Managed is { } storage)
                         Interlocked.CompareExchange(ref _scratch, storage, null);
                     else
@@ -284,10 +287,11 @@ internal sealed class PpxAssetIndex
 
     private unsafe DecodeBuffer DecodeChunk(Chunk chunk)
     {
-        int decodedSize = (int)chunk.DecodedBytes;
-        int compressedSize = (int)chunk.CompressedBytes;
+        var decodedSize = (int)chunk.DecodedBytes;
+        var compressedSize = (int)chunk.CompressedBytes;
         int required = decodedSize + compressedSize;
         var buffer = new DecodeBuffer();
+
         if (required > MaxScratchBytes)
         {
             buffer.Oversized = NativeMemory.Alloc((nuint)required);
@@ -296,16 +300,20 @@ internal sealed class PpxAssetIndex
         else
         {
             buffer.Managed = Interlocked.Exchange(ref _scratch, null);
+
             if (buffer.Managed is null || buffer.Managed.Length < required)
-                buffer.Managed = GC.AllocateUninitializedArray<byte>((int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)required));
+                buffer.Managed = GC.AllocateUninitializedArray<byte>((int)BitOperations.RoundUpToPowerOf2((uint)required));
         }
 
         try
         {
             Span<byte> bytes = buffer.Bytes;
             Span<byte> compressed = bytes.Slice(decodedSize, compressedSize);
+
             using (ArchiveFileCache.ArchiveFile file = _files.Open(chunk.ArchivePath))
+            {
                 file.ReadExactly(chunk.ArchiveOffset, compressed);
+            }
 
             if (!NativeAnimation.DecodeZstd(compressed, bytes[..decodedSize]))
                 throw new InvalidDataException("PPX Zstandard decode length mismatch.");
@@ -315,16 +323,9 @@ internal sealed class PpxAssetIndex
         catch
         {
             NativeMemory.Free(buffer.Oversized);
+
             throw;
         }
-    }
-
-    private sealed unsafe class DecodeBuffer
-    {
-        internal byte[]? Managed;
-        internal void* Oversized;
-        internal int Length;
-        internal Span<byte> Bytes => Managed is null ? new Span<byte>(Oversized, Length) : Managed;
     }
 
     private byte[] ReadBytes(string path, long archiveOffset, int byteCount)
@@ -374,12 +375,20 @@ internal sealed class PpxAssetIndex
 
     private static string NormalizeName(string name) => name.Trim().ToLowerInvariant();
 
+    private sealed unsafe class DecodeBuffer
+    {
+        internal int Length;
+        internal byte[]? Managed;
+        internal void* Oversized;
+        internal Span<byte> Bytes => Managed is null ? new Span<byte>(Oversized, Length) : Managed;
+    }
+
     private readonly record struct MemberKey(string Pack, string Name);
 
     private sealed record Chunk(string ArchivePath, string ArchiveName, uint Id, int Order, byte Compression, long ArchiveOffset, long CompressedBytes, ulong DecodedBytes)
     {
-        internal int Readers;
         internal DecodeBuffer? Decoded;
+        internal int Readers;
     }
 
     private sealed record Member(MemberKey EmulatedKey, Chunk Chunk, ushort Type, UInt128 Md5, ulong ChunkOffset, ulong Size, int Ordinal);

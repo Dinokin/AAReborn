@@ -9,34 +9,13 @@ internal sealed partial class JoltGarment : Node
     private readonly List<MeshInstance3D> _sources = [];
     private int _captureCount;
     private bool _dirty = true;
-    private CharacterSkeleton _rig = null!;
-    private bool _running = true;
-    private ulong _version;
-
-    private RayCast3D? _stage;
     private int _hip;
     private float _legLength;
+    private CharacterSkeleton _rig = null!;
+    private bool _running = true;
 
-    internal readonly record struct Contact(Vector3 Point, Vector3 Normal);
-
-    internal void EnableStage(uint layer)
-    {
-        _stage = new RayCast3D { Enabled = false, CollisionMask = layer };
-        AddChild(_stage);
-    }
-
-    internal Contact StageContact()
-    {
-        if (_stage is null || !_running || _replacements.Count == 0)
-            return default;
-
-        var world = _rig.GlobalTransform;
-        _stage.GlobalPosition = world * _rig.GetBoneGlobalPose(_hip).Origin;
-        _stage.TargetPosition = Vector3.Down * world.Basis.Y.Length() * _legLength;
-        _stage.ForceRaycastUpdate();
-
-        return _stage.IsColliding() ? new(world.AffineInverse() * _stage.GetCollisionPoint(), _stage.GetCollisionNormal()) : default;
-    }
+    private RayCast3D? _stage;
+    private ulong _version;
 
     internal NativeCharacter? Runtime
     {
@@ -69,6 +48,25 @@ internal sealed partial class JoltGarment : Node
             Refit();
             UpdateMode();
         }
+    }
+
+    internal void EnableStage(uint layer)
+    {
+        _stage = new RayCast3D { Enabled = false, CollisionMask = layer };
+        AddChild(_stage);
+    }
+
+    internal Contact StageContact()
+    {
+        if (_stage is null || !_running || _replacements.Count == 0)
+            return default;
+
+        Transform3D world = _rig.GlobalTransform;
+        _stage.GlobalPosition = world * _rig.GetBoneGlobalPose(_hip).Origin;
+        _stage.TargetPosition = Vector3.Down * world.Basis.Y.Length() * _legLength;
+        _stage.ForceRaycastUpdate();
+
+        return _stage.IsColliding() ? new Contact(world.AffineInverse() * _stage.GetCollisionPoint(), _stage.GetCollisionNormal()) : default;
     }
 
     public override void _Ready()
@@ -155,7 +153,6 @@ internal sealed partial class JoltGarment : Node
 
                 throw;
             }
-
     }
 
     private void Clear()
@@ -174,6 +171,7 @@ internal sealed partial class JoltGarment : Node
 
         _replacements.Clear();
         _captureCount = 0;
+
         foreach (MeshInstance3D mesh in _sources)
         {
             if (IsInstanceValid(mesh))
@@ -182,4 +180,6 @@ internal sealed partial class JoltGarment : Node
 
         _sources.Clear();
     }
+
+    internal readonly record struct Contact(Vector3 Point, Vector3 Normal);
 }

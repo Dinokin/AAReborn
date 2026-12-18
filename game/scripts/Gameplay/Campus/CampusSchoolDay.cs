@@ -23,9 +23,7 @@ internal sealed class CampusSchoolDay(ClassData details)
         var students = new Dictionary<int, CampusStudentCheckpoint>(_students.Count);
 
         foreach ((int seat, Student student) in _students)
-        {
             students.Add(seat, new CampusStudentCheckpoint((WardrobeSlot)student.Outfit, student.Clothing, student.Room) { Skirt = student.Skirt, Ready = student.Ready, Bag = student.Bag, VisitedClassroom = student.VisitedClassroom, OutingAbsent = student.OutingAbsent });
-        }
 
         return new CampusSchoolDayCheckpoint(Period, students);
     }

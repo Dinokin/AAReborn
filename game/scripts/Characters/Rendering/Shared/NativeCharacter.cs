@@ -5,11 +5,9 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed unsafe class NativeCharacter
 {
-    private static Api* Runtime => (Api*)NativeAnimation.Simulation;
     private readonly ulong _actor;
     private Vector3 _wind;
     private ulong _windTick;
-    private CharacterSkeleton Body { get; }
 
     internal NativeCharacter(CharacterSkeleton body)
     {
@@ -17,20 +15,12 @@ internal sealed unsafe class NativeCharacter
         _actor = Runtime->Create(body.Handle);
     }
 
+    private static Api* Runtime => (Api*)NativeAnimation.Simulation;
+    private CharacterSkeleton Body { get; }
+
     internal void Release()
     {
         Runtime->Destroy(_actor);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Api
-    {
-        internal delegate* unmanaged[Cdecl]<ulong, ulong> Create;
-        internal delegate* unmanaged[Cdecl]<ulong, void> Destroy;
-        internal delegate* unmanaged[Cdecl]<ulong, in BindingInput, int> Bind;
-        internal delegate* unmanaged[Cdecl]<ulong, in SimulationChange, int> Change;
-        internal delegate* unmanaged[Cdecl]<in SimulationFrame, int> Run;
-        internal delegate* unmanaged[Cdecl]<ulong, in PoseOutput, int> Capture;
     }
 
     internal void Bind<T>(Part part, ulong rig, int operation, ref T payload) where T : unmanaged
@@ -77,10 +67,22 @@ internal sealed unsafe class NativeCharacter
         if (_wind != Vector3.Zero && _windTick != Engine.GetPhysicsFrames())
             _wind = Vector3.Zero;
 
-        var stage = garment?.StageContact() ?? default;
+        JoltGarment.Contact stage = garment?.StageContact() ?? default;
         var input = new SimulationFrame(_actor, rig.Handle, Body.GlobalTransform, seconds, Engine.GetProcessFrames(), stage.Point, stage.Normal, _wind);
+
         if (Runtime->Run(input) < 0)
             throw new InvalidOperationException("Character simulation failed.");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Api
+    {
+        internal delegate* unmanaged[Cdecl]<ulong, ulong> Create;
+        internal delegate* unmanaged[Cdecl]<ulong, void> Destroy;
+        internal delegate* unmanaged[Cdecl]<ulong, in BindingInput, int> Bind;
+        internal delegate* unmanaged[Cdecl]<ulong, in SimulationChange, int> Change;
+        internal delegate* unmanaged[Cdecl]<in SimulationFrame, int> Run;
+        internal delegate* unmanaged[Cdecl]<ulong, in PoseOutput, int> Capture;
     }
 
     internal enum Part
@@ -88,7 +90,7 @@ internal sealed unsafe class NativeCharacter
         Body = 0,
         Garment = 1,
         Hair = 2,
-        Liquid = 4,
+        Liquid = 4
     }
 
     internal enum ActionKind

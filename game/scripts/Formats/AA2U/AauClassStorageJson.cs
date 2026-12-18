@@ -84,9 +84,7 @@ internal static class AauClassStorageJson
         var members = new Dictionary<int, AauModuleMemberSave>(saved.Members);
 
         foreach ((int seat, AauModuleMemberSave member) in imported.Members)
-        {
             members[seat] = members.TryGetValue(seat, out AauModuleMemberSave? existing) ? existing with { CardStorage = AddMissing(existing.CardStorage, member.CardStorage), ActiveStyle = existing.ActiveStyle == 0 ? member.ActiveStyle : existing.ActiveStyle, Modifiers = AddMissing(existing.Modifiers, member.Modifiers) } : member;
-        }
 
         return saved with { ClassStorage = AddMissing(saved.ClassStorage, imported.ClassStorage), Members = members };
 

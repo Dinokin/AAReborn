@@ -77,7 +77,7 @@ struct body_fitter
 
         int count = skin->get_bind_count();
         groups.assign(count, 0);
-        bool relevant = false;
+        auto relevant = false;
         for (auto bind = 0; bind < count; ++bind)
         {
             int bone = skin->get_bind_bone(bind);
@@ -123,7 +123,7 @@ struct body_fitter
                 return false;
         }
 
-        for (int index = 0; index < input.region_count; ++index)
+        for (auto index = 0; index < input.region_count; ++index)
         {
             const auto& region = input.regions[index];
             if (layers[index].layers.empty() || region.root < 0 || region.tip < 0)

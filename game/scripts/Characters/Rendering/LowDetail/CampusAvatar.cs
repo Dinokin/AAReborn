@@ -32,7 +32,6 @@ internal sealed record CampusAvatarCheckpoint(CampusMotionCheckpoint Body, Campu
 public partial class CampusAvatar : Node3D
 {
     private const int SharedMeshLimit = 2048;
-    private static readonly System.Collections.Generic.Dictionary<StaticGeometry, WeakReference<ArrayMesh>> SharedMeshes = [];
     private const string PlayPack = "jg2p01_00_00";
     private const int HairKindCount = 4;
     private const int SocksOnlyShoeSelection = 5;
@@ -55,6 +54,7 @@ public partial class CampusAvatar : Node3D
     private const int AlternateShoeGroup = 20;
     private const int MaximumBodyDetail = 5;
     private const int SecondaryMotionProcessPriority = 1;
+    private static readonly System.Collections.Generic.Dictionary<StaticGeometry, WeakReference<ArrayMesh>> SharedMeshes = [];
     private static readonly string[] SpineVariants = ["spin", "spinS", "spinK", "spinB"];
     private static readonly string[] ChestVariants = ["mune", "muneB"];
     private static readonly string[] HipVariants = ["koshi", "koshiS", "koshiB", "koshiP", "pantu", "koshiPA", "koshiPN"];
@@ -658,12 +658,11 @@ public partial class CampusAvatar : Node3D
         return instance;
     }
 
-    private readonly record struct StaticGeometry(Vector256<byte> Vertices, Vector256<byte> Indices);
-
     private static ArrayMesh StaticMesh(XxSurface surface)
     {
         var key = new StaticGeometry(Digest(MemoryMarshal.AsBytes(surface.Vertices.AsSpan())), Digest(MemoryMarshal.AsBytes(surface.Indices.AsSpan())));
-        if (SharedMeshes.TryGetValue(key, out WeakReference<ArrayMesh>? entry) && entry.TryGetTarget(out ArrayMesh? cached) && GodotObject.IsInstanceValid(cached))
+
+        if (SharedMeshes.TryGetValue(key, out WeakReference<ArrayMesh>? entry) && entry.TryGetTarget(out ArrayMesh? cached) && IsInstanceValid(cached))
             return cached;
 
         var mesh = new ArrayMesh();
@@ -782,6 +781,8 @@ public partial class CampusAvatar : Node3D
             hidden.Remove(visibleVariantFrameName);
         }
     }
+
+    private readonly record struct StaticGeometry(Vector256<byte> Vertices, Vector256<byte> Indices);
 
     private readonly record struct BodyFrameSelection(HashSet<string> Frames, System.Collections.Generic.Dictionary<int, string[]> Groups, string PartPrefix, int Gender)
     {

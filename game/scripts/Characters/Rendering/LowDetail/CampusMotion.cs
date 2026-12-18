@@ -108,9 +108,10 @@ internal sealed class CampusMotion
         _keys = new CharacterPose.QuaternionKey[total];
         var next = 0;
 
-        for (int track = 0; track < sources.Count; track++)
+        for (var track = 0; track < sources.Count; track++)
         {
             CharacterPose.Track source = sources[track];
+
             for (var index = 0; index < _tracks[track].Count; index++)
             {
                 CharacterPose.QuaternionKey key = CharacterPose.ReadQuaternionKey(bytes.AsSpan(source.KeyOffset(index)));

@@ -24,6 +24,7 @@ internal static partial class OriginalEncounterCatalog
     internal static IReadOnlyList<EncounterStyle> LoadStyles(Func<string, string, byte[]?> readMember)
     {
         byte[] source = ReadTable("H_Style.lst", readMember);
+
         lock (TableGate)
         {
             if (_styles is not null && source.AsSpan().SequenceEqual(_styleSource))
@@ -65,6 +66,7 @@ internal static partial class OriginalEncounterCatalog
     internal static int[] LoadMotionSlots(string section, Func<string, string, byte[]?> readMember)
     {
         byte[] source = ReadTable("H_Motion.lst", readMember);
+
         lock (TableGate)
         {
             if (_motionSource is null || !source.AsSpan().SequenceEqual(_motionSource))
@@ -115,13 +117,7 @@ internal static partial class OriginalEncounterCatalog
         throw new InvalidDataException(missingSectionMessage);
     }
 
-    internal static IEnumerable<string[]> ReadRows(string member, Func<string, string, byte[]?> readMember)
-    {
-        return OriginalTableFormat.ReadEncounterRows(ReadTable(member, readMember));
-    }
+    internal static IEnumerable<string[]> ReadRows(string member, Func<string, string, byte[]?> readMember) => OriginalTableFormat.ReadEncounterRows(ReadTable(member, readMember));
 
-    private static byte[] ReadTable(string member, Func<string, string, byte[]?> readMember)
-    {
-        return readMember(Archive, member) ?? throw new FileNotFoundException($"Original encounter table '{member}' is missing.", member);
-    }
+    private static byte[] ReadTable(string member, Func<string, string, byte[]?> readMember) => readMember(Archive, member) ?? throw new FileNotFoundException($"Original encounter table '{member}' is missing.", member);
 }

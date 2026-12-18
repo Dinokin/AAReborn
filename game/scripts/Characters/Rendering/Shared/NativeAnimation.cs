@@ -28,8 +28,12 @@ internal static unsafe class NativeAnimation
     internal static bool DecodeZstd(ReadOnlySpan<byte> compressed, Span<byte> decoded)
     {
         fixed (byte* source = compressed)
-        fixed (byte* destination = decoded)
-            return Runtime->DecodeZstd(destination, decoded.Length, source, compressed.Length) == decoded.Length;
+        {
+            fixed (byte* destination = decoded)
+            {
+                return Runtime->DecodeZstd(destination, decoded.Length, source, compressed.Length) == decoded.Length;
+            }
+        }
     }
 
     internal static void Map(Frame[] frames)
@@ -131,11 +135,11 @@ internal static unsafe class NativeAnimation
     {
         private readonly int _active;
         private readonly byte[] _bytes;
+        private readonly Track[] _tracks;
+        private Playback? _lastSample;
         private Transform3D[] _poses;
         private Transform3D[]? _previousPoses;
         private Playback? _previousSample;
-        private readonly Track[] _tracks;
-        private Playback? _lastSample;
 
         internal Motion(byte[] motion, CharacterPose.Track[] tracks)
         {
@@ -175,6 +179,7 @@ internal static unsafe class NativeAnimation
                     (_poses, _previousPoses) = (_previousPoses, _poses);
 
                 _previousSample = _lastSample;
+
                 fixed (byte* bytes = _bytes)
                 {
                     fixed (Track* bindings = _tracks)

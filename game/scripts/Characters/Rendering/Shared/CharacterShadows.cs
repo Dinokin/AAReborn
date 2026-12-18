@@ -364,7 +364,7 @@ internal sealed partial class CharacterShadows : Node
                 caster.Mesh = sourceMesh.Mesh;
             }
 
-            bool hasDepthSurface = false;
+            var hasDepthSurface = false;
             bool isHead = sourceMesh.Name.ToString().EndsWith("_O_kao", StringComparison.Ordinal);
 
             for (int surface = 0, surfaceCount = sourceMesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)

@@ -6,10 +6,7 @@ internal sealed partial class JoltGarment
 {
     private const string Marker = "a01_J_SK_";
 
-    internal static bool IsSkirt(string name)
-    {
-        return name.Contains(Marker, StringComparison.Ordinal) || name.Contains("a01_N_SK_", StringComparison.Ordinal);
-    }
+    internal static bool IsSkirt(string name) => name.Contains(Marker, StringComparison.Ordinal) || name.Contains("a01_N_SK_", StringComparison.Ordinal);
 
     private Limb FindLimb(char side) => new(_rig.FindBone($"a01_J_Upleg{side}_010"), _rig.FindBone($"a01_J_Leg{side}_01"), _rig.FindBone($"a01_J_Foot{side}_01"));
 

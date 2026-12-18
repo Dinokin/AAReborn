@@ -358,9 +358,7 @@ internal static partial class CharacterModel
                         continue;
 
                     foreach (List<Action> updates in _paletteUpdates.Values)
-                    {
                         updates.RemoveAll(removed.Contains);
-                    }
                 }
             }
         }
@@ -371,6 +369,7 @@ internal static partial class CharacterModel
             float tanOpacity = cardFields[OriginalCardFields.TanOpacity] * PercentReciprocal;
 
             tanChanged |= _tanSlot != tanSlot || _tanOpacity != tanOpacity;
+
             if (tanChanged)
             {
                 _tanSlot = tanSlot;

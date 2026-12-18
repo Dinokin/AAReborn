@@ -14,7 +14,6 @@
 #include "surface.inl"
 #include "deformation.h"
 #include "garment_gpu.h"
-#include "hair_draw.inl"
 #include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -25,6 +24,7 @@ namespace aa
 {
     using point3 = motion_math::vector;
     using joint_matrix = motion_math::joint;
+
     struct surface_contact
     {
         point3 start;
@@ -43,8 +43,6 @@ namespace aa
     {
         uint64_t skeleton;
         joint_matrix frame;
-        joint_matrix head;
-        int scalp;
         int count;
     };
 
@@ -61,12 +59,12 @@ namespace aa
         if (!rig)
             return 0;
 
-        joint_matrix segment = input.head;
+        joint_matrix segment {};
         int last = -1;
         for (auto index = 0; index < input.count; ++index)
         {
             auto& binding = fit[index];
-            if (index >= input.scalp && binding.bone != last)
+            if (index == 0 || binding.bone != last)
             {
                 if (binding.bone < 0 || binding.bone >= rig->get_bone_count())
                     return 0;
@@ -85,33 +83,23 @@ namespace aa
 
     namespace
     {
-        enum class fiber_type : int32_t
-        {
-            cloth,
-            hair
-        };
-
         struct simulation_sheet : worker_job
         {
             garment_simulation simulation;
             std::vector<Float3> positions;
             std::unique_ptr<garment_gpu> gpu;
             std::vector<dynamic_draw> streams;
-            std::vector<hair_draw> hair_draws;
-            fiber_type fiber;
             surface_pose input;
             double elapsed = 0;
             bool pending = false;
 
-            simulation_sheet(const surface_pattern& pattern, const surface_pose& initial, fiber_type type) : worker_job {execute}, simulation(pattern, initial, type == fiber_type::hair ? surface_material::hair : surface_material::cloth), positions(pattern.count), fiber(type), input(initial) {}
+            simulation_sheet(const surface_pattern& pattern, const surface_pose& initial) : worker_job {execute}, simulation(pattern, initial), positions(pattern.count), input(initial) {}
 
             static void execute(worker_job* job)
             {
                 auto& sheet = *static_cast<simulation_sheet*>(job);
                 sheet.simulation.advance(sheet.input, sheet.elapsed, sheet.positions.data());
-                for (auto& draw : sheet.hair_draws)
-                    draw.deform(sheet.positions);
-                for (int i = 0; i < int(sheet.streams.size()); ++i)
+                for (auto i = 0; i < static_cast<int>(sheet.streams.size()); ++i)
                     aa_cloth_deform(&sheet.simulation, i, sheet.positions.data(), sheet.streams[i].output());
             }
         };
@@ -119,7 +107,7 @@ namespace aa
         #include "binding.h"
         #include "liquid.inl"
         #include "garment_fit.h"
-        #include "hair_fit.h"
+        #include "hair.inl"
         #include "secondary_fit.h"
 
         struct character_state
@@ -129,7 +117,7 @@ namespace aa
             simulation_modes modes;
             body_state body;
             garment_state garment;
-            hair_state hair;
+            std::unique_ptr<hair::chains> hair_chains;
             std::unique_ptr<liquid::world> liquid_world;
             slots<simulation_sheet> sheets;
             std::unique_ptr<secondary_world> contacts;
@@ -161,29 +149,14 @@ namespace aa
             return character ? character->sheets.find(id) : nullptr;
         }
 
-        handle create_sheet(handle actor, const surface_pattern& pattern, const surface_pose& initial, fiber_type type)
+        handle create_sheet(handle actor, const surface_pattern& pattern, const surface_pose& initial)
         {
             character_state* character = scene->actors.find(actor);
             if (!character || pattern.count <= 0 || pattern.index_count <= 0)
                 return 0;
 
-            return character->sheets.create(pattern, initial, type);
+            return character->sheets.create(pattern, initial);
         }
-
-        int bind_hair(handle actor, handle id, const surface_pattern& pattern, const hair_surface& surface)
-        {
-            simulation_sheet* sheet = lookup(actor, id);
-            if (!sheet || sheet->fiber != fiber_type::hair || sheet->pending || pattern.count != int(sheet->positions.size()) || !pattern.particles)
-                return -1;
-
-            hair_draw draw;
-            if (!draw.bind(pattern, surface))
-                return -1;
-
-            sheet->hair_draws.push_back(std::move(draw));
-            return int(sheet->hair_draws.size()) - 1;
-        }
-
 
         struct step_interval
         {
@@ -193,7 +166,7 @@ namespace aa
 
         void finish_sheet(simulation_sheet& sheet)
         {
-            if (sheet.pending && sheet.fiber == fiber_type::cloth)
+            if (sheet.pending)
                 jobs->finish(sheet);
         }
 
@@ -207,14 +180,14 @@ namespace aa
             sheet->input = pose;
             sheet->elapsed = interval.duration;
             if (interval.reset)
-                aa_hair_reset(&sheet->simulation, &pose);
+            {
+                sheet->simulation.previous = pose;
+                sheet->simulation.initial = true;
+            }
 
             sheet->pending = true;
-            sheet->particles = sheet->fiber == fiber_type::cloth ? sheet->simulation.render_count : 0;
-            if (sheet->fiber == fiber_type::cloth)
-                jobs->submit(*sheet);
-            else
-                simulation_sheet::execute(sheet);
+            sheet->particles = sheet->simulation.render_count;
+            jobs->submit(*sheet);
 
             return 1;
         }
@@ -267,7 +240,6 @@ namespace aa
 
         #include "deformation.inl"
         #include "garment.inl"
-        #include "hair.inl"
         #include "body.inl"
 
         void destroy_actor(handle actor)
@@ -297,7 +269,7 @@ namespace aa
                 case simulation_part::garment:
                     return garment_bind(actor, *character, input) ? 0 : -1;
                 case simulation_part::hair:
-                    return hair_bind(actor, *character, input) ? 0 : -1;
+                    return hair::bind(character->hair_chains, input) ? 0 : -1;
                 case simulation_part::liquid:
                     return liquid::bind(character->liquid_world, input) ? 0 : -1;
                 default:
@@ -325,7 +297,7 @@ namespace aa
                             return -1;
                         break;
                     case simulation_part::hair:
-                        if (!hair_change(actor, *character, change))
+                        if (!hair::change(character->hair_chains, change.action))
                             return -1;
                         break;
                     case simulation_part::garment:
@@ -364,10 +336,7 @@ namespace aa
                 if (!garment_step(frame.actor, character, frame, rig))
                     return false;
             }
-            else if (modes.running[int(simulation_part::hair)] && !hair_apply(frame.actor, character, frame))
-            {
-                return false;
-            }
+            else if (modes.running[static_cast<int>(simulation_part::hair)] && character.hair_chains && !character.hair_chains->apply(frame, rig)) { return false; }
 
             rig.publish();
             return true;
@@ -391,7 +360,7 @@ namespace aa
             if (!rig)
                 return false;
 
-            bool simulate_body = frame.rig == character.body_rig && character.modes.running[int(simulation_part::body)];
+            bool simulate_body = frame.rig == character.body_rig && character.modes.running[static_cast<int>(simulation_part::body)];
             if (simulate_body)
                 prime_body(character, frame, *rig);
 

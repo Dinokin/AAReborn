@@ -1,4 +1,5 @@
-﻿using Godot;
+﻿using AAReborn.Formats.Original.Models;
+using Godot;
 using static AAReborn.Characters.Rendering.Shared.NativeCharacter;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -6,7 +7,6 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed partial class JoltHair(CharacterSkeleton body)
 {
     private readonly List<HairLockModifier> _parts = [];
-    private readonly List<Replacement> _replacements = [];
     private ulong _bodyVersion;
     private bool _dirty = true;
     private bool? _enabled;
@@ -20,13 +20,13 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
             if (field == value)
                 return;
 
-            Restore();
             _dirty = true;
             _enabled = null;
             field = value;
         }
     }
 
+    internal BpsModel? Colliders { get; set; }
     internal CharacterSkeleton Body => body;
     internal bool Active => _running && _parts.Count > 0 && Runtime is not null && body.IsVisibleInTree();
 
@@ -44,9 +44,9 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         return false;
     }
 
-    internal void Attach(CharacterSkeleton rig, List<MeshInstance3D> meshes)
+    internal void Attach(CharacterSkeleton rig, BpsModel physics)
     {
-        var part = new HairLockModifier { Simulation = this, Rig = rig, Sources = meshes };
+        var part = new HairLockModifier { Simulation = this, Rig = rig, Physics = physics };
         _parts.Add(part);
         rig.AddChild(part);
         Refit();
@@ -95,7 +95,6 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         if (!_dirty)
             Runtime?.Change(Part.Hair, ActionKind.Release);
 
-        Restore();
         _dirty = true;
     }
 
@@ -118,8 +117,6 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         if (!enabled || !_dirty)
             return;
 
-        Restore();
-
         try
         {
             Bind();
@@ -129,7 +126,6 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         catch
         {
             Runtime.Change(Part.Hair, ActionKind.Release);
-            Restore();
 
             throw;
         }
@@ -138,9 +134,9 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
 
 internal sealed partial class HairLockModifier : Node
 {
+    internal BpsModel Physics = null!;
     internal CharacterSkeleton Rig = null!;
     internal JoltHair Simulation = null!;
-    internal List<MeshInstance3D> Sources = null!;
     internal ulong Version;
 
     public override void _Ready()

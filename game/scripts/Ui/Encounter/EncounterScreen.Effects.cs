@@ -124,7 +124,7 @@ public partial class EncounterScreen
         Transform3D local = targetModel.GlobalTransform.AffineInverse() * launch;
         Vector3 velocity = basis.Z * shot.Speed;
         LiquidAsset asset = emitter.Assets[Random.Shared.Next(emitter.Assets.Length)];
-        var effect = CharacterLiquidEffect.Launch(new(asset.Mesh, asset.Physics, emitter.Condom), targetModel, _liquidMember.Liquid, new(local, velocity, definition, OnLiquidHit));
+        var effect = CharacterLiquidEffect.Launch(new CharacterLiquidEffect.State(asset.Mesh, asset.Physics, emitter.Condom), targetModel, _liquidMember.Liquid, new CharacterLiquidEffect.Shot(local, velocity, definition, OnLiquidHit));
         targetModel.GetNode<Node3D>(CharacterLiquidState.EffectsName).AddChild(effect);
     }
 

@@ -158,6 +158,7 @@ public partial class LoadGameScreen : ClassMenuScreen
         _saveRecords.Clear();
         Refresh();
         List<ClassSaveSummary> records = await Task.Run(ClassSaveStore.Catalog);
+
         if (!IsInstanceValid(this) || !IsInsideTree())
             return;
 

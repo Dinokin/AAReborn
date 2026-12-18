@@ -22,7 +22,7 @@ namespace
             {
                 RID original = server->mesh_surface_get_vertex_buffer_rd_rid(source.get_rid(), surface);
                 RID ordered = server->mesh_surface_get_vertex_buffer_rd_rid(split.get_rid(), 0);
-                if (original.is_valid() && ordered.is_valid() && device->buffer_copy(original, ordered, 0, 0, uint32_t(bytes.size())) == OK)
+                if (original.is_valid() && ordered.is_valid() && device->buffer_copy(original, ordered, 0, 0, static_cast<uint32_t>(bytes.size())) == OK)
                 {
                     split.emit_changed();
                     return;
@@ -54,21 +54,5 @@ namespace
         }
     };
 
-    struct strand_joint
-    {
-        int bone, start, end;
-        Vector3 direction;
-        Basis rest, parent_inverse;
-        int root;
-    };
-
-    struct deformation
-    {
-        uint64_t sheet;
-        uint64_t rig;
-        const strand_joint* joints;
-        int count;
-    };
-
-    static_assert(sizeof(draw_stream) == 32 && sizeof(strand_joint) == 100 && sizeof(deformation) == 32);
+    static_assert(sizeof(draw_stream) == 32);
 }

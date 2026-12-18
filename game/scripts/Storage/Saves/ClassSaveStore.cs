@@ -12,12 +12,10 @@ namespace AAReborn.Storage.Saves;
 
 internal static class ClassSaveStore
 {
-    private static readonly Lock CatalogGate = new();
-    private static Dictionary<string, CatalogEntry> _catalog = [];
-    private sealed record CatalogEntry(byte[] Digest, ClassSaveSummary Summary);
-
     private const int MaxSaveBytes = 256 * 1024 * 1024;
     private const string Extension = ".sav";
+    private static readonly Lock CatalogGate = new();
+    private static Dictionary<string, CatalogEntry> _catalog = [];
     private static string Folder => Path.Combine(Assets.DataDirectory, "save", "class");
 
     internal static bool HasSaves()
@@ -39,6 +37,7 @@ internal static class ClassSaveStore
     {
         IInstallationFiles files = Assets.Files;
         string folder = Path.Combine(files.DataDirectory, "save", "class");
+
         lock (CatalogGate)
         {
             var records = new List<ClassSaveSummary>(_catalog.Count);
@@ -54,10 +53,12 @@ internal static class ClassSaveStore
                         continue;
 
                     using FileStream stream = files.OpenRead(path);
+
                     if (stream.Length > MaxSaveBytes)
                         continue;
 
-                    int length = (int)stream.Length;
+                    var length = (int)stream.Length;
+
                     if (buffer.Length < length)
                         buffer = GC.AllocateUninitializedArray<byte>(length);
 
@@ -83,7 +84,6 @@ internal static class ClassSaveStore
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
                 {
-                    continue;
                 }
             }
 
@@ -124,8 +124,6 @@ internal static class ClassSaveStore
         }
     }
 
-    internal readonly record struct Publication(Error Status, NativeClassState? State = null);
-
     internal static Task<Publication> WriteAsync(string id, byte[] snapshot, SaveExpectation expected, bool overwrite)
     {
         if (!ValidName(id))
@@ -145,6 +143,7 @@ internal static class ClassSaveStore
             try
             {
                 path = SavePath(files, id);
+
                 if (files.FileExists(path))
                 {
                     if (ReadPath(files, path, id) is null)
@@ -164,6 +163,7 @@ internal static class ClassSaveStore
             }
 
             NativeClassState state;
+
             try
             {
                 state = ClassSaveFile.Validate(snapshot, expected);
@@ -278,4 +278,7 @@ internal static class ClassSaveStore
     }
 
     private static bool IsUnlinkedSave(string path) => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) && !Assets.Files.IsLink(path);
+    private sealed record CatalogEntry(byte[] Digest, ClassSaveSummary Summary);
+
+    internal readonly record struct Publication(Error Status, NativeClassState? State = null);
 }

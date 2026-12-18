@@ -1,7 +1,7 @@
+using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using Godot;
 using static AAReborn.Characters.Rendering.Shared.CharacterPhysics;
-using AAReborn.Content.Original;
 using LiquidTailMode = AAReborn.Content.Original.OriginalEncounterCatalog.LiquidTailMode;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -11,17 +11,17 @@ internal partial class CharacterLiquidEffect : Node3D
     private const double MissLifetime = 3;
     private const int SupportedJointType = 0;
     private double _age;
+    private Binding[] _bindings = [];
     private Action? _hit;
     private CharacterLiquidState _owner = null!;
     private OriginalEncounterCatalog.LiquidEmitterDefinition _parameters = null!;
+    private Particle[] _particles = [];
     private CharacterPhysics _physics = null!;
     private CharacterRig _rig = null!;
     private State _state = null!;
+    private ulong _stream;
     private Node3D _target = null!;
     private Vector3 _velocity;
-    private Particle[] _particles = [];
-    private Binding[] _bindings = [];
-    private ulong _stream;
 
     internal static CharacterLiquidEffect Launch(State state, Node3D targetModel, CharacterLiquidState owner, Shot shot)
     {
@@ -47,6 +47,7 @@ internal partial class CharacterLiquidEffect : Node3D
     {
         _physics = _target.GetNode<CharacterPhysics>("CharacterPhysics");
         BpsModel model = _state.Physics;
+
         if (model.Bodies.Length == 0)
             return;
 
@@ -55,10 +56,12 @@ internal partial class CharacterLiquidEffect : Node3D
         _bindings = new Binding[bodies.Length];
         Transform3D world = GlobalTransform;
         Transform3D targetWorld = _target.GlobalTransform;
+
         for (var i = 0; i < bodies.Length; i++)
         {
             BpsBody definition = model.Bodies[i];
             int bone = _rig.Find(definition.Name);
+
             if (bone < 0)
                 throw new InvalidDataException($"Missing liquid bone {definition.Name}.");
 
@@ -66,6 +69,7 @@ internal partial class CharacterLiquidEffect : Node3D
             bodies[i] = LiquidBody.Create(definition, rest);
             _bindings[i] = new Binding(bone, definition.Local.AffineInverse(), rest.Basis.AxisLengths());
             ref readonly BodyState saved = ref _state.Bodies[i];
+
             if (_state.Initialized)
             {
                 _particles[i] = new Particle(Pose.From(targetWorld * saved.Pose), saved.Velocity, saved.Gravity, saved.AttachedBone is null ? 0 : 1, -1, default);
@@ -78,6 +82,7 @@ internal partial class CharacterLiquidEffect : Node3D
                 float pitch = Mathf.DegToRad((Random.Shared.NextSingle() * 2 - 1) * _parameters.PitchSpread);
                 Vector3 direction = _velocity.Rotated(world.Basis.Y.Normalized(), yaw).Rotated(world.Basis.X.Normalized(), pitch);
                 Transform3D initial = world * bodies[i].Rest.Transform;
+
                 if (_parameters.AttractStart)
                     initial.Origin = world.Origin;
 
@@ -87,9 +92,12 @@ internal partial class CharacterLiquidEffect : Node3D
 
         var links = new Link[model.Joints.Length];
         var count = 0;
+
         foreach (BpsJoint joint in model.Joints)
+        {
             if (joint.Type == SupportedJointType)
-                links[count++] = Link.Create(joint, bodies);
+                links[count++] = Link.Create(joint, bodies, joint.BodyAIndex, joint.BodyBIndex);
+        }
 
         Array.Resize(ref links, count);
         _stream = _physics.Launch(bodies, links, _particles);
@@ -109,6 +117,7 @@ internal partial class CharacterLiquidEffect : Node3D
     public override void _PhysicsProcess(double delta)
     {
         _age += delta;
+
         if (!_state.Active || (!_state.Stored && _age >= MissLifetime))
         {
             QueueFree();
@@ -121,13 +130,16 @@ internal partial class CharacterLiquidEffect : Node3D
 
         CharacterSkeleton skeleton = _physics.TargetSkeleton;
         Transform3D targetWorld = skeleton.GlobalTransform;
+
         for (var i = 0; i < _particles.Length; i++)
         {
             ref readonly BodyState saved = ref _state.Bodies[i];
+
             if (saved.AttachedBone is null)
                 continue;
 
             int bone = skeleton.FindBone(saved.AttachedBone);
+
             if (bone >= 0)
                 _particles[i].Transform = Pose.From(targetWorld * skeleton.GetBoneGlobalPose(bone) * saved.Attachment);
         }
@@ -135,12 +147,14 @@ internal partial class CharacterLiquidEffect : Node3D
         _physics.Synchronize(_stream, _particles);
         Transform3D targetInverse = _target.GlobalTransform.AffineInverse();
         Transform3D inverse = GlobalTransform.AffineInverse();
-        bool firstHit = false;
+        var firstHit = false;
+
         for (var i = 0; i < _particles.Length; i++)
         {
             ref Particle particle = ref _particles[i];
             ref BodyState saved = ref _state.Bodies[i];
             Transform3D world = particle.Transform.Transform;
+
             if (particle.Attached == 0 && particle.Contact >= 0)
             {
                 string bone = _physics.ContactBone(particle.Contact);
@@ -148,6 +162,7 @@ internal partial class CharacterLiquidEffect : Node3D
                 saved.AttachedBone = bone;
                 saved.Attachment = boneWorld.AffineInverse() * world;
                 particle.Attached = 1;
+
                 if (!_state.Stored)
                 {
                     _owner.RecordHit(_owner.ClassifyHit(bone, particle.ContactPoint));
@@ -159,11 +174,13 @@ internal partial class CharacterLiquidEffect : Node3D
             saved.Pose = targetInverse * world;
             saved.Velocity = particle.Velocity;
             saved.Gravity = particle.Gravity;
+
             if (_state.Physics.Bodies[i].Writeback)
                 WriteBone(i, inverse * world);
         }
 
         _state.Initialized = true;
+
         if (firstHit)
         {
             _owner.Add(_state);
@@ -176,6 +193,7 @@ internal partial class CharacterLiquidEffect : Node3D
         ref readonly Binding binding = ref _bindings[index];
         Transform3D pose = rigid * binding.Inverse;
         pose.Basis *= Basis.FromScale(binding.Scale);
+
         if (!_state.Physics.Bodies[index].CopyTranslation)
             pose.Origin = _rig.Skeleton.GetBoneGlobalPose(binding.Bone).Origin;
 
@@ -204,11 +222,11 @@ internal partial class CharacterLiquidEffect : Node3D
     internal sealed class State(XxModel mesh, BpsModel physics, bool condom)
     {
         internal readonly BodyState[] Bodies = new BodyState[physics.Bodies.Length];
-        internal bool Initialized;
         internal readonly bool Condom = condom;
         internal readonly XxModel Mesh = mesh;
         internal readonly BpsModel Physics = physics;
         internal bool Active = true;
+        internal bool Initialized;
         internal bool Stored;
     }
 }

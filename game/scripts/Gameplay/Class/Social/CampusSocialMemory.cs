@@ -752,9 +752,7 @@ internal sealed partial class CampusSocialStatus
         RemoveDate(seat);
 
         foreach (List<SeatActions> entries in _actions)
-        {
             entries.RemoveAll(entry => entry.CounterpartSeat == seat);
-        }
 
         foreach (List<Agreement> entries in _agreements)
             entries.RemoveAll(entry => entry.CounterpartSeat == seat);
@@ -884,9 +882,7 @@ internal sealed partial class CampusSocialStatus
         if ((historyPolicy & HistoryPolicy.UnionSeats) != HistoryPolicy.None && events.Count != 0)
         {
             for (var index = 0; index < events.Count; index++)
-            {
                 events[index] = events[index] with { Seats = events[index].Seats.Union(tuple).ToArray() };
-            }
         }
         else
         {

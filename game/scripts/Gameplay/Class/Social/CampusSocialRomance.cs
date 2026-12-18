@@ -270,9 +270,7 @@ internal sealed partial class CampusSocialState
         //519D30 records all remaining outgoing dates after effects, then clears
         //both date vectors. Its caller ages the new history after this phase.
         foreach (int missedPartnerSeat in dateOwner.Status.OutgoingDates)
-        {
             dateOwner.Status.RecordEvent(missedDateEvent, missedDateValue, dateOwner.Seat, missedPartnerSeat);
-        }
 
         dateOwner.Status.ClearDates();
     }

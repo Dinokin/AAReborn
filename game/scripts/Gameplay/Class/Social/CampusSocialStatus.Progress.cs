@@ -26,9 +26,7 @@ internal sealed partial class CampusSocialStatus
         for (var vector = 0; vector < _roomRequests.Length; vector++)
         {
             foreach (RoomRequestProgress request in saved.RoomRequests[vector])
-            {
                 _roomRequests[vector].Add(new RoomRequest(request.FulfillmentState, request.CounterpartSeat, request.AboutSeat, request.ActionGroupIndex, request.MeetingRoom, (int)request.Action));
-            }
         }
 
         if (saved.FixedCounters is { } fixedCounters)

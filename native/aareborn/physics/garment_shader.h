@@ -1,6 +1,6 @@
 #pragma once
 
-constexpr const char *garment_shader = R"GLSL(
+constexpr auto garment_shader = R"GLSL(
 #version 450
 layout(local_size_x = 64) in;
 

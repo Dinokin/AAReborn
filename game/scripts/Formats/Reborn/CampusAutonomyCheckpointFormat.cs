@@ -6,7 +6,6 @@ using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using Godot;
 using static AAReborn.Formats.Reborn.CampusSnapshotFormat;
-using Autonomy = AAReborn.Gameplay.Actions.CampusAutonomy;
 
 namespace AAReborn.Formats.Reborn;
 

@@ -80,7 +80,7 @@ internal sealed partial class AauCardMetadata
         uint checksum = RosterCard.PngChecksum(contents[TagBytes..]);
         writer.Write(checksum);
 
-        byte[] compressed = GD.Compress(payload, FileAccess.CompressionMode.Zstd);
+        byte[] compressed = payload.Compress(FileAccess.CompressionMode.Zstd);
 
         if (compressed.Length == 0)
             throw new InvalidDataException("Could not compress embedded character assets.");

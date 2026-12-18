@@ -75,7 +75,7 @@ struct region_layers
 struct part_motion
 {
     secondary_fit fit {};
-    aa::handle handle = 0;
+    handle handle = 0;
     secondary* simulation = nullptr;
     Float3 offset {0, 0, 0};
     uint64_t frame = UINT64_MAX;
