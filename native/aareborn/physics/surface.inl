@@ -10,7 +10,6 @@
 #include <Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h>
 #include <array>
 #include <cmath>
-#include <bitset>
 #include "surface_step.h"
 
 
@@ -62,32 +61,17 @@ namespace
     template <uint Buckets>
     struct layers final : BroadPhaseLayerInterface, ObjectVsBroadPhaseLayerFilter, ObjectLayerPairFilter
     {
-        uint GetNumBroadPhaseLayers() const override
-        {
-            return Buckets;
-        }
+        uint GetNumBroadPhaseLayers() const override { return Buckets; }
 
-        BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer layer) const override
-        {
-            return BroadPhaseLayer(static_cast<uint8>(layer % Buckets));
-        }
+        BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer layer) const override { return BroadPhaseLayer(static_cast<uint8>(layer % Buckets)); }
 
         #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
-        const char* GetBroadPhaseLayerName(BroadPhaseLayer) const override
-        {
-            return Buckets == 1 ? "Garment" : "Secondary";
-        }
+        const char* GetBroadPhaseLayerName(BroadPhaseLayer) const override { return Buckets == 1 ? "Garment" : "Secondary"; }
         #endif
 
-        bool ShouldCollide(ObjectLayer layer, BroadPhaseLayer bucket) const override
-        {
-            return GetBroadPhaseLayer(layer) == bucket;
-        }
+        bool ShouldCollide(ObjectLayer layer, BroadPhaseLayer bucket) const override { return GetBroadPhaseLayer(layer) == bucket; }
 
-        bool ShouldCollide(ObjectLayer cloth, ObjectLayer collider) const override
-        {
-            return cloth == collider;
-        }
+        bool ShouldCollide(ObjectLayer cloth, ObjectLayer collider) const override { return cloth == collider; }
     };
 
     // CustomUpdate queries the entire broad phase. Keep each surface and its scratch
@@ -599,5 +583,3 @@ static inline void aa_cloth_deform(garment_simulation* garment, int index, const
             *directions++ = pack(tangent, binding.sign);
     }
 }
-
-#include "secondary.inl"

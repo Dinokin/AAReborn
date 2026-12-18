@@ -4,7 +4,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal partial class CharacterPhysics : Node3D
 {
-    internal JoltBody Secondary { get; } = new() { Name = "SecondaryMotion" };
+    internal TtyBody Secondary { get; } = new() { Name = "SecondaryMotion" };
     internal JoltHair Hair { get; set; } = null!;
     internal JoltGarment? Cloth { get; set; }
 
@@ -48,9 +48,6 @@ internal partial class CharacterPhysics : Node3D
 
         if (_streams > 0)
             FitTargets();
-
-        if (Secondary.IsNodeReady() && Secondary.GetParent() is CharacterSkeleton rig && rig.IsVisibleInTree())
-            Secondary.Runtime?.Change(NativeCharacter.Part.Body, NativeCharacter.ActionKind.Prime);
     }
 
     internal void ApplyWind(Vector3 direction, float strength)

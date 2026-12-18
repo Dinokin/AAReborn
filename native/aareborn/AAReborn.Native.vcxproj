@@ -56,7 +56,6 @@
         <ClInclude Include="physics\liquid.inl"/>
         <ClInclude Include="physics\math.h"/>
         <ClInclude Include="physics\secondary.inl"/>
-        <ClInclude Include="physics\secondary_fit.h"/>
         <ClInclude Include="physics\slots.h"/>
         <ClInclude Include="rig.h"/>
         <ClInclude Include="hierarchy.h"/>

@@ -1,155 +1,328 @@
 #pragma once
-#include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
-namespace
+namespace tty
 {
-    // Four contact bodies per actor, with space for a staged replacement.
-    constexpr auto secondary_capacity = 16;
-    constexpr uint secondary_buckets = 16;
+    constexpr size_t chest_chains = 4;
+    constexpr size_t glute_samples = 5;
 
-    struct secondary_world
+    enum class operation : int32_t
     {
-        PhysicsSystem physics;
-        TempAllocatorImpl scratch {sizeof(Mat44)};
-        std::bitset<secondary_capacity> used;
-        int insertions = 0;
+        fit = 0,
+        advance = 1,
+        mask = 2
+    };
 
-        secondary_world()
+    enum class pose_mode : uint8_t
+    {
+        spring = 0,
+        anchor = 1,
+        rest = 2
+    };
+
+    enum class response : uint8_t
+    {
+        combined = 0,
+        rotation = 1,
+        translation = 2
+    };
+
+    struct parameters
+    {
+        Vector3 upper, lower, upper_angles, lower_angles, angles, translation, scale;
+        float gain, motion_limit_squared, unused_23, gravity, drag, unused_26, unused_27;
+        float stiffness, unused_29, radial_damping, mass;
+        float positive_depth, negative_depth, negative_side, positive_side;
+    };
+
+    struct chain
+    {
+        Transform3D anchor, output;
+        parameters spring;
+        int32_t bone, parent, source, reference, has_anchor, has_output, mirrored, animated_root, side;
+        pose_mode mode;
+        response axes;
+        uint8_t suppress_positive;
+        float translation, upward, rotation, correction, tip_depth;
+        int32_t limb_start, limb_end, contact_tip;
+    };
+
+    struct binding
+    {
+        const chain* chains;
+        int32_t count, mask;
+        parameters animated;
+    };
+
+    struct tick
+    {
+        Transform3D world;
+        double seconds;
+    };
+
+    static_assert(sizeof(parameters) == 144 && offsetof(parameters, mass) == 124);
+    static_assert(sizeof(chain) == 312 && offsetof(chain, translation) == 280);
+    static_assert(sizeof(binding) == 160 && sizeof(tick) == 56);
+
+    struct sample
+    {
+        double time;
+        Vector3 origin;
+    };
+
+    struct spring_state
+    {
+        Vector3 displacement, velocity, contact_direction;
+        float clearance = 0;
+        float pressure = 0;
+        double time = 0;
+        std::vector<sample> history;
+
+        void reset()
         {
-            static layers<secondary_buckets> layers;
-            physics.Init(secondary_capacity, 1, 64, 64, layers, layers, layers);
+            displacement = {};
+            velocity = {};
+            contact_direction = {};
+            pressure = 0;
+            history.clear();
+            time = 0;
         }
-    };
 
-    struct secondary_fit
-    {
-        float radius, depth, support, flexibility;
-        bool chest = false;
-    };
-
-    struct secondary_frame
-    {
-        Float3 center;
-        Float4 rotation;
-        Float3 contact;
-        float radius;
-
-        Mat44 matrix() const { return Mat44::sRotationTranslation(Quat(rotation), Vec3(center)); }
-    };
-
-    struct secondary
-    {
-        secondary_world& owner;
-        secondary_frame previous;
-        Body* moving;
-        BodyID contact;
-        ObjectLayer layer;
-
-        secondary(secondary_world& world, const secondary_fit& fit, const secondary_frame& pose, ObjectLayer slot) : owner(world), previous(pose), layer(slot)
+        Vector3 delay(Vector3 origin, bool glute)
         {
-            owner.used.set(layer);
-            JPH::Ref<surface_settings> surface = new surface_settings();
-            surface->mInvBindMatrices.emplace_back(0, Mat44::sIdentity());
-            constexpr float density_kg = 980;
-            float mass = density_kg * 2 * fit.radius * fit.radius * fit.depth;
-            float freedom = fit.radius * (0.36f - 0.21f * fit.support) * fit.flexibility;
-            constexpr uint iterations = 3;
-            constexpr auto gravity = 9.81f;
-            float sag = freedom * 0.30f;
-            float compliance = sag / (mass * gravity);
-            float volume_compliance = 0;
-            float damping = (14 + 12 * fit.support) / fit.flexibility;
-            float gravity_factor = 1;
-            if (fit.chest)
+            constexpr auto delay_seconds = .035;
+            double target = time - delay_seconds;
+            if (glute && history.size() == glute_samples)
+                history.erase(history.begin());
+
+            history.push_back({time, origin});
+            if (!glute)
+                while (history.size() > 2 && history[1].time <= target)
+                    history.erase(history.begin());
+
+            if (history.size() == 1 || ((!glute || history.size() < glute_samples) && target <= history.front().time))
+                return history.front().origin;
+
+            size_t next = history.size() - 1;
+            while (next > 1 && history[next - 1].time >= target)
+                --next;
+
+            const auto& older = history[next - 1];
+            const auto& newer = history[next];
+            return older.origin.lerp(newer.origin, static_cast<float>((target - older.time) / (newer.time - older.time)));
+        }
+
+        struct contact_frame
+        {
+            const Basis& anchor;
+            const Basis& world;
+        };
+
+        // DEVIATION: TTY had no limb contact. Filter compression along the initial normal to avoid tangential impulses.
+        void contact(const chain& c, AACharacterRig& rig, contact_frame frame, float dt)
+        {
+            constexpr float thigh_ratio = .21f;
+            constexpr float arm_ratio = .16f;
+            constexpr float tip_radius = .25f;
+            constexpr float resting_gap = .07f;
+            constexpr float half_pressure = .12f;
+            constexpr float response_rate = 24;
+            constexpr float glute_travel = .24f;
+            constexpr float chest_travel = .045f;
+            Vector3 start = rig.get_bone_global_pose(c.limb_start).origin;
+            Vector3 segment = rig.get_bone_global_pose(c.limb_end).origin - start;
+            Vector3 tip = rig.get_bone_global_pose(c.contact_tip).origin;
+            float length_squared = segment.length_squared();
+            float fraction = length_squared > 0 ? std::clamp(segment.dot(tip - start) / length_squared, 0.f, 1.f) : 0;
+            Vector3 offset = start + segment * fraction - tip;
+            float gap = offset.length() - std::sqrt(length_squared) * (c.side ? thigh_ratio : arm_ratio) - tip_radius;
+            if (contact_direction.is_zero_approx())
             {
-                // Three fixed base vertices leave just the tip free. A rigid volume locks its depth.
-                float frequency = (3.4f + 1.6f * fit.support) / fit.flexibility;
-                float omega = Math::TAU * frequency;
-                float area_gradient = 4 * fit.radius * fit.radius;
-                compliance = iterations / (mass * omega * omega);
-                volume_compliance = compliance * area_gradient * area_gradient;
-                damping = 0.5f * omega;
-                gravity_factor = std::min(1.f, sag * omega * omega / gravity);
+                if (Math::is_zero_approx(frame.anchor.determinant()))
+                    return;
+
+                contact_direction = frame.anchor.inverse().xform(frame.world.xform(offset)).normalized();
+                clearance = std::max(0.f, resting_gap - gap);
             }
-            auto add = [&](Float3 rest, float limit)
-            {
-                auto index = static_cast<uint>(surface->mVertices.size());
-                surface->mVertices.emplace_back(rest, Float3(0, 0, 0), limit > 0 ? 1 / mass : 0);
-                surface->mSkinnedConstraints.emplace_back(index, limit, FLT_MAX, 0);
-                surface->mSkinnedConstraints.back().mWeights[0] = surface_settings::SkinWeight(0, 1);
-            };
 
-            add(Float3(0, 0, 0), freedom);
-            add(Float3(-fit.radius, -fit.radius, -fit.depth), 0);
-            add(Float3(fit.radius, -fit.radius, -fit.depth), 0);
-            add(Float3(0, fit.radius, -fit.depth), 0);
-            surface->AddFace(surface_settings::Face(0, 1, 2));
-            surface->AddFace(surface_settings::Face(0, 2, 3));
-            surface->AddFace(surface_settings::Face(0, 3, 1));
-            surface->AddFace(surface_settings::Face(1, 3, 2));
-            surface->mVolumeConstraints.emplace_back(0, 2, 1, 3, volume_compliance);
-            surface->CalculateVolumeConstraintVolumes();
-            for (uint i = 1; i <= 3; ++i)
-                surface->mEdgeConstraints.emplace_back(0, i, compliance);
-
-            surface->CalculateEdgeLengths();
-            surface->Optimize();
-            SoftBodyCreationSettings settings(surface, RVec3::sZero(), Quat::sIdentity(), layer);
-            settings.mUpdatePosition = false;
-            settings.mAllowSleeping = false;
-            settings.mNumIterations = iterations;
-            settings.mLinearDamping = damping;
-            settings.mGravityFactor = gravity_factor;
-            settings.mVertexRadius = 0.002f;
-            auto& bodies = owner.physics.GetBodyInterface();
-            moving = bodies.CreateSoftBodyWithoutID(settings);
-            Mat44 anchor = previous.matrix();
-            soft().SkinVertices(Mat44::sIdentity(), &anchor, 1, true, owner.scratch);
-            if (previous.radius > 0)
+            if (gap + clearance >= 0 && Math::is_zero_approx(pressure))
             {
-                // CustomUpdate bypasses the normal broad-phase rebuild. Reclaim retired
-                // tree nodes before repeated visibility changes exhaust Jolt's node pool.
-                if (++owner.insertions == secondary_capacity / 2)
+                pressure = 0;
+                return;
+            }
+
+            float compression = std::max(0.f, -gap - clearance);
+            float target = (c.side ? glute_travel : chest_travel) * compression / (compression + half_pressure);
+            pressure += (target - pressure) * (1 - std::exp(-dt * response_rate));
+        }
+
+        void solve(const parameters& p, float dt, float mass, Vector3 acceleration)
+        {
+            // Compensate Jolt's implicit damping to preserve the TTY step at normal frame rates.
+            constexpr float stability_margin = .95f;
+            float gain = 1;
+            float drag = p.drag;
+            float resistance = (drag + p.stiffness * dt) * dt;
+            if (resistance < stability_margin * mass)
+            {
+                gain = 1 / (1 - resistance / mass);
+                acceleration += velocity * (p.stiffness * dt / mass);
+            }
+            else if (drag * dt < stability_margin * mass)
+            {
+                gain = 1 / (1 - drag * dt / mass);
+                drag = std::max(0.f, drag - p.stiffness * dt);
+            }
+
+            velocity += acceleration * (dt * gain);
+            // Independent translational axes need only Jolt's spring constraint, without a physics world per joint.
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                if (p.lower[axis] == p.upper[axis])
                 {
-                    owner.physics.OptimizeBroadPhase();
-                    owner.insertions = 0;
+                    velocity[axis] = 0;
+                    displacement[axis] = p.lower[axis];
+                    continue;
                 }
 
-                BodyCreationSettings sphere(new SphereShape(previous.radius), Vec3(previous.contact), Quat::sIdentity(), EMotionType::Kinematic, layer);
-                contact = bodies.CreateAndAddBody(sphere, EActivation::DontActivate);
+                if (p.stiffness > 0)
+                {
+                    JPH::SpringPart spring;
+                    float effective_mass;
+                    spring.CalculateSpringPropertiesWithStiffnessAndDamping(dt, 1 / mass, 0, displacement[axis], p.stiffness * gain, drag * gain, effective_mass);
+                    velocity[axis] -= (velocity[axis] + spring.GetBias(0)) * (effective_mass / mass);
+                }
+
+                float position = displacement[axis] + velocity[axis] * dt;
+                displacement[axis] = std::clamp(position, p.lower[axis], p.upper[axis]);
+                if (position != displacement[axis])
+                    velocity[axis] = 0;
             }
         }
 
-        SoftBodyMotionProperties& soft() { return *static_cast<SoftBodyMotionProperties*>(moving->GetMotionProperties()); }
-
-        ~secondary()
+        void advance(const Transform3D& anchor, const parameters& p, double seconds, bool glute)
         {
-            auto& bodies = owner.physics.GetBodyInterface();
-            if (!contact.IsInvalid())
+            constexpr auto particle_mass_scale = .5f;
+            float mass = p.mass * particle_mass_scale;
+            if (mass <= 0 || !anchor.is_finite() || Math::is_zero_approx(anchor.basis.determinant()))
+                return;
+
+            time += seconds;
+            auto dt = static_cast<float>(seconds);
+            Vector3 motion = delay(anchor.origin, glute) - anchor.origin;
+            Vector3 force = Vector3(0, p.gravity, 0) + motion.limit_length(std::sqrt(std::max(0.f, p.motion_limit_squared))) * (p.gain / mass);
+            Vector3 acceleration = anchor.basis.inverse().xform(force);
+            acceleration -= contact_direction * (pressure * p.stiffness / mass);
+            if (!displacement.is_zero_approx())
             {
-                bodies.RemoveBody(contact);
-                bodies.DestroyBody(contact);
+                Vector3 radial = displacement.normalized();
+                acceleration -= radial * (velocity.dot(radial) * p.radial_damping / mass);
             }
-            bodies.DestroyBodyWithoutID(moving);
-            owner.used.reset(layer);
+
+            solve(p, dt, mass, acceleration);
         }
 
-        void advance(const secondary_frame& pose, double elapsed, Float3& offset)
+        float angle(const parameters& p, Vector3::Axis axis, Vector3::Axis rotation_axis) const
         {
-            auto steps = static_cast<int>(std::ceil(static_cast<float>(elapsed / max_step)));
-            for (auto step = 1; step <= steps; ++step)
+            bool negative = displacement[axis] < 0;
+            float limit = negative ? p.lower[axis] : p.upper[axis];
+            return limit == 0 ? 0 : displacement[axis] / limit * (negative ? p.lower_angles[rotation_axis] : p.upper_angles[rotation_axis]);
+        }
+
+        void evaluate(const chain& c, const parameters& p, const Transform3D& anchor, Transform3D& pose) const
+        {
+            Vector3 scale = p.scale;
+            if (c.axes != response::rotation)
             {
-                float t = static_cast<float>(step) / steps;
-                auto dt = static_cast<float>(elapsed / steps);
-                Mat44 anchor = Mat44::sRotationTranslation(Quat(previous.rotation).SLERP(Quat(pose.rotation), t), interpolate(Vec3(previous.center), Vec3(pose.center), t));
-                if (!contact.IsInvalid())
-                    owner.physics.GetBodyInterface().SetPosition(contact, interpolate(Vec3(previous.contact), Vec3(pose.contact), t), EActivation::DontActivate);
-                soft().SkinVertices(Mat44::sIdentity(), &anchor, 1, false, owner.scratch);
-                soft().CustomUpdate(dt, *moving, owner.physics);
+                Vector3 offset = displacement * c.translation;
+                if (displacement.y > 0)
+                    offset.y = displacement.y * c.upward;
+
+                pose.origin = anchor.xform(offset);
+                bool positive = offset.z > 0;
+                float limit = positive ? p.upper.z : p.lower.z;
+                float ratio = limit == 0 ? 0 : offset.z / limit;
+                float xy = Math::lerp(1.f, positive ? p.positive_side : p.negative_side, ratio);
+                float z = Math::lerp(1.f, positive ? p.positive_depth : p.negative_depth, ratio);
+                scale *= Vector3(xy, xy, z);
             }
-            Vec3 point = soft().GetVertices()[0].mPosition;
-            (pose.matrix().InversedRotationTranslation() * point).StoreFloat3(&offset);
-            previous = pose;
+
+            if (c.axes != response::translation)
+            {
+                float pitch = -angle(p, Vector3::AXIS_Y, Vector3::AXIS_X) * c.rotation;
+                float yaw = angle(p, Vector3::AXIS_X, Vector3::AXIS_Y) * c.rotation;
+                pose.basis *= Basis(Vector3(0, 1, 0), yaw) * Basis(Vector3(1, 0, 0), pitch);
+            }
+
+            pose.basis = pose.basis.scaled_local(scale);
+        }
+    };
+
+    struct state
+    {
+        std::vector<chain> chains;
+        std::vector<spring_state> springs;
+        parameters animated {};
+        int mask = 0;
+        double fraction = 0;
+
+        void reset()
+        {
+            fraction = 0;
+            for (auto& spring : springs)
+                spring.reset();
+        }
+
+        bool fit(const binding& input, const AACharacterRig& rig)
+        {
+            constexpr auto max_chains = 12;
+            if (input.count < 0 || input.count > max_chains || (input.count && !input.chains))
+                return false;
+
+            int count = rig.get_bone_count();
+            for (auto i = 0; i < input.count; ++i)
+            {
+                const auto& c = input.chains[i];
+                if (c.bone < 0 || c.bone >= count || c.parent >= count || c.reference >= count)
+                    return false;
+                if (c.contact_tip >= 0 && (c.contact_tip >= count || c.limb_start < 0 || c.limb_start >= count || c.limb_end < 0 || c.limb_end >= count))
+                    return false;
+                if (c.source < 0 || c.source > i || i - c.source >= static_cast<int>(chest_chains) || (c.source != i && c.source != input.chains[i - 1].source))
+                    return false;
+            }
+
+            chains.clear();
+            if (input.count)
+                chains.assign(input.chains, input.chains + input.count);
+
+            springs.resize(chains.size());
+            animated = input.animated;
+            mask = input.mask;
+            reset();
+            for (size_t index = 0; index < chains.size(); ++index)
+            {
+                auto& c = chains[index];
+                if (c.source == static_cast<int>(index))
+                    springs[index].history.reserve(glute_samples);
+
+                if (c.side)
+                    continue;
+
+                const auto& p = chains[c.source].spring;
+                Vector3 translation = p.translation;
+                Vector3 angles = p.angles;
+                if (c.mirrored)
+                {
+                    translation.x = -translation.x;
+                    angles.y = -angles.y;
+                }
+
+                c.anchor.origin += translation;
+                c.output.origin += translation;
+                if (c.mode == pose_mode::spring)
+                    c.output.basis *= Basis::from_euler(angles);
+            }
+
+            return true;
         }
     };
 }

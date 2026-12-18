@@ -599,8 +599,6 @@ bool garment_change(handle actor, character_state& character, const simulation_c
         case change_action::invalidate:
             state.dirty = true;
             return true;
-        case change_action::prime:
-            return false;
     }
 
     return false;

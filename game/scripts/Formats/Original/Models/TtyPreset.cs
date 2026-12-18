@@ -1,0 +1,137 @@
+﻿using System.Text;
+
+namespace AAReborn.Formats.Original.Models;
+
+internal sealed record TtyPreset(string[,][] Names, Dictionary<int, TtyPreset.Preset> Presets)
+{
+    private const int SideCount = 2;
+    private const uint PresetVersion = 6;
+    private const int MaximumChainBones = 64;
+    private const int MaximumPresets = 64;
+    private const int MaximumGroups = 5;
+    internal const int GroupValueCount = 36;
+
+    internal static TtyPreset? Decode(byte[] presetBytes, int chainCount)
+    {
+        using var stream = new MemoryStream(presetBytes, false);
+        using var reader = new BinaryReader(stream);
+
+        if (reader.ReadUInt32() != PresetVersion || reader.ReadByte() != chainCount)
+            return null;
+
+        byte[] chainCounts = reader.ReadBytes(chainCount);
+
+        if (chainCounts.Length != chainCount || chainCounts.Any(chainBoneCount => chainBoneCount is 0 or > MaximumChainBones))
+            return null;
+
+        var names = new string[SideCount, chainCount][];
+
+        for (var side = 0; side < SideCount; side++)
+        {
+            for (var chain = 0; chain < chainCount; chain++)
+            {
+                var frames = new string[chainCounts[chain]];
+
+                for (var frameNameIndex = 0; frameNameIndex < frames.Length; frameNameIndex++)
+                    frames[frameNameIndex] = ReadName(reader);
+
+                names[side, chain] = frames;
+            }
+        }
+
+        int presetCount = reader.ReadUInt16();
+
+        if (presetCount > MaximumPresets)
+            return null;
+
+        var presets = new Dictionary<int, Preset>(presetCount);
+
+        for (var preset = 0; preset < presetCount; preset++)
+        {
+            int presetId = reader.ReadUInt16();
+            SkipName(reader);
+            reader.ReadUInt32();
+            // Native 0x5B47A0 uses the per-chain solver when this mode byte is zero.
+            bool perChain = reader.ReadByte() == 0;
+            int groupCount = reader.ReadByte();
+            reader.ReadUInt32();
+
+            if (groupCount < chainCount || groupCount > MaximumGroups)
+                return null;
+
+            var groups = new Group[groupCount];
+
+            for (var group = 0; group < groupCount; group++)
+                groups[group] = ReadGroup(reader);
+
+            reader.ReadByte();
+            var parsedPreset = new Preset(perChain, groups);
+            presets.TryAdd(presetId, parsedPreset);
+        }
+
+        return new TtyPreset(names, presets);
+    }
+
+    private static string ReadName(BinaryReader reader)
+    {
+        byte nameByteCount = reader.ReadByte();
+        byte[] nameBytes = reader.ReadBytes(nameByteCount);
+
+        if (nameBytes.Length != nameByteCount)
+            throw new EndOfStreamException();
+
+        for (var byteIndex = 0; byteIndex < nameBytes.Length; byteIndex++)
+            nameBytes[byteIndex] ^= byte.MaxValue;
+
+        return Encoding.ASCII.GetString(nameBytes.AsSpan().TrimEnd((byte)0));
+    }
+
+    private static void SkipName(BinaryReader reader)
+    {
+        Stream presetStream = reader.BaseStream;
+        long nameByteCount = reader.ReadByte();
+        presetStream.Seek(nameByteCount, SeekOrigin.Current);
+    }
+
+    private static Group ReadGroup(BinaryReader reader)
+    {
+        var parameters = new float[GroupValueCount];
+
+        for (var parameterIndex = 0; parameterIndex < parameters.Length; parameterIndex++)
+            parameters[parameterIndex] = reader.ReadSingle();
+
+        bool correctRotation = reader.ReadByte() != 0;
+        float correctionGain = reader.ReadSingle();
+        bool suppressPositive = reader.ReadByte() != 0;
+        var poseMode = (PoseMode)reader.ReadByte();
+        byte anchor = reader.ReadByte();
+        byte outputHelperSlot = reader.ReadByte();
+        var response = (SpringResponse)reader.ReadByte();
+        float translation = reader.ReadSingle();
+        float rotation = reader.ReadSingle();
+        float upward = reader.ReadSingle();
+
+        if (parameters.Any(parameter => !float.IsFinite(parameter)) || !float.IsFinite(translation) || !float.IsFinite(upward) || !float.IsFinite(rotation) || !float.IsFinite(correctionGain) || parameters[0] < parameters[3] || parameters[1] < parameters[4] || parameters[2] < parameters[5])
+            throw new InvalidDataException("Invalid values in the TTY preset.");
+
+        return new Group(parameters, poseMode, response, translation, upward, rotation, anchor, outputHelperSlot, correctRotation, correctionGain, suppressPositive);
+    }
+
+    internal enum PoseMode : byte
+    {
+        Spring = 0,
+        Anchor = 1,
+        Rest = 2
+    }
+
+    internal enum SpringResponse : byte
+    {
+        Combined = 0,
+        RotationOnly = 1,
+        TranslationOnly = 2
+    }
+
+    internal sealed record Group(float[] Parameters, PoseMode Mode, SpringResponse Response, float Translation, float UpwardTranslation, float Rotation, byte Anchor, byte OutputHelperSlot, bool CorrectRotation, float CorrectionGain, bool SuppressPositiveCorrection);
+
+    internal sealed record Preset(bool PerChain, Group[] Groups);
+}

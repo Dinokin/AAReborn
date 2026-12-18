@@ -13,8 +13,7 @@ enum class change_action : int32_t
     suspend = 1,
     reset = 2,
     release = 3,
-    invalidate = 4,
-    prime = 5
+    invalidate = 4
 };
 
 struct binding_input
@@ -35,7 +34,6 @@ struct simulation_change
 struct simulation_modes
 {
     bool running[3] = {true, true, true};
-    bool prime = false;
 
     void apply(const simulation_change& change)
     {
@@ -44,9 +42,6 @@ struct simulation_modes
             case change_action::run:
             case change_action::suspend:
                 running[static_cast<int>(change.part)] = change.action == change_action::run;
-                break;
-            case change_action::prime:
-                prime = true;
                 break;
             case change_action::release:
             case change_action::reset:

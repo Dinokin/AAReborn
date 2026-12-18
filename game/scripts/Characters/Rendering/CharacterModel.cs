@@ -22,6 +22,7 @@ internal static partial class CharacterModel
     private const int FramePartNameOffset = 6;
     private const float ThumbnailHeadHeight = 18;
     private const int FigureCount = 3;
+    private const int ChestFieldBytes = 8;
     private const int HairPartCount = 4;
     private const int MaximumSize = 100;
     private const int SizeMidpoint = 50;
@@ -494,8 +495,19 @@ internal static partial class CharacterModel
                 CharacterBodyVisibility.InitializeBlood(bloodMeshes);
             }
 
-            if (!male)
-                physics.Secondary.SetChestSoftness((ChestSoftness)appearance[OriginalCardFields.ChestSoftness]);
+            bool clothedChest = slot != NakedFemaleOutfitSlot && (encounter is null && conversationClothing is null ? previewOutfit is not { BodyVariant: 0 } : (EncounterMotion.BodyVariant)bodyVariant is EncounterMotion.BodyVariant.Dressed or EncounterMotion.BodyVariant.Underwear);
+
+            if (!catalog && !male && figure < FigureCount)
+                FitSprings(appearance);
+
+            void FitSprings(ReadOnlySpan<byte> fields)
+            {
+                string preset = FormattableString.Invariant($"A00_00_00_{fields[OriginalCardFields.ChestSoftness]:D2}.tty");
+                var fit = new CharacterChestFit(RestPose(), figure, clothedChest, fields.Slice(OriginalCardFields.ChestSize, ChestFieldBytes));
+                byte[]? chestPreset = ReadModelBytes(Maker, preset, null, overrides);
+                byte[]? glutePreset = displayOutfit is { BodyVariant: (int)ClothingPreviewState.Naked } ? ReadModelBytes(Maker, "A00_01_00_00.tty", null, overrides) : null;
+                physics.Secondary.Configure(bodyRig.Skeleton, new TtyBody.Chest(fit, figure, fields[OriginalCardFields.ChestSize], clothedChest, chestPreset), RestPose(), glutePreset);
+            }
 
             bodyRig.Skeleton.AddChild(physics.Secondary);
 
@@ -968,8 +980,8 @@ internal static partial class CharacterModel
                         RefreshEditorAttachments();
                     }
 
-                    if (!male && changes.ChestFit)
-                        physics.Secondary.SetChestSoftness((ChestSoftness)updatedCardFields[OriginalCardFields.ChestSoftness]);
+                    if (!catalog && !male && figure < FigureCount && changes.ChestFit)
+                        FitSprings(updatedCardFields);
 
                     physics.Secondary.Refit();
                     physics.Hair.Refit();

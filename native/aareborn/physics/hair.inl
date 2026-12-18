@@ -329,7 +329,7 @@ namespace hair
             case change_action::run:
             case change_action::suspend:
                 return true;
-            case change_action::prime: default:
+            default:
                 return false;
         }
     }

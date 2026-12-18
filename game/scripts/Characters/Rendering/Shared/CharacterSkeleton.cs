@@ -7,7 +7,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 {
     private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
     private readonly List<string> _names = [];
-    private JoltBody? _body;
+    private TtyBody? _body;
     private JoltGarment? _garment;
 
     private JoltHair? _hair;
@@ -297,7 +297,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 
             switch (GetChild(index))
             {
-                case JoltBody body:
+                case TtyBody body:
                     _body = body;
 
                     continue;
@@ -347,7 +347,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
             return;
         }
 
-        _body?.Prepare();
         _garment?.Prepare();
         _hair?.Prepare(delta);
         runtime.Simulate(this, delta, _garment);

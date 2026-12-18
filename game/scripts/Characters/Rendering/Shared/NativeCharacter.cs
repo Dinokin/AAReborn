@@ -99,8 +99,7 @@ internal sealed unsafe class NativeCharacter
         Suspend = 1,
         Reset = 2,
         Release = 3,
-        Invalidate = 4,
-        Prime = 5
+        Invalidate = 4
     }
 
     [StructLayout(LayoutKind.Sequential)]
