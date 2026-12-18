@@ -59,7 +59,6 @@ internal partial class CharacterConversationAnimation : Node
         var animation = new CharacterConversationAnimation
         {
             Name = "ConversationAnimation",
-            // Authored motion drives fixed BPS anchors before BPS (0) and TTY (10).
             ProcessPhysicsPriority = PhysicsPriority,
             _timeline = playback.Previous?._timeline ?? new Timeline(playback.Motion, playback.Clip),
             _model = model,
@@ -428,7 +427,7 @@ internal partial class CharacterConversationAnimation : Node
 
         [ThreadStatic] private static Dictionary<string, WeakReference<MotionSamples>>? _motions;
 
-        private readonly Clip[] _clips = new Clip[CharacterPose.ClipCount];
+        private Clip[] Clips => _motion.Clips;
 
         private readonly MotionSamples _motion;
         private ClipPlaybackState _currentPlayback;
@@ -442,18 +441,7 @@ internal partial class CharacterConversationAnimation : Node
 
             _motion = BindMotion(animationBytes);
 
-            for (var clipSlot = 0; clipSlot < _clips.Length; clipSlot++)
-            {
-                CharacterPose.ClipFields native = CharacterPose.ReadClip(animationBytes, clipSlot);
-                (float duration, float startFrame, float endFrame) = native;
-
-                if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame) || duration < 0 || startFrame < 0 || endFrame < startFrame)
-                    throw new InvalidDataException("Invalid conversation XA clip range or duration.");
-
-                _clips[clipSlot] = new Clip(duration, startFrame, endFrame, native.LoopFlag == 1, native.LoopLimit, native.HasSuccessor, native.Successor, native.Reverse, native.FadeMilliseconds, (Easing)native.Easing);
-            }
-
-            Clip clip = _clips[initialClip];
+            Clip clip = Clips[initialClip];
             float frame = phaseSource is null ? clip.InitialFrame : Mathf.Lerp(clip.InitialFrame, clip.Reverse ? clip.StartFrame : clip.EndFrame, phaseSource.Progress);
             _currentPlayback = new ClipPlaybackState(initialClip, frame);
         }
@@ -468,7 +456,7 @@ internal partial class CharacterConversationAnimation : Node
         {
             get
             {
-                Clip clip = _clips[_currentPlayback.Clip];
+                Clip clip = Clips[_currentPlayback.Clip];
                 float span = clip.EndFrame - clip.StartFrame;
 
                 if (span <= 0)
@@ -497,11 +485,11 @@ internal partial class CharacterConversationAnimation : Node
             return motion;
         }
 
-        internal Vector2 FrameRange(int clip) => new(_clips[clip].StartFrame, _clips[clip].EndFrame);
+        internal Vector2 FrameRange(int clip) => new(Clips[clip].StartFrame, Clips[clip].EndFrame);
 
         internal void Seek(float frame)
         {
-            Clip clip = _clips[_currentPlayback.Clip];
+            Clip clip = Clips[_currentPlayback.Clip];
             _currentPlayback.Frame = Math.Clamp(frame, clip.StartFrame, clip.EndFrame);
         }
 
@@ -510,9 +498,9 @@ internal partial class CharacterConversationAnimation : Node
             if (!CharacterPose.IsClipIndex(clip) || _queued?.Clip == clip || (_queued is null && _currentPlayback.Clip == clip))
                 return false;
 
-            var requestedPlayback = new ClipPlaybackState(clip, _clips[clip].InitialFrame);
+            var requestedPlayback = new ClipPlaybackState(clip, Clips[clip].InitialFrame);
 
-            if (immediate || _clips[_currentPlayback.Clip].FadeMilliseconds == 0)
+            if (immediate || Clips[_currentPlayback.Clip].FadeMilliseconds == 0)
             {
                 _currentPlayback = requestedPlayback;
                 _queued = null;
@@ -537,7 +525,7 @@ internal partial class CharacterConversationAnimation : Node
                 AdvanceState(incoming, seconds, true);
                 _fadeElapsed += seconds * MillisecondsPerSecond;
 
-                if (_fadeElapsed >= _clips[_currentPlayback.Clip].FadeMilliseconds)
+                if (_fadeElapsed >= Clips[_currentPlayback.Clip].FadeMilliseconds)
                 {
                     _currentPlayback = incoming;
                     _queued = null;
@@ -545,13 +533,13 @@ internal partial class CharacterConversationAnimation : Node
             }
             else if (AdvanceState(_currentPlayback, seconds, false))
             {
-                SelectClip(_clips[_currentPlayback.Clip].NextClip);
+                SelectClip(Clips[_currentPlayback.Clip].NextClip);
             }
         }
 
         private bool AdvanceState(ClipPlaybackState playbackState, double seconds, bool fading)
         {
-            Clip clip = _clips[playbackState.Clip];
+            Clip clip = Clips[playbackState.Clip];
             float width = clip.EndFrame - clip.StartFrame;
 
             if (clip.Duration == 0 || width == 0)
@@ -596,10 +584,10 @@ internal partial class CharacterConversationAnimation : Node
 
             if (_queued is not null)
             {
-                var fadeFraction = (float)(_fadeElapsed / _clips[_currentPlayback.Clip].FadeMilliseconds);
+                var fadeFraction = (float)(_fadeElapsed / Clips[_currentPlayback.Clip].FadeMilliseconds);
                 crossfadeWeight = Mathf.Clamp(fadeFraction, 0, 1);
 
-                crossfadeWeight = _clips[_currentPlayback.Clip].Easing switch
+                crossfadeWeight = Clips[_currentPlayback.Clip].Easing switch
                 {
                     Easing.Linear => crossfadeWeight,
                     Easing.QuadraticIn => crossfadeWeight * crossfadeWeight,
@@ -644,10 +632,22 @@ internal partial class CharacterConversationAnimation : Node
         {
             internal MotionSamples(byte[] bytes)
             {
+                for (var clipSlot = 0; clipSlot < Clips.Length; clipSlot++)
+                {
+                    CharacterPose.ClipFields native = CharacterPose.ReadClip(bytes, clipSlot);
+                    (float duration, float startFrame, float endFrame) = native;
+
+                    if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame) || duration < 0 || startFrame < 0 || endFrame < startFrame)
+                        throw new InvalidDataException("Invalid conversation XA clip range or duration.");
+
+                    Clips[clipSlot] = new Clip(duration, startFrame, endFrame, native.LoopFlag == 1, native.LoopLimit, native.HasSuccessor, native.Successor, native.Reverse, native.FadeMilliseconds, (Easing)native.Easing);
+                }
+
                 Tracks = CharacterPose.ReadTracks(bytes, 0, "Invalid conversation XA track count.").ToArray();
                 Binding = new NativeAnimation.Motion(bytes, Tracks);
             }
 
+            internal Clip[] Clips { get; } = new Clip[CharacterPose.ClipCount];
             internal Track[] Tracks { get; }
             internal NativeAnimation.Motion Binding { get; }
         }

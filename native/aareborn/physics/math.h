@@ -42,23 +42,6 @@ namespace aa::motion_math
             return basis {*this * columns.x, *this * columns.y, *this * columns.z}.transposed();
         }
 
-        static basis pitch(float radians)
-        {
-            float s = std::sin(radians), c = std::cos(radians);
-            return {{1, 0, 0}, {0, c, -s}, {0, s, c}};
-        }
-
-        static basis yaw(float radians)
-        {
-            float s = std::sin(radians), c = std::cos(radians);
-            return {{c, 0, s}, {0, 1, 0}, {-s, 0, c}};
-        }
-
-        static basis roll(float radians)
-        {
-            float s = std::sin(radians), c = std::cos(radians);
-            return {{c, -s, 0}, {s, c, 0}, {0, 0, 1}};
-        }
     };
 
     struct joint

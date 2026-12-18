@@ -299,7 +299,6 @@ public partial class CampusScreen
         int lastChildIndex = GetChildCount() - 1;
         MoveChild(transition, lastChildIndex);
         _events.PresentResult();
-        _periodClock.ScheduledResultShown = true;
     }
 
     private bool HandleScheduledInput(InputEvent input)
@@ -377,7 +376,6 @@ public partial class CampusScreen
         ClearScheduledControls();
         _periodTransition?.QueueFree();
         _periodTransition = null;
-        _periodClock.ScheduledResultShown = false;
         RefreshHud();
 
         if (_skipClassEncounter is { } encounter)

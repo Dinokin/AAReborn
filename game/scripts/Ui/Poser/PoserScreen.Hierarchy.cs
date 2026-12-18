@@ -18,8 +18,6 @@ public partial class PoserScreen
     private int _step;
     private PoserItem CurrentItem => _selected!.Item;
 
-    private Node3D? VisualFor(Guid id) => _byId.GetValueOrDefault(id)?.Visual;
-
     private void FilterHierarchy(string search)
     {
         _hierarchyQuery = search.Trim();

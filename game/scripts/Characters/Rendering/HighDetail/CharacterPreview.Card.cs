@@ -63,8 +63,7 @@ public partial class CharacterPreview
         Node3D model = _model;
         int gazeIterations = _cardPortrait ? PortraitGazeIterations : CardSettleFrames;
 
-        // Native card export settles secondary motion for 100 iterations. Godot
-        // rigid bodies must run through real physics ticks, not direct callbacks.
+        // Native card export settles secondary motion for 100 iterations.
         for (var settleFrameIndex = 0; settleFrameIndex < CardSettleFrames; settleFrameIndex++)
         {
             GodotObject physicsFrameTree = GetTree();
@@ -86,9 +85,6 @@ public partial class CharacterPreview
 
         GodotObject processFrameTree = GetTree();
         await ToSignal(processFrameTree, SceneTree.SignalName.ProcessFrame);
-
-        foreach (RigidBody3D body in model.FindChildren("*", "RigidBody3D", true, false).OfType<RigidBody3D>())
-            body.Freeze = true;
 
         FreezeAnimation();
     }

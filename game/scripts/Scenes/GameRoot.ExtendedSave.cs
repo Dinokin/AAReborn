@@ -45,17 +45,34 @@ public partial class GameRoot
         Callable.From(ProcessPendingSaves).CallDeferred();
     }
 
-    private void ProcessPendingSaves()
+    private async void ProcessPendingSaves()
     {
-        _saveCallbackScheduled = false;
+        try
+        {
+            await ProcessSavesAsync();
+        }
+        finally
+        {
+            _saveCallbackScheduled = false;
+        }
+    }
 
+    private async Task ProcessSavesAsync()
+    {
         if (_pendingQuicksave is { } quicksave)
         {
             _pendingQuicksave = null;
 
             if (MatchesSaveMoment(quicksave) && CanSaveRequestedMoment(quicksave))
-                if (SaveClass(quicksave) == Error.Ok && _pendingAutosave is { } simultaneous && MatchesSaveMoment(simultaneous))
+            {
+                SaveRequest? simultaneous = _pendingAutosave;
+                Error result = await SaveClassAsync(quicksave);
+                if (!IsInstanceValid(this) || !IsInsideTree())
+                    return;
+
+                if (result == Error.Ok && simultaneous is not null && ReferenceEquals(_pendingAutosave, simultaneous) && MatchesSaveMoment(simultaneous))
                     _pendingAutosave = null;
+            }
         }
 
         if (_pendingAutosave is not { Period: { } period } autosave)
@@ -68,7 +85,7 @@ public partial class GameRoot
             return;
         }
 
-        if (CanSaveRequestedMoment(autosave) && SaveClass(autosave) != Error.Busy)
+        if (CanSaveRequestedMoment(autosave) && await SaveClassAsync(autosave) != Error.Busy && ReferenceEquals(_pendingAutosave, autosave))
             _pendingAutosave = null;
     }
 
@@ -89,38 +106,44 @@ public partial class GameRoot
         _overwriteSave = null;
     }
 
-    private void SaveBedroom()
+    private async void SaveBedroom()
     {
         if (_bedroom is { } bedroom)
-            SaveClass(new SaveRequest(bedroom, null, null, SaveTrigger.BedroomButton));
+            await SaveClassAsync(new SaveRequest(bedroom, null, null, SaveTrigger.BedroomButton));
     }
 
-    private void ConfirmSaveOverwrite()
+    private async void ConfirmSaveOverwrite()
     {
         SaveRequest? request = _overwriteSave;
         _overwriteSave = null;
         DismissPrompt();
 
-        if (request is null || !MatchesSaveMoment(request))
+        if (request is null || !MatchesSaveMoment(request) || !CanSaveRequestedMoment(request))
             return;
 
         request = request with { Confirmed = true };
 
         if (request.Trigger == SaveTrigger.BedroomButton)
-            SaveClass(request);
+            await SaveClassAsync(request);
         else
             _pendingQuicksave = request;
     }
 
-    private Error SaveClass(SaveRequest request)
+    private async Task<Error> SaveClassAsync(SaveRequest request)
     {
-        Error saveError = GameSession.Instance.SaveActive(request.Confirmed);
+        Error saveError = await GameSession.Instance.SaveActiveAsync(request.Confirmed);
+
+        if (!IsInstanceValid(this) || !IsInsideTree() || !MatchesSaveMoment(request))
+            return saveError;
 
         if (saveError == Error.Busy)
             return saveError;
 
         if (saveError == Error.AlreadyExists && request.Trigger != SaveTrigger.Autosave)
         {
+            if (!CanSaveRequestedMoment(request))
+                return saveError;
+
             _overwriteSave = request;
             PlayClick(_confirmSound);
             OpenPrompt(PromptAction.OverwriteSave, Assets.Instance.Texture("sp_02_00_02.tga"));

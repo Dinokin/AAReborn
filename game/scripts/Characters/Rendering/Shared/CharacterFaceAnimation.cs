@@ -50,6 +50,7 @@ internal sealed partial class CharacterFaceAnimation
     private CharacterFaceExpression _expression;
     private float[] _eyeSamples = [];
     private float _lastBrowBlend = float.NaN;
+    private FaceBlend _lastPose;
     private float _lastEye = float.NaN;
     private float _lastEyeBlend = float.NaN;
     private float _lastMouth = float.NaN;
@@ -245,7 +246,7 @@ internal sealed partial class CharacterFaceAnimation
             Vector3[] positions = baked.Positions;
             Vector3[] normals = baked.Normals;
 
-            var shape = new Godot.Collections.Array();
+            using var shape = new Godot.Collections.Array();
             shape.Resize((int)Mesh.ArrayType.Max);
             shape[(int)Mesh.ArrayType.Vertex] = positions;
             shape[(int)Mesh.ArrayType.Normal] = normals;
@@ -253,6 +254,7 @@ internal sealed partial class CharacterFaceAnimation
         }
 
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
+        shapes.Clear();
         Material sourceMaterial = original.SurfaceGetMaterial(0);
         mesh.SurfaceSetMaterial(0, sourceMaterial);
         instance.Mesh = mesh;
@@ -444,6 +446,7 @@ internal sealed partial class CharacterFaceAnimation
         }
 
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
+        shapes.Clear();
         mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
 
         return mesh;
@@ -480,6 +483,7 @@ internal sealed partial class CharacterFaceAnimation
         }
 
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, surface.Arrays, shapes);
+        shapes.Clear();
         mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
 
         return mesh;
@@ -669,6 +673,8 @@ internal sealed partial class CharacterFaceAnimation
         SampleBlend mouthSample = OpennessBlend(mouth, _mouthSamples);
         var pose = new FaceBlend(new ChannelBlend(eyeSample, Mathf.Clamp(eyeBlend, 0, 1)), new ChannelBlend(mouthSample, Mathf.Clamp(mouthBlend, 0, 1)), new ChannelBlend(eyeSample, Mathf.Clamp(browBlend, 0, 1)));
 
+        bool reset = float.IsNaN(_lastEye) || float.IsNaN(_lastMouth) || float.IsNaN(_lastEyeBlend);
+
         foreach ((MeshInstance3D mesh, CharacterMorphChannel[] channels, KeyframeMesh? keyframes) in _meshes)
         {
             if (keyframes is not null)
@@ -684,20 +690,25 @@ internal sealed partial class CharacterFaceAnimation
                 {
                     ChannelBlend channel = pose.For(channels[slot]);
                     int firstShape = slot * ChannelBlendShapeCount;
-                    SetWeights(mesh, firstShape, channel.Openness, 1 - channel.Progress);
-                    SetWeights(mesh, firstShape + ChannelSampleCount, channel.Openness, channel.Progress);
+                    ChannelBlend previous = _lastPose.For(channels[slot]);
+                    if (!reset && channel == previous)
+                        continue;
+
+                    SetWeights(mesh, firstShape, new Weights(channel.Openness, 1 - channel.Progress), reset ? null : new Weights(previous.Openness, 1 - previous.Progress));
+                    SetWeights(mesh, firstShape + ChannelSampleCount, new Weights(channel.Openness, channel.Progress), reset ? null : new Weights(previous.Openness, previous.Progress));
                 }
 
                 continue;
             }
 
             if (eyeChanged)
-                SetWeights(mesh, 0, eyeSample);
+                SetWeights(mesh, 0, new Weights(eyeSample), reset ? null : new Weights(_lastPose.Eyes.Openness));
 
             if (mouthChanged)
-                SetWeights(mesh, ChannelSampleCount, mouthSample);
+                SetWeights(mesh, ChannelSampleCount, new Weights(mouthSample), reset ? null : new Weights(_lastPose.Mouth.Openness));
         }
 
+        _lastPose = pose;
         _lastEye = eyes;
         _lastMouth = mouth;
         _lastEyeBlend = eyeBlend;
@@ -717,13 +728,24 @@ internal sealed partial class CharacterFaceAnimation
         return new SampleBlend(lowerSampleIndex, range > 0 ? (openness - times[lowerSampleIndex]) / range : 0);
     }
 
-    private static void SetWeights(MeshInstance3D mesh, int firstBlendShapeIndex, SampleBlend sample, float endpointWeight = 1)
+    private readonly record struct Weights(SampleBlend Sample, float Amount = 1)
     {
-        for (var sampleIndex = 0; sampleIndex < ChannelSampleCount; sampleIndex++)
+        internal float At(int slot)
         {
-            int blendShapeIndex = firstBlendShapeIndex + sampleIndex;
-            float blendShapeWeight = endpointWeight * (sampleIndex == sample.Lower ? 1 - sample.Fraction : sampleIndex == sample.Lower + 1 ? sample.Fraction : 0);
-            mesh.SetBlendShapeValue(blendShapeIndex, blendShapeWeight);
+            if (slot == Sample.Lower)
+                return Amount * (1 - Sample.Fraction);
+
+            return slot == Sample.Lower + 1 ? Amount * Sample.Fraction : 0;
+        }
+    }
+
+    private static void SetWeights(MeshInstance3D mesh, int offset, Weights current, Weights? previous = null)
+    {
+        for (int slot = 0; slot < ChannelSampleCount; slot++)
+        {
+            float weight = current.At(slot);
+            if (previous is not { } last || last.At(slot) != weight)
+                mesh.SetBlendShapeValue(offset + slot, weight);
         }
     }
 

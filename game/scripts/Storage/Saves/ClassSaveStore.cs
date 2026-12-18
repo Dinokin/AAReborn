@@ -1,6 +1,6 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Campus;
@@ -12,6 +12,10 @@ namespace AAReborn.Storage.Saves;
 
 internal static class ClassSaveStore
 {
+    private static readonly Lock CatalogGate = new();
+    private static Dictionary<string, CatalogEntry> _catalog = [];
+    private sealed record CatalogEntry(byte[] Digest, ClassSaveSummary Summary);
+
     private const int MaxSaveBytes = 256 * 1024 * 1024;
     private const string Extension = ".sav";
     private static string Folder => Path.Combine(Assets.DataDirectory, "save", "class");
@@ -33,22 +37,60 @@ internal static class ClassSaveStore
 
     internal static List<ClassSaveSummary> Catalog()
     {
-        var records = new List<ClassSaveSummary>();
-
-        foreach (string path in (Assets.Files.TryVisibleFilesIn(Folder) ?? []).Where(path => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
+        IInstallationFiles files = Assets.Files;
+        string folder = Path.Combine(files.DataDirectory, "save", "class");
+        lock (CatalogGate)
         {
-            if (Assets.Files.IsLink(path))
-                continue;
+            var records = new List<ClassSaveSummary>(_catalog.Count);
+            var current = new Dictionary<string, CatalogEntry>(_catalog.Count, StringComparer.Ordinal);
+            byte[] buffer = [];
+            Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
 
-            if (ReadPath(path, Path.GetFileNameWithoutExtension(path)) is { } record)
+            foreach (string path in (files.TryVisibleFilesIn(folder) ?? []).Where(static path => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
             {
-                ClassData details = record.SavedClass;
-                int girls = details.Roster.Values.Count(member => member.Gender == 1);
-                records.Add(new ClassSaveSummary(record.Id, record.SavedAt, record.PlaytimeMs, details.University, details.Year, details.ClassNumber, details.Roster.Count - girls, girls));
-            }
-        }
+                try
+                {
+                    if (files.IsLink(path))
+                        continue;
 
-        return records;
+                    using FileStream stream = files.OpenRead(path);
+                    if (stream.Length > MaxSaveBytes)
+                        continue;
+
+                    int length = (int)stream.Length;
+                    if (buffer.Length < length)
+                        buffer = GC.AllocateUninitializedArray<byte>(length);
+
+                    Memory<byte> bytes = buffer.AsMemory(0, length);
+                    stream.ReadExactly(bytes.Span);
+                    SHA256.HashData(bytes.Span, digest);
+                    long savedAt = new DateTimeOffset(files.ModifiedUtc(path)).ToUnixTimeSeconds();
+
+                    if (!_catalog.TryGetValue(path, out CatalogEntry? entry) || !digest.SequenceEqual(entry.Digest))
+                    {
+                        ClassSave record = ClassSaveFile.Read(bytes, Path.GetFileNameWithoutExtension(path), savedAt);
+                        ClassData details = record.SavedClass;
+                        int girls = details.Roster.Values.Count(static member => member.Gender == 1);
+                        entry = new CatalogEntry(digest.ToArray(), new ClassSaveSummary(record.Id, savedAt, record.PlaytimeMs, details.University, details.Year, details.ClassNumber, details.Roster.Count - girls, girls));
+                    }
+                    else if (entry.Summary.SavedAt != savedAt)
+                    {
+                        entry = entry with { Summary = entry.Summary with { SavedAt = savedAt } };
+                    }
+
+                    current.Add(path, entry);
+                    records.Add(entry.Summary);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+                {
+                    continue;
+                }
+            }
+
+            _catalog = current;
+
+            return records;
+        }
     }
 
     internal static ClassSave? Read(string id)
@@ -56,8 +98,8 @@ internal static class ClassSaveStore
         if (!ValidName(id))
             return null;
 
-        string path = SavePath(id);
-        ClassSave? record = ReadPath(path, id);
+        string path = SavePath(Assets.Files, id);
+        ClassSave? record = ReadPath(Assets.Files, path, id);
 
         if (record is null || record.ModuleState is { HasStoredModuleValues: true })
             return record;
@@ -82,76 +124,81 @@ internal static class ClassSaveStore
         }
     }
 
-    internal static Error Preflight(string id, bool overwrite)
+    internal readonly record struct Publication(Error Status, NativeClassState? State = null);
+
+    internal static Task<Publication> WriteAsync(string id, byte[] snapshot, SaveExpectation expected, bool overwrite)
     {
         if (!ValidName(id))
-            return Error.InvalidData;
+            return Task.FromResult(new Publication(Error.InvalidData));
 
-        try
+        IInstallationFiles files = Assets.Files;
+
+        return Task.Run(Write);
+
+        Publication Write()
         {
-            string path = SavePath(id);
+            if (snapshot.Length > MaxSaveBytes)
+                return new Publication(Error.InvalidData);
 
-            if (!Assets.Files.FileExists(path))
-                return Error.Ok;
+            string path;
 
-            if (ReadPath(path, id) is null)
-                return Error.FileCorrupt;
+            try
+            {
+                path = SavePath(files, id);
+                if (files.FileExists(path))
+                {
+                    if (ReadPath(files, path, id) is null)
+                        return new Publication(Error.FileCorrupt);
 
-            return overwrite ? Error.Ok : Error.AlreadyExists;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return Error.FileNoPermission;
-        }
-        catch (IOException)
-        {
-            return Error.FileCantRead;
-        }
-    }
+                    if (!overwrite)
+                        return new Publication(Error.AlreadyExists);
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return new Publication(Error.FileNoPermission);
+            }
+            catch (IOException)
+            {
+                return new Publication(Error.FileCantRead);
+            }
 
-    internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveTrailer trailer)
-    {
-        EncodedClassSave snapshot = ClassSaveFile.Encode(classDetails, playtimeMs, trailer);
+            NativeClassState state;
+            try
+            {
+                state = ClassSaveFile.Validate(snapshot, expected);
+            }
+            catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
+            {
+                return new Publication(Error.InvalidData);
+            }
 
-        foreach ((int seat, RosterMember member) in classDetails.Roster)
-        {
-            snapshot.NativeState.Members[seat] = snapshot.NativeState.Members[seat] with { CharacterId = member.CharacterId };
-        }
+            var pending = $"{path}.{Guid.NewGuid():N}.tmp";
 
-        return snapshot;
-    }
+            try
+            {
+                files.CreateDirectory(Path.GetDirectoryName(path)!);
+                files.WriteNewFile(pending, snapshot);
+                files.MoveFile(pending, path, overwrite);
 
-    internal static Error Write(string id, byte[] snapshot, bool overwrite)
-    {
-        if (!ValidName(id) || snapshot.Length > MaxSaveBytes)
-            return Error.InvalidData;
-
-        string path = SavePath(id);
-        var pending = $"{path}.{Guid.NewGuid():N}.tmp";
-
-        try
-        {
-            Assets.Files.CreateDirectory(Folder);
-            Assets.Files.WriteNewFile(pending, snapshot);
-            Assets.Files.MoveFile(pending, path, overwrite);
-
-            return Error.Ok;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return Error.FileNoPermission;
-        }
-        catch (IOException) when (!overwrite && Assets.Files.FileExists(path))
-        {
-            return Error.AlreadyExists;
-        }
-        catch (IOException)
-        {
-            return Error.FileCantWrite;
-        }
-        finally
-        {
-            Assets.Files.TryDeleteFile(pending);
+                return new Publication(Error.Ok, state);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return new Publication(Error.FileNoPermission);
+            }
+            catch (IOException) when (!overwrite && files.FileExists(path))
+            {
+                return new Publication(Error.AlreadyExists);
+            }
+            catch (IOException)
+            {
+                return new Publication(Error.FileCantWrite);
+            }
+            finally
+            {
+                files.TryDeleteFile(pending);
+            }
         }
     }
 
@@ -162,9 +209,9 @@ internal static class ClassSaveStore
 
         try
         {
-            string path = SavePath(id);
+            string path = SavePath(Assets.Files, id);
 
-            if (ReadPath(path, id) is null)
+            if (ReadPath(Assets.Files, path, id) is null)
                 return Error.FileNotFound;
 
             Assets.Files.DeleteFile(path);
@@ -186,21 +233,21 @@ internal static class ClassSaveStore
         return id.Length > 0 && id is not ("." or "..") && id.AsSpan().IndexOfAny("/\\:*?\"<>|") < 0 && id.All(character => !char.IsControl(character));
     }
 
-    private static ClassSave? ReadPath(string path, string id)
+    private static ClassSave? ReadPath(IInstallationFiles files, string path, string id)
     {
         try
         {
-            if (!Assets.Files.FileExists(path) || Assets.Files.IsLink(path))
+            if (!files.FileExists(path) || files.IsLink(path))
                 return null;
 
-            using FileStream stream = Assets.Files.OpenRead(path);
+            using FileStream stream = files.OpenRead(path);
 
             if (stream.Length > MaxSaveBytes)
                 return null;
 
             var bytes = new byte[(int)stream.Length];
             stream.ReadExactly(bytes);
-            long savedAt = new DateTimeOffset(Assets.Files.ModifiedUtc(path)).ToUnixTimeSeconds();
+            long savedAt = new DateTimeOffset(files.ModifiedUtc(path)).ToUnixTimeSeconds();
 
             return ClassSaveFile.Read(bytes, id, savedAt);
         }
@@ -210,13 +257,14 @@ internal static class ClassSaveStore
         }
     }
 
-    private static string SavePath(string id)
+    private static string SavePath(IInstallationFiles files, string id)
     {
+        string folder = Path.Combine(files.DataDirectory, "save", "class");
         string name = id + Extension;
         string? exact = null;
         string? fallback = null;
 
-        foreach (string path in Assets.Files.TryVisibleFilesIn(Folder) ?? [])
+        foreach (string path in files.TryVisibleFilesIn(folder) ?? [])
         {
             string filename = Path.GetFileName(path);
 
@@ -226,7 +274,7 @@ internal static class ClassSaveStore
                 fallback = filename;
         }
 
-        return Path.Combine(Folder, exact ?? fallback ?? name);
+        return Path.Combine(folder, exact ?? fallback ?? name);
     }
 
     private static bool IsUnlinkedSave(string path) => path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) && !Assets.Files.IsLink(path);

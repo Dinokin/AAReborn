@@ -196,10 +196,6 @@ internal static class CharacterPose
         return new QuaternionKey(ReadKeyFrame(bytes), rotation, Vector(bytes, KeyThirdFieldOffset), Vector(bytes, KeyFourthFieldOffset));
     }
 
-    internal static Basis ReadBasisKey(ReadOnlySpan<byte> bytes) => new(Vector(bytes, KeyFirstFieldOffset), Vector(bytes, KeySecondFieldOffset), Vector(bytes, KeyThirdFieldOffset));
-
-    internal static EulerKey ReadEulerKey(ReadOnlySpan<byte> bytes) => new(Vector(bytes, KeyFirstFieldOffset), Vector(bytes, KeySecondFieldOffset), Vector(bytes, KeyThirdFieldOffset), Vector(bytes, KeyFourthFieldOffset));
-
     internal static int ReadKeyFrame(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadInt32LittleEndian(bytes);
 
     private static Vector3 Vector(ReadOnlySpan<byte> bytes, int offset) => new(Float(bytes, offset), Float(bytes, offset + sizeof(float)), Float(bytes, offset + 2 * sizeof(float)));
@@ -216,6 +212,22 @@ internal static class CharacterPose
     internal readonly record struct Track(string Name, int KeysByteOffset, int KeyCount, TrackMode TransformEncoding)
     {
         internal int KeyOffset(int index) => KeysByteOffset + index * KeySize;
+
+        internal int SamplingKeyCount(ReadOnlySpan<byte> bytes)
+        {
+            if (KeyCount <= 1 || TransformEncoding != TrackMode.Quaternion)
+                return KeyCount;
+
+            const int transformSize = KeySize - sizeof(int);
+            ReadOnlySpan<byte> first = bytes.Slice(KeysByteOffset + sizeof(int), transformSize);
+            for (int index = 1; index < KeyCount; index++)
+                if (!bytes.Slice(KeyOffset(index) + sizeof(int), transformSize).SequenceEqual(first))
+                    return KeyCount;
+
+            Vector3 scale = ReadQuaternionKey(bytes[KeysByteOffset..]).Scale;
+
+            return scale.X > 0 && scale.Y > 0 && scale.Z > 0 ? 1 : KeyCount;
+        }
     }
 
     internal readonly record struct ClipFields(float Duration, float StartFrame, float EndFrame)
@@ -236,5 +248,4 @@ internal static class CharacterPose
     }
 
     internal readonly record struct QuaternionKey(int Frame, Quaternion Rotation, Vector3 Position, Vector3 Scale);
-    internal readonly record struct EulerKey(Vector3 Position, Vector3 Rotation, Vector3 Scale, Vector3 Pivot);
 }

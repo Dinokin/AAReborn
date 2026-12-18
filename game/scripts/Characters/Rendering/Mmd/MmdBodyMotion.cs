@@ -365,10 +365,11 @@ internal sealed partial class MmdBodyMotion
 
     private void FitWrist(ArmChain chain, Transform3D wrist, Vector3 shift)
     {
-        Transform3D parent = _rig.GetBoneGlobalPose(chain.Arm.Parent);
+        CharacterSkeleton.ChainPose joints = _rig.ReadChain(chain.Arm.Index, chain.Elbow.Index, chain.Wrist.Index);
+        Transform3D parent = joints.Parent;
         Transform3D inverse = parent.AffineInverse();
-        Vector3 shoulder = _rig.GetBonePosePosition(chain.Arm.Index);
-        Vector3 elbow = inverse * _rig.GetBoneGlobalPose(chain.Elbow.Index).Origin;
+        Vector3 shoulder = joints.Root.Origin;
+        Vector3 elbow = inverse * joints.Middle;
         Vector3 hand = inverse * wrist.Origin;
         Vector3 offset = inverse.Basis * shift;
         Vector3 reach = hand + offset - shoulder;
@@ -426,9 +427,9 @@ internal sealed partial class MmdBodyMotion
 
         if (chestReach != Vector3.Zero)
         {
-            Basis parent = _rig.GetBoneGlobalPose(_chest.Parent).Basis;
-            Vector3 offset = parent.Inverse() * (chestReach / count);
-            _rig.SetBonePosePosition(_chest.Index, _rig.GetBonePosePosition(_chest.Index) + offset);
+            CharacterSkeleton.JointState chest = _rig.ReadJoint(_chest.Index);
+            Vector3 offset = chest.Parent.Basis.Inverse() * (chestReach / count);
+            _rig.SetBonePosePosition(_chest.Index, chest.Position + offset);
         }
 
         foreach (ArmIk arm in _armIk)
@@ -503,7 +504,8 @@ internal sealed partial class MmdBodyMotion
 
         if (waist.Rotation != spine.Rotation)
         {
-            var geometry = new WaistGeometry(_rig.GetBoneGlobalPose(_spine.Parent).Basis, _rig.GetBonePoseScale(_spine.Index));
+            CharacterSkeleton.JointState joint = _rig.ReadJoint(_spine.Index);
+            var geometry = new WaistGeometry(joint.Parent.Basis, joint.Scale);
             localChest = PreserveChestPose(geometry, _spine.PoseRotation(spine.Rotation), localWaist.Rotation, localChest);
         }
 
@@ -631,8 +633,8 @@ internal sealed partial class MmdBodyMotion
 
     private void ShiftPelvis(Vector3 shift)
     {
-        Basis parent = _rig.GetBoneGlobalPose(_hip.Parent).Basis;
-        _rig.SetBonePosePosition(_hip.Index, _rig.GetBonePosePosition(_hip.Index) + parent.Inverse() * shift);
+        CharacterSkeleton.JointState hip = _rig.ReadJoint(_hip.Index);
+        _rig.SetBonePosePosition(_hip.Index, hip.Position + hip.Parent.Basis.Inverse() * shift);
     }
 
     private Joint Bone(string native) => new(_rig, "a01_J_" + native);
@@ -990,8 +992,9 @@ internal sealed partial class MmdBodyMotion
             if (excess <= 0f)
                 return Vector3.Zero;
 
-            Transform3D clavicleParent = rig.GetBoneGlobalPose(chain.Collar.Parent).AffineInverse();
-            Vector3 pivot = rig.GetBonePosePosition(chain.Collar.Index);
+            CharacterSkeleton.JointState collar = rig.ReadJoint(chain.Collar.Index);
+            Transform3D clavicleParent = collar.Parent.AffineInverse();
+            Vector3 pivot = collar.Position;
             Vector3 current = clavicleParent * (parent * shoulder) - pivot;
             Vector3 motion = parent.Basis * (reach * (excess / distance));
             Vector3 desired = current + clavicleParent.Basis * motion;
@@ -1001,7 +1004,7 @@ internal sealed partial class MmdBodyMotion
             if (angle > MinimumReach)
             {
                 float fit = Mathf.Min(1f, MaximumShoulderSwing / angle) * Weight;
-                Quaternion rotation = Quaternion.Identity.Slerp(swing, fit) * rig.GetBonePoseRotation(chain.Collar.Index);
+                Quaternion rotation = Quaternion.Identity.Slerp(swing, fit) * collar.Rotation;
                 rig.SetBonePoseRotation(chain.Collar.Index, rotation.Normalized());
             }
 

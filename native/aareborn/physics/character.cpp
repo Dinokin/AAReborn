@@ -15,6 +15,11 @@
 #include "deformation.h"
 #include "garment_gpu.h"
 #include "hair_draw.inl"
+#include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 
 namespace aa
 {
@@ -112,6 +117,7 @@ namespace aa
         };
 
         #include "binding.h"
+        #include "liquid.inl"
         #include "garment_fit.h"
         #include "hair_fit.h"
         #include "secondary_fit.h"
@@ -124,6 +130,7 @@ namespace aa
             body_state body;
             garment_state garment;
             hair_state hair;
+            std::unique_ptr<liquid::world> liquid_world;
             slots<simulation_sheet> sheets;
             std::unique_ptr<secondary_world> contacts;
             slots<secondary> parts;
@@ -274,7 +281,6 @@ namespace aa
 
             // Only surface jobs may outlive the call that submitted them.
             character->sheets.for_each(finish_sheet);
-            body_change(actor, *character, {simulation_part::mount, change_action::release, 0});
             scene->actors.erase(actor);
         }
 
@@ -287,12 +293,13 @@ namespace aa
             switch (input.part)
             {
                 case simulation_part::body:
-                case simulation_part::mount:
                     return body_bind(actor, *character, input) ? 0 : -1;
                 case simulation_part::garment:
                     return garment_bind(actor, *character, input) ? 0 : -1;
                 case simulation_part::hair:
                     return hair_bind(actor, *character, input) ? 0 : -1;
+                case simulation_part::liquid:
+                    return liquid::bind(character->liquid_world, input) ? 0 : -1;
                 default:
                     return -1;
             }
@@ -301,7 +308,7 @@ namespace aa
         int set_simulation(handle actor, const simulation_change& change)
         {
             auto character = scene ? scene->actors.find(actor) : nullptr;
-            if (!character || change.action < change_action::run || change.action > change_action::prime || change.part < simulation_part::body || change.part > simulation_part::mount)
+            if (!character || change.action < change_action::run || change.action > change_action::prime || change.part < simulation_part::body || change.part > simulation_part::hair)
                 return -1;
 
             if (change.action == change_action::prime)
@@ -314,7 +321,6 @@ namespace aa
                 switch (change.part)
                 {
                     case simulation_part::body:
-                    case simulation_part::mount:
                         if (!body_change(actor, *character, change))
                             return -1;
                         break;
@@ -355,8 +361,6 @@ namespace aa
             auto& modes = character.modes;
             if (frame.rig == character.body_rig)
             {
-                if (modes.running[int(simulation_part::body)] && !body_step<false>(character, frame, rig))
-                    return false;
                 if (!garment_step(frame.actor, character, frame, rig))
                     return false;
             }
@@ -366,35 +370,34 @@ namespace aa
             }
 
             rig.publish();
-            return !modes.running[int(simulation_part::mount)] || body_swing(frame.actor, character, frame);
+            return true;
         }
 
-        bool prime_body(character_state& character, const simulation_frame& frame, AACharacterRig& rig)
+        void prime_body(character_state& character, const simulation_frame& frame, AACharacterRig& rig)
         {
-            if (!character.modes.prime || !character.modes.running[int(simulation_part::body)])
-                return true;
+            if (!character.modes.prime)
+                return;
 
             temporary_pose prime(rig);
             auto initial = frame;
             initial.seconds = 0;
-            body_step<true>(character, initial, rig);
-            if (!body_step<false>(character, initial, rig))
-                return false;
-
+            body_step(character, initial, rig);
             character.modes.prime = false;
-            return true;
         }
 
         bool simulate(character_state& character, const simulation_frame& frame)
         {
             auto rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(frame.rig));
-            bool body = frame.rig == character.body_rig;
-            if (!rig || (body && !prime_body(character, frame, *rig)))
+            if (!rig)
                 return false;
 
+            bool simulate_body = frame.rig == character.body_rig && character.modes.running[int(simulation_part::body)];
+            if (simulate_body)
+                prime_body(character, frame, *rig);
+
             temporary_pose scope(*rig);
-            if (body && character.modes.running[int(simulation_part::body)])
-                body_step<true>(character, frame, *rig);
+            if (simulate_body)
+                body_step(character, frame, *rig);
 
             return publish_simulation(character, frame, *rig);
         }

@@ -487,10 +487,6 @@ public partial class CharacterPreview : TextureRect
         EditorPoseNumber = _editorAnimation?.CurrentClip ?? 0;
         LastEditorPoseNumber = built.LastEditorPoseNumber;
 
-        // In a shared world the two independently animated BPS rigs must still collide only with themselves.
-        if (_conversationView is not null)
-            _model.GetNode<CharacterPhysics>("CharacterPhysics").UseUpperCollisionLayers = true;
-
         _viewport.AddChild(_model);
 
         if ((_conversationView ?? _secondParticipant) is { } otherActor)

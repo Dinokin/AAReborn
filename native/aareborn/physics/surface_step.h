@@ -18,12 +18,12 @@ namespace
             unsigned depth = 1;
         };
 
-        struct ready_bend
+        struct ready_constraint
         {
             unsigned depth;
             unsigned index;
 
-            bool operator<(const ready_bend& other) const
+            bool operator<(const ready_constraint& other) const
             {
                 return depth != other.depth ? depth < other.depth : index > other.index;
             }
@@ -35,9 +35,10 @@ namespace
         {
             std::vector<unsigned> following;
             std::vector<dependency> dependencies;
-            std::priority_queue<ready_bend> ready;
+            std::priority_queue<ready_constraint> ready;
             std::vector<indices> batches;
 
+            template <unsigned count_vertices = corners>
             void append(const JPH::SoftBodySharedSettings& settings, unsigned begin, unsigned end)
             {
                 if (begin == end)
@@ -48,27 +49,29 @@ namespace
                 dependencies.assign(end - begin, {});
                 for (unsigned index = end; index-- > begin;)
                 {
-                    auto& bend = dependencies[index - begin];
-                    const auto& vertices = settings.mDihedralBendConstraints[index].mVertex;
-                    for (unsigned corner = 0; corner < corners; ++corner)
+                    auto& constraint = dependencies[index - begin];
+                    const unsigned* vertices = count_vertices == corners ? settings.mDihedralBendConstraints[index].mVertex : settings.mEdgeConstraints[index].mVertex;
+                    for (unsigned corner = 0; corner < count_vertices; ++corner)
                     {
                         unsigned next = following[vertices[corner]];
+                        if (next == index)
+                            next = end;
                         following[vertices[corner]] = index;
-                        bend.next[corner] = next;
+                        constraint.next[corner] = next;
                         if (next == end)
                             continue;
 
                         auto& successor = dependencies[next - begin];
                         ++successor.waiting;
-                        bend.depth = std::max(bend.depth, successor.depth + 1);
+                        constraint.depth = std::max(constraint.depth, successor.depth + 1);
                     }
                 }
 
                 for (unsigned index = begin; index < end; ++index)
                 {
-                    const auto& bend = dependencies[index - begin];
-                    if (!bend.waiting)
-                        ready.push({bend.depth, index});
+                    const auto& constraint = dependencies[index - begin];
+                    if (!constraint.waiting)
+                        ready.push({constraint.depth, index});
                 }
 
                 while (!ready.empty())
@@ -85,8 +88,9 @@ namespace
                     std::fill(batch.begin() + count, batch.end(), batch[count - 1]);
                     for (unsigned lane_index = 0; lane_index < count; ++lane_index)
                     {
-                        for (unsigned next : dependencies[batch[lane_index] - begin].next)
+                        for (unsigned corner = 0; corner < count_vertices; ++corner)
                         {
+                            auto next = dependencies[batch[lane_index] - begin].next[corner];
                             if (next == end)
                                 continue;
 
@@ -99,12 +103,43 @@ namespace
             }
         };
 
+        struct alignas(32) edge_packet
+        {
+            unsigned vertex[2][width];
+            float mass[2][width], rest[width], compliance[width];
+        };
+
+        void solve_edges(particle* vertices, const edge_packet* batches, unsigned count, float inverse_step_squared)
+        {
+            constexpr auto minimum_denominator = 1e-12f;
+            for (unsigned index = 0; index < count; ++index)
+            {
+                const auto& batch = batches[index];
+                auto a = gather(vertices, batch.vertex[0]);
+                auto b = gather(vertices, batch.vertex[1]);
+                auto delta = subtract(b.xyz, a.xyz);
+                auto length = square_root(dot(delta, delta));
+                auto first = load_values(batch.mass[0]);
+                auto second = load_values(batch.mass[1]);
+                auto softness = product_of(load_values(batch.compliance), splat(inverse_step_squared));
+                auto denominator = product_of(length, sum(sum(first, second), softness));
+                auto skip = less(denominator, splat(minimum_denominator));
+                auto shift = divide(scale(difference(length, load_values(batch.rest)), delta), select(skip, splat(1), denominator));
+                correction{difference(zero_lane(), first), skip}.apply(vertices, batch.vertex[0], a, shift);
+                correction{second, skip}.apply(vertices, batch.vertex[1], b, shift);
+            }
+        }
+
         struct surface_step
         {
             std::vector<packet> packets;
-            std::vector<unsigned> ends;
+            // Jolt partitions disjoint islands before one final group of crossing constraints.
+            unsigned parallel_bends = 0;
+            unsigned parallel_edges = 0;
             plane_targets targets;
+            std::vector<edge_packet> edges;
 
+            friend void anchor_vertices(const surface_step&, motion&, JPH::Mat44Arg);
             friend void prepare(surface_step&, const motion&);
             friend void solve_constraints(const surface_step&, motion&, JPH::SoftBodyUpdateContext&, const JPH::PhysicsSettings&);
 
@@ -135,9 +170,24 @@ namespace
 
         // Explicit instantiation permits naming private members here. Keep this adapter
         // confined to our translation unit so Jolt's definitions and ABI stay intact.
-        template<auto Groups, auto Skin, auto Edges, auto LongRange, auto Collisions, auto Integrate, auto Finalize>
+        template<auto Groups, auto Skin, auto Edges, auto LongRange, auto Collisions, auto Integrate, auto Finalize, auto States, auto Valid>
         struct jolt_adapter
         {
+            // build_surface creates one identity bind and one unit-weight constraint per vertex.
+            // The initial hard skin still initializes normals and velocities through Jolt.
+            friend void anchor_vertices(const surface_step&, motion& body, JPH::Mat44Arg anchor)
+            {
+                auto& states = body.*States;
+                const auto& rest = body.GetSettings()->mVertices;
+                for (size_t index = 0; index < rest.size(); ++index)
+                {
+                    auto& state = states[index];
+                    state.mPreviousPosition = state.mPosition;
+                    state.mPosition = anchor * JPH::Vec3::sLoadFloat3Unsafe(rest[index].mPosition);
+                }
+                body.*Valid = true;
+            }
+
             friend void prepare(surface_step& step, const motion& body)
             {
                 const auto& settings = *body.GetSettings();
@@ -148,15 +198,39 @@ namespace
                 step.targets.bind(body.GetVertices());
                 const auto& ranges = settings.*Groups;
                 planner plan;
-                step.ends.reserve(ranges.size());
+                planner edge_plan;
                 unsigned begin = 0;
-                for (const auto& range : ranges)
+                unsigned edge_start = 0;
+                if (ranges.size() > 1)
                 {
-                    plan.append(settings, begin, range.mDihedralBendEndIndex);
-                    begin = range.mDihedralBendEndIndex;
-                    step.ends.push_back(static_cast<unsigned>(plan.batches.size()));
+                    const auto& independent = ranges[ranges.size() - 2];
+                    begin = independent.mDihedralBendEndIndex;
+                    edge_start = independent.mEdgeEndIndex;
+                    plan.append(settings, 0, begin);
+                    edge_plan.append<2>(settings, 0, edge_start);
+                    step.parallel_bends = static_cast<unsigned>(plan.batches.size());
+                    step.parallel_edges = static_cast<unsigned>(edge_plan.batches.size());
                 }
+                plan.append(settings, begin, ranges.back().mDihedralBendEndIndex);
+                edge_plan.append<2>(settings, edge_start, ranges.back().mEdgeEndIndex);
 
+                step.edges.resize(edge_plan.batches.size());
+                for (size_t index = 0; index < step.edges.size(); ++index)
+                {
+                    auto& batch = step.edges[index];
+                    for (unsigned slot = 0; slot < width; ++slot)
+                    {
+                        const auto& edge = settings.mEdgeConstraints[edge_plan.batches[index][slot]];
+                        batch.rest[slot] = edge.mRestLength;
+                        batch.compliance[slot] = edge.mCompliance;
+                        for (unsigned corner = 0; corner < 2; ++corner)
+                        {
+                            unsigned vertex = edge.mVertex[corner];
+                            batch.vertex[corner][slot] = vertex;
+                            batch.mass[corner][slot] = body.GetVertices()[vertex].mInvMass;
+                        }
+                    }
+                }
                 step.packets.resize(plan.batches.size());
                 for (size_t index = 0; index < step.packets.size(); ++index)
                 {
@@ -186,20 +260,24 @@ namespace
                         (body.*Integrate)(context);
 
                     unsigned first_packet = 0;
-                    unsigned first_skin = 0;
                     unsigned first_edge = 0;
+                    unsigned first_skin = 0;
                     unsigned first_long_range = 0;
-                    for (unsigned group = 0; group < ranges.size(); ++group)
+                    for (size_t group = ranges.size() > 1 ? ranges.size() - 2 : 0; group < ranges.size(); ++group)
                     {
                         const auto& range = ranges[group];
-                        if (first_packet != step.ends[group])
-                            solve(body.GetVertices().data(), step.packets.data() + first_packet, step.ends[group] - first_packet, inverse_step_squared);
+                        bool last = group + 1 == ranges.size();
+                        unsigned end_packet = last ? static_cast<unsigned>(step.packets.size()) : step.parallel_bends;
+                        unsigned end_edge = last ? static_cast<unsigned>(step.edges.size()) : step.parallel_edges;
+                        if (first_packet != end_packet)
+                            solve(body.GetVertices().data(), step.packets.data() + first_packet, end_packet - first_packet, inverse_step_squared);
                         (body.*Skin)(context, first_skin, range.mSkinnedEndIndex);
-                        (body.*Edges)(context, first_edge, range.mEdgeEndIndex);
+                        if (first_edge != end_edge)
+                            solve_edges(body.GetVertices().data(), step.edges.data() + first_edge, end_edge - first_edge, inverse_step_squared);
                         (body.*LongRange)(first_long_range, range.mLRAEndIndex);
-                        first_packet = step.ends[group];
+                        first_packet = end_packet;
+                        first_edge = end_edge;
                         first_skin = range.mSkinnedEndIndex;
-                        first_edge = range.mEdgeEndIndex;
                         first_long_range = range.mLRAEndIndex;
                     }
 
@@ -212,6 +290,7 @@ namespace
         };
 
         template struct jolt_adapter<&JPH::SoftBodySharedSettings::mUpdateGroups, &motion::ApplySkinConstraints, &motion::ApplyEdgeConstraints,
-                                     &motion::ApplyLRAConstraints, &motion::ApplyCollisionConstraintsAndUpdateVelocities, &motion::StartNextIteration, &motion::UpdateSoftBodyState>;
+                                     &motion::ApplyLRAConstraints, &motion::ApplyCollisionConstraintsAndUpdateVelocities, &motion::StartNextIteration, &motion::UpdateSoftBodyState,
+                                     &motion::mSkinState, &motion::mSkinStatePreviousPositionValid>;
     }
 }

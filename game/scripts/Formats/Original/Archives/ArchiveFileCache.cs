@@ -340,21 +340,26 @@ internal sealed class ArchiveFileCache : IDisposable
 
         internal byte[] ReadBytes(long offset, int length)
         {
-            var bytes = new byte[length];
+            byte[] bytes = GC.AllocateUninitializedArray<byte>(length);
+            ReadExactly(offset, bytes);
+
+            return bytes;
+        }
+
+        internal void ReadExactly(long offset, Span<byte> bytes)
+        {
             SafeFileHandle handle = _opened.Value.Handle;
             var completed = 0;
 
-            while (completed < length)
+            while (completed < bytes.Length)
             {
-                int read = RandomAccess.Read(handle, bytes.AsSpan(completed), offset + completed);
+                int read = RandomAccess.Read(handle, bytes[completed..], offset + completed);
 
                 if (read == 0)
                     throw new EndOfStreamException();
 
                 completed += read;
             }
-
-            return bytes;
         }
 
         internal void Close(bool keepIdentity)

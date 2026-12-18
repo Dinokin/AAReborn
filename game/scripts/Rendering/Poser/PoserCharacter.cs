@@ -147,15 +147,12 @@ internal sealed partial class PoserCharacter : Node3D
                 Adjustments.Add(bone, transform);
         }
 
-        bool startSimulation = !pose.PhysicsPaused && _physics.StaticPose;
+        bool startSimulation = !pose.PhysicsPaused && _applied is null && MotionRig is null;
         bool pausing = pose.PhysicsPaused && _applied is { PhysicsPaused: false };
         bool resuming = !pose.PhysicsPaused && (_applied is { PhysicsPaused: true } || startSimulation);
 
         if (_applied?.PhysicsPaused != pose.PhysicsPaused)
         {
-            if (startSimulation)
-                _physics.StaticPose = false;
-
             _physics.SetSimulationPaused(pose.PhysicsPaused);
 
             if (_physics.Cloth is { } cloth)

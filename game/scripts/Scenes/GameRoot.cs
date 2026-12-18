@@ -109,6 +109,8 @@ public partial class GameRoot : Control
 
     public override void _ExitTree()
     {
+        _screenshotWrite?.GetAwaiter().GetResult();
+
         if (_subscribed)
         {
             GameSession.Instance.CatalogChanged -= _menu.RefreshLoadAvailability;

@@ -43,22 +43,17 @@ public partial class EncounterScreen
         Assets assets = Assets.Instance;
         OriginalEncounterCatalog.LiquidEmitterDefinition definition = OriginalEncounterCatalog.LoadLiquidEmitter(condom, assets.ReadMember);
         LiquidAsset[] models = Array.ConvertAll(definition.Assets, LoadAsset);
-        var parameters = new CharacterLiquidEffect.LaunchParameters(definition.MinimumSpeed, definition.MaximumSpeed, definition.YawSpread, definition.PitchSpread, definition.Tail, definition.AttractStart);
 
-        return new LiquidEmitter(definition, models, parameters, condom);
+        return new LiquidEmitter(definition, models, condom);
 
         LiquidAsset LoadAsset(OriginalEncounterCatalog.LiquidAssetReference reference)
         {
             byte[] meshBytes = assets.ReadMember(OriginalEncounterCatalog.LiquidModelArchive, reference.ModelMember) ?? throw new FileNotFoundException($"The original liquid model '{reference.Name}' is missing.");
             byte[] physicsBytes = assets.ReadMember(OriginalEncounterCatalog.LiquidModelArchive, reference.PhysicsMember) ?? throw new FileNotFoundException($"The original liquid physics '{reference.Name}' is missing.");
             XxModel mesh = assets.ReadModel(meshBytes);
-            var physics = BpsModel.Read(physicsBytes);
-            BpsBody[] bodies = Array.ConvertAll(physics.Bodies, ApplyGravity);
 
-            return new LiquidAsset(mesh, physics with { Bodies = bodies });
+            return new LiquidAsset(mesh, BpsModel.Read(physicsBytes));
         }
-
-        BpsBody ApplyGravity(BpsBody body) => body with { Gravity = -definition.Gravity, LocalGravity = false };
     }
 
     private void TickOutsideFinishEffect(double delta)
@@ -129,8 +124,8 @@ public partial class EncounterScreen
         Transform3D local = targetModel.GlobalTransform.AffineInverse() * launch;
         Vector3 velocity = basis.Z * shot.Speed;
         LiquidAsset asset = emitter.Assets[Random.Shared.Next(emitter.Assets.Length)];
-        var effect = CharacterLiquidEffect.Launch(asset.Mesh, asset.Physics, targetModel, _liquidMember.Liquid, local, velocity, emitter.Parameters, emitter.Condom, OnLiquidHit);
-        targetModel.AddChild(effect);
+        var effect = CharacterLiquidEffect.Launch(new(asset.Mesh, asset.Physics, emitter.Condom), targetModel, _liquidMember.Liquid, new(local, velocity, definition, OnLiquidHit));
+        targetModel.GetNode<Node3D>(CharacterLiquidState.EffectsName).AddChild(effect);
     }
 
     private void OnLiquidHit()
@@ -143,5 +138,5 @@ public partial class EncounterScreen
 
     private sealed record LiquidAsset(XxModel Mesh, BpsModel Physics);
 
-    private sealed record LiquidEmitter(OriginalEncounterCatalog.LiquidEmitterDefinition Definition, LiquidAsset[] Assets, CharacterLiquidEffect.LaunchParameters Parameters, bool Condom);
+    private sealed record LiquidEmitter(OriginalEncounterCatalog.LiquidEmitterDefinition Definition, LiquidAsset[] Assets, bool Condom);
 }

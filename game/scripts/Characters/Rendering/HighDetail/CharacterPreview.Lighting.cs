@@ -1,29 +1,17 @@
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Settings;
 using Godot;
-using Environment = Godot.Environment;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {
-    private const float AccessoryAmbientEnergy = 0.65f;
     private CharacterLightingState? _lighting;
     private int? _loadedLightingProfile;
 
     // Owners select their native profile explicitly. Null keeps the previous
     // material defaults and 20-degree shadow pass, including for L00 rollback.
     internal int? LightingProfile { get; set; }
-
-    internal static void ConfigureAccessoryLighting(Environment environment)
-    {
-        environment.AmbientLightSource = Environment.AmbientSource.Color;
-        environment.AmbientLightColor = Colors.White;
-        environment.AmbientLightEnergy = AccessoryAmbientEnergy;
-        environment.AmbientLightSkyContribution = 0;
-        environment.ReflectedLightSource = Environment.ReflectionSource.Sky;
-        environment.Sky = new Sky { RadianceSize = Sky.RadianceSizeEnum.Size64, SkyMaterial = new ProceduralSkyMaterial { SkyTopColor = Colors.White, SkyHorizonColor = Colors.LightGray, GroundHorizonColor = Colors.LightGray, GroundBottomColor = Colors.DimGray } };
-    }
 
     private CharacterLightingBinding? PrepareLighting(bool freshSpawn)
     {

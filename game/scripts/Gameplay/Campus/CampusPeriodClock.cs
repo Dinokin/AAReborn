@@ -22,8 +22,6 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
 
     internal CampusPeriod Period { get; private set; }
 
-    internal bool ScheduledResultShown { get; set; }
-
     internal int ElapsedSeconds => (int)_elapsed;
 
     internal CampusPeriodCheckpoint CaptureCheckpoint() => new(_elapsed, _idleElapsed, _skipDestination);
@@ -31,7 +29,6 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     internal void RestoreCheckpoint(CampusPeriodCheckpoint checkpoint, CampusPeriod period)
     {
         Period = period;
-        ScheduledResultShown = false;
         _elapsed = checkpoint.Elapsed;
         _idleElapsed = checkpoint.IdleElapsed;
         _skipDestination = checkpoint.SkipDestination;
@@ -47,7 +44,6 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     {
         int playerSeat = details.PlayerSeat;
         Period = period;
-        ScheduledResultShown = false;
         _elapsed = 0;
         _idleElapsed = 0;
         social.SetStamina(playerSeat, social.StaminaCapacity(playerSeat));

@@ -65,18 +65,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         return state;
     }
 
-    internal void BlendPoses(Span<JointPose> poses, float weight)
-    {
-        if (poses.IsEmpty)
-            return;
-
-        fixed (JointPose* joints = poses)
-        {
-            var batch = new PoseBatch((nint)joints, weight);
-            Send(Command.BlendPoses, poses.Length, &batch);
-        }
-    }
-
     internal void SetBonePoses(ReadOnlySpan<JointPose> poses, float weight = 1)
     {
         if (poses.IsEmpty)
@@ -154,23 +142,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
     {
         Send(Command.Link, index, argument: parent);
         _version++;
-    }
-
-    internal int[] GetBoneChildren(int parent)
-    {
-        int count = Send(Command.Children, parent);
-
-        if (count == 0)
-            return [];
-
-        var children = new int[count];
-
-        fixed (int* output = children)
-        {
-            Send(Command.Children, parent, output);
-        }
-
-        return children;
     }
 
     internal void FillThumbnail(Rid palette, Skin skin)
@@ -410,9 +381,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Pick = 29,
         Add = 30,
         Link = 31,
-        Begin = 32,
-        Restore = 33,
-        Children = 35,
         Fit = 36,
         Append = 37,
         Matches = 38,
@@ -429,7 +397,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         BindCampus = 53,
         Parents = 54,
         Chain = 55,
-        BlendPoses = 56,
         JointState = 57
     }
 

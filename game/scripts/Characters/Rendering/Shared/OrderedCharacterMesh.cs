@@ -14,7 +14,6 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     private static readonly StringName UseSharpDecal = "use_sharp_decal";
     private static readonly StringName SharpDecal = "sharp_decal";
     private static readonly StringName Decal = "decal";
-    private static readonly StringName DeformedOutlineDepthParameter = "deformed_outline_depth";
     private static int _materialRevision;
     internal static readonly StringName DrawGroup = "_aa_ordered_meshes";
     private readonly List<SurfaceDraws> _draws = [];
@@ -43,8 +42,6 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     internal XxMeshStencil Stencil { get; init; }
 
     internal bool CastsNativeShadow { get; init; }
-
-    internal float DeformedOutlineDepth { get; set; }
 
     public override void _Notification(int what)
     {
@@ -104,6 +101,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         UpdateShadowCaster(mesh, meshChanged, directionalShadows);
         bool newCaster = !hadCaster && _shadowCaster is not null;
         bool refreshMaterials = meshChanged || newCaster || _submittedRevision != _materialRevision;
+        bool shadowChanged = false;
         bool reposition = meshChanged || rendererDepth != _submittedDepth || drawIndex != _submittedIndex;
         _submittedRevision = _materialRevision;
         _submittedDepth = rendererDepth;
@@ -148,7 +146,10 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
                 }
 
                 if (_shadowCaster is not null)
+                {
                     SubmitShadow(surface, material);
+                    shadowChanged = true;
+                }
             }
 
             // Godot sorts alpha instances by decreasing distance minus the sorting offset.
@@ -166,10 +167,18 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
             drawIndex++;
         }
 
+        if (shadowChanged)
+            _shadowCaster!.Visible = System.Array.Exists(_shadowMaterials, CastsShadow);
+
         if (useFragmentCulling)
             ClearHardwareCullBinding();
 
         return drawIndex;
+
+        static bool CastsShadow(ShaderMaterial? depth)
+        {
+            return depth is not null && !depth.GetShaderParameter(SkipSurface).AsBool();
+        }
     }
 
     private void SplitSurfaces(ArrayMesh source)
@@ -193,9 +202,6 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
             Material material = source.SurfaceGetMaterial(surface);
             MeshInstance3D color = CreateDraw(geometry);
             MeshInstance3D? outline = Outline(material) is null ? null : CreateDraw(geometry);
-
-            if (outline is not null && DeformedOutlineDepth > 0f)
-                outline.SetInstanceShaderParameter(DeformedOutlineDepthParameter, DeformedOutlineDepth);
 
             _draws.Add(new SurfaceDraws(color, outline));
 

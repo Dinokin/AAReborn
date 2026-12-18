@@ -54,22 +54,6 @@ namespace aa
 
             int get_bone_parent(int index) const { return joints_[index].parent; }
 
-            int children(int index, int* output) const
-            {
-                if (index < 0 || index >= get_bone_count())
-                    return -1;
-
-                int count = 0;
-                for (int child = joints_[index].child; child >= 0; child = joints_[child].sibling)
-                {
-                    if (output)
-                        output[count] = child;
-                    ++count;
-                }
-
-                return count;
-            }
-
             uint64_t pose_revision() const { return revision_; }
 
             void clear_joints()

@@ -27,6 +27,7 @@ public partial class GameSession : Node
     private ClassData? _active;
     private double _elapsedMs;
     private ClassPhase _phase;
+    private int _classGeneration;
     private string _savedId = "";
 
     public static GameSession Instance { get; private set; } = null!;
@@ -54,6 +55,7 @@ public partial class GameSession : Node
 
     public override void _ExitTree()
     {
+        _publishing?.GetAwaiter().GetResult();
         CloseModules();
 
         if (Instance == this)
@@ -65,6 +67,7 @@ public partial class GameSession : Node
         CloseModules();
         Assets.ResetClassCaches(true);
         ResetCampusCheckpoint();
+        _classGeneration++;
         _active = details with { Clubs = details.Clubs.ToArray(), Roster = new Dictionary<int, RosterMember>(), NativeState = null, Progress = null, RemovedMembers = [], SelectedPlayer = null };
         Social.Load(_active);
         _phase = ClassPhase.Night;
@@ -112,6 +115,7 @@ public partial class GameSession : Node
         if (record.Resume is { Period: not null and not CampusPeriod.Home } campusResume)
             _loadedCampusResume = campusResume;
 
+        _classGeneration++;
         _active = loaded;
         Social.Load(_active);
 
@@ -142,6 +146,7 @@ public partial class GameSession : Node
         CloseModules();
         Assets.ResetClassCaches(false);
         ResetCampusCheckpoint();
+        _classGeneration++;
         _active = null;
         Social.Load(null);
         _phase = ClassPhase.Night;

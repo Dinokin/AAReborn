@@ -62,7 +62,8 @@ internal static partial class CharacterModel
     {
         private const int Limit = 4096;
 
-        [ThreadStatic] private static Dictionary<EmbeddedTexture, WeakReference<ImageTexture>>? _textures;
+        private static readonly Lock TextureGate = new();
+        private static readonly Dictionary<EmbeddedTexture, WeakReference<ImageTexture>> Textures = [];
 
         internal static EmbeddedTexture Identify(string name, byte[] bytes, bool normalizeDds)
         {
@@ -74,20 +75,24 @@ internal static partial class CharacterModel
 
         internal ImageTexture? Find()
         {
-            if (_textures is not null && _textures.TryGetValue(this, out WeakReference<ImageTexture>? entry) && entry.TryGetTarget(out ImageTexture? texture) && GodotObject.IsInstanceValid(texture))
-                return texture;
+            lock (TextureGate)
+            {
+                if (Textures.TryGetValue(this, out WeakReference<ImageTexture>? entry) && entry.TryGetTarget(out ImageTexture? texture) && GodotObject.IsInstanceValid(texture))
+                    return texture;
+            }
 
             return null;
         }
 
         internal ImageTexture Store(ImageTexture texture)
         {
-            _textures ??= [];
+            lock (TextureGate)
+            {
+                if (Textures.Count >= Limit)
+                    Textures.Clear();
 
-            if (_textures.Count >= Limit)
-                _textures.Clear();
-
-            _textures[this] = new WeakReference<ImageTexture>(texture);
+                Textures[this] = new WeakReference<ImageTexture>(texture);
+            }
 
             return texture;
         }
@@ -360,23 +365,18 @@ internal static partial class CharacterModel
             }
         }
 
-        internal void RefreshSkin()
-        {
-            _textures.Clear();
-            _generatedSkin?.Clear();
-            RefreshPaletteChannel(CardSkinColorOffset);
-        }
-
         public void RefreshPalette(ReadOnlySpan<byte> cardFields, bool tanChanged)
         {
             byte tanSlot = cardFields[OriginalCardFields.TanType];
             float tanOpacity = cardFields[OriginalCardFields.TanOpacity] * PercentReciprocal;
 
-            if (tanChanged || _tanSlot != tanSlot || _tanOpacity != tanOpacity)
+            tanChanged |= _tanSlot != tanSlot || _tanOpacity != tanOpacity;
+            if (tanChanged)
             {
                 _tanSlot = tanSlot;
                 _tanOpacity = tanOpacity;
-                RefreshSkin();
+                _textures.Clear();
+                _generatedSkin?.Clear();
             }
 
             byte mosaic = cardFields[CardMosaicOffset];
@@ -428,7 +428,7 @@ internal static partial class CharacterModel
 
             for (var paletteIndex = 0; paletteIndex < PaletteOffsets.Length; paletteIndex++)
             {
-                if (previousColors[paletteIndex] != currentColors[paletteIndex])
+                if (previousColors[paletteIndex] != currentColors[paletteIndex] || (tanChanged && PaletteOffsets[paletteIndex] == CardSkinColorOffset))
                     RefreshPaletteChannel(PaletteOffsets[paletteIndex]);
             }
         }

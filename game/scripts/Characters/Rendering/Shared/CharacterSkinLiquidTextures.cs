@@ -14,6 +14,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     private readonly List<Binding> _bindings = [];
     private readonly Dictionary<string, Image> _layers = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Name, int Width, int Height), byte[]> _scaledLayers = [];
+    private bool _pending;
     private CardModelOverrides? _overrides;
     private CharacterSkinLiquidState _state = null!;
     private OriginalSkinTextures _table = null!;
@@ -33,6 +34,19 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     public override void _ExitTree()
     {
         _state.Changed -= Refresh;
+        if (_pending)
+            Flush();
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what != NotificationPredelete)
+            return;
+
+        foreach (Binding binding in _bindings)
+            binding.Base.Dispose();
+        foreach (Image layer in _layers.Values)
+            layer.Dispose();
     }
 
     internal ImageTexture Texture(string part, ImageTexture sourceTexture, Treatment treatment)
@@ -79,6 +93,25 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                 })
                 continue;
 
+            binding.Dirty = true;
+            if (!_pending)
+            {
+                _pending = true;
+                RenderingServer.FramePreDraw += Flush;
+            }
+        }
+    }
+
+    private void Flush()
+    {
+        RenderingServer.FramePreDraw -= Flush;
+        _pending = false;
+        foreach (Binding binding in _bindings)
+        {
+            if (!binding.Dirty)
+                continue;
+
+            binding.Dirty = false;
             using Image image = Compose(binding.Base, binding.Part, binding.Treatment);
             binding.Target.Update(image);
         }
@@ -223,5 +256,8 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     }
 
     internal readonly record struct Treatment(Color Skin, Color Shadow, float Opacity);
-    private sealed record Binding(string Part, ImageTexture SourceTexture, Image Base, ImageTexture Target, Treatment Treatment);
+    private sealed record Binding(string Part, ImageTexture SourceTexture, Image Base, ImageTexture Target, Treatment Treatment)
+    {
+        internal bool Dirty;
+    }
 }

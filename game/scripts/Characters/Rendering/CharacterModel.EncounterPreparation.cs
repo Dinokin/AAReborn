@@ -255,6 +255,12 @@ internal static partial class CharacterModel
             }
         }
 
+        internal void ReleasePreparedBuffers()
+        {
+            _meshes.Clear();
+            Textures.Clear();
+        }
+
         internal void PrepareTextures(CancellationToken cancellation)
         {
             foreach (Dictionary<string, byte[]> source in _textureSources)
@@ -315,6 +321,9 @@ internal static partial class CharacterModel
 
     internal sealed class PreparedTextures
     {
+        private const int SharedLimit = 4096;
+        private static readonly Lock SharedGate = new();
+        private static readonly Dictionary<EmbeddedTexture, WeakReference<TextureData>> Shared = [];
         private const int MaximumBytes = 16 * 1024 * 1024;
         private readonly Lock _gate = new();
         private readonly Dictionary<byte[], TextureData> _textures = new(ReferenceEqualityComparer.Instance);
@@ -336,34 +345,65 @@ internal static partial class CharacterModel
                         continue;
                 }
 
-                using Image? image = CharacterTextureFormat.DecodeImage(name, bytes, true);
+                TextureData? texture = Decode(name, bytes, MaximumBytes - _bytes);
+                cancellation.ThrowIfCancellationRequested();
 
-                if (image is null || image.IsEmpty())
+                if (texture is null)
                     continue;
-
-                image.FixAlphaEdges();
-                image.GenerateMipmaps();
-
-                if (image.GetDataSize() > MaximumBytes - _bytes)
-                    continue;
-
-                byte[] pixels = image.GetData();
-                var texture = new TextureData(name, image.GetSize(), image.GetFormat(), image.HasMipmaps(), pixels);
 
                 lock (_gate)
                 {
                     if (_closed)
                         return;
 
-                    _textures.Add(bytes, texture);
-                    _bytes += pixels.Length;
+                    if (texture.Pixels.Length <= MaximumBytes - _bytes && _textures.TryAdd(bytes, texture))
+                        _bytes += texture.Pixels.Length;
                 }
+            }
+        }
+
+        private static TextureData? Decode(string name, byte[] bytes, int remaining)
+        {
+            EmbeddedTexture key = EmbeddedTexture.Identify(name, bytes, true);
+            WeakReference<TextureData> slot;
+
+            lock (SharedGate)
+            {
+                if (!Shared.TryGetValue(key, out slot!))
+                {
+                    if (Shared.Count >= SharedLimit)
+                        Shared.Clear();
+
+                    slot = new WeakReference<TextureData>(null!);
+                    Shared.Add(key, slot);
+                }
+            }
+
+            lock (slot)
+            {
+                if (slot.TryGetTarget(out TextureData? ready))
+                    return ready;
+
+                using Image? image = CharacterTextureFormat.DecodeImage(name, bytes, true);
+                if (image is null || image.IsEmpty())
+                    return null;
+
+                image.FixAlphaEdges();
+                image.GenerateMipmaps();
+
+                if (image.GetDataSize() > remaining)
+                    return null;
+
+                var texture = new TextureData(name, image.GetSize(), image.GetFormat(), image.HasMipmaps(), image.GetData());
+                slot.SetTarget(texture);
+
+                return texture;
             }
         }
 
         internal Image? Open(string name, byte[] source)
         {
-            TextureData texture;
+            TextureData? texture;
 
             lock (_gate)
             {
@@ -383,6 +423,6 @@ internal static partial class CharacterModel
             }
         }
 
-        private readonly record struct TextureData(string Name, Vector2I Size, Image.Format Format, bool Mipmaps, byte[] Pixels);
+        private sealed record TextureData(string Name, Vector2I Size, Image.Format Format, bool Mipmaps, byte[] Pixels);
     }
 }

@@ -19,7 +19,7 @@ namespace
 
             attempted = true;
 
-            String error;
+            ::String error;
             Device::ShaderStageSPIRVData stage;
             stage.shader_stage = Device::SHADER_STAGE_COMPUTE;
             stage.spirv = device.shader_compile_spirv_from_source(stage.shader_stage, garment_shader, Device::SHADER_LANGUAGE_GLSL, &error);
@@ -29,7 +29,7 @@ namespace
                 return false;
             }
 
-            Vector<Device::ShaderStageSPIRVData> stages;
+            ::Vector<Device::ShaderStageSPIRVData> stages;
             stages.push_back(stage);
             shader = device.shader_create_from_spirv(stages, "AA garment reconstruction");
             if (shader.is_valid())
@@ -173,7 +173,7 @@ namespace
                 if (surface.mapping_buffer.is_null())
                     return false;
 
-                Vector<Device::Uniform> uniforms;
+                ::Vector<Device::Uniform> uniforms;
                 uniforms.push_back(Device::Uniform(Device::UNIFORM_TYPE_STORAGE_BUFFER, 0, surface.mapping_buffer));
                 uniforms.push_back(Device::Uniform(Device::UNIFORM_TYPE_STORAGE_BUFFER, 1, particles));
                 uniforms.push_back(Device::Uniform(Device::UNIFORM_TYPE_STORAGE_BUFFER, 2, buffer));
@@ -221,17 +221,8 @@ namespace
             return changed;
         }
 
-        void update_bounds(const std::vector<Float3>& positions)
+        void update_bounds(Vec3Arg lower, Vec3Arg upper)
         {
-            Vec3 lower(positions.front());
-            Vec3 upper = lower;
-            for (uint32_t i = 1; i < particle_count; ++i)
-            {
-                Vec3 point(positions[i]);
-                lower = Vec3::sMin(lower, point);
-                upper = Vec3::sMax(upper, point);
-            }
-
             float units = draws.front().params.units;
             auto corner = (lower - Vec3::sReplicate(max_offset)) / units;
             auto extent = (upper - lower + Vec3::sReplicate(2 * max_offset)) / units;
@@ -246,7 +237,7 @@ namespace
                 RenderingServer::get_singleton()->mesh_set_custom_aabb(surface.mesh, published_bounds);
         }
 
-        bool dispatch(const std::vector<Float3>& positions)
+        bool dispatch(const std::vector<Float3>& positions, const garment_simulation& simulation)
         {
             auto device = Device::get_singleton();
             for (const auto& surface : draws)
@@ -255,7 +246,7 @@ namespace
                     return false;
             }
 
-            update_bounds(positions);
+            update_bounds(simulation.lower, simulation.upper);
             if (device->buffer_update(particles, 0, static_cast<uint32_t>(positions.size() * sizeof(Float3)), positions.data()) != OK)
                 return false;
 

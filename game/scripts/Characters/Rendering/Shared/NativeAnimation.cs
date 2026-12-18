@@ -6,7 +6,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeAnimation
 {
-    private const int ApiVersion = 7;
+    private const int ApiVersion = 11;
     private const string Service = "AARemakeAnimation";
     private static readonly Api* Runtime = Load();
 
@@ -23,6 +23,13 @@ internal static unsafe class NativeAnimation
             throw new InvalidOperationException("Rebuild the remake's Godot animation module.");
 
         return api;
+    }
+
+    internal static bool DecodeZstd(ReadOnlySpan<byte> compressed, Span<byte> decoded)
+    {
+        fixed (byte* source = compressed)
+        fixed (byte* destination = decoded)
+            return Runtime->DecodeZstd(destination, decoded.Length, source, compressed.Length) == decoded.Length;
     }
 
     internal static void Map(Frame[] frames)
@@ -61,6 +68,7 @@ internal static unsafe class NativeAnimation
         internal delegate* unmanaged[Cdecl]<ulong, in Transform3D, int, void> Attach;
         internal delegate* unmanaged[Cdecl]<in CharacterSkeleton.Request, long> Joint;
         internal nint Simulation;
+        internal delegate* unmanaged[Cdecl]<byte*, int, byte*, int, long> DecodeZstd;
     }
 
     internal readonly record struct Segment(int Frame, int Lower, int Upper);
@@ -75,10 +83,10 @@ internal static unsafe class NativeAnimation
         internal Segment Current;
         internal Segment Incoming;
 
-        internal Track(CharacterPose.Track track)
+        internal Track(CharacterPose.Track track, byte[] motion)
         {
             Offset = track.KeysByteOffset;
-            Count = track.KeyCount;
+            Count = track.SamplingKeyCount(motion);
             Encoding = track.TransformEncoding;
         }
     }
@@ -123,7 +131,9 @@ internal static unsafe class NativeAnimation
     {
         private readonly int _active;
         private readonly byte[] _bytes;
-        private readonly Transform3D[] _poses;
+        private Transform3D[] _poses;
+        private Transform3D[]? _previousPoses;
+        private Playback? _previousSample;
         private readonly Track[] _tracks;
         private Playback? _lastSample;
 
@@ -134,7 +144,7 @@ internal static unsafe class NativeAnimation
             _poses = new Transform3D[tracks.Length];
 
             for (var index = 0; index < tracks.Length; index++)
-                _tracks[index] = new Track(tracks[index]);
+                _tracks[index] = new Track(tracks[index], motion);
 
             fixed (byte* bytes = motion)
             {
@@ -152,6 +162,19 @@ internal static unsafe class NativeAnimation
         {
             if (_active != 0 && _lastSample != playback)
             {
+                if (_previousSample == playback)
+                {
+                    if (_previousPoses is not null)
+                        return _previousPoses;
+
+                    // Allocate a second sample only when two interleaved phases actually repeat.
+                    _previousPoses = (Transform3D[])_poses.Clone();
+                }
+
+                if (_previousPoses is not null)
+                    (_poses, _previousPoses) = (_previousPoses, _poses);
+
+                _previousSample = _lastSample;
                 fixed (byte* bytes = _bytes)
                 {
                     fixed (Track* bindings = _tracks)

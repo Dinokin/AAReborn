@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
 using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
@@ -9,6 +10,7 @@ public partial class GameRoot
 {
     private Control? _quitReturnFocus;
     private bool _screenshotPending;
+    private Task<Error>? _screenshotWrite;
 
     private void RestoreQuitFocus()
     {
@@ -136,12 +138,23 @@ public partial class GameRoot
             return;
 
         _screenshotPending = true;
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        using Image screenshot = GetViewport().GetTexture().GetImage();
-        Error result = ScreenshotFile.Save(screenshot).Status;
-        _screenshotPending = false;
+        Error result;
+        try
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            if (!IsInstanceValid(this) || !IsInsideTree())
+                return;
 
-        if (result != Error.Ok)
+            _screenshotWrite = ScreenshotFile.SaveCapture(GetViewport().GetTexture().GetImage(), Assets.Files);
+            result = await _screenshotWrite;
+        }
+        finally
+        {
+            _screenshotWrite = null;
+            _screenshotPending = false;
+        }
+
+        if (result != Error.Ok && IsInstanceValid(this) && IsInsideTree())
         {
             var message = $"Could not save the screenshot: {ErrorDescription(result)}.";
             ShowSaveError(message);

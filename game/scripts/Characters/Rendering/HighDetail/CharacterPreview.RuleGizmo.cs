@@ -8,7 +8,6 @@ public partial class CharacterPreview
     private Vector3 _dragDelta;
     private bool _dragDeltaPending;
     private int? _dragTouch;
-    private Vector2? _editorHoverPoint;
     private CreatorRuleTarget? _gizmoTarget;
     private ModelRuleTool _gizmoTool;
     private bool _hasPoseDelta;
@@ -28,8 +27,6 @@ public partial class CharacterPreview
 
     private void HoverEditorHandles(Vector2? point)
     {
-        _editorHoverPoint = point;
-
         if (_photoMarkers is { Visible: true })
         {
             JointMarkers.Hover(point, _photoMarkers);

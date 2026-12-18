@@ -126,9 +126,6 @@ namespace aa
         pick = 29,
         add = 30,
         link = 31,
-        begin = 32,
-        restore = 33,
-        children = 35,
         fit = 36,
         append = 37,
         matches = 38,
@@ -145,7 +142,6 @@ namespace aa
         bind_campus = 53,
         parents = 54,
         chain = 55,
-        blend_poses = 56,
         joint_state = 57
     };
 

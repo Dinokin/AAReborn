@@ -15,6 +15,7 @@ internal enum CharacterLiquidRegion
 
 internal sealed class CharacterLiquidState
 {
+    internal const string EffectsName = "LiquidEffects";
     private const int MaximumMarks = 10;
     private const int RegionCount = 5;
     private const int MaximumRegionHits = 9;
@@ -107,10 +108,13 @@ internal sealed class CharacterLiquidState
 
     internal void Attach(Node3D model)
     {
+        var effects = new Node3D { Name = EffectsName };
+        model.AddChild(effects);
+
         foreach (CharacterLiquidEffect.State mark in _marks)
         {
             var effect = CharacterLiquidEffect.Restore(mark, model);
-            model.AddChild(effect);
+            effects.AddChild(effect);
         }
     }
 

@@ -190,6 +190,7 @@ namespace cloth
         float pivot, units;
         std::vector<Transform3D> transforms;
         std::vector<int> rows;
+        std::vector<hip_envelope::gap> contacts;
 
         bool skin_vertices(const fit_surface& arrays, std::vector<mesh_vertex>& vertices, bool skirt_chain) const
         {
@@ -315,7 +316,7 @@ namespace cloth
                 if (active)
                 {
                     if (skirt_chain)
-                        envelope.fit(vertices);
+                        envelope.fit(vertices, contacts);
 
                     if (group.mesh.points.size() == first_point || !group.mesh.lining(vertices, first_point))
                         group.mesh.add(vertices, arrays.indices.ptr(), static_cast<int>(arrays.indices.size()));
@@ -384,10 +385,11 @@ namespace cloth
             return false;
 
         auto bound = lookup(actor, sheet);
+        const triangle_bounds bounds(pattern);
         for (auto& stream : group.streams)
         {
             draw_stream source {stream.vertices.data(), static_cast<int>(stream.vertices.size()), stream.stride, state.units, stream.surface, stream.mesh};
-            aa_cloth_bind(&bound->simulation, &pattern, &source);
+            aa_cloth_bind(&bound->simulation, &pattern, &source, bounds);
         }
 
         auto gpu = std::make_unique<garment_gpu>();
@@ -481,7 +483,7 @@ namespace cloth
             if (vertex.bone == input.hip)
                 envelope.sample(xyz(inverse.xform(vector(vertex.position))));
 
-        surface_fit fit {envelope, pivot, state.units, {}, {}};
+        surface_fit fit {envelope, pivot, state.units, {}, {}, {}};
         for (auto& sources : groups)
         {
             draw_group group;
@@ -518,7 +520,11 @@ namespace cloth
             replacement->simulation.draws = std::move(previous->simulation.draws);
             replacement->gpu = std::move(previous->gpu);
             if (replacement->gpu)
+            {
                 replacement->positions = std::move(previous->positions);
+                replacement->simulation.lower = previous->simulation.lower;
+                replacement->simulation.upper = previous->simulation.upper;
+            }
 
             replacement->streams = std::move(previous->streams);
             destroy_sheet(actor, panel.sheet);
@@ -639,7 +645,7 @@ bool garment_step(handle actor, character_state& character, const simulation_fra
             if (!sheet->gpu || !sheet->gpu->snapshot<true>(rig, sheet->positions) || state.submitted)
                 continue;
 
-            if (!sheet->gpu->dispatch(sheet->positions) && !state.dirty)
+            if (!sheet->gpu->dispatch(sheet->positions, sheet->simulation) && !state.dirty)
                 return false;
         }
 

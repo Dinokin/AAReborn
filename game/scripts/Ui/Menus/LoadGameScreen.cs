@@ -153,9 +153,15 @@ public partial class LoadGameScreen : ClassMenuScreen
         return label;
     }
 
-    private void ReloadCatalog()
+    private async void ReloadCatalog(bool restoreFocus = false)
     {
-        _saveRecords = ClassSaveStore.Catalog();
+        _saveRecords.Clear();
+        Refresh();
+        List<ClassSaveSummary> records = await Task.Run(ClassSaveStore.Catalog);
+        if (!IsInstanceValid(this) || !IsInsideTree())
+            return;
+
+        _saveRecords = records;
         OrderRecords();
 
         if (SelectedIndex() < 0)
@@ -164,6 +170,16 @@ public partial class LoadGameScreen : ClassMenuScreen
         _firstRow = Math.Clamp(_firstRow, 0, MaxOffset);
         KeepSelectionVisible();
         Refresh();
+
+        if (!restoreFocus)
+            return;
+
+        int selectedRecordIndex = SelectedIndex();
+
+        if (selectedRecordIndex < 0)
+            GetNode<TextureButton>("Cancel").GrabFocus();
+        else
+            _rows[selectedRecordIndex - _firstRow].Button.GrabFocus();
     }
 
     private void OrderRecords()
@@ -366,13 +382,7 @@ public partial class LoadGameScreen : ClassMenuScreen
     public void EraseSelected()
     {
         Error deleteError = GameSession.Instance.EraseSave(_selected);
-        ReloadCatalog();
-        int selectedRecordIndex = SelectedIndex();
-
-        if (selectedRecordIndex < 0)
-            GetNode<TextureButton>("Cancel").GrabFocus();
-        else
-            _rows[selectedRecordIndex - _firstRow].Button.GrabFocus();
+        ReloadCatalog(true);
 
         if (deleteError != Error.Ok)
             OperationFailed?.Invoke("This class save could not be deleted.");

@@ -229,9 +229,9 @@ namespace cloth
             return std::isfinite(depth) ? depth : 0;
         }
 
-        void fit(std::vector<mesh_vertex>& vertices) const
+        void fit(std::vector<mesh_vertex>& vertices, std::vector<gap>& contacts) const
         {
-            std::vector<gap> contacts;
+            contacts.clear();
             for (auto& vertex : vertices)
             {
                 if (!vertex.influence)
@@ -468,12 +468,18 @@ namespace cloth
                 return;
             }
 
-            std::vector<std::vector<uint32_t>> neighbors(points.size());
-            for (size_t i = 0; i < faces.size(); ++i)
+            std::vector<size_t> offsets(points.size() + 1);
+            for (auto vertex : faces)
+                offsets[vertex] += 2;
+            for (size_t i = 1; i < offsets.size(); ++i)
+                offsets[i] += offsets[i - 1];
+
+            std::vector<uint32_t> neighbors(faces.size() * 2);
+            for (size_t i = faces.size(); i-- > 0;)
             {
                 auto a = faces[i], b = faces[i % 3 == 2 ? i - 2 : i + 1];
-                neighbors[a].push_back(b);
-                neighbors[b].push_back(a);
+                neighbors[--offsets[a]] = b;
+                neighbors[--offsets[b]] = a;
             }
 
             while (!queue.empty())
@@ -483,8 +489,9 @@ namespace cloth
                 if (length > distance[id])
                     continue;
 
-                for (auto neighbor : neighbors[id])
+                for (auto i = offsets[id]; i < offsets[id + 1]; ++i)
                 {
+                    auto neighbor = neighbors[i];
                     float path = length + (point(points[id].rest) - point(points[neighbor].rest)).length();
                     if (path >= distance[neighbor])
                         continue;

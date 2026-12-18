@@ -48,8 +48,6 @@ internal sealed class EncounterMotion
 
     private EncounterMotion(Role primary, Role secondary, bool initiatorPrimary)
     {
-        // The two participants share a physics world, so their BPS groups need separate layers.
-        secondary.UseUpperCollisionLayers();
         _primary = primary;
         _feminineRole = secondary;
         _initiator = initiatorPrimary ? primary : secondary;
@@ -67,17 +65,6 @@ internal sealed class EncounterMotion
     internal Node3D Recipient => _recipient.Model;
 
     internal int IntroMotionSlot { get; private set; }
-
-    internal double Duration
-    {
-        get
-        {
-            if (_style is { Category: >= (int)EncounterStyleCategory.CaressClimax })
-                return _primary.Duration;
-
-            return Math.Max(_initiator.Duration, _recipient.Duration);
-        }
-    }
 
     internal bool PrimaryActionBoundary => _primary.ActionBoundary;
     internal bool PrimarySoundBoundary => _primary.SoundBoundary;
@@ -806,7 +793,6 @@ internal sealed class EncounterMotion
         private MotionSet _motions = null!;
         private int _outerwearMode;
         private float _secondWeight;
-        private bool _useUpperCollisionLayers;
         private float? _variationFrame;
         private Visual _visual = null!;
 
@@ -865,16 +851,6 @@ internal sealed class EncounterMotion
         internal int Slot => _motions.Main.Slot;
         internal bool ReachedClipEnd => _visual.MotionFadeFinished(_elapsed) && _visual.RelativeMotionFrame >= _motions.Main.EndFrame - _motions.Main.MouthMotionOrigin;
 
-        internal double Duration
-        {
-            get
-            {
-                Motion initial = ActiveLoop?.Initial ?? _motions.Main;
-
-                return initial.Duration * Math.Max(1, initial.Cycles);
-            }
-        }
-
         internal bool HasRecoveryVariations => _motions.FirstVariation is { } firstVariation && firstVariation.EndFrame > firstVariation.StartFrame && _motions.SecondVariation is { } secondVariation && secondVariation.EndFrame > secondVariation.StartFrame;
 
         internal bool IncludesStrapOn => _participant.IncludeStrapOn;
@@ -882,12 +858,6 @@ internal sealed class EncounterMotion
         internal void AnimateFace(CharacterFaceExpression expression, float eyes, float mouth, double delta)
         {
             _visual.AnimateFace(expression, eyes, mouth, delta);
-        }
-
-        internal void UseUpperCollisionLayers()
-        {
-            _useUpperCollisionLayers = true;
-            _visual.Physics.UseUpperCollisionLayers = true;
         }
 
         internal float VariationDuration(bool useSecondVariation)
@@ -1059,7 +1029,6 @@ internal sealed class EncounterMotion
 
                 _visual = prepared.Visual;
                 _visual.SetGluteAnimationSides(_gluteAnimationSides);
-                _visual.Physics.UseUpperCollisionLayers = _useUpperCollisionLayers;
                 Model.AddChild(_visual.Model);
             }
             else if (prepared.Clothing is { } change)
@@ -1344,7 +1313,7 @@ internal sealed class EncounterMotion
         private readonly byte[]? _card;
         private readonly AauMemberAppearance? _cardStyle;
         private readonly Action<int, CharacterFaceExpression?>? _changeFace;
-        private readonly Dictionary<int, Transform3D> _fadingPose = [];
+        private int[] _outgoingByBone = [];
         private readonly Dictionary<int, Transform3D> _fit = [];
         private readonly Motion _fittingMotion;
         private CharacterModel.EncounterAnatomyAttachment? _anatomyAttachment;
@@ -1352,7 +1321,6 @@ internal sealed class EncounterMotion
         private Action<float, float, double>? _animateFace;
         private Node3D[] _attachments = [];
         private Transform3D[] _baseline = [];
-        private NativeAnimation.Bone[] _batch = [];
         private CharacterSkeleton.JointPose[] _changes = [];
         private EncounterClothing _clothing;
         private CharacterFaceExpression? _faceExpression;
@@ -1507,12 +1475,8 @@ internal sealed class EncounterMotion
             CharacterLighting.ForModel(Model)?.Refresh();
 
             foreach (Node child in Model.GetChildren())
-            {
                 if (child is CharacterDisplaySettings display)
                     display.RefreshMeshes();
-                else if (child is CharacterLiquidEffect effect && (change.Body.HasValue || firstNewBone < _baseline.Length))
-                    effect.BindTargetBones();
-            }
         }
 
         internal void UpdatePartTracks(Prepared prepared)
@@ -1586,9 +1550,6 @@ internal sealed class EncounterMotion
 
         private void ReserveTracks(int main, int first, int second)
         {
-            if (_batch.Length < main)
-                _batch = new NativeAnimation.Bone[main];
-
             int capacity = Math.Max(main, Math.Max(first, second));
 
             if (_changes.Length < capacity)
@@ -1600,6 +1561,21 @@ internal sealed class EncounterMotion
             _fadingTracks = transition.FadeSeconds > 0 ? _tracks : [];
             _fadingMotion = transition.FadeSeconds > 0 ? transition.Outgoing : null;
             _fadingFrame = transition.Outgoing?.Frame(transition.Elapsed) ?? 0;
+            if (_fadingMotion is not null)
+            {
+                if (_outgoingByBone.Length < _baseline.Length)
+                    _outgoingByBone = new int[_baseline.Length];
+                else
+                    Array.Clear(_outgoingByBone);
+
+                for (int index = 0; index < _fadingTracks.Length; index++)
+                {
+                    int bone = _fadingTracks[index].Bone;
+                    if ((uint)bone < _outgoingByBone.Length)
+                        _outgoingByBone[bone] = index + 1;
+                }
+            }
+
             _fadeSeconds = transition.FadeSeconds;
             ResetTracks(_tracks);
             ResetTracks(_firstVariationTracks);
@@ -1666,22 +1642,19 @@ internal sealed class EncounterMotion
 
         internal void Sample(float frame, float firstFrame, float secondFrame, float firstWeight, float secondWeight, double elapsed)
         {
-            _fadingPose.Clear();
+            float outgoingFrame = 0;
             float fadeWeight = 1;
 
             if (_fadingMotion is { } outgoing && elapsed < _fadeSeconds)
             {
                 float outgoingDelta = outgoing.Duration == 0 ? 0 : (float)((outgoing.EndFrame - outgoing.StartFrame) * elapsed / outgoing.Duration);
-                float outgoingFrame = outgoing.Reverse ? _fadingFrame - outgoingDelta : _fadingFrame + outgoingDelta;
+                outgoingFrame = outgoing.Reverse ? _fadingFrame - outgoingDelta : _fadingFrame + outgoingDelta;
                 outgoingFrame = Mathf.Clamp(outgoingFrame, outgoing.StartFrame, outgoing.EndFrame);
                 fadeWeight = (float)(elapsed / _fadeSeconds);
-
-                foreach (ref BoundTrack track in _fadingTracks.AsSpan())
-                    _fadingPose[track.Bone] = track.At(outgoingFrame);
             }
 
             bool resetPhysics = _pendingPhysicsReset != PhysicsReset.Keep && (_fadingTracks.Length == 0 || elapsed >= _fadeSeconds);
-            var sample = new PoseSample(frame, fadeWeight, new Variation(firstFrame, firstWeight), new Variation(secondFrame, secondWeight));
+            var sample = new PoseSample(frame, new Fade(outgoingFrame, fadeWeight), new Variation(firstFrame, firstWeight), new Variation(secondFrame, secondWeight));
 
             if ((resetPhysics || _skirtChanged) && Model.IsInsideTree())
                 RebuildPose(sample, resetPhysics);
@@ -1718,14 +1691,17 @@ internal sealed class EncounterMotion
             {
                 Transform3D sampledLocalPose = track.At(sample.Frame);
 
-                if (_fadingPose.TryGetValue(track.Bone, out Transform3D fading))
-                    sampledLocalPose = fading.InterpolateWith(sampledLocalPose, sample.FadeWeight);
+                if (sample.Fade.Weight < 1 && (uint)track.Bone < _outgoingByBone.Length)
+                {
+                    int outgoing = _outgoingByBone[track.Bone] - 1;
+                    if (outgoing >= 0)
+                        sampledLocalPose = _fadingTracks[outgoing].At(sample.Fade.Frame).InterpolateWith(sampledLocalPose, sample.Fade.Weight);
+                }
 
-                _batch[count++] = new NativeAnimation.Bone { Index = track.Bone, Frame = -1, Pose = sampledLocalPose };
+                _changes[count++] = new CharacterSkeleton.JointPose(track.Bone, sampledLocalPose);
             }
 
-            if (count > 0)
-                NativeAnimation.Submit(_rig, _batch.AsSpan(0, count));
+            _rig.SetBonePoses(_changes.AsSpan(0, count));
 
             // Receiving-role clips may omit the anatomy root and otherwise leave it at the unposed model position.
             if (_anatomyFollowsPelvis && _anatomyAttachment is { } anatomy)
@@ -1757,7 +1733,8 @@ internal sealed class EncounterMotion
         }
 
         private readonly record struct Variation(float Frame, float Weight);
-        private readonly record struct PoseSample(float Frame, float FadeWeight, Variation First, Variation Second);
+        private readonly record struct Fade(float Frame, float Weight);
+        private readonly record struct PoseSample(float Frame, Fade Fade, Variation First, Variation Second);
     }
 
     private sealed record Motion(string Member, int Slot, float Duration, float StartFrame, float EndFrame, int Cycles, bool Reverse, Track[] Tracks, int? NextSlot = null)

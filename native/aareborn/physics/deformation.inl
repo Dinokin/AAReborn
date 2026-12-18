@@ -10,7 +10,7 @@ int deform(handle actor, const deformation& input)
     if (!input.count)
     {
         if (sheet->gpu)
-            return sheet->gpu->dispatch(sheet->positions);
+            return sheet->gpu->dispatch(sheet->positions, sheet->simulation);
 
         for (const auto& stream : sheet->streams)
             if (!stream.upload())
@@ -101,7 +101,7 @@ Float3 step_part(handle actor, part_motion& part, const secondary_frame& pose, p
     {
         part.handle = create_part(actor, part.fit, pose);
         if (!part.handle)
-            return {0, part.fit.kind == secondary_kind::tissue ? 0 : -part.fit.depth, 0};
+            return {0, 0, 0};
 
         part.simulation = scene->actors.find(actor)->parts.find(part.handle);
         time.seconds = 0;
@@ -116,7 +116,7 @@ Float3 step_part(handle actor, part_motion& part, const secondary_frame& pose, p
     return part.offset;
 }
 
-secondary_frame part_frame(const Vector3& center, const Basis& axes, const Vector3& contact = {}, float radius = 0)
+secondary_frame part_frame(const Vector3& center, const Basis& axes, const Vector3& contact, float radius)
 {
     const auto q = axes.get_rotation_quaternion();
     return {float3(center), {q.x, q.y, q.z, q.w}, float3(contact), radius};

@@ -22,6 +22,8 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
     private const int RgbaBytes = 4;
     private const int RgbChannels = 3;
     private const string LowTextureArchive = "jg2p03_00_00";
+    private const int SharedMaterialLimit = 1024;
+    private static readonly Dictionary<SharedMaterialKey, WeakReference<StandardMaterial3D>> SharedMaterials = [];
     private readonly Dictionary<MaterialKey, Material> _materials = [];
     private readonly Dictionary<MaterialKey, PreparedMaterial> _prepared = [];
 
@@ -106,6 +108,16 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             }
         }
 
+        CharacterModel.EmbeddedTexture? shared = raw is not null && skinColumn < 0 && composite is null && palette is null ? CharacterModel.EmbeddedTexture.Identify(textureName, raw, true) : null;
+        bool highlight = part.StartsWith("mehi", StringComparison.Ordinal);
+
+        if (shared?.Find() is { } cached)
+        {
+            _prepared.Add(materialKey, new PreparedMaterial(textureName, null, Colors.White, highlight, shared, cached));
+
+            return;
+        }
+
         Image? image = raw is null || palette?.Flat == true ? null : CharacterTextureFormat.DecodeImage(textureName, raw, true);
 
         try
@@ -127,8 +139,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             image?.FixAlphaEdges();
             image?.GenerateMipmaps();
             Color albedo = image is not null ? Colors.White : palette is { } flat ? TintWithFill(flat) : native.Color;
-            CharacterModel.EmbeddedTexture? shared = image is not null && skinColumn < 0 && composite is null && palette is null ? CharacterModel.EmbeddedTexture.Identify(textureName, raw!, true) : null;
-            _prepared.Add(materialKey, new PreparedMaterial(textureName, image, albedo, part.StartsWith("mehi", StringComparison.Ordinal), shared));
+            _prepared.Add(materialKey, new PreparedMaterial(textureName, image, albedo, highlight, shared, null));
         }
         catch
         {
@@ -145,16 +156,25 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         if (_materials.TryGetValue(materialKey, out Material? cached))
             return cached;
 
-        PreparedMaterial prepared = _prepared[materialKey];
-        _prepared.Remove(materialKey);
+        if (!_prepared.Remove(materialKey, out PreparedMaterial? prepared))
+            throw new InvalidOperationException($"Material '{native.Name}' was not prepared.");
+
         using Image? image = prepared.TextureImage;
+        SharedMaterialKey? shared = prepared.Shared is { } identity && (image is not null || prepared.Cached is not null) ? new SharedMaterialKey(materialKey, identity) : null;
+        if (shared is { } key && SharedMaterials.TryGetValue(key, out WeakReference<StandardMaterial3D>? entry) && entry.TryGetTarget(out StandardMaterial3D? existing) && GodotObject.IsInstanceValid(existing))
+        {
+            _materials.Add(materialKey, existing);
+
+            return existing;
+        }
+
         bool alphaBlend = prepared.EyeHighlight || ((surface.Flags >> BlendModeShift) & BlendModeMask) == AlphaBlendMode;
         bool alphaTest = (surface.Flags & AlphaTestFlag) != 0;
 
         var material = new StandardMaterial3D
         {
             ResourceName = native.Name,
-            AlbedoTexture = image is null ? null : Upload(prepared, image),
+            AlbedoTexture = image is null ? prepared.Cached : Upload(prepared, image),
             AlbedoColor = prepared.AlbedoColor,
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             CullMode = surface.TwoSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Front,
@@ -167,6 +187,14 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
         CharacterStencil.Apply(material, surface.Stencil);
         _materials.Add(materialKey, material);
+
+        if (shared is { } sharedKey)
+        {
+            if (SharedMaterials.Count >= SharedMaterialLimit)
+                SharedMaterials.Clear();
+
+            SharedMaterials[sharedKey] = new WeakReference<StandardMaterial3D>(material);
+        }
 
         return material;
     }
@@ -361,7 +389,9 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
     private readonly record struct Palette(Color Tint, Vector3 Fill, bool Flat = false);
     private readonly record struct MaterialKey(string Model, string Material, bool TwoSided, byte SurfaceFlags, byte Cutoff, XxMeshStencil Stencil);
     private readonly record struct TextureSource(string Name, byte[]? Bytes);
-    private sealed record PreparedMaterial(string TextureName, Image? TextureImage, Color AlbedoColor, bool EyeHighlight, CharacterModel.EmbeddedTexture? Shared);
+    private readonly record struct SharedMaterialKey(MaterialKey Material, CharacterModel.EmbeddedTexture Texture);
+
+    private sealed record PreparedMaterial(string TextureName, Image? TextureImage, Color AlbedoColor, bool EyeHighlight, CharacterModel.EmbeddedTexture? Shared, ImageTexture? Cached);
 
     internal sealed class CardPalette
     {

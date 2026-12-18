@@ -4,8 +4,7 @@ enum class simulation_part : int32_t
     body = 0,
     garment = 1,
     hair = 2,
-    mount = 3,
-    pose = 4
+    liquid = 4
 };
 
 enum class change_action : int32_t
@@ -31,12 +30,11 @@ struct simulation_change
 {
     simulation_part part;
     change_action action;
-    uint64_t target;
 };
 
 struct simulation_modes
 {
-    bool running[4] = {true, true, true, true};
+    bool running[3] = {true, true, true};
     bool prime = false;
 
     void apply(const simulation_change& change)
@@ -59,7 +57,7 @@ struct simulation_modes
 };
 
 static_assert(sizeof(binding_input) == 32 && offsetof(binding_input, part) == 24);
-static_assert(sizeof(simulation_change) == 16 && offsetof(simulation_change, target) == 8);
+static_assert(sizeof(simulation_change) == 8);
 
 struct simulation_frame
 {

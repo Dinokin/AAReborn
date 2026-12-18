@@ -63,8 +63,6 @@ internal sealed class VmdMotion
         }
     }
 
-    internal bool IsIkEnabled(string name, float frame) => !_ik.TryGetValue(name, out IkTrack? track) || track.Sample(frame);
-
     private void ReadBones(Stream stream)
     {
         int count = ReadCount(stream, BoneRecordBytes, true);

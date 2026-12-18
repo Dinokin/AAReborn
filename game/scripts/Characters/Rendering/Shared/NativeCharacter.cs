@@ -44,9 +44,9 @@ internal sealed unsafe class NativeCharacter
         }
     }
 
-    internal void Change(Part part, ActionKind action, ulong target = 0)
+    internal void Change(Part part, ActionKind action)
     {
-        var change = new SimulationChange(part, action, target);
+        var change = new SimulationChange(part, action);
 
         if (Runtime->Change(_actor, change) < 0)
             throw new InvalidOperationException($"Invalid {part} change {action}.");
@@ -88,7 +88,7 @@ internal sealed unsafe class NativeCharacter
         Body = 0,
         Garment = 1,
         Hair = 2,
-        Mount = 3,
+        Liquid = 4,
     }
 
     internal enum ActionKind
@@ -105,7 +105,7 @@ internal sealed unsafe class NativeCharacter
     private readonly record struct BindingInput(ulong Rig, nint PayloadAddress, int Size, int Operation, Part Target);
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct SimulationChange(Part Part, ActionKind Action, ulong Target);
+    private readonly record struct SimulationChange(Part Part, ActionKind Action);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct PoseOutput(ulong Rig, nint Joints, int Capacity);

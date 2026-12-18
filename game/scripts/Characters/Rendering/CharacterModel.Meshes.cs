@@ -196,7 +196,7 @@ internal static partial class CharacterModel
         }
     }
 
-    internal static void AddSurface(ArrayMesh mesh, XxSurface surface, System.Collections.Generic.Dictionary<int, Transform3D> bones, Transform3D frame, Material material, System.Collections.Generic.Dictionary<int, int>? slots, int fallback, XxVertex[]? closed, System.Collections.Generic.Dictionary<int, Transform3D>? closedBones, Transform3D closedFrame)
+    internal static void AddSurface(ArrayMesh mesh, XxSurface surface, System.Collections.Generic.Dictionary<int, Transform3D>? bones, Transform3D frame, Material? material, System.Collections.Generic.Dictionary<int, int>? slots, int fallback, XxVertex[]? closed, System.Collections.Generic.Dictionary<int, Transform3D>? closedBones, Transform3D closedFrame)
     {
         if (surface.Vertices.Length == 0 || surface.Indices.Length == 0)
             return;
@@ -301,7 +301,7 @@ internal static partial class CharacterModel
         return new SurfaceArrays(positions, normals, uvs, skinIndices, skinWeights, closedPositions, closedNormals);
     }
 
-    private static void InstallSurface(ArrayMesh mesh, XxSurface source, Material material, SurfaceArrays surface)
+    private static void InstallSurface(ArrayMesh mesh, XxSurface source, Material? material, SurfaceArrays surface)
     {
         using var arrays = new Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
@@ -328,8 +328,9 @@ internal static partial class CharacterModel
         }
 
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
-        int surfaceIndex = mesh.GetSurfaceCount() - 1;
-        mesh.SurfaceSetMaterial(surfaceIndex, material);
+        shapes.Clear();
+        if (material is not null)
+            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
     }
 
     private static SurfaceArrays PrepareSkinnedBlink(SurfaceArrays surface, XxVertex[]? vertices)

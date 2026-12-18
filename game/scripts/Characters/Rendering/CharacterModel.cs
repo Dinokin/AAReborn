@@ -23,7 +23,6 @@ internal static partial class CharacterModel
     private const float ThumbnailHeadHeight = 18;
     private const int FigureCount = 3;
     private const int HairPartCount = 4;
-    private const int FrontHairPartIndex = 0;
     private const int MaximumSize = 100;
     private const int SizeMidpoint = 50;
     private const float HalfSizeReciprocal = 0.02f;
@@ -342,7 +341,7 @@ internal static partial class CharacterModel
 
         try
         {
-            var physics = new CharacterPhysics { Name = "CharacterPhysics", IsCreatorPreview = liveSliders, IsolateContacts = staged, StaticPose = staged && motionPalette is null };
+            var physics = new CharacterPhysics { Name = "CharacterPhysics" };
             model.AddChild(physics);
 
             var bodyRig = new CharacterRig(model, "BodyRig");
@@ -383,7 +382,7 @@ internal static partial class CharacterModel
             if (encounter is not null && !male && figure < FigureCount && !encounter.BodyOnly)
             {
                 FormattableString bodyPhysicsName = $"{prefix}_00_{figure:D2}_00.bps";
-                physics.AddBodyCarrier(bodyRig, ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides));
+                physics.SetLiquidTarget(ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides));
             }
 
             if (!male && figure < FigureCount && prepared is null)
@@ -1447,7 +1446,7 @@ internal static partial class CharacterModel
         }
         finally
         {
-            prepared?.Textures.Clear();
+            prepared?.ReleasePreparedBuffers();
             prepared = null;
         }
     }

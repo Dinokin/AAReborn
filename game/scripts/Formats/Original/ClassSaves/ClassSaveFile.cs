@@ -18,7 +18,7 @@ internal enum ClassHeaderNameField
 
 internal sealed record InvalidClassHeaderName(ClassHeaderNameField Field, string Name);
 internal sealed record NativeClassState(byte[] Header, Dictionary<int, NativeMemberState> Members, byte[] Removed, int[] FreeSeats, int PlayerSeat);
-internal sealed record EncodedClassSave(byte[] Bytes, NativeClassState NativeState);
+internal readonly record struct SaveExpectation(CampusPeriod? Period, CampusSnapshotStatus Status, bool HasModules);
 
 internal readonly record struct NativeStatusLayout(int ActionsStart, int FixedStart, int HistoryStart, int HistoryTypeCount)
 {
@@ -403,15 +403,14 @@ internal static partial class ClassSaveFile
         return new NativeStatusLayout(actionsStart, fixedStart, historyStart, historyCount);
     }
 
-    internal static EncodedClassSave Encode(ClassData classDetails, long playtimeMs, ClassSaveTrailer trailer)
+    internal static NativeClassState Validate(byte[] bytes, SaveExpectation expected)
     {
-        byte[] bytes = Write(classDetails, playtimeMs, trailer);
         ClassSave encoded = Read(bytes, "", 0);
 
-        if (encoded.Resume?.SnapshotStatus != (trailer.Resume.Snapshot is null ? CampusSnapshotStatus.Bedroom : CampusSnapshotStatus.Complete) || encoded.Resume.Period != trailer.Resume.Period || (trailer.ModuleState is not null && encoded.ModuleState is null))
+        if (encoded.Resume?.SnapshotStatus != expected.Status || encoded.Resume.Period != expected.Period || (expected.HasModules && encoded.ModuleState is null))
             throw new InvalidDataException("The encoded save is missing class resume state.");
 
-        return new EncodedClassSave(bytes, encoded.SavedClass.NativeState!);
+        return encoded.SavedClass.NativeState!;
     }
 
     internal static byte[] Write(ClassData classDetails, long playtimeMs, ClassSaveTrailer? trailer = null)

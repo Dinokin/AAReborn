@@ -26,7 +26,7 @@ internal sealed partial class JoltHair
         node.Mesh = replacement;
     }
 
-    internal static ArrayMesh CopyMesh(ArrayMesh original)
+    private static ArrayMesh CopyMesh(ArrayMesh original)
     {
         var mesh = new ArrayMesh();
 

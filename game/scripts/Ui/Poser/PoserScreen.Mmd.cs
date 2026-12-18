@@ -604,13 +604,9 @@ public partial class PoserScreen
         if (performer.Actor?.MotionRig is not { } rig)
             return;
 
-        bool reconnectJoints = running && !performer.Running && !performer.NeedsReset;
         performer.PendingHold = false;
         performer.Running = running;
         performer.Actor.ProcessMode = running ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
-
-        if (reconnectJoints)
-            rig.Physics.ReconnectNativeJoints();
 
         rig.Physics.Secondary.SetRunning(running);
         rig.Physics.Hair.SetRunning(running);

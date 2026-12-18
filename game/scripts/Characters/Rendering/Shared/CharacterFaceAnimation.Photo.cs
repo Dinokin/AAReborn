@@ -48,6 +48,7 @@ internal sealed partial class CharacterFaceAnimation
                 }
 
                 mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, surface.Arrays, shapes);
+                shapes.Clear();
                 mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
                 surface.PhotoMesh = mesh;
                 surface.PhotoSelection = selection;
@@ -88,7 +89,7 @@ internal sealed partial class CharacterFaceAnimation
             {
                 if (channel == CharacterMorphChannel.Mouth)
                 {
-                    SetWeights(surface.Instance, offset, mouthSample);
+                    SetWeights(surface.Instance, offset, new Weights(mouthSample));
 
                     if (mouth > MaximumOpenness)
                     {
@@ -100,15 +101,16 @@ internal sealed partial class CharacterFaceAnimation
                 }
                 else
                 {
-                    SetWeights(surface.Instance, offset, leftSample);
+                    SetWeights(surface.Instance, offset, new Weights(leftSample));
                     offset += ChannelSampleCount;
-                    SetWeights(surface.Instance, offset, rightSample);
+                    SetWeights(surface.Instance, offset, new Weights(rightSample));
                 }
 
                 offset += ChannelSampleCount;
             }
         }
 
+        _lastEyeBlend = float.NaN;
         _lastEye = left;
         _lastRightEye = right;
         _lastMouth = mouth;

@@ -26,10 +26,6 @@ internal sealed class CharacterRig
     internal int SharedBoneCount { private get; set; }
     public CharacterSkeleton Skeleton { get; }
 
-    internal bool UseAnimatedGravity { get; init; }
-
-    internal float DynamicContactSolverBias { get; init; }
-
     internal CharacterRig CreateCatalogOutfitRig() => new(this);
 
     internal void ResetCatalogOutfit()

@@ -18,14 +18,6 @@ internal enum BpsMotionState : byte
     Revision = 2
 }
 
-internal enum BpsSkirtChain
-{
-    Other,
-    Front,
-    FrontRight,
-    FrontLeft
-}
-
 internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
 {
     private const int MaximumRecords = 2048;
@@ -41,7 +33,6 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
     private const int BodyReservedBytes = 13;
     private const int AttachmentReservedBytes = 8;
     private const int ModelNameBytes = 260;
-    private const float LegacyGravity = -9.8f;
 
     public static BpsModel Read(byte[] bytes)
     {
@@ -71,13 +62,12 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
             float angularDamping = Float(bodyFields, 57);
             float friction = Float(bodyFields, 61);
             float restitution = Float(bodyFields, 65);
-            float gravity = version == 0 ? LegacyGravity : Float(bodyFields, 70);
             ReadOnlySpan<byte> groupField = bodyFields[36..];
             ushort group = BinaryPrimitives.ReadUInt16LittleEndian(groupField);
             ReadOnlySpan<byte> collidesWithField = bodyFields[38..];
             ushort collidesWith = BinaryPrimitives.ReadUInt16LittleEndian(collidesWithField);
             bool writeback = bodyFields[44] != 0;
-            bodies[i] = new BpsBody(name, shape, local, size, radius, mass, linearDamping, angularDamping, friction, restitution, gravity, group, collidesWith, writeback);
+            bodies[i] = new BpsBody(name, shape, local, size, radius, mass, linearDamping, angularDamping, friction, restitution, group, collidesWith, writeback);
         }
 
         var joints = new BpsJoint[Count(reader, JointBytes)];
@@ -145,12 +135,7 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
                 bodies[i] = bodies[i] with
                 {
                     AngularFactor = Vector(revisionFields, 0),
-                    MotionState = (BpsMotionState)revisionFields[BodyMotionStateOffset],
-                    // AA2's 0x62b8ce call puts the first triplet in the lower slots.
-                    RevisionLower = RevisionAngles(revisionFields, 14),
-                    RevisionUpper = RevisionAngles(revisionFields, 26),
-                    PositionLower = Vector(revisionFields, 38),
-                    PositionUpper = Vector(revisionFields, 50)
+                    MotionState = (BpsMotionState)revisionFields[BodyMotionStateOffset]
                 };
             }
 
@@ -159,35 +144,24 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
             {
                 BpsBody body = bodies[i];
                 bool scaleShape = reader.ReadByte() != 0;
-                bool localGravity = body.LocalGravity;
                 Vector3 linearFactor = body.LinearFactor;
 
                 if (version >= 5)
                 {
                     ReadOnlySpan<byte> factors = ReadFields(BodyFactorBytes);
-                    localGravity = factors[0] != 0;
                     linearFactor = Vector(factors, 13);
                 }
 
                 if (version >= 6)
                     Skip(reader, BodyReservedBytes);
 
-                BpsSkirtChain skirtChain = body.SkirtChain;
-
                 if (version == 7)
                 {
-                    skirtChain = ReadName(reader).Trim() switch
-                    {
-                        "0" => BpsSkirtChain.Front,
-                        "1" => BpsSkirtChain.FrontRight,
-                        "2" => BpsSkirtChain.FrontLeft,
-                        _ => BpsSkirtChain.Other
-                    };
-
+                    Skip(reader, Count(reader, 1));
                     Skip(reader, AttachmentReservedBytes);
                 }
 
-                bodies[i] = body with { ScaleShape = scaleShape, LocalGravity = localGravity, LinearFactor = linearFactor, SkirtChain = skirtChain };
+                bodies[i] = body with { ScaleShape = scaleShape, LinearFactor = linearFactor };
             }
 
         if (reader.BaseStream.Position != bytes.Length)
@@ -205,14 +179,6 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
     }
 
     private static Basis Euler(Vector3 angles) => Basis.FromEuler(angles, EulerOrder.Zyx);
-
-    // The native motion state clamps in Y, Z, X order before rebuilding an XYZ basis.
-    private static Vector3 RevisionAngles(ReadOnlySpan<byte> fields, int offset)
-    {
-        Vector3 stored = Vector(fields, offset);
-
-        return new Vector3(stored.Z, stored.X, stored.Y);
-    }
 
     private static Vector3 Vector(ReadOnlySpan<byte> recordFieldBytes, int offset)
     {
@@ -272,27 +238,13 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
     }
 }
 
-internal sealed record BpsBody(string Name, BpsShape Shape, Transform3D Local, Vector3 Size, float Radius, float Mass, float LinearDamping, float AngularDamping, float Friction, float Restitution, float Gravity, ushort Group, ushort CollidesWith, bool Writeback)
+internal sealed record BpsBody(string Name, BpsShape Shape, Transform3D Local, Vector3 Size, float Radius, float Mass, float LinearDamping, float AngularDamping, float Friction, float Restitution, ushort Group, ushort CollidesWith, bool Writeback)
 {
     public bool CopyTranslation { get; init; }
 
-    public BpsSkirtChain SkirtChain { get; init; }
-
     public bool ScaleShape { get; init; }
 
-    public bool LocalGravity { get; init; }
-
     public BpsMotionState MotionState { get; init; }
-
-    public bool Revision => MotionState == BpsMotionState.Revision;
-
-    public Vector3 RevisionLower { get; init; }
-
-    public Vector3 RevisionUpper { get; init; }
-
-    public Vector3 PositionLower { get; init; }
-
-    public Vector3 PositionUpper { get; init; }
 
     public Vector3 AngularFactor { get; init; } = Vector3.One;
 

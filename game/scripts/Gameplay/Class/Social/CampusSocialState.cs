@@ -732,7 +732,7 @@ internal sealed partial class CampusSocialState
     {
         foreach ((int seat, Actor actor) in _actors)
         {
-            actor.Card = classData.Roster[seat].NativeCard!;
+            actor.Card = WithUpdatedCard(seat, classData.Roster[seat]).NativeCard!;
             actor.InvalidateActivityOpinionTargets();
         }
 

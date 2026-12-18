@@ -13,29 +13,36 @@ namespace AAReborn.Gameplay;
 
 public partial class GameSession
 {
-    public Error SaveActive(bool replace = false)
+    private Task<ClassSaveStore.Publication>? _publishing;
+
+    internal async Task<Error> SaveActiveAsync(bool replace)
     {
+        if (_publishing is not null)
+            return Error.Busy;
+
         if (_phase == ClassPhase.Campus && (_captureCampusSnapshot is null || _canSaveCampus?.Invoke() != true))
             return Error.Busy;
 
         if (_active is null || ClassData.Normalize(_active) is not { } classToSave)
             return Error.InvalidData;
 
+        ClassData source = _active;
+        int generation = _classGeneration;
+        var originalRoster = new Dictionary<int, RosterMember>(source.Roster);
         string id = ActiveId();
         bool overwrite = _savedId == id || replace;
-        Error preflight = ClassSaveStore.Preflight(id, overwrite);
 
-        if (preflight != Error.Ok)
-            return preflight;
-
-        EncodedClassSave snapshot;
+        ClassSaveStore.Publication publication;
 
         try
         {
             ClassSaveResume resume = CaptureResume();
             classToSave = CaptureClass(classToSave);
             AauModuleSave? moduleState = Modules?.Capture(classToSave, resume.Snapshot is not null);
-            snapshot = ClassSaveStore.Encode(classToSave, (long)_elapsedMs, new ClassSaveTrailer(resume, moduleState));
+            byte[] bytes = ClassSaveFile.Write(classToSave, (long)_elapsedMs, new ClassSaveTrailer(resume, moduleState));
+            var expected = new SaveExpectation(resume.Period, resume.Snapshot is null ? CampusSnapshotStatus.Bedroom : CampusSnapshotStatus.Complete, moduleState is not null);
+            _publishing = ClassSaveStore.WriteAsync(id, bytes, expected, overwrite);
+            publication = await _publishing;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or EncoderFallbackException)
         {
@@ -43,18 +50,41 @@ public partial class GameSession
 
             return Error.InvalidData;
         }
-
-        Error result = ClassSaveStore.Write(id, snapshot.Bytes, overwrite);
-
-        if (result == Error.Ok)
+        finally
         {
-            _active = classToSave with { NativeState = snapshot.NativeState };
-            Social.RebindSavedCards(_active);
+            _publishing = null;
+        }
+
+        if (publication.State is { } state && ReferenceEquals(Instance, this) && generation == _classGeneration && _active is not null)
+        {
+            if (ReferenceEquals(_active, source) && MatchesRoster(source, originalRoster))
+            {
+                foreach ((int seat, RosterMember member) in classToSave.Roster)
+                    state.Members[seat] = state.Members[seat] with { CharacterId = member.CharacterId };
+
+                _active = classToSave with { NativeState = state };
+                Social.RebindSavedCards(_active);
+            }
+
             _savedId = id;
             CatalogChanged?.Invoke();
         }
 
-        return result;
+        return publication.Status;
+    }
+
+    private static bool MatchesRoster(ClassData source, Dictionary<int, RosterMember> originalRoster)
+    {
+        if (source.Roster.Count != originalRoster.Count)
+            return false;
+
+        foreach ((int seat, RosterMember member) in originalRoster)
+        {
+            if (!source.Roster.TryGetValue(seat, out RosterMember? current) || !ReferenceEquals(member, current))
+                return false;
+        }
+
+        return true;
     }
 
     internal CampusSessionCheckpoint CaptureCampusSession()

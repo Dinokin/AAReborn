@@ -25,8 +25,6 @@ internal sealed partial class CardModelOverrides
         return embedded;
     }
 
-    internal byte[]? ReadEmbeddedAsset(string path) => _attachedAssets.TryGetValue(path, out byte[]? bytes) ? bytes : ReadPackedAsset(path);
-
     private byte[]? ReadPackedAsset(string path)
     {
         if (_metadata.Blobs.TryGetValue(path, out AauCardMetadata.Blob blob) && blob.DecodedOffset + blob.Length <= _metadata.DecodedAssets.Length)

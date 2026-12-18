@@ -16,13 +16,6 @@ internal sealed class AauModuleReader(BinaryReader reader, bool discardPrograms 
 
     internal bool DiscardPrograms { get; private set; } = discardPrograms;
 
-    internal static AauModule ReadLoose(byte[] bytes)
-    {
-        using var reader = new BinaryReader(new MemoryStream(bytes, false));
-
-        return ReadLooseModule(reader);
-    }
-
     internal static AauModule ReadLoose(Stream stream, long length)
     {
         using var input = new BoundedModuleStream(stream, length);

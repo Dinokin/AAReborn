@@ -100,16 +100,18 @@ internal sealed class CampusMotion
         {
             CharacterPose.Track source = sources[index];
             _names[index] = source.Name;
-            _tracks[index] = new Track(total, source.KeyCount);
-            total += source.KeyCount;
+            int count = source.SamplingKeyCount(bytes);
+            _tracks[index] = new Track(total, count);
+            total += count;
         }
 
         _keys = new CharacterPose.QuaternionKey[total];
         var next = 0;
 
-        foreach (CharacterPose.Track source in sources)
+        for (int track = 0; track < sources.Count; track++)
         {
-            for (var index = 0; index < source.KeyCount; index++)
+            CharacterPose.Track source = sources[track];
+            for (var index = 0; index < _tracks[track].Count; index++)
             {
                 CharacterPose.QuaternionKey key = CharacterPose.ReadQuaternionKey(bytes.AsSpan(source.KeyOffset(index)));
                 _keys[next++] = key with { Rotation = key.Rotation.Normalized() };

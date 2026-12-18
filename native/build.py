@@ -35,7 +35,7 @@ def build(target, jobs, clean):
             os.environ.setdefault("ANDROID_HOME", str(Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk"))
         if not clean and not (engine / "thirdparty/swappy-frame-pacing/arm64-v8a/libswappy_static.a").is_file():
             run(sys.executable, "misc/scripts/install_swappy_android.py")
-        options.extend(["platform=android", "arch=arm64", "module_jolt_physics_enabled=yes", "module_godot_physics_3d_enabled=yes", "swappy=yes"])
+        options.extend(["platform=android", "arch=arm64", "swappy=yes"])
     else:
         options.extend([f"platform={platform}", "arch=x86_64", "builtin_embree=no"])
         if windows:
@@ -54,7 +54,7 @@ def build(target, jobs, clean):
     if target == Target.EDITOR:
         options.append("target=editor")
     else:
-        options.extend(["target=template_release", "optimize=speed"])
+        options.extend(["target=template_release", "production=yes", "optimize=speed", "lto=none", "profile=" + (native / "release.py").as_posix()])
 
     options.append("custom_modules=" + (native / "aareborn").as_posix())
     if clean:

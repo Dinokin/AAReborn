@@ -80,7 +80,7 @@ namespace
     struct surface_world
     {
         PhysicsSystem physics;
-        TempAllocatorImpl scratch {4096};
+        TempAllocatorImpl scratch {sizeof(Mat44)};
 
         surface_world()
         {
@@ -173,7 +173,6 @@ namespace
                 surface->mEdgeConstraints.back().mRestLength = 0;
             }
         surface->Optimize();
-        surface->CalculateSkinnedConstraintNormals();
         return surface;
     }
 
@@ -232,6 +231,8 @@ namespace
     {
         std::vector<surface_draw> draws;
         std::vector<Float3> filtered_cloth;
+        Vec3 lower = Vec3::sZero();
+        Vec3 upper = Vec3::sZero();
         surface_world world;
         bending::surface_step solver;
         Body* body;
@@ -451,7 +452,7 @@ namespace
                 }
                 Quat rotation = Quat(previous.rotation).SLERP(target.GetQuaternion(), fraction);
                 Mat44 anchor = Mat44::sRotationTranslation(rotation, interpolate(Vec3(previous.translation), target.GetTranslation(), fraction));
-                motion.SkinVertices(Mat44::sIdentity(), &anchor, 1, false, world.scratch);
+                anchor_vertices(solver, motion, anchor);
                 if (is_hair)
                     damp_hair(motion, head_velocity, duration);
 
@@ -496,6 +497,8 @@ namespace
             }
 
             const auto& vertices = motion.GetVertices();
+            auto minimum = Vec3::sReplicate(FLT_MAX);
+            auto maximum = Vec3::sReplicate(-FLT_MAX);
             for (auto i = 0; i < render_count; ++i)
             {
                 Vec3 position = inverse * vertices[i].mPosition;
@@ -526,7 +529,14 @@ namespace
                         position = interpolate(Vec3(output[i]), position, blend);
                 }
                 position.StoreFloat3(output + i);
+                if (!is_hair)
+                {
+                    minimum = Vec3::sMin(minimum, position);
+                    maximum = Vec3::sMax(maximum, position);
+                }
             }
+            lower = minimum;
+            upper = maximum;
         }
     };
 }
@@ -554,7 +564,33 @@ struct draw_stream
     uint64_t mesh = 0;
 };
 
-static inline int aa_cloth_bind(garment_simulation* garment, const surface_pattern* pattern, const draw_stream* stream)
+struct triangle_bounds
+{
+    struct box
+    {
+        Vec3 lower, upper;
+    };
+
+    std::vector<box> faces;
+
+    explicit triangle_bounds(const surface_pattern& pattern)
+    {
+        // Keep the original nearest-face and seam tie order, including roundoff at shared edges.
+        constexpr float margin = 1e-5f;
+        faces.reserve(pattern.index_count / 3);
+        for (int i = 0; i < pattern.index_count; i += 3)
+        {
+            const auto* face = pattern.indices + i;
+            Vec3 a(pattern.particles[face[0]].rest);
+            Vec3 b(pattern.particles[face[1]].rest);
+            Vec3 c(pattern.particles[face[2]].rest);
+            faces.push_back({Vec3::sMin(Vec3::sMin(a, b), c) - Vec3::sReplicate(margin),
+                             Vec3::sMax(Vec3::sMax(a, b), c) + Vec3::sReplicate(margin)});
+        }
+    }
+};
+
+static inline int aa_cloth_bind(garment_simulation* garment, const surface_pattern* pattern, const draw_stream* stream, const triangle_bounds& bounds)
 {
     surface_draw& draw = garment->draws.emplace_back();
     draw.stride = stream->stride;
@@ -576,6 +612,11 @@ static inline int aa_cloth_bind(garment_simulation* garment, const surface_patte
             binding.offset = point / stream->units;
             for (auto j = 0; j < pattern->index_count; j += 3)
             {
+                const auto& box = bounds.faces[j / 3];
+                Vec3 nearest = Vec3::sMax(box.lower, Vec3::sMin(point, box.upper));
+                if ((nearest - point).LengthSq() > closest)
+                    continue;
+
                 const uint* face = pattern->indices + j;
                 Vec3 a(pattern->particles[face[0]].rest);
                 Vec3 b(pattern->particles[face[1]].rest);

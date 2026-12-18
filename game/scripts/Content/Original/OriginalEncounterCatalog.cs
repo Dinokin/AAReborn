@@ -12,14 +12,36 @@ internal static partial class OriginalEncounterCatalog
 
     private const int CategoryColumn = 1;
 
+    private static readonly Lock TableGate = new();
+    private static readonly Dictionary<string, int[]> MotionSections = new(StringComparer.Ordinal);
+    private static byte[]? _motionSource;
+    private static byte[]? _styleSource;
+    private static IReadOnlyList<EncounterStyle>? _styles;
+
     // These names and their order are the native category table at 0x477340.
     private static readonly string[] Categories = ["愛撫", "フェラ", "相互", "性器挿入", "アナル挿入", "愛撫絶頂", "フェラ絶頂", "性器挿入絶頂", "アナル挿入絶頂"];
 
     internal static IReadOnlyList<EncounterStyle> LoadStyles(Func<string, string, byte[]?> readMember)
     {
+        byte[] source = ReadTable("H_Style.lst", readMember);
+        lock (TableGate)
+        {
+            if (_styles is not null && source.AsSpan().SequenceEqual(_styleSource))
+                return _styles;
+
+            IReadOnlyList<EncounterStyle> styles = ParseStyles(source);
+            _styleSource = (byte[])source.Clone();
+            _styles = styles;
+
+            return styles;
+        }
+    }
+
+    private static IReadOnlyList<EncounterStyle> ParseStyles(byte[] source)
+    {
         var styles = new List<EncounterStyle>();
 
-        foreach (string[] styleRow in ReadRows("H_Style.lst", readMember).Skip(1))
+        foreach (string[] styleRow in OriginalTableFormat.ReadEncounterRows(source).Skip(1))
         {
             if (styleRow.Length == 1 && styleRow[0].Length == 0)
                 continue;
@@ -37,12 +59,33 @@ internal static partial class OriginalEncounterCatalog
             styles.Add(style);
         }
 
-        return styles;
+        return styles.AsReadOnly();
     }
 
     internal static int[] LoadMotionSlots(string section, Func<string, string, byte[]?> readMember)
     {
-        using IEnumerator<string[]> rows = ReadRows("H_Motion.lst", readMember).GetEnumerator();
+        byte[] source = ReadTable("H_Motion.lst", readMember);
+        lock (TableGate)
+        {
+            if (_motionSource is null || !source.AsSpan().SequenceEqual(_motionSource))
+            {
+                _motionSource = (byte[])source.Clone();
+                MotionSections.Clear();
+            }
+
+            if (!MotionSections.TryGetValue(section, out int[]? slots))
+            {
+                slots = ParseMotionSlots(section, source);
+                MotionSections.Add(section, slots);
+            }
+
+            return (int[])slots.Clone();
+        }
+    }
+
+    private static int[] ParseMotionSlots(string section, byte[] source)
+    {
+        using IEnumerator<string[]> rows = OriginalTableFormat.ReadEncounterRows(source).GetEnumerator();
 
         while (rows.MoveNext())
         {
@@ -74,8 +117,11 @@ internal static partial class OriginalEncounterCatalog
 
     internal static IEnumerable<string[]> ReadRows(string member, Func<string, string, byte[]?> readMember)
     {
-        byte[] tableBytes = readMember(Archive, member) ?? throw new FileNotFoundException($"Original encounter table '{member}' is missing.", member);
+        return OriginalTableFormat.ReadEncounterRows(ReadTable(member, readMember));
+    }
 
-        return OriginalTableFormat.ReadEncounterRows(tableBytes);
+    private static byte[] ReadTable(string member, Func<string, string, byte[]?> readMember)
+    {
+        return readMember(Archive, member) ?? throw new FileNotFoundException($"Original encounter table '{member}' is missing.", member);
     }
 }

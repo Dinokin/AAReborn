@@ -89,14 +89,18 @@ internal sealed partial class CharacterFaceAnimation
             var keyMesh = new ArrayMesh { BlendShapeMode = Godot.Mesh.BlendShapeMode.Normalized };
             var shapes = new Array<Array>();
 
+            var positions = new Vector3[surface.Positions.Length];
+            Vector3[] normals = surface.Source.MorphNormals ? new Vector3[surface.Normals.Length] : surface.Normals;
+
             foreach (ShapeSource source in sources)
             {
                 keyMesh.AddBlendShape($"NativeKey{shapes.Count}");
-                using Array shape = BuildShape(surface, source.Track, source.Key);
+                using Array shape = BuildShape(surface, source, positions, normals);
                 shapes.Add(shape);
             }
 
             keyMesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, surface.Arrays, shapes);
+            shapes.Clear();
             keyMesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
 
             return new KeyframeMesh(keyMesh, System.Array.ConvertAll(surface.Ordinary.Groups, FindTrack), System.Array.ConvertAll(surface.Timed.Groups, FindTrack), sources.Count);
@@ -104,10 +108,14 @@ internal sealed partial class CharacterFaceAnimation
             KeyframeTrack FindTrack(ChannelTracks group) => tracks[group.Tracks[0]];
         }
 
-        private static Array BuildShape(SkinnedSurface surface, MorphTrack track, MorphKey key)
+        private static Array BuildShape(SkinnedSurface surface, ShapeSource source, Vector3[] positions, Vector3[] normals)
         {
-            var positions = (Vector3[])surface.Positions.Clone();
-            Vector3[] normals = surface.Source.MorphNormals ? (Vector3[])surface.Normals.Clone() : surface.Normals;
+            (MorphTrack track, MorphKey key) = source;
+            surface.Positions.CopyTo(positions, 0);
+
+            if (surface.Source.MorphNormals)
+                surface.Normals.CopyTo(normals, 0);
+
             CharacterMorphChannel channel = Channel(track.MorphMode);
 
             for (var i = 0; i < track.MeshIndices.Length; i++)

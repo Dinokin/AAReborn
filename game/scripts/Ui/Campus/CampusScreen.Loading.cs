@@ -9,7 +9,10 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
+    private const int RoomArtBudget = 4;
+    private readonly List<CampusRoomView.RoomArtKey> _warmRooms = new(RoomArtBudget);
     private readonly HashSet<CampusRoomView.RoomArtKey> _roomRequests = [];
+    private RoomWindow? _roomWindow;
     private int[] _arrivalRooms = [];
     private CampusAssetWorker? _assetWorker;
     private bool _departureInitialized;
@@ -79,11 +82,7 @@ public partial class CampusScreen
         }
 
         if (worker is not null && RoomAvailable)
-            foreach (int exit in _room.Routes.GetExits(_currentRoom))
-            {
-                if (PrepareRoom(worker, exit, false))
-                    return;
-            }
+            WarmRoomArt(worker);
     }
 
     private bool PrepareArrivalAssets(CampusAssetWorker worker)
@@ -157,59 +156,105 @@ public partial class CampusScreen
         if (worker.Busy)
             return;
 
-        bool evening = Period == CampusPeriod.Evening;
-
-        if (Travel.NextRoom is { } destination && (PreparingDestinationAvatars(worker, destination) || PrepareRoom(worker, destination, evening)))
+        if (WarmRoomArt(worker))
             return;
 
-        IReadOnlyList<int> exits = _room.Routes.GetExits(_currentRoom);
-
-        foreach (int exit in exits)
-        {
-            if (PrepareRoom(worker, exit, evening))
-                return;
-        }
-
-        foreach (int exit in exits)
-        {
+        foreach (int exit in _room.Routes.GetExits(_currentRoom))
             if (_population.PrepareNextAvatar(worker, exit))
                 return;
+
+        _population.PrepareNextAvatar(worker);
+    }
+
+    private bool WarmRoomArt(CampusAssetWorker worker)
+    {
+        bool changed = UpdateRoomWindow();
+        _room.RetainRoomArt(_warmRooms, changed);
+
+        if (!_preparingDeparture && Travel.NextRoom is { } travelRoom && PreparingDestinationAvatars(worker, travelRoom))
+            return true;
+
+        for (int index = 1; index < _warmRooms.Count; index++)
+        {
+            CampusRoomView.RoomArtKey key = _warmRooms[index];
+            if (PrepareRoom(worker, key.RoomId, key.Evening))
+                return true;
         }
 
+        return false;
+    }
+
+    private bool UpdateRoomWindow()
+    {
+        bool evening = _room.PresentedEvening;
+        int? destination = Travel.NextRoom;
         CampusPeriod nextPeriod = NextRequestedPeriod();
+        int? activity = nextPeriod == CampusPeriod.Evening
+            ? _details.Weekday == DayOfWeek.Sunday ? (int)CampusRoom.Station : _currentRoom
+            : CampusSchedule.ActivityRoomId(nextPeriod, _details, _player);
+        CampusRoomView.RoomArtKey? next = activity is { } room ? new(room, nextPeriod == CampusPeriod.Evening) : null;
+        var window = new RoomWindow(new(_currentRoom, evening), destination, next);
 
-        if (nextPeriod == CampusPeriod.Evening)
+        bool changed = _roomWindow != window;
+        if (changed)
         {
-            int eveningRoom = _details.Weekday == DayOfWeek.Sunday ? (int)CampusRoom.Station : _currentRoom;
+            _roomWindow = window;
+            _warmRooms.Clear();
+            _warmRooms.Add(window.Current);
 
-            if (PrepareRoom(worker, eveningRoom, true))
-                return;
+            if (destination is { } target)
+                Include(new(target, evening));
+
+            if (next is { } scheduled)
+                Include(scheduled);
+
+            foreach (int exit in _room.Routes.GetExits(_currentRoom))
+            {
+                if (_warmRooms.Count == RoomArtBudget)
+                    break;
+
+                Include(new(exit, evening));
+            }
+
+            _roomRequests.IntersectWith(_warmRooms);
         }
-        else if (CampusSchedule.ActivityRoomId(nextPeriod, _details, _player) is { } activityRoom && PrepareRoom(worker, activityRoom, false))
-        {
-            return;
-        }
 
-        if (_population.PrepareNextAvatar(worker))
-            return;
+        return changed;
 
-        foreach (int roomId in _room.RoomIds)
+        void Include(CampusRoomView.RoomArtKey key)
         {
-            if (PrepareRoom(worker, roomId, evening))
-                return;
+            if (!_warmRooms.Contains(key))
+                _warmRooms.Add(key);
         }
     }
+
+    private readonly record struct RoomWindow(CampusRoomView.RoomArtKey Current, int? Destination, CampusRoomView.RoomArtKey? Activity);
 
     private bool PrepareRoom(CampusAssetWorker worker, int roomId, bool evening)
     {
         var request = new CampusRoomView.RoomArtKey(roomId, evening);
 
-        if (_roomRequests.Contains(request) || _room.PrepareRoomArt(roomId, evening) is not { } prepare || !worker.TryPrepare(prepare, _room.CachePreparedRoomArt))
+        if (_roomRequests.Contains(request) || _room.PrepareRoomArt(roomId, evening) is not { } prepare || !worker.TryPrepare(prepare, InstallRoom))
             return false;
 
         _roomRequests.Add(request);
 
         return true;
+    }
+
+    private void InstallRoom(CampusRoomView.PreparedRoomArt? prepared)
+    {
+        if (prepared is null)
+            return;
+
+        bool changed = UpdateRoomWindow();
+
+        if (_warmRooms.Contains(prepared.Key))
+            _room.CachePreparedRoomArt(prepared);
+        else
+            prepared.Dispose();
+
+        _room.RetainRoomArt(_warmRooms, changed);
     }
 
     private void ClearAssetPreparation()
@@ -219,6 +264,8 @@ public partial class CampusScreen
         _playerPreparation?.Prepared?.Dispose();
         _playerPreparation = null;
         _roomRequests.Clear();
+        _roomWindow = null;
+        _warmRooms.Clear();
 
         if (_preparingDeparture)
         {

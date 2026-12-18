@@ -1,19 +1,10 @@
-﻿using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class JoltGarment
 {
-    internal static bool LayoutValid => Unsafe.SizeOf<Joint>() == 8 &&
-        Unsafe.SizeOf<Source>() == 40 &&
-        Unsafe.SizeOf<Input>() == 104 &&
-        Marshal.OffsetOf<Source>(nameof(Source.Affected)) == 32 &&
-        Marshal.OffsetOf<Input>(nameof(Input.Left)) == 64 &&
-        Marshal.OffsetOf<Input>(nameof(Input.CaptureCount)) == 100
-    ;
-
     private IList<MeshInstance3D> _skirt = [];
 
     internal bool HoldFront

@@ -68,32 +68,9 @@ struct region_layers
             support += coverage * layer.influence / layer.count / (1 + gap / depth);
         }
 
-        return {secondary_kind::tissue, radius, depth, support / (1 + support), flexibility};
+        return {radius, depth, support / (1 + support), flexibility};
     }
 };
-
-enum class piece_shape : int32_t
-{
-    excluded = 0,
-    rigid = 1,
-    hanging = 2
-};
-
-piece_shape classify_piece(Vec3Arg size)
-{
-    if (size.GetY() * body_units < .015f)
-        return piece_shape::excluded;
-
-    return size.GetY() > std::max(size.GetX(), size.GetZ()) * 1.1f ? piece_shape::hanging : piece_shape::rigid;
-}
-
-float piece_freedom(secondary_kind kind, float distance) { return kind == secondary_kind::ribbon ? distance * distance : distance; }
-
-secondary_fit mount_fit(secondary_kind kind, float height, float scale)
-{
-    float length = std::clamp(height * std::abs(scale) * body_units, .012f, .45f);
-    return {kind, length * .16f, length, 0, 1};
-}
 
 struct part_motion
 {
@@ -113,37 +90,15 @@ struct body_settings
 struct body_state
 {
     body_settings settings {1, 0};
-    struct swing
-    {
-        uint64_t rig, placement, target;
-        part_motion motion;
-    }; uint64_t rig = 0; bool dirty = true; std::vector<swing> swings;
+    uint64_t rig = 0;
+    bool dirty = true;
 };
 
 struct dynamic_part
 {
-    struct weighted_point
-    {
-        Vector3 rest;
-        float weight;
-    }; float contact_scale = 0; Basis axes; Vector3 pivot; Basis to_local; int source = -1; dynamic_draw draw; std::vector<weighted_point> points;
+    float contact_scale = 0;
+    Basis axes;
     part_motion motion;
     int bone = -1, tip = -1, start = -1, end = -1;
     int mask = 0;
-};
-
-struct swing_space
-{
-    float scale;
-    bool mirrored;
-
-    static swing_space from(float determinant, float display_scale) { return {determinant == 0 || display_scale == 0 ? 0 : body_units / display_scale, determinant < 0}; }
-
-    Float3 tip(Float3 offset) const
-    {
-        if (mirrored)
-            offset.x = -offset.x;
-
-        return offset;
-    }
 };

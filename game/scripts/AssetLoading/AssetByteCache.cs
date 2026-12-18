@@ -100,8 +100,7 @@ internal sealed class AssetByteCache
             }
         }
 
-        // Only the decoder sees whole chunks. File callers own and may modify their arrays.
-        return key.Kind == Source.PpxChunk ? bytes : (byte[])bytes.Clone();
+        return (byte[])bytes.Clone();
     }
 
     private Entry? FindOrCreateEntry(Key key, int length, long version)
@@ -252,7 +251,6 @@ internal sealed class AssetByteCache
     internal enum Source
     {
         ArchiveMember,
-        PpxChunk,
         LooseFile
     }
 

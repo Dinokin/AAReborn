@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Security.Cryptography;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
@@ -28,6 +31,8 @@ internal sealed record CampusAvatarCheckpoint(CampusMotionCheckpoint Body, Campu
 
 public partial class CampusAvatar : Node3D
 {
+    private const int SharedMeshLimit = 2048;
+    private static readonly System.Collections.Generic.Dictionary<StaticGeometry, WeakReference<ArrayMesh>> SharedMeshes = [];
     private const string PlayPack = "jg2p01_00_00";
     private const int HairKindCount = 4;
     private const int SocksOnlyShoeSelection = 5;
@@ -635,7 +640,17 @@ public partial class CampusAvatar : Node3D
 
     private static MeshInstance3D Mesh(XxModel model, XxFrame frame, CampusAvatarMaterials palette, MeshBones bones = default)
     {
-        var instance = new CharacterSurface { Name = frame.Name, Mesh = BuildStaticMesh(model, frame, palette, bones) };
+        var instance = new CharacterSurface { Name = frame.Name };
+
+        if (bones.Slots is null && frame.Surfaces is [{ MaterialIndex: >= 0, Vertices.Length: > 0, Indices.Length: > 0 } surface])
+        {
+            instance.Mesh = StaticMesh(surface);
+            instance.MaterialOverride = palette.Get(model, model.Materials[surface.MaterialIndex], surface);
+        }
+        else
+        {
+            instance.Mesh = BuildStaticMesh(model, frame, palette, bones);
+        }
 
         if (frame.Name.StartsWith("LP_O_circle_", StringComparison.Ordinal))
             instance.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
@@ -643,10 +658,36 @@ public partial class CampusAvatar : Node3D
         return instance;
     }
 
+    private readonly record struct StaticGeometry(Vector256<byte> Vertices, Vector256<byte> Indices);
+
+    private static ArrayMesh StaticMesh(XxSurface surface)
+    {
+        var key = new StaticGeometry(Digest(MemoryMarshal.AsBytes(surface.Vertices.AsSpan())), Digest(MemoryMarshal.AsBytes(surface.Indices.AsSpan())));
+        if (SharedMeshes.TryGetValue(key, out WeakReference<ArrayMesh>? entry) && entry.TryGetTarget(out ArrayMesh? cached) && GodotObject.IsInstanceValid(cached))
+            return cached;
+
+        var mesh = new ArrayMesh();
+        CharacterModel.AddSurface(mesh, surface, null, Transform3D.Identity, null, null, 0, null, null, Transform3D.Identity);
+
+        if (SharedMeshes.Count >= SharedMeshLimit)
+            SharedMeshes.Clear();
+
+        SharedMeshes[key] = new WeakReference<ArrayMesh>(mesh);
+
+        return mesh;
+
+        static Vector256<byte> Digest(ReadOnlySpan<byte> bytes)
+        {
+            Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+            SHA256.HashData(bytes, digest);
+
+            return MemoryMarshal.Read<Vector256<byte>>(digest);
+        }
+    }
+
     private static ArrayMesh BuildStaticMesh(XxModel model, XxFrame frame, CampusAvatarMaterials palette, MeshBones bones = default)
     {
         var mesh = new ArrayMesh();
-        var noTransforms = new System.Collections.Generic.Dictionary<int, Transform3D>();
 
         foreach (XxSurface surface in frame.Surfaces)
         {
@@ -654,7 +695,7 @@ public partial class CampusAvatar : Node3D
                 continue;
 
             Material material = palette.Get(model, model.Materials[surface.MaterialIndex], surface);
-            CharacterModel.AddSurface(mesh, surface, noTransforms, Transform3D.Identity, material, bones.Slots, bones.Fallback, null, null, Transform3D.Identity);
+            CharacterModel.AddSurface(mesh, surface, null, Transform3D.Identity, material, bones.Slots, bones.Fallback, null, null, Transform3D.Identity);
         }
 
         return mesh;

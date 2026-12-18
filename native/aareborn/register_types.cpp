@@ -1,5 +1,6 @@
 #include "register_types.h"
 #include "core/config/engine.h"
+#include "core/io/compression.h"
 #include "core/object/class_db.h"
 #include "rig.h"
 #include "jobs.h"
@@ -280,6 +281,11 @@ namespace
         }
     }
 
+    int64_t decode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length)
+    {
+        return Compression::decompress(destination, capacity, source, length, Compression::MODE_ZSTD);
+    }
+
     struct Api
     {
         decltype(&bind_motion) bind = bind_motion;
@@ -289,6 +295,7 @@ namespace
         decltype(&attach) attach_roots = attach;
         decltype(&aa::joint_command) joint = aa::joint_command;
         const void* simulation = aa::simulation_api();
+        decltype(&decode_zstd) decode = decode_zstd;
     };
 
     const Api api;
@@ -306,7 +313,7 @@ class AARemakeAnimation : public Object
 
         int64_t get_api(int64_t version) const
         {
-            constexpr int64_t api_version = 7;
+            constexpr int64_t api_version = 11;
             return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
         }
 };

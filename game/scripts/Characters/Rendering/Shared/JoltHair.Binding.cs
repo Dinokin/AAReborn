@@ -1,13 +1,10 @@
-﻿using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class JoltHair
 {
-    internal static bool LayoutValid => Unsafe.SizeOf<Attachment>() == 16 && Unsafe.SizeOf<Source>() == 48 && Unsafe.SizeOf<Input>() == 112 && Marshal.OffsetOf<Source>(nameof(Source.Used)) == 44 && Marshal.OffsetOf<Input>(nameof(Input.World)) == 24 && Marshal.OffsetOf<Input>(nameof(Input.Bones)) == 84;
-
     private unsafe void Bind()
     {
         var sources = new List<Source>();

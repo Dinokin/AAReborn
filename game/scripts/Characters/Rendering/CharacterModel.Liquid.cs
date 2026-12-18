@@ -10,7 +10,7 @@ internal static partial class CharacterModel
 {
     private const int LiquidNoMipmapsFlag = 2;
 
-    internal static CharacterRig BuildLiquid(Node3D root, XxModel liquidModel, CharacterLightingBinding lighting)
+    internal static CharacterRig BuildLiquid(Node3D root, XxModel liquidModel, CharacterLightingBinding? lighting)
     {
         Dictionary<string, Transform3D> transforms = FrameTransforms(liquidModel.Root, Transform3D.Identity);
         var rig = new CharacterRig(root, "LiquidRig");
@@ -25,7 +25,7 @@ internal static partial class CharacterModel
                 texture = ImageTexture.CreateFromImage(image);
             }
 
-            return EncounterPropMaterial.Create(frame, surface, native, texture, lighting);
+            return lighting is null ? EncounterPropMaterial.Create(surface, native, texture, null) : EncounterPropMaterial.Create(frame, surface, native, texture, lighting);
         }).Build();
 
         var materials = geometry.FindChildren("*", "MeshInstance3D", owned: false).Cast<MeshInstance3D>().ToDictionary(mesh => mesh.Name.ToString(), StringComparer.Ordinal);

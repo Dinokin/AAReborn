@@ -81,6 +81,7 @@ internal sealed partial class CharacterFaceAnimation
         baseArrays[(int)Mesh.ArrayType.Vertex] = neutral.Positions;
         baseArrays[(int)Mesh.ArrayType.Normal] = neutral.Normals;
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, baseArrays, shapes);
+        shapes.Clear();
         mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
         surface.Instance.Mesh = mesh;
     }

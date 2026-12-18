@@ -14,7 +14,6 @@ internal enum ChestSoftness : byte
 
 internal sealed partial class JoltBody : Node
 {
-    private readonly List<Decoration> _decorations = [];
     private readonly List<MeshInstance3D> _sources = [];
 
     private bool _dirty = true;
@@ -111,14 +110,6 @@ internal sealed partial class JoltBody : Node
     {
         Runtime?.Change(Part.Body, ActionKind.Release);
 
-        foreach (Decoration piece in _decorations)
-        {
-            if (IsInstanceValid(piece.Node) && piece.Node.Mesh == piece.Dynamic)
-                piece.Node.Mesh = piece.Original;
-        }
-
-        _decorations.Clear();
-
         foreach (MeshInstance3D source in _sources)
         {
             if (IsInstanceValid(source))
@@ -140,31 +131,6 @@ internal sealed partial class JoltBody : Node
         return new Region(root, tip, start, end, chest ? GluteAnimationSides.None : side == "L" ? GluteAnimationSides.Left : GluteAnimationSides.Right);
     }
 
-    private Role? SelectMesh(MeshInstance3D node, Skin skin)
-    {
-        string lower = node.Name.ToString().ToLowerInvariant();
-        bool ribbon = lower.Contains("ribon") || lower.Contains("ribbon") || lower.Contains("strap") || lower.Contains("necktie");
-        bool ornament = ribbon || lower.Contains("pendant") || lower.Contains("charm") || lower.Contains("earring");
-
-        if (!ornament)
-            return lower.Contains("_body") ? Role.Body : Role.Clothing;
-
-        for (int bind = 0, count = skin.GetBindCount(); bind < count; bind++)
-        {
-            int bone = skin.GetBindBone(bind);
-
-            if (bone < 0)
-                continue;
-
-            string joint = _rig.GetBoneName(bone);
-
-            if (joint.Contains("_SK_") || joint.Contains("_kami"))
-                return null;
-        }
-
-        return node.Mesh is ArrayMesh ? ribbon ? Role.Ribbon : Role.Pendant : null;
-    }
-
     private unsafe void Bind()
     {
         Clear();
@@ -172,7 +138,6 @@ internal sealed partial class JoltBody : Node
 
         Region* regions = stackalloc Region[] { ResolveRegion("L", true), ResolveRegion("R", true), ResolveRegion("L", false), ResolveRegion("R", false) };
         var meshes = new List<MeshInput>();
-        var selected = new List<MeshInstance3D>();
 
         foreach (MeshInstance3D mesh in _rig.GetParent().FindChildren("*", "MeshInstance3D", true, false))
         {
@@ -182,47 +147,20 @@ internal sealed partial class JoltBody : Node
             mesh.VisibilityChanged += Refit;
             _sources.Add(mesh);
 
-            if (!mesh.IsVisibleInTree() || SelectMesh(mesh, skin) is not { } role)
+            if (!mesh.IsVisibleInTree())
                 continue;
 
-            selected.Add(mesh);
-            meshes.Add(new MeshInput { Mesh = mesh.Mesh.GetInstanceId(), Skin = skin.GetInstanceId(), Role = role });
+            meshes.Add(new MeshInput(mesh.Mesh.GetInstanceId(), skin.GetInstanceId(), mesh.Name.ToString().Contains("_body", StringComparison.OrdinalIgnoreCase) ? Role.Body : Role.Clothing));
         }
 
-        Span<MeshInput> inputs = CollectionsMarshal.AsSpan(meshes);
-
-        fixed (MeshInput* sources = inputs)
+        fixed (MeshInput* sources = CollectionsMarshal.AsSpan(meshes))
         {
             var input = new BodyInput((nint)regions, (nint)sources, 4, meshes.Count);
             Runtime!.Bind(Part.Body, _rig.Handle, (int)Operation.Settings, ref _settings);
             Runtime.Bind(Part.Body, _rig.Handle, (int)Operation.Fit, ref input);
-
-            bool hasPieces = false;
-            for (var index = 0; index < inputs.Length; index++)
-            {
-                if (inputs[index].Shape != PieceShape.Excluded)
-                {
-                    hasPieces = true;
-                    if (inputs[index].Shape == PieceShape.Hanging)
-                        inputs[index].Destination = SelectPiece(selected[index]);
-                }
-            }
-
-            if (hasPieces)
-                Runtime.Bind(Part.Body, _rig.Handle, (int)Operation.Draw, ref input);
         }
 
         _dirty = false;
-    }
-
-    private ulong SelectPiece(MeshInstance3D node)
-    {
-        var original = (ArrayMesh)node.Mesh;
-        ArrayMesh dynamicMesh = JoltHair.CopyMesh(original);
-        node.Mesh = dynamicMesh;
-        _decorations.Add(new Decoration(node, original, dynamicMesh));
-
-        return dynamicMesh.GetInstanceId();
     }
 
     internal void Prepare()
@@ -256,43 +194,24 @@ internal sealed partial class JoltBody : Node
     private enum Operation
     {
         Fit = 0,
-        Draw = 1,
         Settings = 2
     }
 
     private enum Role
     {
         Clothing = 0,
-        Body = 1,
-        Ribbon = 2,
-        Pendant = 3
-    }
-
-    private enum PieceShape
-    {
-        Excluded = 0,
-        Rigid = 1,
-        Hanging = 2
+        Body = 1
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Region(int Root, int Tip, int Start, int End, GluteAnimationSides Side);
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct MeshInput
-    {
-        internal ulong Mesh;
-        internal ulong Skin;
-        internal Role Role;
-        internal PieceShape Shape;
-        internal ulong Destination;
-    }
+    private readonly record struct MeshInput(ulong Mesh, ulong Skin, Role Role);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct BodyInput(nint Regions, nint Meshes, int RegionCount, int MeshCount);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Settings(float Flexibility, GluteAnimationSides Mask);
-
-    private readonly record struct Decoration(MeshInstance3D Node, ArrayMesh Original, ArrayMesh Dynamic);
 }

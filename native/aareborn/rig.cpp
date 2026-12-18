@@ -787,7 +787,6 @@ namespace aa
                     *static_cast<joint_state*>(request.fields) = {parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent), pose.local.origin, pose.rotation, pose.scale};
                     break;
                 }
-            case command::blend_poses:
             case command::set_poses:
                 {
                     const auto& batch = *static_cast<const pose_batch*>(request.fields);
@@ -797,14 +796,10 @@ namespace aa
                         if (joint.index < 0 || joint.index >= rig->get_bone_count())
                             return -1;
 
-                        if (batch.weight == 1) { rig->set_bone_pose(joint.index, joint.local); }
+                        if (batch.weight == 1)
+                            rig->set_bone_pose(joint.index, joint.local);
                         else
-                        {
-                            auto blended = rig->get_bone_pose(joint.index).interpolate_with(joint.local, batch.weight);
-                            rig->set_bone_pose(joint.index, blended);
-                            if (request.action == command::blend_poses)
-                                joint.local = blended;
-                        }
+                            rig->set_bone_pose(joint.index, rig->get_bone_pose(joint.index).interpolate_with(joint.local, batch.weight));
                     }
                     break;
                 }
@@ -876,19 +871,11 @@ namespace aa
                 break;
             case command::bind:
                 return rig->attach(static_cast<uint64_t>(request.argument)) ? 0 : -1;
-            case command::children:
-                return rig->children(index, static_cast<int*>(request.fields));
             case command::add:
                 return rig->add();
             case command::link:
                 if (index < 0 || index >= rig->get_bone_count() || !rig->link(index, static_cast<int>(request.argument)))
                     return -1;
-                break;
-            case command::begin:
-                rig->begin();
-                break;
-            case command::restore:
-                rig->restore();
                 break;
             default:
                 return -1;
