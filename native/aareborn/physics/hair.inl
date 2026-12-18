@@ -295,17 +295,17 @@ namespace hair
         switch (static_cast<binding_operation>(input.operation))
         {
             case binding_operation::chains:
-                {
-                    if (input.size != sizeof(chain_input))
-                        return false;
+            {
+                if (input.size != sizeof(chain_input))
+                    return false;
 
-                    auto fitted = std::make_unique<chains>();
-                    if (!fitted->bind(*static_cast<const chain_input*>(input.payload)))
-                        return false;
+                auto fitted = std::make_unique<chains>();
+                if (!fitted->bind(*static_cast<const chain_input*>(input.payload)))
+                    return false;
 
-                    simulation = std::move(fitted);
-                    return true;
-                }
+                simulation = std::move(fitted);
+                return true;
+            }
             case binding_operation::wind:
                 return simulation && input.size == sizeof(wind_input) && simulation->apply_wind(*static_cast<const wind_input*>(input.payload));
             default:

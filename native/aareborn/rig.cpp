@@ -656,39 +656,39 @@ namespace aa
         switch (request.action)
         {
             case command::thumbnail:
+            {
+                auto skin = ObjectDB::get_instance<Skin>(ObjectID(static_cast<uint64_t>(request.argument)));
+                if (!skin)
+                    return -1;
+
+                auto server = RenderingServer::get_singleton();
+                RID handle = RID::from_uint64(*static_cast<uint64_t*>(request.fields));
+                int count = skin->get_bind_count();
+                server->skeleton_allocate_data(handle, count);
+                for (auto bind = 0; bind < count; ++bind)
                 {
-                    auto skin = ObjectDB::get_instance<Skin>(ObjectID(static_cast<uint64_t>(request.argument)));
-                    if (!skin)
+                    int bone = skin->get_bind_bone(bind);
+                    if (bone < 0 || bone >= rig->get_bone_count())
                         return -1;
 
-                    auto server = RenderingServer::get_singleton();
-                    RID handle = RID::from_uint64(*static_cast<uint64_t*>(request.fields));
-                    int count = skin->get_bind_count();
-                    server->skeleton_allocate_data(handle, count);
-                    for (auto bind = 0; bind < count; ++bind)
-                    {
-                        int bone = skin->get_bind_bone(bind);
-                        if (bone < 0 || bone >= rig->get_bone_count())
-                            return -1;
-
-                        server->skeleton_bone_set_transform(handle, bind, rig->get_bone_global_pose(bone) * skin->get_bind_pose(bind));
-                    }
-                    break;
+                    server->skeleton_bone_set_transform(handle, bind, rig->get_bone_global_pose(bone) * skin->get_bind_pose(bind));
                 }
+                break;
+            }
             case command::bind_expressions:
+            {
+                const auto* bones = static_cast<const aa_expression_joint*>(request.fields);
+                for (auto i = 0; i < index; ++i)
                 {
-                    const auto* bones = static_cast<const aa_expression_joint*>(request.fields);
-                    for (auto i = 0; i < index; ++i)
-                    {
-                        if (bones[i].index < 0 || bones[i].index >= rig->get_bone_count())
-                            return -1;
-                    }
-
-                    rig->expression.resize(index);
-                    if (index)
-                        std::copy_n(bones, index, rig->expression.begin());
-                    break;
+                    if (bones[i].index < 0 || bones[i].index >= rig->get_bone_count())
+                        return -1;
                 }
+
+                rig->expression.resize(index);
+                if (index)
+                    std::copy_n(bones, index, rig->expression.begin());
+                break;
+            }
             case command::expression:
                 apply_expression(*rig, *static_cast<joint_expression*>(request.fields));
                 break;
@@ -701,25 +701,25 @@ namespace aa
                 return fit(*rig, static_cast<fitted_joint*>(request.fields), index) ? 0 : -1;
             case command::append:
             case command::matches:
-                {
-                    auto source = ObjectDB::get_instance<AACharacterRig>(ObjectID(static_cast<uint64_t>(request.argument)));
-                    if (!source)
-                        return -1;
-                    if (request.action == command::matches)
-                        return rig->matches(*source, index);
+            {
+                auto source = ObjectDB::get_instance<AACharacterRig>(ObjectID(static_cast<uint64_t>(request.argument)));
+                if (!source)
+                    return -1;
+                if (request.action == command::matches)
+                    return rig->matches(*source, index);
 
-                    return index == rig->get_bone_count() && rig->append(*source) ? 0 : -1;
-                }
+                return index == rig->get_bone_count() && rig->append(*source) ? 0 : -1;
+            }
             case command::model_pose:
                 if (index != rig->get_bone_count())
                     return -1;
                 apply_model_pose(*rig, static_cast<pose_target*>(request.fields));
                 break;
             case command::pick:
-                {
-                    auto mesh = ObjectDB::get_instance<MeshInstance3D>(ObjectID(static_cast<uint64_t>(request.argument)));
-                    return mesh && rig->pick(*mesh, *static_cast<aa_ray*>(request.fields));
-                }
+            {
+                auto mesh = ObjectDB::get_instance<MeshInstance3D>(ObjectID(static_cast<uint64_t>(request.argument)));
+                return mesh && rig->pick(*mesh, *static_cast<aa_ray*>(request.fields));
+            }
             case command::poses:
             case command::globals:
                 if (request.argument != rig->get_bone_count())
@@ -764,72 +764,72 @@ namespace aa
                 }
                 break;
             case command::chain:
-                {
-                    auto& chain = *static_cast<chain_request*>(request.fields);
-                    int count = rig->get_bone_count();
-                    if (index < 0 || index >= count || chain.middle < 0 || chain.middle >= count || chain.end < 0 || chain.end >= count)
-                        return -1;
+            {
+                auto& chain = *static_cast<chain_request*>(request.fields);
+                int count = rig->get_bone_count();
+                if (index < 0 || index >= count || chain.middle < 0 || chain.middle >= count || chain.end < 0 || chain.end >= count)
+                    return -1;
 
-                    int parent = rig->get_bone_parent(index);
-                    chain.parent = parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent);
-                    chain.root = rig->get_bone_pose(index);
-                    chain.middle_position = rig->get_bone_global_pose(chain.middle).origin;
-                    chain.end_position = rig->get_bone_global_pose(chain.end).origin;
-                    break;
-                }
+                int parent = rig->get_bone_parent(index);
+                chain.parent = parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent);
+                chain.root = rig->get_bone_pose(index);
+                chain.middle_position = rig->get_bone_global_pose(chain.middle).origin;
+                chain.end_position = rig->get_bone_global_pose(chain.end).origin;
+                break;
+            }
             case command::joint_state:
+            {
+                if (index < 0 || index >= rig->get_bone_count())
+                    return -1;
+
+                int parent = rig->get_bone_parent(index);
+                const auto& pose = rig->poses[index];
+                *static_cast<joint_state*>(request.fields) = {parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent), pose.local.origin, pose.rotation, pose.scale};
+                break;
+            }
+            case command::set_poses:
+            {
+                const auto& batch = *static_cast<const pose_batch*>(request.fields);
+                for (auto i = 0; i < index; ++i)
                 {
-                    if (index < 0 || index >= rig->get_bone_count())
+                    auto& joint = batch.joints[i];
+                    if (joint.index < 0 || joint.index >= rig->get_bone_count())
                         return -1;
 
-                    int parent = rig->get_bone_parent(index);
-                    const auto& pose = rig->poses[index];
-                    *static_cast<joint_state*>(request.fields) = {parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent), pose.local.origin, pose.rotation, pose.scale};
-                    break;
+                    if (batch.weight == 1)
+                        rig->set_bone_pose(joint.index, joint.local);
+                    else
+                        rig->set_bone_pose(joint.index, rig->get_bone_pose(joint.index).interpolate_with(joint.local, batch.weight));
                 }
-            case command::set_poses:
-                {
-                    const auto& batch = *static_cast<const pose_batch*>(request.fields);
-                    for (auto i = 0; i < index; ++i)
-                    {
-                        auto& joint = batch.joints[i];
-                        if (joint.index < 0 || joint.index >= rig->get_bone_count())
-                            return -1;
-
-                        if (batch.weight == 1)
-                            rig->set_bone_pose(joint.index, joint.local);
-                        else
-                            rig->set_bone_pose(joint.index, rig->get_bone_pose(joint.index).interpolate_with(joint.local, batch.weight));
-                    }
-                    break;
-                }
+                break;
+            }
             case command::set_motions:
+            {
+                const auto* motions = static_cast<const joint_motion*>(request.fields);
+                for (auto i = 0; i < index; ++i)
                 {
-                    const auto* motions = static_cast<const joint_motion*>(request.fields);
-                    for (auto i = 0; i < index; ++i)
-                    {
-                        const auto& motion = motions[i];
-                        if (motion.index < 0 || motion.index >= rig->get_bone_count())
-                            return -1;
+                    const auto& motion = motions[i];
+                    if (motion.index < 0 || motion.index >= rig->get_bone_count())
+                        return -1;
 
-                        const auto& current = rig->poses[motion.index];
-                        if (current.local.origin == motion.position && current.rotation == motion.rotation)
-                            continue;
+                    const auto& current = rig->poses[motion.index];
+                    if (current.local.origin == motion.position && current.rotation == motion.rotation)
+                        continue;
 
-                        auto& pose = rig->modify(motion.index);
-                        pose.local.origin = motion.position;
-                        pose.rotation = motion.rotation;
-                        pose.dirty = true;
-                    }
-                    break;
+                    auto& pose = rig->modify(motion.index);
+                    pose.local.origin = motion.position;
+                    pose.rotation = motion.rotation;
+                    pose.dirty = true;
                 }
+                break;
+            }
             case command::set_global:
-                {
-                    int parent = rig->get_bone_parent(index);
-                    auto pose = *f;
-                    rig->set_bone_pose(index, parent < 0 ? pose : rig->get_bone_global_pose(parent).affine_inverse() * pose);
-                    break;
-                }
+            {
+                int parent = rig->get_bone_parent(index);
+                auto pose = *f;
+                rig->set_bone_pose(index, parent < 0 ? pose : rig->get_bone_global_pose(parent).affine_inverse() * pose);
+                break;
+            }
             case command::set_rest:
                 rig->set_rest(index, *f);
                 break;
@@ -847,14 +847,14 @@ namespace aa
                     rig->modify(index).local.origin = *reinterpret_cast<Vector3*>(f);
                 break;
             case command::set_rotation:
-                {
-                    if (rig->poses[index].rotation == *reinterpret_cast<Quaternion*>(f))
-                        break;
-                    auto& pose = rig->modify(index);
-                    pose.rotation = *reinterpret_cast<Quaternion*>(f);
-                    pose.dirty = true;
+            {
+                if (rig->poses[index].rotation == *reinterpret_cast<Quaternion*>(f))
                     break;
-                }
+                auto& pose = rig->modify(index);
+                pose.rotation = *reinterpret_cast<Quaternion*>(f);
+                pose.dirty = true;
+                break;
+            }
             case command::reset:
                 for (auto bone = 0; bone < rig->get_bone_count(); ++bone)
                     rig->set_bone_pose(bone, rig->rest(bone));

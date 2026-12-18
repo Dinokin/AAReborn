@@ -431,52 +431,52 @@ namespace liquid
         {
             case operation::targets:
             case operation::advance:
-                {
-                    if (input.size != sizeof(frame))
-                        return false;
+            {
+                if (input.size != sizeof(frame))
+                    return false;
 
-                    auto& update = *static_cast<frame*>(input.payload);
-                    if (update.count < 0 || (update.count && !update.targets))
-                        return false;
+                auto& update = *static_cast<frame*>(input.payload);
+                if (update.count < 0 || (update.count && !update.targets))
+                    return false;
 
-                    return command == operation::targets ? simulation->bind_targets(update) : simulation->advance(update);
-                }
+                return command == operation::targets ? simulation->bind_targets(update) : simulation->advance(update);
+            }
             case operation::launch:
+            {
+                if (input.size != sizeof(launch))
+                    return false;
+
+                auto& request = *static_cast<launch*>(input.payload);
+                if (!request.bodies || !request.frames || request.count <= 0 || request.joint_count < 0 || (request.joint_count && !request.joints))
+                    return false;
+
+                for (auto i = 0; i < request.joint_count; ++i)
                 {
-                    if (input.size != sizeof(launch))
+                    const auto& joint = request.joints[i];
+                    if (static_cast<unsigned>(joint.first) >= static_cast<unsigned>(request.count) || static_cast<unsigned>(joint.second) >= static_cast<unsigned>(request.count) || joint.first == joint.second)
                         return false;
-
-                    auto& request = *static_cast<launch*>(input.payload);
-                    if (!request.bodies || !request.frames || request.count <= 0 || request.joint_count < 0 || (request.joint_count && !request.joints))
-                        return false;
-
-                    for (auto i = 0; i < request.joint_count; ++i)
-                    {
-                        const auto& joint = request.joints[i];
-                        if (static_cast<unsigned>(joint.first) >= static_cast<unsigned>(request.count) || static_cast<unsigned>(joint.second) >= static_cast<unsigned>(request.count) || joint.first == joint.second)
-                            return false;
-                    }
-                    return simulation->spawn(request);
                 }
+                return simulation->spawn(request);
+            }
             case operation::sync:
                 return input.size == sizeof(stream_frame) && simulation->sync(*static_cast<stream_frame*>(input.payload));
             case operation::remove:
-                {
-                    if (input.size != sizeof(handle))
-                        return false;
+            {
+                if (input.size != sizeof(handle))
+                    return false;
 
-                    handle id = *static_cast<handle*>(input.payload);
-                    auto* shot = simulation->streams.find(id);
-                    if (!shot)
-                        return false;
+                handle id = *static_cast<handle*>(input.payload);
+                auto* shot = simulation->streams.find(id);
+                if (!shot)
+                    return false;
 
-                    simulation->clear(*shot);
-                    simulation->streams.erase(id);
-                    if (--simulation->active == 0)
-                        simulation.reset();
+                simulation->clear(*shot);
+                simulation->streams.erase(id);
+                if (--simulation->active == 0)
+                    simulation.reset();
 
-                    return true;
-                }
+                return true;
+            }
             default:
                 return false;
         }

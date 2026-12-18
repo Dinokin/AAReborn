@@ -336,7 +336,8 @@ namespace aa
                 if (!garment_step(frame.actor, character, frame, rig))
                     return false;
             }
-            else if (modes.running[static_cast<int>(simulation_part::hair)] && character.hair_chains && !character.hair_chains->apply(frame, rig)) { return false; }
+            else
+                if (modes.running[static_cast<int>(simulation_part::hair)] && character.hair_chains && !character.hair_chains->apply(frame, rig)) { return false; }
 
             rig.publish();
             return true;

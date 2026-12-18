@@ -7,17 +7,35 @@ namespace aa::motion_math
     {
         float x, y, z;
 
-        vector operator+(vector other) const { return {x + other.x, y + other.y, z + other.z}; }
+        vector operator+(vector other) const
+        {
+            return {x + other.x, y + other.y, z + other.z};
+        }
 
-        vector operator-(vector other) const { return {x - other.x, y - other.y, z - other.z}; }
+        vector operator-(vector other) const
+        {
+            return {x - other.x, y - other.y, z - other.z};
+        }
 
-        vector operator*(float scalar) const { return {x * scalar, y * scalar, z * scalar}; }
+        vector operator*(float scalar) const
+        {
+            return {x * scalar, y * scalar, z * scalar};
+        }
 
-        vector operator/(float scalar) const { return {x / scalar, y / scalar, z / scalar}; }
+        vector operator/(float scalar) const
+        {
+            return {x / scalar, y / scalar, z / scalar};
+        }
 
-        float dot(vector other) const { return x * other.x + y * other.y + z * other.z; }
+        float dot(vector other) const
+        {
+            return x * other.x + y * other.y + z * other.z;
+        }
 
-        float length() const { return std::sqrt(dot(*this)); }
+        float length() const
+        {
+            return std::sqrt(dot(*this));
+        }
 
         vector normalized() const
         {
@@ -25,16 +43,25 @@ namespace aa::motion_math
             return magnitude == 0 ? vector {} : *this / magnitude;
         }
 
-        vector cross(vector other) const { return {y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x}; }
+        vector cross(vector other) const
+        {
+            return {y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x};
+        }
     };
 
     struct basis
     {
         vector x, y, z;
 
-        basis transposed() const { return {{x.x, y.x, z.x}, {x.y, y.y, z.y}, {x.z, y.z, z.z}}; }
+        basis transposed() const
+        {
+            return {{x.x, y.x, z.x}, {x.y, y.y, z.y}, {x.z, y.z, z.z}};
+        }
 
-        vector operator*(vector point) const { return {x.dot(point), y.dot(point), z.dot(point)}; }
+        vector operator*(vector point) const
+        {
+            return {x.dot(point), y.dot(point), z.dot(point)};
+        }
 
         basis operator*(basis other) const
         {

@@ -11,7 +11,10 @@ namespace
         dynamic_draw() = default;
         dynamic_draw(uint64_t target, int index, size_t size) : mesh(target), surface(index) { bytes.resize(size); }
 
-        Float3* output() { return reinterpret_cast<Float3*>(bytes.ptrw()); }
+        Float3* output()
+        {
+            return reinterpret_cast<Float3*>(bytes.ptrw());
+        }
 
         void update_split(ArrayMesh& source, ArrayMesh& split) const
         {

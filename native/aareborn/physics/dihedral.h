@@ -49,7 +49,14 @@ namespace
             auto zw = vtrnq_f32(third, fourth);
 
             return {{vcombine_f32(vget_low_f32(xy.val[0]), vget_low_f32(zw.val[0])), vcombine_f32(vget_low_f32(xy.val[1]), vget_low_f32(zw.val[1])), vcombine_f32(vget_high_f32(xy.val[0]), vget_high_f32(zw.val[0]))}, vcombine_f32(vget_high_f32(xy.val[1]), vget_high_f32(zw.val[1]))};
-        } JPH_INLINE positions gather(const particle* particles, const unsigned* indices) { return transpose(particles[indices[0]].mPosition.mValue, particles[indices[1]].mPosition.mValue, particles[indices[2]].mPosition.mValue, particles[indices[3]].mPosition.mValue); } JPH_INLINE void scatter(particle* particles, const unsigned* indices, positions corrected)
+        }
+
+        JPH_INLINE positions gather(const particle* particles, const unsigned* indices)
+        {
+            return transpose(particles[indices[0]].mPosition.mValue, particles[indices[1]].mPosition.mValue, particles[indices[2]].mPosition.mValue, particles[indices[3]].mPosition.mValue);
+        }
+
+        JPH_INLINE void scatter(particle* particles, const unsigned* indices, positions corrected)
         {
             auto rows = transpose(corrected.xyz.x, corrected.xyz.y, corrected.xyz.z, corrected.w);
             particles[indices[0]].mPosition.mValue = rows.xyz.x;

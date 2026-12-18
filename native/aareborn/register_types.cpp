@@ -165,25 +165,25 @@ namespace
         switch (track.encoding)
         {
             case Encoding::Basis:
-                {
-                    Transform3D start(Basis(from.first, from.second, from.third), Vector3());
-                    Transform3D end(Basis(to.first, to.second, to.third), Vector3());
-                    return start.interpolate_with(end, blend);
-                }
+            {
+                Transform3D start(Basis(from.first, from.second, from.third), Vector3());
+                Transform3D end(Basis(to.first, to.second, to.third), Vector3());
+                return start.interpolate_with(end, blend);
+            }
             case Encoding::Euler:
-                {
-                    Vector3 position = from.first.lerp(to.first, blend);
-                    Vector3 angles = from.second.lerp(to.second, blend);
-                    Vector3 scale = from.third.lerp(to.third, blend);
-                    Vector3 pivot = from.fourth.lerp(to.fourth, blend);
-                    Basis basis = Basis::from_euler(angles, EulerOrder::ZYX).scaled_local(scale);
-                    return Transform3D(basis, position + pivot - basis.xform(pivot));
-                }
+            {
+                Vector3 position = from.first.lerp(to.first, blend);
+                Vector3 angles = from.second.lerp(to.second, blend);
+                Vector3 scale = from.third.lerp(to.third, blend);
+                Vector3 pivot = from.fourth.lerp(to.fourth, blend);
+                Basis basis = Basis::from_euler(angles, EulerOrder::ZYX).scaled_local(scale);
+                return Transform3D(basis, position + pivot - basis.xform(pivot));
+            }
             case Encoding::Quaternion: default:
-                {
-                    Quaternion orientation = rotation(from).slerp(rotation(to), blend).normalized();
-                    return Transform3D(Basis(orientation).scaled_local(from.fourth.lerp(to.fourth, blend)), from.third.lerp(to.third, blend));
-                }
+            {
+                Quaternion orientation = rotation(from).slerp(rotation(to), blend).normalized();
+                return Transform3D(Basis(orientation).scaled_local(from.fourth.lerp(to.fourth, blend)), from.third.lerp(to.third, blend));
+            }
         }
     }
 

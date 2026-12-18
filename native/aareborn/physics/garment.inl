@@ -549,34 +549,34 @@ bool garment_bind(handle actor, character_state& character, const binding_input&
     switch (static_cast<cloth::binding_operation>(input.operation))
     {
         case cloth::binding_operation::fit:
+        {
+            if (input.size != sizeof(cloth::fit_input))
+                return false;
+
+            garment_state next;
+            next.rig = input.rig;
+            if (!cloth::bind(actor, next, *rig, *static_cast<cloth::fit_input*>(input.payload)))
             {
-                if (input.size != sizeof(cloth::fit_input))
-                    return false;
-
-                garment_state next;
-                next.rig = input.rig;
-                if (!cloth::bind(actor, next, *rig, *static_cast<cloth::fit_input*>(input.payload)))
-                {
-                    cloth::release(actor, next);
-                    return false;
-                }
-
-                cloth::release(actor, state);
-                state = std::move(next);
-                return true;
+                cloth::release(actor, next);
+                return false;
             }
+
+            cloth::release(actor, state);
+            state = std::move(next);
+            return true;
+        }
         case cloth::binding_operation::contacts:
-            {
-                if (input.size != sizeof(cloth::diagnostics) || state.rig != input.rig)
-                    return false;
+        {
+            if (input.size != sizeof(cloth::diagnostics) || state.rig != input.rig)
+                return false;
 
-                auto& query = *static_cast<cloth::diagnostics*>(input.payload);
-                if (query.count != collider_count || !query.contacts)
-                    return false;
+            auto& query = *static_cast<cloth::diagnostics*>(input.payload);
+            if (query.count != collider_count || !query.contacts)
+                return false;
 
-                std::copy(state.fit.begin(), state.fit.end(), query.contacts);
-                return true;
-            }
+            std::copy(state.fit.begin(), state.fit.end(), query.contacts);
+            return true;
+        }
     }
 
     return false;
