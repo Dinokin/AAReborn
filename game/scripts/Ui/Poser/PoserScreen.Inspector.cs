@@ -183,10 +183,6 @@ public partial class PoserScreen
         switch (item.Kind)
         {
             case PoserItemKind.Object:
-                var movable = new CheckButton { Text = "Movable during playback", ButtonPressed = item.Movable, TooltipText = "Let this object fall and collide while an animation plays." };
-                _properties.AddChild(movable);
-                movable.Toggled += ChangeMovable;
-
                 if (entry.Visual is not null && PoserObjectLoader.MaterialNotice(entry.Visual) is { Length: > 0 } notice)
                     Wrapped(notice);
 
@@ -214,11 +210,6 @@ public partial class PoserScreen
         }
 
         _inspector.Fit();
-
-        void ChangeMovable(bool enabled)
-        {
-            EditItem(entry.Item with { Movable = enabled });
-        }
 
         void SubmitName(string submitted)
         {

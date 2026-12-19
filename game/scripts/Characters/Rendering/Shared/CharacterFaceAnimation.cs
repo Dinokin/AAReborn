@@ -1,5 +1,4 @@
 using AAReborn.Formats.Original.Models;
-using AAReborn.Gameplay.AI;
 using Godot;
 using Godot.Collections;
 using Array = System.Array;
@@ -34,14 +33,15 @@ internal sealed partial class CharacterFaceAnimation
     private const int ChannelBlendShapeCount = 20;
     private const int MaximumOpenness = 9;
     private const int BrowExpressionsPerStyle = 7;
-    private const int FirstFixedBrowEyeExpression = 4;
-    private const int LastFixedBrowEyeExpression = 7;
     private const int TransitionEndpointCount = 2;
     private const int MaximumBoneInfluences = 4;
     private const int BoneIndexBits = 8;
     private const int MeshExpressionCacheLimit = 32;
+    private const int PlainOffset = 3 * ChannelBlendShapeCount;
+    private const int WeightCount = PlainOffset + ChannelBlendShapeCount;
     private readonly int _browStyle;
     private readonly KeyValuePair<int, Vector3>[] _brows;
+    private readonly float[] _lastPose = new float[WeightCount];
     private readonly List<AnimatedMesh> _meshes = [];
     private readonly List<SkinnedSurface> _skinnedSurfaces = [];
 
@@ -54,7 +54,6 @@ internal sealed partial class CharacterFaceAnimation
     private float _lastEyeBlend = float.NaN;
     private float _lastMouth = float.NaN;
     private float _lastMouthBlend = float.NaN;
-    private FaceBlend _lastPose;
     private float[] _mouthSamples = [];
 
     internal CharacterFaceAnimation(IEnumerable<XxFrame> frames, Motion motion, int browStyle, CharacterFaceExpression expression)
@@ -150,43 +149,23 @@ internal sealed partial class CharacterFaceAnimation
         return sampleOpennessValues.ToArray();
     }
 
-    internal static float Coordinate(float openness, float maximumOpenness = MaximumOpenness, float minimumOpenness = 0)
-    {
-        float range = Math.Min(maximumOpenness, OpennessCap) - minimumOpenness;
-        float finiteOpenness = float.IsFinite(openness) ? openness : 0;
+    internal static unsafe float Coordinate(float openness, float maximumOpenness = MaximumOpenness, float minimumOpenness = 0) => NativeFace.Runtime->Coordinate(openness, maximumOpenness, minimumOpenness);
 
-        return minimumOpenness + range * Mathf.Clamp(finiteOpenness, 0, MaximumOpenness) * (1f / MaximumOpenness);
-    }
-
-    public Transform3D GetBrowPose(float openness, Transform3D basePose)
+    public unsafe Transform3D GetBrowPose(float openness, Transform3D basePose)
     {
         if (_brows.Length == 0)
             return basePose;
 
-        float time = _expression.Eyes is >= FirstFixedBrowEyeExpression and <= LastFixedBrowEyeExpression ? Math.Min(_expression.EyeOpenness, OpennessCap) : Coordinate(openness, _expression.EyeOpenness);
-        basePose.Origin = SampleBrow(time);
+        var request = new NativeFace.Brow(openness, _expression.EyeOpenness, _expression.Eyes, default);
 
-        return basePose;
-    }
-
-    private Vector3 SampleBrow(float time)
-    {
-        if (time <= _brows[0].Key)
-            return _brows[0].Value;
-
-        for (var browIntervalIndex = 0; browIntervalIndex < _brows.Length - 1; browIntervalIndex++)
+        fixed (KeyValuePair<int, Vector3>* keys = _brows)
         {
-            if (time <= _brows[browIntervalIndex + 1].Key)
-            {
-                Vector3 firstBrowPosition = _brows[browIntervalIndex].Value;
-                Vector3 last = _brows[browIntervalIndex + 1].Value;
-                float fraction = (time - _brows[browIntervalIndex].Key) / (_brows[browIntervalIndex + 1].Key - _brows[browIntervalIndex].Key);
-
-                return firstBrowPosition.Lerp(last, fraction);
-            }
+            NativeFace.Runtime->SampleBrow(keys, _brows.Length, ref request);
         }
 
-        return _brows[^1].Value;
+        basePose.Origin = request.Position;
+
+        return basePose;
     }
 
     public void Attach(MeshInstance3D instance, XxFrame frame, System.Collections.Generic.Dictionary<int, Transform3D> bones, Transform3D openFrame)
@@ -652,7 +631,7 @@ internal sealed partial class CharacterFaceAnimation
         return new MorphInterval(firstKey, last, blend);
     }
 
-    public void Apply(float eyeOpenness, float mouthOpenness, float eyeBlend = 1, float mouthBlend = 1, float browBlend = 1)
+    public unsafe void Apply(float eyeOpenness, float mouthOpenness, float eyeBlend = 1, float mouthBlend = 1, float browBlend = 1)
     {
         if (PhotoRightEye is { } right)
         {
@@ -661,17 +640,16 @@ internal sealed partial class CharacterFaceAnimation
             return;
         }
 
-        float eyes = Mathf.Clamp(eyeOpenness, 0, MaximumOpenness);
-        float mouth = Mathf.Clamp(mouthOpenness, _mouthSamples[0], _mouthSamples[^1]);
-        bool eyeChanged = eyes != _lastEye, mouthChanged = mouth != _lastMouth;
-        bool blendsChanged = eyeBlend != _lastEyeBlend || mouthBlend != _lastMouthBlend || browBlend != _lastBrowBlend;
-
-        if (!eyeChanged && !mouthChanged && !blendsChanged)
+        if (eyeOpenness == _lastEye && mouthOpenness == _lastMouth && eyeBlend == _lastEyeBlend && mouthBlend == _lastMouthBlend && browBlend == _lastBrowBlend)
             return;
 
-        SampleBlend eyeSample = OpennessBlend(eyes, _eyeSamples);
-        SampleBlend mouthSample = OpennessBlend(mouth, _mouthSamples);
-        var pose = new FaceBlend(new ChannelBlend(eyeSample, Mathf.Clamp(eyeBlend, 0, 1)), new ChannelBlend(mouthSample, Mathf.Clamp(mouthBlend, 0, 1)), new ChannelBlend(eyeSample, Mathf.Clamp(browBlend, 0, 1)));
+        Span<float> pose = stackalloc float[WeightCount];
+        var request = new NativeFace.Morph(eyeOpenness, mouthOpenness, eyeBlend, mouthBlend, browBlend);
+
+        fixed (float* eyeTimes = _eyeSamples, mouthTimes = _mouthSamples, weights = pose)
+        {
+            NativeFace.Runtime->MorphWeights(request, eyeTimes, mouthTimes, weights);
+        }
 
         bool reset = float.IsNaN(_lastEye) || float.IsNaN(_lastMouth) || float.IsNaN(_lastEyeBlend);
 
@@ -684,59 +662,45 @@ internal sealed partial class CharacterFaceAnimation
                 continue;
             }
 
-            if (channels.Length > 0)
+            if (channels.Length == 0)
             {
-                for (var slot = 0; slot < channels.Length; slot++)
-                {
-                    ChannelBlend channel = pose.For(channels[slot]);
-                    int firstShape = slot * ChannelBlendShapeCount;
-                    ChannelBlend previous = _lastPose.For(channels[slot]);
-
-                    if (!reset && channel == previous)
-                        continue;
-
-                    SetWeights(mesh, firstShape, new Weights(channel.Openness, 1 - channel.Progress), reset ? null : new Weights(previous.Openness, 1 - previous.Progress));
-                    SetWeights(mesh, firstShape + ChannelSampleCount, new Weights(channel.Openness, channel.Progress), reset ? null : new Weights(previous.Openness, previous.Progress));
-                }
+                SetWeights(mesh, 0, pose[PlainOffset..], reset ? default : _lastPose.AsSpan(PlainOffset));
 
                 continue;
             }
 
-            if (eyeChanged)
-                SetWeights(mesh, 0, new Weights(eyeSample), reset ? null : new Weights(_lastPose.Eyes.Openness));
-
-            if (mouthChanged)
-                SetWeights(mesh, ChannelSampleCount, new Weights(mouthSample), reset ? null : new Weights(_lastPose.Mouth.Openness));
+            for (var slot = 0; slot < channels.Length; slot++)
+            {
+                int offset = ChannelOffset(channels[slot]);
+                SetWeights(mesh, slot * ChannelBlendShapeCount, pose.Slice(offset, ChannelBlendShapeCount), reset ? default : _lastPose.AsSpan(offset, ChannelBlendShapeCount));
+            }
         }
 
-        _lastPose = pose;
-        _lastEye = eyes;
-        _lastMouth = mouth;
+        pose.CopyTo(_lastPose);
+        _lastEye = eyeOpenness;
+        _lastMouth = mouthOpenness;
         _lastEyeBlend = eyeBlend;
         _lastMouthBlend = mouthBlend;
         _lastBrowBlend = browBlend;
     }
 
-    private static SampleBlend OpennessBlend(float openness, float[] times)
+    private static int ChannelOffset(CharacterMorphChannel channel)
     {
-        var lowerSampleIndex = 0;
-
-        while (lowerSampleIndex < ChannelSampleCount - 2 && openness > times[lowerSampleIndex + 1])
-            lowerSampleIndex++;
-
-        float range = times[lowerSampleIndex + 1] - times[lowerSampleIndex];
-
-        return new SampleBlend(lowerSampleIndex, range > 0 ? (openness - times[lowerSampleIndex]) / range : 0);
+        return channel switch
+        {
+            CharacterMorphChannel.Eyes => 0,
+            CharacterMorphChannel.Mouth => ChannelBlendShapeCount,
+            CharacterMorphChannel.None or CharacterMorphChannel.Brows => 2 * ChannelBlendShapeCount,
+            _ => throw new ArgumentOutOfRangeException(nameof(channel))
+        };
     }
 
-    private static void SetWeights(MeshInstance3D mesh, int offset, Weights current, Weights? previous = null)
+    private static void SetWeights(MeshInstance3D mesh, int offset, ReadOnlySpan<float> current, ReadOnlySpan<float> previous = default)
     {
-        for (var slot = 0; slot < ChannelSampleCount; slot++)
+        for (var slot = 0; slot < current.Length; slot++)
         {
-            float weight = current.At(slot);
-
-            if (previous is not { } last || last.At(slot) != weight)
-                mesh.SetBlendShapeValue(offset + slot, weight);
+            if (previous.IsEmpty || previous[slot] != current[slot])
+                mesh.SetBlendShapeValue(offset + slot, current[slot]);
         }
     }
 
@@ -768,17 +732,6 @@ internal sealed partial class CharacterFaceAnimation
         }
 
         return new BakedVertices(positions, normals);
-    }
-
-    private readonly record struct Weights(SampleBlend Sample, float Amount = 1)
-    {
-        internal float At(int slot)
-        {
-            if (slot == Sample.Lower)
-                return Amount * (1 - Sample.Fraction);
-
-            return slot == Sample.Lower + 1 ? Amount * Sample.Fraction : 0;
-        }
     }
 
     private enum TimedMouthExpression
@@ -886,123 +839,16 @@ internal sealed partial class CharacterFaceAnimation
     }
 
     private readonly record struct MorphTarget(Vector3[] Positions, Vector3[] Normals, CharacterMorphChannel[] VertexOwners, bool MorphNormals);
-
-    private readonly record struct SampleBlend(int Lower, float Fraction);
-    private readonly record struct ChannelBlend(SampleBlend Openness, float Progress);
-
-    private readonly record struct FaceBlend(ChannelBlend Eyes, ChannelBlend Mouth, ChannelBlend Brows)
-    {
-        internal ChannelBlend For(CharacterMorphChannel channel)
-        {
-            return channel switch
-            {
-                CharacterMorphChannel.Eyes => Eyes,
-                CharacterMorphChannel.Mouth => Mouth,
-                CharacterMorphChannel.None or CharacterMorphChannel.Brows => Brows,
-                _ => throw new ArgumentOutOfRangeException(nameof(channel))
-            };
-        }
-    }
 }
 
-// 0x60EFC0/0x60F010 defaults and 0x611220/0x611330 scheduler. Random values retain
-// the original CRT range; the replacement's seed and invocation cadence may differ.
-internal sealed class NativeBlink
+internal sealed unsafe class NativeBlink
 {
-    private const int RandomMaximum = 0x7fff;
-    private const int RepeatDivisor = 0x2aaa;
-    private const int DurationDivisor = 0x28f;
-    private const int MinimumDurationMilliseconds = 150;
-    private const int MillisecondsPerSecond = 1000;
-    private const int MaximumOpenness = 9;
-    private readonly Func<int> _random;
-    private double _clock;
-    private int _due;
-    private int _duration;
-    private int _repeat;
-    private BlinkState _state = BlinkState.Closing;
+    private NativeFace.Blink _state;
 
-    public NativeBlink(Func<int>? random = null)
+    public NativeBlink()
     {
-        _random = random ?? CampusRandom.Draw;
-        _duration = NextDuration();
-        _due = _duration;
-        _repeat = _random() / RepeatDivisor + 1;
+        NativeFace.Runtime->InitializeBlink(ref _state, 0, &NativeFace.Draw);
     }
 
-    public float Update(double delta)
-    {
-        _clock += Math.Max(0, delta) * MillisecondsPerSecond;
-        var nowMilliseconds = (int)Math.Min(_clock, int.MaxValue);
-        int remaining = _due - nowMilliseconds;
-        float fraction = Math.Max(remaining, 0) / (float)_duration;
-
-        float rawOpenness = _state switch
-        {
-            BlinkState.Waiting => MaximumOpenness,
-            BlinkState.Closing => MaximumOpenness * fraction,
-            BlinkState.Opening => MaximumOpenness * (1 - fraction),
-            _ => MaximumOpenness * (1 - fraction)
-        };
-
-        float openness = Mathf.Clamp(rawOpenness, 0, MaximumOpenness);
-
-        if (nowMilliseconds <= _due)
-            return openness;
-
-        switch (_state)
-        {
-            case BlinkState.Opening:
-                ScheduleWait(nowMilliseconds);
-
-                break;
-            case BlinkState.Waiting:
-                BeginClosing(nowMilliseconds);
-
-                break;
-            case BlinkState.Closing:
-                if (--_repeat < 1)
-                    BeginOpening(nowMilliseconds);
-
-                break;
-            default:
-                return openness;
-        }
-
-        return openness;
-    }
-
-    private void ScheduleWait(int now)
-    {
-        const int scale = 30;
-        const int waitMultiplierMilliseconds = 200;
-        int waitDrawBucket = _random() / (RandomMaximum / scale);
-        float normalizedWaitBucket = waitDrawBucket / (float)scale;
-        _due = now + (int)((2 - normalizedWaitBucket) * normalizedWaitBucket * scale) * waitMultiplierMilliseconds;
-        _state = BlinkState.Waiting;
-    }
-
-    private void BeginClosing(int now)
-    {
-        _duration = NextDuration();
-        _due = now + _duration;
-        _repeat = _random() / RepeatDivisor + 1;
-        _state = BlinkState.Closing;
-    }
-
-    private void BeginOpening(int now)
-    {
-        _duration = NextDuration();
-        _due = now + _duration;
-        _state = BlinkState.Opening;
-    }
-
-    private int NextDuration() => _random() / DurationDivisor + MinimumDurationMilliseconds;
-
-    private enum BlinkState
-    {
-        Opening = -1,
-        Waiting = 0,
-        Closing = 1
-    }
+    public float Update(double delta) => NativeFace.Runtime->UpdateBlink(ref _state, delta, &NativeFace.Draw);
 }

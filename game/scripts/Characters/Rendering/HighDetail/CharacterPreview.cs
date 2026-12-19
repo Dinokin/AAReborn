@@ -43,11 +43,6 @@ public partial class CharacterPreview : TextureRect
     private const int EyeTargetFrame = 19;
     private const string EyeTargetBone = "AS00_N_megane";
     private const string PelvisTargetBone = "a01_J_Kokan_010";
-    private const float BlinkClosingSeconds = 0.08f;
-    private const float BlinkOpeningSeconds = 0.14f;
-    private const float BlinkTotalSeconds = 0.22f;
-    private const float MinimumBlinkPauseSeconds = 1.5f;
-    private const float BlinkPauseRangeSeconds = 3;
     private const float ConversationFocusHeight = 17;
     private const float DefaultFocusHeight = 11;
     private const float ConversationCameraDistance = 29;
@@ -856,18 +851,13 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        _blinkClock += (float)delta;
-        float rawClosure = _blinkClock < BlinkClosingSeconds ? _blinkClock / BlinkClosingSeconds : (BlinkTotalSeconds - _blinkClock) / BlinkOpeningSeconds;
-        float closure = Mathf.Clamp(rawClosure, 0, 1);
+        float closure = NativeFace.PreviewBlink(ref _blinkClock, delta);
 
         foreach (MeshInstance3D mesh in _blinkMeshes)
         {
             if (mesh.GetBlendShapeCount() > 0)
                 mesh.SetBlendShapeValue(0, closure);
         }
-
-        if (_blinkClock >= BlinkTotalSeconds)
-            _blinkClock = -(MinimumBlinkPauseSeconds + BlinkPauseRangeSeconds * Random.Shared.NextSingle());
     }
 
     public override bool _HasPoint(Vector2 point) => (CameraInputArea ?? new Rect2(Vector2.Zero, Size)).HasPoint(point);

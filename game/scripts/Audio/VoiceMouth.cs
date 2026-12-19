@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using AAReborn.Characters.Rendering.Shared;
 using Godot;
 
 namespace AAReborn.Audio;
@@ -9,15 +10,7 @@ internal sealed class VoiceMouth
     private const int StereoChannels = 2;
     private const int PcmSampleBytes = sizeof(short);
     private const int StereoFrameBytes = StereoChannels * PcmSampleBytes;
-    private const int EightBitPcmShift = 8;
     private const int PcmAmplitudeScale = 32768;
-    private const int SamplingTailBytes = 443;
-    private const int SamplingWindowSamples = 220;
-    private const int AmplitudeDivisor = 110;
-    private const int MouthAmplitudeStep = 512;
-    private const float MouthAmplitudeScale = 0.5f;
-    private const float MouthResponseWeight = 0.35f;
-    private const int MaximumMouthLevel = 9;
     private readonly int _channels;
     private readonly bool _eightBit;
     private readonly byte[] _pcm;
@@ -74,35 +67,8 @@ internal sealed class VoiceMouth
         if (!playing)
             return 0;
 
-        var cursor = (long)(Math.Max(0, seconds) * _rate * _channels);
-        var amplitude = 0;
-
-        long pcmLength = _eightBit ? _pcm.LongLength * PcmSampleBytes : _pcm.LongLength;
-
-        if (cursor * PcmSampleBytes < pcmLength - SamplingTailBytes)
-        {
-            var sum = 0;
-
-            if (_eightBit)
-            {
-                foreach (byte sample in _pcm.AsSpan((int)cursor, SamplingWindowSamples))
-                    sum += Math.Abs((sbyte)sample << EightBitPcmShift);
-            }
-            else
-            {
-                var offset = (int)(cursor * PcmSampleBytes);
-
-                for (var sample = 0; sample < SamplingWindowSamples; sample++)
-                    sum += Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(_pcm.AsSpan(offset + sample * PcmSampleBytes)));
-            }
-
-            amplitude = sum / AmplitudeDivisor;
-        }
-
-        float targetMouthLevel = amplitude / MouthAmplitudeStep * MouthAmplitudeScale;
-        float respondedLevel = targetMouthLevel + (_previousLevel - targetMouthLevel) * MouthResponseWeight;
-
-        _previousLevel = Math.Min(MaximumMouthLevel, respondedLevel);
+        var voice = new NativePlayback.Voice(seconds, _pcm.Length, _rate, _channels, _eightBit ? 1 : 0, _previousLevel);
+        _previousLevel = NativePlayback.SampleVoice(voice, _pcm);
 
         return _previousLevel;
     }

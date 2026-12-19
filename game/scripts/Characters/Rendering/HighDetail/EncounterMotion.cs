@@ -1,4 +1,5 @@
-﻿using AAReborn.AssetLoading;
+﻿using System.Runtime.InteropServices;
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
@@ -255,7 +256,7 @@ internal sealed class EncounterMotion
 
             MotionSet WithoutTracks(MotionSet clips) => new(WithoutTracksForClip(clips.Main), clips.FirstVariation is { } first ? WithoutTracksForClip(first) : null, clips.SecondVariation is { } second ? WithoutTracksForClip(second) : null);
 
-            Motion WithoutTracksForClip(Motion clip) => clip with { Member = member, Tracks = [], MissingAsset = true };
+            Motion WithoutTracksForClip(Motion clip) => clip with { Member = member, Tracks = [], Keys = [], MissingAsset = true };
         }
 
         MotionSet? ReadPosition(string member, Role role, MotionSet? primaryTiming = null)
@@ -641,23 +642,17 @@ internal sealed class EncounterMotion
 
     internal void SampleLoop(double elapsed, float variation, float axis)
     {
-        variation = Mathf.Clamp(variation, 0, 1);
-        axis = Mathf.Clamp(axis, 0, 1);
-        // 0x495820 blends the two variation tracks in sequence using clip-relative frames.
-        float firstWeight = variation * axis;
-        float secondWeight = variation * (1 - axis);
-
         if (_style is { Category: >= (int)EncounterStyleCategory.CaressClimax })
         {
-            _primary.SampleLoop(elapsed, firstWeight, secondWeight);
+            _primary.SampleLoop(elapsed, variation, axis);
             Role secondary = _primary == _initiator ? _recipient : _initiator;
             secondary.SampleMatching(_primary);
 
             return;
         }
 
-        _initiator.SampleLoop(elapsed, firstWeight, secondWeight);
-        _recipient.SampleLoop(elapsed, firstWeight, secondWeight);
+        _initiator.SampleLoop(elapsed, variation, axis);
+        _recipient.SampleLoop(elapsed, variation, axis);
     }
 
     internal float RecoveryVariationDuration(bool useSecondVariation) => _primary.VariationDuration(useSecondVariation);
@@ -665,9 +660,7 @@ internal sealed class EncounterMotion
     internal void SampleRecovery(double elapsed, double variationElapsed, bool useSecondVariation, float variationWeight)
     {
         float frame = _primary.VariationFrame(variationElapsed, useSecondVariation);
-        float firstWeight = useSecondVariation ? 0 : variationWeight;
-        float secondWeight = useSecondVariation ? variationWeight : 0;
-        _primary.SampleLoop(elapsed, firstWeight, secondWeight, frame);
+        _primary.SampleLoop(elapsed, variationWeight, useSecondVariation ? 0 : 1, frame);
         Role secondary = _primary == _initiator ? _recipient : _initiator;
         secondary.SampleMatching(_primary);
     }
@@ -783,14 +776,11 @@ internal sealed class EncounterMotion
         private bool _bloodVisible;
         private double _elapsed;
         private bool _encounterAccessoryVisible;
-        private float _firstWeight;
+        private Variation _variation;
         private int _footwearMode;
-        private double _loopAbsolute;
-        private double _loopElapsed;
+        private LoopClock _clock;
         private MotionSet _motions = null!;
         private int _outerwearMode;
-        private float _secondWeight;
-        private float? _variationFrame;
         private Visual _visual = null!;
 
         internal Role(ParticipantModel participant, Motion motion, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared)
@@ -874,37 +864,29 @@ internal sealed class EncounterMotion
         internal void ResetLoopSequence(LoopSequence? sequence)
         {
             ActiveLoop = sequence;
-            _loopAbsolute = 0;
-            _loopElapsed = 0;
+            _clock = default;
             ActionBoundary = false;
             SoundBoundary = false;
             SlapBoundary = false;
-            _firstWeight = 0;
-            _secondWeight = 0;
-            _variationFrame = null;
+            _variation = default;
         }
 
         internal void SampleCurrent(double elapsed)
         {
             AdvanceSequence(elapsed);
-            double clipElapsedSeconds = ActiveLoop is null ? elapsed : _loopElapsed;
-            Sample(clipElapsedSeconds, _firstWeight, _secondWeight, _variationFrame);
+            double clipElapsedSeconds = ActiveLoop is null ? elapsed : _clock.Elapsed;
+            ApplySample(clipElapsedSeconds, _variation, _motions);
         }
 
-        internal void SampleLoop(double elapsed, float firstWeight, float secondWeight, float? variationFrame = null)
+        internal void SampleLoop(double elapsed, float variation, float axis, float? variationFrame = null)
         {
-            if (ActiveLoop is null)
-            {
-                Sample(elapsed, firstWeight, secondWeight, variationFrame);
+            if (ActiveLoop is not null)
+                AdvanceSequence(elapsed);
 
-                return;
-            }
-
-            AdvanceSequence(elapsed);
-            Sample(_loopElapsed, firstWeight, secondWeight, variationFrame);
+            ApplySample(ActiveLoop is null ? elapsed : _clock.Elapsed, new Variation(variation, axis, variationFrame), _motions);
         }
 
-        private void AdvanceSequence(double elapsed)
+        private unsafe void AdvanceSequence(double elapsed)
         {
             ActionBoundary = false;
             SoundBoundary = false;
@@ -913,28 +895,13 @@ internal sealed class EncounterMotion
             if (ActiveLoop is null)
                 return;
 
-            double loopElapsed = _loopElapsed;
-            double elapsedDelta = elapsed - _loopAbsolute;
-            _loopElapsed = loopElapsed + Math.Max(0, elapsedDelta);
-            _loopAbsolute = elapsed;
             Motion main = _motions.Main;
+            Runtime->Advance(ref _clock, main.Window, elapsed);
+            ActionBoundary = _clock.Boundary != 0 && main.Slot == ActiveLoop.VoiceSlot;
+            SlapBoundary = ActionBoundary;
+            SoundBoundary = _clock.Boundary != 0 && main.Slot == ActiveLoop.Initial.Slot;
 
-            if (main.Slot == ActiveLoop.VoiceSlot && main.Duration > 0 && loopElapsed > 0 && (main.Cycles == 0 || loopElapsed <= main.Duration * main.Cycles))
-            {
-                double previousCycle = Math.Ceiling(loopElapsed / main.Duration);
-                double currentCycle = Math.Ceiling(_loopElapsed / main.Duration);
-                ActionBoundary = currentCycle > previousCycle;
-                SlapBoundary = ActionBoundary;
-            }
-
-            if (main.Slot == ActiveLoop.Initial.Slot && main.Duration > 0 && loopElapsed > 0 && (main.Cycles == 0 || loopElapsed <= main.Duration * main.Cycles))
-            {
-                double previousCycle = Math.Ceiling(loopElapsed / main.Duration);
-                double currentCycle = Math.Ceiling(_loopElapsed / main.Duration);
-                SoundBoundary = currentCycle > previousCycle;
-            }
-
-            if (main.Duration > 0 && main.Cycles > 0 && _loopElapsed > main.Duration * main.Cycles && main.NextSlot is { } nextClipSlot && ActiveLoop.Clips.TryGetValue(nextClipSlot, out MotionSet? following))
+            if (_clock.Finished != 0 && main.NextSlot is { } nextClipSlot && ActiveLoop.Clips.TryGetValue(nextClipSlot, out MotionSet? following))
             {
                 ActionBoundary = main.Slot == ActiveLoop.VoiceSlot || following.Main.Slot == ActiveLoop.VoiceSlot;
                 SoundBoundary = following.Main.Slot == ActiveLoop.Initial.Slot;
@@ -942,7 +909,7 @@ internal sealed class EncounterMotion
                 // 6010F0 -> 600FF0 changes the clip on the existing model and preserves its physics bodies.
                 Prepared successorPreparedMotion = Prepare(following, Outfit);
                 Commit(successorPreparedMotion, reset: PhysicsReset.Keep);
-                _loopElapsed = 0;
+                _clock.Elapsed = 0;
             }
         }
 
@@ -1086,7 +1053,7 @@ internal sealed class EncounterMotion
 
             Prepared outfitPreparedMotion = Prepare(_motions, outfit);
             Commit(outfitPreparedMotion);
-            Sample(_elapsed, _firstWeight, _secondWeight, _variationFrame);
+            ApplySample(_elapsed, _variation, _motions);
         }
 
         internal void ResetLighting()
@@ -1187,32 +1154,17 @@ internal sealed class EncounterMotion
             if (Slot != primary.Slot && ActiveLoop is { } sequence && sequence.Clips.TryGetValue(primary.Slot, out MotionSet? following))
                 Commit(Prepare(following, Outfit), reset: PhysicsReset.Keep);
 
-            Sample(primary._elapsed, primary._firstWeight, primary._secondWeight, primary._variationFrame, primary);
+            ApplySample(primary._elapsed, primary._variation, primary._motions);
         }
 
-        internal void Sample(double elapsed, float firstWeight, float secondWeight, float? variationFrame = null, Role? primaryTiming = null)
+        private readonly record struct Variation(float Weight, float Axis, float? Frame);
+
+        private void ApplySample(double elapsed, Variation variation, MotionSet timing)
         {
             _elapsed = elapsed;
-            _firstWeight = firstWeight;
-            _secondWeight = secondWeight;
-            _variationFrame = variationFrame;
-            MotionSet timing = primaryTiming?._motions ?? _motions;
-            float frame = timing.Main.Frame(elapsed);
-            Visual visual = _visual;
-            visual.RelativeMotionFrame = frame - _motions.Main.MouthMotionOrigin;
-            float firstVariationFrame = variationFrame ?? Relative(timing.FirstVariation);
-            float secondVariationFrame = variationFrame ?? Relative(timing.SecondVariation);
-            visual.Sample(frame, firstVariationFrame, secondVariationFrame, firstWeight, secondWeight, elapsed);
-
-            float Relative(Motion? variant)
-            {
-                if (variant is null)
-                    return 0;
-
-                float relativeFrame = frame - timing.Main.StartFrame + variant.StartFrame;
-
-                return Mathf.Clamp(relativeFrame, variant.StartFrame, variant.EndFrame);
-            }
+            _variation = variation;
+            var playback = new Playback(elapsed, timing.Main.Window, timing.FirstVariation?.Window ?? default, timing.SecondVariation?.Window ?? default, variation.Weight, variation.Axis, variation.Frame ?? -1);
+            _visual.Sample(_motions, playback);
         }
     }
 
@@ -1285,19 +1237,63 @@ internal sealed class EncounterMotion
         }
     }
 
-    private struct BoundTrack(int bone, Track track, Transform3D? fit)
+    private readonly record struct Clip(float Duration, float Start, float End, int Cycles, int Reverse);
+    private readonly record struct Playback(double Elapsed, Clip Main, Clip First, Clip Second, float Variation, float Axis, float OverrideFrame);
+    private readonly record struct KeyRange(int Offset, int Count, int Ordered);
+    private readonly record struct BoundTrack(KeyRange Keys, int Bone, int Upper, int Fitted, Transform3D Fit);
+    private readonly record struct Layer(nint Tracks, nint Keys, int Count);
+
+    private unsafe struct PoseRequest
     {
-        private int _upper;
+        internal ulong Rig;
+        internal Playback Timing;
+        internal Layer Main;
+        internal Layer First;
+        internal Layer Second;
+        internal Layer Outgoing;
+        internal int* OutgoingByBone;
+        internal int MapSize;
+        internal Clip Previous;
+        internal float FadeStart;
+        internal float FadeSeconds;
+        internal float MouthOrigin;
+        internal int Reset;
+        internal int Neck;
+        internal int Anatomy;
+        internal int Pelvis;
+        internal Transform3D NeckInverse;
+        internal Transform3D FromPelvis;
+        internal Transform3D HeadDelta;
+        internal float RelativeFrame;
+    }
 
-        internal int Bone { get; } = bone;
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LoopClock
+    {
+        internal double Absolute;
+        internal double Elapsed;
+        internal int Boundary;
+        internal int Finished;
+    }
 
-        internal Transform3D At(float frame)
-        {
-            _upper = track.UpperKey(frame, _upper);
-            Transform3D pose = track.Interpolate(frame, _upper);
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct EncounterApi
+    {
+        internal delegate* unmanaged[Cdecl]<in Clip, double, float> Frame;
+        internal delegate* unmanaged[Cdecl]<TransformKeyframe*, in KeyRange, float, Transform3D*, void> Initial;
+        internal delegate* unmanaged[Cdecl]<in Transform3D, in Transform3D, Transform3D*, void> Fit;
+        internal delegate* unmanaged[Cdecl]<PoseRequest*, int> Apply;
+        internal delegate* unmanaged[Cdecl]<ref LoopClock, in Clip, double, void> Advance;
+    }
 
-            return fit is { } correction ? pose * correction : pose;
-        }
+    private static unsafe EncounterApi* Runtime => (EncounterApi*)NativeAnimation.Encounter;
+
+    private static unsafe Transform3D Fit(Transform3D unscaled, Transform3D baseline)
+    {
+        Transform3D correction;
+        Runtime->Fit(unscaled, baseline, &correction);
+
+        return correction;
     }
 
     private sealed class Visual
@@ -1327,7 +1323,6 @@ internal sealed class EncounterMotion
         private PhysicsReset _pendingPhysicsReset;
         private CharacterSkeleton _rig = null!;
         private BoundTrack[] _secondVariationTracks = [];
-        private bool _skirtChanged;
         private BoundTrack[] _tracks = [];
 
         internal Visual(ParticipantModel participant, Motion motion, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared)
@@ -1337,7 +1332,7 @@ internal sealed class EncounterMotion
             _fittingMotion = motion;
             _card = Member.ModelCard;
             _cardStyle = Member.ActiveAauAppearance;
-            var pose = motion.Tracks.ToDictionary(static track => track.Name, track => track.At(motion.InitialFrame), StringComparer.Ordinal);
+            var pose = motion.Tracks.ToDictionary(static track => track.Name, track => motion.InitialPose(track), StringComparer.Ordinal);
             _binding = new CharacterModel.EncounterBinding(pose, BindRig, outfit, () => RelativeMotionFrame) { IncludeStrapOn = participant.IncludeStrapOn };
             CharacterModel.BuildResult built = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, null, _binding, lighting: participant.Lighting, bindFaceAnimation: BindFace, preparedModels: prepared);
             Model = built.Model;
@@ -1418,7 +1413,7 @@ internal sealed class EncounterMotion
 
             foreach (Track track in motion.Tracks)
             {
-                if (!_binding.Pose.TryGetValue(track.Name, out Transform3D pose) || pose != track.At(motion.InitialFrame))
+                if (!_binding.Pose.TryGetValue(track.Name, out Transform3D pose) || pose != motion.InitialPose(track))
                     return false;
             }
 
@@ -1438,9 +1433,9 @@ internal sealed class EncounterMotion
                 _fit.Clear();
                 firstNewBone = 0;
             }
-            else if (_clothing.Apply(change.Parts!, Physics) && sameMotion)
+            else
             {
-                _skirtChanged = true;
+                _clothing.Apply(change.Parts!, Physics);
             }
 
             Array.Resize(ref _baseline, _rig.GetBoneCount());
@@ -1496,14 +1491,14 @@ internal sealed class EncounterMotion
                 int bone = _rig.FindBone(name);
 
                 if (bone >= firstBone)
-                    _fit[bone] = unscaled.AffineInverse() * _baseline[bone];
+                    _fit[bone] = Fit(unscaled, _baseline[bone]);
             }
         }
 
         private Transform3D? FittingCorrection(string name, CharacterSkeleton stagedRig, int bone)
         {
             if (Member.Gender == 1 && IsFittedTrack(name) && _binding.Pose.TryGetValue(name, out Transform3D unscaled))
-                return unscaled.AffineInverse() * stagedRig.GetBoneRest(bone);
+                return Fit(unscaled, stagedRig.GetBoneRest(bone));
 
             return null;
         }
@@ -1528,8 +1523,7 @@ internal sealed class EncounterMotion
                     if (fittingCorrection.HasValue && animatedChest != AnimationSides.None && TtyBody.IsAnimatedChestBone(track.Name, animatedChest))
                         fittingCorrection = null;
 
-                    BoundTrack boundTrack = new(bone, track, fittingCorrection);
-                    bound.Add(boundTrack);
+                    bound.Add(new BoundTrack(track.Keys, bone, 0, fittingCorrection.HasValue ? 1 : 0, fittingCorrection.GetValueOrDefault()));
                 }
             }
 
@@ -1637,102 +1631,67 @@ internal sealed class EncounterMotion
 
         internal bool MotionFadeFinished(double elapsed) => _fadingMotion is null || elapsed >= _fadeSeconds;
 
-        internal void Sample(float frame, float firstFrame, float secondFrame, float firstWeight, float secondWeight, double elapsed)
+        internal void Sample(MotionSet motions, Playback timing)
         {
-            float outgoingFrame = 0;
-            float fadeWeight = 1;
+            bool resetPhysics = _pendingPhysicsReset != PhysicsReset.Keep && (_fadingTracks.Length == 0 || timing.Elapsed >= _fadeSeconds);
 
-            if (_fadingMotion is { } outgoing && elapsed < _fadeSeconds)
-            {
-                float outgoingDelta = outgoing.Duration == 0 ? 0 : (float)((outgoing.EndFrame - outgoing.StartFrame) * elapsed / outgoing.Duration);
-                outgoingFrame = outgoing.Reverse ? _fadingFrame - outgoingDelta : _fadingFrame + outgoingDelta;
-                outgoingFrame = Mathf.Clamp(outgoingFrame, outgoing.StartFrame, outgoing.EndFrame);
-                fadeWeight = (float)(elapsed / _fadeSeconds);
-            }
-
-            bool resetPhysics = _pendingPhysicsReset != PhysicsReset.Keep && (_fadingTracks.Length == 0 || elapsed >= _fadeSeconds);
-            var sample = new PoseSample(frame, new Fade(outgoingFrame, fadeWeight), new Variation(firstFrame, firstWeight), new Variation(secondFrame, secondWeight));
-
-            if ((resetPhysics || _skirtChanged) && Model.IsInsideTree())
-                RebuildPose(sample, resetPhysics);
+            if (resetPhysics && Model.IsInsideTree())
+                RebuildPose(motions, timing);
             else
-                ApplyPose(sample, resetPhysics);
-
-            _skirtChanged = false;
+                ApplyPose(motions, timing, resetPhysics);
 
             if (resetPhysics)
                 _pendingPhysicsReset = PhysicsReset.Keep;
         }
 
-        private void RebuildPose(PoseSample sample, bool resetPhysics)
+        private void RebuildPose(MotionSet motions, Playback timing)
         {
-            if (resetPhysics)
-                Physics.RebuildForPose(Apply);
-            else
-                Apply();
+            Physics.RebuildForPose(Apply);
 
             void Apply()
             {
-                ApplyPose(sample, resetPhysics);
+                ApplyPose(motions, timing, true);
             }
         }
 
-        private void ApplyPose(PoseSample sample, bool resetPhysics)
+        private unsafe void ApplyPose(MotionSet motions, Playback timing, bool resetPhysics)
         {
-            if (resetPhysics)
-                _rig.ResetBonePoses();
+            PoseRequest request;
 
-            var count = 0;
-
-            foreach (ref BoundTrack track in _tracks.AsSpan())
+            fixed (BoundTrack* main = _tracks, first = _firstVariationTracks, second = _secondVariationTracks, outgoing = _fadingTracks)
+            fixed (TransformKeyframe* mainKeys = motions.Main.Keys, firstKeys = motions.FirstVariation?.Keys, secondKeys = motions.SecondVariation?.Keys, outgoingKeys = _fadingMotion?.Keys)
+            fixed (int* map = _outgoingByBone)
             {
-                Transform3D sampledLocalPose = track.At(sample.Frame);
-
-                if (sample.Fade.Weight < 1 && (uint)track.Bone < _outgoingByBone.Length)
+                var anatomy = _anatomyAttachment.GetValueOrDefault();
+                request = new PoseRequest
                 {
-                    int outgoing = _outgoingByBone[track.Bone] - 1;
+                    Rig = _rig.Handle,
+                    Timing = timing,
+                    Main = new Layer((nint)main, (nint)mainKeys, _tracks.Length),
+                    First = new Layer((nint)first, (nint)firstKeys, _firstVariationTracks.Length),
+                    Second = new Layer((nint)second, (nint)secondKeys, _secondVariationTracks.Length),
+                    Outgoing = new Layer((nint)outgoing, (nint)outgoingKeys, _fadingTracks.Length),
+                    OutgoingByBone = map,
+                    MapSize = _outgoingByBone.Length,
+                    Previous = _fadingMotion?.Window ?? default,
+                    FadeStart = _fadingFrame,
+                    FadeSeconds = _fadeSeconds,
+                    MouthOrigin = motions.Main.MouthMotionOrigin,
+                    Reset = resetPhysics ? 1 : 0,
+                    Neck = _neck,
+                    NeckInverse = _neckInverse,
+                    Anatomy = _anatomyFollowsPelvis ? anatomy.Bone : -1,
+                    Pelvis = anatomy.Pelvis,
+                    FromPelvis = anatomy.FromPelvis
+                };
 
-                    if (outgoing >= 0)
-                        sampledLocalPose = _fadingTracks[outgoing].At(sample.Fade.Frame).InterpolateWith(sampledLocalPose, sample.Fade.Weight);
-                }
-
-                _changes[count++] = new CharacterSkeleton.JointPose(track.Bone, sampledLocalPose);
+                if (Runtime->Apply(&request) == 0)
+                    throw new InvalidOperationException("Encounter animation rig is unavailable.");
             }
 
-            _rig.SetBonePoses(_changes.AsSpan(0, count));
-
-            // Receiving-role clips may omit the anatomy root and otherwise leave it at the unposed model position.
-            if (_anatomyFollowsPelvis && _anatomyAttachment is { } anatomy)
-                _rig.SetBoneGlobalPose(anatomy.Bone, _rig.GetBoneGlobalPose(anatomy.Pelvis) * anatomy.FromPelvis);
-
-            Blend(_firstVariationTracks, sample.First);
-            Blend(_secondVariationTracks, sample.Second);
-
-
-            Transform3D headDelta = _rig.GetBoneGlobalPose(_neck) * _neckInverse;
-            CharacterModel.MoveHead(_attachments, headDelta, resetPhysics);
+            RelativeMotionFrame = request.RelativeFrame;
+            CharacterModel.MoveHead(_attachments, request.HeadDelta, resetPhysics);
         }
-
-        private void Blend(BoundTrack[] tracks, Variation variation)
-        {
-            if (variation.Weight <= 0)
-                return;
-
-            var count = 0;
-
-            foreach (ref BoundTrack track in tracks.AsSpan())
-            {
-                Transform3D pose = track.At(variation.Frame);
-
-                _changes[count++] = new CharacterSkeleton.JointPose(track.Bone, pose);
-            }
-
-            _rig.SetBonePoses(_changes.AsSpan(0, count), variation.Weight);
-        }
-
-        private readonly record struct Variation(float Frame, float Weight);
-        private readonly record struct Fade(float Frame, float Weight);
-        private readonly record struct PoseSample(float Frame, Fade Fade, Variation First, Variation Second);
     }
 
     private sealed record Motion(string Member, int Slot, float Duration, float StartFrame, float EndFrame, int Cycles, bool Reverse, Track[] Tracks, int? NextSlot = null)
@@ -1741,20 +1700,22 @@ internal sealed class EncounterMotion
         internal bool MissingAsset { get; init; }
         internal float InitialFrame => Reverse ? EndFrame : StartFrame;
 
-        internal float Frame(double elapsed)
+        internal TransformKeyframe[] Keys { get; init; } = [];
+        internal Clip Window => new(Duration, StartFrame, EndFrame, Cycles, Reverse ? 1 : 0);
+
+        internal unsafe float Frame(double elapsed)
         {
-            double time = Math.Max(0, elapsed);
-            double fraction = 0;
+            return Runtime->Frame(Window, elapsed);
+        }
 
-            if (Duration > 0)
-            {
-                double remainder = time % Duration;
-                fraction = (Cycles > 0 && time >= Duration * Cycles) || (time > 0 && remainder == 0) ? 1 : remainder / Duration;
-            }
+        internal unsafe Transform3D InitialPose(Track track)
+        {
+            Transform3D pose;
 
-            var frameBlendWeight = (float)(Reverse ? 1 - fraction : fraction);
+            fixed (TransformKeyframe* keys = Keys)
+                Runtime->Initial(keys, track.Keys, InitialFrame, &pose);
 
-            return Mathf.Lerp(StartFrame, EndFrame, frameBlendWeight);
+            return pose;
         }
 
         internal static byte[] ReadMember(string archive, string member) => Assets.Instance.ReadMember(archive, member) ?? throw new FileNotFoundException($"Original encounter animation '{member}' is missing.", member);
@@ -1808,6 +1769,7 @@ internal sealed class EncounterMotion
             float sampleStart = sampleWindow?.StartFrame ?? startFrame;
             float sampleEnd = sampleWindow?.EndFrame ?? endFrame;
             Track[] motionTracks;
+            var keys = new List<TransformKeyframe>();
 
             if (indexTracks)
             {
@@ -1817,8 +1779,7 @@ internal sealed class EncounterMotion
                 for (var index = 0; index < tracks.Length; index++)
                 {
                     (CharacterPose.Track track, bool ordered) = tracks[index];
-                    TransformKeyframe[] keys = ordered ? ReadOrdered(track, sampleStart, sampleEnd) : ReadAuthored(track, sampleStart, sampleEnd);
-                    motionTracks[index] = new Track(track.Name, keys);
+                    motionTracks[index] = ReadTrack(track, ordered);
                 }
             }
             else
@@ -1826,7 +1787,7 @@ internal sealed class EncounterMotion
                 var tracks = new List<Track>();
 
                 foreach (CharacterPose.Track track in ReadTracks())
-                    tracks.Add(new Track(track.Name, ReadAuthored(track, sampleStart, sampleEnd)));
+                    tracks.Add(ReadTrack(track, false));
 
                 motionTracks = tracks.ToArray();
             }
@@ -1837,7 +1798,34 @@ internal sealed class EncounterMotion
 
             bool isReversed = clip.Reverse;
 
-            return new Motion(member, slot, duration, startFrame, endFrame, cycles, isReversed, motionTracks, nextSlot) { MouthMotionOrigin = mouthOrigin };
+            return new Motion(member, slot, duration, startFrame, endFrame, cycles, isReversed, motionTracks, nextSlot) { MouthMotionOrigin = mouthOrigin, Keys = keys.ToArray() };
+
+            Track ReadTrack(CharacterPose.Track track, bool ordered)
+            {
+                int offset = keys.Count;
+
+                if (ordered)
+                    ReadOrdered(track, sampleStart, sampleEnd, keys);
+                else
+                    ReadAuthored(track, sampleStart, sampleEnd, keys);
+
+                if (!ordered)
+                {
+                    ordered = true;
+
+                    for (int index = offset + 1; index < keys.Count; index++)
+                    {
+                        if (keys[index].Frame >= keys[index - 1].Frame)
+                            continue;
+
+                        ordered = false;
+
+                        break;
+                    }
+                }
+
+                return new Track(track.Name, new KeyRange(offset, keys.Count - offset, ordered ? 1 : 0));
+            }
         }
 
         private IEnumerable<CharacterPose.Track> ReadTracks() => CharacterPose.ReadTracks(motionBytes, 1, $"Original encounter animation '{member}' has an invalid track count.", _clipTableOffset);
@@ -1871,16 +1859,14 @@ internal sealed class EncounterMotion
             return tracks.ToArray();
         }
 
-        private TransformKeyframe[] ReadOrdered(CharacterPose.Track track, float start, float end)
+        private void ReadOrdered(CharacterPose.Track track, float start, float end, List<TransformKeyframe> keys)
         {
             int first = Math.Max(0, LowerBound(track, start) - 1);
             int last = Math.Min(track.KeyCount - 1, LowerBound(track, end));
-            var keys = new TransformKeyframe[last - first + 1];
+            keys.EnsureCapacity(keys.Count + last - first + 1);
 
             for (int index = first; index <= last; index++)
-                keys[index - first] = ReadTransform(track.KeyOffset(index));
-
-            return keys;
+                keys.Add(ReadTransform(track.KeyOffset(index)));
         }
 
         private int LowerBound(CharacterPose.Track track, float target)
@@ -1901,9 +1887,8 @@ internal sealed class EncounterMotion
             return first;
         }
 
-        private TransformKeyframe[] ReadAuthored(CharacterPose.Track track, float start, float end)
+        private void ReadAuthored(CharacterPose.Track track, float start, float end, List<TransformKeyframe> retained)
         {
-            var retained = new List<TransformKeyframe>();
             int precedingOffset = -1;
 
             for (var index = 0; index < track.KeyCount; index++)
@@ -1932,8 +1917,6 @@ internal sealed class EncounterMotion
 
             if (precedingOffset >= 0)
                 retained.Add(ReadTransform(precedingOffset));
-
-            return retained.ToArray();
         }
 
         private int Frame(CharacterPose.Track track, int index) => CharacterPose.ReadKeyFrame(motionBytes.AsSpan(track.KeyOffset(index)));
@@ -1948,84 +1931,7 @@ internal sealed class EncounterMotion
         private readonly record struct IndexedTrack(CharacterPose.Track Track, bool Ordered);
     }
 
-    private sealed record Track(string Name, TransformKeyframe[] Keys)
-    {
-        private readonly bool _ordered = IsOrdered(Keys);
-
-        private static bool IsOrdered(TransformKeyframe[] keys)
-        {
-            for (var index = 1; index < keys.Length; index++)
-            {
-                if (keys[index].Frame < keys[index - 1].Frame)
-                    return false;
-            }
-
-            return true;
-        }
-
-        internal Transform3D At(float frame) => Interpolate(frame, UpperKey(frame, 0));
-
-        internal int UpperKey(float frame, int upper)
-        {
-            var first = 0;
-            int last = Keys.Length - 1;
-
-            if (!_ordered)
-            {
-                while (first < last && Keys[first].Frame < frame)
-                    first++;
-
-                return first;
-            }
-
-            if (Keys[upper].Frame < frame)
-            {
-                if (upper == last)
-                    return upper;
-
-                first = upper + 1;
-
-                if (Keys[first].Frame >= frame)
-                    return first;
-            }
-            else
-            {
-                if (upper == 0 || Keys[upper - 1].Frame < frame)
-                    return upper;
-
-                last = upper - 1;
-
-                if (last == 0 || Keys[last - 1].Frame < frame)
-                    return last;
-            }
-
-            while (first < last)
-            {
-                int middle = first + (last - first) / 2;
-
-                if (Keys[middle].Frame < frame)
-                    first = middle + 1;
-                else
-                    last = middle;
-            }
-
-            return first;
-        }
-
-        internal Transform3D Interpolate(float frame, int upper)
-        {
-            TransformKeyframe after = Keys[upper];
-            TransformKeyframe before = upper > 0 && after.Frame >= frame ? Keys[upper - 1] : after;
-            float blend = before.Frame == after.Frame ? 0 : (frame - before.Frame) / (after.Frame - before.Frame);
-            Quaternion rotation = before.Rotation.Slerp(after.Rotation, blend).Normalized();
-            Vector3 scale = before.Scale.Lerp(after.Scale, blend);
-
-            Basis basis = new Basis(rotation) * Basis.FromScale(scale);
-            Vector3 position = before.Position.Lerp(after.Position, blend);
-
-            return new Transform3D(basis, position);
-        }
-    }
+    private readonly record struct Track(string Name, KeyRange Keys);
 
     private readonly record struct TransformKeyframe(int Frame, Quaternion Rotation, Vector3 Position, Vector3 Scale);
 }

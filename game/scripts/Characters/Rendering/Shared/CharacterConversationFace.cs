@@ -13,7 +13,6 @@ internal sealed class CharacterConversationFace
 {
     private const int TearModeCount = 4;
     private const int MaximumInitialEyeOpenness = 9;
-    private const float MinimumMouthWidthOpenness = 2;
     private const int EyeJointCount = 4;
     private const int NoBone = -1;
     private const char MaximumNumberedFrame = '3';
@@ -25,7 +24,6 @@ internal sealed class CharacterConversationFace
     private readonly MeshInstance3D[] _highlightMeshes;
     private readonly Node3D _model;
     private readonly CharacterMouthVariation _mouth = new();
-    private readonly CharacterConversationGaze.MillisecondDelta _mouthMilliseconds = new();
     private readonly CharacterGazeFormat.LookTargets _neckTargets;
     private readonly Func<int, Vector3?> _resolveOtherFrame;
     private readonly CharacterSkeleton _rig;
@@ -33,7 +31,7 @@ internal sealed class CharacterConversationFace
     private int _browBone;
     private Transform3D _browRest;
     private Vector3 _centerOrigin;
-    private Basis _editorGazeRotation = Basis.Identity;
+    private Vector2 _editorGazeDegrees;
     private CharacterFaceExpression _expressionState = new(0, MaximumInitialEyeOpenness, 0, 0, false);
     private ulong _faceVersion = ulong.MaxValue;
     private int _gazeCenter = NoBone;
@@ -158,8 +156,7 @@ internal sealed class CharacterConversationFace
 
     internal void SetEditorGaze(Vector2 degrees)
     {
-        // The face rig looks along local +Z, so an upward gaze uses a negative X rotation.
-        _editorGazeRotation = Basis.FromEuler(new Vector3(-Mathf.DegToRad(degrees.Y), Mathf.DegToRad(degrees.X), 0));
+        _editorGazeDegrees = degrees;
         ApplyEditorGaze();
     }
 
@@ -173,13 +170,13 @@ internal sealed class CharacterConversationFace
         _rig.SetBonePoses(poses[..count]);
     }
 
-    private void RotateEye(in EyeBinding eye, Span<CharacterSkeleton.JointPose> poses, ref int count)
+    private unsafe void RotateEye(in EyeBinding eye, Span<CharacterSkeleton.JointPose> poses, ref int count)
     {
         if (eye.Observation < 0)
             return;
 
         Transform3D pose = eye.Rest;
-        pose.Basis = _editorGazeRotation * pose.Basis;
+        NativeFace.Runtime->Editor(ref pose, _editorGazeDegrees);
         poses[count++] = new CharacterSkeleton.JointPose(eye.Observation, pose);
         CopyEyeOrientation(eye, pose.Basis, poses, ref count);
     }
@@ -246,10 +243,9 @@ internal sealed class CharacterConversationFace
             return;
 
         Transform3D parentGlobal = _neckParent < 0 ? Transform3D.Identity : pose.Frame(_neckParentName) ?? _body.GetBoneGlobalPose(_neckParent);
-        Transform3D authored = parentGlobal.AffineInverse() * global;
         Transform3D anchor = pose.Frame("a01_J_Spin_020") ?? Transform3D.Identity;
-        neckTarget = CharacterConversationGaze.ResolveTarget(_route.NeckTarget, neckTarget, _neckTargets, anchor, _resolveOtherFrame);
-        pose.SetLocal(_gaze.NeckName, _gaze.UpdateNeck(authored, parentGlobal, neckTarget, delta));
+        neckTarget = CharacterConversationGaze.ResolveTarget(_route.NeckTarget, neckTarget, new CharacterConversationGaze.TargetAnchor(_neckTargets, anchor, default), _resolveOtherFrame);
+        pose.SetLocal(_gaze.NeckName, _gaze.UpdateNeck(global, parentGlobal, neckTarget, delta));
     }
 
     internal void Apply(float eyes, float mouth, double delta, CharacterFaceAnimation? animation, float eyeBlend = 1, float mouthBlend = 1, float browBlend = 1)
@@ -265,10 +261,7 @@ internal sealed class CharacterConversationFace
 
         ApplyEyeGaze(delta);
 
-        uint mouthMilliseconds = _mouthMilliseconds.Advance(delta);
-        var mouthDeltaMilliseconds = (int)Math.Min(mouthMilliseconds, int.MaxValue);
-        float sampledWidth = _mouth.Sample(mouthDeltaMilliseconds, _expressionState.MouthWidthMaximum, _expressionState.MouthWidthMinimum);
-        float width = mouth >= MinimumMouthWidthOpenness ? sampledWidth : 1;
+        float width = _mouth.Sample(delta, _expressionState.MouthWidthMaximum, _expressionState.MouthWidthMinimum, mouth);
         ApplyTongueWidth?.Invoke(width);
         EncounterHighlightMotion? encounterHighlights = _expressionState.EncounterHighlights;
         bool highlightShimmer = encounterHighlights?.Enabled ?? CharacterFaceEffects.HighlightShimmer(_expressionState.TearMode);
@@ -294,9 +287,9 @@ internal sealed class CharacterConversationFace
             {
                 Span<CharacterSkeleton.JointPose> parents = [new(_gazeCenter, default), new(rightEyeBoneIndex, default), new(leftEyeBoneIndex, default)];
                 _rig.ReadParents(parents);
-                Transform3D anchor = parents[0].Local * new Transform3D(Basis.Identity, _centerOrigin);
-                eyeTarget = CharacterConversationGaze.ResolveTarget(_route.EyeTarget, eyeTarget, _eyeTargets, anchor, _resolveOtherFrame);
-                CharacterConversationGaze.EyePoses poses = _gaze.UpdateEyes(_rightEye.Rest, parents[1].Local, _leftEye.Rest, parents[2].Local, eyeTarget, delta, _expressionState.EyeOpenness);
+                var anchor = new CharacterConversationGaze.TargetAnchor(_eyeTargets, parents[0].Local, _centerOrigin);
+                eyeTarget = CharacterConversationGaze.ResolveTarget(_route.EyeTarget, eyeTarget, anchor, _resolveOtherFrame);
+                CharacterConversationGaze.EyePoses poses = _gaze.UpdateEyes(new CharacterConversationGaze.EyeFrames(_rightEye.Rest, parents[1].Local, _leftEye.Rest, parents[2].Local), eyeTarget, delta, _expressionState.EyeOpenness);
                 Span<CharacterSkeleton.JointPose> changes = stackalloc CharacterSkeleton.JointPose[EyeJointCount];
                 var count = 0;
                 changes[count++] = new CharacterSkeleton.JointPose(rightEyeBoneIndex, poses.Right);

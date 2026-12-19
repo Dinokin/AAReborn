@@ -235,6 +235,8 @@ internal static class CharacterPose
 
     internal readonly record struct ClipFields(float Duration, float StartFrame, float EndFrame)
     {
+        internal float InitialFrame => Reverse ? EndFrame : StartFrame;
+
         internal byte LoopFlag { get; init; }
 
         internal byte LoopLimit { get; init; }

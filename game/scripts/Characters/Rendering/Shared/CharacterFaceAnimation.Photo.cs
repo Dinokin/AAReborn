@@ -72,14 +72,17 @@ internal sealed partial class CharacterFaceAnimation
         _lastEye = _lastRightEye = _lastMouth = float.NaN;
     }
 
-    private void ApplyPhoto(float left, float right, float mouth)
+    private unsafe void ApplyPhoto(float left, float right, float mouth)
     {
         if (left == _lastEye && right == _lastRightEye && mouth == _lastMouth)
             return;
 
-        SampleBlend leftSample = OpennessBlend(left, _eyeSamples);
-        SampleBlend rightSample = OpennessBlend(right, _eyeSamples);
-        SampleBlend mouthSample = OpennessBlend(Math.Min(mouth, MaximumOpenness), _mouthSamples);
+        Span<float> pose = stackalloc float[3 * ChannelSampleCount];
+
+        fixed (float* eyeTimes = _eyeSamples, mouthTimes = _mouthSamples, weights = pose)
+        {
+            NativeFace.Runtime->PhotoWeights(new Vector3(left, right, mouth), eyeTimes, mouthTimes, weights);
+        }
 
         foreach (SkinnedSurface surface in _skinnedSurfaces)
         {
@@ -87,26 +90,9 @@ internal sealed partial class CharacterFaceAnimation
 
             foreach (CharacterMorphChannel channel in surface.Ordinary.Channels)
             {
-                if (channel == CharacterMorphChannel.Mouth)
-                {
-                    SetWeights(surface.Instance, offset, new Weights(mouthSample));
-
-                    if (mouth > MaximumOpenness)
-                    {
-                        // DEVIATION: the native track ends at 9. Photo mode can exaggerate its closed-to-open displacement.
-                        float amount = mouth / MaximumOpenness;
-                        surface.Instance.SetBlendShapeValue(offset, 1 - amount);
-                        surface.Instance.SetBlendShapeValue(offset + ChannelSampleCount - 1, amount);
-                    }
-                }
-                else
-                {
-                    SetWeights(surface.Instance, offset, new Weights(leftSample));
-                    offset += ChannelSampleCount;
-                    SetWeights(surface.Instance, offset, new Weights(rightSample));
-                }
-
-                offset += ChannelSampleCount;
+                ReadOnlySpan<float> weights = channel == CharacterMorphChannel.Mouth ? pose[ChannelBlendShapeCount..] : pose[..ChannelBlendShapeCount];
+                SetWeights(surface.Instance, offset, weights);
+                offset += weights.Length;
             }
         }
 

@@ -152,11 +152,11 @@ internal static class CharacterAppearanceMotion
                             time = CharacterFaceAnimation.Coordinate(openness, eyeMaximum);
                         }
 
-                        if (TrySampleTrack(track, time, out BoneKey open))
+                        if (SamplePosition(track, time) is { } open)
                         {
                             // The face XA evaluates this brow track with the same openness as the eyelids.
                             Transform3D local = locals.GetValueOrDefault(BrowBone, frame.Transform);
-                            local.Origin = open.Position;
+                            local.Origin = open;
                             locals[BrowBone] = local;
 
                             if (track.TryGetValue(0, out BoneKey closed))
@@ -498,37 +498,27 @@ internal static class CharacterAppearanceMotion
         }
     }
 
-    private static bool TrySampleTrack(Dictionary<int, BoneKey> track, float time, out BoneKey result)
+    private static Vector3? SamplePosition(Dictionary<int, BoneKey> track, float time)
     {
-        KeyValuePair<int, BoneKey>[] keys = track.OrderBy(pair => pair.Key).ToArray();
-        BoneKey? sample = SampleTrack(keys, time);
-        result = sample.GetValueOrDefault();
-
-        return sample.HasValue;
-    }
-
-    private static BoneKey? SampleTrack(KeyValuePair<int, BoneKey>[] keys, float time)
-    {
-        if (keys.Length == 0)
+        if (track.Count == 0)
             return null;
 
-        if (time <= keys[0].Key)
-            return keys[0].Value;
+        var keys = new NativePlayback.Key[track.Count];
+        CopyKeys(track, keys);
+        Span<Transform3D> pose = stackalloc Transform3D[1];
+        NativePlayback.Sample([new NativePlayback.Track(0, track.Count)], keys, pose, time);
 
-        for (var intervalIndex = 0; intervalIndex < keys.Length - 1; intervalIndex++)
-        {
-            if (time > keys[intervalIndex + 1].Key)
-                continue;
+        return pose[0].Origin;
+    }
 
-            float blend = (time - keys[intervalIndex].Key) / (keys[intervalIndex + 1].Key - keys[intervalIndex].Key);
-            Quaternion rotation = keys[intervalIndex].Value.Rotation.Slerp(keys[intervalIndex + 1].Value.Rotation, blend);
-            Vector3 position = keys[intervalIndex].Value.Position.Lerp(keys[intervalIndex + 1].Value.Position, blend);
-            Vector3 scale = keys[intervalIndex].Value.Scale.Lerp(keys[intervalIndex + 1].Value.Scale, blend);
+    private static void CopyKeys(Dictionary<int, BoneKey> track, Span<NativePlayback.Key> keys)
+    {
+        var index = 0;
 
-            return new BoneKey(rotation, position, scale);
-        }
+        foreach ((int frame, BoneKey pose) in track)
+            keys[index++] = new NativePlayback.Key(frame, pose);
 
-        return keys[^1].Value;
+        keys.Sort(static (left, right) => left.Frame.CompareTo(right.Frame));
     }
 
     private static Basis WithScale(Basis basis, Vector3 targetScale)
@@ -548,40 +538,48 @@ internal static class CharacterAppearanceMotion
 
     internal sealed class BoneAnimation
     {
-        private readonly Track[] _tracks;
+        private readonly NativePlayback.Key[] _keys = [];
+        private readonly string[] _names = [];
+        private readonly Transform3D[] _poses = [];
+        private readonly NativePlayback.Track[] _tracks = [];
 
         internal BoneAnimation(IEnumerable<XxFrame> frames, byte[]? motion)
         {
             if (motion is null)
-            {
-                _tracks = [];
-
                 return;
-            }
 
             var names = frames.Select(frame => frame.Name).ToHashSet(StringComparer.Ordinal);
             Dictionary<string, Dictionary<int, BoneKey>> tracks = ReadKeys(motion, names.Contains);
 
-            _tracks = tracks.Select(pair =>
-            {
-                KeyValuePair<int, BoneKey>[] keys = pair.Value.OrderBy(key => key.Key).ToArray();
+            int count = tracks.Values.Count(static track => track.Count > 0);
+            _names = new string[count];
+            _tracks = new NativePlayback.Track[count];
+            _poses = new Transform3D[count];
+            _keys = new NativePlayback.Key[tracks.Values.Sum(static track => track.Count)];
+            var index = 0;
+            var first = 0;
 
-                return new Track(pair.Key, keys);
-            }).ToArray();
+            foreach ((string name, Dictionary<int, BoneKey> keys) in tracks)
+            {
+                if (keys.Count == 0)
+                    continue;
+
+                _names[index] = name;
+                _tracks[index++] = new NativePlayback.Track(first, keys.Count);
+                CopyKeys(keys, _keys.AsSpan(first, keys.Count));
+                first += keys.Count;
+            }
         }
 
         internal void Sample(float coordinate, Dictionary<string, Transform3D> localTransforms)
         {
-            foreach (Track track in _tracks)
-            {
-                if (SampleTrack(track.Keys, coordinate) is not { } key)
-                    continue;
+            if (_tracks.Length == 0)
+                return;
 
-                Basis basis = new Basis(key.Rotation) * Basis.FromScale(key.Scale);
-                localTransforms[track.Name] = new Transform3D(basis, key.Position);
-            }
+            NativePlayback.Sample(_tracks, _keys, _poses, coordinate);
+
+            for (var index = 0; index < _poses.Length; index++)
+                localTransforms[_names[index]] = _poses[index];
         }
-
-        private sealed record Track(string Name, KeyValuePair<int, BoneKey>[] Keys);
     }
 }

@@ -71,21 +71,13 @@ internal sealed record CampusMotionCheckpoint(CampusMotion.Playback Current, Cam
 
 internal sealed class CampusMotion
 {
-    private const int FirstStandingSlot = 59;
-    private const int LastStandingSlot = 80;
-    private const double MillisecondsPerSecond = 1000;
-    private const float DegreesPerMillisecond = 0.1f;
-    private const float FullRotationDegrees = 360f;
-    private const float BreathingAmplitude = 0.05f;
     private const float StaticPosePeriod = 0.001f;
 
     private readonly CharacterPose.ClipFields[] _clips;
-    private Playback _current;
+    private NativePlayback.Clock _clock;
     private byte[] _digest;
-    private uint _fadeElapsedMilliseconds;
     private CharacterPose.QuaternionKey[] _keys;
     private string[] _names;
-    private Playback? _pending;
     private ulong _rig;
     private Track[] _tracks;
 
@@ -124,13 +116,13 @@ internal sealed class CampusMotion
         digest.AppendData(MemoryMarshal.AsBytes(_keys.AsSpan()));
         _digest = digest.GetHashAndReset();
         Locomotion = locomotion;
-        _current = Start(locomotion.Standing);
+        _clock = new NativePlayback.Clock(new NativePlayback.Cursor(locomotion.Standing, clips[locomotion.Standing].InitialFrame));
     }
 
-    internal float StandingPhaseDegrees { get; set; }
+    internal float StandingPhaseDegrees { get => _clock.Phase; set => _clock.Phase = value; }
 
     internal OriginalCampusClips Locomotion { get; }
-    internal int CurrentSlot => _current.Slot;
+    internal int CurrentSlot => _clock.Current.Slot;
 
     internal static CampusMotion Read(byte[] animationBytes, IReadOnlySet<string> boneNames, RosterMember member, int height)
     {
@@ -204,14 +196,7 @@ internal sealed class CampusMotion
 
     internal bool Select(int slot)
     {
-        // 0x557FF0 leaves a current or already queued clip at its existing phase.
-        if (_current.Slot == slot || _pending?.Slot == slot)
-            return false;
-
-        _current = Start(slot);
-        _pending = null;
-
-        return true;
+        return _clock.Select(_clips, NativePlayback.Command.Campus, slot);
     }
 
     internal void KeepStandingPhase(CampusMotion previous)
@@ -219,37 +204,30 @@ internal sealed class CampusMotion
         StandingPhaseDegrees = previous.StandingPhaseDegrees;
     }
 
-    internal CampusMotionCheckpoint CaptureCheckpoint() => new(_current, _pending, _fadeElapsedMilliseconds, StandingPhaseDegrees);
+    internal CampusMotionCheckpoint CaptureCheckpoint()
+    {
+        NativePlayback.Cursor current = _clock.Current;
+        NativePlayback.Cursor pending = _clock.Pending;
+
+        return new CampusMotionCheckpoint(new Playback(current.Slot, current.Frame, current.Loops), pending.Slot < 0 ? null : new Playback(pending.Slot, pending.Frame, pending.Loops), (uint)_clock.Elapsed, StandingPhaseDegrees);
+    }
 
     internal void RestoreCheckpoint(CampusMotionCheckpoint checkpoint)
     {
-        _current = checkpoint.Current;
-        _pending = checkpoint.Pending;
-        _fadeElapsedMilliseconds = checkpoint.FadeElapsedMilliseconds;
+        Playback current = checkpoint.Current;
+        _clock.Current = new NativePlayback.Cursor(current.Slot, current.Frame, current.Loops);
+        _clock.Pending = checkpoint.Pending is { } pending ? new NativePlayback.Cursor(pending.Slot, pending.Frame, pending.Loops) : new NativePlayback.Cursor(-1, 0);
+        _clock.Elapsed = checkpoint.FadeElapsedMilliseconds;
         StandingPhaseDegrees = checkpoint.StandingPhaseDegrees;
-        Submit([PreparePose(0)]);
+        _clock.Advance(_clips, 0, NativePlayback.Mode.Restore);
+        Submit([PreparePose()]);
     }
 
     internal FrameRequest Advance(uint milliseconds, float rate)
     {
-        if (_pending is { } pending)
-        {
-            _current = ClampToEndpoint(AdvanceFrame(_current, milliseconds, rate));
-            _pending = ClampToEndpoint(AdvanceFrame(pending, milliseconds, rate));
-            _fadeElapsedMilliseconds += milliseconds;
+        _clock.Advance(_clips, milliseconds, NativePlayback.Mode.Campus, rate);
 
-            if (_fadeElapsedMilliseconds >= _clips[_current.Slot].FadeMilliseconds)
-            {
-                _current = _pending.Value;
-                _pending = null;
-            }
-        }
-        else
-        {
-            AdvanceCurrent(milliseconds, rate);
-        }
-
-        return PreparePose(milliseconds);
+        return PreparePose();
     }
 
     internal float GestureDuration(CampusGesture gesture) => GestureDuration(_clips[(int)gesture]);
@@ -276,91 +254,9 @@ internal sealed class CampusMotion
         return HasBounds(clip) && clip.Duration == 0 && clip.StartFrame > 0 ? StaticPosePeriod : 0;
     }
 
-    private Playback Start(int slot)
+    private FrameRequest PreparePose()
     {
-        CharacterPose.ClipFields clip = _clips[slot];
-
-        return new Playback(slot, clip.Reverse ? clip.EndFrame : clip.StartFrame);
-    }
-
-    private Playback AdvanceFrame(Playback playback, uint milliseconds, float rate)
-    {
-        CharacterPose.ClipFields clip = _clips[playback.Slot];
-
-        if (clip.Duration == 0)
-            return playback;
-
-        double advance = (clip.EndFrame - clip.StartFrame) * (milliseconds / (clip.Duration * MillisecondsPerSecond)) * rate;
-
-        return playback with { Frame = (float)(playback.Frame + (clip.Reverse ? -advance : advance)) };
-    }
-
-    private void AdvanceCurrent(uint milliseconds, float rate)
-    {
-        _current = AdvanceFrame(_current, milliseconds, rate);
-        CharacterPose.ClipFields clip = _clips[_current.Slot];
-
-        if (clip.Reverse ? _current.Frame >= clip.StartFrame : _current.Frame <= clip.EndFrame)
-            return;
-
-        if (clip.LoopFlag == 1)
-        {
-            if (clip.HasSuccessor)
-                _current = _current with { Loops = _current.Loops + 1 };
-
-            if (!clip.HasSuccessor || _current.Loops < clip.LoopLimit)
-            {
-                float width = clip.EndFrame - clip.StartFrame;
-                float overflow = clip.Reverse ? clip.StartFrame - _current.Frame : _current.Frame - clip.EndFrame;
-                float distance = MathF.Ceiling(overflow / width) * width;
-                _current = _current with { Frame = _current.Frame + (clip.Reverse ? distance : -distance) };
-
-                return;
-            }
-        }
-
-        if (clip.HasSuccessor && CharacterPose.IsClipIndex(clip.Successor) && HasBounds(_clips[clip.Successor]))
-        {
-            if (clip.FadeMilliseconds == 0)
-            {
-                _current = Start(clip.Successor);
-            }
-            else
-            {
-                _pending = Start(clip.Successor);
-                _fadeElapsedMilliseconds = 0;
-            }
-
-            return;
-        }
-
-        _current = ClampToEndpoint(_current);
-    }
-
-    private Playback ClampToEndpoint(Playback playback)
-    {
-        CharacterPose.ClipFields clip = _clips[playback.Slot];
-
-        return clip.Reverse ? playback with { Frame = Math.Max(playback.Frame, clip.StartFrame) } : playback with { Frame = Math.Min(playback.Frame, clip.EndFrame) };
-    }
-
-    private FrameRequest PreparePose(uint milliseconds)
-    {
-        CharacterPose.ClipFields clip = _clips[_current.Slot];
-        bool breathes = _current.Slot is >= FirstStandingSlot and <= LastStandingSlot;
-
-        if (breathes)
-        {
-            StandingPhaseDegrees += milliseconds * DegreesPerMillisecond;
-
-            if (StandingPhaseDegrees > FullRotationDegrees)
-                StandingPhaseDegrees = 0;
-        }
-
-        float spineOffset = breathes ? BreathingAmplitude * Mathf.Cos(Mathf.DegToRad(StandingPhaseDegrees)) : 0;
-        bool held = _pending is null && clip.StartFrame == clip.EndFrame;
-
-        return new FrameRequest(_rig, _current.Frame, _pending.GetValueOrDefault().Frame, _pending.HasValue ? FadeWeight(clip) : 0, spineOffset, _pending.HasValue ? 1 : 0, held ? 1 : 0);
+        return new FrameRequest(_rig, _clock.Current.Frame, _clock.Pending.Frame, _clock.Weight, _clock.Offset, _clock.Pending.Slot >= 0 ? 1 : 0, _clock.Held);
     }
 
     internal static unsafe void Submit(ReadOnlySpan<FrameRequest> frames)
@@ -373,28 +269,6 @@ internal sealed class CampusMotion
             if (NativeAnimation.Joint(new CharacterSkeleton.Request(0, CharacterSkeleton.Command.Campus, frames.Length, 0, (nint)start)) < 0)
                 throw new InvalidOperationException("Invalid campus motion binding.");
         }
-    }
-
-    private float FadeWeight(CharacterPose.ClipFields outgoing)
-    {
-        float fraction = _fadeElapsedMilliseconds / (float)outgoing.FadeMilliseconds;
-
-        return (FadeEasing)outgoing.Easing switch
-        {
-            FadeEasing.Linear => fraction,
-            FadeEasing.QuadraticIn => fraction * fraction,
-            FadeEasing.QuadraticOut => (2 - fraction) * fraction,
-            FadeEasing.Cosine => (1 - Mathf.Cos(Mathf.Pi * fraction)) * 0.5f,
-            _ => fraction
-        };
-    }
-
-    private enum FadeEasing : byte
-    {
-        Linear = 0,
-        QuadraticIn = 1,
-        QuadraticOut = 2,
-        Cosine = 3
     }
 
     internal readonly record struct Playback(int Slot, float Frame, int Loops = 0);

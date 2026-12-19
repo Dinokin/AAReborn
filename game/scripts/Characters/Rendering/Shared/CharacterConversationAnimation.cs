@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.AI;
 using Godot;
+using Clip = AAReborn.Formats.Original.CharacterPose.ClipFields;
 using Track = AAReborn.Formats.Original.CharacterPose.Track;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -11,17 +12,11 @@ internal partial class CharacterConversationAnimation : Node
     private const int PreviewBreathingPeriodMilliseconds = 4000;
     private const int MinimumBreathingPeriodMilliseconds = 3000;
     private const int BreathingPeriodRange = 2001;
-    private const int MillisecondsPerSecond = 1000;
     private const int PhysicsPriority = -20;
     private const int FirstSuppressedBreathingClip = 1;
     private const int LastSuppressedBreathingClip = 42;
     private const int ExtraSuppressedBreathingClip = 44;
-    private const float BreathingAmplitude = 0.03f;
-    private const float BreathingNearDistance = 5;
-    private const float BreathingDistanceRange = 15;
     private const string BreathingSpineBone = "a01_J_Spin_020";
-    private const float DegreesPerRevolution = 360f;
-    private const float RadiansPerDegree = 0.01745329238474369f;
 
     private static readonly StringName AnimationClipKey = "animation_clip";
     private static readonly StringName AnimationFrameKey = "animation_frame";
@@ -390,35 +385,10 @@ internal partial class CharacterConversationAnimation : Node
         if (_spine < 0 || !_model.IsInsideTree() || _model.GetViewport().GetCamera3D() is not { } camera)
             return;
 
-        if (double.IsFinite(delta) && delta > 0)
-            _breathingClockMilliseconds = (_breathingClockMilliseconds + delta * MillisecondsPerSecond) % _breathingPeriodMilliseconds;
-
-        Vector3 worldReference = _model.ToGlobal(reference.Origin);
-        float distance = camera.GlobalPosition.DistanceTo(worldReference);
-        float breathingYOffset = BreathingOffset(_breathingClockMilliseconds, _breathingPeriodMilliseconds, distance);
         Transform3D spine = _pose.Local(BreathingSpineBone) ?? _rig.GetBoneRest(_spine);
-        // Native row-vector G=A*(L*P) becomes parent*local*extra in Godot.
-        // Apply the extra local Y translation through the authored local basis.
-        spine.Origin += spine.Basis * new Vector3(0, breathingYOffset, 0);
+        var breath = new NativePlayback.Breath(_breathingClockMilliseconds, delta, camera.GlobalPosition, _model.ToGlobal(reference.Origin), _breathingPeriodMilliseconds);
+        _breathingClockMilliseconds = NativePlayback.Breathe(breath, ref spine);
         _pose.SetLocal(BreathingSpineBone, spine);
-    }
-
-    internal static float BreathingOffset(int clip, double clockMilliseconds, int periodMilliseconds, float distance)
-    {
-        if (SuppressesBreathing(clip) || periodMilliseconds <= 0)
-            return 0;
-
-        return BreathingOffset(clockMilliseconds, periodMilliseconds, distance);
-    }
-
-    private static float BreathingOffset(double clockMilliseconds, int periodMilliseconds, float distance)
-    {
-        // Literal binary32 constants at 0x73650C, 0x736848, 0x736410 and 0x7364A8.
-        float distanceWeight = (distance - BreathingNearDistance) * (1f / BreathingDistanceRange);
-        float amplitude = BreathingAmplitude * Mathf.Clamp(distanceWeight, 0, 1);
-        float phase = (float)(clockMilliseconds / periodMilliseconds) * DegreesPerRevolution * RadiansPerDegree;
-
-        return amplitude * Mathf.Cos(phase);
     }
 
     private static bool SuppressesBreathing(int clip) => clip is >= FirstSuppressedBreathingClip and <= LastSuppressedBreathingClip or ExtraSuppressedBreathingClip;
@@ -464,9 +434,7 @@ internal partial class CharacterConversationAnimation : Node
         [ThreadStatic] private static Dictionary<string, WeakReference<MotionSamples>>? _motions;
 
         private readonly MotionSamples _motion;
-        private ClipPlaybackState _currentPlayback;
-        private double _fadeElapsed;
-        private ClipPlaybackState? _queued;
+        private NativePlayback.Clock _clock;
 
         internal Timeline(byte[] animationBytes, int initialClip, Timeline? phaseSource = null)
         {
@@ -476,33 +444,17 @@ internal partial class CharacterConversationAnimation : Node
             _motion = BindMotion(animationBytes);
 
             Clip clip = Clips[initialClip];
-            float frame = phaseSource is null ? clip.InitialFrame : Mathf.Lerp(clip.InitialFrame, clip.Reverse ? clip.StartFrame : clip.EndFrame, phaseSource.Progress);
-            _currentPlayback = new ClipPlaybackState(initialClip, frame);
+            float frame = phaseSource is null ? clip.InitialFrame : NativePlayback.MatchPhase(clip, phaseSource.Clips[phaseSource.CurrentClip], phaseSource.Frame);
+            _clock = new NativePlayback.Clock(new NativePlayback.Cursor(initialClip, frame));
         }
 
         private Clip[] Clips => _motion.Clips;
 
         internal Track[] Tracks => _motion.Tracks;
 
-        internal int CurrentClip => _currentPlayback.Clip;
+        internal int CurrentClip => _clock.Current.Slot;
 
-        internal float Frame => _currentPlayback.Frame;
-
-        internal float Progress
-        {
-            get
-            {
-                Clip clip = Clips[_currentPlayback.Clip];
-                float span = clip.EndFrame - clip.StartFrame;
-
-                if (span <= 0)
-                    return 0;
-
-                float travel = clip.Reverse ? clip.EndFrame - Frame : Frame - clip.StartFrame;
-
-                return Math.Clamp(travel / span, 0, 1);
-            }
-        }
+        internal float Frame => _clock.Current.Frame;
 
         private static MotionSamples BindMotion(byte[] bytes)
         {
@@ -525,29 +477,12 @@ internal partial class CharacterConversationAnimation : Node
 
         internal void Seek(float frame)
         {
-            Clip clip = Clips[_currentPlayback.Clip];
-            _currentPlayback.Frame = Math.Clamp(frame, clip.StartFrame, clip.EndFrame);
+            _clock.Select(Clips, NativePlayback.Command.Seek, CurrentClip, frame);
         }
 
         internal bool SelectClip(int clip, bool immediate = false)
         {
-            if (!CharacterPose.IsClipIndex(clip) || _queued?.Clip == clip || (_queued is null && _currentPlayback.Clip == clip))
-                return false;
-
-            var requestedPlayback = new ClipPlaybackState(clip, Clips[clip].InitialFrame);
-
-            if (immediate || Clips[_currentPlayback.Clip].FadeMilliseconds == 0)
-            {
-                _currentPlayback = requestedPlayback;
-                _queued = null;
-            }
-            else
-            {
-                _queued = requestedPlayback;
-                _fadeElapsed = 0;
-            }
-
-            return true;
+            return CharacterPose.IsClipIndex(clip) && _clock.Select(Clips, immediate ? NativePlayback.Command.Immediate : NativePlayback.Command.Select, clip);
         }
 
         internal void Advance(double seconds)
@@ -555,113 +490,12 @@ internal partial class CharacterConversationAnimation : Node
             if (!double.IsFinite(seconds) || seconds <= 0)
                 return;
 
-            if (_queued is { } incoming)
-            {
-                AdvanceState(_currentPlayback, seconds, true);
-                AdvanceState(incoming, seconds, true);
-                _fadeElapsed += seconds * MillisecondsPerSecond;
-
-                if (_fadeElapsed >= Clips[_currentPlayback.Clip].FadeMilliseconds)
-                {
-                    _currentPlayback = incoming;
-                    _queued = null;
-                }
-            }
-            else if (AdvanceState(_currentPlayback, seconds, false))
-            {
-                SelectClip(Clips[_currentPlayback.Clip].NextClip);
-            }
-        }
-
-        private bool AdvanceState(ClipPlaybackState playbackState, double seconds, bool fading)
-        {
-            Clip clip = Clips[playbackState.Clip];
-            float width = clip.EndFrame - clip.StartFrame;
-
-            if (clip.Duration == 0 || width == 0)
-                return false;
-
-            var delta = (float)(width * seconds / clip.Duration);
-            playbackState.Frame += clip.Reverse ? -delta : delta;
-            bool ended = clip.Reverse ? playbackState.Frame < clip.StartFrame : playbackState.Frame > clip.EndFrame;
-
-            if (!ended)
-                return false;
-
-            if (!fading)
-            {
-                bool repeat = clip.Loop;
-
-                if (clip.TransitionAtEnd)
-                    repeat = repeat && ++playbackState.Loops < clip.LoopLimit;
-
-                if (repeat)
-                {
-                    // Preserve exact endpoint equality, as the native clock only wraps past it.
-                    float repeats = clip.Reverse ? (clip.StartFrame - playbackState.Frame) / width : (playbackState.Frame - clip.EndFrame) / width;
-                    float roundedRepeats = MathF.Ceiling(repeats);
-                    playbackState.Frame += clip.Reverse ? roundedRepeats * width : -roundedRepeats * width;
-
-                    return false;
-                }
-
-                if (clip.TransitionAtEnd && CharacterPose.IsClipIndex(clip.NextClip))
-                    return true;
-            }
-
-            playbackState.Frame = clip.Reverse ? clip.StartFrame : clip.EndFrame;
-
-            return false;
+            _clock.Advance(Clips, seconds, NativePlayback.Mode.Conversation);
         }
 
         internal ReadOnlySpan<Transform3D> Sample()
         {
-            float crossfadeWeight = 0;
-
-            if (_queued is not null)
-            {
-                var fadeFraction = (float)(_fadeElapsed / Clips[_currentPlayback.Clip].FadeMilliseconds);
-                crossfadeWeight = Mathf.Clamp(fadeFraction, 0, 1);
-
-                crossfadeWeight = Clips[_currentPlayback.Clip].Easing switch
-                {
-                    Easing.Linear => crossfadeWeight,
-                    Easing.QuadraticIn => crossfadeWeight * crossfadeWeight,
-                    Easing.QuadraticOut => (2 - crossfadeWeight) * crossfadeWeight,
-                    Easing.Cosine => CosineWeight(crossfadeWeight),
-                    _ => crossfadeWeight
-                };
-            }
-
-            return _motion.Binding.Sample(new NativeAnimation.Playback(Frame, _queued?.Frame ?? -1, crossfadeWeight));
-        }
-
-        private static float CosineWeight(float weight)
-        {
-            float phase = Mathf.Pi * weight;
-
-            return (1 - Mathf.Cos(phase)) * 0.5f;
-        }
-
-        private enum Easing : byte
-        {
-            Linear = 0,
-            QuadraticIn = 1,
-            QuadraticOut = 2,
-            Cosine = 3
-        }
-
-
-        private readonly record struct Clip(float Duration, float StartFrame, float EndFrame, bool Loop, byte LoopLimit, bool TransitionAtEnd, int NextClip, bool Reverse, uint FadeMilliseconds, Easing Easing)
-        {
-            internal float InitialFrame => Reverse ? EndFrame : StartFrame;
-        }
-
-        private sealed class ClipPlaybackState(int clip, float frame)
-        {
-            internal readonly int Clip = clip;
-            internal float Frame = frame;
-            internal byte Loops;
+            return _motion.Binding.Sample(new NativeAnimation.Playback(Frame, _clock.Pending.Slot < 0 ? -1 : _clock.Pending.Frame, _clock.Weight));
         }
 
         private sealed class MotionSamples
@@ -676,7 +510,7 @@ internal partial class CharacterConversationAnimation : Node
                     if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame) || duration < 0 || startFrame < 0 || endFrame < startFrame)
                         throw new InvalidDataException("Invalid conversation XA clip range or duration.");
 
-                    Clips[clipSlot] = new Clip(duration, startFrame, endFrame, native.LoopFlag == 1, native.LoopLimit, native.HasSuccessor, native.Successor, native.Reverse, native.FadeMilliseconds, (Easing)native.Easing);
+                    Clips[clipSlot] = native;
                 }
 
                 Tracks = CharacterPose.ReadTracks(bytes, 0, "Invalid conversation XA track count.").ToArray();

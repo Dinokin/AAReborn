@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cfloat>
 #include "rig.h"
+#include "pose_simd.h"
 #include "jobs.h"
 #include <array>
 #include "limb.h"
@@ -66,7 +67,7 @@ bool AACharacterRig::upload(skin_binding& binding)
         if (!pose_changed(joint, binding.published))
             continue;
 
-        auto palette_entry = get_bone_global_pose(joint) * skin->get_bind_pose(index);
+        auto palette_entry = aa::compose(get_bone_global_pose(joint), skin->get_bind_pose(index));
         if (!resized && binding.transforms[index] == palette_entry)
             continue;
 
@@ -96,7 +97,7 @@ void AACharacterRig::palette(Skin& skin, Transform3D* output)
     for (auto i = 0; i < skin.get_bind_count(); ++i)
     {
         int joint = skin.get_bind_bone(i);
-        output[i] = joint >= 0 && joint < get_bone_count() ? get_bone_global_pose(joint) * skin.get_bind_pose(i) : Transform3D();
+        output[i] = joint >= 0 && joint < get_bone_count() ? aa::compose(get_bone_global_pose(joint), skin.get_bind_pose(i)) : Transform3D();
     }
 }
 
@@ -322,7 +323,7 @@ namespace aa
 
     static_assert(sizeof(campus_key) == 44 && sizeof(campus_source) == 40 && sizeof(campus_frame) == 32);
 
-    static Transform3D campus_sample(const campus_key* keys, int count, float frame)
+    static int campus_upper(const campus_key* keys, int count, float frame)
     {
         auto lower = 0;
         int upper = count - 1;
@@ -335,7 +336,13 @@ namespace aa
                 upper = middle;
         }
 
-        const auto& first = keys[lower];
+        return upper;
+    }
+
+    static Transform3D campus_sample(const campus_key* keys, int count, float frame)
+    {
+        int upper = campus_upper(keys, count, frame);
+        const auto& first = keys[upper ? upper - 1 : 0];
         const auto& last = keys[upper];
         float weight = first.frame == last.frame ? 0 : std::clamp((frame - first.frame) / (last.frame - first.frame), 0.0f, 1.0f);
         auto rotation = first.rotation.slerp(last.rotation, weight).normalized();
@@ -354,12 +361,46 @@ namespace aa
         campus_frame playback;
         campus_binding* sample;
 
+        static void sample_tracks(const campus_motion& source, size_t index, float frame, Transform3D* output)
+        {
+            simd::pose_packet packet;
+
+            for (unsigned i = 0; i < simd::width; ++i)
+            {
+                const auto& track = source.tracks[index + i];
+                const auto* keys = source.keys.data() + track.start;
+                int upper = campus_upper(keys, track.count, frame);
+                const auto& first = keys[upper ? upper - 1 : 0];
+                const auto& last = keys[upper];
+                packet.weights.values[i] = first.frame == last.frame ? 0 : std::clamp((frame - first.frame) / (last.frame - first.frame), 0.f, 1.f);
+                packet.first.set(i, first.rotation, first.position, first.scale);
+                packet.last.set(i, last.rotation, last.position, last.scale);
+            }
+
+            packet.evaluate(output);
+        }
+
         static void evaluate(worker_job* job)
         {
             auto& actor = *static_cast<campus_binding*>(job);
             const auto& input = actor.playback;
             const auto& source = *actor.motion;
-            for (size_t i = 0; i < source.tracks.size(); ++i)
+            size_t i = 0;
+            for (; i + simd::width <= source.tracks.size(); i += simd::width)
+            {
+                Transform3D* poses = actor.poses.data() + i;
+                sample_tracks(source, i, input.frame, poses);
+
+                if (input.blend)
+                {
+                    Transform3D incoming[simd::width];
+                    sample_tracks(source, i, input.incoming, incoming);
+
+                    simd::pose_packet::crossfade(poses, incoming, input.weight);
+                }
+            }
+
+            for (; i < source.tracks.size(); ++i)
             {
                 const auto& track = source.tracks[i];
                 auto keys = source.keys.data() + track.start;
@@ -608,7 +649,7 @@ namespace aa
             if (parent >= 0)
             {
                 auto& base = frames[parent].enabled ? frames[parent].pose : rig.get_bone_global_pose(parent);
-                local = base.affine_inverse() * local;
+                local = aa::compose(base.affine_inverse(), local);
             }
 
             rig.set_bone_pose(bone, local);
@@ -671,7 +712,7 @@ namespace aa
                     if (bone < 0 || bone >= rig->get_bone_count())
                         return -1;
 
-                    server->skeleton_bone_set_transform(handle, bind, rig->get_bone_global_pose(bone) * skin->get_bind_pose(bind));
+                    server->skeleton_bone_set_transform(handle, bind, aa::compose(rig->get_bone_global_pose(bone), skin->get_bind_pose(bind)));
                 }
                 break;
             }
@@ -827,7 +868,7 @@ namespace aa
             {
                 int parent = rig->get_bone_parent(index);
                 auto pose = *f;
-                rig->set_bone_pose(index, parent < 0 ? pose : rig->get_bone_global_pose(parent).affine_inverse() * pose);
+                rig->set_bone_pose(index, parent < 0 ? pose : aa::compose(rig->get_bone_global_pose(parent).affine_inverse(), pose));
                 break;
             }
             case command::set_rest:

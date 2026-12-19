@@ -3,20 +3,12 @@ using Godot;
 
 namespace AAReborn.Characters.Rendering.Mmd;
 
-internal static class MmdCameraMotion
+internal static unsafe class MmdCameraMotion
 {
     internal static void Apply(Camera3D camera, VmdMotion.CameraPose pose, float translationScale, Transform3D placement)
     {
-        // MMD negates its orbit angles before the model-space Z reflection.
-        var orbit = Basis.FromEuler(new Vector3(pose.Rotation.X, pose.Rotation.Y, -pose.Rotation.Z));
-        float distance = -pose.Distance * translationScale;
-        Vector3 target = MmdBodyMotion.ToScenePosition(pose.Target) * translationScale;
-
-        if (!pose.Perspective && distance < 0)
-            orbit = new Basis(-orbit.X, -orbit.Y, orbit.Z);
-
-        camera.Transform = (placement * new Transform3D(orbit, target + orbit.Z * distance)).Orthonormalized();
-
+        float width = VmdMotion.Native->Orbit(&pose, translationScale, &placement);
+        camera.Transform = placement;
         Camera3D.KeepAspectEnum aspect = pose.Perspective ? Camera3D.KeepAspectEnum.Height : Camera3D.KeepAspectEnum.Width;
 
         if (camera.KeepAspect != aspect)
@@ -27,6 +19,6 @@ internal static class MmdCameraMotion
         if (pose.Perspective)
             camera.SetPerspective(pose.Fov, camera.Near, camera.Far);
         else
-            camera.SetOrthogonal(distance == 0 ? camera.Near : Mathf.Abs(distance) * placement.Basis.X.Length(), camera.Near, camera.Far);
+            camera.SetOrthogonal(width == 0 ? camera.Near : width, camera.Near, camera.Far);
     }
 }

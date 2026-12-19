@@ -584,7 +584,9 @@ public partial class PoserScreen
     private void SetDancePhysics(bool finishCurrentTick = false)
     {
         bool advance = AnimationRunning;
-        SetPropPlayback(advance);
+
+        if (advance)
+            PreparePropColliders();
 
         foreach (Performer performer in _performers.Values)
         {
@@ -637,9 +639,10 @@ public partial class PoserScreen
             return;
 
         _frame = Math.Clamp(frame, 0, _lastFrame);
-        ResetPropPositions();
         _cameraSightlineFrame = double.NaN;
-        SetPropPlayback(AnimationRunning);
+
+        if (AnimationRunning)
+            PreparePropColliders();
 
         foreach (Performer performer in _performers.Values)
         {
@@ -764,7 +767,6 @@ public partial class PoserScreen
 
         double next = _frame + delta * VmdMotion.FramesPerSecond;
         var discontinuity = false;
-        CopyPropTransforms();
 
         if (_frame < _soundLength && _soundtrack.Playing)
         {
@@ -825,8 +827,6 @@ public partial class PoserScreen
 
         if (_frame >= _lastFrame)
             FinishPerformance(true);
-        else if (_propsRunning && _frame >= _lastMotionFrame)
-            SetPropPlayback(false);
 
         DisplayFrame();
     }

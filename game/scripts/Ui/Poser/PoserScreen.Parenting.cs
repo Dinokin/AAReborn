@@ -133,10 +133,10 @@ public partial class PoserScreen
 
         if (item.ParentId != parentId)
         {
-            Transform3D local = AuthoredWorldTransform(drop.Entry);
+            Transform3D local = drop.Entry.Pivot.GlobalTransform;
 
             if (drop.Parent is not null)
-                local = AuthoredWorldTransform(drop.Parent).AffineInverse() * local;
+                local = drop.Parent.Pivot.GlobalTransform.AffineInverse() * local;
 
             if (!local.IsFinite() || local.Basis.Determinant() == 0)
             {
@@ -234,22 +234,6 @@ public partial class PoserScreen
             if (selectionMoved && _selected is not null)
                 Select(_selected, _inspectorPanel);
         }
-    }
-
-    private Transform3D AuthoredWorldTransform(SceneEntry entry)
-    {
-        if (_movingProps.Count == 0)
-            return entry.Pivot.GlobalTransform;
-
-        Transform3D transform = entry.Item.LocalTransform;
-
-        while (_byId.TryGetValue(entry.Item.ParentId, out SceneEntry? parent))
-        {
-            transform = parent.Item.LocalTransform * transform;
-            entry = parent;
-        }
-
-        return transform;
     }
 
     private void ApplyBranchMove(SceneEntry entry, SceneEntry? parent, PoserItem item, int index)

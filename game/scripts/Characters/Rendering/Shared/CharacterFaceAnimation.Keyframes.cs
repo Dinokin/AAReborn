@@ -158,7 +158,7 @@ internal sealed partial class CharacterFaceAnimation
             System.Array.Fill(_applied, float.NaN);
         }
 
-        internal void Apply(MeshInstance3D instance, FaceBlend pose)
+        internal void Apply(MeshInstance3D instance, ReadOnlySpan<float> pose)
         {
             System.Array.Clear(_weights);
 
@@ -176,12 +176,11 @@ internal sealed partial class CharacterFaceAnimation
         }
 
         private readonly record struct ShapeSource(MorphTrack Track, MorphKey Key);
-        private readonly record struct KeyframeBlend(int First, int Last, float Fraction);
 
         private sealed class KeyframeTrack(MorphTrack track, System.Collections.Generic.Dictionary<MorphKey, int> slots)
         {
             private readonly CharacterMorphChannel _channel = Channel(track.MorphMode);
-            private readonly KeyframeBlend?[] _samples = new KeyframeBlend?[ChannelBlendShapeCount];
+            private readonly NativeFace.Key[] _samples = new NativeFace.Key[ChannelBlendShapeCount];
             private ChannelExpression? _selection;
 
             internal bool Select(CharacterFaceAnimation animation)
@@ -206,7 +205,7 @@ internal sealed partial class CharacterFaceAnimation
 
                         if (animation.TransitionKeys(track, coordinate, endpoint == 0) is not { } interval)
                         {
-                            _samples[sample] = null;
+                            _samples[sample] = new NativeFace.Key(-1, -1, 0);
 
                             continue;
                         }
@@ -214,7 +213,7 @@ internal sealed partial class CharacterFaceAnimation
                         if (!slots.TryGetValue(interval.First, out int first) || !slots.TryGetValue(interval.Last, out int last))
                             return false;
 
-                        _samples[sample] = new KeyframeBlend(first, last, interval.Blend);
+                        _samples[sample] = new NativeFace.Key(first, last, interval.Blend);
                     }
                 }
 
@@ -223,22 +222,11 @@ internal sealed partial class CharacterFaceAnimation
                 return true;
             }
 
-            internal void Accumulate(float[] weights, FaceBlend pose)
+            internal unsafe void Accumulate(float[] weights, ReadOnlySpan<float> pose)
             {
-                (SampleBlend sample, float blend) = pose.For(_channel);
-                AddWeights(weights, sample.Lower, (1 - sample.Fraction) * (1 - blend));
-                AddWeights(weights, sample.Lower + 1, sample.Fraction * (1 - blend));
-                AddWeights(weights, ChannelSampleCount + sample.Lower, (1 - sample.Fraction) * blend);
-                AddWeights(weights, ChannelSampleCount + sample.Lower + 1, sample.Fraction * blend);
-            }
-
-            private void AddWeights(float[] weights, int sample, float weight)
-            {
-                if (_samples[sample] is not { } key)
-                    return;
-
-                weights[key.First] += (1 - key.Fraction) * weight;
-                weights[key.Last] += key.Fraction * weight;
+                fixed (NativeFace.Key* samples = _samples)
+                fixed (float* channel = pose, output = weights)
+                    NativeFace.Runtime->Accumulate(samples, channel + ChannelOffset(_channel), output);
             }
         }
     }

@@ -6,9 +6,15 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeAnimation
 {
-    private const int ApiVersion = 13;
+    private const int ApiVersion = 14;
+
     private const string Service = "AARemakeAnimation";
     private static readonly Api* Runtime = Load();
+    internal static nint CampusHair => Runtime->CampusHair;
+    internal static nint Face => Runtime->Face;
+    internal static nint Mmd => Runtime->Mmd;
+    internal static nint Encounter => Runtime->Encounter;
+    internal static nint PlaybackApi => Runtime->PlaybackApi;
 
     internal static nint Simulation => Runtime->Simulation;
 
@@ -73,6 +79,11 @@ internal static unsafe class NativeAnimation
         internal delegate* unmanaged[Cdecl]<in CharacterSkeleton.Request, long> Joint;
         internal nint Simulation;
         internal delegate* unmanaged[Cdecl]<byte*, int, byte*, int, long> DecodeZstd;
+        internal nint CampusHair;
+        internal nint Face;
+        internal nint Mmd;
+        internal nint Encounter;
+        internal nint PlaybackApi;
     }
 
     internal readonly record struct Segment(int Frame, int Lower, int Upper);

@@ -38,6 +38,16 @@
     <ItemGroup>
         <ClCompile Include="register_types.cpp"/>
         <ClCompile Include="rig.cpp"/>
+        <ClCompile Include="campus_hair.cpp"/>
+        <ClInclude Include="campus_hair.h"/>
+        <ClCompile Include="encounter.cpp"/>
+        <ClInclude Include="encounter.h"/>
+        <ClCompile Include="face.cpp"/>
+        <ClInclude Include="face.h"/>
+        <ClCompile Include="mmd.cpp"/>
+        <ClInclude Include="mmd.h"/>
+        <ClCompile Include="playback.cpp"/>
+        <ClInclude Include="playback.h"/>
         <ClCompile Include="physics\character.cpp"/>
         <ClInclude Include="physics\garment_fit.h"/>
         <ClInclude Include="physics\lanes.h"/>
@@ -59,6 +69,8 @@
         <ClInclude Include="physics\slots.h"/>
         <ClInclude Include="rig.h"/>
         <ClInclude Include="hierarchy.h"/>
+        <ClInclude Include="pose_simd.h"/>
+        <ClInclude Include="transform_simd.h"/>
         <ClInclude Include="jobs.h"/>
         <ClInclude Include="limb.h"/>
         <ClInclude Include="register_types.h"/>

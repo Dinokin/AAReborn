@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Models;
 using Godot;
 using BoneMotion = AAReborn.Formats.Original.Models.KysHairDescriptor.BoneMotion;
@@ -13,24 +16,17 @@ internal sealed record CampusHairBoneCheckpoint(Vector3 Position, Vector3 Previo
     internal required uint[] SampleDurations { get; init; }
 }
 
-internal sealed class CampusHairPhysics
+internal sealed unsafe class CampusHairPhysics
 {
-    private const float Gravity = -0.98f;
-    private const float MinimumRootTravel = 0.5f;
-    private const float FastRootTravel = 1f;
-    private const float SlowRootTransfer = 0.2f;
-    private const float FastRootTransfer = 0.5f;
-    private const float MaximumDisplacement = 0.5f;
     internal const int HistoryLength = 10;
-    private const uint SampleAgeMs = 30;
-    private const float ShortFrameMs = 16f;
-    private const float FrameDampingSlope = 0.011904762f;
 
+    private readonly Bone[] _bones;
     private readonly Chain[] _chains;
     private readonly CoupledRange? _coupledRange;
 
-    private CampusHairPhysics(Chain[] chains, CoupledRange? coupledRange)
+    private CampusHairPhysics(Bone[] bones, Chain[] chains, CoupledRange? coupledRange)
     {
+        _bones = bones;
         _chains = chains;
         _coupledRange = coupledRange;
     }
@@ -40,64 +36,62 @@ internal sealed class CampusHairPhysics
         if (KysHairDescriptor.Decode(descriptor) is not { } decoded)
             return null;
 
+        int count = 0;
+
+        foreach (KysHairDescriptor.Chain chain in decoded.Chains)
+            count += chain.Bones.Length;
+
+        var bones = new Bone[count];
         var chains = new Chain[decoded.Chains.Length];
+        int offset = 0;
 
         for (var index = 0; index < chains.Length; index++)
         {
             KysHairDescriptor.Chain chain = decoded.Chains[index];
-            var bones = new Bone[chain.Bones.Length];
 
-            for (var boneIndex = 0; boneIndex < bones.Length; boneIndex++)
+            for (var boneIndex = 0; boneIndex < chain.Bones.Length; boneIndex++)
             {
                 KysHairDescriptor.Bone bone = chain.Bones[boneIndex];
 
                 if (model.FindChild(bone.Frame, owned: false) is not Node3D frame)
                     return null;
 
-                bones[boneIndex] = new Bone(frame, bone.Motion);
+                ref Bone bound = ref bones[offset + boneIndex];
+                bound.Frame = frame.GetInstanceId();
+                bound.Rest = frame.Transform;
+                bound.Motion = bone.Motion;
             }
 
             Node3D? direction = chain.DirectionFrame.Length == 0 ? null : model.FindChild(chain.DirectionFrame, owned: false) as Node3D;
-            chains[index] = new Chain(bones, direction);
+            chains[index] = new Chain(direction?.GetInstanceId() ?? 0, offset, chain.Bones.Length);
+            offset += chain.Bones.Length;
         }
 
-        foreach (Chain chain in chains)
-        {
-            for (var index = 0; index + 1 < chain.Bones.Length; index++)
-                chain.Bones[index].BindParent();
-        }
-
-        return new CampusHairPhysics(chains, decoded.Coupling);
+        return new CampusHairPhysics(bones, chains, decoded.Coupling);
     }
 
     internal void Initialize()
     {
-        foreach (Chain chain in _chains)
+        Simulate(null);
+    }
+
+    internal void Step(uint milliseconds)
+    {
+        Simulate(milliseconds);
+    }
+
+    private void Simulate(uint? milliseconds)
+    {
+        var api = (HairApi*)NativeAnimation.CampusHair;
+
+        fixed (Bone* bones = _bones)
+        fixed (Chain* chains = _chains)
         {
-            Bone[] bones = chain.Bones;
+            var hair = new Hair((nint)bones, (nint)chains, _chains.Length, _coupledRange?.First ?? 0, _coupledRange?.Last ?? -1, _coupledRange?.IncludeEnds == true ? 1 : 0);
+            int applied = milliseconds is { } duration ? api->Step(hair, duration) : api->Initialize(hair);
 
-            foreach (Bone bone in bones)
-                bone.Initialize();
-
-            for (var index = 0; index + 1 < bones.Length; index++)
-                bones[index].RestLength = bones[index].Position.DistanceTo(bones[index + 1].Position);
-        }
-
-        if (_coupledRange is not { } range)
-            return;
-
-        // 5B82A0 stores the two rest distances for each ordinal in the ring.
-        for (var chainIndex = 0; chainIndex < _chains.Length; chainIndex++)
-        {
-            Bone[] current = _chains[chainIndex].Bones;
-            Bone[] next = _chains[(chainIndex + 1) % _chains.Length].Bones;
-
-            for (int index = range.First; index <= range.Last; index++)
-            {
-                float distance = current[index].Position.DistanceTo(next[index].Position);
-                current[index].NextChainDistance = distance;
-                next[index].PreviousChainDistance = distance;
-            }
+            if (applied == 0)
+                throw new InvalidOperationException("Campus hair frame is unavailable.");
         }
     }
 
@@ -107,13 +101,13 @@ internal sealed class CampusHairPhysics
 
         for (var chainIndex = 0; chainIndex < chains.Length; chainIndex++)
         {
-            Bone[] bones = _chains[chainIndex].Bones;
-            var chain = new CampusHairBoneCheckpoint[bones.Length];
+            Chain chain = _chains[chainIndex];
+            var saved = new CampusHairBoneCheckpoint[chain.Count];
 
-            for (var boneIndex = 0; boneIndex < bones.Length; boneIndex++)
-                chain[boneIndex] = bones[boneIndex].CaptureCheckpoint(boneIndex + 1 < bones.Length);
+            for (var boneIndex = 0; boneIndex < saved.Length; boneIndex++)
+                saved[boneIndex] = _bones[chain.Offset + boneIndex].CaptureCheckpoint(boneIndex + 1 < saved.Length);
 
-            chains[chainIndex] = chain;
+            chains[chainIndex] = saved;
         }
 
         return new CampusHairCheckpoint(chains);
@@ -126,164 +120,49 @@ internal sealed class CampusHairPhysics
 
         for (var chainIndex = 0; chainIndex < _chains.Length; chainIndex++)
         {
-            Bone[] bones = _chains[chainIndex].Bones;
+            Chain chain = _chains[chainIndex];
             CampusHairBoneCheckpoint[] saved = checkpoint.Chains[chainIndex];
 
-            if (saved.Length != bones.Length)
+            if (saved.Length != chain.Count)
                 continue;
 
-            for (var boneIndex = 0; boneIndex < bones.Length; boneIndex++)
-                bones[boneIndex].RestoreCheckpoint(saved[boneIndex]);
+            for (var boneIndex = 0; boneIndex < saved.Length; boneIndex++)
+                _bones[chain.Offset + boneIndex].RestoreCheckpoint(saved[boneIndex]);
         }
     }
 
-    internal void Step(uint milliseconds)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HairApi
     {
-        for (var chainIndex = 0; chainIndex < _chains.Length; chainIndex++)
-        {
-            Chain chain = _chains[chainIndex];
-            Bone[] bones = chain.Bones;
-            Vector3 direction = chain.DirectionFrame?.GlobalBasis.Y.Normalized() ?? Vector3.Up;
-
-            // DEVIATION: 5B89B0 advances CRT random state for zero force; campus hair omits those unused draws. Reason: zero-force impulses have no effect.
-            foreach (Bone bone in bones)
-            {
-                bone.Position += direction * (bone.Motion.GravityScale * milliseconds * Gravity);
-                bone.Position += bone.Displacement;
-            }
-
-            Bone root = bones[0];
-            Vector3 rootPosition = root.Frame.GlobalPosition;
-            Vector3 rootTravel = rootPosition - root.PreviousPosition;
-            float distance = rootTravel.Length();
-
-            if (distance >= MinimumRootTravel)
-            {
-                Vector3 inheritedTravel = rootTravel * (distance >= FastRootTravel ? FastRootTransfer : SlowRootTransfer);
-
-                for (var index = 1; index < bones.Length; index++)
-                    bones[index].Position += inheritedTravel;
-            }
-
-            root.Position = rootPosition;
-
-            for (var index = 0; index < bones.Length; index++)
-            {
-                Bone bone = bones[index];
-
-                if (index + 1 < bones.Length)
-                {
-                    Bone next = bones[index + 1];
-                    Vector3 span = next.Position - bone.Position;
-                    float length = span.Length();
-
-                    if (length > bone.RestLength)
-                        next.Position = bone.Position + span * (bone.RestLength / length);
-                }
-
-                if (_coupledRange is not { } range || index < range.First || index > range.Last)
-                    continue;
-
-                // 5B8F90 moves the neighbors in this order, including
-                // ones whose frames have already been written this update.
-                if (range.IncludeEnds || index + 1 < bones.Length)
-                    CorrectNeighbor(bone, _chains[(chainIndex + 1) % _chains.Length].Bones[index], bone.NextChainDistance);
-
-                if (range.IncludeEnds || index > 0)
-                    CorrectNeighbor(bone, _chains[(chainIndex + _chains.Length - 1) % _chains.Length].Bones[index], bone.PreviousChainDistance);
-            }
-
-            WriteFrames(bones);
-
-            foreach (Bone bone in bones)
-            {
-                Vector3 past = bone.SampleHistory(milliseconds);
-                BoneMotion motion = bone.Motion;
-                float damping = motion.ShortFrameDamping + (motion.LongFrameDamping - motion.ShortFrameDamping) * (milliseconds - ShortFrameMs) * FrameDampingSlope;
-                bone.Displacement = ((bone.Position - past) * damping).LimitLength(MaximumDisplacement);
-                bone.PreviousPosition = bone.Position;
-            }
-        }
+        internal delegate* unmanaged[Cdecl]<in Hair, int> Initialize;
+        internal delegate* unmanaged[Cdecl]<in Hair, uint, int> Step;
     }
 
-    private static void CorrectNeighbor(Bone current, Bone neighbor, float restDistance)
-    {
-        Vector3 offset = neighbor.Position - current.Position;
-        float distance = offset.Length();
+    private readonly record struct Hair(nint Bones, nint Chains, int Count, int First, int Last, int IncludeEnds);
+    private readonly record struct Chain(ulong Direction, int Offset, int Count);
 
-        if (distance > 0)
-            neighbor.Position += offset * ((restDistance - distance) * .5f / distance);
+    [InlineArray(HistoryLength)]
+    private struct History<T> where T : unmanaged
+    {
+        private T _first;
     }
 
-    private static void WriteFrames(Bone[] bones)
+    private struct Bone
     {
-        // Native 0x5B89B0 writes only the terminal's cached world position. Its children retain their authored attachment.
-        for (var index = 0; index + 1 < bones.Length; index++)
-        {
-            Bone bone = bones[index];
-            Bone next = bones[index + 1];
-            Transform3D parent = bone.Parent.GlobalTransform;
-            Transform3D reference = parent * bone.Rest;
-            Vector3 direction = (reference.Basis * next.Rest.Origin).Normalized();
-            Vector3 target = (next.Position - bone.Position).Normalized();
-            Vector3 axis = direction.Cross(target);
-
-            if (!axis.IsZeroApprox())
-            {
-                float angle = Mathf.Acos(Mathf.Clamp(direction.Dot(target), -1, 1));
-
-                if (bone.Motion.AngleLimit > 0)
-                    angle = Math.Min(angle, bone.Motion.AngleLimit);
-
-                reference.Basis = new Basis(axis.Normalized(), angle) * reference.Basis;
-            }
-
-            reference.Origin = bone.Position;
-            Transform3D local = parent.AffineInverse() * reference;
-
-            if (index == 0)
-                local.Origin = bone.Rest.Origin;
-
-            bone.Frame.Transform = local;
-            // 5B92E0 feeds the constrained frame matrix into the next simulated position.
-            next.Position = bone.Frame.GlobalTransform * next.Rest.Origin;
-        }
-    }
-
-    private sealed class Bone(Node3D frame, BoneMotion motion)
-    {
-        private readonly uint[] _durations = new uint[HistoryLength];
-
-        private readonly Vector3[] _samples = new Vector3[HistoryLength];
-        internal Vector3 Displacement;
-        internal float NextChainDistance;
+        internal ulong Frame;
+        internal Transform3D Rest;
+        internal BoneMotion Motion;
         internal Vector3 Position;
-        internal float PreviousChainDistance;
         internal Vector3 PreviousPosition;
+        internal Vector3 Displacement;
         internal float RestLength;
+        internal float NextChainDistance;
+        internal float PreviousChainDistance;
         private int _latest;
-        internal Node3D Frame { get; } = frame;
-        internal Node3D Parent { get; private set; } = null!;
-        internal Transform3D Rest { get; } = frame.Transform;
-        internal BoneMotion Motion { get; } = motion;
+        private History<Vector3> _samples;
+        private History<uint> _durations;
 
-        internal void BindParent()
-        {
-            RefreshParent();
-            Frame.TreeEntered += RefreshParent;
-        }
-
-        private void RefreshParent()
-        {
-            Parent = Frame.GetParent<Node3D>();
-        }
-
-        internal void Initialize()
-        {
-            Position = Frame.GlobalPosition;
-            PreviousPosition = Position;
-            Array.Fill(_samples, Position);
-        }
+        private readonly Node3D FrameNode => (Node3D)GodotObject.InstanceFromId(Frame)!;
 
         internal CampusHairBoneCheckpoint CaptureCheckpoint(bool storesLocalPose)
         {
@@ -297,7 +176,7 @@ internal sealed class CampusHairPhysics
                 sampleDurations[index] = _durations[source];
             }
 
-            return new CampusHairBoneCheckpoint(Position, PreviousPosition, Displacement, storesLocalPose ? Frame.Transform : null) { SamplePositions = samplePositions, SampleDurations = sampleDurations };
+            return new CampusHairBoneCheckpoint(Position, PreviousPosition, Displacement, storesLocalPose ? FrameNode.Transform : null) { SamplePositions = samplePositions, SampleDurations = sampleDurations };
         }
 
         internal void RestoreCheckpoint(CampusHairBoneCheckpoint checkpoint)
@@ -306,40 +185,11 @@ internal sealed class CampusHairPhysics
             PreviousPosition = checkpoint.PreviousPosition;
             Displacement = checkpoint.Displacement;
             _latest = 0;
-            checkpoint.SamplePositions.CopyTo(_samples, 0);
-            checkpoint.SampleDurations.CopyTo(_durations, 0);
+            checkpoint.SamplePositions.AsSpan().CopyTo(_samples);
+            checkpoint.SampleDurations.AsSpan().CopyTo(_durations);
 
             if (checkpoint.LocalPose is { } pose)
-                Frame.Transform = pose;
-        }
-
-        internal Vector3 SampleHistory(uint milliseconds)
-        {
-            _latest = (_latest + HistoryLength - 1) % HistoryLength;
-            _samples[_latest] = Position;
-            _durations[_latest] = milliseconds;
-            uint age = 0;
-            int younger = _latest;
-
-            for (var sampleIndex = 1; sampleIndex < HistoryLength; sampleIndex++)
-            {
-                int older = (_latest + sampleIndex) % HistoryLength;
-                uint olderAge = age + _durations[younger];
-
-                if (olderAge >= SampleAgeMs)
-                {
-                    float weight = (float)(SampleAgeMs - age) / _durations[younger];
-
-                    return _samples[younger].Lerp(_samples[older], weight);
-                }
-
-                age = olderAge;
-                younger = older;
-            }
-
-            return _samples[younger];
+                FrameNode.Transform = pose;
         }
     }
-
-    private sealed record Chain(Bone[] Bones, Node3D? DirectionFrame);
 }

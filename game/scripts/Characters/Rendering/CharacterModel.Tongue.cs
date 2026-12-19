@@ -77,31 +77,21 @@ internal static partial class CharacterModel
 
 internal sealed partial class CharacterTongue : Node3D
 {
-    private const int ChannelSampleCount = 10;
     private const int NoBone = -1;
-    private const float MaximumVowelDrop = .45f;
-    private const float VowelDepthClearance = .1f;
     private CharacterAppearanceMotion.BoneAnimation _animation = null!;
-    private Vector3 _downwardTravel;
-    private float _extension;
-    private Vector3 _extensionTravel;
-    private Vector3 _forwardTravel;
+    private NativeFace.Tongue _tongue = new() { Width = 1 };
+    private CharacterSkeleton.JointPose[] _poses = [];
     private Transform3D _head;
     private TongueJoint[] _joints = [];
     private Dictionary<string, Transform3D> _locals = null!;
-    private Transform3D? _motion;
-    private Basis _motionAxes = Basis.Identity;
-    private Basis _motionTranslationAxes = Basis.Identity;
     private float _mouth;
     private CharacterSkeleton _rig = null!;
     private CharacterFaceExpression _state;
-    private float _width = 1;
     private int _widthBone;
-    private Transform3D _widthPose;
 
     internal bool SupportsMotion => _widthBone >= 0;
 
-    internal void Configure(CharacterSkeleton rig, CharacterAppearanceMotion.BoneAnimation animation, Dictionary<string, Transform3D> locals, Transform3D head)
+    internal unsafe void Configure(CharacterSkeleton rig, CharacterAppearanceMotion.BoneAnimation animation, Dictionary<string, Transform3D> locals, Transform3D head)
     {
         _rig = rig;
         _animation = animation;
@@ -109,6 +99,7 @@ internal sealed partial class CharacterTongue : Node3D
         _head = head;
         int boneCount = rig.GetBoneCount();
         _joints = new TongueJoint[boneCount];
+        _poses = new CharacterSkeleton.JointPose[boneCount];
         _widthBone = NoBone;
 
         for (var bone = 0; bone < boneCount; bone++)
@@ -123,19 +114,17 @@ internal sealed partial class CharacterTongue : Node3D
         if (_widthBone >= 0)
         {
             Transform3D parent = _rig.GetBoneGlobalRest(_rig.GetBoneParent(_widthBone));
-            _motionAxes = parent.Basis.Orthonormalized().Transposed() * head.Basis.Orthonormalized();
-            _motionTranslationAxes = parent.Basis.Inverse() * head.Basis.Orthonormalized();
             int tip = _rig.FindBone(_joints[_widthBone].Name.Replace("sita00", "sita06", StringComparison.Ordinal));
+
+            Vector3* ends = stackalloc Vector3[] { default, default };
 
             if (tip >= 0)
             {
-                Transform3D root = _rig.GetBoneGlobalRest(_widthBone);
-                float length = root.Origin.DistanceTo(_rig.GetBoneGlobalRest(tip).Origin);
-                Basis tongueAxes = parent.Basis.Inverse() * _head.Basis;
-                _forwardTravel = tongueAxes.Z * length;
-                _downwardTravel = -tongueAxes.Y * length;
-                _extensionTravel = _forwardTravel + _downwardTravel * .30f;
+                ends[0] = _rig.GetBoneGlobalRest(_widthBone).Origin;
+                ends[1] = _rig.GetBoneGlobalRest(tip).Origin;
             }
+
+            NativeFace.Runtime->BindTongue(ref _tongue, parent.Basis, head.Basis, ends);
         }
     }
 
@@ -146,15 +135,14 @@ internal sealed partial class CharacterTongue : Node3D
         Apply(mouth);
     }
 
-    internal void Apply(float mouth, float extension = 0, Transform3D? motion = null, VowelPose vowel = default)
+    internal unsafe void Apply(float mouth, float extension = 0, Transform3D? motion = null, VowelPose vowel = default)
     {
-        _motion = motion;
-        _extension = extension;
+        _tongue.Motion = motion.GetValueOrDefault();
+        _tongue.HasMotion = motion.HasValue ? 1 : 0;
+        _tongue.Extension = extension;
         _mouth = mouth;
-        float coordinate = vowel.KeyedMouth ? CharacterFaceAnimation.Coordinate(mouth) : _state.TimedMouthStart.HasValue ? mouth : _state.Mouth * ChannelSampleCount + CharacterFaceAnimation.Coordinate(mouth, _state.MouthOpenness, _state.MouthMinimum);
-        _animation.Sample(coordinate, _locals);
-        // The native resting shape already sits behind the teeth. Lower it without curling the tip toward the chin.
-        Vector3 vowelOffset = _downwardTravel * (MaximumVowelDrop * vowel.DropWeight) - _forwardTravel * (VowelDepthClearance * vowel.Weight);
+        var pose = new NativeFace.MouthPose(mouth, _state.MouthOpenness, _state.MouthMinimum, vowel.Weight, vowel.DropWeight, _state.Mouth, _state.TimedMouthStart.HasValue ? 1 : 0, vowel.KeyedMouth ? 1 : 0);
+        _animation.Sample(NativeFace.Runtime->TongueFrame(pose), _locals);
 
         for (var bone = 0; bone < _joints.Length; bone++)
         {
@@ -162,39 +150,25 @@ internal sealed partial class CharacterTongue : Node3D
             Transform3D local = _locals[joint.Name];
 
             if (bone == _widthBone)
-            {
-                local.Origin += vowelOffset;
-                _widthPose = local;
-            }
+                NativeFace.Runtime->TonguePose(ref _tongue, ref local, &pose);
+            else if (joint.Root)
+                NativeFace.Runtime->TongueRoot(_head, ref local);
 
-            if (joint.Root)
-                local = _head * local;
-
-            _rig.SetBonePose(bone, local);
+            _poses[bone] = new CharacterSkeleton.JointPose(bone, local);
         }
 
-        SetWidth(_width);
+        _rig.SetBonePoses(_poses);
     }
 
-    internal void SetWidth(float width)
+    internal unsafe void SetWidth(float width)
     {
-        _width = width;
+        _tongue.Width = width;
 
         if (_widthBone < 0)
             return;
 
-        Transform3D pose = _widthPose;
-        // DEVIATION: the native XA seats the tongue inside the mouth. Photo mode can extend it along the head's forward axis.
-        pose.Origin += _extensionTravel * _extension;
-
-        if (_motion is { } motion)
-        {
-            pose.Origin += _motionTranslationAxes * motion.Origin;
-            pose.Basis = _motionAxes * motion.Basis * _motionAxes.Transposed() * pose.Basis;
-        }
-
-        var scale = new Vector3(width, 1, 1);
-        pose.Basis *= Basis.FromScale(scale);
+        Transform3D pose = default;
+        NativeFace.Runtime->TonguePose(ref _tongue, ref pose, null);
         _rig.SetBonePose(_widthBone, pose);
     }
 

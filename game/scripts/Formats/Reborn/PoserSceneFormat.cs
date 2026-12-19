@@ -56,7 +56,7 @@ internal static class PoserSceneFormat
             if (item.Hidden)
                 kind |= Hidden;
 
-            if ((item.Kind == PoserItemKind.Object && item.Movable) || (item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed)) || (item.Kind == PoserItemKind.Camera && (item.FocusDistance != PoserItem.DefaultFocusDistance || item.BlurStrength != 0)) || (item.Kind == PoserItemKind.Light && item.LightKind is PoserLightKind.Point or PoserLightKind.Spot && item.LightRange != PoserItem.DefaultLightRange))
+            if ((item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed)) || (item.Kind == PoserItemKind.Camera && (item.FocusDistance != PoserItem.DefaultFocusDistance || item.BlurStrength != 0)) || (item.Kind == PoserItemKind.Light && item.LightKind is PoserLightKind.Point or PoserLightKind.Spot && item.LightRange != PoserItem.DefaultLightRange))
                 kind |= HasItemSettings;
 
             writer.Write(kind);
@@ -263,7 +263,7 @@ internal static class PoserSceneFormat
 
             items[index] = item.Kind switch
             {
-                PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories), Movable = hasSettings },
+                PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories) },
                 PoserItemKind.Character => ReadCharacter(item, reader, directories, hasSettings),
                 PoserItemKind.Light => ReadLight(item, reader, hasSettings),
                 PoserItemKind.Camera => item with { Fov = reader.ReadSingle(), Output = new Vector2I(reader.ReadInt32(), reader.ReadInt32()), FocusDistance = hasSettings ? reader.ReadSingle() : PoserItem.DefaultFocusDistance, BlurStrength = hasSettings ? reader.ReadSingle() : 0 },

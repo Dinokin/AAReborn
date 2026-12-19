@@ -6,14 +6,10 @@ using static AAReborn.Characters.Rendering.Shared.CharacterFaceAnimation.Side;
 
 namespace AAReborn.Characters.Rendering.Mmd;
 
-internal sealed class MmdFaceMotion
+internal sealed unsafe class MmdFaceMotion
 {
     private const float MaximumNativeOpenness = 9;
-    private const float VowelStrengthBoost = 0.5f;
-    private const float SpreadVowelWidth = 0.35f;
-    private const float OpenSmileTongueDrop = .65f;
     private const float WideEyeExpansion = -.12f;
-    private const float IrisContraction = .2f;
     private const string KawakazeModel = "江風";
     private const string TsumidangoMikuModel = "つみ式ミクさん";
 
@@ -21,7 +17,6 @@ internal sealed class MmdFaceMotion
     private const string LeftEye = "左目";
     private const string RightEye = "右目";
 
-    private static readonly float[] VowelTongueDrop = [1.33f, .38f, .18f, .65f, 1, 1.33f, .38f, .28f, .65f, 1];
 
     private static readonly Mapping[] LipMappings = [new("あ", Pose.OpenA), new("い", Pose.SpreadI), new("う", Pose.RoundedU), new("え", Pose.OpenE), new("お", Pose.RoundedO), new("あ2", Pose.StrongA, "ああ"), new("い2", Pose.StrongI, "いー", "いい"), new("う2", Pose.StrongU), new("え2", Pose.StrongE, "えー"), new("お2", Pose.StrongO), new("ん", Pose.ClosedMouth), new("ワ", Pose.OpenSmile)];
 
@@ -105,6 +100,7 @@ internal sealed class MmdFaceMotion
     private bool _hasTongueCue;
     private float _lastIrisScale = 1;
     private MouthState? _lastTongue;
+    private NativeMorph[] _lipTracks = [], _expressionTracks = [];
     private BoundMorph[] _lips = [], _expressions = [];
     private float _translationScale;
 
@@ -290,6 +286,7 @@ internal sealed class MmdFaceMotion
     {
         _lips = Bind(lookup, LipMappings);
         LipLastFrame = LastFrame(_lips);
+        _lipTracks = Array.ConvertAll(_lips, NativeTrack);
 
         return _lips.Length != 0;
     }
@@ -299,6 +296,7 @@ internal sealed class MmdFaceMotion
         _expressions = Bind(lookup, ExpressionMappings);
         _hasTongueCue = Array.Exists(_expressions, HasTongueCue);
         ExpressionLastFrame = LastFrame(_expressions);
+        _expressionTracks = Array.ConvertAll(_expressions, NativeTrack);
 
         return _expressions.Length != 0;
     }
@@ -342,7 +340,14 @@ internal sealed class MmdFaceMotion
 
     internal void Release()
     {
-        ApplyIris(1);
+        if (_lastIrisScale != 1)
+        {
+            _lastIrisScale = 1;
+
+            foreach (IrisJoint iris in _irises)
+                _rig.SetBonePose(iris.Bone, iris.Rest);
+        }
+
         _effects?.Apply(_baseFace.Expression, default);
 
         if (_lastTongue.HasValue)
@@ -359,203 +364,91 @@ internal sealed class MmdFaceMotion
         return last;
     }
 
+    private static NativeMorph NativeTrack(BoundMorph morph) => new(morph.Track.View, morph.Pose, morph.Side);
+
     internal void Apply(float frame, bool reset = false, bool previewDefault = false)
     {
-        Span<float> weights = stackalloc float[(int)Pose.Count];
-        weights.Clear();
+        float* samples = stackalloc float[(int)Pose.Count];
+        var weights = new Span<float>(samples, (int)Pose.Count);
+        Face face;
 
-        if (!previewDefault)
+        fixed (NativeMorph* lips = _lipTracks, expressions = _expressionTracks)
         {
-            Accumulate(_lips, weights, frame);
-            Accumulate(_expressions, weights, frame);
+            fixed (EyeJoint* eyes = _eyes)
+            {
+                fixed (IrisJoint* irises = _irises)
+                {
+                    face = new Face
+                    {
+                        Rig = _rig.Handle,
+                        Weights = samples,
+                        Lips = lips,
+                        Expressions = expressions,
+                        Eyes = eyes,
+                        Irises = irises,
+                        LipCount = previewDefault ? 0 : _lipTracks.Length,
+                        ExpressionCount = previewDefault ? 0 : _expressionTracks.Length,
+                        EyeCount = _eyes.Length,
+                        IrisCount = _irises.Length,
+                        Both = previewDefault ? default : _bothEyes?.View ?? default,
+                        Left = previewDefault ? default : _leftEye?.View ?? default,
+                        Right = previewDefault ? default : _rightEye?.View ?? default,
+                        TongueBone = previewDefault ? default : _tongueBone?.View ?? default,
+                        Gaze = _baseGaze,
+                        Scale = _translationScale,
+                        IrisScale = _lastIrisScale,
+                        BaseMouth = _baseFace.Expression.PhotoTongueSample ?? Math.Min(_baseFace.Mouth, MaximumNativeOpenness),
+                        BaseTongue = _baseFace.Tongue,
+                        BaseEye = _baseFace.LeftEye,
+                        AuthoredTongue = !previewDefault && (_hasTongueCue || _tongueBone is not null),
+                        Reset = reset
+                    };
+
+                    VmdMotion.Native->Face(&face, frame);
+                    GC.KeepAlive(this);
+                }
+            }
         }
 
-        float surprise = weights[(int)Pose.Surprise];
+        _lastIrisScale = face.IrisScale;
 
-        if (surprise > 0)
+        if (_tongue is not null && (face.AuthoredTongue || face.KeyedMouth || _lastTongue.HasValue))
         {
-            weights[(int)Pose.RaisedLeftBrow] = Math.Max(weights[(int)Pose.RaisedLeftBrow], surprise);
-            weights[(int)Pose.RaisedRightBrow] = Math.Max(weights[(int)Pose.RaisedRightBrow], surprise);
-            weights[(int)Pose.WideLeft] = Math.Max(weights[(int)Pose.WideLeft], surprise);
-            weights[(int)Pose.WideRight] = Math.Max(weights[(int)Pose.WideRight], surprise);
+            var vowel = new CharacterTongue.VowelPose(face.VowelWeight, face.TongueDrop, face.KeyedMouth);
+            var state = new MouthState(face.Openness, face.Tongue, face.TongueBone.Count == 0 ? null : face.TongueMotion, vowel);
+
+            if (_lastTongue != state)
+            {
+                _lastTongue = state;
+                _tongue.Apply(state.Openness, state.Tongue, state.TongueMotion, state.Vowel);
+            }
         }
 
-        ApplyMouth(weights, frame, previewDefault);
-        float leftClosed = ComposeEyelid(weights, 0);
-        float rightClosed = ComposeEyelid(weights, 1);
-        ComposeBrow(weights, 0);
-        ComposeBrow(weights, 1);
         _animation?.ApplyPalette(weights[..(int)Pose.ClosedMouth]);
 
         if (_brow >= 0 && _animation is not null)
-        {
-            float openness = _baseFace.LeftEye * (1 - Math.Min(leftClosed, rightClosed));
-            _rig.SetBonePose(_brow, _animation.GetBrowPose(openness, _rig.GetBoneRest(_brow)));
-        }
+            _rig.SetBonePose(_brow, _animation.GetBrowPose(face.EyeOpenness, _rig.GetBoneRest(_brow)));
 
-        ApplyIris((1 - surprise * IrisContraction) * (1 - weights[(int)Pose.SmallPupils] * IrisContraction), reset);
         _effects?.Apply(_baseFace.Expression, new CharacterFaceEffects.MotionEffects.Weights(weights[(int)Pose.Blush], weights[(int)Pose.BlushLines], weights[(int)Pose.Tears], weights[(int)Pose.HideHighlights]));
-        ApplyGaze(frame, previewDefault);
     }
 
-    private void ApplyMouth(Span<float> weights, float frame, bool previewDefault)
+    private readonly record struct NativeMorph(VmdMotion.TrackView Track, Pose Pose, CharacterFaceAnimation.Side Side);
+
+    private struct Face
     {
-        float closed = weights[(int)Pose.ClosedMouth];
-        Span<float> vowels = weights[(int)Pose.OpenA..(int)Pose.OpenSmile];
-        float vowelLimit = 1 - closed;
-        float vowelStrength = Normalize(vowels, vowelLimit);
-
-        if (vowelStrength > 0f && vowelStrength < vowelLimit)
-        {
-            // DEVIATION: MMD uses the sampled weights directly; give partial vowel shapes more travel on the AA2 face.
-            float scale = 1 + VowelStrengthBoost * (vowelLimit - vowelStrength);
-
-            foreach (ref float vowel in vowels)
-                vowel *= scale;
-
-            vowelStrength *= scale;
-        }
-
-        float tongue = weights[(int)Pose.TongueOut];
-        weights[(int)Pose.TongueMouth] = tongue * (1 - vowelStrength);
-        float expression = Normalize(weights[(int)Pose.OpenSmile..(int)Pose.RaisedLeftCorner], 1);
-        // The native width shape exposes the upper teeth on spread vowels without widening rounded vowels.
-        float spreadVowels = weights[(int)Pose.SpreadI] + weights[(int)Pose.StrongI];
-        float addedWidth = Mathf.Min(spreadVowels * SpreadVowelWidth, Mathf.Min(vowelLimit - vowelStrength, 1 - expression));
-        weights[(int)Pose.MouthWide] = Mathf.Max(weights[(int)Pose.MouthWide], addedWidth);
-
-        float leftCorners = Normalize(weights[(int)Pose.RaisedLeftCorner..(int)Pose.BlinkLeft], 1, 2);
-        float rightCorners = Normalize(weights[(int)Pose.RaisedRightCorner..(int)Pose.BlinkLeft], 1, 2);
-        bool keyedMouth = closed > 0 || vowelStrength > 0 || expression > 0 || leftCorners > 0 || rightCorners > 0;
-        weights[(int)Pose.AuthoredLeftMouth] = weights[(int)Pose.AuthoredRightMouth] = keyedMouth ? 0 : 1;
-
-        if (_tongue is null)
-            return;
-
-        bool authoredTongue = !previewDefault && (_hasTongueCue || _tongueBone is not null);
-        float vowelWeight = authoredTongue ? 0 : Math.Max(vowelStrength, weights[(int)Pose.OpenSmile] * vowelLimit);
-
-        if (!authoredTongue && !keyedMouth && !_lastTongue.HasValue)
-            return;
-
-        float tongueDrop = 0;
-
-        if (vowelWeight > 0)
-        {
-            for (var index = 0; index < vowels.Length; index++)
-                tongueDrop += vowels[index] * VowelTongueDrop[index];
-
-            tongueDrop = Math.Min(1, Math.Max(tongueDrop, weights[(int)Pose.OpenSmile] * vowelLimit * OpenSmileTongueDrop));
-        }
-
-        var vowelPose = new CharacterTongue.VowelPose(vowelWeight, tongueDrop, keyedMouth);
-        float authoredMouth = keyedMouth ? 0 : _baseFace.Expression.PhotoTongueSample ?? Math.Min(_baseFace.Mouth, MaximumNativeOpenness);
-        float mouth = authoredTongue ? Mathf.Lerp(authoredMouth, MaximumNativeOpenness, vowelStrength) : authoredMouth;
-        Transform3D? motion = !previewDefault && _tongueBone?.Sample(frame) is { } authored ? new Transform3D(new Basis(MmdBodyMotion.ToSceneRotation(authored.Rotation)), MmdBodyMotion.ToScenePosition(authored.Position) * _translationScale) : null;
-        var state = new MouthState(Mathf.Lerp(mouth, Math.Max(mouth, MaximumNativeOpenness * .5f), tongue), keyedMouth ? tongue : _baseFace.Tongue / MaximumNativeOpenness, motion, vowelPose);
-
-        if (_lastTongue == state)
-            return;
-
-        _lastTongue = state;
-        _tongue.Apply(state.Openness, state.Tongue, state.TongueMotion, state.Vowel);
-    }
-
-    private static float ComposeEyelid(Span<float> weights, int side)
-    {
-        float blink = weights[(int)Pose.BlinkLeft + side];
-        float expression = Normalize(weights[((int)Pose.SmileLeft + side)..(int)Pose.RaisedLeftBrow], 1 - blink, 2);
-        weights[(int)Pose.AuthoredLeftEye + side] = blink + expression > 0 ? 0 : 1;
-
-        return blink + weights[(int)Pose.SmileLeft + side] + weights[(int)Pose.WinkLeft + side];
-    }
-
-    private static void ComposeBrow(Span<float> weights, int side)
-    {
-        float expression = Normalize(weights[((int)Pose.RaisedLeftBrow + side)..(int)Pose.AuthoredLeftMouth], 1, 2);
-        weights[(int)Pose.AuthoredLeftBrow + side] = expression > 0 ? 0 : 1;
-    }
-
-    private void ApplyIris(float scale, bool reset = false)
-    {
-        if (_lastIrisScale == scale && (!reset || scale == 1))
-            return;
-
-        _lastIrisScale = scale;
-
-        foreach (IrisJoint iris in _irises)
-        {
-            Transform3D pose = iris.Rest;
-            pose.Basis *= Basis.FromScale(new Vector3(scale, 1, scale));
-            _rig.SetBonePose(iris.Bone, pose);
-        }
-    }
-
-    private void ApplyGaze(float frame, bool previewDefault)
-    {
-        if (previewDefault || (_bothEyes is null && _leftEye is null && _rightEye is null))
-        {
-            foreach (EyeJoint eye in _eyes)
-            {
-                Transform3D pose = eye.Rest;
-                pose.Basis = _baseGaze * pose.Basis;
-                _rig.SetBonePose(eye.Bone, pose);
-            }
-
-            return;
-        }
-
-        VmdMotion.BonePose both = _bothEyes?.Sample(frame) ?? new VmdMotion.BonePose(Vector3.Zero, Quaternion.Identity);
-        EyeMotion left = EyePose(both, _leftEye?.Sample(frame));
-        EyeMotion right = EyePose(both, _rightEye?.Sample(frame));
-
-        foreach (EyeJoint eye in _eyes)
-        {
-            Transform3D pose = eye.Rest;
-            EyeMotion motion = eye.Left ? left : right;
-            pose.Origin += eye.TranslationAxes * motion.Offset;
-            pose.Basis = eye.ParentInverse * motion.Rotation * eye.ParentAxes * pose.Basis;
-            _rig.SetBonePose(eye.Bone, pose);
-        }
-    }
-
-    private EyeMotion EyePose(VmdMotion.BonePose both, VmdMotion.BonePose? individual)
-    {
-        Vector3 position = MmdBodyMotion.ToScenePosition(both.Position + (individual?.Position ?? Vector3.Zero)) * _translationScale;
-        Quaternion rotation = MmdBodyMotion.ToSceneRotation(both.Rotation * (individual?.Rotation ?? Quaternion.Identity));
-
-        return new EyeMotion(position, new Basis(rotation));
-    }
-
-    private static void Accumulate(BoundMorph[] tracks, Span<float> weights, float frame)
-    {
-        foreach (BoundMorph morph in tracks)
-        {
-            float sample = Mathf.Clamp(morph.Track.Sample(frame), 0, 1);
-            var slot = (int)morph.Pose;
-
-            if (morph.Side != Right)
-                weights[slot] = Math.Max(weights[slot], sample);
-
-            if (morph.Side != Left && IsPair(morph.Pose))
-                weights[slot + 1] = Math.Max(weights[slot + 1], sample);
-        }
-    }
-
-    private static float Normalize(Span<float> weights, float strength, int stride = 1)
-    {
-        float sum = 0;
-
-        for (var slot = 0; slot < weights.Length; slot += stride)
-            sum += weights[slot];
-
-        float scale = strength / Math.Max(1, sum);
-
-        if (scale != 1)
-            for (var slot = 0; slot < weights.Length; slot += stride)
-                weights[slot] *= scale;
-
-        return sum * scale;
+        internal ulong Rig;
+        internal float* Weights;
+        internal NativeMorph* Lips;
+        internal NativeMorph* Expressions;
+        internal EyeJoint* Eyes;
+        internal IrisJoint* Irises;
+        internal int LipCount, ExpressionCount, EyeCount, IrisCount;
+        internal VmdMotion.TrackView Both, Left, Right, TongueBone;
+        internal Basis Gaze;
+        internal float Scale, IrisScale, BaseMouth, BaseTongue, BaseEye;
+        internal float VowelWeight, TongueDrop, Openness, Tongue, EyeOpenness;
+        internal Transform3D TongueMotion;
+        internal bool AuthoredTongue, Reset, KeyedMouth;
     }
 
     private enum Pose
@@ -640,5 +533,4 @@ internal sealed class MmdFaceMotion
 
     private readonly record struct IrisJoint(int Bone, Transform3D Rest);
     private readonly record struct MouthState(float Openness, float Tongue, Transform3D? TongueMotion, CharacterTongue.VowelPose Vowel);
-    private readonly record struct EyeMotion(Vector3 Offset, Basis Rotation);
 }

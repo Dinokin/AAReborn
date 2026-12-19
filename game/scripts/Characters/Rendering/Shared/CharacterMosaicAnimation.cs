@@ -5,13 +5,8 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed partial class CharacterMosaicAnimation : Node
 {
     private const int FrameCount = 4;
-    private const uint MillisecondsPerFrame = 200;
-    private const double MillisecondsPerSecond = 1000;
-    private uint _elapsedMilliseconds;
-    private double _fractionalMilliseconds;
-
+    private NativePlayback.Mosaic _clock;
     private Image[] _frames = [];
-    private int _phase;
     private ImageTexture? _texture;
     private string _textureStem = "";
 
@@ -49,9 +44,9 @@ internal sealed partial class CharacterMosaicAnimation : Node
         _textureStem = stem;
 
         if (_texture is null)
-            _texture = ImageTexture.CreateFromImage(frames[_phase]);
+            _texture = ImageTexture.CreateFromImage(frames[_clock.Phase]);
         else
-            _texture.SetImage(frames[_phase]);
+            _texture.SetImage(frames[_clock.Phase]);
 
         _texture.ResourceName = stem + "_00.bmp";
         SetProcess(true);
@@ -61,18 +56,8 @@ internal sealed partial class CharacterMosaicAnimation : Node
 
     public override void _Process(double delta)
     {
-        _fractionalMilliseconds += delta * MillisecondsPerSecond;
-        var frameMilliseconds = (uint)_fractionalMilliseconds;
-        _fractionalMilliseconds -= frameMilliseconds;
-        _elapsedMilliseconds = unchecked(_elapsedMilliseconds + frameMilliseconds);
-
-        if (_elapsedMilliseconds < MillisecondsPerFrame)
-            return;
-
-        // AA2Play 0x50D880 advances once per update and keeps the remainder after a long frame.
-        _elapsedMilliseconds %= MillisecondsPerFrame;
-        _phase = (_phase + 1) % FrameCount;
-        _texture!.Update(_frames[_phase]);
+        if (_clock.Advance(delta, FrameCount))
+            _texture!.Update(_frames[_clock.Phase]);
     }
 
     public override void _Notification(int what)

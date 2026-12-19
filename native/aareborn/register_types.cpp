@@ -3,6 +3,12 @@
 #include "core/io/compression.h"
 #include "core/object/class_db.h"
 #include "rig.h"
+#include "pose_simd.h"
+#include "campus_hair.h"
+#include "face.h"
+#include "mmd.h"
+#include "encounter.h"
+#include "playback.h"
 #include "jobs.h"
 #include "servers/rendering/rendering_server.h"
 #include "core/object/callable_mp.h"
@@ -143,7 +149,7 @@ namespace
 
     Quaternion rotation(const Key& key) { return Quaternion(key.first.x, key.first.y, key.first.z, key.second.x).normalized(); }
 
-    Transform3D evaluate(const uint8_t* keys, const Track& track, float frame, Segment& segment)
+    void locate_track(const uint8_t* keys, const Track& track, float frame, Segment& segment)
     {
         int last = track.count - 1;
         // Sparse selection probes the following integer frame even during extrapolation.
@@ -154,8 +160,15 @@ namespace
             segment.lower = std::clamp(whole, 0, last);
             segment.upper = std::clamp(whole + 1, 0, last);
         }
-        else { locate(keys, last, whole, segment); }
+        else
+        {
+            locate(keys, last, whole, segment);
+        }
+    }
 
+    Transform3D evaluate(const uint8_t* keys, const Track& track, float frame, Segment& segment)
+    {
+        locate_track(keys, track, frame, segment);
         Key from;
         Key to;
         std::memcpy(&from, keys + segment.lower * sizeof(Key), sizeof(Key));
@@ -212,17 +225,69 @@ namespace
         return active;
     }
 
+    void sample_quaternions(const Sampling& request, Track* tracks, bool incoming, Transform3D* output)
+    {
+        simd::pose_packet packet;
+        float frame = incoming ? request.incoming : request.frame;
+
+        for (unsigned i = 0; i < simd::width; ++i)
+        {
+            Track& track = tracks[i];
+            Segment& segment = incoming ? track.incoming : track.current;
+            const uint8_t* keys = request.bytes + track.offset;
+            locate_track(keys, track, frame, segment);
+            Key from, to;
+            std::memcpy(&from, keys + segment.lower * sizeof(Key), sizeof(Key));
+            std::memcpy(&to, keys + segment.upper * sizeof(Key), sizeof(Key));
+            packet.weights.values[i] = from.frame == to.frame ? 0 : (frame - from.frame) / (float(to.frame) - from.frame);
+            packet.first.set(i, Quaternion(from.first.x, from.first.y, from.first.z, from.second.x), from.third, from.fourth);
+            packet.last.set(i, Quaternion(to.first.x, to.first.y, to.first.z, to.second.x), to.third, to.fourth);
+        }
+
+        packet.evaluate<true>(output);
+    }
+
     void sample(const Sampling* request)
     {
-        for (auto i = 0; i < request->count; i++)
+        int index = 0;
+        while (index < request->count)
         {
-            Track& track = request->tracks[i];
-            const uint8_t* keys = request->bytes + track.offset;
-            Transform3D pose = evaluate(keys, track, request->frame, track.current);
-            if (request->incoming >= 0)
-                pose = pose.interpolate_with(evaluate(keys, track, request->incoming, track.incoming), request->weight);
+            int end = index;
+            while (end < request->count && request->tracks[end].encoding == Encoding::Quaternion)
+                ++end;
 
-            request->poses[track.destination] = pose;
+            for (; end - index >= int(simd::width); index += simd::width)
+            {
+                Track* tracks = request->tracks + index;
+                Transform3D poses[simd::width];
+                sample_quaternions(*request, tracks, false, poses);
+
+                if (request->incoming >= 0)
+                {
+                    Transform3D incoming[simd::width];
+                    sample_quaternions(*request, tracks, true, incoming);
+
+                    simd::pose_packet::crossfade(poses, incoming, request->weight);
+                }
+
+                for (unsigned slot = 0; slot < simd::width; ++slot)
+                    request->poses[tracks[slot].destination] = poses[slot];
+            }
+
+            if (end < request->count)
+                ++end;
+
+            for (; index < end; ++index)
+            {
+                Track& track = request->tracks[index];
+                const uint8_t* keys = request->bytes + track.offset;
+                Transform3D pose = evaluate(keys, track, request->frame, track.current);
+
+                if (request->incoming >= 0)
+                    pose = pose.interpolate_with(evaluate(keys, track, request->incoming, track.incoming), request->weight);
+
+                request->poses[track.destination] = pose;
+            }
         }
     }
 
@@ -235,7 +300,7 @@ namespace
                 frame.changed = 1;
 
             if (frame.changed)
-                frame.global = frame.parent < 0 ? frame.local : frames[frame.parent].global * frame.local;
+                frame.global = frame.parent < 0 ? frame.local : aa::compose(frames[frame.parent].global, frame.local);
         }
     }
 
@@ -258,7 +323,7 @@ namespace
                         previous = bone.parent_frame;
                         inverse = request->frames[previous].global.affine_inverse();
                     }
-                    bone.pose = inverse * bone.pose;
+                    bone.pose = aa::compose(inverse, bone.pose);
                 }
                 else
                     if (bone.parent_bone >= 0) { bone.pose = rig->get_bone_global_pose(bone.parent_bone).affine_inverse() * bone.pose; }
@@ -293,6 +358,11 @@ namespace
         decltype(&aa::joint_command) joint = aa::joint_command;
         const void* simulation = aa::simulation_api();
         decltype(&decode_zstd) decode = decode_zstd;
+        const void* campus_hair = aa::campus_hair_api();
+        const void* face = aa::face_api();
+        const void* mmd = aa::mmd_api();
+        const void* encounter = aa::encounter_api();
+        const void* playback = aa::playback_api();
     };
 
     const Api api;
@@ -310,7 +380,7 @@ class AARemakeAnimation : public Object
 
         int64_t get_api(int64_t version) const
         {
-            constexpr int64_t api_version = 13;
+            constexpr int64_t api_version = 14;
             return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
         }
 };

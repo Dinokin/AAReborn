@@ -7,6 +7,8 @@ namespace
 {
     namespace bending
     {
+        using namespace simd;
+
         constexpr unsigned corners = 4;
 
         struct alignas(32) packet

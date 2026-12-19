@@ -1,4 +1,5 @@
 #pragma once
+#include "transform_simd.h"
 #include <cstdint>
 #include <vector>
 
@@ -209,7 +210,7 @@ namespace aa
                 if (dirty)
                 {
                     const Matrix& local = Rest ? joint.rest : get_bone_pose(index);
-                    result = joint.parent < 0 ? local : world<Rest>(joint.parent) * local;
+                    result = joint.parent < 0 ? local : compose(world<Rest>(joint.parent), local);
                     dirty = false;
                 }
 

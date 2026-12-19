@@ -219,6 +219,49 @@ namespace
     constexpr auto thigh_start = .24f;
     constexpr auto thigh_end = .82f;
 
+    void stage_contact(JPH::Array<bending::particle>& vertices, Vec3Arg point, Vec3Arg normal)
+    {
+        unsigned count = unsigned(vertices.size());
+        using namespace bending;
+        directions origin {splat(point.GetX()), splat(point.GetY()), splat(point.GetZ())};
+        directions axis {splat(normal.GetX()), splat(normal.GetY()), splat(normal.GetZ())};
+        unsigned i = 0;
+        for (; i + width <= count; i += width)
+        {
+            unsigned indices[width];
+            for (unsigned slot = 0; slot < width; ++slot)
+                indices[slot] = i + slot;
+
+            directions positions = gather(vertices.data(), indices).xyz;
+            lane depth = dot(subtract(origin, positions), axis);
+            if (all_lanes(less_equal(depth, zero_lane())))
+                continue;
+
+            alignas(32) float depths[width];
+            store_values(depths, depth);
+            for (unsigned slot = 0; slot < width; ++slot)
+            {
+                auto& vertex = vertices[i + slot];
+                if (depths[slot] <= 0 || !vertex.mInvMass)
+                    continue;
+
+                vertex.mPosition += normal * depths[slot];
+                vertex.mVelocity -= normal * std::min(0.0f, vertex.mVelocity.Dot(normal));
+            }
+        }
+
+        for (; i < count; ++i)
+        {
+            auto& vertex = vertices[i];
+            float depth = (point - vertex.mPosition).Dot(normal);
+            if (depth <= 0 || !vertex.mInvMass)
+                continue;
+
+            vertex.mPosition += normal * depth;
+            vertex.mVelocity -= normal * std::min(0.0f, vertex.mVelocity.Dot(normal));
+        }
+    }
+
     struct garment_simulation
     {
         std::vector<surface_draw> draws;
@@ -449,18 +492,7 @@ namespace
                 solver.advance(motion, duration, *body, physics);
                 Vec3 normal(pose.stage_normal);
                 if (!normal.IsNearZero())
-                    for (auto& vertex : motion.GetVertices())
-                    {
-                        if (!vertex.mInvMass)
-                            continue;
-
-                        float depth = (Vec3(pose.stage_point) - vertex.mPosition).Dot(normal);
-                        if (depth <= 0)
-                            continue;
-
-                        vertex.mPosition += normal * depth;
-                        vertex.mVelocity -= normal * std::min(0.0f, vertex.mVelocity.Dot(normal));
-                    }
+                    stage_contact(motion.GetVertices(), Vec3(pose.stage_point), normal);
             }
             if (delta > 0)
                 previous = pose;

@@ -1,11 +1,13 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using AAReborn.Characters.Rendering.Shared;
 using Godot;
 
 namespace AAReborn.Formats.Mmd;
 
-internal sealed class VmdMotion
+internal sealed unsafe class VmdMotion
 {
     internal const int FramesPerSecond = 30;
     private const int BoneRecordBytes = 111;
@@ -29,6 +31,8 @@ internal sealed class VmdMotion
     internal string ModelName { get; private init; } = "";
     internal CameraTrack? Camera { get; private set; }
     internal int LastFrame { get; private set; }
+
+    internal static Api* Native => (Api*)NativeAnimation.Mmd;
 
     internal static VmdMotion Read(Stream stream)
     {
@@ -265,38 +269,7 @@ internal sealed class VmdMotion
 
     internal readonly record struct Curve(byte StartX, byte StartY, byte EndX, byte EndY)
     {
-        private const float ControlMaximum = 127;
-        private const int BisectionIterations = 18;
-
         internal static Curve ReadCamera(ReadOnlySpan<byte> controls) => new(controls[0], controls[2], controls[1], controls[3]);
-
-        internal float Map(float fraction)
-        {
-            if (StartX == StartY && EndX == EndY)
-                return fraction;
-
-            double target = (double)fraction * ControlMaximum;
-            double low = 0;
-            double high = 1;
-
-            for (var iteration = 0; iteration < BisectionIterations; iteration++)
-            {
-                double parameter = (low + high) * 0.5;
-                double x = Mathf.BezierInterpolate(0, StartX, EndX, ControlMaximum, parameter);
-
-                if (x == target)
-                    return Mathf.BezierInterpolate(0, StartY, EndY, ControlMaximum, (float)parameter) / ControlMaximum;
-
-                if (x < target)
-                    low = parameter;
-                else
-                    high = parameter;
-            }
-
-            return Mathf.BezierInterpolate(0, StartY, EndY, ControlMaximum, (float)((low + high) * 0.5)) / ControlMaximum;
-        }
-
-        internal float Interpolate(float from, float to, float fraction) => from == to ? from : Mathf.Lerp(from, to, Map(fraction));
     }
 
     internal readonly record struct MotionCurves(Curve X, Curve Y, Curve Z, Curve Rotation)
@@ -308,19 +281,50 @@ internal sealed class VmdMotion
 
             return new MotionCurves(new Curve(controls[0], controls[4], controls[8], controls[12]), new Curve(controls[1], controls[5], controls[9], controls[13]), new Curve(physicsMarker ? controls[17] : controls[2], controls[6], controls[10], controls[14]), new Curve(physicsMarker ? controls[18] : controls[3], controls[7], controls[11], controls[15]));
         }
-
-        internal Vector3 Position(Vector3 from, Vector3 to, float fraction) => new(X.Interpolate(from.X, to.X, fraction), Y.Interpolate(from.Y, to.Y, fraction), Z.Interpolate(from.Z, to.Z, fraction));
     }
 
     internal readonly record struct BoneKey(BonePose Pose, MotionCurves Curves);
     internal readonly record struct CameraKey(CameraPose Pose, MotionCurves Curves, Curve Distance, Curve Fov);
     internal readonly record struct Key<T>(int Frame, int FileOrder, T Sample);
 
-    internal class Timeline<T>
+    internal readonly record struct TrackView(nint Address, int Count);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Api
     {
-        private readonly List<Key<T>> _keys = [];
+        internal delegate* unmanaged[Cdecl]<TrackView*, float, BonePose*, void> Bone;
+        internal delegate* unmanaged[Cdecl]<TrackView*, float, float> Morph;
+        internal delegate* unmanaged[Cdecl]<TrackView*, float, int> Ik;
+        internal delegate* unmanaged[Cdecl]<TrackView*, float, CameraPose*, void> Camera;
+        internal delegate* unmanaged[Cdecl]<TrackView*, double, float, int> Cut;
+        internal delegate* unmanaged[Cdecl]<void*, float, void> Body;
+        internal delegate* unmanaged[Cdecl]<void*, float, void> Face;
+        internal delegate* unmanaged[Cdecl]<CameraPose*, float, Transform3D*, float> Orbit;
+    }
+
+    internal class Timeline<T> where T : unmanaged
+    {
+        private Key<T>[]? _frozen;
+        private List<Key<T>> _keys = [];
         private bool _needsSort;
-        internal ReadOnlySpan<Key<T>> Keys => CollectionsMarshal.AsSpan(_keys);
+        internal ReadOnlySpan<Key<T>> Keys => _frozen is null ? CollectionsMarshal.AsSpan(_keys) : _frozen;
+
+        // Bound tracks share stable storage across native playback calls. Their owners keep them alive through each call.
+        internal TrackView View
+        {
+            get
+            {
+                if (_frozen is null)
+                {
+                    _frozen = GC.AllocateUninitializedArray<Key<T>>(_keys.Count, true);
+                    _keys.CopyTo(_frozen);
+                    _keys = [];
+                }
+
+                return new TrackView((nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(_frozen)), _frozen.Length);
+            }
+        }
+
         internal int LastFrame => Keys[^1].Frame;
 
         internal void Add(int frame, T sample)
@@ -355,60 +359,18 @@ internal sealed class VmdMotion
 
             return order != 0 ? order : left.FileOrder.CompareTo(right.FileOrder);
         }
-
-        internal int FindPrevious(float frame)
-        {
-            ReadOnlySpan<Key<T>> keys = Keys;
-            var low = 0;
-            int high = keys.Length;
-
-            while (low < high)
-            {
-                int middle = (low + high) / 2;
-
-                if (keys[middle].Frame <= (double)frame)
-                    low = middle + 1;
-                else
-                    high = middle;
-            }
-
-            return low - 1;
-        }
-
-        protected Interval Locate(float frame)
-        {
-            int start = FindPrevious(frame);
-
-            if (start < 0)
-                return new Interval(0, 0, 0);
-
-            ReadOnlySpan<Key<T>> keys = Keys;
-
-            if (start == keys.Length - 1 || keys[start].Frame == (double)frame)
-                return new Interval(start, start, 0);
-
-            int firstFrame = keys[start].Frame;
-
-            return new Interval(start, start + 1, (float)(((double)frame - firstFrame) / (keys[start + 1].Frame - firstFrame)));
-        }
-
-        protected readonly record struct Interval(int Start, int End, float Fraction);
     }
 
     internal sealed class Track : Timeline<BoneKey>
     {
         internal BonePose Sample(float frame)
         {
-            Interval interval = Locate(frame);
-            ReadOnlySpan<Key<BoneKey>> keys = Keys;
-            BonePose from = keys[interval.Start].Sample.Pose;
+            TrackView view = View;
+            BonePose pose;
+            Native->Bone(&view, frame, &pose);
+            GC.KeepAlive(this);
 
-            if (interval.Start == interval.End)
-                return from;
-
-            BoneKey to = keys[interval.End].Sample;
-
-            return new BonePose(to.Curves.Position(from.Position, to.Pose.Position, interval.Fraction), from.Rotation.Slerp(to.Pose.Rotation, to.Curves.Rotation.Map(interval.Fraction)));
+            return pose;
         }
     }
 
@@ -416,71 +378,49 @@ internal sealed class VmdMotion
     {
         internal float Sample(float frame)
         {
-            Interval interval = Locate(frame);
-            ReadOnlySpan<Key<float>> keys = Keys;
+            TrackView view = View;
+            float weight = Native->Morph(&view, frame);
+            GC.KeepAlive(this);
 
-            return Mathf.Lerp(keys[interval.Start].Sample, keys[interval.End].Sample, interval.Fraction);
+            return weight;
         }
     }
 
     internal sealed class IkTrack : Timeline<bool>
     {
-        private const float HandoffFrames = 3f;
         private int[] _changes = [];
-        private bool _initiallyEnabled = true;
+        internal TrackView Switches { get; private set; }
 
         internal void Prepare()
         {
             Sort();
             var changes = new List<int>();
             var enabled = true;
+            var initiallyEnabled = true;
 
             foreach (Key<bool> key in Keys)
             {
                 if (key.Frame == 0)
-                    _initiallyEnabled = key.Sample;
+                    initiallyEnabled = key.Sample;
                 else if (enabled != key.Sample)
                     changes.Add(key.Frame);
 
                 enabled = key.Sample;
             }
 
-            _changes = [.. changes];
+            _changes = GC.AllocateUninitializedArray<int>(changes.Count + 1, true);
+            _changes[0] = initiallyEnabled ? 1 : 0;
+            changes.CopyTo(_changes, 1);
+            Switches = new TrackView((nint)Unsafe.AsPointer(ref _changes[0]), changes.Count);
         }
 
         internal bool Sample(float frame)
         {
-            int index = FindPrevious(frame);
+            TrackView view = View;
+            bool enabled = Native->Ik(&view, frame) != 0;
+            GC.KeepAlive(this);
 
-            return index < 0 || Keys[index].Sample;
-        }
-
-        internal float FitWeight(float frame)
-        {
-            var next = 0;
-            int end = _changes.Length;
-
-            while (next < end)
-            {
-                int middle = next + (end - next) / 2;
-
-                if (_changes[middle] <= (double)frame)
-                    next = middle + 1;
-                else
-                    end = middle;
-            }
-
-            if (_initiallyEnabled == (next % 2 == 0))
-                return 1f;
-
-            float since = next > 0 ? frame - _changes[next - 1] : float.PositiveInfinity;
-            float until = next < _changes.Length ? _changes[next] - frame : float.PositiveInfinity;
-            float width = HandoffFrames;
-
-            if (float.IsFinite(since) && float.IsFinite(until))
-                width = Mathf.Min(width, (since + until) * 0.5f);
-
-            return 1f - Mathf.SmoothStep(0f, width, Mathf.Min(since, until));
+            return enabled;
         }
     }
 
@@ -488,29 +428,21 @@ internal sealed class VmdMotion
     {
         internal bool CrossesCut(double from, float to)
         {
-            ReadOnlySpan<Key<CameraKey>> keys = Keys;
+            TrackView view = View;
+            bool cut = Native->Cut(&view, from, to) != 0;
+            GC.KeepAlive(this);
 
-            for (int i = FindPrevious(to); i > 0 && keys[i].Frame > from; i--)
-            {
-                if (keys[i].Frame == keys[i - 1].Frame + 1)
-                    return true;
-            }
-
-            return false;
+            return cut;
         }
 
         internal CameraPose Sample(float frame)
         {
-            Interval interval = Locate(frame);
-            ReadOnlySpan<Key<CameraKey>> keys = Keys;
-            CameraPose from = keys[interval.Start].Sample.Pose;
+            TrackView view = View;
+            CameraPose pose;
+            Native->Camera(&view, frame, &pose);
+            GC.KeepAlive(this);
 
-            if (interval.Start == interval.End || keys[interval.End].Frame - keys[interval.Start].Frame == 1)
-                return from;
-
-            CameraKey to = keys[interval.End].Sample;
-
-            return new CameraPose { Target = to.Curves.Position(from.Target, to.Pose.Target, interval.Fraction), Rotation = from.Rotation.Lerp(to.Pose.Rotation, to.Curves.Rotation.Map(interval.Fraction)), Distance = to.Distance.Interpolate(from.Distance, to.Pose.Distance, interval.Fraction), Fov = from.Perspective && !to.Pose.HasPerspectiveFov ? from.Fov : to.Fov.Interpolate(from.Fov, to.Pose.Fov, interval.Fraction), Perspective = from.Perspective };
+            return pose;
         }
     }
 }

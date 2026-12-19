@@ -86,7 +86,7 @@ public partial class PoserScreen
         foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
         {
             if (tracks.FocusReferencePosition is null)
-                performers = performers.SetItem(actor, tracks with { FocusReferencePosition = AuthoredWorldTransform(_byId[actor]).Origin });
+                performers = performers.SetItem(actor, tracks with { FocusReferencePosition = _byId[actor].Pivot.GlobalTransform.Origin });
         }
 
         return performers == performance.Performers ? performance : performance with { Performers = performers };

@@ -34,7 +34,6 @@ internal sealed record PoserItem
     internal Guid Id { get; init; } = Guid.NewGuid();
     internal Guid ParentId { get; init; }
     internal bool Hidden { get; init; }
-    internal bool Movable { get; init; }
     internal PoserItemKind Kind { get; init; }
     internal bool CanScale => Kind is PoserItemKind.Object or PoserItemKind.Character or PoserItemKind.Group;
     internal string Name { get; init; } = "";

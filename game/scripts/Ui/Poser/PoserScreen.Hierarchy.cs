@@ -434,7 +434,7 @@ public partial class PoserScreen
         if (previous.Hidden != item.Hidden)
             entry.Pivot.Visible = !item.Hidden;
 
-        if (moved || visibilityChanged || item.Movable != previous.Movable || (replace && item.Kind == PoserItemKind.Object))
+        if (moved || visibilityChanged || (replace && item.Kind == PoserItemKind.Object))
             RebuildPropBranch(entry);
 
         if (moved || visibilityChanged || replace)
@@ -592,7 +592,7 @@ public partial class PoserScreen
         internal string Error = "";
         internal bool ExpandedForSearch;
         internal PoserItem Item = item;
-        internal PhysicsBody3D? PropBody;
+        internal StaticBody3D? PropBody;
         internal Node3D? Visual;
     }
 
