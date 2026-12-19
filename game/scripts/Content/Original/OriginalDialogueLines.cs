@@ -37,10 +37,7 @@ internal static class OriginalDialogueLines
 
     internal static OriginalGroupDialogueLine? ReadGroupLine(byte[]? table, int rowIndex)
     {
-        if (rowIndex < 0)
-            return null;
-
-        string[]? columns = OriginalTableFormat.ReadLines(table).Skip(rowIndex).FirstOrDefault()?.TrimEnd('\0').Split('\t');
+        string[]? columns = OriginalTableFormat.ReadDialogueRow(table, rowIndex);
 
         if (columns is null || columns.Length <= (int)Column.Caption || IsEmptyCampusCaption(columns[(int)Column.Caption]))
             return null;

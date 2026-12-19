@@ -69,6 +69,14 @@ internal static class OriginalTableFormat
             yield return line;
     }
 
+    internal static string[]? ReadDialogueRow(ReadOnlySpan<byte> table, int index)
+    {
+        if (FindRow(table, index, true) is not { } range || range.Start.Value == table.Length)
+            return null;
+
+        return ShiftJis.GetString(table[range].TrimEnd((byte)0)).Split('\t');
+    }
+
     internal static IEnumerable<string[]> ReadDialogueRows(byte[]? bytes)
     {
         foreach (string line in ReadLines(bytes))

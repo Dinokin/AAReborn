@@ -269,6 +269,7 @@ internal sealed partial class CampusSocialState
                 or CampusGreetingRow.RelaxedMood
                 or CampusGreetingRow.ArousedMood
                 or CampusGreetingRow.Neutral
+                or CampusGreetingRow.Newcomer
                 or CampusGreetingRow.SundayOtherRoomDate => null,
             _ => throw new ArgumentOutOfRangeException(nameof(greetingRow))
         };

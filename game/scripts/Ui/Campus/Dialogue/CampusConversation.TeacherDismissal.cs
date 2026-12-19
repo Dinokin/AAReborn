@@ -66,15 +66,8 @@ internal sealed partial class CampusConversation
             if (_remaining > 0)
                 return true;
 
-            if (_lineIndex + 1 < _lines.Length)
-            {
-                _lineIndex++;
-                DisplayTeacherDismissalLine();
-            }
-            else
-            {
+            if (!TryDisplayNextLine())
                 AdvanceTeacherDismissal();
-            }
         }
 
         return true;

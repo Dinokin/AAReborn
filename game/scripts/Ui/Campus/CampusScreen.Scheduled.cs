@@ -22,6 +22,7 @@ public partial class CampusScreen
     private const int ScheduledTextOutlineSize = 3;
     private const double MicrosecondsPerSecond = 1_000_000.0;
     private readonly CampusEvents _events = new();
+    private CampusConversation? _introduction;
     private AudioStreamPlayer? _periodBell;
     private bool _periodBellCoversTransition;
     private double _periodBellDuration;
@@ -210,8 +211,35 @@ public partial class CampusScreen
 
     private void ProcessScheduledResult(double delta)
     {
-        if (_events.ResultExpired(delta, AutoPlayer))
-            BeginPeriodTransition();
+        if (_introduction is null && _events.ResultExpired(delta, AutoPlayer))
+            AdvanceScheduledResult();
+    }
+
+    private void AdvanceScheduledResult()
+    {
+        if (_introduction is { } introduction)
+        {
+            introduction.Closed -= AdvanceScheduledResult;
+            introduction.Hide();
+            introduction.QueueFree();
+            _introduction = null;
+            _scheduledPresentation!.Show();
+        }
+        else if (Period == CampusPeriod.Homeroom && _details.Roster.ContainsKey(_periodNewcomerSeat))
+        {
+            // 45FE90 uses the selected seat even when an exam took the main announcement.
+            ClearScheduledControls();
+            _scheduledPresentation!.Hide();
+            _introduction = new CampusConversation { Name = "Newcomer", RoomId = _currentRoom, Period = Period, IsIntroduction = true };
+            _introduction.Configure(_details, GameSession.Instance.Social, _periodNewcomerSeat);
+            _introduction.Closed += AdvanceScheduledResult;
+            _introduction.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            AddChild(_introduction);
+
+            return;
+        }
+
+        BeginPeriodTransition();
     }
 
     private void ShowScheduledEffort()
@@ -311,7 +339,7 @@ public partial class CampusScreen
 
         if (_events.Phase == CampusEventPhase.Result && advance)
         {
-            BeginPeriodTransition();
+            AdvanceScheduledResult();
             GetViewport().SetInputAsHandled();
 
             return true;

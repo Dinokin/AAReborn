@@ -38,8 +38,8 @@ internal sealed partial class CampusConversation : Control
     private const int SpeakerFontSize = 22;
 
     // DEVIATION: original spaces dialogue on a fixed 28 px grid; now the Godot label uses 21 px type with tighter spacing. Reason: fit three lines inside the caption band.
-    internal const int CaptionFontSize = 21;
-    internal const int CaptionLineSpacing = -2;
+    private const int CaptionFontSize = 21;
+    private const int CaptionLineSpacing = -2;
     private const int ConversationDayLighting = 3;
     private const int ConversationEveningLighting = 4;
     private const int CategoryButtonLeft = 1224;
@@ -157,6 +157,7 @@ internal sealed partial class CampusConversation : Control
     private int _voicePersonality;
     internal bool DeferFightConversationEnd { get; set; }
 
+    internal bool IsIntroduction { get; init; }
     internal CampusGreetingSelection? GreetingSelection { get; private set; }
 
     internal CampusGreetingContext? GreetingContext { get; init; }
@@ -221,8 +222,12 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Ready()
     {
-        _session.BeginTalk();
-        InitializeWind();
+        if (!IsIntroduction)
+        {
+            _session.BeginTalk();
+            InitializeWind();
+        }
+
         MouseFilter = MouseFilterEnum.Stop;
         _shade.Shader = GD.Load<Shader>("res://game/shaders/class_button_dim.gdshader");
 
@@ -243,24 +248,37 @@ internal sealed partial class CampusConversation : Control
         if (_session.InterruptedPartner.HasValue || _session.ManualIntervention is not null)
             AddInterruptionPreview();
 
-        AddArt(this, "CaptionBand", "sp_06_01_02.tga", CaptionBandBounds);
-        AddArt(this, "SpeakerPlate", "sp_06_01_01.tga", SpeakerPlateBounds);
+        AddDialogueChrome(this);
         Control conversationPanel = this;
         var weekdayTextureFile = $"sp_06_02_{(int)_details.Weekday:00}.tga";
         TextureRect weekday = AddArt(conversationPanel, "Weekday", weekdayTextureFile, WeekdayBounds);
         weekday.AccessibilityName = _details.Weekday.ToString();
-        _speaker = AddLabel(this, "Speaker", SpeakerBounds, SpeakerFontSize);
-        _speaker.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        _caption = AddLabel(this, "Caption", CaptionBounds, CaptionFontSize);
-        _caption.VerticalAlignment = VerticalAlignment.Top;
-        _caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _caption.AddThemeConstantOverride("line_spacing", CaptionLineSpacing);
+        _speaker = AddSpeakerLabel(this);
+        _caption = AddCaptionLabel(this);
         _chance = new Control { Name = "SuccessChance", Position = new Vector2(0, ConversationBandHeight), MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_chance);
         AddChild(_voice);
         AddChild(_categories);
         AddChild(_actions);
 
+        if (!IsIntroduction)
+            CreateCategoryButtons();
+
+        StartDialogue();
+        SampleOpeningPoses();
+
+        if (_presentLineVoice is not null)
+            _presentLineVoice += _ => SampleOpeningPoses();
+
+        void SampleOpeningPoses()
+        {
+            _preview.SampleConversationOpeningPose();
+            _interruptionPreview?.SampleConversationOpeningPose();
+        }
+    }
+
+    private void CreateCategoryButtons()
+    {
         for (var categoryIndex = 0; categoryIndex < Categories.Length; categoryIndex++)
         {
             int selectedCategoryIndex = categoryIndex;
@@ -275,18 +293,6 @@ internal sealed partial class CampusConversation : Control
             AddArt(selected, "Border", "sp_03_00_11.tga", CategorySelectionBounds);
             selected.Hide();
             button.Pressed += () => ShowActions(selectedCategoryIndex);
-        }
-
-        StartDialogue();
-        SampleOpeningPoses();
-
-        if (_presentLineVoice is not null)
-            _presentLineVoice += _ => SampleOpeningPoses();
-
-        void SampleOpeningPoses()
-        {
-            _preview.SampleConversationOpeningPose();
-            _interruptionPreview?.SampleConversationOpeningPose();
         }
     }
 
@@ -366,8 +372,12 @@ internal sealed partial class CampusConversation : Control
             return;
         }
 
-        CampusConversationLine[] greeting = BeginOrdinaryGreeting();
-        DisplayParticipant(_preview, _session.Partner, NoInterruptionClip);
+        const int introductionOpeningClip = 78;
+        CampusConversationLine[] greeting = BeginGreeting();
+
+        if (greeting.Length != 0 || !IsIntroduction)
+            DisplayParticipant(_preview, _session.Partner, IsIntroduction ? introductionOpeningClip : NoInterruptionClip);
+
         BeginLines(Phase.Greeting, greeting);
     }
 
@@ -421,11 +431,21 @@ internal sealed partial class CampusConversation : Control
         _modulePreviews.Clear();
     }
 
-    private CampusConversationLine[] BeginOrdinaryGreeting()
+    private CampusConversationLine[] BeginGreeting()
     {
-        InitializeConversationContact(_details.PlayerSeat, _session.Partner);
-        CampusGreetingContext greetingContext = GreetingContext ?? new CampusGreetingContext(RoomId, [], []);
-        CampusGreetingSelection selection = _social.SelectGreeting(_session.Partner, _details.PlayerSeat, _details, Period, greetingContext);
+        CampusGreetingSelection selection;
+
+        if (IsIntroduction)
+        {
+            selection = new CampusGreetingSelection(CampusGreetingRow.Newcomer);
+        }
+        else
+        {
+            InitializeConversationContact(_details.PlayerSeat, _session.Partner);
+            CampusGreetingContext greetingContext = GreetingContext ?? new CampusGreetingContext(RoomId, [], []);
+            selection = _social.SelectGreeting(_session.Partner, _details.PlayerSeat, _details, Period, greetingContext);
+        }
+
         GreetingSelection = selection;
 
         if (selection.ConsumeStartled)
@@ -485,6 +505,14 @@ internal sealed partial class CampusConversation : Control
         if (result && (!moreVoices || (_phase == Phase.Reply && InitialReply is null)))
             _replyElapsed += delta;
 
+        if (IsIntroduction && _remaining > 0)
+        {
+            _remaining -= delta;
+
+            if (_remaining > 0)
+                return true;
+        }
+
         if (!_voice.Playing && (moreVoices || !result || _replyElapsed >= ReplyAutoAdvanceSeconds))
             AdvanceLine();
 
@@ -514,7 +542,7 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Input(InputEvent input)
     {
-        if (MenuShortcuts.IsQuitShortcut(input))
+        if (IsIntroduction || MenuShortcuts.IsQuitShortcut(input))
             return;
 
         if (HandleConversationCameraInput(input))
@@ -573,7 +601,7 @@ internal sealed partial class CampusConversation : Control
 
     public override void _GuiInput(InputEvent input)
     {
-        if (_subjects is not null)
+        if (IsIntroduction || _subjects is not null)
             return;
 
         if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
@@ -762,6 +790,21 @@ internal sealed partial class CampusConversation : Control
         BeginLines(Phase.Reply, replyLines);
     }
 
+    private bool TryDisplayNextLine()
+    {
+        if (_lineIndex + 1 >= _lines.Length)
+            return false;
+
+        _lineIndex++;
+
+        if (_teacherDismissalFinished is not null)
+            DisplayTeacherDismissalLine();
+        else
+            DisplayLine(_lineIndex);
+
+        return true;
+    }
+
     private void AdvanceLine()
     {
         if (_gameEndingActionId is not null)
@@ -799,13 +842,8 @@ internal sealed partial class CampusConversation : Control
             return;
         }
 
-        if (_lineIndex + 1 < _lines.Length)
-        {
-            int nextLineIndex = ++_lineIndex;
-            DisplayLine(nextLineIndex);
-
+        if (TryDisplayNextLine())
             return;
-        }
 
         switch (_phase)
         {
@@ -992,7 +1030,7 @@ internal sealed partial class CampusConversation : Control
             _ => null
         };
 
-        if (talkState is { } state)
+        if (!IsIntroduction && talkState is { } state)
         {
             if (lineIndex == 0)
                 _session.ObserveTalk(state, 0);
@@ -1023,7 +1061,8 @@ internal sealed partial class CampusConversation : Control
             _speaker.Text = $"{member.Family} {member.Given}".Trim();
             _caption.Text = _phase == Phase.EncounterInterruptionReply ? _encounterPhaseCaption : caption;
 
-            if (UsesNativeDialoguePlayback() && voice is null)
+            // DEVIATION: keep a silent introduction readable if a custom personality lacks the voice.
+            if (!IsIntroduction && UsesNativeDialoguePlayback() && voice is null)
             {
                 // 4720F0 acquires a voice slot before changing the pose or camera.
                 // 44D000 still advances the record cursor on a failed load.
@@ -1042,7 +1081,7 @@ internal sealed partial class CampusConversation : Control
             {
                 PlayConversationVoice(voice.Stream, member);
                 preview.SetConversationVoice(_voice, voice.Mouth);
-                _remaining = _encounterInterruption is null ? Math.Max(_remaining, voice.Stream.GetLength() / _voice.PitchScale) : 0;
+                _remaining = !IsIntroduction && _encounterInterruption is null ? Math.Max(_remaining, voice.Stream.GetLength() / _voice.PitchScale) : 0;
             }
 
             if (_phase == Phase.GustOpening)
@@ -1085,6 +1124,30 @@ internal sealed partial class CampusConversation : Control
             _actions.RemoveChild(actionNode);
             actionNode.QueueFree();
         }
+    }
+
+    internal static void AddDialogueChrome(Control parent)
+    {
+        AddArt(parent, "CaptionBand", "sp_06_01_02.tga", CaptionBandBounds);
+        AddArt(parent, "SpeakerPlate", "sp_06_01_01.tga", SpeakerPlateBounds);
+    }
+
+    internal static Label AddSpeakerLabel(Control parent)
+    {
+        Label speaker = AddLabel(parent, "Speaker", SpeakerBounds, SpeakerFontSize);
+        speaker.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+
+        return speaker;
+    }
+
+    internal static Label AddCaptionLabel(Control parent)
+    {
+        Label caption = AddLabel(parent, "Caption", CaptionBounds, CaptionFontSize);
+        caption.VerticalAlignment = VerticalAlignment.Top;
+        caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        caption.AddThemeConstantOverride("line_spacing", CaptionLineSpacing);
+
+        return caption;
     }
 
     private static TextureRect AddArt(Control parent, string name, string file, Rect2 bounds)

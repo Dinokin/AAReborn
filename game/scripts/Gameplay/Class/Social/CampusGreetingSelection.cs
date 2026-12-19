@@ -36,6 +36,7 @@ internal enum CampusGreetingRow
     RelaxedMood = 31,
     ArousedMood = 32,
     Neutral = 33,
+    Newcomer = 442,
     SundayOtherRoomDate = 519
 }
 
@@ -43,5 +44,5 @@ internal sealed record CampusGreetingContext(int Room, IReadOnlyList<int> OtherR
 
 internal readonly record struct CampusGreetingSelection(CampusGreetingRow Row, bool ConsumeStartled = false)
 {
-    internal bool EndsConversation => Row == CampusGreetingRow.Ignore;
+    internal bool EndsConversation => Row is CampusGreetingRow.Ignore or CampusGreetingRow.Newcomer;
 }

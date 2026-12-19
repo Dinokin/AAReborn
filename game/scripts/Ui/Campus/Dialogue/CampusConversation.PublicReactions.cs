@@ -57,13 +57,8 @@ internal sealed partial class CampusConversation
             if (_remaining > 0)
                 return true;
 
-            if (_lineIndex + 1 < _lines.Length)
-            {
-                int nextLineIndex = ++_lineIndex;
-                DisplayLine(nextLineIndex);
-
+            if (TryDisplayNextLine())
                 return true;
-            }
 
             delta = -_remaining;
             _remaining = 0;
@@ -84,13 +79,8 @@ internal sealed partial class CampusConversation
         if (LineVoiceActive)
             return;
 
-        if (_lineIndex + 1 < _lines.Length)
-        {
-            int nextLineIndex = ++_lineIndex;
-            DisplayLine(nextLineIndex);
-
+        if (TryDisplayNextLine())
             return;
-        }
 
         CompletePublicSlap();
     }

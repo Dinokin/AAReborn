@@ -94,13 +94,8 @@ internal sealed partial class CampusConversation
         if (_session.ManualIntervention is not { ActionId: not (int)CampusAction.ContestConversation } task || task.Completed || task.Cancelled || LineVoiceActive)
             return;
 
-        if (_lineIndex + 1 < _lines.Length)
-        {
-            int nextLineIndex = ++_lineIndex;
-            DisplayLine(nextLineIndex);
-
+        if (TryDisplayNextLine())
             return;
-        }
 
         //457780 skips a PC-owned Psv phase. There is no player choice or
         //generic ten-second final tail in intervention stream6.

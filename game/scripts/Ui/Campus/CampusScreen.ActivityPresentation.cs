@@ -1,5 +1,5 @@
-using AAReborn.AssetLoading;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Ui.Campus.Dialogue;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -7,10 +7,6 @@ namespace AAReborn.Ui.Campus;
 public partial class CampusScreen
 {
     private const double ActivityFadeSeconds = 0.6;
-
-    private static readonly Rect2 ActivityCaptionBounds = new(0, 624, 1280, 96);
-
-    private static readonly Rect2 ActivitySpeakerBounds = new(0, 592, 320, 32);
 
     private Control? _activityChrome;
     private Action? _activityCovered;
@@ -62,13 +58,7 @@ public partial class CampusScreen
 
         _activityChrome = new Control { Name = "DialogueChrome", Visible = false, MouseFilter = MouseFilterEnum.Ignore };
         _activityPresentation.AddChild(_activityChrome);
-
-        foreach ((string name, string file, Rect2 bounds) in new[] { ("CaptionBand", "sp_06_01_02.tga", ActivityCaptionBounds), ("SpeakerPlate", "sp_06_01_01.tga", ActivitySpeakerBounds) })
-        {
-            Control dialogueChrome = _activityChrome;
-            Node chromeImage = new TextureRect { Name = name, Texture = Assets.Instance.Texture(file), Position = bounds.Position, Size = bounds.Size, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
-            dialogueChrome.AddChild(chromeImage);
-        }
+        CampusConversation.AddDialogueChrome(_activityChrome);
     }
 
     private void RevealActivity(Action? finished = null)

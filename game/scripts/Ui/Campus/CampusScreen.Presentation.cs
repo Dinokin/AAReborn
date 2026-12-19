@@ -1,4 +1,5 @@
 using AAReborn.AssetLoading;
+using AAReborn.Ui.Campus.Dialogue;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -63,8 +64,7 @@ public partial class CampusScreen
         _scheduledChrome = new Control { Name = "DialogueChrome", MouseFilter = MouseFilterEnum.Ignore };
         _scheduledPresentation.AddChild(_scheduledChrome);
         _scheduledChrome.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddScheduledChrome("CaptionBand", "sp_06_01_02.tga", ActivityCaptionBounds);
-        AddScheduledChrome("SpeakerPlate", "sp_06_01_01.tga", ActivitySpeakerBounds);
+        CampusConversation.AddDialogueChrome(_scheduledChrome);
         // 43A310 moves the global weekday from x320 to x0 for scheduled periods.
         var weekdayArt = $"sp_06_02_{(int)_details.Weekday:00}.tga";
         _scheduledWeekday = new TextureRect { Name = "Weekday", Texture = Assets.Instance.Texture(weekdayArt), Size = ScheduledWeekdaySize, MouseFilter = MouseFilterEnum.Ignore };
@@ -122,12 +122,5 @@ public partial class CampusScreen
             float effortOpacity = revealed ? 1 : 0;
             effort.Modulate = new Color(1, 1, 1, effortOpacity);
         }
-    }
-
-    private void AddScheduledChrome(string name, string texture, Rect2 bounds)
-    {
-        Control chrome = _scheduledChrome!;
-        var panel = new TextureRect { Name = name, Texture = Assets.Instance.Texture(texture), Position = bounds.Position, Size = bounds.Size, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
-        chrome.AddChild(panel);
     }
 }

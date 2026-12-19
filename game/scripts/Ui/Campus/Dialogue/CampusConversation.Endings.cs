@@ -40,13 +40,8 @@ internal sealed partial class CampusConversation
         if (_gameEndingComplete)
             return true;
 
-        if (!_voice.Playing && _lineIndex + 1 < _lines.Length)
-        {
-            _lineIndex++;
-            DisplayLine(_lineIndex);
-
+        if (!_voice.Playing && TryDisplayNextLine())
             return true;
-        }
 
         if (_lineIndex + 1 >= _lines.Length)
         {

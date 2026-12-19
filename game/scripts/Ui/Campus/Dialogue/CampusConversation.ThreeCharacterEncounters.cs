@@ -116,15 +116,8 @@ internal sealed partial class CampusConversation
         if (_remaining > 0)
             return;
 
-        if (_lineIndex + 1 < _lines.Length)
-        {
-            _lineIndex++;
-            DisplayLine(_lineIndex);
-        }
-        else
-        {
+        if (!TryDisplayNextLine())
             AdvanceEncounterInterruptionMessage();
-        }
     }
 
     private void AdvanceEncounterInterruptionMessage()

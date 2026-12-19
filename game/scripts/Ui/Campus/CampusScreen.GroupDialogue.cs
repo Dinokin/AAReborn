@@ -10,13 +10,6 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private const int GroupSpeakerFontSize = 22;
-    private const int GroupLabelOutlineSize = 3;
-
-    private static readonly Rect2 GroupSpeakerLabelBounds = new(8, 592, 304, 32);
-
-    private static readonly Rect2 GroupCaptionBounds = new(280, 630, 984, 84);
-
     private Control? _groupDialogue;
     private AudioStreamPlayer? _groupVoice;
     private int _groupVoiceSpeakerSeat;
@@ -86,33 +79,11 @@ public partial class CampusScreen
         AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        // 59C940 installs these two sprites at the same positions as the original conversation UI.
-        AddArt("CaptionBand", "sp_06_01_02.tga", ActivityCaptionBounds);
-        AddArt("SpeakerPlate", "sp_06_01_01.tga", ActivitySpeakerBounds);
-        string speakerName = $"{member.Family} {member.Given}".Trim();
-        AddLabel("Speaker", speakerName, GroupSpeakerLabelBounds, GroupSpeakerFontSize).TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        Label text = AddLabel("Caption", caption, GroupCaptionBounds, CampusConversation.CaptionFontSize);
-        text.VerticalAlignment = VerticalAlignment.Top;
-        text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        text.AddThemeConstantOverride("line_spacing", CampusConversation.CaptionLineSpacing);
+        CampusConversation.AddDialogueChrome(panel);
+        CampusConversation.AddSpeakerLabel(panel).Text = $"{member.Family} {member.Given}".Trim();
+        CampusConversation.AddCaptionLabel(panel).Text = caption;
 
         return duration;
-
-        void AddArt(string name, string file, Rect2 bounds)
-        {
-            Node artNode = new TextureRect { Name = name, Position = bounds.Position, Size = bounds.Size, Texture = Assets.Instance.Texture(file), MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
-            panel.AddChild(artNode);
-        }
-
-        Label AddLabel(string name, string labelText, Rect2 bounds, int fontSize)
-        {
-            var label = new Label { Name = name, Text = labelText, Position = bounds.Position, Size = bounds.Size, MouseFilter = MouseFilterEnum.Ignore, VerticalAlignment = VerticalAlignment.Center };
-            label.AddThemeFontSizeOverride("font_size", fontSize);
-            label.AddThemeConstantOverride("outline_size", GroupLabelOutlineSize);
-            panel.AddChild(label);
-
-            return label;
-        }
     }
 
     private double PlayGroupVoice(int speakerSeat, RosterMember member, AudioStream? voice)
