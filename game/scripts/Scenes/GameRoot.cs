@@ -238,6 +238,7 @@ public partial class GameRoot : Control
         SetMenuActive(false);
         _download = Instantiate<CardDownloadScreen>("res://game/scenes/CardDownloadScreen.tscn");
         _download.Closed += CloseDownload;
+        _download.Downloaded += _notifications.ShowNotice;
         AddChild(_download);
     }
 
