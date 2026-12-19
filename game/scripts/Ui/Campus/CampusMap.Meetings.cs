@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering;
 using AAReborn.Gameplay.Campus;
@@ -74,11 +74,11 @@ public partial class CampusMap
                 continue;
             }
 
-            UpdateBadge(tile);
+            UpdateBadge(tile, room);
         }
     }
 
-    private void UpdateBadge(RoomTile tile)
+    private void UpdateBadge(RoomTile tile, int room)
     {
         TextureButton? badge = tile.Badge;
 
@@ -87,7 +87,18 @@ public partial class CampusMap
             badge = new TextureButton { Name = "Meeting", FocusMode = FocusModeEnum.All, IgnoreTextureSize = true, AccessibilityName = tile.Caption.Text };
             tile.Button.AddChild(badge);
             tile.Badge = badge;
-            badge.Pressed += ShowList;
+
+            if (OS.HasFeature("android"))
+            {
+                tile.Button.GuiInput += OnRoomInput;
+                badge.GuiInput += OnRoomInput;
+                badge.Pressed += SelectRoom;
+            }
+            else
+            {
+                badge.Pressed += ShowList;
+            }
+
             badge.AddThemeStyleboxOverride("focus", Box(Colors.Transparent, BadgeSize / 2, Colors.White));
 
             for (var index = 0; index < VisibleFaces; index++)
@@ -114,6 +125,17 @@ public partial class CampusMap
         badge.Size = new Vector2(width, BadgeSize);
         badge.Position = new Vector2((TileSize.X - width) / 2, -10);
         badge.Show();
+
+        void OnRoomInput(InputEvent input)
+        {
+            if (input is InputEventScreenTouch { Pressed: true, LongPress: true } && tile.Seats != 0)
+                ShowMeetings(tile);
+        }
+
+        void SelectRoom()
+        {
+            TrySelectRoom(room);
+        }
 
         void ShowList()
         {
@@ -231,7 +253,7 @@ public partial class CampusMap
     {
         bool onRight = room.GetCenter().X < UiLayout.Frame.X / 2;
         float left = onRight ? room.End.X + PopupMargin : room.Position.X - PopupMargin - PopupWidth;
-        float top = Mathf.Clamp(room.GetCenter().Y - height / 2, RosterBars.HeaderHeight + PopupMargin, UiLayout.Frame.Y - height - PopupMargin);
+        float top = Mathf.Clamp(room.GetCenter().Y - height / 2, PopupMargin, UiLayout.Frame.Y - height - PopupMargin);
         var panel = new Panel { Name = "MeetingList" };
         Place(frame, panel, new Rect2(left, top, PopupWidth, height));
         Color header = Assets.Instance.Appearance.Header;

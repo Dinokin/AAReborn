@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
@@ -11,7 +11,6 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusMap : Control
 {
-    private const int LegendFontSize = 16;
     private const int StarSize = 30;
     private const float MarkerPulseAmplitude = .14f;
     private const float MarkerPulseFrequency = 5;
@@ -110,14 +109,6 @@ public partial class CampusMap : Control
 
         Show();
         SetProcess(_marker.Visible);
-    }
-
-    private static void SetLegend(Label label, string text)
-    {
-        const int maximumWidth = 300;
-        label.Text = text;
-        float width = label.GetThemeFont("font").GetStringSize(text, fontSize: LegendFontSize).X;
-        label.CustomMinimumSize = new Vector2(Mathf.Min(Mathf.Ceil(width) + 4, maximumWidth), 0);
     }
 
     internal void FitViewport()
@@ -226,20 +217,10 @@ public partial class CampusMap : Control
         UiLayout.CenterFrame(frame);
         var back = new TextureButton { Name = "Back", AccessibilityName = Assets.Instance.Strings.Get("common.close", "Close") };
         AddChild(back);
-        var bars = new RosterBars(this, back, false);
-        bars.Refresh(Assets.Instance.Strings.Get("campus.mapTitle", "Campus map"));
+        _bars = new RosterBars(this);
+        _bars.SetupCornerClose(back);
+        _bars.RefreshCloseColor(Assets.Instance.Appearance.Primary);
         back.Pressed += CancelFromButton;
-        GetNode<Label>("Star").Hide();
-        Icon(this, RosterBars.Icon("map", "campus"), new Rect2(RosterBars.SideInset, 21, 26, 26));
-
-        Texture2D current = RosterBars.Icon("current", "campus");
-        _bars = bars;
-        var legend = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.End };
-        Place(this, legend, new Rect2(450, 0, 690, RosterBars.HeaderHeight));
-        UiLayout.Anchor(legend, LayoutPreset.TopRight);
-        legend.AddThemeConstantOverride("separation", 10);
-        Icon(legend, current, new Rect2(0, 0, 26, 26));
-        SetLegend(bars.RoomLabel(legend, "Location", default, LegendFontSize), Assets.Instance.Strings.Get("campus.you", "You"));
 
         Dictionary<string, OriginalCampusSprite> sprites = OriginalCampusLayouts.ReadMap(Assets.Instance.ReadMember);
         Texture2D? atlas = sprites.TryGetValue("BG", out OriginalCampusSprite? art) ? Assets.Instance.Texture(art.File) : null;
@@ -255,7 +236,7 @@ public partial class CampusMap : Control
                 button.TextureNormal = new AtlasTexture { Atlas = atlas, Region = sprite.Bounds.Grow(-4) };
 
             Place(frame, button, new Rect2(Centers[room] - TileSize / 2, TileSize));
-            Label caption = bars.RoomLabel(button, "Caption", new Rect2(5, 8, TileSize.X - 10, TileSize.Y - 13), 13);
+            Label caption = _bars.RoomLabel(button, "Caption", new Rect2(5, 8, TileSize.X - 10, TileSize.Y - 13), 13);
             caption.VerticalAlignment = VerticalAlignment.Bottom;
             caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             caption.MaxLinesVisible = 3;
@@ -267,7 +248,7 @@ public partial class CampusMap : Control
             BindRoom(button, room);
         }
 
-        _marker = Icon(frame, current, new Rect2(0, 0, StarSize, StarSize));
+        _marker = Icon(frame, RosterBars.Icon("current", "campus"), new Rect2(0, 0, StarSize, StarSize));
         _marker.Name = "CurrentRoom";
         _marker.PivotOffset = _marker.Size / 2;
     }
@@ -288,9 +269,14 @@ public partial class CampusMap : Control
 
         void SelectRoom()
         {
-            if (IsVisibleInTree() && !button.Disabled)
-                RoomSelected?.Invoke(room);
+            TrySelectRoom(room);
         }
+    }
+
+    private void TrySelectRoom(int room)
+    {
+        if (_meetingOverlay is null && IsVisibleInTree() && !_rooms[room].Button.Disabled)
+            RoomSelected?.Invoke(room);
     }
 
     private static TextureRect Icon(Control parent, Texture2D texture, Rect2 bounds)

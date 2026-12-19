@@ -20,12 +20,16 @@ internal sealed class RosterBars
     private readonly bool _includeFooter;
     private readonly Control _root;
 
-    internal RosterBars(Control root, TextureButton back, bool includeFooter = true, bool showBackArrow = false)
+    internal RosterBars(Control root)
     {
         _root = root;
-        _includeFooter = includeFooter;
         Font font = root.GetThemeDefaultFont();
         Lettering = root is RosterScreen && font is SystemFont system ? new SystemFont { FontNames = system.FontNames, FontWeight = 600, Hinting = TextServer.Hinting.Normal } : new FontVariation { BaseFont = font, VariationEmbolden = 1.15f };
+    }
+
+    internal RosterBars(Control root, TextureButton back, bool includeFooter = true, bool showBackArrow = false) : this(root)
+    {
+        _includeFooter = includeFooter;
         var header = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/class_menu.gdshader") };
         var strip = new ColorRect { Name = "Header", Material = header };
         root.AddChild(strip);
@@ -48,11 +52,16 @@ internal sealed class RosterBars
         }
 
         root.MoveChild(back, -1);
-        SetupClose(back, new Vector2(1280 - SideInset - CloseWidth, (HeaderHeight - 48) / 2), showBackArrow);
-        UiLayout.Anchor(back, Control.LayoutPreset.TopRight);
+        SetupCornerClose(back, showBackArrow);
     }
 
     internal Font Lettering { get; }
+
+    internal void SetupCornerClose(TextureButton back, bool showBackArrow = false)
+    {
+        SetupClose(back, new Vector2(1280 - SideInset - CloseWidth, (HeaderHeight - 48) / 2), showBackArrow);
+        UiLayout.Anchor(back, Control.LayoutPreset.TopRight);
+    }
 
     internal void SetupClose(TextureButton back, Vector2 position, bool showBackArrow = false)
     {
@@ -81,10 +90,15 @@ internal sealed class RosterBars
         heading.Text = title.ToUpperInvariant();
     }
 
+    internal void RefreshCloseColor(Color primary)
+    {
+        ApplyFillColors(_closeFill, primary);
+    }
+
     internal void RefreshColors()
     {
         UiAppearance appearance = Assets.Instance.Appearance;
-        ApplyFillColors(_closeFill, appearance.Primary);
+        RefreshCloseColor(appearance.Primary);
         var header = (ShaderMaterial)_root.GetNode<ColorRect>("Header").Material;
         header.SetShaderParameter("header", appearance.Header);
         header.SetShaderParameter("accent", appearance.Primary);
