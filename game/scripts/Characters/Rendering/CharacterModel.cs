@@ -1230,7 +1230,7 @@ internal static partial class CharacterModel
                 AddMeshes(model, hair.Model, hairRoot, head, colors, hairVisibility, pose: hairPose, skinRig: hairRig, created: hairMeshes, skinRigidFrames: true, preparedMeshes: prepared?.Meshes(hair.Model));
 
                 if (hair.Physics is { Bodies.Length: > 0 } hairPhysics)
-                    physics.Hair.Attach(hairRig.Skeleton, hairPhysics);
+                    physics.Hair.Attach(hairRig.Skeleton, hairPhysics, hairRoot);
 
                 var part = new CreatorHairPart(hairMeshes, hairRig, UpdateHairPose);
 

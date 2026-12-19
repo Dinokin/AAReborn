@@ -67,15 +67,16 @@ namespace hair
         float pitch;
     };
 
-    struct chains final : BroadPhaseLayerInterface, ObjectVsBroadPhaseLayerFilter, ObjectLayerPairFilter
+    struct chains final : BroadPhaseLayerInterface, ObjectVsBroadPhaseLayerFilter, ObjectLayerPairFilter, PhysicsStepListener
     {
         static constexpr auto maximum_delta = .1;
         static constexpr auto reset_distance_squared = .25f;
         static constexpr auto gravity = 9.81f;
+        static constexpr float original_step_rate = 60;
         std::vector<segment> segments;
         std::vector<int> output;
         std::vector<initial_tilt> tilts;
-        std::vector<JPH::Ref<TwoBodyConstraint>> constraints;
+        std::vector<JPH::Ref<SixDOFConstraint>> constraints;
         PhysicsSystem physics;
         JobSystemSingleThreaded jobs {cMaxPhysicsJobs};
         TempAllocatorImplWithMallocFallback scratch {128 * 1024};
@@ -99,6 +100,9 @@ namespace hair
 
         ~chains()
         {
+            if (!constraints.empty())
+                physics.RemoveStepListener(this);
+
             for (const auto& joint : constraints)
                 physics.RemoveConstraint(joint);
 
@@ -207,12 +211,84 @@ namespace hair
                     continue;
 
                 auto* joint = liquid::world::make_joint(a, b, link, ESwingType::Pyramid);
-                joint->SetTargetOrientationBS(a.GetRotation().Conjugated() * b.GetRotation());
+                using axis = SixDOFConstraint::EAxis;
+                for (int index = 0; index < axis::Num; ++index)
+                {
+                    auto motor = static_cast<axis>(index);
+                    if (joint->GetMotorState(motor) == EMotorState::Position)
+                        joint->SetMotorState(motor, EMotorState::Velocity);
+                }
+
+                if (constraints.empty())
+                    physics.AddStepListener(this);
+
                 constraints.emplace_back(joint);
                 physics.AddConstraint(joint);
             }
 
             return true;
+        }
+
+        void OnStep(const PhysicsStepListenerContext&) override
+        {
+            // AA2Edit 0x6421d0 uses damping as a velocity gain and caps impulse at |k * error| * dt.
+            // Jolt converts force limits to impulses using its own substep duration.
+            constexpr float original_iterations = 10;
+            using axis = SixDOFConstraint::EAxis;
+            for (const auto& joint : constraints)
+            {
+                if (!joint->IsActive())
+                    continue;
+
+                Vec3 velocity = Vec3::sZero();
+                Vec3 angular_velocity = Vec3::sZero();
+                Vec3 displacement;
+                Vec3 angles;
+                bool linear = false;
+                bool angular = false;
+                for (int index = 0; index < axis::Num; ++index)
+                {
+                    auto motor = static_cast<axis>(index);
+                    if (joint->GetMotorState(motor) != EMotorState::Velocity)
+                        continue;
+
+                    auto& settings = joint->GetMotorSettings(motor);
+                    const auto& spring = settings.mSpringSettings;
+                    float gain = spring.mDamping * (original_step_rate / original_iterations);
+                    if (index < axis::RotationX)
+                    {
+                        if (!linear)
+                        {
+                            auto parent = joint->GetBody1()->GetCenterOfMassTransform() * joint->GetConstraintToBody1Matrix();
+                            auto child = joint->GetBody2()->GetCenterOfMassTransform() * joint->GetConstraintToBody2Matrix().GetTranslation();
+                            displacement = parent.Multiply3x3Transposed(Vec3(child - parent.GetTranslation()));
+                            linear = true;
+                        }
+
+                        float force = -displacement[index] * spring.mStiffness;
+                        velocity.SetComponent(index, force * gain);
+                        settings.SetForceLimit(std::abs(force));
+                    }
+                    else
+                    {
+                        if (!angular)
+                        {
+                            angles = joint->GetRotationInConstraintSpace().GetEulerAngles();
+                            angular = true;
+                        }
+
+                        int component = index - axis::RotationX;
+                        float torque = -angles[component] * spring.mStiffness;
+                        angular_velocity.SetComponent(component, torque * gain);
+                        settings.SetTorqueLimit(std::abs(torque));
+                    }
+                }
+
+                if (linear)
+                    joint->SetTargetVelocityCS(velocity);
+                if (angular)
+                    joint->SetTargetAngularVelocityCS(angular_velocity);
+            }
         }
 
         static Vector3 limited(Vector3 components, const Vector3& lower, const Vector3& upper)
@@ -311,8 +387,7 @@ namespace hair
             reset = false;
             origin = frame.world.origin;
             sampled = frame.frame;
-            constexpr float substeps_per_second = 120;
-            int steps = std::max(1, static_cast<int>(std::ceil(seconds * substeps_per_second - .0001f)));
+            int steps = std::max(1, static_cast<int>(std::ceil(seconds * original_step_rate - .0001f)));
             return physics.Update(seconds, steps, &scratch, &jobs) == EPhysicsUpdateError::None;
         }
 

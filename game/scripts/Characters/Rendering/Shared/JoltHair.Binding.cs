@@ -93,6 +93,8 @@ internal sealed partial class JoltHair
         var links = new List<Link>(jointCount);
         const int stackBodyLimit = 128;
         Span<int> indices = largestPart <= stackBodyLimit ? stackalloc int[largestPart] : new int[largestPart];
+        Span<Transform3D> anchors = largestPart <= stackBodyLimit ? stackalloc Transform3D[largestPart] : new Transform3D[largestPart];
+        Transform3D neck = body.GetBoneGlobalRest(body.FindBone("a01_J_Neck_03"));
         ushort groups = 0;
         ushort masks = 0;
 
@@ -115,6 +117,9 @@ internal sealed partial class JoltHair
                 }
 
                 indices[index] = bodies.Count;
+
+                // AA2 binds joints before head and length adjustments, but scales collision shapes after fitting.
+                anchors[index] = RigidTransform(neck * part.Reference[bone], definition.Local);
                 var spec = LiquidBody.Create(definition, rig.GetBoneGlobalRest(bone));
                 Motion motion = definition.Name == "A00_J_kamiBtop" && spec.Mass == 0 ? Motion.BackAnchor : Motion.None;
 
@@ -141,8 +146,6 @@ internal sealed partial class JoltHair
                 bones.Add(new BoneBinding(rig.Handle, bone, motion, definition.Local, definition.Gravity, definition.RevisionLower, definition.RevisionUpper, definition.PositionLower, definition.PositionUpper));
             }
 
-            ReadOnlySpan<LiquidBody> boundBodies = CollectionsMarshal.AsSpan(bodies);
-
             foreach (BpsJoint joint in model.Joints)
             {
                 if (joint.Type != SupportedJointType)
@@ -151,8 +154,13 @@ internal sealed partial class JoltHair
                 int first = indices[joint.BodyAIndex];
                 int second = indices[joint.BodyBIndex];
 
-                if (first >= 0 && second >= 0)
-                    links.Add(Link.Create(joint, boundBodies, first, second));
+                if (first < 0 || second < 0)
+                    continue;
+
+                Link link = Link.Create(joint, anchors[joint.BodyAIndex].Inverse() * anchors[joint.BodyBIndex], first, second);
+
+                // AA2Edit 0x64fa70 extracts the opposite signed angles from the relative joint basis.
+                links.Add(link with { AngularLower = -joint.AngularUpper, AngularUpper = -joint.AngularLower });
             }
         }
 

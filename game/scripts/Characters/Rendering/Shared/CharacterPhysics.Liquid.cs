@@ -189,7 +189,12 @@ internal partial class CharacterPhysics
     {
         internal static Link Create(BpsJoint joint, ReadOnlySpan<LiquidBody> bodies, int first, int second)
         {
-            Transform3D parent = bodies[first].Rest.Transform.AffineInverse() * bodies[second].Rest.Transform * joint.Local;
+            return Create(joint, bodies[first].Rest.Transform.AffineInverse() * bodies[second].Rest.Transform, first, second);
+        }
+
+        internal static Link Create(BpsJoint joint, Transform3D relative, int first, int second)
+        {
+            Transform3D parent = relative * joint.Local;
 
             if (joint.ParentBasis is { } basis)
                 parent.Basis = basis;

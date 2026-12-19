@@ -44,12 +44,26 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         return false;
     }
 
-    internal void Attach(CharacterSkeleton rig, BpsModel physics)
+    internal void Attach(CharacterSkeleton rig, BpsModel physics, XxFrame root)
     {
-        var part = new HairLockModifier { Simulation = this, Rig = rig, Physics = physics };
+        var reference = new Transform3D[rig.GetBoneCount()];
+        Capture(root, Transform3D.Identity, true);
+        var part = new HairLockModifier { Simulation = this, Rig = rig, Physics = physics, Reference = reference };
         _parts.Add(part);
         rig.AddChild(part);
         Refit();
+
+        void Capture(XxFrame frame, Transform3D parent, bool isRoot)
+        {
+            Transform3D transform = isRoot && !frame.AauTransformParent ? parent : parent * frame.Transform;
+            int bone = rig.FindBone(frame.Name);
+
+            if (bone >= 0 && reference[bone] == default)
+                reference[bone] = transform;
+
+            foreach (XxFrame child in frame.Children)
+                Capture(child, transform, isRoot && frame.AauTransformParent);
+        }
     }
 
     internal void Detach(CharacterSkeleton rig)
@@ -135,6 +149,7 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
 internal sealed partial class HairLockModifier : Node
 {
     internal BpsModel Physics = null!;
+    internal Transform3D[] Reference = null!;
     internal CharacterSkeleton Rig = null!;
     internal JoltHair Simulation = null!;
     internal ulong Version;

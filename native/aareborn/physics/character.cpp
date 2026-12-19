@@ -16,6 +16,7 @@
 #include "deformation.h"
 #include "garment_gpu.h"
 #include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Physics/PhysicsStepListener.h>
 #include <Jolt/Physics/Constraints/ConstraintPart/SpringPart.h>
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
