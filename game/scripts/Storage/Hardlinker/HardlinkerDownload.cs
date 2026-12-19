@@ -8,6 +8,7 @@ internal enum TransferPhase
 {
     Idle,
     Checking,
+    Available,
     Downloading,
     Waiting,
     Cancelling,
@@ -29,41 +30,72 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
 
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri("https://cdn-hardlinker.aa2d.net/"), MaxResponseContentBufferSize = MaxListBytes };
 
-    private byte[]? _listing;
-
-    private volatile TransferStatus _status = new(TransferPhase.Checking, "Checking textures…");
+    private readonly List<Texture> _updates = [];
+    private int _count;
+    private long _required;
+    private volatile TransferStatus _status = new(TransferPhase.Checking, "Reading the texture list…");
     internal TransferStatus Status => _status;
 
-    internal async Task<string> Inspect(CancellationToken cancellation)
+    private async Task Check(CancellationToken cancellation)
     {
-        byte[] listing = await Client.GetByteArrayAsync("filelist.json", cancellation);
-        using var document = JsonDocument.Parse(listing);
+        using var document = JsonDocument.Parse(await Client.GetByteArrayAsync("filelist.json", cancellation));
         JsonElement rows = document.RootElement.GetProperty("files");
+        _count = rows.GetArrayLength();
+
+        if (_count == 0)
+            throw new InvalidDataException("Empty texture list.");
+
         string root = Path.Combine(files.DataDirectory, "texture", "harderlinker");
-        bool exists = files.DirectoryExists(root);
-        var found = 0;
-        long missing = 0;
+        HashSet<string> seen = new(_count, StringComparer.OrdinalIgnoreCase);
+        Span<byte> checksum = stackalloc byte[MD5.HashSizeInBytes];
+        var checkedCount = 0;
 
         foreach (JsonElement row in rows.EnumerateArray())
         {
             cancellation.ThrowIfCancellationRequested();
             Texture texture = ParseTexture(row, root);
 
-            if (exists && files.FileExists(texture.Path))
-                found++;
-            else
-                missing = checked(missing + texture.Size);
+            if (!seen.Add(texture.Relative))
+                throw new InvalidDataException("Duplicate texture path.");
+
+            if (!Matches(texture, checksum))
+            {
+                _updates.Add(texture);
+                _required = checked(_required + texture.Size);
+            }
+
+            checkedCount++;
+
+            if (checkedCount % 128 == 0)
+                _status = new TransferStatus(TransferPhase.Checking, $"{checkedCount:N0} of {_count:N0} textures", 100 * checkedCount / _count);
         }
 
-        _listing = listing;
-
-        return $"{found:N0} of {rows.GetArrayLength():N0} textures found\nMissing files   {missing / BytesPerMiB:N1} MiB";
+        cancellation.ThrowIfCancellationRequested();
+        _status = _updates.Count == 0 ? new TransferStatus(TransferPhase.Complete, $"{_count:N0} textures verified", 100) : new TransferStatus(TransferPhase.Available, $"{_updates.Count:N0} of {_count:N0} textures  •  {_required / BytesPerMiB:N1} MiB");
     }
 
-    internal async Task Run(CancellationToken cancellation)
+    internal TransferStatus Start(CancellationToken cancellation)
+    {
+        if (_status.Phase == TransferPhase.Available)
+            _status = new TransferStatus(TransferPhase.Downloading, "Preparing download…");
+
+        TransferStatus started = _status;
+        _ = Task.Run(() => Run(cancellation));
+
+        return started;
+    }
+
+    private async Task Run(CancellationToken cancellation)
     {
         try
         {
+            if (_status.Phase == TransferPhase.Checking)
+            {
+                await Check(cancellation);
+
+                return;
+            }
+
             byte[] map = await Client.GetByteArrayAsync("pathmap.json", cancellation);
 
             if (map.Length > HardlinkerMap.MaxMapBytes)
@@ -75,57 +107,22 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
             }
 
             string root = DirectoryUnder(DirectoryUnder(files.DataDirectory, "texture"), "harderlinker");
-            List<Texture> missing = [];
-            var count = 0;
-            long required = 0;
-
-            using (var document = JsonDocument.Parse(_listing ?? await Client.GetByteArrayAsync("filelist.json", cancellation)))
-            {
-                JsonElement rows = document.RootElement.GetProperty("files");
-                HashSet<string> seen = new(rows.GetArrayLength(), StringComparer.OrdinalIgnoreCase);
-                HashSet<string> folders = new(StringComparer.Ordinal);
-                Span<byte> checksum = stackalloc byte[MD5.HashSizeInBytes];
-
-                foreach (JsonElement row in rows.EnumerateArray())
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    Texture texture = ParseTexture(row, root);
-
-                    if (!seen.Add(texture.Relative))
-                        throw new InvalidDataException("Duplicate texture path.");
-
-                    string folder = Path.GetDirectoryName(texture.Path)!;
-
-                    if (folders.Add(folder))
-                        DirectoryUnder(root, Path.GetFileName(folder));
-
-                    CheckLink(texture.Path);
-
-                    if (!Matches(texture, checksum))
-                    {
-                        missing.Add(texture);
-                        required = checked(required + texture.Size);
-                    }
-
-                    count++;
-
-                    if (count % 128 == 0)
-                        _status = new TransferStatus(TransferPhase.Checking, $"Checking {count:N0} of {rows.GetArrayLength():N0} textures");
-                }
-            }
-
-            if (count == 0)
-                throw new InvalidDataException("Empty texture list.");
-
-            int installed = count - missing.Count;
+            HashSet<string> folders = new(StringComparer.Ordinal);
+            int installed = _count - _updates.Count;
             long received = 0;
             var buffer = new byte[BufferSize];
 
-            foreach (Texture texture in missing)
+            foreach (Texture texture in _updates)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var percent = (int)(100d * received / required);
-                _status = new TransferStatus(TransferPhase.Downloading, $"{installed:N0} / {count:N0} textures  •  {received / BytesPerMiB:N1} / {required / BytesPerMiB:N1} MiB", percent);
+                string folder = Path.GetDirectoryName(texture.Path)!;
+
+                if (folders.Add(folder))
+                    DirectoryUnder(root, Path.GetFileName(folder));
+
+                CheckLink(texture.Path);
+                var percent = (int)(100d * received / _required);
+                _status = new TransferStatus(TransferPhase.Downloading, $"{installed:N0} / {_count:N0} textures  •  {received / BytesPerMiB:N1} / {_required / BytesPerMiB:N1} MiB", percent);
                 await Download(texture, buffer, cancellation);
                 received += texture.Size;
                 installed++;
@@ -151,11 +148,11 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
                 throw;
             }
 
-            _status = new TransferStatus(TransferPhase.Complete, $"{count:N0} textures installed", 100);
+            _status = new TransferStatus(TransferPhase.Complete, $"{_count:N0} textures installed", 100);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            _status = new TransferStatus(TransferPhase.Cancelled, "Download cancelled");
+            _status = new TransferStatus(TransferPhase.Cancelled, "Operation cancelled");
         }
         catch (Exception error)
         {

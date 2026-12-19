@@ -8,7 +8,7 @@ class TransferJob : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         setNotification(params, TransferService.ID, TransferService.notification(this, "Checking textures…", -1), JOB_END_NOTIFICATION_POLICY_REMOVE)
-        transfer = TransferService.start(this, params.extras.getString(TransferService.TREE)!!) { jobFinished(params, false) }
+        transfer = TransferService.start(this, params.extras.getString(TransferService.TREE)!!, params.extras.getBoolean(TransferService.DOWNLOAD)) { jobFinished(params, false) }
 
         return true
     }

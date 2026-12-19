@@ -16,7 +16,6 @@ internal partial class HardlinkerScreen : ColorRect
     private CancellationTokenSource? _cancellation;
     private HardlinkerDownload? _download;
     private double _elapsed;
-    private CancellationTokenSource? _inspection;
     private bool _quitOnBack;
     private TransferStatus _state = new(TransferPhase.Idle, "");
     internal event Action? Closed;
@@ -67,70 +66,13 @@ internal partial class HardlinkerScreen : ColorRect
         buttons.AddChild(_back);
         buttons.AddSpacer(false);
         buttons.AddChild(_action);
-        _back.Pressed += Back;
+        _back.Pressed += BackOrCancel;
         _action.Pressed += Activate;
 
         if (OS.HasFeature("android") && AndroidStatus() is { Active: true } saved)
-        {
             Display(saved);
-        }
         else
-        {
-            bool present = Assets.Files.DirectoryExists(Path.Combine(Assets.DataDirectory, "texture", "harderlinker"));
-            Display(new TransferStatus(TransferPhase.Idle, ""));
-            _action.Text = present ? "Check for Updates" : "Download & Install";
-            Inspect(present);
-        }
-
-        if (!_action.Disabled)
-            _action.GrabFocus();
-    }
-
-    private async void Inspect(bool present)
-    {
-        HardlinkerDownload? download = OS.HasFeature("android") ? null : new HardlinkerDownload(Assets.Files);
-        using var inspection = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        _inspection = inspection;
-
-        try
-        {
-            string summary = download is null ? await Task.Run(InspectAndroid) : await Task.Run(() => download.Inspect(inspection.Token));
-
-            if (_inspection == inspection)
-            {
-                _status.Text = present ? "Ready to check for updates" : "Ready to install";
-                _progress.Hide();
-                _detail.Text = summary;
-                _download = download;
-            }
-        }
-        catch (Exception)
-        {
-            if (_inspection == inspection)
-            {
-                _progress.Hide();
-                _status.Text = "Texture list unavailable";
-                _detail.Text = "You can retry when online.";
-            }
-        }
-        finally
-        {
-            _inspection = null;
-        }
-    }
-
-    private static string InspectAndroid()
-    {
-        using JavaClass service = JavaClassWrapper.Wrap(Service);
-        using GodotObject activity = Engine.GetSingleton("AndroidRuntime").Call("getActivity").AsGodotObject();
-
-        return service.Call("inspect", activity, Assets.Files.Identity).AsString();
-    }
-
-    private void StopInspection()
-    {
-        _inspection?.Cancel();
-        _inspection = null;
+            Display(new TransferStatus(TransferPhase.Idle, "Check for missing or outdated textures."));
     }
 
     private static StyleBoxFlat Box(Color fill, Color? border = null)
@@ -154,7 +96,13 @@ internal partial class HardlinkerScreen : ColorRect
     {
         GetWindow().GoBackRequested -= Back;
         GetTree().QuitOnGoBack = _quitOnBack;
-        StopInspection();
+
+        if (_state.Phase == TransferPhase.Available && OS.HasFeature("android"))
+        {
+            using JavaClass service = JavaClassWrapper.Wrap(Service);
+            service.Call("discard");
+        }
+
         _cancellation?.Cancel();
         _cancellation?.Dispose();
     }
@@ -174,34 +122,35 @@ internal partial class HardlinkerScreen : ColorRect
             Closed?.Invoke();
     }
 
-    private void Activate()
+    private void BackOrCancel()
     {
-        if (_state.Active)
+        if (!_state.Active)
         {
-            Display(new TransferStatus(TransferPhase.Cancelling, "Stopping the transfer…"));
-
-            if (_cancellation is not null)
-                _cancellation.Cancel();
-            else
-                AndroidStatus(AndroidCommand.Cancel);
+            Back();
 
             return;
         }
 
-        StopInspection();
+        Display(new TransferStatus(TransferPhase.Cancelling, "Stopping…"));
 
+        if (_cancellation is not null)
+            _cancellation.Cancel();
+        else
+            AndroidStatus(AndroidCommand.Cancel);
+    }
+
+    private void Activate()
+    {
         if (OS.HasFeature("android"))
         {
-            Display(AndroidStatus(AndroidCommand.Begin));
+            Display(AndroidStatus(_state.Phase == TransferPhase.Available ? AndroidCommand.Begin : AndroidCommand.Check));
 
             return;
         }
 
         _download ??= new HardlinkerDownload(Assets.Files);
         _cancellation = new CancellationTokenSource();
-        CancellationToken cancellation = _cancellation.Token;
-        Display(_download.Status);
-        _ = Task.Run(() => _download.Run(cancellation));
+        Display(_download.Start(_cancellation.Token));
     }
 
     internal static TransferStatus AndroidStatus(AndroidCommand command = AndroidCommand.Progress)
@@ -209,14 +158,29 @@ internal partial class HardlinkerScreen : ColorRect
         using JavaClass service = JavaClassWrapper.Wrap(Service);
         using GodotObject activity = Engine.GetSingleton("AndroidRuntime").Call("getActivity").AsGodotObject();
 
-        if (command == AndroidCommand.Cancel)
+        string reply;
+
+        switch (command)
         {
-            service.Call("cancel", activity);
+            case AndroidCommand.Check:
+                reply = service.Call("check", activity, Assets.Files.Identity).AsString();
 
-            return new TransferStatus(TransferPhase.Cancelling, "");
+                break;
+            case AndroidCommand.Begin:
+                reply = service.Call("begin", activity, Assets.Files.Identity).AsString();
+
+                break;
+            case AndroidCommand.Progress:
+                reply = service.Call("progress", activity, Assets.Files.Identity).AsString();
+
+                break;
+            case AndroidCommand.Cancel:
+                service.Call("cancel", activity);
+
+                return new TransferStatus(TransferPhase.Cancelling, "");
+            default:
+                throw new ArgumentOutOfRangeException(nameof(command));
         }
-
-        string reply = service.Call(command == AndroidCommand.Begin ? "begin" : "progress", activity, Assets.Files.Identity).AsString();
 
         if (string.IsNullOrEmpty(reply))
             return new TransferStatus(TransferPhase.Idle, "");
@@ -248,18 +212,24 @@ internal partial class HardlinkerScreen : ColorRect
         {
             _cancellation?.Dispose();
             _cancellation = null;
-            _download = null;
-            Assets.Instance.ReloadHardlinker();
+
+            if (next.Phase != TransferPhase.Available)
+                _download = null;
+
+            if (_state.Phase != TransferPhase.Checking && next.Phase != TransferPhase.Available)
+                Assets.Instance.ReloadHardlinker();
         }
 
         _state = next;
         SetProcess(next.Active);
-        _back.Disabled = next.Active;
-        _action.Disabled = next.Phase == TransferPhase.Cancelling;
+        _back.Text = next.Active ? "Cancel" : "Back";
+        _back.Disabled = next.Phase == TransferPhase.Cancelling;
+        _action.Disabled = next.Active;
 
         _status.Text = next.Phase switch
         {
-            TransferPhase.Idle => "Reading the texture list…",
+            TransferPhase.Idle => "Ready to check for updates",
+            TransferPhase.Available => "Updates available",
             TransferPhase.Checking => "Checking files",
             TransferPhase.Downloading => "Downloading textures",
             TransferPhase.Waiting => "Waiting to resume",
@@ -270,19 +240,26 @@ internal partial class HardlinkerScreen : ColorRect
             _ => throw new ArgumentOutOfRangeException(nameof(next))
         };
 
-        _detail.Text = next.Message;
-        _progress.Visible = next.Active || next.Phase == TransferPhase.Idle;
+        _detail.Text = next.Phase == TransferPhase.Available ? $"{next.Message}\nDownloading replaces modified textures." : next.Message;
+        _progress.Visible = next.Active;
         _progress.Indeterminate = next.Percent < 0;
         _progress.Value = Math.Max(next.Percent, 0);
-        _action.Text = next.Active ? "Cancel Download" : next.Phase == TransferPhase.Complete ? "Check for Updates" : "Retry";
 
-        if (!next.Active && next.Phase != TransferPhase.Idle && GetViewport().GuiGetFocusOwner() is null)
+        if (!next.Active)
+        {
+            _action.Text = next.Phase == TransferPhase.Available ? "Download Updates" : "Check for Updates";
             _action.GrabFocus();
+        }
+        else if (!_back.Disabled && GetViewport().GuiGetFocusOwner() is null)
+        {
+            _back.GrabFocus();
+        }
     }
 
     internal enum AndroidCommand
     {
         Progress,
+        Check,
         Begin,
         Cancel
     }

@@ -114,16 +114,25 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
             throw IOException("Cannot remove temporary file.")
     }
 
-    private class Texture(val directory: Folder, row: JSONObject, val path: String, val name: String) {
+    internal class Texture(row: JSONObject, val path: String, val folder: String, val name: String) {
         val size = row.getLong("size")
         val hash = row.getString("md5")
-        val original: Entry?
 
         init {
             if (size <= 0 || !checksum.matches(hash))
                 throw IOException("Invalid texture metadata.")
+        }
+    }
 
-            original = directory.recover(name)
+    internal class Updates(val count: Int) {
+        val missing = ArrayList<Texture>()
+        var required = 0L
+
+        fun status(): String {
+            if (missing.isEmpty())
+                return "${Phase.COMPLETE}|$count textures verified"
+
+            return String.format(Locale.US, "%s|%,d of %,d textures  •  %,.1f MiB", Phase.AVAILABLE, missing.size, count, required.toDouble() / MIB)
         }
     }
 
@@ -139,35 +148,44 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         return files
     }
 
-    fun inspect(): String {
+    fun checkUpdates(): Updates {
         val files = manifest()
+        transfer.check()
         val pack = root().existing("data")?.existing("texture")?.existing("harderlinker")
-        var found = 0
-        var missing = 0L
-        var folder = ""
-        var directory: Folder? = null
-        for (index in 0 until files.length()) {
+        val folders = TreeMap<String, Folder>(String.CASE_INSENSITIVE_ORDER)
+        val seen = TreeSet<String>(String.CASE_INSENSITIVE_ORDER)
+        val updates = Updates(files.length())
+        for (index in 0 until updates.count) {
+            transfer.check()
             val row = files.getJSONObject(index)
             val path = row.getString("path")
-            if (!texturePath.matches(path))
+            if (!texturePath.matches(path) || !seen.add(path))
                 throw IOException("Invalid texture path.")
 
             val slash = path.indexOf('/')
-            if (pack != null && (folder.length != slash || !path.startsWith(folder))) {
-                folder = path.substring(0, slash)
+            val folder = path.substring(0, slash)
+            val name = path.substring(slash + 1)
+            val texture = Texture(row, path, folder, name)
+            var directory = folders[folder]
+            if (directory == null && pack != null) {
                 directory = pack.existing(folder)
+                if (directory != null)
+                    folders[folder] = directory
             }
 
-            if (directory?.children?.containsKey(path.substring(slash + 1)) == true)
-                found++
-            else
-                missing += row.getLong("size")
+            if (!matches(texture, directory?.children?.get(name))) {
+                updates.required = Math.addExact(updates.required, texture.size)
+                updates.missing.add(texture)
+            }
+
+            if (index % 32 == 0)
+                transfer.report(Phase.CHECKING, "${index + 1} of ${updates.count} textures", (index + 1) * 100 / updates.count)
         }
 
-        return String.format(Locale.US, "%,d of %,d textures found\nMissing files   %,.1f MiB", found, files.length(), missing.toDouble() / MIB)
+        return updates
     }
 
-    fun sync(): String {
+    fun sync(updates: Updates): String {
         val mapping = download(MAP, MIB)!!
         val slots = JSONArray(mapping.decodeToString())
         if (slots.length() == 0)
@@ -179,46 +197,24 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
                 throw IOException("Invalid path map.")
         }
 
-        val files = manifest()
         transfer.check()
         val root = root()
         val textures = root.directory("data").directory("texture").directory("harderlinker")
         val folders = TreeMap<String, Folder>(String.CASE_INSENSITIVE_ORDER)
-        val seen = TreeSet<String>(String.CASE_INSENSITIVE_ORDER)
-        val missing = ArrayList<Texture>()
-        var required = 0L
-        for (index in 0 until files.length()) {
-            transfer.check()
-            val row = files.getJSONObject(index)
-            val path = row.getString("path")
-            if (!texturePath.matches(path) || !seen.add(path))
-                throw IOException("Invalid texture path.")
-
-            val slash = path.indexOf('/')
-            val folder = path.substring(0, slash)
-            val directory = folders.getOrPut(folder) { textures.directory(folder) }
-            val texture = Texture(directory, row, path, path.substring(slash + 1))
-            if (!matches(texture)) {
-                required = Math.addExact(required, texture.size)
-                missing.add(texture)
-            }
-
-            if (index % 32 == 0)
-                transfer.report(Phase.CHECKING, "Checking ${index + 1} of ${files.length()}")
-        }
-
         var received = 0L
-        var installed = files.length() - missing.size
-        for (texture in missing) {
-            transfer.report(Phase.DOWNLOADING, "$installed / ${files.length()} textures • ${received / MIB} / ${required / MIB} MiB", (received * 100 / required).toInt())
-            val part = texture.directory.create("application/octet-stream", texture.name + PART)
+        var installed = updates.count - updates.missing.size
+        for (texture in updates.missing) {
+            transfer.report(Phase.DOWNLOADING, "$installed / ${updates.count} textures • ${received / MIB} / ${updates.required / MIB} MiB", (received * 100 / updates.required).toInt())
+            val directory = folders.getOrPut(texture.folder) { textures.directory(texture.folder) }
+            val original = directory.recover(texture.name)
+            val part = directory.create("application/octet-stream", texture.name + PART)
             try {
                 download(texture.path, texture.size, part)
                 if (!matchesHash(texture))
                     throw IOException("Checksum failed for ${texture.name}")
 
                 transfer.check()
-                texture.directory.publish(texture.name, texture.original, part)
+                directory.publish(texture.name, original, part)
             } catch (error: Exception) {
                 delete(part)
                 throw error
@@ -239,9 +235,8 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         return "$installed textures installed"
     }
 
-    private fun matches(texture: Texture): Boolean {
-        val original = texture.original ?: return false
-        if (original.size != texture.size)
+    private fun matches(texture: Texture, original: Entry?): Boolean {
+        if (original == null || original.size != texture.size)
             return false
 
         digest.reset()

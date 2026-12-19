@@ -27,18 +27,20 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class Phase {
-    CHECKING, DOWNLOADING, WAITING, CANCELLING, COMPLETE, CANCELLED, FAILED
+    CHECKING, AVAILABLE, DOWNLOADING, WAITING, CANCELLING, COMPLETE, CANCELLED, FAILED
 }
 
 class TransferService : Service() {
     companion object {
         internal const val ID = 7842
         internal const val TREE = "tree"
+        internal const val DOWNLOAD = "download"
+        private var pending: TextureSync.Updates? = null
         private const val CHANNEL = "hardlinker"
         private const val STATUS = "status"
         private const val UPDATE_MS = 500L
         private val waiting = "${Phase.WAITING}|Waiting for Android"
-        private val cancelledStatus = "${Phase.CANCELLED}|Download cancelled"
+        private val cancelledStatus = "${Phase.CANCELLED}|Operation cancelled"
         private val main = Handler(Looper.getMainLooper())
         // A replacement job must wait for the old writer to close its partial file.
         private val worker = Executors.newSingleThreadExecutor()
@@ -55,12 +57,9 @@ class TransferService : Service() {
         }
 
         @JvmStatic
-        fun inspect(activity: Activity, tree: String): String {
-            return try {
-                TextureSync(Transfer(activity.applicationContext, tree)).inspect()
-            } catch (error: Exception) {
-                "Could not check textures. ${error.message}"
-            }
+        @Synchronized
+        fun discard() {
+            pending = null
         }
 
         @JvmStatic
@@ -80,8 +79,17 @@ class TransferService : Service() {
         }
 
         @JvmStatic
-        @Synchronized
+        fun check(activity: Activity, tree: String): String {
+            return schedule(activity, tree, false)
+        }
+
+        @JvmStatic
         fun begin(activity: Activity, tree: String): String {
+            return schedule(activity, tree, true)
+        }
+
+        @Synchronized
+        private fun schedule(activity: Activity, tree: String, download: Boolean): String {
             val running = current
             if (running != null)
                 return if (running.tree == tree) status else "${Phase.FAILED}|Another installation is downloading."
@@ -90,6 +98,9 @@ class TransferService : Service() {
                 activity.runOnUiThread { activity.requestPermissions(arrayOf(POST_NOTIFICATIONS), ID) }
             }
 
+            if (!download || installation != tree)
+                pending = null
+
             installation = tree
             status = waiting
             prefs(activity).edit().putString(TREE, tree).remove(STATUS).apply()
@@ -97,6 +108,7 @@ class TransferService : Service() {
                 if (Build.VERSION.SDK_INT >= 34) {
                     val extras = PersistableBundle()
                     extras.putString(TREE, tree)
+                    extras.putBoolean(DOWNLOAD, download)
                     val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
                     val job = JobInfo.Builder(ID, ComponentName(activity, TransferJob::class.java))
                         .setUserInitiated(true)
@@ -105,7 +117,7 @@ class TransferService : Service() {
                     if (activity.getSystemService(JobScheduler::class.java)?.schedule(job) != JobScheduler.RESULT_SUCCESS)
                         status = "${Phase.FAILED}|Android could not schedule the download."
                 } else {
-                    val intent = Intent(activity, TransferService::class.java).putExtra(TREE, tree)
+                    val intent = Intent(activity, TransferService::class.java).putExtra(TREE, tree).putExtra(DOWNLOAD, download)
                     if (Build.VERSION.SDK_INT >= 26)
                         activity.startForegroundService(intent)
                     else
@@ -142,11 +154,15 @@ class TransferService : Service() {
         }
 
         @Synchronized
-        internal fun start(owner: Service, tree: String, finished: () -> Unit): Transfer {
-            val transfer = Transfer(owner, tree)
+        internal fun start(owner: Service, tree: String, download: Boolean, finished: () -> Unit): Transfer {
+            val transfer = Transfer(owner, tree, download)
+            if (download && tree == installation)
+                transfer.updates = pending
+
+            pending = null
             installation = tree
             current = transfer
-            status = "${Phase.CHECKING}|Checking textures…"
+            status = if (transfer.updates == null) "${Phase.CHECKING}|Checking textures…" else "${Phase.DOWNLOADING}|Preparing download…"
             worker.execute { transfer.execute(finished) }
 
             return transfer
@@ -158,6 +174,9 @@ class TransferService : Service() {
                 return
 
             current = null
+            if (!transfer.download && !transfer.cancelled.get() && transfer.updates?.missing?.isNotEmpty() == true)
+                pending = transfer.updates
+
             status = if (transfer.cancelled.get()) cancelledStatus else outcome
             prefs(transfer.owner).edit().putString(STATUS, status).apply()
             finished()
@@ -187,7 +206,7 @@ class TransferService : Service() {
             }
 
             val cancel = PendingIntent.getBroadcast(context, ID, Intent(context, Cancel::class.java), PendingIntent.FLAG_IMMUTABLE)
-            return builder.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Hardlinker")
+            return builder.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Updating Hardlinker")
                 .setContentText(message).setProgress(100, percent.coerceAtLeast(0), percent < 0).setOngoing(true)
                 .addAction(Notification.Action.Builder(null, "Cancel", cancel).build()).build()
         }
@@ -199,7 +218,8 @@ class TransferService : Service() {
         }
     }
 
-    internal class Transfer(val owner: Context, val tree: String) {
+    internal class Transfer(val owner: Context, val tree: String, val download: Boolean) {
+        var updates: TextureSync.Updates? = null
         val cancelled = AtomicBoolean()
         private var lastUpdate = 0L
         private var lastPhase: Phase? = null
@@ -224,7 +244,15 @@ class TransferService : Service() {
 
         fun execute(finished: () -> Unit) {
             val outcome = try {
-                "${Phase.COMPLETE}|${TextureSync(this).sync()}"
+                val sync = TextureSync(this)
+                val checked = updates ?: sync.checkUpdates()
+                check()
+                if (download) {
+                    "${Phase.COMPLETE}|${sync.sync(checked)}"
+                } else {
+                    updates = checked
+                    checked.status()
+                }
             } catch (stopped: InterruptedException) {
                 cancelledStatus
             } catch (error: Exception) {
@@ -237,7 +265,7 @@ class TransferService : Service() {
 
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         startForeground(ID, notification(this, "Checking textures…", -1))
-        start(this, intent.getStringExtra(TREE)!!) { stopSelf(startId) }
+        start(this, intent.getStringExtra(TREE)!!, intent.getBooleanExtra(DOWNLOAD, false)) { stopSelf(startId) }
 
         return START_REDELIVER_INTENT
     }
