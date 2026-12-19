@@ -5,13 +5,15 @@ using Godot;
 namespace AAReborn.Content.Original;
 
 [Flags]
-internal enum GluteAnimationSides
+internal enum AnimationSides
 {
     None = 0,
     Left = 1,
     Right = 2,
     Both = Left | Right
 }
+
+internal readonly record struct BodyAnimation(AnimationSides Chest, AnimationSides Glutes);
 
 internal enum EncounterEndingOption
 {
@@ -27,6 +29,7 @@ internal sealed record EncounterStyle
     private const int PrimaryPartsColumn = 3;
     private const int SecondaryPartsColumn = 4;
     private const int PrimaryGenderColumn = 5;
+    private const int ChestAnimationColumn = 6;
     private const int GluteAnimationColumn = 7;
     private const int FirstPreferenceColumn = 12;
     private const int PreferenceCount = 10;
@@ -155,21 +158,25 @@ internal sealed record EncounterStyle
 
     internal string Parts(bool primary) => Fields[primary ? PrimaryPartsColumn : SecondaryPartsColumn];
 
-    internal GluteAnimationSides ReadGluteAnimationSides(bool primary)
+    internal BodyAnimation ReadBodyAnimation(bool primary)
     {
-        string field = Fields[GluteAnimationColumn];
+        return new BodyAnimation(ReadAnimationSides(Fields[ChestAnimationColumn], primary), ReadAnimationSides(Fields[GluteAnimationColumn], primary));
+    }
+
+    private static AnimationSides ReadAnimationSides(string field, bool primary)
+    {
         int roleIndex = field.IndexOf(primary ? 'S' : 'U');
 
         if (roleIndex < 0 || roleIndex + 1 >= field.Length)
-            return GluteAnimationSides.None;
+            return AnimationSides.None;
 
         // The position loader at 0x477340 maps the character following each role to the two sides.
         return field[roleIndex + 1] switch
         {
-            'L' => GluteAnimationSides.Left,
-            'R' => GluteAnimationSides.Right,
-            'W' => GluteAnimationSides.Both,
-            _ => GluteAnimationSides.None
+            'L' => AnimationSides.Left,
+            'R' => AnimationSides.Right,
+            'W' => AnimationSides.Both,
+            _ => AnimationSides.None
         };
     }
 

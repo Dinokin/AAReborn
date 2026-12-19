@@ -116,7 +116,7 @@ internal sealed partial class JoltHair
 
                 indices[index] = bodies.Count;
                 var spec = LiquidBody.Create(definition, rig.GetBoneGlobalRest(bone));
-                Motion motion = Motion.None;
+                Motion motion = definition.Name == "A00_J_kamiBtop" && spec.Mass == 0 ? Motion.BackAnchor : Motion.None;
 
                 if (spec.Mass > 0)
                 {
@@ -171,7 +171,8 @@ internal sealed partial class JoltHair
                     continue;
 
                 bodies.Add(LiquidBody.Create(definition, body.GetBoneGlobalRest(bone)) with { Mass = 0 });
-                bones.Add(new BoneBinding(body.Handle, bone, Motion.None, definition.Local, 0, default, default, default, default));
+                Motion collider = definition.Name == "a01_J_Kosi_010" && definition.Shape == BpsShape.Capsule ? Motion.Hip : Motion.None;
+                bones.Add(new BoneBinding(body.Handle, bone, collider, definition.Local, 0, default, default, default, default));
             }
 
         fixed (LiquidBody* shapes = CollectionsMarshal.AsSpan(bodies))
@@ -203,7 +204,9 @@ internal sealed partial class JoltHair
         Write = 1,
         Translate = 2,
         LocalGravity = 4,
-        Revise = 8
+        Revise = 8,
+        BackAnchor = 16,
+        Hip = 32
     }
 
     private readonly record struct BoneBinding(ulong Rig, int Bone, Motion Motion, Transform3D Local, float Gravity, Vector3 AngleMin, Vector3 AngleMax, Vector3 PositionMin, Vector3 PositionMax);

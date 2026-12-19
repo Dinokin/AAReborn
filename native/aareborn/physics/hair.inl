@@ -11,7 +11,10 @@ namespace hair
         write = 1,
         translate = 2,
         local_gravity = 4,
-        revise = 8
+        revise = 8,
+        back_anchor = 16,
+        hip = 32,
+        tilt_on_reset = 64
     };
 
     struct bone_binding
@@ -57,6 +60,13 @@ namespace hair
         Transform3D inverse;
     };
 
+    struct initial_tilt
+    {
+        uint64_t rig;
+        int anchor;
+        float pitch;
+    };
+
     struct chains final : BroadPhaseLayerInterface, ObjectVsBroadPhaseLayerFilter, ObjectLayerPairFilter
     {
         static constexpr auto maximum_delta = .1;
@@ -64,6 +74,7 @@ namespace hair
         static constexpr auto gravity = 9.81f;
         std::vector<segment> segments;
         std::vector<int> output;
+        std::vector<initial_tilt> tilts;
         std::vector<JPH::Ref<TwoBodyConstraint>> constraints;
         PhysicsSystem physics;
         JobSystemSingleThreaded jobs {cMaxPhysicsJobs};
@@ -99,6 +110,51 @@ namespace hair
             }
         }
 
+        void fit_back_hair(const chain_input& input, int pelvis)
+        {
+            const auto& collider = input.bodies[pelvis];
+            const auto& center = collider.rest.origin;
+            for (int i = 0; i < input.count; ++i)
+            {
+                const auto& anchor = input.bones[i];
+                if (!(anchor.flags & back_anchor))
+                    continue;
+
+                const auto& root = input.bodies[i].rest.origin;
+                if (root.z >= center.z || root.y <= center.y)
+                    continue;
+
+                // A strand threaded through the pelvis on reset can settle on the wrong side.
+                for (int j = 0; j < input.count; ++j)
+                {
+                    const auto& tip = input.bodies[j].rest.origin;
+                    if (input.bones[j].rig != anchor.rig || input.bodies[j].mass <= 0 || tip.y > center.y || tip.z <= center.z || !ShouldCollide(ObjectLayer(j), ObjectLayer(pelvis)))
+                        continue;
+
+                    float fraction = (root.y - center.y) / (root.y - tip.y);
+                    if (std::abs(root.x + fraction * (tip.x - root.x) - center.x) >= collider.radius || root.z + fraction * (tip.z - root.z) <= center.z)
+                        continue;
+
+                    auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(anchor.rig));
+                    for (auto& part : segments)
+                    {
+                        if (part.binding.rig != anchor.rig || !part.body->IsDynamic())
+                            continue;
+
+                        int parent = rig->get_bone_parent(part.binding.bone);
+                        while (parent >= 0 && parent != anchor.bone)
+                            parent = rig->get_bone_parent(parent);
+
+                        if (parent == anchor.bone)
+                            part.binding.flags |= tilt_on_reset;
+                    }
+
+                    tilts.push_back({anchor.rig, anchor.bone, std::atan2(tip.z - root.z, root.y - tip.y)});
+                    break;
+                }
+            }
+        }
+
         bool bind(const chain_input& input)
         {
             if (!input.bodies || !input.bones || input.count <= 0 || uint(input.count) >= cObjectLayerInvalid || input.link_count < 0 || (input.link_count && !input.links))
@@ -107,6 +163,7 @@ namespace hair
             const uint capacity = std::max(64, input.count);
             physics.Init(capacity, 1, capacity * 8, capacity * 4, *this, *this, *this);
             auto& bodies = physics.GetBodyInterface();
+            int pelvis = -1;
             segments.reserve(input.count);
             for (auto i = 0; i < input.count; ++i)
             {
@@ -127,9 +184,14 @@ namespace hair
                 segments.push_back({bone, body, spec.group, spec.mask, Basis(Quaternion(q.x, q.y, q.z, q.w)), offset, bone.local.inverse()});
                 if (body->IsDynamic())
                     bodies.SetGravityFactor(body->GetID(), bone.flags & local_gravity ? 0.f : -bone.gravity / gravity);
+                if (bone.flags & hip)
+                    pelvis = i;
                 if (bone.flags & write)
                     output.push_back(i);
             }
+
+            if (pelvis >= 0)
+                fit_back_hair(input, pelvis);
 
             std::sort(output.begin(), output.end(), [this](int a, int b) { return segments[a].binding.bone < segments[b].binding.bone; });
             constraints.reserve(input.link_count);
@@ -192,6 +254,7 @@ namespace hair
             bool initialize = reset || frame.seconds > maximum_delta || origin.distance_squared_to(frame.world.origin) > reset_distance_squared;
             uint64_t current_rig = 0;
             AACharacterRig* rig = nullptr;
+            Transform3D initial_world;
             for (const auto& part : segments)
             {
                 const auto& bone = part.binding;
@@ -207,9 +270,22 @@ namespace hair
                     rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(current_rig));
                     if (!rig)
                         return false;
+
+                    if (initialize)
+                    {
+                        initial_world = world;
+                        for (const auto& tilt : tilts)
+                            if (tilt.rig == current_rig)
+                            {
+                                Vector3 anchor = rig->get_bone_global_pose(tilt.anchor).origin;
+                                Basis rotation(Vector3(1, 0, 0), tilt.pitch);
+                                initial_world = world * Transform3D(rotation, anchor - rotation.xform(anchor));
+                                break;
+                            }
+                    }
                 }
 
-                Transform3D pose = world * rig->get_bone_global_pose(bone.bone);
+                Transform3D pose = (initialize && (bone.flags & tilt_on_reset) ? initial_world : world) * rig->get_bone_global_pose(bone.bone);
                 if (initialize || !dynamic)
                 {
                     for (auto axis = 0; axis < 3; ++axis)

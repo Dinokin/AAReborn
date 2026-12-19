@@ -22,6 +22,8 @@ internal static partial class CharacterModel
     private const int FramePartNameOffset = 6;
     private const float ThumbnailHeadHeight = 18;
     private const int FigureCount = 3;
+    internal const string RibbonBone = "a01_J_ribon_01";
+    internal const string AlternateRibbonBone = "a01_J_ribon_n_01";
     private const int ChestFieldBytes = 8;
     private const int HairPartCount = 4;
     private const int MaximumSize = 100;
@@ -306,6 +308,7 @@ internal static partial class CharacterModel
 
         OriginalPersonality? personality = Assets.Instance.ReadCreatorPersonality(member.Personality);
         int chest = appearance[OriginalCardFields.ChestSize];
+        RibbonFit? ribbons = !male && figure < FigureCount ? RibbonFit.Create(figure, appearance) : null;
         int waist = appearance[OriginalCardFields.Waist];
         int openingClip = male && wardrobe is null ? 1 : PreviewClip(personality);
         bool editable = wardrobe is not null && poseBytes is not null;
@@ -332,6 +335,7 @@ internal static partial class CharacterModel
             {
                 Dictionary<string, Transform3D> chestAdjustedPose = pose ??= new Dictionary<string, Transform3D>(StringComparer.Ordinal);
                 ApplyChestSize(RestPose(), chestAdjustedPose, figure, chest);
+                ribbons?.Apply(RestPose(), chestAdjustedPose);
             }
 
             Dictionary<string, Transform3D> frames = FrameTransforms(skeleton.Root, Transform3D.Identity, pose: pose);
@@ -691,9 +695,13 @@ internal static partial class CharacterModel
                 return fittedChestPose;
             }
 
+            ConversationPose? playbackPose = null;
+
             ConversationPose BindConversationPose()
             {
-                return new ConversationPose(skeleton.Root, FittedChest, pose => FitWaist(pose, male, figure, waist));
+                playbackPose = new ConversationPose(skeleton.Root, FittedChest, pose => FitWaist(pose, male, figure, waist)) { Ribbons = ribbons };
+
+                return playbackPose;
             }
 
             CharacterConversationAnimation? editorAnimation = null;
@@ -917,7 +925,8 @@ internal static partial class CharacterModel
                         temporary.Free();
                     }
 
-                    bool rigChanged = changes.Head || changes.Waist || changes.ChestSize || changes.Hair || hairPartsChanged || hairLayersChanged;
+                    bool proportionsChanged = changes.Waist || changes.ChestSize || (ribbons.HasValue && updatedCardFields[OriginalCardFields.ChestHeight] != currentShape[OriginalCardFields.ChestHeight]);
+                    bool rigChanged = changes.Head || proportionsChanged || changes.Hair || hairPartsChanged || hairLayersChanged;
 
                     if (rigChanged)
                     {
@@ -935,8 +944,15 @@ internal static partial class CharacterModel
 
                         physics.RebuildForPose(() =>
                         {
-                            if (changes.Waist || changes.ChestSize)
+                            if (proportionsChanged)
                             {
+                                if (ribbons.HasValue)
+                                {
+                                    ribbons = RibbonFit.Create(figure, updatedCardFields);
+                                    if (playbackPose is not null)
+                                        playbackPose.Ribbons = ribbons;
+                                }
+
                                 CharacterSkeleton updatedBodySkeleton = bodyRig.Skeleton;
                                 int previewClipIndex = model.GetMeta("preview_clip").AsInt32();
                                 IReadOnlyDictionary<string, Transform3D> updatedBodyFrames = ReadPreviewRig(previewClipIndex);
@@ -1523,6 +1539,41 @@ internal static partial class CharacterModel
                 NativeAnimation.Attach(hair, headDelta, resetPoses);
             else if (attachment is MeshInstance3D { Skin: null } or CharacterTongue)
                 attachment.Transform = attachment.HasMeta(CreatorGlassesOffsetMetadata) ? headDelta * attachment.GetMeta(CreatorGlassesOffsetMetadata).AsTransform3D() : headDelta;
+        }
+    }
+
+    internal readonly record struct RibbonFit(Basis Regular, Basis Alternate)
+    {
+        internal static RibbonFit Create(int figure, ReadOnlySpan<byte> fields)
+        {
+            // AA2Play 0x52D710 uses separate X rotation endpoints for the two ribbon frames.
+            ReadOnlySpan<float> regularSmall = [33, 33, 45];
+            ReadOnlySpan<float> regularLarge = [-33, -33, -20];
+            ReadOnlySpan<float> alternateSmall = [25, 25, 22];
+            ReadOnlySpan<float> alternateLarge = [-30, -25, -30];
+            ReadOnlySpan<float> alternateHeight = [-20, -10, -20];
+            int size = fields[OriginalCardFields.ChestSize] - SizeMidpoint;
+            float fraction = Math.Abs(size) * HalfSizeReciprocal;
+            float height = Math.Max(0, fields[OriginalCardFields.ChestHeight] - SizeMidpoint) * HalfSizeReciprocal;
+            float regular = (size > 0 ? regularLarge[figure] : regularSmall[figure]) * fraction;
+            float alternate = (size > 0 ? alternateLarge[figure] : alternateSmall[figure]) * fraction + alternateHeight[figure] * height;
+
+            return new RibbonFit(new Basis(Vector3.Right, Mathf.DegToRad(regular)), new Basis(Vector3.Right, Mathf.DegToRad(alternate)));
+        }
+
+        internal void Apply(Dictionary<string, Transform3D> rest, Dictionary<string, Transform3D> pose)
+        {
+            Rotate(RibbonBone, Regular);
+            Rotate(AlternateRibbonBone, Alternate);
+
+            void Rotate(string name, Basis rotation)
+            {
+                if (pose.TryGetValue(name, out Transform3D local) || rest.TryGetValue(name, out local))
+                {
+                    local.Basis *= rotation;
+                    pose[name] = local;
+                }
+            }
         }
     }
 
@@ -2330,6 +2381,9 @@ internal static partial class CharacterModel
         private ulong _rigVersion;
         private int[] _trackSlots = [];
         private int _waist;
+        private int _ribbon;
+        private int _alternateRibbon;
+        internal RibbonFit? Ribbons { get; set; }
         internal NativeAnimation.Frame[] Frames { get; private set; } = [];
 
         private void Bind(ulong rigVersion, ReadOnlySpan<CharacterPose.Track> tracks)
@@ -2345,6 +2399,8 @@ internal static partial class CharacterModel
 
             _firstSample = true;
             _waist = Index(WaistBone);
+            _ribbon = Index(RibbonBone);
+            _alternateRibbon = Index(AlternateRibbonBone);
 
             _trackSlots = new int[tracks.Length];
             int nextSlot = _entries.Length;
@@ -2393,11 +2449,27 @@ internal static partial class CharacterModel
             for (var index = 0; index < sampled.Length; index++)
                 _locals[_trackSlots[index]] = sampled[index];
 
+            if (Ribbons is { } fit)
+            {
+                RotateRibbon(_ribbon, fit.Regular);
+                RotateRibbon(_alternateRibbon, fit.Alternate);
+            }
+
             _chest = fittedChest();
 
             if (_chest is not null)
                 foreach ((string bone, Transform3D pose) in _chest)
                     Override(bone, pose);
+        }
+
+        private void RotateRibbon(int index, Basis rotation)
+        {
+            if (index < 0)
+                return;
+
+            Transform3D local = _locals[index] ?? LocalTransform(_entries[index].Frame, null);
+            local.Basis *= rotation;
+            _locals[index] = local;
         }
 
         internal void SetLocal(string bone, Transform3D pose)

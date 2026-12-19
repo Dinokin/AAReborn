@@ -9,7 +9,8 @@ namespace tty
     {
         fit = 0,
         advance = 1,
-        mask = 2
+        mask = 2,
+        chest_animation = 3
     };
 
     enum class pose_mode : uint8_t
@@ -257,11 +258,26 @@ namespace tty
         }
     };
 
+    struct chest_track
+    {
+        int32_t target, lower, upper;
+    };
+
+    struct chest_binding
+    {
+        int32_t sides;
+        float weight;
+        std::array<std::array<chest_track, chest_chains>, 2> tracks;
+    };
+
+    static_assert(sizeof(chest_binding) == 104);
+
     struct state
     {
         std::vector<chain> chains;
         std::vector<spring_state> springs;
         parameters animated {};
+        chest_binding chest {};
         int mask = 0;
         double fraction = 0;
 
@@ -297,6 +313,7 @@ namespace tty
             springs.resize(chains.size());
             animated = input.animated;
             mask = input.mask;
+            chest.sides = 0;
             reset();
             for (size_t index = 0; index < chains.size(); ++index)
             {

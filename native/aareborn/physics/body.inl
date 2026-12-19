@@ -22,6 +22,58 @@ namespace tty
         return pose;
     }
 
+    bool bind_chest(state& body, const chest_binding& input, int bones)
+    {
+        if (input.sides < 0 || input.sides > 3)
+            return false;
+
+        for (size_t side = 0; side < input.tracks.size(); ++side)
+        {
+            if (!(input.sides & (1 << side)))
+                continue;
+
+            for (const auto& track : input.tracks[side])
+                if (track.target < 0 || track.lower < 0 || track.upper < 0 || track.target >= bones || track.lower >= bones || track.upper >= bones)
+                    return false;
+        }
+
+        int changed = body.chest.sides ^ input.sides;
+        for (size_t i = 0; i < body.chains.size(); ++i)
+        {
+            const auto& c = body.chains[i];
+            if (!c.side && (changed & (1 << c.mirrored)))
+                body.springs[i].reset();
+        }
+
+        body.chest = input;
+        return true;
+    }
+
+    void animate_chest(const chest_binding& chest, AACharacterRig& rig)
+    {
+        for (size_t side = 0; side < chest.tracks.size(); ++side)
+        {
+            if (!(chest.sides & (1 << side)))
+                continue;
+
+            // AA2Play 0x54F830 blends global matrices. The middle endpoint can be the output itself.
+            std::array<Transform3D, chest_chains> poses;
+            const auto& tracks = chest.tracks[side];
+            for (size_t i = 0; i < chest_chains; ++i)
+            {
+                const auto& track = tracks[i];
+                poses[i] = rig.get_bone_global_pose(track.lower).interpolate_with(rig.get_bone_global_pose(track.upper), chest.weight);
+            }
+
+            for (size_t i = 0; i < chest_chains; ++i)
+            {
+                int bone = tracks[i].target;
+                int parent = rig.get_bone_parent(bone);
+                rig.modify(bone).assign(parent < 0 ? poses[i] : rig.get_bone_global_pose(parent).affine_inverse() * poses[i]);
+            }
+        }
+    }
+
     void apply(state& body, AACharacterRig& rig, const Transform3D& world, double seconds)
     {
         constexpr double milliseconds = 1000;
@@ -40,6 +92,12 @@ namespace tty
         while (i < body.chains.size())
         {
             const auto& source = body.chains[i];
+            if (!source.side && (body.chest.sides & (1 << source.mirrored)))
+            {
+                ++i;
+                continue;
+            }
+
             auto& spring = body.springs[i];
             bool animated = body.mask & source.side;
             double dt = source.side ? glute_step : chest_step;
@@ -92,6 +150,9 @@ namespace tty
 
             i = end;
         }
+
+        if (body.chest.sides && seconds == 0)
+            animate_chest(body.chest, rig);
     }
 
     bool bind(character_state& character, const binding_input& input)
@@ -110,6 +171,8 @@ namespace tty
                     return false;
                 body.mask = *static_cast<const int32_t*>(input.payload);
                 return true;
+            case operation::chest_animation:
+                return input.size == sizeof(chest_binding) && bind_chest(body, *static_cast<const chest_binding*>(input.payload), rig->get_bone_count());
             case operation::advance:
             {
                 if (input.size != sizeof(tick))

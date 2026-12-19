@@ -88,7 +88,21 @@ namespace
         }
     };
 
-    JPH::Ref<surface_settings> build_surface(const surface_pattern& pattern)
+    float dress_blend(const surface_pattern& pattern)
+    {
+        if (pattern.waist_only)
+            return 0;
+
+        constexpr float short_depth = .34f;
+        constexpr float long_depth = .66f;
+        float depth = 0;
+        for (int i = 0; i < pattern.count; ++i)
+            depth = std::max(depth, -pattern.particles[i].rest.y);
+
+        return std::clamp((depth - short_depth) / (long_depth - short_depth), 0.f, 1.f);
+    }
+
+    JPH::Ref<surface_settings> build_surface(const surface_pattern& pattern, float blend)
     {
         JPH::Ref<surface_settings> surface = new surface_settings();
         surface->mInvBindMatrices.emplace_back(0, Mat44::sIdentity());
@@ -127,6 +141,16 @@ namespace
         surface_settings::VertexAttributes fabric(stretch_compliance, shear_compliance, bend_compliance);
         if (pattern.waist_only)
             fabric = surface_settings::VertexAttributes(folded_stretch, folded_shear, folded_bend);
+        else if (blend > 0)
+        {
+            constexpr float stiffness_blend = .12f;
+            constexpr float stiff_stretch = .000003f;
+            constexpr float stiff_shear = .00004f;
+            constexpr float stiff_bend = 12.f;
+            float exponent = blend * stiffness_blend;
+            fabric = surface_settings::VertexAttributes(stretch_compliance * std::pow(stiff_stretch / stretch_compliance, exponent), shear_compliance * std::pow(stiff_shear / shear_compliance, exponent), bend_compliance * std::pow(stiff_bend / bend_compliance, exponent));
+        }
+
         surface->CreateConstraints(&fabric, 1, surface_settings::EBendType::Dihedral);
         // A sliver has a much larger angular gradient than a broad fold.
         constexpr auto reference_altitude = 0.025f;
@@ -214,12 +238,27 @@ namespace
         int render_count;
         bool initial = true;
         bool folded;
+        float radial_stiffness;
+        std::vector<Float3> radial_directions;
         static constexpr auto fabric_radius = .008f;
 
         garment_simulation(const surface_pattern& pattern, const surface_pose& pose) : previous(pose), render_count(pattern.count), folded(pattern.waist_only)
         {
             auto& bodies = world.physics.GetBodyInterface();
-            SoftBodyCreationSettings settings(build_surface(pattern), RVec3::sZero(), Quat::sIdentity(), garment_layer);
+            constexpr float dress_stiffness = 140.f;
+            float blend = dress_blend(pattern);
+            radial_stiffness = dress_stiffness * blend;
+            if (blend > 0)
+            {
+                radial_directions.resize(pattern.count);
+                for (int i = 0; i < pattern.count; ++i)
+                {
+                    const auto& rest = pattern.particles[i].rest;
+                    Vec3(rest.x, 0, rest.z).NormalizedOr(Vec3::sZero()).StoreFloat3(&radial_directions[i]);
+                }
+            }
+
+            SoftBodyCreationSettings settings(build_surface(pattern, blend), RVec3::sZero(), Quat::sIdentity(), garment_layer);
             settings.mUpdatePosition = false;
             settings.mAllowSleeping = false;
             settings.mNumIterations = 3;
@@ -280,6 +319,26 @@ namespace
 
                 if (!changed)
                     break;
+            }
+        }
+
+        // Resist inward collapse of long panels without opposing outward lift.
+        void support_dress(SoftBodyMotionProperties& motion, Mat44Arg anchor, float duration) const
+        {
+            auto& vertices = motion.GetVertices();
+            const auto& rest = motion.GetSettings()->mVertices;
+            float impulse = duration * radial_stiffness;
+            for (int i = 0; i < render_count; ++i)
+            {
+                auto& vertex = vertices[i];
+                if (!vertex.mInvMass)
+                    continue;
+
+                Vec3 radial = anchor.Multiply3x3(Vec3(radial_directions[i]));
+                Vec3 target = anchor * Vec3::sLoadFloat3Unsafe(rest[i].mPosition);
+                float inward = (target - vertex.mPosition).Dot(radial);
+                if (inward > 0)
+                    vertex.mVelocity += radial * (impulse * inward);
             }
         }
 
@@ -384,6 +443,9 @@ namespace
                 Quat rotation = Quat(previous.rotation).SLERP(target.GetQuaternion(), fraction);
                 Mat44 anchor = Mat44::sRotationTranslation(rotation, interpolate(Vec3(previous.translation), target.GetTranslation(), fraction));
                 anchor_vertices(solver, motion, anchor);
+                if (radial_stiffness > 0)
+                    support_dress(motion, anchor, duration);
+
                 solver.advance(motion, duration, *body, physics);
                 Vec3 normal(pose.stage_normal);
                 if (!normal.IsNearZero())

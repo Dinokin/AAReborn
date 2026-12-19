@@ -93,6 +93,7 @@ namespace cloth
 
         auto& target = source.visible ? samples.visible : samples.covered;
         size_t before = target.size();
+        bool needs_lower_leg = arms;
         for (auto surface = 0; surface < mesh->get_surface_count(); ++surface)
         {
             fit_surface arrays;
@@ -124,9 +125,17 @@ namespace cloth
                 }
 
                 if (influence > .5f)
+                {
                     target.push_back({xyz(position * metres), segment});
+                    if (needs_lower_leg && segment != input.hip && segment != input.left.hip && segment != input.right.hip)
+                        needs_lower_leg = false;
+                }
             }
         }
+
+        // Upper garments can list unused leg bones. Fitting the hips to their hems forces the skirt outside the shirt.
+        if (needs_lower_leg)
+            target.resize(before);
 
         source.affected = target.size() != before;
     }
@@ -188,7 +197,7 @@ namespace cloth
         const hip_envelope& envelope;
         float pivot, units;
         std::vector<Transform3D> transforms;
-        std::vector<int> rows;
+        std::vector<joint> bindings;
         std::vector<hip_envelope::gap> contacts;
 
         bool skin_vertices(const fit_surface& arrays, std::vector<mesh_vertex>& vertices, bool skirt_chain) const
@@ -206,13 +215,30 @@ namespace cloth
                         continue;
 
                     int bind = arrays.bones[slot];
+                    const auto& binding = bindings[bind];
+                    // The waist-only simulation replaces skinning. Fitted panels must keep their authored leg weights.
+                    if (!skirt_chain)
+                    {
+                        switch (binding.role)
+                        {
+                            case mesh_role::leg:
+                            case mesh_role::lower_leg:
+                                return false;
+                            case mesh_role::none:
+                            case mesh_role::arm:
+                            case mesh_role::waist:
+                            case mesh_role::row:
+                                break;
+                        }
+                    }
+
                     position += transforms[bind].xform(arrays.vertices[i]) * weight;
                     for (auto row = 0; row < 3; ++row)
                         basis[row] += transforms[bind].basis[row] * weight;
 
-                    if (rows[bind] > 1)
+                    if (binding.row > 1)
                         influence += weight;
-                    else if (rows[bind] == 1)
+                    else if (binding.row == 1)
                         waist += weight;
                 }
 
@@ -281,7 +307,7 @@ namespace cloth
 
             int count = skin->get_bind_count();
             transforms.assign(count, Transform3D());
-            rows.assign(count, 0);
+            bindings.assign(count, {});
             auto skirt_chain = false;
             auto inverse = rig.world<true>(input.hip).affine_inverse();
             for (auto i = 0; i < count; ++i)
@@ -291,11 +317,10 @@ namespace cloth
                     continue;
 
                 transforms[i] = inverse * rig.world<true>(bone) * skin->get_bind_pose(i);
-                auto& joint = input.joints[bone];
-                if (joint.role == mesh_role::row)
+                bindings[i] = input.joints[bone];
+                if (bindings[i].role == mesh_role::row)
                 {
                     skirt_chain = true;
-                    rows[i] = joint.row;
                     group.bones.push_back(bone);
                 }
             }

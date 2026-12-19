@@ -215,9 +215,7 @@ internal sealed class EncounterMotion
         string secondaryMotionMember = "U" + suffix;
         MotionSet? secondaryMotion = ReadPosition(secondaryMotionMember, secondary, primaryMotion);
         // 0x4818F0 continues the switch after an XA miss, leaving that role without animation.
-        SetPairMotion(new RoleMotion(primary, primaryMotion ?? WithoutPositionTracks(primaryMotionMember, secondaryMotion), Outfit(primary, PrimaryRoleFlag, style)), new RoleMotion(secondary, secondaryMotion ?? WithoutPositionTracks(secondaryMotionMember, primaryMotion), Outfit(secondary, SecondaryRoleFlag, style)), playback);
-        primary.SetGluteAnimationSides(style.ReadGluteAnimationSides(true));
-        secondary.SetGluteAnimationSides(style.ReadGluteAnimationSides(false));
+        SetPairMotion(new RoleMotion(primary, primaryMotion ?? WithoutPositionTracks(primaryMotionMember, secondaryMotion), Outfit(primary, PrimaryRoleFlag, style), style.ReadBodyAnimation(true)), new RoleMotion(secondary, secondaryMotion ?? WithoutPositionTracks(secondaryMotionMember, primaryMotion), Outfit(secondary, SecondaryRoleFlag, style), style.ReadBodyAnimation(false)), playback);
 
         if (style.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax)
         {
@@ -387,12 +385,12 @@ internal sealed class EncounterMotion
 
     private void SetPairMotion(RoleMotion primary, RoleMotion secondary, PositionPlayback playback = default)
     {
-        Prepared preparedPrimary = primary.Role.Prepare(primary.Motion, primary.Outfit);
+        Prepared preparedPrimary = primary.Role.Prepare(primary.Motion, primary.Outfit, animation: primary.Animation);
         Prepared preparedSecondary;
 
         try
         {
-            preparedSecondary = secondary.Role.Prepare(secondary.Motion, secondary.Outfit);
+            preparedSecondary = secondary.Role.Prepare(secondary.Motion, secondary.Outfit, animation: secondary.Animation);
         }
         catch
         {
@@ -787,7 +785,6 @@ internal sealed class EncounterMotion
         private bool _encounterAccessoryVisible;
         private float _firstWeight;
         private int _footwearMode;
-        private GluteAnimationSides _gluteAnimationSides;
         private double _loopAbsolute;
         private double _loopElapsed;
         private MotionSet _motions = null!;
@@ -949,7 +946,7 @@ internal sealed class EncounterMotion
             }
         }
 
-        internal Prepared Prepare(MotionSet motions, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared = null)
+        internal Prepared Prepare(MotionSet motions, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared = null, BodyAnimation? animation = null)
         {
             // Rebuilding clothing midway through a chained cycle must retain
             // the position's original fitting anchor, rather than refitting the
@@ -990,15 +987,16 @@ internal sealed class EncounterMotion
 
             Prepared Bind(Visual visual, ClothingChange? clothing)
             {
-                if (clothing?.Parts is not null && sameMotion && !visual.AddsBones(clothing))
+                if (clothing?.Parts is not null && sameMotion && !animation.HasValue && !visual.AddsBones(clothing))
                     return visual.KeepTracks(motions, clothing);
 
                 CharacterRig? rig = clothing?.StagedRig;
-                BoundTrack[] mainTracks = visual.Bind(motions.Main, rig);
-                BoundTrack[] firstVariationTracks = motions.FirstVariation is { } firstVariation ? visual.Bind(firstVariation, rig) : [];
-                BoundTrack[] secondVariationTracks = motions.SecondVariation is { } secondVariation ? visual.Bind(secondVariation, rig) : [];
+                BodyAnimation sides = animation ?? _visual?.Physics.Secondary.AnimatedSides ?? default;
+                BoundTrack[] mainTracks = visual.Bind(motions.Main, rig, sides.Chest);
+                BoundTrack[] firstVariationTracks = motions.FirstVariation is { } firstVariation ? visual.Bind(firstVariation, rig, sides.Chest) : [];
+                BoundTrack[] secondVariationTracks = motions.SecondVariation is { } secondVariation ? visual.Bind(secondVariation, rig, sides.Chest) : [];
 
-                return new Prepared(visual, motions, mainTracks, firstVariationTracks, secondVariationTracks) { Clothing = clothing };
+                return new Prepared(visual, motions, mainTracks, firstVariationTracks, secondVariationTracks) { Clothing = clothing, Animation = sides };
             }
         }
 
@@ -1028,14 +1026,14 @@ internal sealed class EncounterMotion
                 }
 
                 _visual = prepared.Visual;
-                _visual.SetGluteAnimationSides(_gluteAnimationSides);
                 Model.AddChild(_visual.Model);
             }
             else if (prepared.Clothing is { } change)
             {
                 _visual.ApplyClothing(change, sameMotion);
-                _visual.SetGluteAnimationSides(_gluteAnimationSides);
             }
+
+            _visual.Physics.Secondary.AnimatedSides = prepared.Animation;
 
             if (changingClothing && Member.Gender == 1 && RestoreMouthLiquidOnReload)
                 ShowMouthLiquid();
@@ -1064,12 +1062,6 @@ internal sealed class EncounterMotion
         {
             _bloodVisible = true;
             CharacterBodyVisibility.SetBloodVisible(_visual.Model, true);
-        }
-
-        internal void SetGluteAnimationSides(GluteAnimationSides sides)
-        {
-            _gluteAnimationSides = sides;
-            _visual.SetGluteAnimationSides(sides);
         }
 
         internal void ShowMouthLiquid()
@@ -1264,13 +1256,14 @@ internal sealed class EncounterMotion
 
     private readonly record struct TrackTransition(Motion? Outgoing, double Elapsed, float FadeSeconds, PhysicsReset Reset);
 
-    private readonly record struct RoleMotion(Role Role, MotionSet Motion, CharacterModel.EncounterOutfit Outfit);
+    private readonly record struct RoleMotion(Role Role, MotionSet Motion, CharacterModel.EncounterOutfit Outfit, BodyAnimation Animation = default);
 
     private sealed record MotionSet(Motion Main, Motion? FirstVariation = null, Motion? SecondVariation = null, LoopSequence? Sequence = null);
 
     private sealed record Prepared(Visual Visual, MotionSet Motions, BoundTrack[] Tracks, BoundTrack[] FirstVariationTracks, BoundTrack[] SecondVariationTracks)
     {
         internal ClothingChange? Clothing { get; init; }
+        internal required BodyAnimation Animation { get; init; }
 
         internal void Discard()
         {
@@ -1379,11 +1372,6 @@ internal sealed class EncounterMotion
 
         internal CharacterModel.EncounterOutfit Outfit { get; private set; }
 
-        internal void SetGluteAnimationSides(GluteAnimationSides sides)
-        {
-            Physics.Secondary.AnimatedSides = sides;
-        }
-
         internal void AnimateFace(CharacterFaceExpression expression, float eyes, float mouth, double delta)
         {
             if (_faceExpression != expression)
@@ -1491,9 +1479,15 @@ internal sealed class EncounterMotion
 
         internal bool AddsBones(ClothingChange clothing) => clothing.StagedRig is { } rig && rig.Skeleton.GetBoneCount() != _baseline.Length;
 
-        internal Prepared KeepTracks(MotionSet motions, ClothingChange clothing) => new(this, motions, _tracks, _firstVariationTracks, _secondVariationTracks) { Clothing = clothing };
+        internal Prepared KeepTracks(MotionSet motions, ClothingChange clothing)
+        {
+            return new Prepared(this, motions, _tracks, _firstVariationTracks, _secondVariationTracks) { Clothing = clothing, Animation = Physics.Secondary.AnimatedSides };
+        }
 
-        private static bool IsChestTrack(string name) => name.StartsWith("a01_J_Mune", StringComparison.Ordinal) || name.StartsWith("a01_J_Chiku", StringComparison.Ordinal);
+        private static bool IsFittedTrack(string name)
+        {
+            return name is CharacterModel.RibbonBone or CharacterModel.AlternateRibbonBone || name.StartsWith("a01_J_Mune", StringComparison.Ordinal) || name.StartsWith("a01_J_Chiku", StringComparison.Ordinal);
+        }
 
         private void BindFittingCorrections(int firstBone)
         {
@@ -1502,7 +1496,7 @@ internal sealed class EncounterMotion
 
             foreach ((string name, Transform3D unscaled) in _binding.Pose)
             {
-                if (!IsChestTrack(name))
+                if (!IsFittedTrack(name))
                     continue;
 
                 int bone = _rig.FindBone(name);
@@ -1514,13 +1508,13 @@ internal sealed class EncounterMotion
 
         private Transform3D? FittingCorrection(string name, CharacterSkeleton stagedRig, int bone)
         {
-            if (Member.Gender == 1 && IsChestTrack(name) && _binding.Pose.TryGetValue(name, out Transform3D unscaled))
+            if (Member.Gender == 1 && IsFittedTrack(name) && _binding.Pose.TryGetValue(name, out Transform3D unscaled))
                 return unscaled.AffineInverse() * stagedRig.GetBoneRest(bone);
 
             return null;
         }
 
-        internal BoundTrack[] Bind(Motion motion, CharacterRig? stagedRig)
+        internal BoundTrack[] Bind(Motion motion, CharacterRig? stagedRig, AnimationSides animatedChest)
         {
             if (motion.MissingAsset)
                 return [];
@@ -1535,6 +1529,10 @@ internal sealed class EncounterMotion
                 if (bone >= 0)
                 {
                     Transform3D? fittingCorrection = stagedRig is not null ? FittingCorrection(track.Name, stagedRig.Skeleton, bone) : _fit.TryGetValue(bone, out Transform3D fit) ? fit : null;
+                    // The regular-build middle key is the animated bone itself. Fitting it here would apply size twice.
+                    if (fittingCorrection.HasValue && animatedChest != AnimationSides.None && TtyBody.IsAnimatedChestBone(track.Name, animatedChest))
+                        fittingCorrection = null;
+
                     BoundTrack boundTrack = new(bone, track, fittingCorrection);
                     bound.Add(boundTrack);
                 }

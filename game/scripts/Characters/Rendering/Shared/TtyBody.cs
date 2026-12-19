@@ -17,6 +17,8 @@ internal sealed partial class TtyBody : Node
     private const int PhysicsPriority = 10;
     private readonly List<Chain> _chains = [];
     private Parameters _animated;
+    private int _chestKey;
+    private float _chestWeight;
     private CharacterSkeleton _rig = null!;
     private bool _running = true;
 
@@ -33,7 +35,7 @@ internal sealed partial class TtyBody : Node
         }
     }
 
-    internal GluteAnimationSides AnimatedSides
+    internal BodyAnimation AnimatedSides
     {
         get;
         set
@@ -41,9 +43,19 @@ internal sealed partial class TtyBody : Node
             if (field == value)
                 return;
 
+            BodyAnimation previous = field;
             field = value;
-            if (_chains.Count != 0)
-                Runtime?.Bind(Part.Body, _rig.Handle, (int)Operation.Mask, ref value);
+            if (_chains.Count == 0 || Runtime is null)
+                return;
+
+            if (previous.Glutes != value.Glutes)
+            {
+                AnimationSides glutes = value.Glutes;
+                Runtime.Bind(Part.Body, _rig.Handle, (int)Operation.Mask, ref glutes);
+            }
+
+            if (previous.Chest != value.Chest)
+                BindChestAnimation();
         }
     }
 
@@ -89,6 +101,7 @@ internal sealed partial class TtyBody : Node
     internal void Configure(CharacterSkeleton rig, Chest chest, Dictionary<string, Transform3D> rest, byte[]? glutes)
     {
         _rig = rig;
+        _chestKey = -1;
         _chains.Clear();
         _chains.EnsureCapacity(SideCount * (ChestChains + GluteChains));
         if (Read(glutes, GluteChains) is { } glutePreset)
@@ -120,9 +133,12 @@ internal sealed partial class TtyBody : Node
 
         fixed (Chain* chains = CollectionsMarshal.AsSpan(_chains))
         {
-            var input = new Binding((nint)chains, _chains.Count, AnimatedSides, _animated);
+            var input = new Binding((nint)chains, _chains.Count, AnimatedSides.Glutes, _animated);
             Runtime!.Bind(Part.Body, _rig.Handle, (int)Operation.Fit, ref input);
         }
+
+        if (AnimatedSides.Chest != AnimationSides.None)
+            BindChestAnimation();
 
         if (IsNodeReady())
             UpdateRunning();
@@ -157,7 +173,7 @@ internal sealed partial class TtyBody : Node
                     Anchor = origin,
                     Output = target,
                     Parent = _rig.GetBoneParent(helper),
-                    Side = side == 0 ? GluteAnimationSides.Left : GluteAnimationSides.Right,
+                    Side = side == 0 ? AnimationSides.Left : AnimationSides.Right,
                     Mode = PoseMode.Spring,
                     AnimatedRoot = index == 0 ? 1 : 0
                 };
@@ -202,7 +218,10 @@ internal sealed partial class TtyBody : Node
         if (!preset.Presets.TryGetValue(baselineStart + presetsPerFigure * bank, out var baseline) || !preset.Presets.TryGetValue(lowerId, out var lower) || !preset.Presets.TryGetValue(lowerId + 1, out var upper))
             return;
 
-        float blend = (float)(size - half * midpoint) / midpoint;
+        const int keysPerFigure = 3;
+        _chestKey = chest.Figure * keysPerFigure + half;
+        _chestWeight = (float)(size - half * midpoint) / midpoint;
+
         for (var side = 0; side < SideCount; side++)
         {
             int first = _chains.Count;
@@ -216,7 +235,8 @@ internal sealed partial class TtyBody : Node
 
                 Group group = baseline.Groups[index];
                 var chain = new Chain(bone, group, baseline.PerChain ? _chains.Count : first);
-                chain.Blend(lower.Groups[index], upper.Groups[index], blend);
+                chain.Blend(lower.Groups[index], upper.Groups[index], _chestWeight);
+
                 if (!chest.Clothed)
                     chest.Fit.Configure(chain.Spring, index);
 
@@ -239,11 +259,72 @@ internal sealed partial class TtyBody : Node
         }
     }
 
+    // AA2Play 0x54AFD0 orders each figure's small, middle and large animation frames together.
+    private static readonly string[] ChestSuffixes = ["_hosoS", "_hoso", "_hosoD", "_syou", "", "_dai", "_debuS", "_debu", "_debuD"];
+    private static readonly string[] ChestBones = ["a01_J_MuneL_01", "a01_J_MuneL_02", "a01_J_ChikuL_01", "a01_J_ChikuL_02", "a01_J_MuneR_01", "a01_J_MuneR_02", "a01_J_ChikuR_01", "a01_J_ChikuR_02"];
+
+    internal static bool IsAnimatedChestBone(string name, AnimationSides sides)
+    {
+        int index = Array.IndexOf(ChestBones, name);
+
+        return index >= 0 && (sides & (index < ChestChains ? AnimationSides.Left : AnimationSides.Right)) != 0;
+    }
+
+    private void BindChestAnimation()
+    {
+        if (_chestKey < 0)
+            return;
+
+        string lower = ChestSuffixes[_chestKey];
+        string upper = ChestSuffixes[_chestKey + 1];
+        var input = new ChestBinding { Weight = _chestWeight };
+
+        for (int side = 0; side < SideCount; side++)
+        {
+            AnimationSides selection = side == 0 ? AnimationSides.Left : AnimationSides.Right;
+            if ((AnimatedSides.Chest & selection) == 0)
+                continue;
+
+            input.Sides |= selection;
+            for (int index = side * ChestChains; index < (side + 1) * ChestChains; index++)
+            {
+                string name = ChestBones[index];
+                int target = _rig.FindBone(name);
+                var track = new ChestTrack(target, lower.Length == 0 ? target : _rig.FindBone(name + lower), upper.Length == 0 ? target : _rig.FindBone(name + upper));
+                if (track.Target < 0 || track.Lower < 0 || track.Upper < 0)
+                {
+                    input.Sides &= ~selection;
+                    break;
+                }
+
+                input.Tracks[index] = track;
+            }
+        }
+
+        Runtime!.Bind(Part.Body, _rig.Handle, (int)Operation.ChestAnimation, ref input);
+    }
+
+    private readonly record struct ChestTrack(int Target, int Lower, int Upper);
+
+    [InlineArray(SideCount * ChestChains)]
+    private struct ChestTracks
+    {
+        private ChestTrack _first;
+    }
+
+    private struct ChestBinding
+    {
+        internal AnimationSides Sides;
+        internal float Weight;
+        internal ChestTracks Tracks;
+    }
+
     private enum Operation
     {
         Fit = 0,
         Advance = 1,
-        Mask = 2
+        Mask = 2,
+        ChestAnimation = 3
     }
 
     [InlineArray(GroupValueCount)]
@@ -253,7 +334,7 @@ internal sealed partial class TtyBody : Node
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Binding(nint Chains, int Count, GluteAnimationSides Mask, Parameters Animated);
+    private readonly record struct Binding(nint Chains, int Count, AnimationSides Mask, Parameters Animated);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Tick(Transform3D World, double Seconds);
@@ -264,7 +345,7 @@ internal sealed partial class TtyBody : Node
         internal Transform3D Anchor, Output;
         internal Parameters Spring;
         internal int Bone, Parent, Source, Reference, HasAnchor, HasOutput, Mirrored, AnimatedRoot;
-        internal GluteAnimationSides Side;
+        internal AnimationSides Side;
         internal PoseMode Mode;
         internal SpringResponse Response;
         internal byte SuppressPositive;
