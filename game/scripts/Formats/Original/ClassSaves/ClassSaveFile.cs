@@ -57,7 +57,6 @@ internal static partial class ClassSaveFile
     private const int LegacyFooterBytes = 2;
     private const int CurrentFooterBytes = 3;
     private const int MaximumCycleDay = 42;
-    private const int MaximumClassNumber = 9;
     private const int ShiftJisCodePage = 932;
     private const byte MorningBedroom = 0;
 
@@ -672,7 +671,7 @@ internal static partial class ClassSaveFile
     {
         string text = ReadText(bytes);
 
-        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number is >= 1 and <= MaximumClassNumber ? number : throw new InvalidDataException("Invalid class year or number.");
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number is >= 1 and <= ClassData.MaximumClassNumber ? number : throw new InvalidDataException("Invalid class year or number.");
     }
 
     internal static InvalidClassHeaderName? ValidateHeaderNames(ClassData classDetails)
@@ -689,10 +688,7 @@ internal static partial class ClassSaveFile
         return null;
     }
 
-    private static bool FitsHeaderText(string fieldText, int fieldBytes)
-    {
-        return HeaderTextBytes(fieldText) < fieldBytes;
-    }
+    private static bool FitsHeaderText(string fieldText, int fieldBytes) => HeaderTextBytes(fieldText) < fieldBytes;
 
     internal static int? HeaderTextBytes(string fieldText)
     {

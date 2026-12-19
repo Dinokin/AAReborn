@@ -17,7 +17,6 @@ public partial class CampusRoomView : Control
     private const float VisibleFrameTop = 0.20f;
     private const float VisibleFrameBottom = 0.88f;
     private const float RoomCameraFar = 10000;
-    private const float HintScale = 0.5f;
     private const int RecentRoomLimit = 16;
     private readonly Dictionary<string, Texture2D?> _backdropTextures = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RoomArtKey> _recentRooms = new(RecentRoomLimit);
@@ -28,6 +27,7 @@ public partial class CampusRoomView : Control
     private Door? _clickedDoor;
     private TextureButton? _clothesButton;
     private Control? _layers;
+    private float _roomFov;
 
     internal int PresentedRoom { get; private set; } = -1;
     internal bool PresentedEvening { get; private set; }
@@ -86,14 +86,13 @@ public partial class CampusRoomView : Control
 
     internal void SetHotspotsVisible(bool visible)
     {
-        if (_layers is null)
+        if (_layers?.GetNodeOrNull<Control>("Hotspots") is not { } hotspots)
             return;
 
-        foreach (TextureButton button in _layers.GetChildren().OfType<TextureButton>())
-            button.Visible = visible;
+        hotspots.Visible = visible;
 
         if (!visible)
-            _layers.GetNode<TextureRect>("DoorHint").Hide();
+            hotspots.GetNode<CampusIndicator>("DoorHint").Hide();
     }
 
     internal void RefreshClothesControl()
@@ -139,8 +138,8 @@ public partial class CampusRoomView : Control
         if (_camera is null || Size.X <= 0 || Size.Y <= 0)
             return null;
 
-        Vector2 normalized = position / Size * 2 - Vector2.One;
-        float halfVerticalFovRadians = Mathf.DegToRad(_camera.Fov) * 0.5f;
+        Vector2 normalized = (position * 2 - Size) / FrameSize;
+        float halfVerticalFovRadians = Mathf.DegToRad(_roomFov) * 0.5f;
         float tangent = Mathf.Tan(halfVerticalFovRadians);
         float cameraRayX = normalized.X * tangent * FrameSize.X / FrameSize.Y;
         float cameraRayY = -normalized.Y * tangent;
@@ -173,7 +172,7 @@ public partial class CampusRoomView : Control
 
         bool IsInView(Vector3 position)
         {
-            Vector2 screen = RoomCameraFrame.Project(camera.Transform, camera.Fov, position);
+            Vector2 screen = RoomCameraFrame.Project(camera.Transform, _roomFov, position);
 
             return screen.X is >= VisibleFrameLeft and <= VisibleFrameRight && screen.Y is >= VisibleFrameTop and <= VisibleFrameBottom;
         }
@@ -405,10 +404,19 @@ public partial class CampusRoomView : Control
                     image.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
             }
 
-            var hint = new TextureRect { Name = "DoorHint", Visible = false, MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+            var hint = new CampusIndicator { Name = "DoorHint" };
             SubViewport viewport = AddViewport(layers);
             Camera3D camera = MakeCamera(room.Camera);
+            float roomFov = camera.Fov;
             viewport.AddChild(camera);
+            layers.Resized += FitCamera;
+
+            void FitCamera()
+            {
+                // Match the height of the authored frame so actors stay aligned with painted room features.
+                float heightScale = layers.Size.Y / FrameSize.Y;
+                camera.Fov = heightScale <= 1 ? roomFov : Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(roomFov) / 2) * heightScale));
+            }
 
             if (art.Geometry is { } geometry)
                 viewport.AddChild(geometry.Duplicate());
@@ -429,23 +437,26 @@ public partial class CampusRoomView : Control
                     AddBackdrop(layers, backdrop, texture);
             }
 
-            var specialDoors = new List<(TextureButton Button, TextureRect Hint)>();
+            var hotspots = new Control { Name = "Hotspots", MouseFilter = MouseFilterEnum.Ignore };
+            layers.AddChild(hotspots);
+            UiLayout.CenterFrame(hotspots);
+            var specialDoors = new List<TextureButton>();
 
             foreach (Door door in room.Doors)
             {
                 if (door.Route.RequiresFollower || CanShowRoom(door.Route.Destination))
-                    AddDoor(layers, door, hint, specialDoors);
+                    AddDoor(hotspots, door, hint, specialDoors);
             }
 
             if (room.Statue is { } statue)
-                AddStatue(layers, statue, hint);
+                AddStatue(hotspots, statue, hint);
 
-            TextureButton? clothesButton = room.Clothes is { } clothes ? AddClothes(layers, clothes, hint) : null;
+            TextureButton? clothesButton = room.Clothes is { } clothes ? AddClothes(hotspots, clothes, hint) : null;
 
             if (room.ClubChange is { } clubChange)
-                AddClubChange(layers, clubChange, hint);
+                AddClubChange(hotspots, clubChange, hint);
 
-            layers.AddChild(hint);
+            hotspots.AddChild(hint);
 
             return new PreparedRoomEntry(layers, Attach);
 
@@ -462,6 +473,7 @@ public partial class CampusRoomView : Control
                 layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
                 _layers = layers;
                 _camera = camera;
+                _roomFov = roomFov;
                 PresentedRoom = roomId;
 
                 if (PresentedEvening != evening)
@@ -594,13 +606,13 @@ public partial class CampusRoomView : Control
         // their current meshes here freezes both movement and animation.
         if (roomId == PresentedRoom && _layers?.GetNodeOrNull<TextureRect>("RoomGeometry") is { Texture: { } liveRoom })
         {
-            var background = new TextureRect { Name = "LiveRoomGeometry", Texture = liveRoom, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+            var background = new TextureRect { Name = "LiveRoomGeometry", Texture = liveRoom, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
             layers.AddChild(background);
             background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         }
         else if (includeStaticGeometry && room.Model.Length > 0 && LoadRoomArt(new RoomArtKey(roomId, evening), room)?.Geometry is { } geometry)
         {
-            SubViewport viewport = AddViewport(layers);
+            SubViewport viewport = AddViewport(layers, FrameSize);
             viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
             viewport.AddChild(MakeCamera(room.Camera));
             viewport.AddChild(geometry.Duplicate());
@@ -620,17 +632,22 @@ public partial class CampusRoomView : Control
         var image = new TextureRect { Name = Path.GetFileNameWithoutExtension(backdrop.File), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Texture = texture, Position = backdrop.Bounds.Position, Size = backdrop.Bounds.Size, MouseFilter = MouseFilterEnum.Ignore };
         parent.AddChild(image);
 
+        if (backdrop.Mode == BackdropMode.Base && backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
+            UiLayout.ExtendArtwork(image);
+        else
+            UiLayout.Anchor(image, LayoutPreset.Center);
+
         return image;
     }
 
-    private static SubViewport AddViewport(Control parent)
+    private static SubViewport AddViewport(Control parent, Vector2I? logicalSize = null)
     {
         var viewportImage = new TextureRect { Name = "RoomGeometry", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
         parent.AddChild(viewportImage);
         viewportImage.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var viewport = new SubViewport { Size = FrameSize, OwnWorld3D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
         viewportImage.AddChild(viewport);
-        ViewportResolution.FitWindow(viewport, FrameSize);
+        ViewportResolution.FitWindow(viewport, logicalSize);
         viewportImage.Texture = viewport.GetTexture();
         viewportImage.VisibilityChanged += RefreshViewportUpdateMode;
 
@@ -652,25 +669,24 @@ public partial class CampusRoomView : Control
         return camera;
     }
 
-    private void AddDoor(Control parent, Door door, TextureRect hint, List<(TextureButton Button, TextureRect Hint)> specialDoors)
+    private void AddDoor(Control parent, Door door, CampusIndicator hint, List<TextureButton> specialDoors)
     {
-        var button = new TextureButton { Name = $"Door{door.Route.Destination}", Position = door.Bounds.Position, Size = door.Bounds.Size, IgnoreTextureSize = true, FocusMode = FocusModeEnum.None };
+        var button = new TextureButton { Name = $"Door{door.Route.Destination}", Position = door.Bounds.Position, Size = door.Bounds.Size, IgnoreTextureSize = true };
 
-        button.Pressed += () =>
+        button.Pressed += EnterDoor;
+        hint.Bind(button, CampusIndicator.RoomName(door.Route.Destination));
+
+        if (door.Route.RequiresFollower)
+            specialDoors.Add(button);
+
+        parent.AddChild(button);
+
+        void EnterDoor()
         {
             if (door.Route.RequiresFollower && HasFollower?.Invoke() != true)
                 return;
 
-            Func<Vector2, bool>? classmateHandler = ClassmatePressed;
-            var classmatePressed = false;
-
-            if (classmateHandler is not null)
-            {
-                Vector2 position = GetLocalMousePosition();
-                classmatePressed = classmateHandler(position);
-            }
-
-            if (classmatePressed)
+            if (SelectClassmateUnderPointer(button))
                 return;
 
             _clickedDoor = door;
@@ -686,133 +702,64 @@ public partial class CampusRoomView : Control
             {
                 _clickedDoor = null;
             }
-        };
-
-        button.MouseEntered += () =>
-        {
-            if (door.HintPosition is not { } position || (door.Route.RequiresFollower && HasFollower?.Invoke() != true))
-                return;
-
-            FormattableString hintName = $"mpsp_00_00_{door.Route.Destination:D2}.tga";
-            string file = FormattableString.Invariant(hintName);
-            hint.Texture = Assets.Instance.Texture(file);
-            hint.Position = position;
-
-            if (hint.Texture is { } texture)
-                hint.Size = texture.GetSize() * HintScale;
-
-            hint.Visible = hint.Texture is not null;
-        };
-
-        button.MouseExited += hint.Hide;
-
-        if (door.Route.RequiresFollower)
-            specialDoors.Add((button, hint));
-
-        parent.AddChild(button);
+        }
     }
 
-    private void AddStatue(Control parent, Hotspot statue, TextureRect hint)
+    private bool SelectClassmateUnderPointer(TextureButton button) => !button.HasFocus(true) && ClassmatePressed?.Invoke(GetLocalMousePosition()) == true;
+
+    private void AddStatue(Control parent, Hotspot statue, CampusIndicator hint)
     {
-        var button = new TextureButton { Name = "BuddhistStatue", AccessibilityName = "Buddhist statue", Position = statue.Bounds.Position, Size = statue.Bounds.Size, IgnoreTextureSize = true, FocusMode = FocusModeEnum.None };
+        var button = new TextureButton { Name = "BuddhistStatue", Position = statue.Bounds.Position, Size = statue.Bounds.Size, IgnoreTextureSize = true };
 
-        button.Pressed += () =>
+        button.Pressed += VisitStatue;
+        hint.Bind(button, Assets.Instance.Strings.Get("campus.statue", "Buddhist statue"));
+        parent.AddChild(button);
+
+        void VisitStatue()
         {
-            Func<Vector2, bool>? classmateHandler = ClassmatePressed;
-            var classmatePressed = false;
-
-            if (classmateHandler is not null)
-            {
-                Vector2 position = GetLocalMousePosition();
-                classmatePressed = classmateHandler(position);
-            }
-
-            if (!classmatePressed)
+            if (!SelectClassmateUnderPointer(button))
                 StatueSelected?.Invoke();
-        };
-
-        button.MouseEntered += () => ShowHotspotHint(hint, "mpsp_01_00_00.tga", statue.HintPosition, HintScale);
-        button.MouseExited += hint.Hide;
-        parent.AddChild(button);
+        }
     }
 
-    private TextureButton AddClothes(Control parent, Clothes clothes, TextureRect hint)
+    private TextureButton AddClothes(Control parent, Clothes clothes, CampusIndicator hint)
     {
-        var button = new TextureButton { Name = "ChangeClothes", AccessibilityName = "Change clothes", Position = clothes.Bounds.Position, Size = clothes.Bounds.Size, IgnoreTextureSize = true, FocusMode = FocusModeEnum.None };
+        var button = new TextureButton { Name = "ChangeClothes", Position = clothes.Bounds.Position, Size = clothes.Bounds.Size, IgnoreTextureSize = true };
 
         void OnPressed()
         {
             if (CanChangeClothes?.Invoke() != true)
                 return;
 
-            Vector2 mousePosition = GetLocalMousePosition();
-
-            if (ClassmatePressed?.Invoke(mousePosition) == true)
+            if (SelectClassmateUnderPointer(button))
                 return;
 
             ClothesSelected?.Invoke();
         }
 
-        void OnMouseEntered()
-        {
-            if (CanChangeClothes?.Invoke() != true)
-                return;
-
-            //561480 uses the changing-room action hint, separate from room labels.
-            FormattableString hintName = $"mpsp_02_00_{clothes.Gender:00}.tga";
-            string file = FormattableString.Invariant(hintName);
-            hint.Texture = Assets.Instance.Texture(file);
-            hint.Position = clothes.HintPosition;
-
-            if (hint.Texture is { } texture)
-                hint.Size = texture.GetSize() * HintScale;
-
-            hint.Visible = hint.Texture is not null;
-        }
-
         button.Pressed += OnPressed;
-        button.MouseEntered += OnMouseEntered;
-        button.MouseExited += hint.Hide;
+        hint.Bind(button, Assets.Instance.Strings.Get("campus.changeClothes", "Change clothes"), CanChangeClothes);
         parent.AddChild(button);
 
         return button;
     }
 
-    private void AddClubChange(Control parent, Hotspot clubChange, TextureRect hint)
+    private void AddClubChange(Control parent, Hotspot clubChange, CampusIndicator hint)
     {
-        var button = new TextureButton { Name = "ChangeClub", AccessibilityName = "Change club", Position = clubChange.Bounds.Position, Size = clubChange.Bounds.Size, IgnoreTextureSize = true, FocusMode = FocusModeEnum.None, MouseDefaultCursorShape = CursorShape.PointingHand };
+        var button = new TextureButton { Name = "ChangeClub", Position = clubChange.Bounds.Position, Size = clubChange.Bounds.Size, IgnoreTextureSize = true };
         button.Pressed += OnPressed;
-        button.MouseEntered += OnMouseEntered;
-        button.MouseExited += hint.Hide;
+        hint.Bind(button, Assets.Instance.Strings.Get("campus.changeClub", "Change club"), CanChangeClub);
         parent.AddChild(button);
 
         void OnPressed()
         {
-            if (CanChangeClub?.Invoke() != true || ClassmatePressed?.Invoke(GetLocalMousePosition()) == true)
+            if (CanChangeClub?.Invoke() != true || SelectClassmateUnderPointer(button))
                 return;
 
             hint.Hide();
             ClubChangeSelected?.Invoke();
         }
-
-        void OnMouseEntered()
-        {
-            if (CanChangeClub?.Invoke() == true)
-                ShowHotspotHint(hint, "mpsp_06_00_00.tga", clubChange.HintPosition);
-        }
     }
-
-    private static void ShowHotspotHint(TextureRect hint, string file, Vector2 position, float scale = 1f)
-    {
-        hint.Texture = Assets.Instance.Texture(file);
-        hint.Position = position;
-
-        if (hint.Texture is { } texture)
-            hint.Size = texture.GetSize() * scale;
-
-        hint.Visible = hint.Texture is not null;
-    }
-
 
     internal readonly record struct RoomArtKey(int RoomId, bool Evening);
     private sealed record LoadedBackdrop(Backdrop Definition, Texture2D Texture);

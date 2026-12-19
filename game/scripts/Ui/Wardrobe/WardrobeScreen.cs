@@ -1,239 +1,287 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
+using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Modules;
+using AAReborn.Ui.Menus;
 using Godot;
+using OutfitView = AAReborn.Characters.Rendering.HighDetail.CharacterPreview.OutfitView;
 
 namespace AAReborn.Ui.Wardrobe;
 
-public partial class WardrobeScreen : ClassMenuScreen
+public partial class WardrobeScreen : ClassSetupScreen
 {
-    private const int StylesPerPage = 12;
-    private const int WardrobeFrameWidth = 1280;
-    private const int WardrobeFrameHeight = 720;
-    private const int SaveOutfitButtonX = 792;
-    private const int LoadOutfitButtonX = 864;
-    private const int ResetOutfitButtonX = 936;
-    private const int ResetCameraButtonX = 1008;
-    private const int ApplySingleButtonX = 1080;
-    private const int ApplyAllButtonX = 1152;
-    private const int EndWardrobeButtonX = 1224;
-    private const int FooterWardrobeButtonY = 664;
-    private const int FooterWardrobeButtonSize = 48;
-    private const int MaleStyleIconGroup = 2;
-    private const int FemaleStyleIconGroup = 1;
-    private const int CompactMaleStyleCount = 3;
-    private const int CompactFemaleStyleCount = 4;
-    private const int ExpandedClothesPanelHeight = 296;
-    private const int CompactClothesPanelHeight = 168;
-    private const int ClothesPanelX = 8;
-    private const int ClothesPanelY = 64;
-    private const int ClothesPanelWidth = 256;
-    private const int ClothesTabX = 26;
-    private const int ClothesTabStep = 56;
-    private const int ClothesTabY = 96;
-    private const int ClothesTabWidth = 52;
-    private const int ClothesTabHeight = 24;
-    private const int StyleGridX = 32;
-    private const int StyleGridY = 176;
-    private const int StyleGridColumns = 4;
-    private const int StyleGridColumnStep = 56;
-    private const int StyleGridRowStep = 48;
-    private const int StyleGridButtonSize = 40;
-    private const int SelectionBorderWidth = 2;
+    private const int PanelWidth = 512;
+    private const int PanelLeft = 1280 - RosterBars.SideInset - PanelWidth;
+    private const int StyleWidth = 176;
+    private const int PanelTop = 108;
+    private const int PanelHeight = RosterBars.FooterTop - PanelTop - 40;
+    private const int SlotWidth = 142;
+    private const int SlotGap = 6;
+    private const int TabWidth = (PanelWidth - 24) / 4;
 
-    private static readonly (WardrobeSlot Slot, string Label)[] UseCases = [(WardrobeSlot.Uniform, "Uniform"), (WardrobeSlot.Sports, "Sports"), (WardrobeSlot.Swimsuit, "Swimsuit"), (WardrobeSlot.Club, "Club")];
-
-    private static readonly Rect2 WardrobeFrameBounds = new(0, 0, 1280, 720);
-
-    private static readonly Rect2 WardrobeCameraBounds = new(272, 64, 736, 592);
-
-    private static readonly Rect2 WardrobeTopBounds = new(0, 0, 1280, 64);
-
-    private static readonly Rect2 WardrobeBottomBounds = new(0, 656, 1280, 64);
-
-    private static readonly Rect2 WardrobeNextBounds = new(120, 328, 64, 24);
-
-    private static readonly Rect2 WardrobePreviousBounds = new(192, 328, 64, 24);
-
-    private readonly List<TextureButton> _styleButtons = [];
-
-    private readonly List<(OriginalWardrobeCatalog.Style Style, Texture2D? Icon)> _styles = [];
-    private readonly List<TextureButton> _tabs = [];
-    private bool _expandedClothes;
+    private readonly List<WardrobeStyle> _looks = [];
+    private readonly Button[] _slots = new Button[WardrobeFile.SlotCount];
+    private readonly Button[] _tabs = new Button[4];
+    private TextureButton _all = null!;
+    private List<OriginalWardrobeCatalog.Style> _catalog = [];
+    private Control _content = null!;
+    private Panel _editor = null!;
+    private Button _framing = null!;
+    private int _gender;
+    private int _look;
     private AauModuleSession? _modulePreview;
-    private TextureButton? _nextStylePage;
-    private int _page;
+    private OutfitView _nextView;
+    private bool _outdoor;
+    private Page _page;
     private CharacterPreview _preview = null!;
-    private RosterMember _previewMember = null!;
-    private TextureButton? _previousStylePage;
-    private TextureButton _reset = null!;
-    private WardrobeSlot _useCase = WardrobeSlot.Uniform;
-    private WardrobeOutfit[] _wardrobe = [];
-
-    internal RosterMember Member { get; init; } = null!;
-
-    internal int Seat { get; init; }
+    private ScrollContainer _scroll = null!;
+    private IReadOnlyList<AauCardStyle> _sources = [];
+    private Button _style = null!;
+    private WardrobeSlot _useCase;
+    private WardrobeOutfit[] Outfits => _looks[_look].Outfits;
 
     private WardrobeOutfit CurrentOutfit
     {
-        get => _wardrobe[(int)_useCase];
-        set => _wardrobe[(int)_useCase] = value;
+        get => Outfits[(int)_useCase];
+        set => Outfits[(int)_useCase] = value;
     }
 
+    internal RosterMember Member { get; init; } = null!;
+    internal int Seat { get; init; }
     internal event Action? SelectionChanged;
-    internal event Action<WardrobeOutfit[], bool>? Applied;
+    internal event Action<RosterMember, bool>? Applied;
+    internal event Action<MenuSound>? PresetCue;
+
+    private static string W(string key, string fallback) => TextFor("wardrobe." + key, fallback);
 
     public override void _Ready()
     {
-        PrepareButtonArt();
-        _wardrobe = WardrobeFile.Read(Member);
-        _previewMember = Member with { Wardrobe = _wardrobe };
+        ApplyControlTheme();
+        _sources = AauCardMetadata.ReadStyles(Member.ImportedCardData ?? Member.NativeCard!);
+        _looks.Add(new WardrobeStyle(W("default", "Default"), 0, WardrobeFile.Read(Member)));
 
-        string background = Member.Gender == 0 ? "sp_00_08_00_00.bmp" : "sp_00_08_00_01.bmp";
-        Rect2 frameBounds = WardrobeFrameBounds;
-        Texture2D? frameTexture = Assets.Instance.Texture(background);
-        AddArt(frameBounds, frameTexture);
-        var marker = new TextureRect { Name = "CameraCenter", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
-        _preview = new CharacterPreview { Name = "CharacterPreview", WardrobeEditor = true, LightingProfile = 0, Size = new Vector2(WardrobeFrameWidth, WardrobeFrameHeight), RenderSize = new Vector2I(WardrobeFrameWidth, WardrobeFrameHeight), CameraInputArea = WardrobeCameraBounds, CameraCenterMarker = marker, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
-        Rect2 headerBounds = WardrobeTopBounds;
-        Texture2D? headerTexture = Assets.Instance.Texture("sp_00_08_00_02.bmp");
-        AddArt(headerBounds, headerTexture);
-        Rect2 footerBounds = WardrobeBottomBounds;
-        Texture2D? footerTexture = Assets.Instance.Texture("sp_00_08_00_03.bmp");
-        AddArt(footerBounds, footerTexture);
-        AddChild(marker);
-        AddChild(_preview);
-
-        BuildClothesPanel();
-        BuildEditingPanels();
-        AddFooter("SaveOutfit", "sp_07_01_02.tga", SaveOutfitButtonX, OpenPresetSave);
-        AddFooter("LoadOutfit", "sp_07_01_03.tga", LoadOutfitButtonX, OpenPresetLoad);
-        _reset = AddFooter("Reset", "sp_07_01_04.tga", ResetOutfitButtonX, ResetPalette);
-
-        AddFooter("CameraReset", "sp_07_01_05.tga", ResetCameraButtonX, () =>
+        for (var index = 1; index < _sources.Count; index++)
         {
-            _preview.ResetCamera();
-            SelectionChanged?.Invoke();
-        });
+            AauCardStyle style = _sources[index];
+            ReadOnlySpan<byte> fields = RosterCard.NativeFields(style.ProjectNative(Member.NativeCard!));
+            _looks.Add(new WardrobeStyle(style.Name, index, WardrobeFile.Decode(fields.Slice(WardrobeFile.Offset, WardrobeFile.Size))));
+        }
 
-        AddFooter("Single", "sp_07_01_06.tga", ApplySingleButtonX, () => Applied?.Invoke(_wardrobe, false));
-        AddFooter("All", "sp_07_01_07.tga", ApplyAllButtonX, () => Applied?.Invoke(_wardrobe, true));
-        AddFooter("End", "sp_07_01_09.tga", EndWardrobeButtonX, Back);
+        var gradient = new Gradient { Offsets = [0, .46f, 1], Colors = [new Color("a4d9ff"), new Color("f3faff"), new Color("90caff")] };
+        var shade = new TextureRect { Texture = new GradientTexture2D { Gradient = gradient, Width = 1, Height = 256, FillTo = Vector2.Down }, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+        AddChild(shade);
+        shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var close = new TextureButton { Name = "Cancel", AccessibilityName = TextFor("common.close", "Close"), IgnoreTextureSize = true };
+        AddChild(close);
+        close.Pressed += Back;
+        var bars = new RosterBars(this, close);
+        bars.Refresh(TextFor("roster.wardrobe", "Wardrobe"));
+        GetNode<Label>("Heading").Size = new Vector2(222, RosterBars.HeaderHeight);
+        Label styleLabel = bars.RoomLabel(this, "StyleLabel", new Rect2(262, 0, 70, RosterBars.HeaderHeight), 16);
+        styleLabel.Text = W("style", "Style");
+        _style = Command(this, "Style", "", new Rect2(332, 12, StyleWidth, 44));
+        _style.Pressed += ChooseStyle;
+        _style.Disabled = _looks.Count == 1;
+        Caption(_style, "", new Rect2(14, 0, StyleWidth - 52, 44), 16).Name = "Selection";
+
+        if (!_style.Disabled)
+            Caption(_style, "▾", new Rect2(StyleWidth - 32, 0, 28, 44), 18);
+
+        var slots = new ButtonGroup();
+        var slotTheme = new Theme();
+
+        foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        {
+            var style = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
+            style.ContentMarginLeft = style.ContentMarginRight = 12;
+            slotTheme.SetStylebox(state, "Button", style);
+        }
+
+        foreach (WardrobeSlot slot in Enum.GetValues<WardrobeSlot>())
+        {
+            int left = RosterBars.RightColumn + RosterBars.MenuWidth - (_slots.Length - (int)slot) * (SlotWidth + SlotGap) + SlotGap;
+            var name = slot.ToString();
+            string id = name.ToLowerInvariant();
+            Button button = Command(this, name, W(id, name), new Rect2(left, 12, SlotWidth, 44));
+            button.Theme = slotTheme;
+            button.Icon = RosterBars.Icon(id, "campus");
+            button.ExpandIcon = true;
+            button.AddThemeConstantOverride("icon_max_width", 32);
+            button.AddThemeConstantOverride("h_separation", 6);
+            UiLayout.Anchor(button, LayoutPreset.TopRight);
+            button.ToggleMode = true;
+            button.ButtonGroup = slots;
+            button.Pressed += () => SelectSlot(slot);
+            _slots[(int)slot] = button;
+        }
+
+        var stage = new Control { Name = "Stage" };
+        AddChild(stage);
+        stage.SetAnchorsPreset(LayoutPreset.FullRect);
+        stage.OffsetRight = -RosterBars.SideInset - PanelWidth;
+        stage.OffsetTop = RosterBars.HeaderHeight;
+        stage.OffsetBottom = RosterBars.FooterTop - UiLayout.Frame.Y;
+        var marker = new TextureRect { Name = "CameraCenter", Visible = false, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+        _preview = new CharacterPreview { Name = "CharacterPreview", CameraCenterMarker = marker, WardrobeEditor = true, LightingProfile = 0, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+        stage.AddChild(_preview);
+        _preview.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        stage.AddChild(marker);
+        const int cameraButtonWidth = 152;
+        const int cameraButtonOffset = 244;
+        _framing = Command(stage, "Framing", "", new Rect2(cameraButtonOffset - cameraButtonWidth, -58, cameraButtonWidth, 42));
+        _framing.SetAnchorsPreset(LayoutPreset.CenterBottom, true);
+        _framing.Pressed += ChangeView;
+        Button reset = Command(stage, "CameraReset", W("camera", "Reset camera"), new Rect2(-cameraButtonOffset, -58, cameraButtonWidth, 42));
+        reset.SetAnchorsPreset(LayoutPreset.CenterBottom, true);
+        reset.Pressed += ResetCamera;
+        _editor = Card(this, "", new Rect2(PanelLeft, PanelTop, PanelWidth, PanelHeight));
+        UiLayout.Anchor(_editor, LayoutPreset.CenterRight);
+        _editor.Name = "Editor";
+        var tabs = new ButtonGroup();
+
+        foreach (Page page in Enum.GetValues<Page>())
+        {
+            Button tab = Command(_editor, page.ToString(), W(page.ToString().ToLowerInvariant(), page.ToString()), new Rect2(6 + (int)page * (TabWidth + 4), 6, TabWidth, 44));
+            tab.ToggleMode = true;
+            tab.ButtonGroup = tabs;
+            tab.Pressed += () => SelectPage(page);
+            _tabs[(int)page] = tab;
+        }
+
+        _scroll = new ScrollContainer { Name = "Scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        VScrollBar scrollBar = _scroll.GetVScrollBar();
+        scrollBar.CustomMinimumSize = new Vector2(13, 0);
+        scrollBar.AddThemeStyleboxOverride("grabber", Box(Primary.Lightened(.48f), 5));
+        scrollBar.AddThemeStyleboxOverride("scroll", Box(new Color("e0ecfd"), 5));
+        Place(_editor, _scroll, new Rect2(14, 68, PanelWidth - 24, OutfitRows * OutfitHeight));
+        Footer(FooterAction.SaveOutfit, W("save", "Save preset"), "disk", OpenPresetSave);
+        Footer(FooterAction.LoadOutfit, W("load", "Load preset"), "folder", OpenPresetLoad);
+        Footer(FooterAction.Copy, W("copyTo", "Copy outfit to") + "…", "copy", CopyOutfit);
+        _all = Footer(FooterAction.All, W("all", "Apply to all"), "people", ConfirmAll);
+        Footer(FooterAction.Single, W("apply", "Apply"), "shirt", ApplySingle);
+        SelectLook(0);
+
+        TextureButton Footer(FooterAction command, string text, string icon, Action action)
+        {
+            var button = new TextureButton { Name = command.ToString(), IgnoreTextureSize = true };
+            AddChild(button);
+
+            int left = command switch
+            {
+                FooterAction.SaveOutfit => RosterBars.SideInset,
+                FooterAction.LoadOutfit => RosterBars.SideInset + RosterBars.FooterButtonWidth + RosterBars.ButtonGap,
+                FooterAction.Copy => RosterBars.SideInset + 2 * (RosterBars.FooterButtonWidth + RosterBars.ButtonGap),
+                FooterAction.All => RosterBars.RightColumn - RosterBars.FooterButtonWidth - RosterBars.ButtonGap,
+                FooterAction.Single => RosterBars.RightColumn,
+                _ => throw new ArgumentOutOfRangeException(nameof(command))
+            };
+
+            bars.SetupFooter(button, left, command is FooterAction.All or FooterAction.Single ? LayoutPreset.BottomRight : LayoutPreset.BottomLeft);
+            button.GetNode<ColorRect>("Fill").Material = RosterBars.FooterFill(command == FooterAction.Single ? Primary : Primary.Darkened(.47f));
+            RosterBars.SetFooterCaption(button, text);
+            button.GetNode<TextureRect>("Icon").Texture = RosterBars.Icon(icon, command is FooterAction.Single or FooterAction.Copy ? "roster" : "bedroom");
+            button.Pressed += action;
+
+            return button;
+        }
+    }
+
+    private static string SlotName(WardrobeSlot slot) => W(slot.ToString().ToLowerInvariant(), slot.ToString());
+
+    private void SelectLook(int index)
+    {
+        _look = index;
+        _style.GetNode<Label>("Selection").Text = _style.AccessibilityName = _looks[index].Name;
+        _all.Disabled = index != 0;
+        _all.Modulate = _all.Disabled ? new Color("ffffff70") : Colors.White;
+        int source = _looks[index].Source;
+        _preview.WardrobeStyle = source > 0 ? new AauMemberAppearance(source, _sources[source].ProjectNative(Member.NativeCard!)) : null;
+        int gender = _preview.WardrobeStyle is { } appearance ? RosterCard.CardGender(appearance.NativeCard) : Member.Gender;
+
+        if (_catalog.Count == 0 || _gender != gender)
+        {
+            _gender = gender;
+            _catalog = OriginalWardrobeCatalog.Styles(gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
+            _catalog.Sort(static (left, right) => left.Id.CompareTo(right.Id));
+        }
+
+        _outdoor = false;
         RefreshOutfit(true);
     }
 
-    public override void _ExitTree()
+    private void SelectSlot(WardrobeSlot slot)
     {
-        EndModulePreview();
-        base._ExitTree();
-    }
-
-    private void BuildClothesPanel()
-    {
-        int iconGroup = Member.Gender == 0 ? MaleStyleIconGroup : FemaleStyleIconGroup;
-
-        foreach (OriginalWardrobeCatalog.Style style in OriginalWardrobeCatalog.Styles(Member.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks))
-        {
-            FormattableString styleIconFormat = $"sp_00_00_{iconGroup:D2}_{style.Id:D2}.tga";
-            string name = FormattableString.Invariant(styleIconFormat);
-            (OriginalWardrobeCatalog.Style style, Texture2D?) choice = (style, Assets.Instance.Texture(style.Pack, name));
-            _styles.Add(choice);
-        }
-
-        _expandedClothes = _styles.Count > (Member.Gender == 0 ? CompactMaleStyleCount : CompactFemaleStyleCount);
-        string panelArt = _expandedClothes ? "sp_00_00_00_01.tga" : "sp_00_00_00_00.tga";
-        Texture2D? panel = Assets.Instance.Texture(panelArt);
-        float panelHeight = _expandedClothes ? ExpandedClothesPanelHeight : CompactClothesPanelHeight;
-        var panelBounds = new Rect2(ClothesPanelX, ClothesPanelY, ClothesPanelWidth, panelHeight);
-        AddArt(panelBounds, panel);
-
-        for (var tabIndex = 0; tabIndex < UseCases.Length; tabIndex++)
-        {
-            (WardrobeSlot Slot, string Label) use = UseCases[tabIndex];
-            WardrobeSlot useCase = use.Slot;
-            float tabX = ClothesTabX + ClothesTabStep * tabIndex;
-            var bounds = new Rect2(tabX, ClothesTabY, ClothesTabWidth, ClothesTabHeight);
-            TextureButton button = AddButton(use.Label, bounds, () => SelectUseCase(useCase));
-            AddSelection(button);
-            _tabs.Add(button);
-        }
-
-        for (var buttonIndex = 0; buttonIndex < Math.Min(_styles.Count, StylesPerPage); buttonIndex++)
-        {
-            int visibleStyleRow = buttonIndex;
-            var styleNodeName = $"Style{buttonIndex}";
-            float styleX = StyleGridX + buttonIndex % StyleGridColumns * StyleGridColumnStep;
-            float styleY = StyleGridY + buttonIndex / StyleGridColumns * StyleGridRowStep;
-            var styleBounds = new Rect2(styleX, styleY, StyleGridButtonSize, StyleGridButtonSize);
-            TextureButton button = AddButton(styleNodeName, styleBounds, () => SelectStyle(visibleStyleRow));
-            AddSelection(button);
-            _styleButtons.Add(button);
-        }
-
-        if (_expandedClothes)
-        {
-            _nextStylePage = AddButton("Next", WardrobeNextBounds, () => ChangePage(1));
-            _previousStylePage = AddButton("Previous", WardrobePreviousBounds, () => ChangePage(-1));
-        }
-    }
-
-    private void SelectUseCase(WardrobeSlot useCase)
-    {
-        if (_useCase == useCase)
+        if (slot == _useCase)
             return;
 
-        _useCase = useCase;
-        _part = WardrobePart.None;
-        int styleIndex = _styles.FindIndex(choice => choice.Style.Id == CurrentOutfit.Style);
-        _page = Math.Max(0, styleIndex) / StylesPerPage;
+        _useCase = slot;
+        _outdoor = false;
         RefreshOutfit();
         SelectionChanged?.Invoke();
     }
 
-    private void SelectStyle(int rowIndex)
+    private void SelectPage(Page page)
     {
-        (OriginalWardrobeCatalog.Style style, _) = _styles[_page * StylesPerPage + rowIndex];
-        int styleId = style.Id;
-
-        if (styleId == CurrentOutfit.Style)
+        if (_page == page)
             return;
 
-        CurrentOutfit = CurrentOutfit.SelectStyle(style);
-        _part = WardrobePart.None;
-        RefreshOutfit();
+        _page = page;
+        RefreshPage();
         SelectionChanged?.Invoke();
     }
 
-    private void ResetPalette()
+    private void ChangeView()
     {
-        bool male = Member.Gender == 0;
-        int style = CurrentOutfit.Style;
+        _preview.FrameOutfit(_nextView);
 
-        if (OriginalWardrobeCatalog.DefaultPalette(male, style, Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember) is not { } palette)
-            return;
-
-        CurrentOutfit = CurrentOutfit.ResetPalette(palette);
-        RefreshEditingPanels();
-
-        for (var part = 0; part < PartNames.Length; part++)
-            _preview.OutfitPartChanged(part);
-
-        SelectionChanged?.Invoke();
+        SetNextView(_nextView switch
+        {
+            OutfitView.Upper => OutfitView.Lower,
+            OutfitView.Lower => OutfitView.Full,
+            OutfitView.Full => OutfitView.Upper,
+            _ => throw new ArgumentOutOfRangeException(nameof(_nextView))
+        });
     }
 
-    private void RefreshOutfit(bool resetCamera = false)
+    private void SetNextView(OutfitView view)
     {
-        RefreshSelection();
-        RefreshEditingPanels();
+        _nextView = view;
+
+        _framing.Text = view switch
+        {
+            OutfitView.Upper => W("upperBody", "Upper body"),
+            OutfitView.Lower => W("lowerBody", "Lower body"),
+            OutfitView.Full => W("fullOutfit", "Full outfit"),
+            _ => throw new ArgumentOutOfRangeException(nameof(view))
+        };
+    }
+
+    private void ResetCamera()
+    {
+        _preview.ResetCamera();
+        SetNextView(OutfitView.Upper);
+    }
+
+    private void RefreshOutfit(bool resetCamera = false, bool keepGrid = false)
+    {
+        _slots[(int)_useCase].ButtonPressed = true;
+
+        if (!keepGrid)
+            RefreshPage();
+
         EndModulePreview();
-        RosterMember previewMember = _previewMember;
-        bool showOutdoorShoes = _part == WardrobePart.OutdoorShoes;
+        RosterMember previewMember = Member with { Wardrobe = Outfits };
+
+        if (_preview.WardrobeStyle is { } projected && !ReferenceEquals(projected.NativeCard, Member.NativeCard))
+            WardrobeFile.Encode(Outfits, projected.NativeCard.AsSpan(RosterCard.PreviewLength(projected.NativeCard) + WardrobeFile.Offset));
+
         CharacterModel.ConversationClothing? clothing = null;
         GameSession? game = GameSession.Instance;
 
@@ -242,22 +290,19 @@ public partial class WardrobeScreen : ClassMenuScreen
             _modulePreview = modules;
             CharacterAppearanceState appearance = game.BeginModuleHighDetail(Seat, Member.CharacterId, CharacterAppearanceState.Uniform with { Outfit = _useCase });
 
-            if (game.ModuleMemberAt(Seat) is { } member && member.CharacterId == Member.CharacterId && !ReferenceEquals(member, Member))
-                previewMember = member with { Wardrobe = _wardrobe };
-
             if (appearance.Clothing != ClothingPreviewState.Dressed || appearance.Skirt.HasValue)
-                clothing = new CharacterModel.ConversationClothing(appearance.Clothing, showOutdoorShoes ? CampusFootwearMode.Outdoor : CampusFootwearMode.Indoor, null, appearance.Skirt);
+                clothing = new CharacterModel.ConversationClothing(appearance.Clothing, _outdoor ? CampusFootwearMode.Outdoor : CampusFootwearMode.Indoor, null, appearance.Skirt);
         }
 
-        _preview.Display(previewMember, (int)_useCase, resetCamera, showOutdoorShoes, conversationClothing: clothing);
+        _preview.Display(previewMember, (int)_useCase, resetCamera, _outdoor, conversationClothing: clothing);
 
         if (_modulePreview is not null && _preview.PreviewAvailable)
             game?.ModuleHighDetailLoaded(Seat, Member.CharacterId);
 
-        bool male = Member.Gender == 0;
-        int style = CurrentOutfit.Style;
-        _reset.Disabled = OriginalWardrobeCatalog.DefaultPalette(male, style, Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember) is null;
-        RefreshButtonArt(_reset);
+        _framing.Disabled = !_preview.PreviewAvailable;
+
+        if (resetCamera)
+            SetNextView(OutfitView.Upper);
     }
 
     private void EndModulePreview()
@@ -268,101 +313,38 @@ public partial class WardrobeScreen : ClassMenuScreen
         _modulePreview = null;
     }
 
-    private void ChangePage(int step)
+    public override void _ExitTree()
     {
-        _page += step;
-        RefreshSelection();
-        SelectionChanged?.Invoke();
-    }
-
-    private void RefreshSelection()
-    {
-        for (var tabIndex = 0; tabIndex < _tabs.Count; tabIndex++)
-            _tabs[tabIndex].GetNode<Panel>("Selection").Visible = tabIndex == (int)_useCase;
-
-        int style = CurrentOutfit.Style;
-
-        for (var rowIndex = 0; rowIndex < _styleButtons.Count; rowIndex++)
-        {
-            TextureButton button = _styleButtons[rowIndex];
-            int styleIndex = _page * StylesPerPage + rowIndex;
-            button.Visible = styleIndex < _styles.Count;
-
-            if (!button.Visible)
-                continue;
-
-            (OriginalWardrobeCatalog.Style Style, Texture2D? Icon) choice = _styles[styleIndex];
-            button.TextureNormal = choice.Icon;
-            button.AccessibilityName = $"Clothing style {choice.Style.Id + 1}";
-            button.GetNode<Panel>("Selection").Visible = style == choice.Style.Id;
-        }
-
-        if (_nextStylePage is not null && _previousStylePage is not null)
-        {
-            _nextStylePage.Disabled = (_page + 1) * StylesPerPage >= _styles.Count;
-            _previousStylePage.Disabled = _page == 0;
-        }
-    }
-
-    private static void AddSelection(TextureButton button)
-    {
-        var highlight = new Panel { Name = "Selection", MouseFilter = MouseFilterEnum.Ignore };
-        highlight.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var outline = new StyleBoxFlat { DrawCenter = false, BorderColor = new Color("#fcdf53") };
-        outline.SetBorderWidthAll(SelectionBorderWidth);
-        highlight.AddThemeStyleboxOverride("panel", outline);
-        button.AddChild(highlight);
-    }
-
-    private TextureRect AddArt(Rect2 bounds, Texture2D? texture, Control? parent = null)
-    {
-        var art = new TextureRect { Position = bounds.Position, Size = bounds.Size, Texture = texture, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
-        (parent ?? this).AddChild(art);
-
-        return art;
-    }
-
-    private TextureButton AddFooter(string name, string asset, int x, Action pressed)
-    {
-        var bounds = new Rect2(x, FooterWardrobeButtonY, FooterWardrobeButtonSize, FooterWardrobeButtonSize);
-        TextureButton button = AddButton(name, bounds, pressed);
-        button.TextureNormal = Assets.Instance.Texture(asset);
-        StyleButton(button);
-
-        return button;
-    }
-
-    private TextureButton AddButton(string name, Rect2 bounds, Action? pressed, Control? parent = null)
-    {
-        var button = new TextureButton { Name = name, AccessibilityName = name, Position = bounds.Position, Size = bounds.Size, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale };
-
-        if (pressed is not null)
-            button.Pressed += pressed;
-
-        (parent ?? this).AddChild(button);
-
-        return button;
+        ClearThumbnails();
+        _worker?.ReleaseCreatorResources();
+        EndModulePreview();
+        base._ExitTree();
     }
 
     public override void Back()
     {
-        if (_presetBack is { } back)
-            back();
+        if (_modal is not null)
+            Dismiss();
         else
             base.Back();
     }
 
-    public override void _Input(InputEvent input)
+    internal bool HandlesCameraButton(InputEvent input) => _modal is null && _preview.HandlesCameraButton(input);
+
+    private enum FooterAction
     {
-        if (MenuShortcuts.IsQuitShortcut(input))
-            return;
-
-        if (_presetBack is null || !input.IsActionPressed("ui_cancel"))
-            return;
-
-        GetViewport().SetInputAsHandled();
-        Back();
+        SaveOutfit,
+        LoadOutfit,
+        Copy,
+        All,
+        Single
     }
 
-    internal bool HandlesCameraButton(InputEvent input) => _presetBack is null && _preview.HandlesCameraButton(input);
+    private enum Page
+    {
+        Outfits,
+        Pieces,
+        Colors,
+        Patterns
+    }
 }

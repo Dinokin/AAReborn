@@ -25,7 +25,7 @@ internal static class ViewportResolution
         };
     }
 
-    internal static void FitWindow(SubViewport viewport, Vector2I logicalSize)
+    internal static void FitWindow(SubViewport viewport, Vector2I? logicalSize, Control? surface = null)
     {
         if (viewport.IsInsideTree())
             Attach();
@@ -37,6 +37,9 @@ internal static class ViewportResolution
             Window window = viewport.GetWindow();
             GameSettings? settings = GameSettings.Instance;
             window.SizeChanged += Resize;
+
+            if (surface is not null)
+                surface.Resized += Resize;
 
             if (settings is not null)
             {
@@ -51,6 +54,9 @@ internal static class ViewportResolution
             void Detach()
             {
                 window.SizeChanged -= Resize;
+
+                if (surface is not null)
+                    surface.Resized -= Resize;
 
                 if (settings is not null)
                 {
@@ -67,14 +73,13 @@ internal static class ViewportResolution
 
             void Resize()
             {
-                viewport.Size = WindowPixels(window, logicalSize, window.ContentScaleSize);
+                viewport.Size = WindowPixels(window, surface?.Size ?? logicalSize ?? window.GetVisibleRect().Size, window.ContentScaleSize);
             }
         }
     }
 
     internal static Vector2I WindowPixels(Window window, Vector2 logicalSize, Vector2 layoutSize)
     {
-        // Keep the original layout aspect ratio, including when the window is letterboxed.
         Vector2 scale = window.GetFinalTransform().Scale;
         float pixelScale = Mathf.Min(scale.X, scale.Y);
 

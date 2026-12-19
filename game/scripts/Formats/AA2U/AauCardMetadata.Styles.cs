@@ -1,4 +1,6 @@
 using System.Text;
+using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 
@@ -11,7 +13,65 @@ internal sealed partial class AauCardMetadata
 
     internal static IReadOnlyList<AauCardStyle> ReadStyles(byte[] card) => ReadStyleLayout(RosterCard.AauChunkMemory(card, RosterCard.PreviewLength(card)))?.Records ?? [];
 
+    internal static RosterMember ApplyWardrobes(RosterMember member, IReadOnlyList<WardrobeStyle> looks)
+    {
+        RosterMember edited = member with { Wardrobe = looks[0].Outfits };
+        byte[] source = member.ImportedCardData ?? member.NativeCard!;
+        int preview = RosterCard.PreviewLength(source);
+        ReadOnlyMemory<byte> chunk = RosterCard.AauChunkMemory(source, preview);
+
+        if (looks.Count == 1 && chunk.IsEmpty)
+            return edited;
+
+        IReadOnlyList<AauCardStyle> styles = ReadStyleLayout(chunk)?.Records ?? [];
+
+        if (looks.Count == 1 && (styles.Count == 0 || styles[0].PackedStart < 0))
+            return edited;
+
+        byte[] native = member.NativeCard!;
+        int nativePreview = RosterCard.PreviewLength(native);
+
+        // Updating an existing style must leave the other style and module records intact.
+        if (looks.Count <= styles.Count && (looks.Count == 1 || styles.All(static style => style.PackedStart >= 0)))
+        {
+            byte[] metadata = chunk.Span[TagPrefixBytes..^TagBytes].ToArray();
+
+            for (var index = 0; index < looks.Count; index++)
+                AauCardStyle.CaptureOutfits(looks[index].Outfits, metadata.AsSpan(styles[index].PackedStart + TagBytes, AauCardStyle.PackedBytes));
+
+            return edited with { NativeCard = ReplaceMetadata(native, nativePreview, metadata), ImportedCardData = null };
+        }
+
+        int wardrobeStart = nativePreview + WardrobeFile.Offset;
+        byte[] projection = native.AsSpan(0, wardrobeStart + WardrobeFile.Size).ToArray();
+        var alternates = new List<AauStyleWrite>(looks.Count - 1);
+
+        for (var index = 1; index < looks.Count; index++)
+        {
+            WardrobeStyle look = looks[index];
+            AauCardStyle? original = styles.Count > 0 ? styles[look.Source] : null;
+            byte[] packed = original is { NativeData.Length: > 0 } ? original.NativeData.ToArray() : AauCardStyle.CaptureNative(native, []);
+            AauCardStyle.CaptureOutfits(look.Outfits, packed);
+            byte[] appearance = original is null ? [] : CreateMetadataChunk(StyleMetadata(source, original));
+            alternates.Add(new AauStyleWrite(look.Name, packed, appearance));
+        }
+
+        WardrobeFile.Encode(looks[0].Outfits, projection.AsSpan(wardrobeStart));
+        byte[] rewritten = WriteStyles(chunk, projection, alternates);
+        byte[] updated = ReplaceMetadata(native, nativePreview, rewritten.AsSpan(TagPrefixBytes, rewritten.Length - PngChunkOverheadBytes));
+
+        return edited with { NativeCard = updated, ImportedCardData = null };
+    }
+
     internal static byte[] ProjectStyleCard(byte[] original, byte[] projectionBase, AauCardStyle style)
+    {
+        byte[] card = ReplaceMetadata(projectionBase, RosterCard.PreviewLength(projectionBase), StyleMetadata(original, style));
+        style.ProjectFields(card.AsSpan(RosterCard.PreviewLength(card)));
+
+        return card;
+    }
+
+    private static byte[] StyleMetadata(byte[] original, AauCardStyle style)
     {
         ReadOnlySpan<byte> metadata = RosterCard.AauChunkFromCard(original)[TagPrefixBytes..^TagBytes];
         using var stream = new MemoryStream();
@@ -26,10 +86,8 @@ internal sealed partial class AauCardMetadata
         }
 
         writer.Write(metadata[start..style.End]);
-        byte[] card = ReplaceMetadata(projectionBase, RosterCard.PreviewLength(projectionBase), stream.GetBuffer().AsSpan(0, (int)stream.Length));
-        style.ProjectFields(card.AsSpan(RosterCard.PreviewLength(card)));
 
-        return card;
+        return stream.ToArray();
     }
 
     internal static byte[] WriteStyles(ReadOnlyMemory<byte> chunk, byte[] defaultCard, IReadOnlyList<AauStyleWrite> alternates)
@@ -168,6 +226,7 @@ internal sealed partial class AauCardMetadata
     }
 }
 
+internal sealed record WardrobeStyle(string Name, int Source, WardrobeOutfit[] Outfits);
 internal sealed record AauStyleWrite(string Name, byte[] NativeData, byte[] Chunk);
 
 internal sealed record AauCardStyle(string Name)
@@ -254,6 +313,13 @@ internal sealed record AauCardStyle(string Name)
         }
     }
 
+    internal static void CaptureOutfits(WardrobeOutfit[] outfits, Span<byte> packed)
+    {
+        Span<byte> native = stackalloc byte[WardrobeFile.Size];
+        WardrobeFile.Encode(outfits, native);
+        CaptureOutfits(native, packed);
+    }
+
     internal static byte[] CaptureNative(byte[] card, byte[] previous)
     {
         ReadOnlySpan<byte> native = RosterCard.NativeFields(card);
@@ -264,16 +330,21 @@ internal sealed record AauCardStyle(string Name)
 
         RosterCard.CaptureStyleEyeTextureNames(native, packed.AsSpan(EyeTextureNames..EyeColors));
 
+        CaptureOutfits(native[WardrobeFile.Offset..], packed);
+
+        return packed;
+    }
+
+    private static void CaptureOutfits(ReadOnlySpan<byte> native, Span<byte> packed)
+    {
         for (var slot = 0; slot < WardrobeFile.SlotCount; slot++)
         {
-            ReadOnlySpan<byte> outfit = native.Slice(WardrobeFile.Offset + slot * WardrobeFile.RecordSize, WardrobeFile.RecordSize);
-            Span<byte> target = packed.AsSpan(Clothes + slot * PackedOutfitSize, PackedOutfitSize);
+            ReadOnlySpan<byte> outfit = native.Slice(slot * WardrobeFile.RecordSize, WardrobeFile.RecordSize);
+            Span<byte> target = packed.Slice(Clothes + slot * PackedOutfitSize, PackedOutfitSize);
 
             foreach (StyleField field in OutfitFields)
                 outfit.Slice(field.Native, field.Length).CopyTo(target[field.Packed..]);
         }
-
-        return packed;
     }
 
     private readonly record struct StyleField(int Packed, int Native, int Length);

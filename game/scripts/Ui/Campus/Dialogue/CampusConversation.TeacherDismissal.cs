@@ -108,6 +108,7 @@ internal sealed partial class CampusConversation
 
         void Present(PreparedDialogueVoice? voice)
         {
+            _speaker.Show();
             _speaker.Text = $"{_teacherDismissalIdentity.Family} {_teacherDismissalIdentity.Given}".Trim();
             _caption.Text = _teacherDismissalCaption;
 

@@ -306,12 +306,12 @@ internal static partial class CharacterModel
         int lastEditorPoseNumber = photoPosing && poseBytes is not null ? CharacterPose.LastAuthoredClip(poseBytes) : 0;
         int editorClip = creatorPreview is { PoseNumber: var poseNumber } && poseNumber <= lastEditorPoseNumber ? poseNumber : 0;
 
-        OriginalPersonality? personality = Assets.Instance.ReadCreatorPersonality(member.Personality);
+        OriginalPersonality? personality = Assets.Instance.Personalities.Find(member.Personality);
         int chest = appearance[OriginalCardFields.ChestSize];
         RibbonFit? ribbons = !male && figure < FigureCount ? RibbonFit.Create(figure, appearance) : null;
         int waist = appearance[OriginalCardFields.Waist];
-        int openingClip = male && wardrobe is null ? 1 : PreviewClip(personality);
-        bool editable = wardrobe is not null && poseBytes is not null;
+        int openingClip = wardrobeMode == WardrobePreviewMode.Neutral ? WardrobePose.NeutralClip(male) : male && wardrobe is null ? 1 : PreviewClip(personality);
+        bool editable = wardrobeMode != WardrobePreviewMode.Neutral && wardrobe is not null && poseBytes is not null;
         int editingClip = male ? 1 : editable ? PreviewClip(personality, true) : openingClip;
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip : dialoguePoses is not null ? PreviewClip(personality, conversation: true) : motionPalette is not null ? CreatorReferenceClip : photoPosing ? editorClip : wardrobeMode is WardrobePreviewMode.KeepEditPose or WardrobePreviewMode.Catalog && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
@@ -710,14 +710,20 @@ internal static partial class CharacterModel
             if (motionPalette is not null)
                 motionRig = new MotionRig(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics) { Tongue = tongue, FaceEffects = new CharacterFaceEffects.MotionEffects(faceMeshes!), MoveHead = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"]) };
 
+            bool fixedPreview = wardrobeMode == WardrobePreviewMode.Neutral || (wardrobeMode == WardrobePreviewMode.ReadOnly && encounter is null && conversationClip is null);
+
+            if (poseBytes is not null && (photoPosing || fixedPreview))
+            {
+                Node3D[] headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
+                var playback = new CharacterConversationAnimation.Playback(poseBytes, initialClip, BindConversationPose(), photoPosing ? CharacterConversationAnimation.PlaybackMode.Editor : CharacterConversationAnimation.PlaybackMode.FixedPreview);
+                var animation = CharacterConversationAnimation.Create(model, new CharacterConversationAnimation.PoseRig(bodyRig, headAttachments, rig["a01_J_Neck_03"], physics), playback, faceController);
+
+                if (photoPosing)
+                    editorAnimation = animation;
+            }
+
             if (photoPosing)
             {
-                if (poseBytes is not null)
-                {
-                    Node3D[] headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
-                    editorAnimation = CharacterConversationAnimation.Create(model, new CharacterConversationAnimation.PoseRig(bodyRig, headAttachments, rig["a01_J_Neck_03"], physics), new CharacterConversationAnimation.Playback(poseBytes, initialClip, BindConversationPose(), true), faceController);
-                }
-
                 faceController?.DisableEditorCameraTracking();
                 float? photoTongue = null;
                 creatorPreview?.BindPhotoFace?.Invoke(SelectPhotoFace);
@@ -949,6 +955,7 @@ internal static partial class CharacterModel
                                 if (ribbons.HasValue)
                                 {
                                     ribbons = RibbonFit.Create(figure, updatedCardFields);
+
                                     if (playbackPose is not null)
                                         playbackPose.Ribbons = ribbons;
                                 }
@@ -1539,41 +1546,6 @@ internal static partial class CharacterModel
                 NativeAnimation.Attach(hair, headDelta, resetPoses);
             else if (attachment is MeshInstance3D { Skin: null } or CharacterTongue)
                 attachment.Transform = attachment.HasMeta(CreatorGlassesOffsetMetadata) ? headDelta * attachment.GetMeta(CreatorGlassesOffsetMetadata).AsTransform3D() : headDelta;
-        }
-    }
-
-    internal readonly record struct RibbonFit(Basis Regular, Basis Alternate)
-    {
-        internal static RibbonFit Create(int figure, ReadOnlySpan<byte> fields)
-        {
-            // AA2Play 0x52D710 uses separate X rotation endpoints for the two ribbon frames.
-            ReadOnlySpan<float> regularSmall = [33, 33, 45];
-            ReadOnlySpan<float> regularLarge = [-33, -33, -20];
-            ReadOnlySpan<float> alternateSmall = [25, 25, 22];
-            ReadOnlySpan<float> alternateLarge = [-30, -25, -30];
-            ReadOnlySpan<float> alternateHeight = [-20, -10, -20];
-            int size = fields[OriginalCardFields.ChestSize] - SizeMidpoint;
-            float fraction = Math.Abs(size) * HalfSizeReciprocal;
-            float height = Math.Max(0, fields[OriginalCardFields.ChestHeight] - SizeMidpoint) * HalfSizeReciprocal;
-            float regular = (size > 0 ? regularLarge[figure] : regularSmall[figure]) * fraction;
-            float alternate = (size > 0 ? alternateLarge[figure] : alternateSmall[figure]) * fraction + alternateHeight[figure] * height;
-
-            return new RibbonFit(new Basis(Vector3.Right, Mathf.DegToRad(regular)), new Basis(Vector3.Right, Mathf.DegToRad(alternate)));
-        }
-
-        internal void Apply(Dictionary<string, Transform3D> rest, Dictionary<string, Transform3D> pose)
-        {
-            Rotate(RibbonBone, Regular);
-            Rotate(AlternateRibbonBone, Alternate);
-
-            void Rotate(string name, Basis rotation)
-            {
-                if (pose.TryGetValue(name, out Transform3D local) || rest.TryGetValue(name, out local))
-                {
-                    local.Basis *= rotation;
-                    pose[name] = local;
-                }
-            }
         }
     }
 
@@ -2257,6 +2229,41 @@ internal static partial class CharacterModel
         return Mathf.Lerp(1, upper, upperBlend);
     }
 
+    internal readonly record struct RibbonFit(Basis Regular, Basis Alternate)
+    {
+        internal static RibbonFit Create(int figure, ReadOnlySpan<byte> fields)
+        {
+            // AA2Play 0x52D710 uses separate X rotation endpoints for the two ribbon frames.
+            ReadOnlySpan<float> regularSmall = [33, 33, 45];
+            ReadOnlySpan<float> regularLarge = [-33, -33, -20];
+            ReadOnlySpan<float> alternateSmall = [25, 25, 22];
+            ReadOnlySpan<float> alternateLarge = [-30, -25, -30];
+            ReadOnlySpan<float> alternateHeight = [-20, -10, -20];
+            int size = fields[OriginalCardFields.ChestSize] - SizeMidpoint;
+            float fraction = Math.Abs(size) * HalfSizeReciprocal;
+            float height = Math.Max(0, fields[OriginalCardFields.ChestHeight] - SizeMidpoint) * HalfSizeReciprocal;
+            float regular = (size > 0 ? regularLarge[figure] : regularSmall[figure]) * fraction;
+            float alternate = (size > 0 ? alternateLarge[figure] : alternateSmall[figure]) * fraction + alternateHeight[figure] * height;
+
+            return new RibbonFit(new Basis(Vector3.Right, Mathf.DegToRad(regular)), new Basis(Vector3.Right, Mathf.DegToRad(alternate)));
+        }
+
+        internal void Apply(Dictionary<string, Transform3D> rest, Dictionary<string, Transform3D> pose)
+        {
+            Rotate(RibbonBone, Regular);
+            Rotate(AlternateRibbonBone, Alternate);
+
+            void Rotate(string name, Basis rotation)
+            {
+                if (pose.TryGetValue(name, out Transform3D local) || rest.TryGetValue(name, out local))
+                {
+                    local.Basis *= rotation;
+                    pose[name] = local;
+                }
+            }
+        }
+    }
+
     internal readonly record struct BuildResult(Node3D Model, WardrobeActions? WardrobeActions, Action<int, CharacterFaceExpression?>? ChangeConversationPose)
     {
         internal IReadOnlyList<CreatorModelTargets> RuleTargets { get; init; } = [];
@@ -2307,6 +2314,7 @@ internal static partial class CharacterModel
         ReadOnly,
         Edit,
         KeepEditPose,
+        Neutral,
         Catalog,
         Poser
     }
@@ -2373,16 +2381,16 @@ internal static partial class CharacterModel
     internal sealed class ConversationPose(XxFrame root, Func<Dictionary<string, Transform3D>?> fittedChest, Func<Transform3D, Transform3D> fitWaist)
     {
         private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
+        private int _alternateRibbon;
         private Transform3D _authoredWaist;
         private Dictionary<string, Transform3D>? _chest;
         private Entry[] _entries = [];
         private bool _firstSample;
         private Transform3D?[] _locals = [];
+        private int _ribbon;
         private ulong _rigVersion;
         private int[] _trackSlots = [];
         private int _waist;
-        private int _ribbon;
-        private int _alternateRibbon;
         internal RibbonFit? Ribbons { get; set; }
         internal NativeAnimation.Frame[] Frames { get; private set; } = [];
 

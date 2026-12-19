@@ -9,6 +9,8 @@ internal static class WardrobePose
     private const int FirstStandingClip = 4;
     private const int LastStandingClip = 8;
 
+    internal static int NeutralClip(bool male) => male ? DefaultEditClip : FirstStandingClip;
+
     internal static int EditClip(bool male, int currentClip, int editing, bool underwear = false)
     {
         if (male || underwear)

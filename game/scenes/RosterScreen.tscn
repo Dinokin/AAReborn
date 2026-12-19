@@ -28,7 +28,6 @@ offset_bottom = 712.0
 ignore_texture_size = true
 stretch_mode = 0
 accessibility_name = "Transfer out"
-tooltip_text = "Transfer out"
 disabled = true
 
 [node name="TransferIn" type="TextureButton" parent="."]
@@ -39,7 +38,6 @@ offset_bottom = 712.0
 ignore_texture_size = true
 stretch_mode = 0
 accessibility_name = "Transfer in"
-tooltip_text = "Transfer in"
 disabled = true
 
 [node name="Cancel" type="TextureButton" parent="."]

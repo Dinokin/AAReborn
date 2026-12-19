@@ -2,40 +2,30 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Ui.Campus;
+using AAReborn.Ui.Menus;
 using Godot;
 
 namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
-    private const int SwapRightInset = 60;
-    private const int SwapTop = 32;
-    private const int DrawerRightInset = 40;
-    private const int DrawerBottomInset = 32;
-    private const int WardrobeRightInset = 80;
-    private const int WardrobeButtonStep = 42;
-    private const int FirstWardrobeIcon = 9;
-    private const int PositionCategoryGap = 20;
+    private const int IconSize = 48;
+    private const int IconStep = 56;
+    private const int IconRadius = 10;
+    private const int CategoryInset = EndButtonInset + IconSize;
+    private const int MenuHalfHeight = 272;
+    private const int PositionRightInset = CategoryInset + EndButtonInset;
+    private const int PositionGap = CampusHud.CommandGap;
+    private const int ClimaxTripletSize = 3;
     private const float DisabledControlAlpha = .5f;
     private const double PositionChoicesRevealSeconds = 0.2;
-    private const int CategoryControlHalfHeight = 24;
-    private const int CategoryInset = 68;
-    private const int CategoryStep = 58;
-    private const int MenuHalfHeight = 260;
-    private const int PositionWidth = 136;
-    private const int PositionHeight = 24;
-    private const int PositionGap = 5;
-    private const int PositionRowStep = PositionHeight + PositionGap;
-    private const int PositionRowsPerColumn = (2 * MenuHalfHeight + PositionGap) / PositionRowStep;
-    private const int PositionRightInset = CategoryInset + PositionCategoryGap;
-    private const int ClimaxTripletSize = 3;
-    private const float ClimaxSoloWidth = PositionWidth * 0.33f;
-    private const float ClimaxSharedWidth = PositionWidth - 2 * ClimaxSoloWidth;
-    private static readonly Vector2 CategoryControlSize = new(48, 48);
-    private static readonly Vector2 WardrobeControlSize = new(32, 32);
-    private static readonly Vector2 DrawerControlSize = new(24, 32);
-    private static readonly Vector2 PositionControlSize = new(PositionWidth, PositionHeight);
-    private static readonly Vector2 TouchSpeedButtonSize = new(54, 48);
+    private static readonly int PositionWidth = (int)CampusHud.CommandSize.X;
+    private static readonly int PositionHeight = (int)CampusHud.CommandSize.Y;
+    private static readonly int PositionRowStep = PositionHeight + PositionGap;
+    private static readonly int PositionRowsPerColumn = (2 * MenuHalfHeight + PositionGap) / PositionRowStep;
+    private static readonly string[] CategoryIcons = ["caress", "oral", "mutual", "vaginal", "flower", "caress", "oral", "vaginal", "flower"];
+    private static readonly string[] WardrobeIcons = ["display", "skirt", "shoes", "underwear", "outfit", "outfit"];
 
     private static readonly string[] PositionCategories = ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
 
@@ -47,30 +37,6 @@ public partial class EncounterScreen
     private Action? _refreshEncounterControls;
     private Action<Func<bool>?>? _setEncounterTerminalChoice;
 
-    private VBoxContainer AddTouchSpeedControls(Control layer)
-    {
-        var buttons = new VBoxContainer { Name = "TouchSpeed", GrowVertical = GrowDirection.Both, MouseFilter = MouseFilterEnum.Ignore };
-        AddButton("+", "Increase animation speed", PlaybackSpeedStep);
-        AddButton("−", "Decrease animation speed", -PlaybackSpeedStep);
-        layer.AddChild(buttons);
-        buttons.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterLeft, margin: EndButtonInset);
-
-        return buttons;
-
-        void AddButton(string text, string label, float step)
-        {
-            var button = new Button { Text = text, AccessibilityName = label, CustomMinimumSize = TouchSpeedButtonSize };
-            buttons.AddChild(button);
-            button.Pressed += Press;
-
-            void Press()
-            {
-                if (!Session.Ending && !Session.InterruptionPending && CanAdjustPlayback)
-                    ChangeSpeed(step);
-            }
-        }
-    }
-
     private void AddEncounterControls(IReadOnlyList<EncounterStyle> styles)
     {
         Control layer = AddControlLayer(this, "EncounterControls");
@@ -78,8 +44,7 @@ public partial class EncounterScreen
         Control positions = AddControlLayer(layer, "Positions");
         _positionChoices = positions;
         Control wardrobe = AddControlLayer(layer, "Wardrobe");
-        VBoxContainer? touchSpeed = OS.HasFeature("android") ? AddTouchSpeedControls(layer) : null;
-        VisibilityChanged += _cameraTouch.Reset;
+        VisibilityChanged += ResetEncounterTouch;
         var categoryStyles = new List<EncounterStyle>[PositionCategories.Length];
 
         for (var categoryIndex = 0; categoryIndex < categoryStyles.Length; categoryIndex++)
@@ -91,19 +56,22 @@ public partial class EncounterScreen
                 categoryStyles[style.Category].Add(style);
         }
 
-        var icons = new (TextureButton? Button, TextureRect? Highlight)[PositionCategories.Length];
-        var wardrobeButtons = new TextureButton?[WardrobeLabels.Length];
-        Texture2D? categoryGlow = Assets.Instance.Texture("sp_03_00_10.bmp");
-        Texture2D? categorySelected = Assets.Instance.Texture("sp_03_00_11.tga");
-        Texture2D? positionGlow = Assets.Instance.Texture("sp_03_02_00.bmp");
-        Texture2D? wardrobeGlow = Assets.Instance.Texture("sph_99_00_10.bmp");
-        Texture2D? closeDrawer = Assets.Instance.Texture("sph_99_00_03.tga");
-        Texture2D? openDrawer = Assets.Instance.Texture("sph_99_00_01.tga");
-        Texture2D? closeDrawerGlow = Assets.Instance.Texture("sph_99_00_04.bmp");
-        Texture2D? openDrawerGlow = Assets.Instance.Texture("sph_99_00_02.bmp");
-        TextureButton? swap = null;
-        TextureButton? drawer = null;
-        TextureRect? drawerGlow = null;
+        bool extended = HasClimaxTriplets(EncounterStyleCategory.VaginalClimax, categoryStyles[(int)EncounterStyleCategory.VaginalClimax]) || HasClimaxTriplets(EncounterStyleCategory.AnalClimax, categoryStyles[(int)EncounterStyleCategory.AnalClimax]);
+        var icons = new Button[PositionCategories.Length];
+        var wardrobeButtons = new Button?[WardrobeLabels.Length];
+        UiAppearance appearance = Assets.Instance.Appearance;
+        Color blue = appearance.Primary.Darkened(.14f);
+        Color pink = appearance.Selection.Darkened(.14f);
+        Theme firstTheme = CampusHud.ButtonTheme(blue, CampusHud.RowRadius);
+        Theme secondTheme = CampusHud.ButtonTheme(pink, CampusHud.RowRadius);
+        Theme togetherTheme = CampusHud.ButtonTheme(blue, CampusHud.RowRadius, true);
+        Theme specialTheme = CampusHud.ButtonTheme(appearance.Primary, IconRadius, true);
+        Vector2 iconSize = new(IconSize, IconSize);
+        ShaderMaterial specialFill = GradientFill(iconSize, IconRadius, true);
+        ShaderMaterial togetherFill = GradientFill(CampusHud.CommandSize, CampusHud.RowRadius, false);
+        ShaderMaterial targetFill = GradientFill(iconSize, IconRadius, false);
+        PositionTarget target = PositionTarget.Together;
+        ShaderMaterial rowGloss = CampusHud.Gloss(CampusHud.CommandSize, CampusHud.RowRadius);
         int openCategoryIndex = -1;
         var positionPage = 0;
         var drawerOpen = false;
@@ -111,11 +79,22 @@ public partial class EncounterScreen
         for (var categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
         {
             int capturedCategoryIndex = categoryIndex;
-            var categoryNodeName = $"Category{capturedCategoryIndex}";
-            string categoryLabel = PositionCategories[capturedCategoryIndex];
-            var categoryTextureMember = $"sph_98_00_{capturedCategoryIndex:00}.tga";
+            bool special = categoryIndex >= (int)EncounterStyleCategory.CaressClimax;
+            Button icon = AddIcon(categories, $"Category{categoryIndex}", PositionCategories[categoryIndex], CategoryIcons[categoryIndex]);
+            icons[categoryIndex] = icon;
+            icon.ToggleMode = true;
 
-            TextureButton? icon = AddEncounterButton(categories, categoryNodeName, categoryLabel, categoryTextureMember, CategoryControlSize, () =>
+            if (special)
+            {
+                icon.Theme = specialTheme;
+                AddGradient(icon, specialFill);
+                var shine = new TextureRect { Texture = RosterBars.Icon("sparkles", "encounter"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Size = icon.Size, MouseFilter = MouseFilterEnum.Ignore, FlipH = categoryIndex is (int)EncounterStyleCategory.OralClimax or (int)EncounterStyleCategory.AnalClimax, FlipV = categoryIndex is (int)EncounterStyleCategory.VaginalClimax or (int)EncounterStyleCategory.AnalClimax };
+                icon.AddChild(shine);
+            }
+
+            icon.Pressed += ToggleCategory;
+
+            void ToggleCategory()
             {
                 if (Session.Ending || Session.ControlsLocked)
                     return;
@@ -134,30 +113,26 @@ public partial class EncounterScreen
                 }
 
                 RefreshPositions();
-            });
-
-            if (icon is null)
-                continue;
-
-            icons[categoryIndex] = (icon, AddHighlight(icon, categorySelected, false));
-            AttachHover(icon, categoryGlow);
+            }
         }
 
-        swap = AddEncounterButton(layer, "SwapRoles", "Swap roles", "sph_99_01_00.tga", WardrobeControlSize, () =>
+        Button swap = AddIcon(layer, "SwapRoles", "Swap roles", "swap");
+        swap.Position = new Vector2(EndButtonInset, EndButtonInset);
+        swap.Pressed += SwapRoles;
+
+        void SwapRoles()
         {
             if (!Session.Ending && !Session.ControlsLocked && TrySwapRoles())
                 SelectCueRequested?.Invoke();
-        });
-
-        if (swap is not null)
-        {
-            float swapX = FrameSize.X - SwapRightInset;
-            swap.Position = new Vector2(swapX, SwapTop);
-            Texture2D? swapHoverTexture = Assets.Instance.Texture("sph_99_01_01.bmp");
-            AttachHover(swap, swapHoverTexture);
         }
 
-        drawer = AddEncounterButton(layer, "WardrobeDrawer", "Show wardrobe controls", "sph_99_00_03.tga", DrawerControlSize, () =>
+        Button drawer = AddIcon(layer, "WardrobeDrawer", "Show wardrobe controls", "open");
+        Texture2D openDrawer = drawer.Icon;
+        Texture2D closeDrawer = RosterBars.Icon("close", "encounter");
+        drawer.Position = new Vector2(FrameSize.X - CategoryInset, FrameSize.Y - CategoryInset);
+        drawer.Pressed += ToggleDrawer;
+
+        void ToggleDrawer()
         {
             if (!CanUseWardrobe())
                 return;
@@ -165,14 +140,6 @@ public partial class EncounterScreen
             SelectCueRequested?.Invoke();
             drawerOpen = !drawerOpen;
             RefreshWardrobe();
-        });
-
-        if (drawer is not null)
-        {
-            float drawerX = FrameSize.X - DrawerRightInset;
-            float drawerY = FrameSize.Y - DrawerBottomInset - DrawerControlSize.Y;
-            drawer.Position = new Vector2(drawerX, drawerY);
-            drawerGlow = AttachHover(drawer, closeDrawerGlow);
         }
 
         for (var wardrobeIndex = 0; wardrobeIndex < wardrobeButtons.Length; wardrobeIndex++)
@@ -183,52 +150,43 @@ public partial class EncounterScreen
             if (mirrored && Session.PairMode != (int)EncounterPairMode.Female)
                 continue;
 
-            var wardrobeNodeName = command.ToString();
-            string wardrobeLabel = WardrobeLabels[wardrobeIndex];
-            int icon = FirstWardrobeIcon - (mirrored ? (int)EncounterWardrobeControl.Outfit : wardrobeIndex);
-            var wardrobeTextureMember = $"sph_99_00_{icon:00}.tga";
+            Button button = AddIcon(wardrobe, command.ToString(), WardrobeLabels[wardrobeIndex], WardrobeIcons[wardrobeIndex]);
+            wardrobeButtons[wardrobeIndex] = button;
 
-            TextureButton? button = AddEncounterButton(wardrobe, wardrobeNodeName, wardrobeLabel, wardrobeTextureMember, WardrobeControlSize, () =>
+            if (mirrored)
+                button.Modulate = new Color("ffb6dc");
+
+            button.Pressed += ChooseWardrobe;
+
+            void ChooseWardrobe()
             {
                 if (CanUseWardrobe() && TryWardrobe(command))
                 {
                     SelectCueRequested?.Invoke();
                     RefreshWardrobe();
                 }
-            });
-
-            wardrobeButtons[wardrobeIndex] = button;
-
-            if (button is not null)
-            {
-                button.FlipH = mirrored;
-
-                if (AttachHover(button, wardrobeGlow) is { } glow)
-                    glow.FlipH = mirrored;
             }
         }
 
         Func<bool>? terminalChoice = null;
+        Button terminal = AddIcon(layer, "FinishOutside", "Finish outside", "finish");
+        terminal.Theme = specialTheme;
+        AddGradient(terminal, specialFill);
+        terminal.Position = new Vector2(FrameSize.X - CategoryInset, (FrameSize.Y - IconSize) / 2);
+        terminal.Hide();
+        terminal.Pressed += FinishOutside;
+        _setEncounterTerminalChoice = SetTerminal;
 
-        TextureButton? terminal = AddEncounterButton(layer, "FinishOutside", "Finish outside", "sph_98_00_09.tga", CategoryControlSize, () =>
+        void FinishOutside()
         {
             if (!Session.Ending && terminalChoice?.Invoke() == true)
                 SelectCueRequested?.Invoke();
-        });
+        }
 
-        if (terminal is not null)
+        void SetTerminal(Func<bool>? choice)
         {
-            float terminalX = FrameSize.X - CategoryInset;
-            float terminalY = FrameSize.Y * 0.5f;
-            terminal.Position = new Vector2(terminalX, terminalY);
-            terminal.Hide();
-            AttachHover(terminal, categoryGlow);
-
-            _setEncounterTerminalChoice = choice =>
-            {
-                terminalChoice = choice;
-                terminal.Visible = choice is not null;
-            };
+            terminalChoice = choice;
+            terminal.Visible = choice is not null;
         }
 
         _refreshEncounterControls = Refresh;
@@ -245,38 +203,32 @@ public partial class EncounterScreen
 
         void Refresh()
         {
-            if (touchSpeed is not null)
-                touchSpeed.Visible = !Session.Ending && CanAdjustPlayback;
-
             var shown = 0;
             int categoryLimit = _controlsLooping ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
 
             for (var categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
             {
-                TextureButton? button = icons[categoryIndex].Button;
-
-                if (button is null)
-                    continue;
-
+                Button button = icons[categoryIndex];
                 button.Visible = !Session.ControlsLocked && categoryIndex < categoryLimit && categoryStyles[categoryIndex].Any(Session.CanSelectPosition);
                 SetEncounterButtonEnabled(button, !UsesEncounterAi);
 
                 if (button.Visible)
-                {
-                    float categoryX = FrameSize.X - CategoryInset;
-                    float categoryY = FrameSize.Y / 2 - MenuHalfHeight + CategoryStep * shown++;
-                    button.Position = new Vector2(categoryX, categoryY);
-                }
+                    shown++;
             }
 
-            if (swap is not null)
+            float categoryY = (FrameSize.Y - shown * IconStep + IconStep - IconSize) / 2f;
+
+            foreach (Button button in icons)
             {
-                swap.Visible = Session.ShowsRenderedRoleSwap;
-                SetEncounterButtonEnabled(swap, !UsesEncounterAi && Session.CanSwapRenderedRoles(_style));
+                if (!button.Visible)
+                    continue;
+
+                button.Position = new Vector2(FrameSize.X - CategoryInset, categoryY);
+                categoryY += IconStep;
             }
 
-            if (terminal is not null)
-                SetEncounterButtonEnabled(terminal, !UsesEncounterAi);
+            SetEncounterButtonEnabled(swap, !UsesEncounterAi && Session.CanSwapRenderedRoles(_style));
+            SetEncounterButtonEnabled(terminal, !UsesEncounterAi);
 
             RefreshWardrobe();
             RefreshPositions();
@@ -293,14 +245,11 @@ public partial class EncounterScreen
 
         void RefreshPositions()
         {
-            if (openCategoryIndex >= 0 && icons[openCategoryIndex].Button?.Visible != true)
+            if (openCategoryIndex >= 0 && !icons[openCategoryIndex].Visible)
                 openCategoryIndex = -1;
 
-            for (var categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
-            {
-                if (icons[categoryIndex].Highlight is { } highlight)
-                    highlight.Visible = categoryIndex == openCategoryIndex;
-            }
+            for (var index = 0; index < icons.Length; index++)
+                icons[index].SetPressedNoSignal(index == openCategoryIndex);
 
             foreach (Node previousPositionNode in positions.GetChildren())
             {
@@ -308,16 +257,16 @@ public partial class EncounterScreen
                 previousPositionNode.QueueFree();
             }
 
-            if (openCategoryIndex < 0 || icons[openCategoryIndex].Button is not { } categoryButton)
+            if (openCategoryIndex < 0)
                 return;
 
             List<EncounterStyle> choices = categoryStyles[openCategoryIndex];
             bool grouped = HasClimaxTriplets((EncounterStyleCategory)openCategoryIndex, choices);
             int choicesPerRow = grouped ? ClimaxTripletSize : 1;
             int rightEdge = FrameSize.X - PositionRightInset;
-            int leftEdge = touchSpeed is null ? EndButtonInset : (int)TouchSpeedButtonSize.X + 2 * EndButtonInset;
+            const int maxColumns = 2;
             int columnStep = PositionWidth + PositionGap;
-            int rowsPerPage = (rightEdge - leftEdge + PositionGap) / columnStep * PositionRowsPerColumn;
+            int rowsPerPage = maxColumns * PositionRowsPerColumn;
             int rowCount = choices.Count / choicesPerRow;
             int firstRow = positionPage * rowsPerPage;
             int endRow = Math.Min(firstRow + rowsPerPage, rowCount);
@@ -327,135 +276,152 @@ public partial class EncounterScreen
             int height = visibleRows * PositionRowStep - PositionGap;
             float minimumTop = FrameSize.Y / 2 - MenuHalfHeight;
             float maximumTop = FrameSize.Y / 2 + MenuHalfHeight - height;
-            float centeredSubmenuTop = categoryButton.Position.Y + CategoryControlHalfHeight - height * 0.5f;
+            float centeredSubmenuTop = icons[openCategoryIndex].Position.Y + IconSize / 2 - height * 0.5f;
             float top = Mathf.Clamp(centeredSubmenuTop, minimumTop, maximumTop);
-            AtlasTexture? leftGlow = grouped ? CropPositionGlow(positionGlow, 0, ClimaxSoloWidth) : null;
-            AtlasTexture? sharedGlow = grouped ? CropPositionGlow(positionGlow, ClimaxSoloWidth, ClimaxSharedWidth) : null;
-            AtlasTexture? rightGlow = grouped ? CropPositionGlow(positionGlow, PositionWidth - ClimaxSoloWidth, ClimaxSoloWidth) : null;
 
             for (int row = firstRow; row < endRow; row++)
             {
                 int pageRow = row - firstRow;
                 int choiceIndex = row * choicesPerRow;
-                var position = new Vector2(rightEdge - PositionWidth - pageRow / PositionRowsPerColumn * columnStep, top + pageRow % PositionRowsPerColumn * PositionRowStep);
+                var position = new Vector2(rightEdge + PositionGap - columnStep - pageRow / PositionRowsPerColumn * columnStep, top + pageRow % PositionRowsPerColumn * PositionRowStep);
 
-                if (grouped)
-                    AddClimaxRow(choiceIndex, position);
-                else
-                    AddPositionChoice(choices[choiceIndex], position);
+                EncounterStyle caption = choices[choiceIndex + choicesPerRow - 1];
+                PositionTarget color = grouped ? target : PositionColor(caption, extended);
+                EncounterStyle selected = grouped ? choices[choiceIndex + TargetOffset(target)] : caption;
+                AddPositionChoice(selected, position, PositionName(caption, extended), color);
             }
 
-            // DEVIATION: original AA2Unlimited can extend columns past the frame. Now larger menus add pages. Reason: every position needs a reachable button.
+            if (grouped)
+                AddTarget();
+
             if (rowCount > rowsPerPage)
             {
                 AddPositionPageButton(false, firstRow > 0);
                 AddPositionPageButton(true, endRow < rowCount);
             }
-
-            void AddClimaxRow(int choiceIndex, Vector2 position)
-            {
-                EncounterStyle shared = choices[choiceIndex + 2];
-
-                if (Assets.Instance.Texture($"sp{shared.Stem}_00.tga") is not { } art)
-                    return;
-
-                // DEVIATION: JMCP layers three textures; now one texture covers three hit zones. Reason: the color bands identify each choice without extra artwork.
-                var row = new TextureRect { Position = position, Size = PositionControlSize, Texture = art, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
-                positions.AddChild(row);
-                AddClimaxZone(choices[choiceIndex], row, new Rect2(0, 0, ClimaxSoloWidth, PositionHeight), leftGlow);
-                AddClimaxZone(shared, row, new Rect2(ClimaxSoloWidth, 0, ClimaxSharedWidth, PositionHeight), sharedGlow);
-                AddClimaxZone(choices[choiceIndex + 1], row, new Rect2(PositionWidth - ClimaxSoloWidth, 0, ClimaxSoloWidth, PositionHeight), rightGlow);
-            }
         }
 
-        void AddPositionChoice(EncounterStyle style, Vector2 position)
+        void StyleCaption(Control control, string text)
         {
-            TextureButton? button = AddEncounterButton(positions, $"Position{style.NativeOrder}", style.Name, $"sp{style.Stem}_00.tga", PositionControlSize, () => SelectPosition(style));
+            Font font = control.GetThemeDefaultFont();
+            int fontSize = CampusHud.CommandFontSize;
 
-            if (button is null)
-                return;
+            while (fontSize > 10 && font.GetStringSize(text, fontSize: fontSize).X > PositionWidth - 12)
+                fontSize--;
 
-            button.Position = position;
-            RefreshPositionButton(style, button, positionGlow);
+            control.AddThemeFontSizeOverride("font_size", fontSize);
+            control.AddThemeConstantOverride("outline_size", 1);
+            control.AddThemeColorOverride("font_outline_color", Assets.Instance.Appearance.Header);
         }
 
-        void AddClimaxZone(EncounterStyle style, TextureRect row, Rect2 bounds, Texture2D? glow)
+        void AddPositionChoice(EncounterStyle style, Vector2 position, string text, PositionTarget color)
         {
-            string role = style.ClimaxRoles[0] switch
+            var button = new Button { Name = $"Position{style.NativeOrder}", AccessibilityName = text, Text = text, ClipText = true, Position = position };
+            positions.AddChild(button);
+            StyleCaption(button, text);
+            ClassSetupScreen.WhiteText(button);
+
+            Theme rowTheme = color switch
             {
-                '責' => "Primary only",
-                '受' => "Secondary only",
-                '両' => "Both",
-                _ => throw new InvalidOperationException("Unknown grouped climax role.")
+                PositionTarget.First => firstTheme,
+                PositionTarget.Second => secondTheme,
+                PositionTarget.Together => togetherTheme,
+                _ => throw new ArgumentOutOfRangeException(nameof(color))
             };
 
-            var button = new TextureButton { Name = $"Position{style.NativeOrder}", AccessibilityName = $"{style.Name} ({role})", Position = bounds.Position, Size = bounds.Size };
-            row.AddChild(button);
-            RefreshPositionButton(style, button, glow);
+            CampusHud.Style(button, rowTheme, rowGloss, CampusHud.CommandSize);
 
-            if (button.Disabled)
-                row.AddChild(new ColorRect { Position = bounds.Position, Size = bounds.Size, Color = new Color(0, 0, 0, 1 - DisabledControlAlpha), MouseFilter = MouseFilterEnum.Ignore });
-            else
-                button.Pressed += Press;
-
-            void Press()
-            {
-                if (!UsesEncounterAi)
-                    SelectPosition(style);
-            }
-        }
-
-        void RefreshPositionButton(EncounterStyle style, TextureButton button, Texture2D? glow)
-        {
-            SetEncounterButtonEnabled(button, !UsesEncounterAi && Session.CanSelectPosition(style));
-
-            if (button.Disabled)
-                return;
+            if (color == PositionTarget.Together)
+                AddGradient(button, togetherFill);
 
             if (ReferenceEquals(style, _style))
-                AddHighlight(button, glow)?.Show();
-            else
-                AttachHover(button, glow);
+                button.AddThemeStyleboxOverride("normal", rowTheme.GetStylebox("hover", "Button"));
+
+            SetEncounterButtonEnabled(button, !UsesEncounterAi && Session.CanSelectPosition(style));
+
+            if (!button.Disabled)
+                button.Pressed += () => SelectPosition(style);
+        }
+
+        void AddTarget()
+        {
+            Button button;
+            PositionTarget next;
+
+            switch (target)
+            {
+                case PositionTarget.Together:
+                    button = AddIcon(positions, "Target", "Together", "together");
+                    button.Theme = specialTheme;
+                    AddGradient(button, targetFill);
+                    next = PositionTarget.First;
+
+                    break;
+                case PositionTarget.First:
+                    button = AddIcon(positions, "Target", "First only", "first");
+                    next = PositionTarget.Second;
+
+                    break;
+                case PositionTarget.Second:
+                    button = AddIcon(positions, "Target", "Second only", "second");
+                    button.Theme = CampusHud.ButtonTheme(pink, IconRadius);
+                    next = PositionTarget.Together;
+
+                    break;
+                default:
+                    throw new InvalidOperationException();
+            }
+
+            button.Position = new Vector2(FrameSize.X - CategoryInset, EndButtonInset);
+            SetEncounterButtonEnabled(button, !UsesEncounterAi);
+            button.Pressed += CycleTarget;
+
+            void CycleTarget()
+            {
+                target = next;
+                RefreshSelector(button, "Target");
+            }
         }
 
         void AddPositionPageButton(bool next, bool available)
         {
             string name = next ? "NextPage" : "PreviousPage";
-            int inset = next ? PositionHeight : 2 * PositionHeight + PositionGap;
-            var button = new Button { Name = name, Text = next ? "›" : "‹", AccessibilityName = next ? "Next position page" : "Previous position page", Position = new Vector2(FrameSize.X - PositionRightInset - inset, FrameSize.Y / 2 + MenuHalfHeight + PositionGap), Size = new Vector2(PositionHeight, PositionHeight), Disabled = !available || UsesEncounterAi };
-            positions.AddChild(button);
-
-            if (!button.Disabled)
-                button.Pressed += ChangePage;
+            Button button = AddIcon(positions, name, next ? "Next position page" : "Previous position page", next ? "close" : "open");
+            button.Position = new Vector2(FrameSize.X - PositionRightInset - IconSize - (next ? 0 : IconStep), EndButtonInset);
+            SetEncounterButtonEnabled(button, available && !UsesEncounterAi);
+            button.Pressed += ChangePage;
 
             void ChangePage()
             {
                 positionPage += next ? 1 : -1;
-                RefreshPositions();
-                Button focus = positions.GetNode<Button>(name);
-
-                if (focus.Disabled)
-                    focus = positions.GetNode<Button>(next ? "PreviousPage" : "NextPage");
-
-                focus.GrabFocus();
+                RefreshSelector(button, name, next ? "PreviousPage" : "NextPage");
             }
+        }
+
+        void RefreshSelector(Button button, string name, string? fallback = null)
+        {
+            bool focused = button.HasFocus();
+            SelectCueRequested?.Invoke();
+            RefreshPositions();
+
+            if (!focused)
+                return;
+
+            Button replacement = positions.GetNode<Button>(name);
+
+            if (replacement.Disabled && fallback is not null)
+                replacement = positions.GetNode<Button>(fallback);
+
+            replacement.GrabFocus();
         }
 
         bool CanUseWardrobe() => _style is { Category: < (int)EncounterStyleCategory.CaressClimax } && !Session.Ending && !Session.ControlsLocked && !UsesEncounterAi;
 
         void RefreshWardrobe()
         {
-            if (drawer is null)
-                return;
-
             SetEncounterButtonEnabled(drawer, CanUseWardrobe());
-            drawer.TextureNormal = drawerOpen ? closeDrawer : openDrawer;
-            drawer.TextureDisabled = drawer.TextureNormal;
+            drawer.Icon = drawerOpen ? closeDrawer : openDrawer;
             drawer.AccessibilityName = drawerOpen ? "Hide wardrobe controls" : "Show wardrobe controls";
-
-            if (drawerGlow is not null)
-                drawerGlow.Texture = drawerOpen ? closeDrawerGlow : openDrawerGlow;
-
             wardrobe.Visible = !drawer.Disabled && drawerOpen;
             var shown = 0;
 
@@ -470,9 +436,8 @@ public partial class EncounterScreen
 
                 if (button.Visible)
                 {
-                    float wardrobeX = FrameSize.X - WardrobeRightInset - WardrobeButtonStep * shown++;
-                    float wardrobeY = FrameSize.Y - DrawerBottomInset - WardrobeControlSize.Y;
-                    button.Position = new Vector2(wardrobeX, wardrobeY);
+                    shown++;
+                    button.Position = drawer.Position - Vector2.Right * (IconStep * shown);
                     bool showOutfitActor = Session.PairMode == (int)EncounterPairMode.Female && command is EncounterWardrobeControl.Outfit or EncounterWardrobeControl.PartnerOutfit;
 
                     if (wardrobe.Visible && (showOutfitActor || Session.PairMode == (int)EncounterPairMode.Male))
@@ -480,12 +445,54 @@ public partial class EncounterScreen
                         bool initiator = Session.PlaybackRoles.InitiatorFeminine == (command == EncounterWardrobeControl.Outfit);
                         CampusEncounterSession.Participant participant = initiator ? Session.Initiator : Session.Recipient;
                         var label = $"{WardrobeLabels[wardrobeIndex]} ({participant.Actor.EncounterName})";
-                        button.TooltipText = label;
                         button.AccessibilityName = label;
                     }
                 }
             }
         }
+    }
+
+    private static int TargetOffset(PositionTarget target)
+    {
+        // The two solo entries reverse their native role markers on some positions, but retain their left/right order.
+        return target switch
+        {
+            PositionTarget.First => 0,
+            PositionTarget.Second => 1,
+            PositionTarget.Together => 2,
+            _ => throw new ArgumentOutOfRangeException(nameof(target))
+        };
+    }
+
+    private static PositionTarget PositionColor(EncounterStyle style, bool extended)
+    {
+        return style.Stem switch
+        {
+            "h_10_02" or "h_13_05" or "h_14_02" => PositionTarget.Together,
+            "h_10_13" or "h_10_14" or "h_10_15" or "h_10_16" or "h_10_17" or "h_10_18" or "h_10_19" or "h_10_21" or "h_10_23" or "h_11_12" when extended => PositionTarget.Together,
+            "h_13_03" or "h_13_04" or "h_14_01" => PositionTarget.Second,
+            _ when style.Category == (int)EncounterStyleCategory.CaressClimax => PositionTarget.Second,
+            _ => PositionTarget.First
+        };
+    }
+
+    private static ShaderMaterial GradientFill(Vector2 size, int radius, bool vertical)
+    {
+        UiAppearance appearance = Assets.Instance.Appearance;
+        var fill = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/encounter_gradient.gdshader") };
+        fill.SetShaderParameter("extent", size);
+        fill.SetShaderParameter("radius", radius);
+        fill.SetShaderParameter("vertical", vertical);
+        fill.SetShaderParameter("blue", vertical ? appearance.Primary.Lightened(.25f) : appearance.Primary.Darkened(.14f));
+        fill.SetShaderParameter("pink", vertical ? appearance.Selection.Lightened(.25f) : appearance.Selection.Darkened(.14f));
+
+        return fill;
+    }
+
+    private static void AddGradient(Button button, ShaderMaterial fill)
+    {
+        var background = new ColorRect { Size = button.Size, Material = fill, ShowBehindParent = true, MouseFilter = MouseFilterEnum.Ignore };
+        button.AddChild(background);
     }
 
     private static bool HasClimaxTriplets(EncounterStyleCategory category, IReadOnlyList<EncounterStyle> choices)
@@ -505,16 +512,6 @@ public partial class EncounterScreen
         }
 
         return true;
-    }
-
-    private static AtlasTexture? CropPositionGlow(Texture2D? art, float left, float width)
-    {
-        if (art is null)
-            return null;
-
-        float scale = art.GetWidth() / (float)PositionWidth;
-
-        return new AtlasTexture { Atlas = art, Region = new Rect2(left * scale, 0, width * scale, art.GetHeight()), FilterClip = true };
     }
 
     private void SetEncounterControlPhase(bool looping)
@@ -548,51 +545,29 @@ public partial class EncounterScreen
         return layer;
     }
 
-    private TextureButton? AddEncounterButton(Control parentControl, string name, string label, string member, Vector2 buttonSize, Action pressed)
+    private static Button AddIcon(Control parent, string name, string label, string icon)
     {
-        if (Assets.Instance.Texture(member) is not { } art)
-            return null;
-
-        var button = new TextureButton { Name = name, AccessibilityName = label, Size = buttonSize, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, TextureNormal = art, TextureDisabled = art };
-        SetEncounterButtonEnabled(button, !UsesEncounterAi);
-        button.Pressed += HandlePlayerPress;
-        parentControl.AddChild(button);
+        var button = new Button { Name = name, AccessibilityName = label, ExpandIcon = true, IconAlignment = HorizontalAlignment.Center, Icon = RosterBars.Icon(icon, "encounter") };
+        parent.AddChild(button);
+        button.AddThemeConstantOverride("icon_max_width", IconSize - 8);
+        var size = new Vector2(IconSize, IconSize);
+        UiAppearance appearance = Assets.Instance.Appearance;
+        CampusHud.Style(button, CampusHud.ButtonTheme(appearance.Primary, IconRadius), CampusHud.Gloss(size, IconRadius), size);
 
         return button;
-
-        void HandlePlayerPress()
-        {
-            if (!UsesEncounterAi)
-                pressed();
-        }
     }
 
-    private static void SetEncounterButtonEnabled(TextureButton button, bool enabled)
+    private static void SetEncounterButtonEnabled(Button button, bool enabled)
     {
         button.Disabled = !enabled;
         button.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
-        button.Modulate = new Color(1, 1, 1, enabled ? 1 : DisabledControlAlpha);
+        button.SelfModulate = new Color(1, 1, 1, enabled ? 1 : DisabledControlAlpha);
     }
 
-    private static TextureRect? AddHighlight(TextureButton highlightButton, Texture2D? art, bool additive = true)
+    private enum PositionTarget
     {
-        if (art is null)
-            return null;
-
-        var layer = new TextureRect { Texture = art, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Visible = false, Material = new CanvasItemMaterial { BlendMode = additive ? CanvasItemMaterial.BlendModeEnum.Add : CanvasItemMaterial.BlendModeEnum.Mix } };
-        highlightButton.AddChild(layer);
-        layer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-
-        return layer;
-    }
-
-    private static TextureRect? AttachHover(TextureButton button, Texture2D? art)
-    {
-        if (AddHighlight(button, art) is not { } highlight)
-            return null;
-
-        ButtonHighlight.Bind(button, highlight);
-
-        return highlight;
+        First,
+        Together,
+        Second
     }
 }

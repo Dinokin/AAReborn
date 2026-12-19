@@ -1,5 +1,4 @@
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Ui.Campus.Dialogue;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -8,7 +7,6 @@ public partial class CampusScreen
 {
     private const double ActivityFadeSeconds = 0.6;
 
-    private Control? _activityChrome;
     private Action? _activityCovered;
     private double _activityFadeElapsed;
     private ColorRect? _activityPresentation;
@@ -21,7 +19,7 @@ public partial class CampusScreen
 
     private void PresentPlayerActivityResult(int action, int initiator, Func<int?> resolve, Action release)
     {
-        BeginActivityPresentation(groupArrival: CampusGroupRules.UsesRoomArrival(action));
+        BeginActivityPresentation(CampusGroupRules.UsesRoomArrival(action));
         _releasePresentedActivity = release;
 
         if (ActivityBlack)
@@ -36,12 +34,11 @@ public partial class CampusScreen
         }
     }
 
-    private void BeginActivityPresentation(bool showDialogueChrome = true, bool groupArrival = false)
+    private void BeginActivityPresentation(bool groupArrival = false)
     {
         if (_activityPresentation is not null)
             return;
 
-        // 59C940 creates the black view and the original caption sprites;
         // 59D6D0 / 59D810 require a 600 ms fade to full opacity.
         _playerActivity = true;
         _hud.Hide();
@@ -52,13 +49,6 @@ public partial class CampusScreen
         _activityPresentation = new ColorRect { Name = "ActivityPresentation", Color = Colors.Transparent };
         AddChild(_activityPresentation);
         _activityPresentation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-
-        if (!showDialogueChrome)
-            return;
-
-        _activityChrome = new Control { Name = "DialogueChrome", Visible = false, MouseFilter = MouseFilterEnum.Ignore };
-        _activityPresentation.AddChild(_activityChrome);
-        CampusConversation.AddDialogueChrome(_activityChrome);
     }
 
     private void RevealActivity(Action? finished = null)
@@ -89,7 +79,6 @@ public partial class CampusScreen
         _activityFadeElapsed = ActivityFadeSeconds * (1 - (_activityPresentation?.Color.A ?? 0));
         _activityCovered = null;
         _activityRevealFinished = finished;
-        _activityChrome?.Hide();
     }
 
     private bool ProcessActivityPresentation(double delta)
@@ -114,7 +103,6 @@ public partial class CampusScreen
             if (_groupArrivalPresentation)
                 HoldGroupAtCover();
 
-            _activityChrome?.Show();
             Action? covered = _activityCovered;
             _activityCovered = null;
             covered?.Invoke();
@@ -126,7 +114,6 @@ public partial class CampusScreen
         RemoveChild(view);
         view.QueueFree();
         _activityPresentation = null;
-        _activityChrome = null;
         Action? finished = _activityRevealFinished;
         Action? release = _releasePresentedActivity;
         _activityRevealFinished = null;

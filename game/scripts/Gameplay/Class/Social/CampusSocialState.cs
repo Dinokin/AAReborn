@@ -925,7 +925,8 @@ internal sealed partial class CampusSocialState
 
         internal RosterMember WithUpdatedCard(RosterMember member)
         {
-            var updated = (byte[])Card.Clone();
+            // Wardrobe edits can replace the style metadata while this actor remains active.
+            var updated = (byte[])member.NativeCard!.Clone();
             int previewLength = RosterCard.PreviewLength(updated);
             Span<byte> cardFields = updated.AsSpan(previewLength);
 

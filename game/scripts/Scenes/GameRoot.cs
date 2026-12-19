@@ -39,22 +39,24 @@ public partial class GameRoot : Control
     private CampusScreen? _campus;
     private CampusScreen? _campusAwaitingReveal;
     private AudioStream? _cancelSound;
-    private ClassMenuScreen? _classScreen;
+    private ClassSetupScreen? _classScreen;
     private AudioStreamPlayer _clickSound = null!;
     private ClubSetupScreen? _clubSetup;
     private AudioStream? _confirmSound;
 
     private Texture2D? _cursor;
     private CampusScreen? _departingCampus;
+    private CardDownloadScreen? _download;
     private TitlePrompt _exitPrompt = null!;
     private ColorRect _fade = null!;
+    private HardlinkerScreen? _hardlinker;
     private AudioStream? _listSound;
     private TitleMenu _menu = null!;
     private bool _mouseNavigation;
     private AudioStreamPlayer _music = null!;
     private PromptAction _promptAction = PromptAction.Quit;
-    private Texture2D? _quitPanel;
     private bool _quitting;
+    private Tween? _reveal;
     private RosterScreen? _roster;
     private Control? _rosterOrigin;
     private AudioStream? _selectSound;
@@ -66,6 +68,8 @@ public partial class GameRoot : Control
     public override void _Ready()
     {
         _menu = GetNode<TitleMenu>("Menu");
+        // Keep the authored UI coordinates independent of the configured window resolution.
+        GetWindow().ContentScaleSize = (Vector2I)_menu.Size;
         _exitPrompt = GetNode<TitlePrompt>("ExitPrompt");
         _music = GetNode<AudioStreamPlayer>("Music");
         _clickSound = GetNode<AudioStreamPlayer>("ClickSound");
@@ -74,37 +78,37 @@ public partial class GameRoot : Control
         transitionLayer.AddChild(_notifications);
         transitionLayer.MoveChild(_notifications, _fade.GetIndex());
 
-        Texture2D? background = Assets.Instance.Texture("sp_14_00_00.bmp");
-        _quitPanel = Assets.Instance.Texture("sp_02_00_00.tga");
-        Texture2D? yesArt = Assets.Instance.Texture("sp_02_01_00.tga");
-        Texture2D? noArt = Assets.Instance.Texture("sp_02_01_01.tga");
-
-        if (background is null || _quitPanel is null || yesArt is null || noArt is null || !_menu.BindButtons() || !LoadMenuFeedback())
+        if (!LoadMenuFeedback())
         {
             ShowMissingAssets();
 
             return;
         }
 
-        GetNode<TextureRect>("Background").Texture = background;
-        _exitPrompt.BindArt(_quitPanel, yesArt, noArt);
+        GetNode<TextureRect>("Background").Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/artwork_edges.gdshader") };
+        Resized += FitTitleArt;
+        GetWindow().ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
+        FitTitleArt();
         _exitPrompt.Confirmed += ConfirmExit;
         _exitPrompt.Cancelled += CancelExit;
 
         _menu.Chosen += Choose;
-        _menu.AddEditorLaunchers();
+        _menu.PageChanged += PlayPageSound;
         _menu.Show();
+        _menu.PlayEntrance();
         GameSession.Instance.CatalogChanged += _menu.RefreshLoadAvailability;
         GameSession.Instance.ModuleNotice += _notifications.ShowNotice;
         GameSession.Instance.ModuleEncounterRequested += OpenModuleEncounter;
         GameSettings.Instance.ValueChanged += ApplySoundSettings;
         _subscribed = true;
-        _menu.RefreshLoadAvailability();
         ApplySoundSettings("sound", "");
 
         PlayMusic(TitleMusic);
         Tween introTween = BeginFade(Colors.White, 1);
         Reveal(introTween, FadeSeconds);
+
+        if (OS.HasFeature("android") && HardlinkerScreen.AndroidStatus().Active)
+            OpenHardlinker();
     }
 
     public override void _ExitTree()
@@ -121,6 +125,22 @@ public partial class GameRoot : Control
 
         if (_cursor is not null)
             Input.SetCustomMouseCursor(null);
+    }
+
+    private void FitTitleArt()
+    {
+        TextureRect background = GetNode<TextureRect>("Background");
+        Vector2 image = background.Texture.GetSize();
+        // The logo and face occupy the span between 9.5% and 78% of the artwork.
+        const float leftCropLimit = .095f;
+        const float focalWidth = .685f;
+        float width = Math.Clamp(Size.Y * image.Aspect(), Size.X, Size.X / focalWidth);
+        float height = width / image.Aspect();
+        float left = Math.Max((Size.X - width) / 2, -width * leftCropLimit);
+        float top = Math.Max(0, (Size.Y - height) / 2);
+        var material = (ShaderMaterial)background.Material;
+        material.SetShaderParameter("canvas", Size);
+        material.SetShaderParameter("image_rect", new Vector4(left, top, width, height));
     }
 
     private bool LoadMenuFeedback()
@@ -150,12 +170,17 @@ public partial class GameRoot : Control
 
     private static T Instantiate<T>(string path) where T : Node => GD.Load<PackedScene>(path).Instantiate<T>();
 
+    private void PlayPageSound(bool back)
+    {
+        PlayClick(back ? _cancelSound : _confirmSound);
+    }
+
     private void Choose(TitleChoice choice)
     {
         switch (choice)
         {
             case TitleChoice.Quit:
-                OpenPrompt(PromptAction.Quit, _quitPanel);
+                OpenPrompt(PromptAction.Quit);
 
                 break;
             case TitleChoice.Config:
@@ -171,6 +196,14 @@ public partial class GameRoot : Control
                 FadeTo(OpenCreator, _confirmSound);
 
                 break;
+            case TitleChoice.Hardlinker:
+                FadeTo(OpenHardlinker, _confirmSound);
+
+                break;
+            case TitleChoice.Download:
+                FadeTo(OpenDownload, _confirmSound);
+
+                break;
             case TitleChoice.Poser:
                 FadeTo(OpenPoser, _confirmSound);
 
@@ -180,6 +213,44 @@ public partial class GameRoot : Control
         }
     }
 
+    private void OpenHardlinker()
+    {
+        SetMenuActive(false);
+        _menu.Hide();
+        _hardlinker = new HardlinkerScreen();
+        _hardlinker.Closed += CloseHardlinker;
+        AddChild(_hardlinker);
+    }
+
+    private void CloseHardlinker()
+    {
+        _hardlinker!.Hide();
+        _hardlinker.QueueFree();
+        _hardlinker = null;
+        _menu.Show();
+        SetMenuActive(true);
+        RestoreFocus();
+        PlayClick(_cancelSound);
+    }
+
+    private void OpenDownload()
+    {
+        SetMenuActive(false);
+        _download = Instantiate<CardDownloadScreen>("res://game/scenes/CardDownloadScreen.tscn");
+        _download.Closed += CloseDownload;
+        AddChild(_download);
+    }
+
+    private void CloseDownload()
+    {
+        _download!.Hide();
+        _download.QueueFree();
+        _download = null;
+        SetMenuActive(true);
+        RestoreFocus();
+        PlayClick(_cancelSound);
+    }
+
     private void OpenSettings()
     {
         SetMenuActive(false);
@@ -187,7 +258,8 @@ public partial class GameRoot : Control
         _submenuButton = null;
         _settings = Instantiate<SettingsScreen>(SettingsScene);
         _settings.Closed += ReturnFromSettings;
-        _settings.FooterActionRequested += OnSubmenuAction;
+
+        _settings.AppearanceChanged += _menu.RefreshAppearance;
         AddChild(_settings);
     }
 
@@ -345,7 +417,7 @@ public partial class GameRoot : Control
         _clubSetup.ProcessMode = ProcessModeEnum.Disabled;
         _classScreen.Show();
         _classScreen.ProcessMode = ProcessModeEnum.Inherit;
-        _classScreen.GetNode<TextureButton>("Done").GrabFocus();
+        _classScreen.GetNode<Button>("Done").GrabFocus();
     }
 
     private void DiscardClubSetup()
@@ -664,6 +736,8 @@ public partial class GameRoot : Control
         _settings?.Hide();
         _settings?.QueueFree();
         _settings = null;
+        _bedroom?.RefreshAppearance();
+        _roster?.RefreshRoomAppearance();
         _submenuButton = _settingsOrigin;
         _settingsOrigin = null;
         SetMenuActive(true);
@@ -739,27 +813,26 @@ public partial class GameRoot : Control
         if (!fromBedroom)
             PlayClick(_selectSound);
 
-        Texture2D? panel = action == MenuAction.Title ? Assets.Instance.Texture("sp_02_00_01.tga") : _quitPanel;
-
-        if (panel is not null)
+        if (action != MenuAction.Title)
         {
-            PromptAction prompt = action == MenuAction.Title ? PromptAction.Title : PromptAction.Quit;
-            OpenPrompt(prompt, panel);
+            OpenPrompt(PromptAction.Quit);
+
+            return;
         }
+
+        OpenPrompt(PromptAction.Title);
     }
 
     private void RequestDelete()
     {
         PlayClick(_listSound);
-        Texture2D? deletePanel = Assets.Instance.Texture("sp_02_00_03.tga");
-        OpenPrompt(PromptAction.DeleteSave, deletePanel);
+        OpenPrompt(PromptAction.DeleteSave);
     }
 
-    private void RequestTransferOut()
+    private void RequestTransferOut(string name)
     {
         PlayClick(_selectSound);
-        Texture2D? transferOutPanel = Assets.Instance.Texture("sp_02_00_04.tga");
-        OpenPrompt(PromptAction.TransferOut, transferOutPanel);
+        OpenPrompt(PromptAction.TransferOut, name);
     }
 
     private void ShowSaveError(string message)
@@ -769,23 +842,27 @@ public partial class GameRoot : Control
         ModalDialogInput.PopupCentered(dialog);
     }
 
-    private void OpenPrompt(PromptAction action, Texture2D? panel)
+    private void OpenPrompt(PromptAction action, string memberName = "")
     {
-        if (panel is null)
-        {
-            ShowSaveError("The original confirmation artwork is missing.");
-
-            return;
-        }
-
         _promptAction = action;
 
         if (action == PromptAction.Quit)
             _quitReturnFocus = GetViewport().GuiGetFocusOwner();
 
-        SetMenuActive(false);
+        UiStrings strings = Assets.Instance.Strings;
 
-        _exitPrompt.Open(panel);
+        string question = action switch
+        {
+            PromptAction.Quit => strings.Get("quit.question", "Exit game?"),
+            PromptAction.Title => strings.Get("bedroom.title_question", "Return to title?"),
+            PromptAction.OverwriteSave => strings.Get("bedroom.overwrite_question", "Overwrite this save?"),
+            PromptAction.DeleteSave => strings.Get("load.delete_question", "Delete this save?"),
+            PromptAction.TransferOut => strings.Get("roster.transferOutQuestion", "Transfer out {name}?").Replace("{name}", memberName),
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        };
+
+        _exitPrompt.Open(_mouseNavigation, question, action == PromptAction.TransferOut);
+        SetMenuActive(false);
     }
 
     private void ApplySoundSettings(string group, string key)
@@ -838,7 +915,7 @@ public partial class GameRoot : Control
     private void SetMenuActive(bool active)
     {
         Control? classScreen = _clubSetup is { Visible: true } ? _clubSetup : _classScreen is { Visible: true } ? _classScreen : null;
-        Control activeScreen = (Control?)_settings ?? (Control?)_poser ?? (Control?)_creator ?? classScreen ?? (Control?)_roster ?? GetChildren().OfType<Control>().LastOrDefault(IsVisibleEncounter) ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
+        Control activeScreen = (Control?)_settings ?? (Control?)_hardlinker ?? (Control?)_download ?? (Control?)_poser ?? (Control?)_creator ?? classScreen ?? (Control?)_roster ?? GetChildren().OfType<Control>().LastOrDefault(IsVisibleEncounter) ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
         activeScreen.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
 
         if (_campus is { HasActiveEncounter: true } campus && activeScreen != campus)
@@ -899,6 +976,7 @@ public partial class GameRoot : Control
 
         _quitting = true;
         _exitPrompt.ProcessMode = ProcessModeEnum.Disabled;
+        GetViewport().GuiDisableInput = true;
         _music.Stop();
         PlayClick(_confirmSound);
         await ToSignal(_clickSound, AudioStreamPlayer.SignalName.Finished);
@@ -971,6 +1049,7 @@ public partial class GameRoot : Control
 
     private Tween BeginFade(Color tint, float alpha)
     {
+        _fade.MouseFilter = MouseFilterEnum.Stop;
         _fade.Color = new Color(tint, alpha);
         _fade.Show();
 
@@ -979,13 +1058,23 @@ public partial class GameRoot : Control
 
     private void Reveal(Tween tween, double duration)
     {
+        tween.TweenCallback(Callable.From(StartReveal));
         tween.TweenProperty(_fade, "color:a", 0.0, duration);
-        var hideCallback = Callable.From(CompleteSceneReveal);
-        tween.TweenCallback(hideCallback);
+        tween.TweenCallback(Callable.From(CompleteSceneReveal));
+
+        void StartReveal()
+        {
+            if (_campusAwaitingReveal is not null)
+                return;
+
+            _reveal = tween;
+            _fade.MouseFilter = MouseFilterEnum.Ignore;
+        }
     }
 
     private void CompleteSceneReveal()
     {
+        _reveal = null;
         _fade.Hide();
 
         if (_campusAwaitingReveal is not { } campus)
@@ -1005,6 +1094,13 @@ public partial class GameRoot : Control
             return;
         }
 
+        // Finish the incoming fade before dispatch so a fast click can start the next transition.
+        if (_reveal is not null && input.IsPressed() && !input.IsEcho())
+        {
+            _reveal.Kill();
+            CompleteSceneReveal();
+        }
+
         if (input is InputEventKey { Pressed: true } pressed && GameSession.Instance.Modules is { } modules && modules.HasListeners(AauEventId.KeyPressed))
             modules.ReceiveKey(pressed.Keycode == Key.None ? pressed.PhysicalKeycode : pressed.Keycode, _campus?.ModuleKeyTarget);
 
@@ -1018,7 +1114,7 @@ public partial class GameRoot : Control
             _mouseNavigation = false;
         }
 
-        if (HandleAutoPlayerShortcut(input) || _fade.Visible || HandleQuicksave(input) || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
+        if (HandleAutoPlayerShortcut(input) || (_fade.Visible && _reveal is null) || HandleQuicksave(input) || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
             GetViewport().SetInputAsHandled();
     }
 
@@ -1028,6 +1124,14 @@ public partial class GameRoot : Control
         {
             if (!_quitting)
                 DismissPrompt();
+        }
+        else if (_hardlinker is not null)
+        {
+            _hardlinker.Back();
+        }
+        else if (_download is not null)
+        {
+            _download.Back();
         }
         else if (_clubSetup is { Visible: true })
         {
@@ -1047,7 +1151,7 @@ public partial class GameRoot : Control
         }
         else
         {
-            return false;
+            return _menu.TryBack();
         }
 
         return true;

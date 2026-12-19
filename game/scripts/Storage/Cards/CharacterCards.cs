@@ -8,11 +8,54 @@ namespace AAReborn.Storage.Cards;
 
 internal sealed record CharacterCard(RosterMember Member, string Path, ulong Modified);
 
+internal enum CardImportResult
+{
+    Saved,
+    NeedsConfirmation
+}
+
 internal static class CharacterCards
 {
     private static string SaveDirectory => Path.Combine(Assets.DataDirectory, "save");
 
     internal static string SaveDirectoryForGender(int gender) => Path.Combine(SaveDirectory, gender == 0 ? "Male" : "Female");
+
+    internal static CardImportResult ImportBepisCard(BepisCard card, byte[] bytes, bool overwrite, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+
+        if (!RosterCard.IsBoundedPng(bytes, int.MaxValue))
+            throw new InvalidDataException("Invalid character card preview.");
+
+        // Validate the native layout without projecting a second copy of the bundled assets.
+        string directory = SaveDirectoryForGender(RosterCard.ReadLayout(bytes).Gender);
+        string path = Path.Combine(directory, card.Filename);
+        IInstallationFiles files = Assets.Files;
+
+        if (files.IsLink(SaveDirectory) || files.IsLink(directory) || files.IsLink(path))
+            throw new IOException("Cannot save a card through a link.");
+
+        if (!overwrite && files.FileExists(path))
+            return CardImportResult.NeedsConfirmation;
+
+        files.CreateDirectory(directory);
+        string staging = Path.Combine(directory, $".aareborn-{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            files.WriteNewFile(staging, bytes);
+            cancellation.ThrowIfCancellationRequested();
+            files.MoveFile(staging, path, overwrite);
+        }
+        catch
+        {
+            files.TryDeleteFile(staging);
+
+            throw;
+        }
+
+        return CardImportResult.Saved;
+    }
 
     internal static List<CharacterCard> Catalog()
     {

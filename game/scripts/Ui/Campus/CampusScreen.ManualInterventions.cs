@@ -76,7 +76,6 @@ public partial class CampusScreen
         _hud.Hide();
         PauseRoomActors(true);
         AddChild(_conversation);
-        _conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         RefreshSimulationReservations();
 
         return true;

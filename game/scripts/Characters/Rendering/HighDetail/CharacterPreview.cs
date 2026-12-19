@@ -136,6 +136,7 @@ public partial class CharacterPreview : TextureRect
     internal bool EditorInput { get; init; }
 
     internal bool WardrobeEditor { get; init; }
+    internal AauMemberAppearance? WardrobeStyle { get; set; }
 
     internal bool PreviewAvailable => _model is not null && !_unavailable.Visible;
 
@@ -208,6 +209,36 @@ public partial class CharacterPreview : TextureRect
         _editorAnimation.SelectClip(number, restorePhotoPose, frame);
     }
 
+    internal void FrameOutfit(OutfitView view)
+    {
+        const float upperCenter = .77f;
+        const float lowerCenter = .20f;
+        const float upperSpan = .36f;
+        const float lowerSpan = .45f;
+        _pitch = 0;
+
+        switch (view)
+        {
+            case OutfitView.Full:
+                _focus = Vector3.Up * DefaultFocusHeight;
+                _distance = DefaultCameraDistance;
+
+                break;
+            case OutfitView.Upper:
+            case OutfitView.Lower:
+                float height = ConversationTarget(EyeTargetFrame)?.Y ?? HeadFocusHeight;
+                float span = view == OutfitView.Upper ? upperSpan : lowerSpan;
+                _focus = Vector3.Up * (height * (view == OutfitView.Upper ? upperCenter : lowerCenter));
+                _distance = Mathf.Clamp(height * span / (2 * Mathf.Tan(NativeVerticalFovRadians / 2)), MinimumCameraDistance, MaximumCameraDistance);
+
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(view));
+        }
+
+        UpdateCamera();
+    }
+
     internal void FrameHead()
     {
         // DEVIATION: the fixed Creator target could miss the face; frame the posed eyes when the rig supplies them.
@@ -245,7 +276,7 @@ public partial class CharacterPreview : TextureRect
 
     internal Image Capture() => _viewport.GetTexture().GetImage();
 
-    internal static ShaderMaterial CreateCompositeMaterial() => new() { Shader = GD.Load<Shader>("res://game/shaders/character_preview_composite.gdshader") };
+    internal static ShaderMaterial CreateCompositeMaterial() => new() { Shader = GD.Load<Shader>("res://game/shaders/characters/character_preview_composite.gdshader") };
 
     public override void _Ready()
     {
@@ -291,7 +322,7 @@ public partial class CharacterPreview : TextureRect
         }
         else
         {
-            ViewportResolution.FitWindow(_viewport, RenderSize);
+            ViewportResolution.FitWindow(_viewport, RenderSize, WardrobeEditor ? this : null);
         }
 
         _viewport.AddChild(new WorldEnvironment { Environment = _displayEnvironment });
@@ -412,22 +443,26 @@ public partial class CharacterPreview : TextureRect
         {
             CharacterLightingBinding? lighting = _conversationView != null ? _conversationView.PrepareLighting(false) : PrepareLighting(resetCamera);
 
-            CharacterModel.WardrobePreviewMode wardrobeMode = (EditorInput || WardrobeEditor, resetCamera) switch
-            {
-                (false, _) => CharacterModel.WardrobePreviewMode.ReadOnly,
-                (true, true) => CharacterModel.WardrobePreviewMode.Edit,
-                (true, false) => CharacterModel.WardrobePreviewMode.KeepEditPose
-            };
+            CharacterModel.WardrobePreviewMode wardrobeMode = WardrobeEditor
+                ? CharacterModel.WardrobePreviewMode.Neutral
+                : (EditorInput, resetCamera) switch
+                {
+                    (false, _) => CharacterModel.WardrobePreviewMode.ReadOnly,
+                    (true, true) => CharacterModel.WardrobePreviewMode.Edit,
+                    (true, false) => CharacterModel.WardrobePreviewMode.KeepEditPose
+                };
 
             var presentation = new CharacterModel.ConversationPresentation(conversationClothing, conversationLiquid);
 
-            if (_conversation && conversationClothing is { } clothing)
+            if (WardrobeEditor)
+                presentation = presentation with { Appearance = new CharacterAppearanceState((WardrobeSlot)useCase, ClothingPreviewState.Dressed, WardrobeStyle) { UseStoredStyle = true } };
+            else if (_conversation && conversationClothing is { } clothing)
                 presentation = presentation with { Appearance = new CharacterAppearanceState((WardrobeSlot)useCase, clothing.State, selected.ActiveAauAppearance) { UseStoredStyle = true } };
 
             CharacterModel.CreatorPreviewBinding? creatorPreview = EditorInput ? new CharacterModel.CreatorPreviewBinding(update => _updateShape = update, editorPoseNumber, _creatorTextureNames ??= new HashSet<string>(StringComparer.Ordinal)) { BindPhotoFace = setter => _setPhotoFace = setter } : null;
             CharacterModel.BuildResult built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip, bindFaceAnimation: animate => _animateFace = animate, bindGazeTarget: setter => _setGazeTarget = setter, lighting: lighting, bindPalette: update => _updatePalette = update, previewOutfit: previewOutfit, creatorPreview: creatorPreview, conversation: presentation, preparedModels: preparedModels);
 
-            if (presentation.Appearance.HasValue)
+            if (_conversation && presentation.Appearance.HasValue)
                 _conversationWardrobe = new ConversationWardrobe(selected, useCase, presentation);
 
             AttachModel(built);
@@ -1103,6 +1138,13 @@ public partial class CharacterPreview : TextureRect
 
             return null;
         }
+    }
+
+    internal enum OutfitView
+    {
+        Full,
+        Upper,
+        Lower
     }
 
     private readonly record struct GazeBone(CharacterSkeleton Rig, int Index);

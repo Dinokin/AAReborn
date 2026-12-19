@@ -9,84 +9,58 @@ using Array = Godot.Collections.Array;
 
 namespace AAReborn.Ui.Menus;
 
-public partial class RosterTransfer : ClassMenuScreen
+public partial class RosterTransfer : ClassSetupScreen
 {
-    private const float TransferBackdropOpacity = .65f;
-    private const int DateSortColumnWidth = 86;
-    private const int OtherSortColumnWidth = 85;
-    private const int SortHeaderTop = 168;
-    private const int SortHeaderHeight = 24;
-    private const int FirstSortHeaderArt = 5;
-    private const int TransferListTop = 192;
-    private const int TransferRowHeight = 32;
-    private const int TransferListLeft = 728;
-    private const int TransferListWidth = 256;
-    private const int TransferLabelFontSize = 17;
-    private const int SortArrowInset = 61;
-    private const int RowCount = 10;
-    private static readonly Vector2 TransferScrollPosition = new(984, 192);
-    private static readonly Vector2 TransferScrollSize = new(24, 296);
-    private static readonly Vector2 TransferShowPosition = new(764, 520);
-    private static readonly Vector2 TransferCancelPosition = new(844, 520);
-    private static readonly Vector2 TransferDonePosition = new(924, 520);
-    private static readonly Vector2 TransferRoundButtonSize = new(48, 48);
-    private static readonly Color TransferEmptyTextColor = new("#e6e3ff");
-    private static readonly Color TransferLabelColor = new("#17233b");
-
-    private static readonly Rect2 TransferPreviewBounds = new(63, 68, 629, 584);
-
-    private static readonly Rect2 TransferTabsBounds = new(720, 128, 296, 448);
-
-    private static readonly Rect2 TransferGirlTabBounds = new(720, 128, 120, 40);
-
-    private static readonly Rect2 TransferBoyTabBounds = new(840, 128, 120, 40);
-
-    private static readonly Rect2 TransferSortIconBounds = new(0, 168, 24, 24);
-
-    private static readonly Rect2 TransferScrollUpBounds = new(984, 168, 24, 24);
-
-    private static readonly Rect2 TransferScrollDownBounds = new(984, 488, 24, 24);
-
-    private static readonly Rect2 TransferRowSelectionBounds = new(0, 0, 256, 32);
-
-    private static readonly Rect2 TransferRowTextBounds = new(27, 0, 224, 32);
-
-    private static readonly Rect2 TransferEmptyBounds = new(728, 208, 256, 32);
-
-    private static readonly Rect2 TransferCoverFrameBounds = new(1042, 161, 176, 256);
-
-    private static readonly Rect2 TransferCoverBounds = new(1050, 169, 160, 240);
-
-    private static readonly Rect2 ListBounds = new(728, 168, 280, 344);
-
-    private static readonly string[] TabArt = ["sp_10_00_04.tga", "sp_10_00_03.tga"];
-    private static readonly int[] SortX = [728, 813, 898];
-    private static readonly string[] SortNames = ["Name", "Personality", "Date"];
-
+    private const int Rows = 5;
+    private const int BadgeSize = 14;
+    private const int Columns = 2;
+    private const int RowPitch = 84;
+    private const int CatalogWidth = 794;
+    private const int CompactWidth = 568;
+    private const int GridInset = 30;
+    private const int RowTextInset = 102;
+    private const int MaximumBadgeWidth = (CatalogWidth - GridInset) / Columns - RowTextInset;
+    private const int PreviewInset = 3;
+    private const int PanelHeight = 494;
+    private const int PanelTop = (RosterBars.HeaderHeight + RosterBars.FooterTop - PanelHeight) / 2;
+    private static readonly Rect2 SummaryBounds = new(RosterBars.SideInset, PanelTop, 340, PanelHeight);
+    private static readonly Rect2 CatalogBounds = new(1280 - RosterBars.SideInset - CatalogWidth, PanelTop, CatalogWidth, PanelHeight);
+    private readonly TextureButton _advance = new() { Name = "Done", IgnoreTextureSize = true };
+    private readonly Panel _browser = new() { Name = "Browser" };
+    private readonly Panel _choices = new() { Name = "Choices" };
+    private readonly CardCover _cover = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+    private readonly Button _direction = new() { Name = "Direction" };
+    private readonly List<Entry> _matches = [];
+    private readonly Node2D _modelLayer = new() { Name = "ModelLayer" };
     private readonly Expression _naturalCompare = new();
-
-    private readonly Control _picker = new() { Name = "CardPicker", MouseFilter = MouseFilterEnum.Ignore };
-
-    private readonly List<TextureButton> _rows = [];
+    private readonly Texture2D?[] _portraits = new Texture2D?[Rows * Columns];
+    private readonly TextureButton _previous = new() { Name = "Previous", IgnoreTextureSize = true };
+    private readonly Row[] _rows = new Row[Rows * Columns];
+    private readonly VScrollBar _scroll = new() { Name = "Scroll", Step = 1, CustomStep = 1, Page = Rows };
+    private readonly Button _show = new() { Name = "Show", ClipText = true };
+    private readonly Button _sort = new() { Name = "Sort", ClipText = true };
+    private readonly Control _sortOverlay = new() { Name = "SortOverlay", Visible = false };
+    private readonly Panel _stage = new() { Name = "Stage", Visible = false };
+    private readonly Panel _summary = new() { Name = "Summary" };
+    private readonly Panel _tools = new() { Name = "Tools" };
+    private readonly Button _zoom = new() { Name = "Zoom", Text = "+", ToggleMode = true };
     private bool _ascending = true;
-    private ClubPicker _clubPicker = null!;
-    private TextureRect _cover = null!;
-    private TextureButton _done = null!;
+    private Entry[] _catalog = [];
+    private int _club;
+    private Panel _clubs = null!;
     private Label _empty = null!;
-    private int _gender = 1;
-    private CharacterPreview _preview = null!;
-    private VScrollBar _scroll = null!;
-    private CharacterCard? _selected;
-    private TextureButton _show = null!;
+    private CardGender _gender = CardGender.Girl;
+    private Label _name = null!;
+    private CharacterPreview? _preview;
+    private bool _returnToClubs;
+    private LineEdit _search = null!;
+    private Entry? _selected;
     private SortColumn _sortColumn;
-    private TextureRect _sortIcon = null!;
-    private TextureRect _tabArt = null!;
-    private List<CharacterCard> _visibleCards = [];
+    private Label _trait = null!;
+    private int ColumnCount => _stage.Visible ? 1 : Columns;
 
     internal IReadOnlyList<CharacterCard> Cards { get; init; } = [];
-
     internal IReadOnlyList<Club> Clubs { get; init; } = [];
-
     internal event Action<RosterMember, int>? Completed;
     internal event Action? SelectionChanged;
     internal event Action? ListAction;
@@ -103,177 +77,314 @@ public partial class RosterTransfer : ClassMenuScreen
 
     public override void _Ready()
     {
+        // DEVIATION: keep the roster behind the searchable card grid and load the live model only on request.
         _naturalCompare.Parse("left.naturalnocasecmp_to(right)", ["left", "right"]);
-        PrepareButtonArt();
-        var backdrop = new ColorRect { Color = new Color(0.01f, 0.02f, 0.07f, TransferBackdropOpacity) };
-        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(backdrop);
-        AddChild(_picker);
-        _clubPicker = new ClubPicker { Name = "ClubPicker", Clubs = Clubs, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
-        _clubPicker.SelectionChanged += () => SelectionChanged?.Invoke();
-        _clubPicker.Confirmed += Finish;
-        AddChild(_clubPicker);
-        BuildCardPicker();
-        FilterCards();
+        ApplyControlTheme();
+        var shade = new ColorRect { Color = new Color("061736c9") };
+        AddChild(shade);
+        shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var close = new TextureButton { Name = "Cancel", AccessibilityName = TextFor("common.close", "Close"), IgnoreTextureSize = true };
+        AddChild(close);
+        var bars = new RosterBars(this, close);
+        bars.Refresh(TextFor("roster.transferIn", "Transfer in"));
+        close.Pressed += ClosePicker;
+        AddChild(_previous);
+        AddChild(_advance);
+        bars.SetupFooter(_previous, RosterBars.SideInset, LayoutPreset.BottomLeft);
+        bars.SetupFooter(_advance, RosterBars.RightColumn, LayoutPreset.BottomRight);
+        _previous.GetNode<ColorRect>("Fill").Material = RosterBars.FooterFill(Primary.Darkened(.52f));
+        _advance.GetNode<ColorRect>("Fill").Material = RosterBars.FooterFill(Primary);
+        _previous.GetNode<TextureRect>("Icon").Texture = RosterBars.Icon("return", "roster");
+        _advance.GetNode<TextureRect>("Icon").Texture = RosterBars.Icon("in", "roster");
+        _previous.Pressed += Back;
+        _advance.Pressed += Advance;
+        BuildSummary();
+        BuildBrowser();
+        BuildClubs();
+        BuildSortMenu();
+        LayoutBrowser();
+        _catalog = new Entry[Cards.Count];
+        _matches.EnsureCapacity(Cards.Count);
+
+        for (var index = 0; index < Cards.Count; index++)
+        {
+            CharacterCard card = Cards[index];
+            RosterMember member = card.Member;
+            string name = $"{member.Family} {member.Given}".StripEdges();
+            _catalog[index] = new Entry(card, name.Length == 0 ? Path.GetFileNameWithoutExtension(card.Path) : name, Assets.Instance.Personalities.DisplayName(member.Personality));
+        }
+
+        StyleBadges();
+        OrderCards();
+        UpdateStep();
     }
 
-    private void BuildCardPicker()
+    private static TextureRect Picture() => new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+
+    private void BuildSummary()
     {
-        Rect2 previewBounds = TransferPreviewBounds;
-        AddArt(_picker, previewBounds, "sp_10_00_00.tga");
-        AddArt(_picker, previewBounds, "sp_10_00_01.bmp");
-        _preview = new CharacterPreview { Name = "CharacterPreview", LightingProfile = 0, Position = previewBounds.Position, Size = previewBounds.Size, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
-        _picker.AddChild(_preview);
-        AddArt(_picker, previewBounds, "sp_10_00_02.tga");
-
-        _tabArt = AddArt(_picker, TransferTabsBounds);
-        AddButton(_picker, "Girl", TransferGirlTabBounds).Pressed += () => SwitchGender(1);
-        AddButton(_picker, "Boy", TransferBoyTabBounds).Pressed += () => SwitchGender(0);
-
-        for (var sortHeaderIndex = 0; sortHeaderIndex < SortX.Length; sortHeaderIndex++)
-        {
-            var column = (SortColumn)sortHeaderIndex;
-            float sortHeaderX = SortX[sortHeaderIndex];
-            float sortHeaderWidth = sortHeaderIndex == (int)SortColumn.Date ? DateSortColumnWidth : OtherSortColumnWidth;
-            var bounds = new Rect2(sortHeaderX, SortHeaderTop, sortHeaderWidth, SortHeaderHeight);
-            var sortHeaderArt = $"sp_10_00_{sortHeaderIndex + FirstSortHeaderArt:00}.bmp";
-            AddArt(_picker, bounds, sortHeaderArt);
-            var sortName = $"Sort{SortNames[sortHeaderIndex]}";
-            AddButton(_picker, sortName, bounds).Pressed += () => SortCards(column);
-        }
-
-        _sortIcon = AddArt(_picker, TransferSortIconBounds);
-
-        _scroll = new VScrollBar { Name = "ScrollBar", Position = TransferScrollPosition, Size = TransferScrollSize, Step = 1, CustomStep = 1, Page = RowCount };
-        var scrollStyle = new StyleBoxEmpty();
-        _scroll.AddThemeStyleboxOverride("scroll", scrollStyle);
-        var scrollFocusStyle = new StyleBoxEmpty();
-        _scroll.AddThemeStyleboxOverride("scroll_focus", scrollFocusStyle);
-        var grabber = new StyleBoxTexture { Texture = Assets.Instance.Texture("sp_01_02_03.tga") };
-
-        foreach (string style in new[] { "grabber", "grabber_highlight", "grabber_pressed" })
-            _scroll.AddThemeStyleboxOverride(style, grabber);
-
-        _scroll.ValueChanged += _ => RefreshRows();
-        _picker.AddChild(_scroll);
-
-        TextureButton scrollUp = AddButton(_picker, "ScrollUp", TransferScrollUpBounds);
-        scrollUp.TextureHover = Assets.Instance.Texture("sp_01_02_04.bmp");
-        scrollUp.Pressed += () => _scroll.Value--;
-        TextureButton scrollDown = AddButton(_picker, "ScrollDown", TransferScrollDownBounds);
-        scrollDown.TextureHover = Assets.Instance.Texture("sp_01_02_05.bmp");
-        scrollDown.Pressed += () => _scroll.Value++;
-
-        Texture2D? rowTexture = Assets.Instance.Texture("sp_10_00_08.bmp");
-        Texture2D? selectionTexture = Assets.Instance.Texture("sp_10_00_09.tga");
-
-        for (var rowPosition = 0; rowPosition < RowCount; rowPosition++)
-        {
-            int rowIndex = rowPosition;
-            var rowNodeName = $"CardRow{rowPosition}";
-            float rowY = TransferListTop + TransferRowHeight * rowPosition;
-            var rowBounds = new Rect2(TransferListLeft, rowY, TransferListWidth, TransferRowHeight);
-            TextureButton rowButton = AddButton(_picker, rowNodeName, rowBounds);
-            rowButton.TextureNormal = rowTexture;
-            TextureRect selection = AddArt(rowButton, TransferRowSelectionBounds);
-            selection.Texture = selectionTexture;
-            selection.Name = "Selection";
-            AddLabel(rowButton, TransferRowTextBounds).Name = "Text";
-            rowButton.Pressed += () => SelectCard(rowIndex);
-            _rows.Add(rowButton);
-        }
-
-        _empty = AddLabel(_picker, TransferEmptyBounds);
-        _empty.Text = "No available cards";
-        _empty.HorizontalAlignment = HorizontalAlignment.Center;
-        _empty.AddThemeColorOverride("font_color", TransferEmptyTextColor);
-        _empty.MouseFilter = MouseFilterEnum.Pass;
-        AddArt(_picker, TransferCoverFrameBounds, "sp_10_00_10.bmp");
-        _cover = AddArt(_picker, TransferCoverBounds);
+        Place(this, _summary, SummaryBounds);
+        UiLayout.Anchor(_summary, LayoutPreset.Center);
+        _summary.AddThemeStyleboxOverride("panel", Box(Assets.Instance.Appearance.Header.Lightened(.05f), 14, Colors.White));
         _cover.Name = "Cover";
-        _cover.StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered;
-
-        _show = AddRoundButton(_picker, "Show", TransferShowPosition);
+        Place(_summary, _cover, new Rect2(55, 19, 230, 298));
+        _name = Caption(_summary, "", new Rect2(12, 323, 316, 40), 22);
+        _name.HorizontalAlignment = HorizontalAlignment.Center;
+        _name.AddThemeColorOverride("font_color", Colors.White);
+        _trait = Caption(_summary, "", new Rect2(20, 366, 300, 30));
+        _trait.HorizontalAlignment = HorizontalAlignment.Center;
+        _trait.AddThemeColorOverride("font_color", Primary.Lightened(.82f));
+        _show.Text = TextFor("transfer.preview", "Preview");
+        Place(_summary, _show, new Rect2(94, 417, 152, 48));
         _show.Pressed += ShowCharacter;
-        AddRoundButton(_picker, "Cancel", TransferCancelPosition).Pressed += Back;
-        _done = AddRoundButton(_picker, "Done", TransferDonePosition);
-        _done.Pressed += ChooseClub;
+
+        Place(this, _stage, new Rect2(RosterBars.SideInset, PanelTop, 566, PanelHeight));
+        UiLayout.Anchor(_stage, LayoutPreset.Center);
+        _stage.AddThemeStyleboxOverride("panel", Box(Primary.Lightened(.78f), 14, Colors.White));
+        _stage.AddChild(_modelLayer);
+        GetWindow().SizeChanged += AlignPreview;
+        Place(_stage, _zoom, new Rect2(502, 14, 48, 48));
+        _zoom.AddThemeFontSizeOverride("font_size", 26);
+        _zoom.Pressed += Zoom;
+        StepButton("PreviousCard", "‹", 12, -1);
+        StepButton("NextCard", "›", 506, 1);
+
+        void StepButton(string name, string text, int left, int delta)
+        {
+            var button = new Button { Name = name, Text = text };
+            button.AddThemeFontSizeOverride("font_size", 30);
+            Place(_stage, button, new Rect2(left, 223, 48, 48));
+            button.Pressed += () => StepCard(delta);
+        }
     }
 
-    private TextureRect AddArt(Control parent, Rect2 bounds, string? asset = null)
+    private void BuildBrowser()
     {
-        var art = new TextureRect { Position = bounds.Position, Size = bounds.Size, MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Texture = asset is null ? null : Assets.Instance.Texture(asset) };
-        parent.AddChild(art);
+        Place(this, _browser, CatalogBounds);
+        UiLayout.Anchor(_browser, LayoutPreset.Center);
+        _browser.AddThemeStyleboxOverride("panel", Box(new Color("eef5ff"), 14, Colors.White));
+        _tools.AddThemeStyleboxOverride("panel", Box(Primary.Darkened(.25f), 12));
+        Place(_browser, _tools, new Rect2(2, 2, CatalogWidth - 4, 60));
+        var tabs = new ButtonGroup();
+        AddTab(CardGender.Girl, TextFor("load.girls", "Girls"), 10);
+        AddTab(CardGender.Boy, TextFor("load.boys", "Boys"), 90);
+        string hint = TextFor("transfer.search", "Search by name");
+        _search = Field(_tools, hint, new Rect2(170, 9, 350, 42), 0);
+        _search.Name = "Search";
+        _search.PlaceholderText = hint;
+        _search.ClearButtonEnabled = true;
+        _search.AddThemeFontSizeOverride("font_size", 16);
+        _search.AddThemeColorOverride("font_placeholder_color", Muted);
+        _search.TextChanged += FilterCards;
+        Place(_tools, _direction, new Rect2(0, 9, 44, 42));
+        _direction.AddThemeFontSizeOverride("font_size", 22);
+        _direction.Pressed += ReverseOrder;
+        _scroll.AddThemeStyleboxOverride("scroll", Box(Edge, 6));
+        _scroll.AddThemeStyleboxOverride("grabber", Box(Primary, 6));
+        _scroll.AddThemeStyleboxOverride("grabber_highlight", Box(UiAppearance.Highlight, 6));
+        _scroll.ValueChanged += _ => RefreshRows();
+        Place(_browser, _scroll, new Rect2(0, 71, 12, 410));
+        _empty = Caption(_browser, TextFor("transfer.empty", "No matching cards"), new Rect2(12, 233, CatalogWidth - 24, 48));
+        _empty.HorizontalAlignment = HorizontalAlignment.Center;
 
-        return art;
+        for (var index = 0; index < _rows.Length; index++)
+            BuildRow(index);
+
+        void AddTab(CardGender gender, string text, int left)
+        {
+            var tab = new Button { Name = gender.ToString(), Text = text, ToggleMode = true, ButtonGroup = tabs, ButtonPressed = _gender == gender, ClipText = true };
+            Place(_tools, tab, new Rect2(left, 9, 72, 42));
+            tab.Pressed += () => SwitchGender(gender);
+        }
     }
 
-    private static TextureButton AddButton(Control parent, string name, Rect2 bounds)
+    private void BuildRow(int index)
     {
-        var button = new TextureButton { Name = name, AccessibilityName = name, Position = bounds.Position, Size = bounds.Size, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale };
-        parent.AddChild(button);
+        var button = new Button { Name = $"CardRow{index}", ToggleMode = true };
+        _browser.AddChild(button);
+        TextureRect portrait = Picture();
+        portrait.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
+        Place(button, portrait, new Rect2(7, 7, 62, 62));
+        Label name = Caption(button, "", new Rect2(82, 7, 260, 32), 18);
+        Label badge = Caption(button, "", new Rect2(82, 41, 260, 26), BadgeSize);
+        badge.HorizontalAlignment = HorizontalAlignment.Center;
+        badge.ClipText = true;
+        badge.MaxLinesVisible = 1;
+        _rows[index] = new Row(button, portrait, name, badge);
+        button.Pressed += SelectRow;
 
-        return button;
+        void SelectRow()
+        {
+            SelectCard((int)_scroll.Value * ColumnCount + index);
+        }
     }
 
-    private TextureButton AddRoundButton(Control parent, string name, Vector2 position)
+    private void LayoutBrowser()
     {
-        var bounds = new Rect2(position, TransferRoundButtonSize);
-        TextureButton button = AddButton(parent, name, bounds);
-        StyleButton(button);
+        int columns = ColumnCount;
+        int width = _stage.Visible ? CompactWidth : CatalogWidth;
+        _browser.OffsetLeft = CatalogBounds.End.X - width - UiLayout.Frame.X / 2;
+        _browser.Size = new Vector2(width, CatalogBounds.Size.Y);
+        _tools.Size = new Vector2(width - 4, 60);
+        _search.Size = new Vector2(width - 398, 42);
+        _sort.Position = new Vector2(width - 220, 9);
+        _direction.Position = new Vector2(width - 60, 9);
+        _scroll.Position = new Vector2(width - 20, 71);
+        _empty.Size = new Vector2(width - 24, 48);
+        int pitch = (width - GridInset) / columns;
 
-        return button;
+        for (var index = 0; index < _rows.Length; index++)
+        {
+            Row row = _rows[index];
+            row.Button.Position = new Vector2(12 + index % columns * pitch, 71 + index / columns * RowPitch);
+            row.Button.Size = new Vector2(pitch - 8, 76);
+            row.Name.Size = new Vector2(pitch - RowTextInset, 32);
+        }
     }
 
-    private static Label AddLabel(Control parent, Rect2 bounds)
+    private void BuildClubs()
     {
-        var label = new Label { Position = bounds.Position, Size = bounds.Size, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
-        label.AddThemeColorOverride("font_color", TransferLabelColor);
-        label.AddThemeFontSizeOverride("font_size", TransferLabelFontSize);
-        parent.AddChild(label);
+        _clubs = Card(this, TextFor("transfer.chooseClub", "Choose a club"), CatalogBounds);
+        UiLayout.Anchor(_clubs, LayoutPreset.Center);
+        _clubs.Name = "ClubPicker";
+        _clubs.Hide();
+        var group = new ButtonGroup();
+        _clubs.Theme = new Theme();
 
-        return label;
+        foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        {
+            var style = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
+            style.ContentMarginLeft = style.ContentMarginRight = 16;
+            _clubs.Theme.SetStylebox(state, "Button", style);
+        }
+
+        for (var index = 0; index < Clubs.Count; index++)
+        {
+            int slot = index;
+            Club club = Clubs[index];
+            var button = new Button { Name = $"ClubRow{index}", Text = club.Name, Icon = ClubSetupScreen.ActivityIcon(club.Category), ExpandIcon = true, ClipText = true, Alignment = HorizontalAlignment.Left, ToggleMode = true, ButtonGroup = group };
+            button.AddThemeConstantOverride("icon_max_width", 48);
+            button.AddThemeConstantOverride("h_separation", 14);
+            button.AddThemeFontSizeOverride("font_size", 21);
+            Place(_clubs, button, new Rect2(18 + index % Columns * 384, 72 + index / Columns * 104, 374, 93));
+            button.Pressed += Choose;
+
+            void Choose()
+            {
+                _club = slot;
+                SelectionChanged?.Invoke();
+            }
+        }
     }
 
-    private void SwitchGender(int gender)
+    private void SwitchGender(CardGender gender)
     {
         if (_gender == gender)
             return;
 
         _gender = gender;
-        _selected = null;
-        _cover.Texture = null;
-        FilterCards();
+        StyleBadges();
+        FilterCards(_search.Text);
         SelectionChanged?.Invoke();
     }
 
-    private void FilterCards()
+    private void StyleBadges()
     {
-        _tabArt.Texture = Assets.Instance.Texture(TabArt[_gender]);
-        _visibleCards = Cards.Where(card => card.Member.Gender == _gender).ToList();
-        OrderCards();
-        _scroll.MaxValue = Math.Max(RowCount, _visibleCards.Count);
-        _scroll.SetValueNoSignal(0);
-        RefreshRows();
+        Color accent = _gender == CardGender.Girl ? Selection : Primary;
+        StyleBoxFlat badge = Box(accent.Lightened(.86f), 13);
+        Color lettering = accent.Darkened(.38f);
+
+        foreach (Row row in _rows)
+        {
+            row.Badge.AddThemeStyleboxOverride("normal", badge);
+            row.Badge.AddThemeColorOverride("font_color", lettering);
+        }
     }
 
-    private void SortCards(SortColumn column)
+    private void BuildSortMenu()
     {
-        _ascending = _sortColumn == column ? !_ascending : column != SortColumn.Date;
+        _sort.Pressed += OpenSortMenu;
+        Place(_tools, _sort, new Rect2(0, 9, 152, 42));
+        Caption(_sort, "▾", new Rect2(127, 0, 22, 42), 18);
+        StyleBoxFlat normal = Box(Colors.White, 8);
+        StyleBoxFlat hover = Box(Primary.Lightened(.88f), 8, Primary);
+        normal.ContentMarginRight = hover.ContentMarginRight = 25;
+        _sort.AddThemeStyleboxOverride("normal", normal);
+        _sort.AddThemeStyleboxOverride("hover", hover);
+        _sort.AddThemeStyleboxOverride("pressed", hover);
+        AddChild(_sortOverlay);
+        _sortOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _sortOverlay.GuiInput += DismissSort;
+        StyleBoxFlat paper = Box(new Color("f4f9ff"), 11, Edge);
+        paper.ShadowColor = new Color("081f48aa");
+        paper.ShadowSize = 10;
+        _choices.AddThemeStyleboxOverride("panel", paper);
+        Place(_sortOverlay, _choices, new Rect2(0, 0, 184, 146));
+        UiLayout.Anchor(_choices, LayoutPreset.Center);
+        var group = new ButtonGroup();
+        AddChoice(SortColumn.Name, TextFor("transfer.name", "Name"));
+        AddChoice(SortColumn.Personality, TextFor("transfer.personality", "Personality"));
+        AddChoice(SortColumn.Date, TextFor("transfer.date", "Date"));
+        RosterBars.BindMenuFocus(_choices);
+
+        void AddChoice(SortColumn column, string text)
+        {
+            var choice = new Button { Name = column.ToString(), Text = text, ClipText = true, ToggleMode = true, ButtonGroup = group, ButtonPressed = column == _sortColumn };
+            Place(_choices, choice, new Rect2(6, 6 + (int)column * 46, 172, 42));
+            choice.Pressed += () => ChangeSort(column);
+        }
+
+        void DismissSort(InputEvent input)
+        {
+            if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+                CloseSortMenu();
+        }
+    }
+
+    private void OpenSortMenu()
+    {
+        Rect2 bounds = _sort.GetGlobalRect();
+        _choices.Position = bounds.End - _sortOverlay.GlobalPosition + new Vector2(-_choices.Size.X, 5);
+        _sortOverlay.Show();
+        _choices.GetChild<Button>((int)_sortColumn).GrabFocus(!_sort.HasFocus(true));
+        SelectionChanged?.Invoke();
+    }
+
+    private void CloseSortMenu()
+    {
+        bool hideFocus = GetViewport().GuiGetFocusOwner()?.HasFocus(true) != true;
+        _sortOverlay.Hide();
+        _sort.GrabFocus(hideFocus);
+    }
+
+    private void ChangeSort(SortColumn column)
+    {
+        CloseSortMenu();
+
+        if (_sortColumn == column)
+            return;
+
         _sortColumn = column;
+        _ascending = column != SortColumn.Date;
         OrderCards();
-        int selectedIndex = _selected is null ? -1 : _visibleCards.IndexOf(_selected);
-        VScrollBar cardScroll = _scroll;
-        double selectedCardOffset = Math.Max(0, selectedIndex);
-        cardScroll.SetValueNoSignal(selectedCardOffset);
-        RefreshRows();
+        SelectionChanged?.Invoke();
+    }
+
+    private void ReverseOrder()
+    {
+        _ascending = !_ascending;
+        OrderCards();
         SelectionChanged?.Invoke();
     }
 
     private void OrderCards()
     {
-        // The C# bindings do not expose Godot's natural string comparison.
         using var inputs = new Array { "", "" };
+        System.Array.Sort(_catalog, Compare);
+        _sort.Text = _choices.GetChild<Button>((int)_sortColumn).Text;
+        _direction.Text = _ascending ? "↑" : "↓";
+        _direction.AccessibilityName = TextFor("transfer.reverse", "Reverse sort order");
+        FilterCards(_search.Text);
 
         int CompareText(string left, string right)
         {
@@ -283,143 +394,315 @@ public partial class RosterTransfer : ClassMenuScreen
             return _naturalCompare.Execute(inputs).AsInt32();
         }
 
-        _visibleCards.Sort((left, right) =>
+        int Compare(Entry left, Entry right)
         {
-            int order;
-
-            switch (_sortColumn)
+            int order = _sortColumn switch
             {
-                case SortColumn.Name:
-                    order = 0;
-
-                    break;
-                case SortColumn.Personality:
-                    string leftPersonality = Personality(left);
-                    string rightPersonality = Personality(right);
-                    order = CompareText(leftPersonality, rightPersonality);
-
-                    break;
-                case SortColumn.Date:
-                    order = left.Modified.CompareTo(right.Modified);
-
-                    break;
-                default:
-                    order = 0;
-
-                    break;
-            }
+                SortColumn.Name => 0,
+                SortColumn.Personality => CompareText(left.Personality, right.Personality),
+                SortColumn.Date => left.Card.Modified.CompareTo(right.Card.Modified),
+                _ => throw new InvalidOperationException()
+            };
 
             if (order == 0)
-            {
-                string leftName = CardName(left);
-                string rightName = CardName(right);
-                order = CompareText(leftName, rightName);
-            }
+                order = CompareText(left.Name, right.Name);
 
             if (order == 0)
-                order = CompareText(left.Path, right.Path);
+                order = CompareText(left.Card.Path, right.Card.Path);
 
             return _ascending ? order : -order;
-        });
+        }
+    }
 
-        TextureRect sortIcon = _sortIcon;
-        int sortX = SortX[(int)_sortColumn] + SortArrowInset;
-        float sortY = _sortIcon.Position.Y;
-        sortIcon.Position = new Vector2(sortX, sortY);
-        string sortArt = _ascending ? "sp_01_02_08.tga" : "sp_01_02_09.tga";
-        _sortIcon.Texture = Assets.Instance.Texture(sortArt);
+    private void FilterCards(string query)
+    {
+        _matches.Clear();
+        var selected = 0;
+
+        foreach (Entry item in _catalog)
+        {
+            if (item.Card.Member.Gender != (int)_gender || !item.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (ReferenceEquals(item, _selected))
+                selected = _matches.Count;
+
+            _matches.Add(item);
+        }
+
+        _empty.Visible = _matches.Count == 0;
+
+        if (_empty.Visible && _stage.Visible)
+            HidePreview();
+
+        UpdateScroll(selected);
+        SetSelection(_empty.Visible ? null : _matches[selected]);
+    }
+
+    private void UpdateScroll(int index)
+    {
+        int columns = ColumnCount;
+        int count = (_matches.Count + columns - 1) / columns;
+        _scroll.MaxValue = Math.Max(Rows, count);
+        _scroll.Visible = count > Rows;
+        _scroll.SetValueNoSignal(index / columns);
     }
 
     private void RefreshRows()
     {
-        for (var rowIndex = 0; rowIndex < RowCount; rowIndex++)
-        {
-            TextureButton rowButton = _rows[rowIndex];
-            int cardIndex = (int)_scroll.Value + rowIndex;
-            rowButton.Visible = cardIndex < _visibleCards.Count;
+        int columns = ColumnCount;
+        int first = (int)_scroll.Value * columns;
+        int visible = Math.Min(Rows * columns, _matches.Count - first);
 
-            if (!rowButton.Visible)
+        // Reuse portraits still on screen during scrolling without retaining the whole catalog's decoded images.
+        for (var index = 0; index < visible; index++)
+        {
+            Entry item = _matches[first + index];
+
+            if (ReferenceEquals(_rows[index].Item, item))
                 continue;
 
-            CharacterCard card = _visibleCards[cardIndex];
-            var text = $"[{Personality(card)}] {CardName(card)}";
-            rowButton.GetNode<Label>("Text").Text = text;
-            rowButton.GetNode<TextureRect>("Selection").Visible = card == _selected;
-            rowButton.AccessibilityName = text;
+            _portraits[index] = PortraitFor(item);
         }
 
-        _empty.Visible = _visibleCards.Count == 0;
-        _show.Disabled = _done.Disabled = _selected is null;
-        RefreshButtonArt(_show);
-        RefreshButtonArt(_done);
+        for (var index = 0; index < _rows.Length; index++)
+        {
+            Row row = _rows[index];
+            row.Button.Visible = index < visible;
+
+            if (!row.Button.Visible)
+                continue;
+
+            Entry item = _matches[first + index];
+            row.Button.SetPressedNoSignal(ReferenceEquals(item, _selected));
+
+            if (ReferenceEquals(row.Item, item))
+                continue;
+
+            row.Item = item;
+            row.Name.Text = item.Name;
+            row.Button.AccessibilityName = $"{item.Name} · {item.Personality}";
+            row.Portrait.Texture = _portraits[index];
+            _portraits[index] = null;
+            row.Badge.Text = item.Personality;
+            float textWidth = row.Badge.GetThemeFont("font").GetStringSize(item.Personality, fontSize: BadgeSize).X;
+            row.Badge.Size = new Vector2(Math.Min(MaximumBadgeWidth, textWidth + 24), 26);
+        }
     }
 
-    private static string CardName(CharacterCard card) => $"{card.Member.Family} {card.Member.Given}".StripEdges();
-
-    private static string Personality(CharacterCard card) => Assets.Instance.Personalities.DisplayName(card.Member.Personality);
-
-    private void SelectCard(int rowIndex)
+    private Texture2D? PortraitFor(Entry item)
     {
-        int cardIndex = (int)_scroll.Value + rowIndex;
+        foreach (Row row in _rows)
+        {
+            if (ReferenceEquals(row.Item, item))
+                return row.Portrait.Texture;
+        }
 
-        if (cardIndex >= _visibleCards.Count)
+        return CharacterCardImages.PortraitTexture(item.Card.Member.Portrait);
+    }
+
+    private void SelectCard(int index)
+    {
+        SetSelection(_matches[index]);
+        ListAction?.Invoke();
+    }
+
+    private void SetSelection(Entry? item)
+    {
+        _show.Disabled = item is null;
+        _advance.Disabled = item is null || Clubs.Count == 0;
+        _advance.FocusMode = _advance.Disabled ? FocusModeEnum.None : FocusModeEnum.All;
+        _advance.Modulate = _advance.Disabled ? new Color("a4b6cdad") : Colors.White;
+
+        if (ReferenceEquals(item, _selected))
+        {
+            RefreshRows();
+
+            return;
+        }
+
+        _selected = item;
+        _name.Text = item?.Name ?? "";
+        _trait.Text = item?.Personality ?? "";
+        _cover.ShowPng(item?.Card.Member.NativeCard);
+
+        if (item is not null && _cover.Texture is null)
+            _cover.Texture = CharacterCardImages.PortraitTexture(item.Card.Member.Portrait);
+
+        RefreshRows();
+
+        if (_stage.Visible)
+            DisplayModel();
+    }
+
+    private void StepCard(int delta)
+    {
+        int index = (_matches.IndexOf(_selected!) + delta + _matches.Count) % _matches.Count;
+        _scroll.SetValueNoSignal(Math.Clamp((int)_scroll.Value, Math.Max(0, index - Rows + 1), index));
+        SelectCard(index);
+    }
+
+    public override void _ExitTree()
+    {
+        GetWindow().SizeChanged -= AlignPreview;
+    }
+
+    private void AlignPreview()
+    {
+        if (_preview is null)
             return;
 
-        _selected = _visibleCards[cardIndex];
-        _cover.Texture = CharacterCardImages.CoverTexture(_selected.Member) ?? CharacterCardImages.PortraitTexture(_selected.Member.Portrait);
-        RefreshRows();
-        ListAction?.Invoke();
+        // Godot rounds Control positions before scaling. Keep the fractional offset on a Node2D so the texture lands on physical pixels.
+        Transform2D screen = GetWindow().GetFinalTransform() * _stage.GetGlobalTransformWithCanvas();
+        Vector2 origin = screen * new Vector2(PreviewInset, PreviewInset);
+        _modelLayer.Position = screen.AffineInverse() * origin.Round();
+        _preview.Size = (_preview.RenderSize * screen.Scale).Round() / screen.Scale;
     }
 
     private void ShowCharacter()
     {
-        if (_selected is null)
-            return;
-
-        _preview.Display(_selected.Member);
+        Vector2I size = (Vector2I)_stage.Size - Vector2I.One * (PreviewInset * 2);
+        _preview = new CharacterPreview { Name = "CharacterPreview", LightingProfile = 0, RenderSize = size, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+        _modelLayer.AddChild(_preview);
+        AlignPreview();
+        _returnToClubs = _clubs.Visible;
+        _clubs.Hide();
+        _stage.Show();
+        _summary.Hide();
+        _browser.Show();
+        LayoutBrowser();
+        UpdateScroll(_matches.IndexOf(_selected!));
+        RefreshRows();
+        DisplayModel();
+        UpdateStep();
         SelectionChanged?.Invoke();
     }
 
-    internal bool HandlesCameraButton(InputEvent input) => _preview.HandlesCameraButton(input);
+    private void DisplayModel()
+    {
+        _preview!.Display(_selected!.Card.Member);
+        _zoom.SetPressedNoSignal(false);
+        _zoom.Text = "+";
+        _zoom.Disabled = !_preview.PreviewAvailable;
+    }
 
-    private void ChooseClub()
+    private void Zoom()
+    {
+        if (_zoom.ButtonPressed)
+        {
+            _preview!.FrameHead();
+            _zoom.Text = "−";
+        }
+        else
+        {
+            _preview!.ResetCamera();
+            _zoom.Text = "+";
+        }
+    }
+
+    private void HidePreview()
+    {
+        _stage.Hide();
+        _preview!.QueueFree();
+        _preview = null;
+        _summary.Show();
+        _clubs.Visible = _returnToClubs && _matches.Count > 0;
+        _browser.Visible = !_clubs.Visible;
+        LayoutBrowser();
+
+        if (_matches.Count > 0)
+        {
+            UpdateScroll(_matches.IndexOf(_selected!));
+            RefreshRows();
+        }
+
+        UpdateStep();
+    }
+
+    internal bool HandlesCameraButton(InputEvent input) => _preview?.HandlesCameraButton(input) == true;
+
+    private void UpdateStep()
+    {
+        bool choosing = _clubs.Visible;
+        _previous.Visible = choosing || _stage.Visible;
+        RosterBars.SetFooterCaption(_previous, TextFor("common.back", "Back"));
+        RosterBars.SetFooterCaption(_advance, choosing ? TextFor("roster.transferIn", "Transfer in") : TextFor("transfer.chooseClub", "Choose club"));
+    }
+
+    private void Advance()
     {
         if (_selected is null || Clubs.Count == 0)
             return;
 
-        _clubPicker.SetSelection(0);
-        _picker.Hide();
-        _clubPicker.Show();
+        if (_clubs.Visible)
+        {
+            Completed?.Invoke(_selected.Card.Member, _club);
+
+            return;
+        }
+
+        if (_stage.Visible)
+            HidePreview();
+
+        if (!_clubs.Visible)
+        {
+            _browser.Hide();
+            _clubs.Show();
+            _club = 0;
+            _clubs.GetNode<Button>("ClubRow0").ButtonPressed = true;
+            UpdateStep();
+        }
+
         Confirmed?.Invoke();
     }
 
-    private void Finish(int club)
+    private void ClosePicker()
     {
-        if (_selected is not null)
-            Completed?.Invoke(_selected.Member, club);
+        Backed?.Invoke();
+        base.Back();
     }
 
     public override void Back()
     {
         Backed?.Invoke();
 
-        if (_clubPicker.Visible)
+        if (_sortOverlay.Visible)
         {
-            _clubPicker.Hide();
-            _picker.Show();
+            CloseSortMenu();
+        }
+        else if (_stage.Visible)
+        {
+            HidePreview();
+        }
+        else if (_clubs.Visible)
+        {
+            _clubs.Hide();
+            _browser.Show();
+            UpdateStep();
         }
         else
         {
-            EmitClosed();
+            base.Back();
         }
     }
 
     public override void _Input(InputEvent input)
     {
-        if (!_picker.Visible || input is not InputEventMouseButton { Pressed: true } mouse || mouse.ButtonIndex is not (MouseButton.WheelUp or MouseButton.WheelDown))
+        if (_sortOverlay.Visible)
+        {
+            if (input.IsActionPressed("ui_cancel"))
+            {
+                GetViewport().SetInputAsHandled();
+                Back();
+            }
+
+            return;
+        }
+
+        if (!_browser.Visible || input is not InputEventMouseButton { Pressed: true } mouse || mouse.ButtonIndex is not (MouseButton.WheelUp or MouseButton.WheelDown))
             return;
 
-        if (MakeInputLocal(mouse) is InputEventMouseButton local && ListBounds.HasPoint(local.Position))
+        if (MakeInputLocal(mouse) is InputEventMouseButton local && _browser.GetRect().HasPoint(local.Position))
         {
             _scroll.Value += mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
             GetViewport().SetInputAsHandled();
@@ -428,8 +711,21 @@ public partial class RosterTransfer : ClassMenuScreen
 
     private enum SortColumn
     {
-        Name = 0,
-        Personality = 1,
-        Date = 2
+        Name,
+        Personality,
+        Date
+    }
+
+    private enum CardGender
+    {
+        Boy = 0,
+        Girl = 1
+    }
+
+    private sealed record Entry(CharacterCard Card, string Name, string Personality);
+
+    private sealed record Row(Button Button, TextureRect Portrait, Label Name, Label Badge)
+    {
+        internal Entry? Item { get; set; }
     }
 }

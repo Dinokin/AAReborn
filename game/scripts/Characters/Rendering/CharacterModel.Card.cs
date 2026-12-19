@@ -18,7 +18,7 @@ internal static partial class CharacterModel
         int height = RosterCard.ReadStoredCampusHeight(cardBytes);
         Assets assets = Assets.Instance;
 
-        if (assets.ReadCreatorPersonality(personality) is not { CardPose: { } clip } definition)
+        if (assets.Personalities.Find(personality) is not { CardPose: { } clip } definition)
             throw new InvalidDataException($"Missing card pose for personality {personality}.");
 
         if (!CharacterPose.IsClipIndex(clip))

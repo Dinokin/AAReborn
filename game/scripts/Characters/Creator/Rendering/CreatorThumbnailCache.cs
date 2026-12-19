@@ -1,22 +1,16 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using AAReborn.AssetLoading;
-using AAReborn.Storage.Cards;
 using Godot;
 
 namespace AAReborn.Characters.Creator.Rendering;
 
-internal sealed record CreatorThumbnailImage(Image Image, CreatorAssetDependency[] Dependencies);
-
-// A stable neutral recipe plus checksums of the actual effective assets used by its renderer.
 internal sealed class CreatorThumbnailCache
 {
-    private const string Recipe = "neutral-catalog-v10";
+    internal const string Recipe = "neutral-catalog-v10";
     private const int MaximumMemoryEntries = 64;
-    private readonly Dictionary<string, (Texture2D Texture, CreatorAssetDependency[] Dependencies)> _memory = [];
+    private readonly Dictionary<string, Texture2D> _memory = [];
     private readonly LinkedList<string> _recent = [];
-    private readonly CreatorThumbnailStore _storage = new(Recipe);
 
     private static string Hash(string identityText)
     {
@@ -31,12 +25,12 @@ internal sealed class CreatorThumbnailCache
         catalogField = CreatorCatalog.ThumbnailField(catalogField);
         string identity = choice.FileName is null ? choice.Id.ToString(CultureInfo.InvariantCulture) : $"file/{choice.FileName}";
 
-        if (choice.EmbeddedTexture is { } embedded)
-            identity += $"/{CreatorAssetDependency.Hash(embedded.Bytes)}";
+        if (choice.EmbeddedTexture is not null)
+            identity += "/embedded";
 
         if (choice.TanMasks is { } masks)
             foreach (CreatorCatalog.TanMask mask in masks)
-                identity += mask.Embedded is null ? "/" + mask.Path : "/" + mask.Path + "/" + CreatorAssetDependency.Hash(mask.Embedded.Bytes);
+                identity += mask.Embedded is null ? "/" + mask.Path : "/" + mask.Path + "/embedded";
 
         string variant = catalogField switch
         {
@@ -58,78 +52,20 @@ internal sealed class CreatorThumbnailCache
         return Hash(recipeIdentity);
     }
 
-    internal CreatorThumbnailImage? ReadImage(string key, Dictionary<(string Kind, string Pack, string Member), string> validated)
+    internal Texture2D? ReadMemory(string key)
     {
-        try
-        {
-            if (CreatorThumbnailStore.Read<CreatorAssetDependency[]>(_storage.FilePath(key)) is not { } file || !DependenciesMatch(file.Manifest))
-                return null;
-
-            // RenderSize is logical pixels; FitWindow scales captures with the window.
-            // A valid preview from another resolution is reusable, including 240px at 1080p.
-            var image = new Image();
-
-            if (image.LoadPngFromBuffer(file.Png) != Error.Ok || image.IsEmpty() || image.GetWidth() != image.GetHeight())
-            {
-                image.Dispose();
-
-                return null;
-            }
-
-            return new CreatorThumbnailImage(image, file.Manifest);
-        }
-        catch (ArgumentException)
-        {
+        if (!_memory.TryGetValue(key, out Texture2D? texture))
             return null;
-        }
-
-        bool DependenciesMatch(CreatorAssetDependency[] dependencies)
-        {
-            if (dependencies.Length == 0)
-                return false;
-
-            foreach (CreatorAssetDependency dependency in dependencies)
-            {
-                (string Kind, string Pack, string Member) query = (dependency.Kind, dependency.Pack, dependency.Member);
-
-                if (!validated.TryGetValue(query, out string? checksum))
-                {
-                    checksum = CreatorAssetDependency.Hash(Assets.Instance.ReadCreatorDependency(dependency));
-                    validated[query] = checksum;
-                }
-
-                if (checksum != dependency.Checksum)
-                    return false;
-            }
-
-            return true;
-        }
-    }
-
-    internal Texture2D? ReadMemory(string key, Dictionary<(string Kind, string Pack, string Member), string> validated)
-    {
-        if (!_memory.TryGetValue(key, out (Texture2D Texture, CreatorAssetDependency[] Dependencies) cachedTexture))
-            return null;
-
-        foreach (CreatorAssetDependency dependency in cachedTexture.Dependencies)
-        {
-            (string Kind, string Pack, string Member) query = (dependency.Kind, dependency.Pack, dependency.Member);
-
-            if (!validated.TryGetValue(query, out string? checksum) || checksum != dependency.Checksum)
-                return null;
-        }
 
         Touch(key);
 
-        return cachedTexture.Texture;
+        return texture;
     }
 
-    internal string FilePath(string key) => _storage.FilePath(key);
-
-    internal void Remember(string key, Texture2D texture, CreatorAssetDependency[] dependencies)
+    internal void Remember(string key, Texture2D texture)
     {
         Touch(key);
-        _memory[key] = (texture, dependencies);
+        _memory[key] = texture;
 
         while (_recent.Count > MaximumMemoryEntries)
         {

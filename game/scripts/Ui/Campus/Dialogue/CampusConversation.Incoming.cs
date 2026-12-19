@@ -1,4 +1,3 @@
-using AAReborn.AssetLoading;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
@@ -10,8 +9,6 @@ namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
-    private const int NormalIncomingChoiceSpriteIndex = 0;
-    private const int IncomingChoiceFallbackFontSize = 25;
     private Control? _incomingChoices;
 
     internal void ConfigureIncoming(NpcPlan proposal, int initiator)
@@ -79,51 +76,25 @@ internal sealed partial class CampusConversation
         bool deaf = _session.CanPardon;
         _incomingChoices = new Control { Name = "IncomingChoices", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_incomingChoices);
+        UiLayout.CenterFrame(_incomingChoices);
 
-        // The option layout and original textures come from TriSelect.lst and 0x46e470.
-        bool isFight = _session.Action == (int)CampusAction.Fight;
-        string acceptChoiceName = isFight ? "Fight" : "Yes";
-        int acceptChoiceArtIndex = isFight ? FightInterruptionChoiceSpriteIndex : NormalIncomingChoiceSpriteIndex;
-        AddIncomingChoice(acceptChoiceName, (int)CampusResponse.Accepted, InterruptionFirstChoiceGroup, acceptChoiceArtIndex, InterruptionFirstChoiceBounds);
-        string refuseChoiceName = isFight ? "Avoid" : "No";
-        int refuseChoiceArtIndex = isFight ? FightInterruptionChoiceSpriteIndex : NormalIncomingChoiceSpriteIndex;
-        AddIncomingChoice(refuseChoiceName, (int)CampusResponse.Refused, InterruptionSecondChoiceGroup, refuseChoiceArtIndex, InterruptionSecondChoiceBounds);
+        bool fight = _session.Action == (int)CampusAction.Fight;
+        AddIncomingChoice(fight ? DialogueAnswer.Fight : DialogueAnswer.Yes, CampusResponse.Accepted);
+        AddIncomingChoice(fight ? DialogueAnswer.Avoid : DialogueAnswer.No, CampusResponse.Refused);
 
         if (deaf)
-            AddIncomingChoice("Pardon", (int)CampusResponse.Pardon, InterruptionThirdChoiceGroup, NormalIncomingChoiceSpriteIndex, InterruptionThirdChoiceBounds);
+            AddIncomingChoice(DialogueAnswer.Pardon, CampusResponse.Pardon);
     }
 
-    private void AddIncomingChoice(string name, int response, int artGroup, int artIndex, Rect2 bounds)
+    private void AddIncomingChoice(DialogueAnswer answer, CampusResponse response)
     {
-        AddDialogueChoice(_incomingChoices!, name, artGroup, artIndex, bounds).Pressed += () =>
+        CampusChoices.Answer(_incomingChoices!, answer).Pressed += Select;
+
+        void Select()
         {
             if (_phase == Phase.IncomingChoice)
-                _session.PendingIncomingAnswer ??= response;
-        };
-    }
-
-    private static TextureButton AddDialogueChoice(Control parent, string name, int artGroup, int artIndex, Rect2 bounds)
-    {
-        Assets normalTextureAssets = Assets.Instance;
-        FormattableString normalTextureFormat = $"sp_05_{artGroup:D2}_{artIndex:D2}.tga";
-        string normalTextureFile = FormattableString.Invariant(normalTextureFormat);
-        Texture2D? normal = normalTextureAssets.Texture(normalTextureFile);
-        Assets highlightTextureAssets = Assets.Instance;
-        FormattableString highlightTextureFormat = $"sp_05_{artGroup:D2}_{artIndex + 1:D2}.tga";
-        string highlightTextureFile = FormattableString.Invariant(highlightTextureFormat);
-        Texture2D? highlight = highlightTextureAssets.Texture(highlightTextureFile);
-        var button = new TextureButton { Name = name, AccessibilityName = name, TextureNormal = normal, TextureHover = highlight, TextureFocused = highlight, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, Position = bounds.Position, Size = bounds.Size };
-        parent.AddChild(button);
-
-        if (normal is null)
-        {
-            var labelBounds = new Rect2(Vector2.Zero, bounds.Size);
-            Label label = AddLabel(button, "Text", labelBounds, IncomingChoiceFallbackFontSize);
-            label.Text = name;
-            label.HorizontalAlignment = HorizontalAlignment.Center;
+                _session.PendingIncomingAnswer ??= (int)response;
         }
-
-        return button;
     }
 
     private bool TickIncoming(double delta)

@@ -42,7 +42,7 @@ public partial class CreatorScreen
     private CharacterFaceExpression _shotFace = CharacterPreview.NeutralPhotoFace();
     private float _shotFrame;
     private int? _shotPose;
-    private TextureRect? _shotThumbnail;
+    private CardCover? _shotThumbnail;
     private bool _takingPhoto;
     private CreatorCoverOverlay? _thumbnailCover;
     private bool _thumbnailHasBase;
@@ -218,7 +218,7 @@ public partial class CreatorScreen
         var targetGroup = new ButtonGroup();
         AddTarget("Cover", false);
         AddTarget("Portrait", true);
-        _shotThumbnail = new TextureRect { SizeFlagsHorizontal = SizeFlags.ShrinkCenter, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
+        _shotThumbnail = new CardCover { SizeFlagsHorizontal = SizeFlags.ShrinkCenter, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
         shot.AddChild(_shotThumbnail);
         _thumbnailCover = new CreatorCoverOverlay(_shotThumbnail, Document);
         var imageActions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
@@ -411,8 +411,7 @@ public partial class CreatorScreen
 
         _thumbnailHasBase = !_photoPortrait && png.Length > 0;
         RefreshCoverOverlay();
-        using var image = new Image();
-        _shotThumbnail.Texture = png.Length > 0 && image.LoadPngFromBuffer(png) == Error.Ok ? ImageTexture.CreateFromImage(image) : null;
+        _shotThumbnail.ShowPng(png);
 
         if (_thumbnailHasBase && _shotThumbnail.Texture is { } texture)
         {

@@ -152,7 +152,7 @@ internal sealed class CampusEncounterSession
     internal EncounterEndingPhase EndingPhase { get; private set; }
 
     // DEVIATION: original 47BB50 exposes role swap for female pairs; now male pairs can use it too. Reason: support AA2Unlimited's role-swap unlock for same-gender pairs.
-    internal bool ShowsRenderedRoleSwap => PairMode is (int)EncounterPairMode.Female or (int)EncounterPairMode.Male;
+    private bool CanSwapIntroRoles => PairMode is (int)EncounterPairMode.Female or (int)EncounterPairMode.Male;
 
     internal CampusEncounterRequest Request { get; }
 
@@ -309,7 +309,7 @@ internal sealed class CampusEncounterSession
 
     internal bool CanChangeRenderedPosition() => !Ending && !Finishing && !ControlsLocked && !InterruptionPending;
 
-    internal bool CanSwapRenderedRoles(EncounterStyle? style) => ShowsRenderedRoleSwap && CanChangeRenderedPosition() && (style is null || style.Category < (int)EncounterStyleCategory.CaressClimax);
+    internal bool CanSwapRenderedRoles(EncounterStyle? style) => CanChangeRenderedPosition() && (style is null ? CanSwapIntroRoles : style.Category < (int)EncounterStyleCategory.CaressClimax);
 
     internal EncounterInputMode InputMode()
     {

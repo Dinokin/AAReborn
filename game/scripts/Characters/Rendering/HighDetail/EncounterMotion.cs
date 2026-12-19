@@ -1479,15 +1479,9 @@ internal sealed class EncounterMotion
 
         internal bool AddsBones(ClothingChange clothing) => clothing.StagedRig is { } rig && rig.Skeleton.GetBoneCount() != _baseline.Length;
 
-        internal Prepared KeepTracks(MotionSet motions, ClothingChange clothing)
-        {
-            return new Prepared(this, motions, _tracks, _firstVariationTracks, _secondVariationTracks) { Clothing = clothing, Animation = Physics.Secondary.AnimatedSides };
-        }
+        internal Prepared KeepTracks(MotionSet motions, ClothingChange clothing) => new(this, motions, _tracks, _firstVariationTracks, _secondVariationTracks) { Clothing = clothing, Animation = Physics.Secondary.AnimatedSides };
 
-        private static bool IsFittedTrack(string name)
-        {
-            return name is CharacterModel.RibbonBone or CharacterModel.AlternateRibbonBone || name.StartsWith("a01_J_Mune", StringComparison.Ordinal) || name.StartsWith("a01_J_Chiku", StringComparison.Ordinal);
-        }
+        private static bool IsFittedTrack(string name) => name is CharacterModel.RibbonBone or CharacterModel.AlternateRibbonBone || name.StartsWith("a01_J_Mune", StringComparison.Ordinal) || name.StartsWith("a01_J_Chiku", StringComparison.Ordinal);
 
         private void BindFittingCorrections(int firstBone)
         {
@@ -1529,6 +1523,7 @@ internal sealed class EncounterMotion
                 if (bone >= 0)
                 {
                     Transform3D? fittingCorrection = stagedRig is not null ? FittingCorrection(track.Name, stagedRig.Skeleton, bone) : _fit.TryGetValue(bone, out Transform3D fit) ? fit : null;
+
                     // The regular-build middle key is the animated bone itself. Fitting it here would apply size twice.
                     if (fittingCorrection.HasValue && animatedChest != AnimationSides.None && TtyBody.IsAnimatedChestBone(track.Name, animatedChest))
                         fittingCorrection = null;

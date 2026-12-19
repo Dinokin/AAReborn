@@ -1,25 +1,22 @@
 using AAReborn.AssetLoading;
-using AAReborn.Ui.Campus.Dialogue;
+using AAReborn.Ui.Menus;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private const int ScheduledBarHeight = 96;
-    private const int ScheduledViewHeight = 720;
-    private const float ScheduledBlueChannel = 25f / 255;
-    private const float ScheduledDimOpacity = 0.6f;
+    internal const int CaptionBandHeight = 112;
+    private const int ScheduledBarHeight = 48;
+    private const float ScheduledDimOpacity = .36f;
     private static readonly Vector2 ScheduledBarSize = new(1280, ScheduledBarHeight);
-    private static readonly Vector2 ScheduledWeekdaySize = new(32, 32);
     private ColorRect? _scheduledBottomBar;
-    private Control? _scheduledChrome;
     private ColorRect? _scheduledDim;
     private Control? _scheduledPresentation;
+    private TextureRect? _scheduledTime;
     private ColorRect? _scheduledTopBar;
     private bool _scheduledView;
     private float _scheduledViewBlend;
-    private TextureRect? _scheduledWeekday;
 
     private void SetScheduledPresentation(bool active)
     {
@@ -35,8 +32,8 @@ public partial class CampusScreen
         if (active && _scheduledPresentation is null)
             CreateScheduledPresentation();
 
-        if (_scheduledWeekday is { } weekday)
-            weekday.Visible = active;
+        if (active)
+            _scheduledTime!.Texture = CampusHud.TimeIcon(Period);
 
         UpdateScheduledPresentation();
     }
@@ -52,28 +49,68 @@ public partial class CampusScreen
 
         AddChild(_scheduledPresentation);
         _scheduledPresentation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        // 4F1F00 / 4F1850: black masks first, then the full-screen blue dim.
-        // The dim over black produces the original (0,0,15) stable top band.
-        _scheduledTopBar = new ColorRect { Name = "TopBar", Size = ScheduledBarSize, Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
-        _scheduledBottomBar = new ColorRect { Name = "BottomBar", Size = ScheduledBarSize, Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
-        _scheduledDim = new ColorRect { Name = "RoomDim", Color = Colors.Transparent, MouseFilter = MouseFilterEnum.Ignore };
-        _scheduledPresentation.AddChild(_scheduledTopBar);
-        _scheduledPresentation.AddChild(_scheduledBottomBar);
+        Color band = Assets.Instance.Appearance.Header.Darkened(.55f);
+        _scheduledTopBar = new ColorRect { Name = "TopBar", Size = ScheduledBarSize, Color = band, MouseFilter = MouseFilterEnum.Ignore };
+        _scheduledBottomBar = new ColorRect { Name = "BottomBar", Size = ScheduledBarSize, Color = band, MouseFilter = MouseFilterEnum.Ignore };
+        _scheduledDim = new ColorRect { Name = "RoomDim", Color = band, MouseFilter = MouseFilterEnum.Ignore };
         _scheduledPresentation.AddChild(_scheduledDim);
         _scheduledDim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _scheduledChrome = new Control { Name = "DialogueChrome", MouseFilter = MouseFilterEnum.Ignore };
-        _scheduledPresentation.AddChild(_scheduledChrome);
-        _scheduledChrome.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        CampusConversation.AddDialogueChrome(_scheduledChrome);
-        // 43A310 moves the global weekday from x320 to x0 for scheduled periods.
-        var weekdayArt = $"sp_06_02_{(int)_details.Weekday:00}.tga";
-        _scheduledWeekday = new TextureRect { Name = "Weekday", Texture = Assets.Instance.Texture(weekdayArt), Size = ScheduledWeekdaySize, MouseFilter = MouseFilterEnum.Ignore };
-        _scheduledPresentation.AddChild(_scheduledWeekday);
+        _scheduledPresentation.AddChild(_scheduledTopBar);
+        _scheduledPresentation.AddChild(_scheduledBottomBar);
+        UiLayout.Anchor(_scheduledTopBar, LayoutPreset.TopWide);
+        UiLayout.Anchor(_scheduledBottomBar, LayoutPreset.BottomWide);
+        _scheduledTime = _hud.AddWeekday(_scheduledTopBar);
+    }
+
+    internal static TextureRect AddCaptionBand(Control panel)
+    {
+        UiAppearance appearance = Assets.Instance.Appearance;
+        Color ink = appearance.Header.Darkened(.55f);
+        var gradient = new Gradient { Offsets = [0, .2f, .8f, 1], Colors = [ink.Lerp(appearance.Primary, .43f), ink, ink, ink.Lerp(appearance.Selection, .32f)] };
+        var band = new TextureRect { Name = "ResultBand", Texture = new GradientTexture2D { Width = 512, Height = 1, Gradient = gradient, FillTo = Vector2.Right }, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+        panel.AddChild(band);
+        band.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide);
+        band.OffsetTop = -CaptionBandHeight;
+
+        return band;
+    }
+
+    private static void AddResultCaption(Control panel, ReadOnlySpan<string> lines)
+    {
+        const int lineHeight = 32;
+        const int maxWidth = 1152;
+        panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
+        if (lines.IsEmpty)
+            return;
+
+        AddCaptionBand(panel);
+        Color ink = Assets.Instance.Appearance.Header.Darkened(.55f);
+        Font font = panel.GetThemeDefaultFont();
+        var fontSize = 23;
+
+        foreach (string line in lines)
+        {
+            while (fontSize > 1 && font.GetStringSize(line, fontSize: fontSize).X > maxWidth)
+                fontSize--;
+        }
+
+        for (var index = 0; index < lines.Length; index++)
+        {
+            int top = -(CaptionBandHeight + lines.Length * lineHeight) / 2 + index * lineHeight;
+            var caption = new Label { Name = $"Line{index}", Text = lines[index], HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+            caption.AddThemeFontSizeOverride("font_size", fontSize);
+            caption.AddThemeColorOverride("font_color", Colors.White);
+            caption.AddThemeColorOverride("font_outline_color", ink);
+            caption.AddThemeConstantOverride("outline_size", 3);
+            ClassSetupScreen.Place(panel, caption, new Rect2(-maxWidth / 2, top, maxWidth, lineHeight));
+            caption.SetAnchorsPreset(LayoutPreset.CenterBottom, true);
+        }
     }
 
     private void TickScheduledPresentation(double delta)
     {
-        if (_scheduledPresentation is null)
+        if (_scheduledPresentation is null || (_scheduledView && _scheduledViewBlend == 1))
             return;
 
         // 4F16D0: dt is milliseconds; these are the original float constants.
@@ -93,9 +130,8 @@ public partial class CampusScreen
             RemoveChild(presentation);
             presentation.QueueFree();
             _scheduledPresentation = null;
-            _scheduledChrome = null;
             _scheduledTopBar = _scheduledBottomBar = _scheduledDim = null;
-            _scheduledWeekday = null;
+            _scheduledTime = null;
         }
     }
 
@@ -108,14 +144,12 @@ public partial class CampusScreen
         float top = ScheduledBarHeight * _scheduledViewBlend - ScheduledBarHeight;
         topBar.Position = new Vector2(0, top);
         ColorRect bottomBar = _scheduledBottomBar!;
-        float bottom = ScheduledViewHeight - ScheduledBarHeight * _scheduledViewBlend;
+        float bottom = _scheduledPresentation.Size.Y - ScheduledBarHeight * _scheduledViewBlend;
         bottomBar.Position = new Vector2(0, bottom);
         ColorRect dim = _scheduledDim!;
         float opacity = ScheduledDimOpacity * _scheduledViewBlend;
-        dim.Color = new Color(0, 0, ScheduledBlueChannel, opacity);
+        dim.Modulate = new Color(1, 1, 1, opacity);
         bool revealed = _scheduledView && _scheduledViewBlend == 1;
-        // 4F1850 draws the ADV view only at the inner transition endpoint.
-        _scheduledChrome!.Visible = revealed;
 
         if (_scheduledEffort is { } effort)
         {

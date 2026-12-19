@@ -4,7 +4,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static class EncounterSimpleBody
 {
-    private const string ShaderPath = "res://game/shaders/encounter_simple_body.gdshader";
+    private const string ShaderPath = "res://game/shaders/characters/encounter_simple_body.gdshader";
     private const string MeshOverrideMetadata = "ordinary_mesh_material";
     private const string SurfaceOverrideMetadata = "ordinary_surface_material";
 
@@ -145,29 +145,29 @@ internal static class EncounterSimpleBody
                             mask = material.GetShaderParameter(sharpMask ? "sharp_decal" : "decal").As<Texture2D>();
 
                         break;
-                    case "res://game/shaders/character_face_overlay.gdshader":
-                    case "res://game/shaders/character_face_tears.gdshader":
+                    case "res://game/shaders/characters/character_face_overlay.gdshader":
+                    case "res://game/shaders/characters/character_face_tears.gdshader":
                         mask = material.GetShaderParameter("decal").As<Texture2D>();
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();
                         opacity = material.GetShaderParameter("opacity").AsSingle();
                         sharpMask = true;
 
                         break;
-                    case "res://game/shaders/character_reflection.gdshader":
-                    case "res://game/shaders/character_reflection_multiply.gdshader":
+                    case "res://game/shaders/characters/character_reflection.gdshader":
+                    case "res://game/shaders/characters/character_reflection_multiply.gdshader":
                         mask = material.GetShaderParameter("reflection_mask").As<Texture2D>();
                         opacity = material.GetShaderParameter("opacity").AsSingle();
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle() * opacity;
                         sharpMask = true;
 
                         break;
-                    case "res://game/shaders/encounter_prop_additive.gdshader":
+                    case "res://game/shaders/characters/encounter_prop_additive.gdshader":
                         mask = material.GetShaderParameter("decal").As<Texture2D>();
                         alphaCutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();
                         opacity = material.GetShaderParameter("diffuse_alpha").AsSingle();
 
                         break;
-                    case "res://game/shaders/character_body_hair.gdshader":
+                    case "res://game/shaders/characters/character_body_hair.gdshader":
                         sharpMask = material.GetShaderParameter("use_sharp_hair_mask").AsBool();
                         mask = material.GetShaderParameter(sharpMask ? "sharp_hair_mask" : "hair_mask").As<Texture2D>();
                         opacity = material.GetShaderParameter("card_tint").AsVector4().W;

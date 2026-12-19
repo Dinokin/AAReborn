@@ -8,7 +8,9 @@ namespace AAReborn.Gameplay.Class;
 public sealed partial record ClassData
 {
     private const int MaximumUniversityCharacters = 63;
-    private const int MaximumClassNumber = 9;
+
+    // DEVIATION: allow five digits for both fields instead of one. The original save slots have room for both.
+    internal const int MaximumClassNumber = 99_999;
     private const int ClubCount = 8;
     private const int MaximumClubCharacters = 23;
     private const int MaximumClubCategory = ClubCount - 1;

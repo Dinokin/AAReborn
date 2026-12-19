@@ -93,7 +93,7 @@ public partial class ClassMenuScreen : Control
     protected void PrepareButtonArt()
     {
         Glow.BlendMode = CanvasItemMaterial.BlendModeEnum.Add;
-        Shade.Shader = GD.Load<Shader>("res://game/shaders/class_button_dim.gdshader");
+        Shade.Shader = GD.Load<Shader>("res://game/shaders/ui/class_button_dim.gdshader");
     }
 
     protected void StyleButton(TextureButton button, string hoverArt = HoverArt, string disabledArt = DisabledArt)

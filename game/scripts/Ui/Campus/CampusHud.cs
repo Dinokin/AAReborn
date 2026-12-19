@@ -1,50 +1,53 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Ui.Menus;
 using Godot;
+using static AAReborn.Ui.Menus.ClassSetupScreen;
 
 namespace AAReborn.Ui.Campus;
 
-public partial class CampusHud : ClassMenuScreen
+public partial class CampusHud : Control
 {
     private const int RegularCommandCount = 10;
+    private const int BefriendIndex = (int)CampusAction.GroupBefriend - (int)CampusAction.GroupStudyTogether;
     private const int MinimumBefriendClassSize = 3;
     private const int LunchCommandIndex = (int)CampusAction.GroupHaveLunch - (int)CampusAction.GroupStudyTogether;
     private const int RestCommandIndex = (int)CampusAction.GroupTakeRest - (int)CampusAction.GroupStudyTogether;
-    private const int CommandsButtonY = 8;
-    private const int MapButtonY = 64;
-    private const int RosterButtonY = 120;
-    private const int AdvanceButtonY = 664;
-    private const int CommandListX = 1080;
-    private const int CommandListTop = 8;
-    private const int CommandRowHeight = 32;
-    private const int ToolbarX = 1224;
-    private static readonly Vector2 TargetBackgroundSize = new(320, 32);
-    private static readonly Vector2 TargetNamePosition = new(8, 0);
-    private static readonly Vector2 TargetNameSize = new(304, 32);
-    private static readonly Vector2 WeekdayPosition = new(320, 0);
-    private static readonly Vector2 WeekdaySize = new(32, 32);
-    private static readonly Vector2 CommandSize = new(136, 24);
-    private static readonly Vector2 ToolbarButtonSize = new(48, 48);
+    private const int Edge = 12;
+    private const int TileGap = 8;
+    internal const int CommandGap = 4;
+    private const int DayWidth = 88;
+    private const int NameWidth = 226;
+    private const int StripHeight = 32;
+    private const int TileRadius = 10;
+    internal const int RowRadius = 9;
+    private static readonly Color Ink = new("102652");
 
     private static readonly string[] CommandLabels = ["Let's study", "Let's do sports", "Let's do club stuff", "Let's have lunch", "Let's rest", "Let's have fun", "Let's go eat", "Let's go to karaoke", "Be friends with…", "Gather around", "Let's have sex"];
+    private static readonly bool Mobile = OS.HasFeature("mobile");
+    internal static readonly Vector2 CommandSize = Mobile ? new Vector2(176, 34) : new Vector2(164, 30);
 
-    private readonly List<TextureButton> _commandChoices = [];
-    private TextureButton _advance = null!;
+    private readonly List<Button> _commandChoices = [];
+    private Button _advance = null!;
+    private Label _advanceCaption = null!;
+    private string _autoLabel = "";
+    private Font _bold = null!;
     private int _classSize;
     private Control _commandList = null!;
-    private TextureButton _commands = null!;
+    private Button _commands = null!;
 
     private DayOfWeek _day;
-    private TextureButton _mapButton = null!;
+    private Button _mapButton = null!;
     private CampusPeriod _period;
-    private TextureButton _roster = null!;
+    private Button _roster = null!;
     private string _selectedTargetName = "";
-    private TextureRect _targetBackground = null!;
     private Label _targetName = null!;
-    private TextureRect _weekday = null!;
+    private TextureRect _timeIcon = null!;
+    private int TileSize => Mobile ? 56 : 48;
+    internal static int CommandFontSize => Mobile ? 16 : 15;
 
     internal event Action? MapRequested;
     internal event Action? AdvanceRequested;
@@ -56,95 +59,157 @@ public partial class CampusHud : ClassMenuScreen
     {
         _day = day;
         _classSize = classSize;
+
+        if (IsNodeReady())
+            SetEnabled(_commandChoices[BefriendIndex], _classSize >= MinimumBefriendClassSize);
     }
 
     public override void _Ready()
     {
-        CloseOnEscape = false;
         MouseFilter = MouseFilterEnum.Ignore;
-        PrepareButtonArt();
+        Font font = GetThemeDefaultFont();
+        _bold = font is SystemFont system ? new SystemFont { FontNames = system.FontNames, Fallbacks = system.Fallbacks, FontWeight = 700 } : font;
+        UiAppearance appearance = Assets.Instance.Appearance;
+        _autoLabel = TextFor("auto", "PC AUTO MODE");
+        _targetName = Caption(this, "TargetName", new Rect2(DayWidth, 0, NameWidth, StripHeight), 16);
+        _targetName.HorizontalAlignment = HorizontalAlignment.Left;
+        StyleBoxFlat strip = Box(appearance.Header with { A = .82f }, 0);
+        strip.BorderColor = appearance.Primary.Lightened(.65f);
+        strip.BorderWidthBottom = 2;
+        strip.ContentMarginLeft = 10;
+        strip.ContentMarginRight = 14;
+        strip.CornerRadiusBottomRight = StripHeight / 2;
+        _targetName.AddThemeStyleboxOverride("normal", strip);
 
-        _targetBackground = new TextureRect { Name = "TargetBackground", Texture = Assets.Instance.Texture("sp_06_01_01.tga"), Size = TargetBackgroundSize, MouseFilter = MouseFilterEnum.Ignore };
-        AddChild(_targetBackground);
-        _targetName = new Label { Name = "TargetName", Position = TargetNamePosition, Size = TargetNameSize, VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Ignore };
-        _targetName.AddThemeColorOverride("font_color", Colors.White);
-        AddChild(_targetName);
+        _timeIcon = AddWeekday(this);
 
-        var weekdayArt = $"sp_06_02_{(int)_day:00}.tga";
-        _weekday = new TextureRect { Name = "Weekday", AccessibilityName = _day.ToString(), Texture = Assets.Instance.Texture(weekdayArt), Position = WeekdayPosition, Size = WeekdaySize, MouseFilter = MouseFilterEnum.Ignore };
-        AddChild(_weekday);
+        ShaderMaterial tileGloss = Gloss(new Vector2(TileSize, TileSize), TileRadius, .45f);
+        _commands = Tile("Commands", 0, appearance.Primary, tileGloss);
+        _commands.ToggleMode = true;
+        _commands.Pressed += ToggleCommands;
+        _mapButton = Tile("Map", 1, new Color("03b778"), tileGloss);
+        _mapButton.Pressed += () => MapRequested?.Invoke();
+        _roster = Tile("Roster", 2, new Color("84c82b"), tileGloss);
+        _roster.Pressed += () => RosterRequested?.Invoke();
 
-        // These slots and their original hit bounds are defined by AA2Play 0x561480.
-        _commands = AddButton("Commands", "Commands", "sp_03_00_00.tga", CommandsButtonY, ToggleCommands);
-        _mapButton = AddButton("Map", "Map", "sp_03_00_01.tga", MapButtonY, () => MapRequested?.Invoke());
-        _roster = AddButton("Roster", "Roster", "sp_03_00_02.tga", RosterButtonY, () => RosterRequested?.Invoke());
-        _advance = AddButton("AdvancePeriod", "Go to class", "sp_03_00_03.tga", AdvanceButtonY, () => AdvanceRequested?.Invoke());
+        Vector2 advanceSize = Mobile ? new Vector2(150, 50) : new Vector2(136, 44);
+        _advance = new Button { Name = "AdvancePeriod" };
+        Place(this, _advance, new Rect2(Vector2.Zero, advanceSize));
+        _advance.SetAnchorsPreset(LayoutPreset.BottomRight);
+        _advance.Position = Size - advanceSize - Vector2.One * Edge;
+        Style(_advance, ButtonTheme(new Color("ffbf30"), RowRadius), Gloss(advanceSize, RowRadius));
+        const int skipWidth = 22;
+        const int skipInset = 10;
+        var skip = new TextureRect { Name = "Skip", Texture = RosterBars.Icon("skip", "campus"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+        Place(_advance, skip, new Rect2(advanceSize.X - skipWidth - skipInset, 0, skipWidth, advanceSize.Y));
+        _advanceCaption = Caption(_advance, "Caption", new Rect2(skipInset, 0, advanceSize.X - 2 * skipInset - skipWidth, advanceSize.Y), Mobile ? 18 : 17);
+        _advanceCaption.AddThemeColorOverride("font_color", Ink);
+        _advanceCaption.AddThemeColorOverride("font_outline_color", new Color("fff2ad"));
+        _advance.Pressed += () => AdvanceRequested?.Invoke();
 
         _commandList = new Control { Name = "CommandList", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
         AddChild(_commandList);
+        _commandList.SetAnchorsPreset(LayoutPreset.TopRight);
+        _commandList.Position = new Vector2(Size.X - Edge * 2 - TileSize - CommandSize.X, Edge);
+        Theme rowTheme = ButtonTheme(appearance.Primary.Darkened(.14f), RowRadius);
+        ShaderMaterial rowGloss = Gloss(CommandSize, RowRadius);
 
-        for (var commandIndex = 0; commandIndex < CommandLabels.Length; commandIndex++)
+        for (var index = 0; index < CommandLabels.Length; index++)
         {
-            int actionId = commandIndex < RegularCommandCount ? commandIndex + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
-            var commandArt = $"sp_03_01_{commandIndex:00}.tga";
-            Texture2D? art = Assets.Instance.Texture(commandArt);
-            var commandButton = new TextureButton { Name = $"Command{commandIndex:00}", Size = CommandSize, TextureNormal = art, TextureDisabled = art, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, AccessibilityName = CommandLabels[commandIndex], Disabled = !CampusGroupRules.Supports(actionId) || (actionId == (int)CampusAction.GroupBefriend && _classSize < MinimumBefriendClassSize) };
-            _commandList.AddChild(commandButton);
-            _commandChoices.Add(commandButton);
-            StyleButton(commandButton, "sp_03_02_00.bmp", "sp_03_02_01.bmp");
+            int actionId = index < RegularCommandCount ? index + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
+            string text = TextFor($"command.{index}", CommandLabels[index]);
+            var choice = new Button { Name = $"Command{index:00}", AccessibilityName = text };
+            Place(_commandList, choice, new Rect2(Vector2.Zero, CommandSize));
+            _commandChoices.Add(choice);
+            Style(choice, rowTheme, rowGloss);
+            Caption(choice, "Caption", new Rect2(8, 0, CommandSize.X - 16, CommandSize.Y), CommandFontSize).Text = text;
+            SetEnabled(choice, CampusGroupRules.Supports(actionId) && (actionId != (int)CampusAction.GroupBefriend || _classSize >= MinimumBefriendClassSize));
+            choice.Pressed += SelectCommand;
 
-            commandButton.Pressed += () =>
+            void SelectCommand()
             {
-                if (!commandButton.IsVisibleInTree() || commandButton.Disabled)
+                if (!choice.IsVisibleInTree() || choice.Disabled)
                     return;
 
-                _commandList.Hide();
+                ShowCommands(false);
                 CommandSelected?.Invoke(actionId);
-            };
+            }
         }
+    }
+
+    internal TextureRect AddWeekday(Control parent) => AddWeekday(parent, _day, _bold);
+
+    internal static TextureRect AddWeekday(Control parent, DayOfWeek dayOfWeek, Font font)
+    {
+        var marker = new Panel { Name = "Weekday", MouseFilter = MouseFilterEnum.Ignore };
+        Place(parent, marker, new Rect2(0, 0, DayWidth, StripHeight));
+        StyleBoxFlat dayStyle = Box(Assets.Instance.Appearance.Primary.Darkened(.32f), 0);
+        dayStyle.BorderWidthBottom = 2;
+        dayStyle.BorderColor = Assets.Instance.Appearance.Primary.Lightened(.65f);
+        marker.AddThemeStyleboxOverride("panel", dayStyle);
+        var timeIcon = new TextureRect { Name = "TimeOfDay", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+        Place(marker, timeIcon, new Rect2(6, 3, 25, 25));
+        Label day = Caption(marker, "Day", new Rect2(32, 0, DayWidth - 36, StripHeight), font);
+        day.AddThemeFontSizeOverride("font_size", 16);
+        var weekday = dayOfWeek.ToString();
+        day.Text = TextFor($"weekday.{weekday}", weekday[..3].ToUpperInvariant());
+        marker.AccessibilityName = day.Text;
+
+        return timeIcon;
+    }
+
+    internal static Texture2D TimeIcon(CampusPeriod period)
+    {
+        return period switch
+        {
+            CampusPeriod.BeforeClass or CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Exam => RosterBars.Icon("sunrise", "campus"),
+            CampusPeriod.Lunch or CampusPeriod.AfternoonLessons => RosterBars.Icon("sun", "bedroom"),
+            CampusPeriod.BeforeClubs or CampusPeriod.ClubActivity => RosterBars.Icon("sunset", "campus"),
+            CampusPeriod.Evening or CampusPeriod.Home => RosterBars.Icon("moon", "bedroom"),
+            _ => throw new ArgumentOutOfRangeException(nameof(period))
+        };
     }
 
     internal void Refresh(CampusPeriod period, bool interactive, bool canAdvance, bool forcedTravel)
     {
         bool freeTime = CampusSchedule.IsFreeTime(period);
+        bool navigation = freeTime && !forcedTravel;
 
-        if (!interactive || _period != period)
-            _commandList.Hide();
+        if (_commandList.Visible && (!interactive || !navigation || _period != period))
+            ShowCommands(false);
 
-        _period = period;
-        bool autoPlayerEnabled = GameSession.EffectiveAutoPlayer;
-        bool showNameBar = autoPlayerEnabled || !forcedTravel;
-        _targetBackground.Visible = showNameBar;
-        _targetName.Visible = showNameBar;
-        _targetName.Text = autoPlayerEnabled ? "PC AUTO MODE" : _selectedTargetName;
-        // 43A310 sets the weekday X to 0 during forced manual travel. 564D50 draws only the advance button.
-        _weekday.Position = showNameBar ? WeekdayPosition : Vector2.Zero;
-        _commands.Visible = freeTime && !forcedTravel;
-        _mapButton.Visible = freeTime && !forcedTravel;
-        _roster.Visible = freeTime && !forcedTravel;
-        _advance.Visible = freeTime;
-
-        (AdvanceButtonArt asset, string advanceLabel) = (period, _day) switch
+        if (_period != period)
         {
-            (CampusPeriod.BeforeClass, DayOfWeek.Sunday) => (AdvanceButtonArt.Evening, "Evening"),
-            (CampusPeriod.BeforeClass, _) => (AdvanceButtonArt.Class, "Go to class"),
-            (CampusPeriod.Lunch, DayOfWeek.Saturday) => (AdvanceButtonArt.Club, "Club time"),
-            (CampusPeriod.Lunch, _) => (AdvanceButtonArt.Lessons, "Lessons"),
-            (CampusPeriod.BeforeClubs, _) => (AdvanceButtonArt.Club, "Club time"),
-            (CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.AfternoonLessons or CampusPeriod.ClubActivity or CampusPeriod.Evening or CampusPeriod.Home or CampusPeriod.Exam, _) => (AdvanceButtonArt.Home, "Go home"),
-            _ => (AdvanceButtonArt.Home, "Go home")
-        };
+            _period = period;
 
-        var advanceArt = $"sp_03_00_{(int)asset:00}.tga";
-        _advance.TextureNormal = Assets.Instance.Texture(advanceArt);
-        _advance.AccessibilityName = advanceLabel;
+            _timeIcon.Texture = TimeIcon(period);
 
-        // NoOrder filters NPC actions in 583EF0. The manual notebook's 565DD0 has its own period gate.
+            // 565320 groups the advance art by schedule, including Saturday lunch and Sunday morning.
+            string caption = period switch
+            {
+                CampusPeriod.BeforeClass when _day == DayOfWeek.Sunday => TextFor("evening", "Evening"),
+                CampusPeriod.BeforeClass => TextFor("class", "Go to class"),
+                CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Lunch when _day != DayOfWeek.Saturday => TextFor("lessons", "Lessons"),
+                CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Lunch or CampusPeriod.AfternoonLessons or CampusPeriod.BeforeClubs => TextFor("clubs", "Club time"),
+                CampusPeriod.ClubActivity or CampusPeriod.Evening or CampusPeriod.Home or CampusPeriod.Exam => TextFor("home", "Go home"),
+                _ => throw new ArgumentOutOfRangeException(nameof(period))
+            };
+
+            _advanceCaption.Text = caption;
+            _advance.AccessibilityName = caption;
+        }
+
+        bool autoPlayer = GameSession.EffectiveAutoPlayer;
+        bool showName = autoPlayer || !forcedTravel;
+        _targetName.Visible = showName;
+        _targetName.Text = autoPlayer ? _autoLabel : _selectedTargetName;
+        _commands.Visible = navigation;
+        _mapButton.Visible = navigation;
+        _roster.Visible = navigation;
+        _advance.Visible = freeTime;
         SetEnabled(_commands, interactive);
         SetEnabled(_mapButton, interactive);
-        TextureButton rosterButton = _roster;
-        bool rosterEnabled = interactive && RosterRequested is not null;
-        SetEnabled(rosterButton, rosterEnabled);
+        SetEnabled(_roster, interactive && RosterRequested is not null);
         SetEnabled(_advance, canAdvance);
     }
 
@@ -159,7 +224,7 @@ public partial class CampusHud : ClassMenuScreen
     internal CampusHudCheckpoint CaptureCheckpoint()
     {
         Control? focusOwner = GetViewport().GuiGetFocusOwner();
-        int commandIndex = focusOwner is TextureButton button ? _commandChoices.IndexOf(button) : -1;
+        int commandIndex = focusOwner is Button button ? _commandChoices.IndexOf(button) : -1;
 
         CampusHudFocus focus = focusOwner switch
         {
@@ -177,9 +242,9 @@ public partial class CampusHud : ClassMenuScreen
 
     internal void RestoreCheckpoint(CampusHudCheckpoint checkpoint)
     {
-        _commandList.Visible = checkpoint.CommandMenuOpen && _commands.Visible && !_commands.Disabled;
+        ShowCommands(checkpoint.CommandMenuOpen && _commands.Visible && !_commands.Disabled);
 
-        TextureButton? button = checkpoint.Focus switch
+        Button? button = checkpoint.Focus switch
         {
             CampusHudFocus.None => null,
             CampusHudFocus.Map => _mapButton,
@@ -215,78 +280,150 @@ public partial class CampusHud : ClassMenuScreen
         if (_commandList is not { Visible: true } || !IsVisibleInTree())
             return;
 
-        if (input.IsActionPressed("ui_cancel"))
+        if (input.IsActionPressed("menu_back") || input.IsActionPressed("ui_cancel"))
         {
-            _commandList.Hide();
+            ShowCommands(false);
+            _commands.GrabFocus(input is InputEventMouseButton);
             GetViewport().SetInputAsHandled();
         }
-        else if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+        else if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mouse)
         {
-            Vector2 pointer = GetGlobalMousePosition();
+            Vector2 pointer = GetCanvasTransform().AffineInverse() * mouse.Position;
 
-            if (!_commands.GetGlobalRect().HasPoint(pointer) && !_commandChoices.Any(choice => choice.Visible && choice.GetGlobalRect().HasPoint(pointer)))
-                _commandList.Hide();
+            if (_commands.GetGlobalRect().HasPoint(pointer))
+                return;
+
+            foreach (Button choice in _commandChoices)
+            {
+                if (choice.Visible && choice.GetGlobalRect().HasPoint(pointer))
+                    return;
+            }
+
+            ShowCommands(false);
         }
     }
 
     private void ToggleCommands()
     {
-        _commandList.Visible = !_commandList.Visible;
-
-        if (_commandList.Visible)
-        {
-            // The native notebook adds lunch or rest to the regular command list in those periods.
-            int rowY = CommandListTop;
-
-            for (var commandIndex = 0; commandIndex < _commandChoices.Count; commandIndex++)
-            {
-                TextureButton choice = _commandChoices[commandIndex];
-
-                choice.Visible = commandIndex switch
-                {
-                    LunchCommandIndex => _period == CampusPeriod.Lunch,
-                    RestCommandIndex => _period == CampusPeriod.BeforeClubs,
-                    _ => true
-                };
-
-                if (!choice.Visible)
-                    continue;
-
-                choice.Position = new Vector2(CommandListX, rowY);
-                rowY += CommandRowHeight;
-            }
-        }
-
+        ShowCommands(_commands.ButtonPressed);
         CommandsRequested?.Invoke();
     }
 
-    private TextureButton AddButton(string name, string label, string file, int y, Action pressed)
+    private void ShowCommands(bool open)
     {
-        var button = new TextureButton { Name = name, AccessibilityName = label, Position = new Vector2(ToolbarX, y), Size = ToolbarButtonSize, TextureNormal = Assets.Instance.Texture(file), IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale };
-        AddChild(button);
-        StyleButton(button, "sp_03_00_10.bmp", "sp_03_00_09.bmp");
+        _commands.SetPressedNoSignal(open);
+        _commandList.Visible = open;
 
-        button.Pressed += () =>
+        if (!open)
+            return;
+
+        var top = 0;
+
+        for (var index = 0; index < _commandChoices.Count; index++)
         {
-            if (button.IsVisibleInTree() && !button.Disabled)
-                pressed();
-        };
+            Button choice = _commandChoices[index];
+
+            choice.Visible = index switch
+            {
+                LunchCommandIndex => _period == CampusPeriod.Lunch,
+                RestCommandIndex => _period == CampusPeriod.BeforeClubs,
+                _ => true
+            };
+
+            if (!choice.Visible)
+                continue;
+
+            choice.Position = new Vector2(0, top);
+            top += (int)choice.Size.Y + CommandGap;
+        }
+    }
+
+    private Button Tile(string name, int row, Color accent, ShaderMaterial gloss)
+    {
+        string id = name.ToLowerInvariant();
+        var button = new Button { Name = name, AccessibilityName = TextFor(id, name) };
+        Place(this, button, new Rect2(0, 0, TileSize, TileSize));
+        button.SetAnchorsPreset(LayoutPreset.TopRight);
+        button.Position = new Vector2(Size.X - Edge - TileSize, Edge + row * (TileSize + TileGap));
+        Style(button, ButtonTheme(accent, TileRadius), gloss);
+        var icon = new TextureRect { Name = "Icon", Texture = RosterBars.Icon(id, "campus"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+        const int inset = 5;
+        Place(button, icon, new Rect2(Vector2.Zero, button.Size).Grow(-inset));
 
         return button;
     }
 
-    private void SetEnabled(TextureButton button, bool enabled)
+    internal static ShaderMaterial Gloss(Vector2 size, int radius, float tilt = 0)
     {
-        button.Disabled = !enabled;
-        RefreshButtonArt(button);
+        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/campus_gloss.gdshader") };
+        material.SetShaderParameter("extent", size);
+        material.SetShaderParameter("radius", radius);
+        material.SetShaderParameter("tilt", tilt);
+
+        return material;
     }
 
-    private enum AdvanceButtonArt
+    internal static Theme ButtonTheme(Color accent, int radius, bool gradient = false)
     {
-        Class = 3,
-        Lessons = 4,
-        Club = 5,
-        Home = 6,
-        Evening = 7
+        StyleBoxFlat normal = Box(gradient ? Colors.Transparent : accent, radius, accent.Lightened(.7f));
+        normal.SetBorderWidthAll(1);
+        normal.ShadowColor = new Color("06163688");
+        normal.ShadowSize = gradient ? 0 : 5;
+        normal.ShadowOffset = new Vector2(0, 2);
+        Color hoverColor = gradient ? new Color(1, 1, 1, .15f) : accent.Lightened(.15f);
+        StyleBoxFlat hover = Box(hoverColor, radius, UiAppearance.Highlight);
+        hover.SetBorderWidthAll(2);
+        var theme = new Theme();
+        theme.SetStylebox("normal", "Button", normal);
+        theme.SetStylebox("disabled", "Button", normal);
+        theme.SetStylebox("hover", "Button", hover);
+        theme.SetStylebox("hover_pressed", "Button", hover);
+        theme.SetStylebox("pressed", "Button", Box(gradient ? new Color(0, 0, 0, .12f) : hoverColor.Darkened(.18f), radius, UiAppearance.Highlight));
+        theme.SetStylebox("focus", "Button", Box(Colors.Transparent, radius, UiAppearance.Highlight));
+
+        return theme;
     }
+
+    internal static void Style(Button button, Theme theme, ShaderMaterial gloss, Vector2? size = null)
+    {
+        button.Theme = theme;
+
+        if (size.HasValue)
+            button.Size = size.Value;
+
+        var shine = new ColorRect { Name = "Gloss", Material = gloss, MouseFilter = MouseFilterEnum.Ignore };
+        Place(button, shine, new Rect2(Vector2.Zero, button.Size));
+    }
+
+    private Label Caption(Control parent, string name, Rect2 bounds, int size)
+    {
+        Label label = Caption(parent, name, bounds, _bold);
+        label.AddThemeFontSizeOverride("font_size", size);
+
+        return label;
+    }
+
+    private static Label Caption(Control parent, string name, Rect2 bounds, Font font)
+    {
+        var label = new Label { Name = name, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        label.AddThemeFontOverride("font", font);
+        label.AddThemeColorOverride("font_color", Colors.White);
+        label.AddThemeColorOverride("font_outline_color", Ink);
+        label.AddThemeConstantOverride("outline_size", 1);
+        Place(parent, label, bounds);
+
+        return label;
+    }
+
+    private static void SetEnabled(Button button, bool enabled)
+    {
+        if (button.Disabled != enabled)
+            return;
+
+        button.Disabled = !enabled;
+        button.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
+        button.Modulate = enabled ? Colors.White : new Color("a4b6cdad");
+    }
+
+    private static string TextFor(string key, string fallback) => Assets.Instance.Strings.Get("campus." + key, fallback);
 }

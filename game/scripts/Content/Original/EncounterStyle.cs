@@ -158,10 +158,7 @@ internal sealed record EncounterStyle
 
     internal string Parts(bool primary) => Fields[primary ? PrimaryPartsColumn : SecondaryPartsColumn];
 
-    internal BodyAnimation ReadBodyAnimation(bool primary)
-    {
-        return new BodyAnimation(ReadAnimationSides(Fields[ChestAnimationColumn], primary), ReadAnimationSides(Fields[GluteAnimationColumn], primary));
-    }
+    internal BodyAnimation ReadBodyAnimation(bool primary) => new(ReadAnimationSides(Fields[ChestAnimationColumn], primary), ReadAnimationSides(Fields[GluteAnimationColumn], primary));
 
     private static AnimationSides ReadAnimationSides(string field, bool primary)
     {

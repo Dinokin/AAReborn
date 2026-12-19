@@ -15,16 +15,6 @@ internal sealed partial class CampusConversation
     private const float InterruptionModelOffset = 3.5f;
     private const float InterruptionModelYawDegrees = 30;
     private const int ContestDecisionGaze = 17;
-    private const int InterruptionFirstChoiceGroup = 10;
-    private const int InterruptionSecondChoiceGroup = 11;
-    private const int InterruptionThirdChoiceGroup = 12;
-    private const int InterruptionChoiceSpriteIndex = 6;
-
-    private static readonly Rect2 InterruptionFirstChoiceBounds = new(112, 312, 192, 88);
-
-    private static readonly Rect2 InterruptionSecondChoiceBounds = new(928, 312, 280, 88);
-
-    private static readonly Rect2 InterruptionThirdChoiceBounds = new(544, 528, 192, 72);
 
     private readonly Queue<CampusInterruptionReply> _interruptionReplies = [];
     private Control? _interruptionChoices;
@@ -45,6 +35,7 @@ internal sealed partial class CampusConversation
     {
         _interruptionPreview = new CharacterPreview(_preview) { Name = "InterruptionCloseup", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Size = _preview.Size };
         AddChild(_interruptionPreview);
+        UiLayout.CenterFrame(_interruptionPreview);
     }
 
     private bool StartInterruption()
@@ -69,12 +60,13 @@ internal sealed partial class CampusConversation
         _session.ObserveTalk(AauPlayerTalkState.Opening, 0);
         _interruptionChoices = new Control { Name = "InterruptionChoices", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_interruptionChoices);
+        UiLayout.CenterFrame(_interruptionChoices);
         // Native menu mode 4 uses the Contest and Whatdo buttons from TriSelect.lst.
-        AddDialogueChoice(_interruptionChoices, "Argue", InterruptionFirstChoiceGroup, InterruptionChoiceSpriteIndex, InterruptionFirstChoiceBounds).Pressed += () => _pendingContest ??= true;
-        AddDialogueChoice(_interruptionChoices, "What are you doing?", InterruptionSecondChoiceGroup, InterruptionChoiceSpriteIndex, InterruptionSecondChoiceBounds).Pressed += () => _pendingContest ??= false;
+        CampusChoices.Answer(_interruptionChoices, DialogueAnswer.Argue).Pressed += () => _pendingContest ??= true;
+        CampusChoices.Answer(_interruptionChoices, DialogueAnswer.WhatDoing).Pressed += () => _pendingContest ??= false;
 
         if (_session.CanJoinInterruptedEncounter())
-            AddDialogueChoice(_interruptionChoices, "Join them", InterruptionThirdChoiceGroup, InterruptionChoiceSpriteIndex, InterruptionThirdChoiceBounds).Pressed += () => _pendingJoinEncounter = true;
+            CampusChoices.Answer(_interruptionChoices, DialogueAnswer.Join).Pressed += () => _pendingJoinEncounter = true;
 
         return true;
     }

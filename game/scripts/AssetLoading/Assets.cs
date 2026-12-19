@@ -7,6 +7,7 @@ using AAReborn.Formats.Original.Archives;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Settings;
 using AAReborn.Storage;
+using AAReborn.Storage.Hardlinker;
 using AAReborn.Storage.Installation;
 using AAReborn.Storage.Settings;
 using Godot;
@@ -50,6 +51,8 @@ public partial class Assets : Node
     public string? InstallationPath => OpenedFiles?.Identity;
 
     internal OriginalPersonalityCatalog Personalities => _installation?.Personalities.Value ?? OriginalPersonalityCatalog.Empty;
+    internal UiStrings Strings => _installation?.Appearance.Strings ?? UiStrings.Defaults;
+    internal UiAppearance Appearance => _installation!.Appearance;
     internal SubtitleCatalog Subtitles => _installation?.Subtitles.Value ?? SubtitleCatalog.Empty;
 
     public string LastError { get; private set; } = "";
@@ -130,6 +133,17 @@ public partial class Assets : Node
         _installation?.Cache.SetSizeMiB(sizeMiB);
     }
 
+    internal void ReloadHardlinker()
+    {
+        if (_installation is null)
+            return;
+
+        if (_installation.Files is AndroidInstallationFiles android)
+            android.ResetDirectoryCache(false);
+
+        _installation.PatternPaths = HardlinkerMap.Load(_installation.Files);
+    }
+
     internal static void ResetClassCaches(bool classActive)
     {
         if (Files is AndroidInstallationFiles android)
@@ -177,19 +191,9 @@ public partial class Assets : Node
 
     internal byte[]? ReadOptionalMember(string pack, string name) => ReadMember(pack, name, true);
 
-    internal byte[]? ReadMember(string pack, string name, bool optional)
-    {
-        byte[]? bytes = ReportIfMissing(_installation?.Read(pack, name), name, pack, optional);
+    internal byte[]? ReadMember(string pack, string name, bool optional) => ReportIfMissing(_installation?.Read(pack, name), name, pack, optional);
 
-        return TrackCreatorRead("member", pack, name, bytes);
-    }
-
-    internal byte[]? ReadPackedMember(string pack, string name)
-    {
-        byte[]? bytes = ReportIfMissing(_installation?.ReadPackedMember(pack, name), name, pack);
-
-        return TrackCreatorRead("packedMember", pack, name, bytes);
-    }
+    internal byte[]? ReadPackedMember(string pack, string name) => ReportIfMissing(_installation?.ReadPackedMember(pack, name), name, pack);
 
     internal IEnumerable<string> PackedMemberNames(string pack, bool exact = true) => _installation?.PackedMemberNames(pack, exact) ?? [];
 
@@ -197,26 +201,15 @@ public partial class Assets : Node
 
     internal byte[]? ReadRegisteredMember(string packPrefix, string name) => ReadRegisteredMember(packPrefix, name, false);
 
-    internal byte[]? ReadRegisteredMember(string packPrefix, string name, bool optional)
-    {
-        byte[]? bytes = ReportIfMissing(_installation?.ReadRegisteredMember(packPrefix, name), name, optional: optional);
+    internal byte[]? ReadRegisteredMember(string packPrefix, string name, bool optional) => ReportIfMissing(_installation?.ReadRegisteredMember(packPrefix, name), name, optional: optional);
 
-        return TrackCreatorRead("registered", packPrefix, name, bytes);
-    }
-
-    internal IEnumerable<string> MemberPacks(string packPrefix, string name)
-    {
-        IEnumerable<string> matchingPacks = _installation?.MemberPacks(packPrefix, name) ?? [];
-
-        return TrackCreatorPacks(packPrefix, name, matchingPacks);
-    }
+    internal IEnumerable<string> MemberPacks(string packPrefix, string name) => _installation?.MemberPacks(packPrefix, name) ?? [];
 
     internal IEnumerable<string> MemberNames(string packPrefix) => _installation?.MemberNames(packPrefix) ?? [];
 
     internal AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt)
     {
         AssetFile? file = _installation?.ReadClothingPattern(slot, pattern, skirt);
-        _creatorCapture?.Record("pattern", slot.ToString(), $"{pattern}{(skirt ? 's' : 'u')}", file?.Bytes);
 
         if (file is null && !_suppressMissingAssetLog)
             ReportMissingAsset(string.Create(CultureInfo.InvariantCulture, $"texture/{ClothingPatternDirectoryName(slot, skirt)}/tx_{pattern:D3}.*"));
@@ -362,7 +355,7 @@ public partial class Assets : Node
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            byte[]? art = reader.Read(UiPack, "sp_14_00_00.bmp");
+            byte[]? art = reader.Read(UiPack, "sp_02_01_00.tga");
             byte[]? cue = reader.Read(AudioPack, "dse_00_00.wav");
 
             if (art is not null && cue is not null)
@@ -411,7 +404,7 @@ public partial class Assets : Node
         const string superseded = "The installation selection changed.";
         Installation? candidate = null;
         OriginalSettingsFormat settings;
-        Texture2D? background = null;
+        Texture2D? confirmation = null;
         AudioStream? cue = null;
 
         try
@@ -423,11 +416,11 @@ public partial class Assets : Node
 
             candidate = prepared.Reader;
             settings = prepared.Settings;
-            background = DecodeTexture(prepared.TitleArt, "sp_14_00_00.bmp");
+            confirmation = DecodeTexture(prepared.ConfirmationArt, "sp_02_01_00.tga");
             cue = candidate.Decode(prepared.MenuCue, "dse_00_00.wav");
 
-            if (background is null || cue is null)
-                throw new InvalidDataException($"The configured AA2 data folder is missing the original title artwork or menu sounds.\n{candidate.Files.DataDirectory}");
+            if (confirmation is null || cue is null)
+                throw new InvalidDataException($"The configured AA2 data folder is missing the original confirmation artwork or menu sounds.\n{candidate.Files.DataDirectory}");
 
             if (candidate.Files is AndroidInstallationFiles android)
                 android.CompleteMount();
@@ -458,9 +451,9 @@ public partial class Assets : Node
                 SetAssetCacheSizeMiB(GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
             }
 
-            _textures.Add($"{UiPack}/{background.ResourceName}", background);
+            _textures.Add($"{UiPack}/{confirmation.ResourceName}", confirmation);
             _sounds.Add(cue.ResourceName, cue);
-            background = null;
+            confirmation = null;
             cue = null;
             LastError = "";
         }
@@ -482,7 +475,7 @@ public partial class Assets : Node
             }
 
             candidate?.Dispose();
-            background?.Dispose();
+            confirmation?.Dispose();
             cue?.Dispose();
         }
 
@@ -571,7 +564,7 @@ public partial class Assets : Node
         }
     }
 
-    private sealed record PreparedMount(Installation Reader, byte[]? TitleArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
+    private sealed record PreparedMount(Installation Reader, byte[]? ConfirmationArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
     private sealed record MountRequest(CancellationTokenSource Stop, Task<PreparedMount> Preparation, AssetByteCache Cache);
 
     internal readonly struct CharacterAssetContext : IDisposable
@@ -608,6 +601,7 @@ public partial class Assets : Node
         private Installation(IInstallationFiles files, AssetByteCache cache, Installation? source, CancellationToken cancellation)
         {
             Files = files;
+            PatternPaths = source?.PatternPaths ?? HardlinkerMap.Load(files);
             Cache = cache;
             Log = source?.Log ?? new EngineLog(files);
 
@@ -640,6 +634,7 @@ public partial class Assets : Node
             }
 
             Personalities = source?.Personalities ?? new Lazy<OriginalPersonalityCatalog>(() => new OriginalPersonalityCatalog(MemberPacks, Read));
+            Appearance = source?.Appearance ?? new UiAppearance(files);
             Subtitles = source?.Subtitles ?? new Lazy<SubtitleCatalog>(() => SubtitleCatalog.Load(files, ReadSubtitleFile));
         }
 
@@ -648,7 +643,10 @@ public partial class Assets : Node
         internal AssetByteCache Cache { get; }
         internal EngineLog Log { get; }
         internal Lazy<OriginalPersonalityCatalog> Personalities { get; }
+        internal UiAppearance Appearance { get; }
         internal Lazy<SubtitleCatalog> Subtitles { get; }
+
+        internal Dictionary<string, string> PatternPaths { get; set; }
 
         public void Dispose()
         {
@@ -713,7 +711,13 @@ public partial class Assets : Node
             string patternDirectoryName = ClothingPatternDirectoryName(slot, skirt);
             var relative = $"texture/{patternDirectoryName}";
 
-            return ResolveLoosePath(DataPath, relative) ?? Path.Combine(DataPath, "texture", patternDirectoryName);
+            if (ResolveLoosePath(DataPath, relative) is { } original && Files.DirectoryExists(original))
+                return original;
+
+            if (PatternPaths.TryGetValue(patternDirectoryName, out string? mapped))
+                return ResolveLoosePath(DataPath, mapped) ?? Path.Combine(DataPath, mapped);
+
+            return Path.Combine(DataPath, "texture", patternDirectoryName);
         }
 
         private static string ClothingPatternPrefix(bool skirt) => skirt ? "スカート_" : "下着_";

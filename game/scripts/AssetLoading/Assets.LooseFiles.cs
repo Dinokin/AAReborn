@@ -14,12 +14,7 @@ public partial class Assets
 {
     internal IEnumerable<string> DataFileNames(string relative) => _installation?.DataFileNames(relative) ?? [];
 
-    internal byte[]? ReadDataFile(string relative, bool optional = false)
-    {
-        byte[]? bytes = ReportIfMissing(_installation?.ReadDataFile(relative), relative, optional: optional);
-
-        return TrackCreatorRead("loose", "", relative, bytes);
-    }
+    internal byte[]? ReadDataFile(string relative, bool optional = false) => ReportIfMissing(_installation?.ReadDataFile(relative), relative, optional: optional);
 
     internal byte[]? ReadGlobalTexture(string name)
     {

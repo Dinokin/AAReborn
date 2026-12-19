@@ -1,4 +1,3 @@
-using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
@@ -147,7 +146,7 @@ public partial class GameRoot
 
             _overwriteSave = request;
             PlayClick(_confirmSound);
-            OpenPrompt(PromptAction.OverwriteSave, Assets.Instance.Texture("sp_02_00_02.tga"));
+            OpenPrompt(PromptAction.OverwriteSave);
 
             return saveError;
         }

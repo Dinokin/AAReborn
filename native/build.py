@@ -68,11 +68,13 @@ def build(target, jobs, clean):
         java = engine / "platform/android/java"
         os.environ["PATH"] = os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"]))
         gradle = java / ("gradlew.bat" if windows else "gradlew")
-        subprocess.run([gradle, "generateGodotMonoTemplates", "--quiet"], cwd=java, check=True)
+        hardlinker = native.parent / "android/hardlinker"
+        subprocess.run([gradle, "--init-script", hardlinker / "hardlinker.gradle", "generateGodotMonoTemplates", "--quiet"], cwd=java, check=True)
         library = Path("libs/release/godot-lib.template_release.aar")
         installed = native.parent / "android/custom-4.8/build" / library
         if installed.is_file():
             shutil.copyfile(java / "app" / library, installed)
+            shutil.copytree(hardlinker / "src/mono", native.parent / "android/custom-4.8/build/src/mono", dirs_exist_ok=True)
         return
 
     if windows:

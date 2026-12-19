@@ -15,7 +15,6 @@ internal sealed partial class CampusConversation
     private const int GustOpeningClip = 36;
     private const int GustOpeningCameraPreset = 14;
     private const int GustQuestionRow = 406;
-    private const int GustChoiceSprite = 0;
     private bool _gustAdvanceRequested;
     private Control? _gustChoices;
     private AudioStreamPlayer? _gustEffect;
@@ -130,16 +129,17 @@ internal sealed partial class CampusConversation
         _gustStageElapsed = 0;
         _gustChoices = new Control { Name = "GustChoices", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_gustChoices);
-        AddGustChoice("Yes", CampusResponse.Accepted, InterruptionFirstChoiceGroup, InterruptionFirstChoiceBounds);
-        AddGustChoice("No", CampusResponse.Refused, InterruptionSecondChoiceGroup, InterruptionSecondChoiceBounds);
+        UiLayout.CenterFrame(_gustChoices);
+        AddGustChoice(DialogueAnswer.Yes, CampusResponse.Accepted);
+        AddGustChoice(DialogueAnswer.No, CampusResponse.Refused);
 
         if (_session.CanPardon)
-            AddGustChoice("Pardon", CampusResponse.Pardon, InterruptionThirdChoiceGroup, InterruptionThirdChoiceBounds);
+            AddGustChoice(DialogueAnswer.Pardon, CampusResponse.Pardon);
     }
 
-    private void AddGustChoice(string name, CampusResponse choice, int group, Rect2 bounds)
+    private void AddGustChoice(DialogueAnswer answer, CampusResponse choice)
     {
-        AddDialogueChoice(_gustChoices!, name, group, GustChoiceSprite, bounds).Pressed += () => ResolveGustChoice(choice);
+        CampusChoices.Answer(_gustChoices!, answer).Pressed += () => ResolveGustChoice(choice);
     }
 
     private void ResolveGustChoice(CampusResponse response)

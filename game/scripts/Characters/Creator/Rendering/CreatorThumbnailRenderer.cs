@@ -25,7 +25,6 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     private readonly Rid _viewport = RenderingServer.ViewportCreate();
     private readonly Action _waitForFrame;
     private PreviewBase? _base;
-    private CreatorAssetDependency[] _styleDependencies = [];
     private int _styleGender;
     private Dictionary<int, OriginalWardrobeCatalog.Style>? _styles;
 
@@ -48,9 +47,9 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         CharacterShadows.ReleaseThumbnailResources();
     }
 
-    internal Image Render(CreatorThumbnailRequest request, Assets.CreatorDependencyCapture capture)
+    internal Image Render(CreatorThumbnailRequest request)
     {
-        CreatorDocument document = Neutral(request, capture);
+        CreatorDocument document = Neutral(request);
 
         if (request.EmbeddedTexture is { } embedded)
             document.EmbeddedAssets = [embedded];
@@ -59,7 +58,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         var lighting = CharacterLightingState.Load(0);
         var binding = new CharacterLightingBinding(lighting, lighting);
         CatalogThumbnailKind kind = request.RenderKind;
-        PreviewBase preview = CatalogModel(request, member, binding, capture);
+        PreviewBase preview = CatalogModel(request, member, binding);
         Node3D model = preview.Catalog.Model;
         Camera3D? camera = null;
         DirectionalLight3D? light = null;
@@ -134,14 +133,13 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         }
     }
 
-    private PreviewBase CatalogModel(CreatorThumbnailRequest request, RosterMember member, CharacterLightingBinding lighting, Assets.CreatorDependencyCapture capture)
+    private PreviewBase CatalogModel(CreatorThumbnailRequest request, RosterMember member, CharacterLightingBinding lighting)
     {
         string field = CreatorCatalog.HairPart(request.CatalogField).HasValue ? "hair" : CreatorCatalog.ThumbnailField(request.CatalogField);
         int face = field == "face" ? request.ChoiceId : request.FaceSlot;
 
         if (_base is { } cached && cached.Field == field && cached.Gender == request.Gender && cached.FaceSlot == face)
         {
-            capture.Include(cached.Dependencies);
             CharacterLighting.ForModel(cached.Catalog.Model)!.Configure(lighting);
 
             return cached;
@@ -150,7 +148,6 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         _base?.Catalog.Model.Free();
         _base = null;
         ReleaseSkeletons(_baseSkeletons);
-        using Assets.CreatorDependencyCapture reads = Assets.Instance.CaptureCreatorDependencies();
         CharacterModel.CatalogModel catalog;
 
         if (request.RenderKind == CatalogThumbnailKind.Outfit)
@@ -163,8 +160,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             catalog = CharacterModel.BuildCatalogHead(member, lighting, field);
         }
 
-        _base = new PreviewBase(catalog, field, request.Gender, face, catalog.Model.GetChildren().ToHashSet(), reads.Dependencies);
-        capture.Include(_base.Dependencies);
+        _base = new PreviewBase(catalog, field, request.Gender, face, catalog.Model.GetChildren().ToHashSet());
 
         return _base;
     }
@@ -251,7 +247,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         return new CatalogCameraFrame(focus, distance);
     }
 
-    private CreatorDocument Neutral(CreatorThumbnailRequest request, Assets.CreatorDependencyCapture capture)
+    private CreatorDocument Neutral(CreatorThumbnailRequest request)
     {
         string catalogField = CreatorCatalog.ThumbnailField(request.CatalogField);
         var document = CreatorDocument.New(request.Gender);
@@ -270,13 +266,10 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         {
             if (_styles is null || _styleGender != document.Gender)
             {
-                using Assets.CreatorDependencyCapture reads = Assets.Instance.CaptureCreatorDependencies();
                 _styles = OriginalWardrobeCatalog.Styles(document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks).ToDictionary(static style => style.Id);
                 _styleGender = document.Gender;
-                _styleDependencies = reads.Dependencies;
             }
 
-            capture.Include(_styleDependencies);
             OriginalWardrobeCatalog.Style style = _styles[request.ChoiceId];
             WardrobeOutfit outfit = document.Wardrobe[(int)WardrobeSlot.Uniform].SelectStyle(style);
             bool male = request.Gender == 0;
@@ -540,7 +533,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         bindings.Clear();
     }
 
-    private sealed record PreviewBase(CharacterModel.CatalogModel Catalog, string Field, int Gender, int FaceSlot, HashSet<Node> Permanent, CreatorAssetDependency[] Dependencies);
+    private sealed record PreviewBase(CharacterModel.CatalogModel Catalog, string Field, int Gender, int FaceSlot, HashSet<Node> Permanent);
 
     internal readonly record struct CatalogCameraFrame(Vector3 Focus, float Distance);
 }

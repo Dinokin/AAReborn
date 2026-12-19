@@ -1,6 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
@@ -348,24 +349,30 @@ public partial class GameSession : Node
         return new RemovedMemberIdentity(member.CharacterId, member.Family, member.Given) { Personality = member.Personality, VoiceCode = Assets.Instance.Personalities.Find(member.Personality)?.VoiceCode ?? "" };
     }
 
-    internal void ApplyWardrobe(int seat, WardrobeOutfit[] wardrobe, bool all)
+    internal void ApplyWardrobe(int seat, RosterMember edited, bool all)
     {
-        if (_active is null || !_active.Roster.TryGetValue(seat, out RosterMember? source) || wardrobe.Length != CharacterAppearanceState.OutfitSlotCount)
+        if (_active is null || !_active.Roster.TryGetValue(seat, out RosterMember? source) || source.CharacterId != edited.CharacterId)
             return;
 
-        WardrobeOutfit[] saved = wardrobe.ToArray();
+        _active.Roster[seat] = edited;
 
-        if (!all)
+        if (edited.ActiveAauAppearance is { } active)
         {
-            _active.Roster[seat] = source with { Wardrobe = saved };
+            IReadOnlyList<AauCardStyle> styles = AauCardMetadata.ReadStyles(edited.NativeCard!);
 
-            return;
+            if ((uint)active.Index < styles.Count)
+                edited.SetAauAppearance(new AauMemberAppearance(active.Index, styles[active.Index].ProjectNative(edited.NativeCard!)));
         }
 
-        foreach ((int memberSeat, RosterMember member) in _active.Roster.ToArray())
+        if (!all)
+            return;
+
+        WardrobeStyle[] defaults = [new(AauCardMetadata.DefaultStyleName, 0, edited.Wardrobe!)];
+
+        foreach ((int memberSeat, RosterMember member) in _active.Roster)
         {
-            if (member.Gender == source.Gender)
-                _active.Roster[memberSeat] = member with { Wardrobe = saved };
+            if (memberSeat != seat && member.Gender == source.Gender)
+                _active.Roster[memberSeat] = AauCardMetadata.ApplyWardrobes(member, defaults);
         }
     }
 

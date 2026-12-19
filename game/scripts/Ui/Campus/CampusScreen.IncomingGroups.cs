@@ -1,4 +1,3 @@
-using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
@@ -18,12 +17,6 @@ public partial class CampusScreen
     private const float IncomingGroupPromptOpacity = 0.5f;
     private const int GroupBefriendLineRow = 47;
     private const int FirstGroupInvitationRow = 39;
-
-    private static readonly Rect2 IncomingGroupYesBounds = new(112, 312, 192, 88);
-
-    private static readonly Rect2 IncomingGroupNoBounds = new(928, 312, 280, 88);
-
-    private static readonly Rect2 IncomingGroupPardonBounds = new(544, 528, 192, 72);
 
     private double _incomingGroupCaptionRemaining;
 
@@ -175,30 +168,17 @@ public partial class CampusScreen
         if (_groupDialogue is { } dialogue)
             MoveChild(dialogue, -1);
 
-        AddChoice("Yes", CampusResponse.Accepted, IncomingGroupChoiceArt.Yes, IncomingGroupYesBounds);
-        AddChoice("No", CampusResponse.Refused, IncomingGroupChoiceArt.No, IncomingGroupNoBounds);
+        AddChoice(DialogueAnswer.Yes, CampusResponse.Accepted);
+        AddChoice(DialogueAnswer.No, CampusResponse.Refused);
 
         if (_activities.CanPardonGroupInvitation(_details.PlayerSeat))
-            AddChoice("Pardon", CampusResponse.Pardon, IncomingGroupChoiceArt.Pardon, IncomingGroupPardonBounds);
+            AddChoice(DialogueAnswer.Pardon, CampusResponse.Pardon);
 
-        void AddChoice(string label, CampusResponse answer, IncomingGroupChoiceArt art, Rect2 bounds)
+        void AddChoice(DialogueAnswer option, CampusResponse answer)
         {
-            Assets normalTextureAssets = Assets.Instance;
-            var normalTextureFile = $"sp_05_{(int)art:00}_00.tga";
-            Texture2D? normal = normalTextureAssets.Texture(normalTextureFile);
-            Assets highlightTextureAssets = Assets.Instance;
-            var highlightTextureFile = $"sp_05_{(int)art:00}_01.tga";
-            Texture2D? highlight = highlightTextureAssets.Texture(highlightTextureFile);
-            var button = new TextureButton { Name = label, AccessibilityName = label, TextureNormal = normal, TextureHover = highlight, TextureFocused = highlight, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, Position = bounds.Position, Size = bounds.Size };
-            prompt.AddChild(button);
+            Button button = CampusChoices.Answer(prompt, option);
+            UiLayout.Anchor(button, LayoutPreset.Center);
             button.Pressed += () => invitation.Choose(answer);
         }
-    }
-
-    private enum IncomingGroupChoiceArt
-    {
-        Yes = 10,
-        No = 11,
-        Pardon = 12
     }
 }

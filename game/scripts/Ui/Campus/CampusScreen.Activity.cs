@@ -18,10 +18,7 @@ public partial class CampusScreen
     private const double FightFadeDuration = 0.5;
     private const double FightFadeRate = 2;
     private const int FightEffectSlot = 6;
-    private const int FirstEffortArtIndex = 10;
     private const double ActivityResultHoldSeconds = 2;
-
-    private static readonly (string Label, Rect2 Bounds)[] EffortChoices = [("Work hard", new Rect2(112, 312, 192, 88)), ("Work quick", new Rect2(928, 312, 280, 88)), ("Work normally", new Rect2(544, 528, 192, 72))];
 
     private Control? _activityResult;
     private int? _activityResultCue;
@@ -226,24 +223,24 @@ public partial class CampusScreen
                 AlignPairedGesture(actionId, partner, new CampusAffectionGestures(CampusGesture.MassageGive, CampusGesture.MassageReceive) { RecipientEyes = CampusEyeExpression.Closed }, playerIsGiver);
         }
 
-        BeginActivityPresentation(groupArrival: CampusGroupRules.UsesRoomArrival(actionId));
+        BeginActivityPresentation(CampusGroupRules.UsesRoomArrival(actionId));
         _effortPrompt = new Control { Name = "ActivityEffort", MouseFilter = MouseFilterEnum.Stop, Visible = false };
         _activityPresentation!.AddChild(_effortPrompt);
-        _effortPrompt.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        UiLayout.CenterFrame(_effortPrompt);
         AddEffortChoices(_effortPrompt, ChooseEffort);
     }
 
     private static void AddEffortChoices(Control prompt, Action<int> choose)
     {
-        for (var index = 0; index < EffortChoices.Length; index++)
+        // 45DD90 and 59ED90 both use TriSelect mode 1 (GATU, GUDA, HODO).
+        AddChoice(CampusEffortChoice.WorkHard, "Work hard!", ChoicePosition.Left);
+        AddChoice(CampusEffortChoice.WorkQuick, "Work quick!", ChoicePosition.Right);
+        AddChoice(CampusEffortChoice.WorkNormally, "Work normally!", ChoicePosition.Bottom);
+
+        void AddChoice(CampusEffortChoice choice, string fallback, ChoicePosition position)
         {
-            int choice = index;
-            (string label, Rect2 bounds) = EffortChoices[index];
-            Texture2D? normal = Assets.Instance.Texture($"sp_05_{FirstEffortArtIndex + index:00}_04.tga");
-            Texture2D? glow = Assets.Instance.Texture($"sp_05_{FirstEffortArtIndex + index:00}_05.tga");
-            var button = new TextureButton { Name = $"Choice{index}", AccessibilityName = label, TextureNormal = normal, TextureHover = glow, TextureFocused = glow, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, Position = bounds.Position, Size = bounds.Size };
-            prompt.AddChild(button);
-            button.Pressed += () => choose(choice);
+            string text = Assets.Instance.Strings.Get($"campus.effort.{choice}", fallback);
+            CampusChoices.Add(prompt, $"Choice{(int)choice}", text, position).Pressed += () => choose((int)choice);
         }
     }
 
@@ -286,7 +283,6 @@ public partial class CampusScreen
         _activityResult = panel;
         _activityResultRemaining = ActivityResultHoldSeconds;
         _activityPresentation!.AddChild(panel);
-        panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddActivityResultText(panel, resultTextRow);
         _activityResultCue = OriginalActivityResults.ResultEffect(outcomeTier);
 

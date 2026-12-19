@@ -5,6 +5,12 @@ internal sealed partial class CampusSocialState
     // 51A500(room,1) checks the NPC reservation vectors at status1AC and1CC.
     internal bool HasRoomReservation(int ownerSeat, int room) => _actors.TryGetValue(ownerSeat, out Actor? actor) && actor.Status.HasRoomReservation(room);
 
+    internal void CollectPendingMeetings(int ownerSeat, Span<uint> seatsByRoom)
+    {
+        if (_actors.TryGetValue(ownerSeat, out Actor? actor))
+            actor.Status.CollectPendingMeetings(seatsByRoom);
+    }
+
     internal bool HasAnyRoomReservation(int ownerSeat) => _actors.TryGetValue(ownerSeat, out Actor? actor) && actor.Status.HasAnyRoomReservation;
 
     internal bool HasOutgoingRoomReservation(int ownerSeat, int? room = null) => _actors.TryGetValue(ownerSeat, out Actor? actor) && actor.Status.HasOutgoingRoomReservation(room);
@@ -65,6 +71,21 @@ internal sealed partial class CampusSocialStatus
     internal IEnumerable<int> OutgoingRoomReservationSeats(int room)
     {
         return _roomRequests[1].Where(request => request.FulfillmentState == 0 && request.MeetingRoom == room).Select(request => request.CounterpartSeat).Distinct();
+    }
+
+    internal void CollectPendingMeetings(Span<uint> seatsByRoom)
+    {
+        Collect(RoomRequestVector.ActiveSent, seatsByRoom);
+        Collect(RoomRequestVector.ActiveReceived, seatsByRoom);
+
+        void Collect(RoomRequestVector vector, Span<uint> rooms)
+        {
+            foreach (RoomRequest request in _roomRequests[(int)vector])
+            {
+                if (request.FulfillmentState == 0 && (uint)request.MeetingRoom < rooms.Length && (uint)request.CounterpartSeat < ClassData.SeatCount)
+                    rooms[request.MeetingRoom] |= 1u << request.CounterpartSeat;
+            }
+        }
     }
 
     internal bool HasRoomReservation(int room)

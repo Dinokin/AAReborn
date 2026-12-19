@@ -279,7 +279,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     private void SubmitShadow(int surface, Material? material)
     {
-        ShaderMaterial depth = _shadowMaterials[surface] ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/character_shadow_depth.gdshader") };
+        ShaderMaterial depth = _shadowMaterials[surface] ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/characters/character_shadow_depth.gdshader") };
         MeshInstance3D caster = _shadowCaster!;
 
         if (caster.GetSurfaceOverrideMaterial(surface) != depth)

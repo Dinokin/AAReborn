@@ -8,6 +8,7 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
+using AAReborn.Ui;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;
 using AAReborn.Ui.Encounter;
@@ -207,7 +208,7 @@ public partial class GameRoot
             };
 
             AddChild(screen);
-            screen.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            UiLayout.CenterFrame(screen);
             campus.AttachEncounterSpeechBubbles(encounterBackdrop);
             campus.EnableEncounterInterruptions(() => !_fade.Visible);
 

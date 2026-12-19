@@ -1,4 +1,3 @@
-using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters;
@@ -32,8 +31,8 @@ internal sealed partial class CampusConversation : Control
 
     private const int ConversationWidth = 1280;
     private const int ConversationHeight = 720;
-    private const int ConversationBandHeight = 96;
-    private const int CaptionBandTop = 624;
+    private const int HeaderHeight = 96;
+    private const int CaptionBandTop = ConversationHeight - CampusScreen.CaptionBandHeight;
 
     private const int SpeakerFontSize = 22;
 
@@ -42,58 +41,13 @@ internal sealed partial class CampusConversation : Control
     private const int CaptionLineSpacing = -2;
     private const int ConversationDayLighting = 3;
     private const int ConversationEveningLighting = 4;
-    private const int CategoryButtonLeft = 1224;
-    private const int CategoryButtonTop = 112;
-    private const int CategoryButtonStride = 56;
-    private const int CategoryButtonSize = 48;
-    private const int ActionButtonLeft = 1080;
-    private const int ActionButtonStride = 32;
-    private const int ActionButtonWidth = 136;
-    private const int ActionButtonHeight = 24;
     private const int DefaultConversationOccupants = 2;
     private const int UnspecifiedRoom = -1;
     private const int MaximumChanceScore = 999;
-    private const int ChanceFrameBaseWidth = 56;
-    private const int ChanceDigitWidth = 32;
-    private const int ChanceDigitHeight = 48;
-    private const int ChanceDigitLeft = 32;
-    private const int ChanceFrameLeftMargin = 16;
-    private const int ChanceFrameRightMargin = 28;
-    private const int ChanceDigitFallbackFontSize = 27;
-    private const int ChancePercentWidth = 24;
-    private const int ChancePercentFontSize = 19;
     private const int ConversationLabelOutlineSize = 3;
-    private const int ReassuranceActionTop = 112;
-    private const int SuggestionsActionTop = 112;
-    private const int SomeoneActionTop = 176;
-    private const int ChatActionTop = 240;
-    private const int InvitationsActionTop = 208;
-    private const int ConflictActionTop = 304;
-    private const int RomanceActionTop = 400;
-    private const int AffectionActionTop = 464;
-    private const int CommandsActionTop = 528;
-    private static readonly Vector2 ConversationSize = new(ConversationWidth, ConversationHeight);
     private static readonly Vector2I ConversationRenderSize = new(ConversationWidth, ConversationHeight);
 
-    private static readonly Rect2 CaptionBandBounds = new(0, CaptionBandTop, ConversationWidth, ConversationBandHeight);
-
-    private static readonly Rect2 SpeakerPlateBounds = new(0, 592, 320, 32);
-
-    private static readonly Rect2 WeekdayBounds = new(0, 0, 32, 32);
-
-    private static readonly Rect2 SpeakerBounds = new(8, 592, 304, 32);
-
-    private static readonly Rect2 CaptionBounds = new(280, 630, 984, 84);
-
-    private static readonly Rect2 CategorySelectionBounds = new(0, 0, CategoryButtonSize, CategoryButtonSize);
-
     private static readonly string[] Categories = ["Reassurance", "Suggestions", "Talk about someone", "Chat", "Invitations", "Conflict", "Romance", "Affection", "Commands"];
-
-    // AA2Play 0x4668e0 registers these submenu rows and their artwork.
-    private static readonly int[] ActionTops = [ReassuranceActionTop, SuggestionsActionTop, SomeoneActionTop, ChatActionTop, InvitationsActionTop, ConflictActionTop, RomanceActionTop, AffectionActionTop, CommandsActionTop];
-
-    // Class, lunch, rest, and going home occupy the same row.
-    private static readonly int[] InvitationRows = [0, 1, 2, 3, 4, 4, 4, 4, 5, 6, 7, 8];
 
     private static readonly CampusAction[][] ActionIds =
     [
@@ -111,12 +65,12 @@ internal sealed partial class CampusConversation : Control
     private static readonly string[][] Actions =
     [
         ["Encourage", "Calm", "Praise", "Grumble", "Apologize", "Never mind"],
-        ["Encourage to study", "Encourage to train", "Encourage club study", "Get along with everyone", "Reprimand"],
-        ["Good rumor", "Try to get along with", "I want to get along with", "Bad rumor", "Love that person?"],
+        ["Encourage to study", "Encourage to train", "Encourage club stuff", "Get along with everyone", "Reprimand for erotic actions"],
+        ["I have a good rumor", "Try to get along with", "I want to get along with", "I have a bad rumor", "Love that person?"],
         ["Daily life", "Hobbies", "Food", "Love", "Lewd things"],
-        ["Study together", "Do sport", "Do club stuff", "Massage", "Go to class", "Let's have lunch", "Let's take a rest", "Let's go home", "Have some fun", "Go eat", "Go to karaoke", "Let's study together"],
-        ["Insult", "Start a fight", "Ignore", "Show that", "Put this on", "Force"],
-        ["Ask to join club", "Ask on a date", "Confess", "Ask to be lovers", "Let's break up"],
+        ["Study together", "Do sport", "Do club stuff", "Massage", "Go to class", "Let’s have lunch", "Let’s take a rest", "Let’s go home", "Have some fun", "Go eat", "Go to karaoke", "Let’s study together"],
+        ["Insult", "Start a fight", "Ignore", "Show “that”", "Put “this” on", "Force"],
+        ["Ask to join club", "Ask on a date", "Confess", "Ask to be lovers", "Let’s break up"],
         ["Caress", "Hug", "Kiss", "Touch", "Sex"],
         ["Follow me", "Go away", "Come here later"]
     ];
@@ -125,13 +79,9 @@ internal sealed partial class CampusConversation : Control
 
     private readonly Control _categories = new() { Name = "Categories", MouseFilter = MouseFilterEnum.Ignore };
 
-    private readonly CanvasItemMaterial _glow = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
-
     private readonly Dictionary<CharacterPreview, LoadedConversationModel> _modulePreviews = [];
 
     private readonly CharacterPreview _preview = new() { Name = "Closeup", RenderSize = ConversationRenderSize, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
-
-    private readonly ShaderMaterial _shade = new();
 
     private readonly AudioStreamPlayer _voice = new() { Name = "ConversationVoice" };
 
@@ -198,7 +148,7 @@ internal sealed partial class CampusConversation : Control
 
     internal bool CompletedDate { get; private set; }
 
-    internal Func<int, bool>? CanMeetInRoom { get; init; }
+    internal CampusWorld? MeetingWorld { get; init; }
 
     internal CharacterModel.PreparedEncounterModels? PreparedPartner { get; set; }
 
@@ -229,39 +179,59 @@ internal sealed partial class CampusConversation : Control
         }
 
         MouseFilter = MouseFilterEnum.Stop;
-        _shade.Shader = GD.Load<Shader>("res://game/shaders/class_button_dim.gdshader");
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         if (EntryBackdrop is not null)
+        {
             AddChild(EntryBackdrop);
+            UiLayout.CenterFrame(EntryBackdrop);
+        }
 
-        var backdrop = new ColorRect { Size = ConversationSize, Color = new Color(0.02f, 0.03f, 0.11f, 0.61f), MouseFilter = MouseFilterEnum.Ignore };
+        var backdrop = new ColorRect { Color = new Color(0.02f, 0.03f, 0.11f, 0.61f), MouseFilter = MouseFilterEnum.Ignore };
         AddChild(backdrop);
-        var header = new ColorRect { Size = new Vector2(ConversationWidth, ConversationBandHeight), Color = new Color(0.01f, 0.01f, 0.07f), MouseFilter = MouseFilterEnum.Ignore };
+        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var header = new ColorRect { Color = Assets.Instance.Appearance.Header.Darkened(.76f), MouseFilter = MouseFilterEnum.Ignore };
         AddChild(header);
-        var footer = new ColorRect { Position = new Vector2(0, CaptionBandTop), Size = new Vector2(ConversationWidth, ConversationBandHeight), Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
-        AddChild(footer);
+        header.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
+        header.AnchorBottom = .5f;
+        header.OffsetBottom = HeaderHeight - ConversationHeight / 2;
+
         // 449B70: whole-model L03, or L04 only at native campus period 8.
         _preview.LightingProfile = Period == CampusPeriod.Evening ? ConversationEveningLighting : ConversationDayLighting;
         AddChild(_preview);
-        _preview.Size = ConversationSize;
+        UiLayout.CenterFrame(_preview);
 
         if (_session.InterruptedPartner.HasValue || _session.ManualIntervention is not null)
             AddInterruptionPreview();
 
-        AddDialogueChrome(this);
-        Control conversationPanel = this;
-        var weekdayTextureFile = $"sp_06_02_{(int)_details.Weekday:00}.tga";
-        TextureRect weekday = AddArt(conversationPanel, "Weekday", weekdayTextureFile, WeekdayBounds);
-        weekday.AccessibilityName = _details.Weekday.ToString();
-        _speaker = AddSpeakerLabel(this);
-        _caption = AddCaptionLabel(this);
-        _chance = new Control { Name = "SuccessChance", Position = new Vector2(0, ConversationBandHeight), MouseFilter = MouseFilterEnum.Ignore };
+        bool ending = _gameEndingActionId.HasValue || _teacherDismissalFinished is not null || EncounterEndingResult.HasValue;
+
+        if (ending)
+        {
+            _caption = AddEndingCaption(this);
+            _speaker = AddEndingSpeaker(_caption);
+        }
+        else
+        {
+            TextureRect band = CampusScreen.AddCaptionBand(this);
+            band.AnchorTop = .5f;
+            band.OffsetTop = CaptionBandTop - ConversationHeight / 2;
+            _speaker = AddSpeakerLabel(this);
+            _caption = AddCaptionLabel(this);
+        }
+
+        CampusHud.AddWeekday(this, _details.Weekday, GetThemeDefaultFont()).Texture = CampusHud.TimeIcon(Period);
+        _speaker.Hide();
+        _chance = new Control { Name = "SuccessChance", Position = new Vector2(0, HeaderHeight), MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_chance);
+        UiLayout.Anchor(_chance, LayoutPreset.CenterLeft);
         AddChild(_voice);
         AddChild(_categories);
         AddChild(_actions);
+        UiLayout.Anchor(_categories, LayoutPreset.CenterRight);
+        UiLayout.Anchor(_actions, LayoutPreset.CenterRight);
 
-        if (!IsIntroduction)
+        if (!IsIntroduction && !ending)
             CreateCategoryButtons();
 
         StartDialogue();
@@ -274,25 +244,6 @@ internal sealed partial class CampusConversation : Control
         {
             _preview.SampleConversationOpeningPose();
             _interruptionPreview?.SampleConversationOpeningPose();
-        }
-    }
-
-    private void CreateCategoryButtons()
-    {
-        for (var categoryIndex = 0; categoryIndex < Categories.Length; categoryIndex++)
-        {
-            int selectedCategoryIndex = categoryIndex;
-            var categoryButtonName = $"Category{categoryIndex}";
-            string categoryLabel = Categories[categoryIndex];
-            var categoryTextureFile = $"sp_05_00_{categoryIndex:00}.tga";
-            float categoryButtonTop = CategoryButtonTop + categoryIndex * CategoryButtonStride;
-            Rect2 categoryButtonBounds = new(CategoryButtonLeft, categoryButtonTop, CategoryButtonSize, CategoryButtonSize);
-            TextureButton button = AddButton(_categories, categoryButtonName, categoryLabel, categoryTextureFile, categoryButtonBounds, false, "sp_03_00_10.bmp");
-            TextureRect selected = AddArt(button, "Selected", "sp_03_00_08.bmp", CategorySelectionBounds);
-            selected.Material = _glow;
-            AddArt(selected, "Border", "sp_03_00_11.tga", CategorySelectionBounds);
-            selected.Hide();
-            button.Pressed += () => ShowActions(selectedCategoryIndex);
         }
     }
 
@@ -631,7 +582,7 @@ internal sealed partial class CampusConversation : Control
 
     private static bool NeedsSubject(int actionId) => actionId is >= (int)CampusAction.SpreadGoodRumor and <= (int)CampusAction.AskAboutLove or (int)CampusAction.AskToIgnore;
 
-    private bool CanChoose(int actionId, int? subject = null) => (actionId != (int)CampusAction.MeetLater || CanMeetInRoom is not null) && _session.CanChoose(actionId, subject, ActionContext());
+    private bool CanChoose(int actionId, int? subject = null) => (actionId != (int)CampusAction.MeetLater || MeetingWorld is not null) && _session.CanChoose(actionId, subject, ActionContext());
 
     private void ShowActions(int categoryIndex)
     {
@@ -646,44 +597,8 @@ internal sealed partial class CampusConversation : Control
             return;
 
         _category = (ConversationCategory)categoryIndex;
-        CategorySelection(categoryIndex).Show();
-        var romanceRow = 0;
-
-        for (var actionIndex = 0; actionIndex < Actions[categoryIndex].Length; actionIndex++)
-        {
-            var actionId = (int)ActionIds[categoryIndex][actionIndex];
-
-            if (!_session.ActionVisible(actionId, Period))
-                continue;
-
-            bool available = ActionAvailable(actionId);
-
-            // 470630 lays out the visible romance choices consecutively.
-            int displayRow = _category switch
-            {
-                ConversationCategory.Invitations => InvitationRows[actionIndex],
-                ConversationCategory.Romance => romanceRow++,
-                _ => actionIndex
-            };
-
-            var actionButtonName = $"Action{actionId}";
-            string actionLabel = Actions[categoryIndex][actionIndex];
-            var actionTextureFile = $"sp_05_{categoryIndex + 1:00}_{actionIndex:00}.tga";
-            float actionButtonTop = ActionTops[categoryIndex] + displayRow * ActionButtonStride;
-            Rect2 actionButtonBounds = new(ActionButtonLeft, actionButtonTop, ActionButtonWidth, ActionButtonHeight);
-            bool isDisabled = !available;
-            TextureButton button = AddButton(_actions, actionButtonName, actionLabel, actionTextureFile, actionButtonBounds, isDisabled, "sp_03_02_00.bmp");
-
-            if (available)
-                button.Pressed += () => QueueActionChoice(actionId);
-        }
-    }
-
-    private TextureRect CategorySelection(int categoryIndex)
-    {
-        NodePath selectionPath = $"Category{categoryIndex}/Selected";
-
-        return _categories.GetNode<TextureRect>(selectionPath);
+        _categories.GetChild<Button>(categoryIndex).ButtonPressed = true;
+        CreateActions(categoryIndex);
     }
 
     private void QueueActionChoice(int actionId)
@@ -714,13 +629,13 @@ internal sealed partial class CampusConversation : Control
             return;
         }
 
-        if (actionId == (int)CampusAction.MeetLater && CanMeetInRoom != null)
+        if (actionId == (int)CampusAction.MeetLater && MeetingWorld != null)
         {
             var meetingMap = new CampusMap { Name = "MeetingRoom" };
             _meetingMap = meetingMap;
             AddChild(meetingMap);
             meetingMap.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            meetingMap.Open(RoomId, CanMeetInRoom, room => _social.HasRoomReservation(_details.PlayerSeat, room), true);
+            meetingMap.Open(RoomId, MeetingWorld, new MeetingRoster(_details, _social), true);
 
             meetingMap.RoomSelected += room =>
             {
@@ -957,44 +872,6 @@ internal sealed partial class CampusConversation : Control
         DisplayLine(0);
     }
 
-    private void ShowChance(int score)
-    {
-        var digits = Math.Clamp(score, 0, MaximumChanceScore).ToString(CultureInfo.InvariantCulture);
-        _chance.AccessibilityName = digits + "%";
-        var frame = new NinePatchRect { Name = "Frame", Texture = Assets.Instance.Texture("sp_06_01_00.tga"), Size = FrameSize(), PatchMarginLeft = ChanceFrameLeftMargin, PatchMarginRight = ChanceFrameRightMargin, MouseFilter = MouseFilterEnum.Ignore };
-        _chance.AddChild(frame);
-
-        for (var digitIndex = 0; digitIndex < digits.Length; digitIndex++)
-        {
-            Control chancePanel = _chance;
-            var digitNodeName = $"Digit{digitIndex}";
-            var digitTextureFile = $"sp_06_00_{digits[digitIndex] - '0':00}.tga";
-            float digitLeft = ChanceDigitLeft + ChanceDigitWidth * digitIndex;
-            Rect2 digitBounds = new(digitLeft, 0, ChanceDigitWidth, ChanceDigitHeight);
-            TextureRect digit = AddArt(chancePanel, digitNodeName, digitTextureFile, digitBounds);
-
-            if (digit.Texture is null)
-            {
-                var fallbackBounds = new Rect2(0, 0, ChanceDigitWidth, ChanceDigitHeight);
-                AddLabel(digit, "Fallback", fallbackBounds, ChanceDigitFallbackFontSize).Text = digits[digitIndex].ToString();
-            }
-        }
-
-        if (frame.Texture is null)
-        {
-            int percentLeft = ChanceDigitLeft + ChanceDigitWidth * digits.Length;
-            var percentBounds = new Rect2(percentLeft, 0, ChancePercentWidth, ChanceDigitHeight);
-            AddLabel(_chance, "Percent", percentBounds, ChancePercentFontSize).Text = "%";
-        }
-
-        Vector2 FrameSize()
-        {
-            int width = ChanceFrameBaseWidth + ChanceDigitWidth * digits.Length;
-
-            return new Vector2(width, ChanceDigitHeight);
-        }
-    }
-
     private void DisplayLine(int lineIndex)
     {
         _voice.Stop();
@@ -1058,6 +935,7 @@ internal sealed partial class CampusConversation : Control
 
         void Present(PreparedDialogueVoice? voice)
         {
+            _speaker.Show();
             _speaker.Text = $"{member.Family} {member.Given}".Trim();
             _caption.Text = _phase == Phase.EncounterInterruptionReply ? _encounterPhaseCaption : caption;
 
@@ -1116,7 +994,7 @@ internal sealed partial class CampusConversation : Control
             return;
 
         var categoryIndex = (int)_category;
-        CategorySelection(categoryIndex).Hide();
+        _categories.GetChild<Button>(categoryIndex).ButtonPressed = false;
         _category = ConversationCategory.None;
 
         foreach (Node actionNode in _actions.GetChildren())
@@ -1126,15 +1004,14 @@ internal sealed partial class CampusConversation : Control
         }
     }
 
-    internal static void AddDialogueChrome(Control parent)
-    {
-        AddArt(parent, "CaptionBand", "sp_06_01_02.tga", CaptionBandBounds);
-        AddArt(parent, "SpeakerPlate", "sp_06_01_01.tga", SpeakerPlateBounds);
-    }
-
     internal static Label AddSpeakerLabel(Control parent)
     {
-        Label speaker = AddLabel(parent, "Speaker", SpeakerBounds, SpeakerFontSize);
+        const int plateHeight = 38;
+        Label speaker = AddLabel(parent, "Speaker", new Rect2(32, CaptionBandTop - plateHeight, 288, plateHeight), SpeakerFontSize);
+        UiLayout.Anchor(speaker, parent is CampusConversation ? LayoutPreset.Center : LayoutPreset.CenterBottom);
+        speaker.HorizontalAlignment = HorizontalAlignment.Center;
+        UiAppearance appearance = Assets.Instance.Appearance;
+        speaker.AddThemeStyleboxOverride("normal", ClassSetupScreen.Box(appearance.Primary.Darkened(.34f), 10, appearance.Primary.Lightened(.58f)));
         speaker.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
         return speaker;
@@ -1142,20 +1019,13 @@ internal sealed partial class CampusConversation : Control
 
     internal static Label AddCaptionLabel(Control parent)
     {
-        Label caption = AddLabel(parent, "Caption", CaptionBounds, CaptionFontSize);
-        caption.VerticalAlignment = VerticalAlignment.Top;
+        Label caption = AddLabel(parent, "Caption", new Rect2(48, CaptionBandTop, ConversationWidth - 96, CampusScreen.CaptionBandHeight), CaptionFontSize);
+        UiLayout.Anchor(caption, parent is CampusConversation ? LayoutPreset.Center : LayoutPreset.CenterBottom);
+        caption.HorizontalAlignment = HorizontalAlignment.Center;
         caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         caption.AddThemeConstantOverride("line_spacing", CaptionLineSpacing);
 
         return caption;
-    }
-
-    private static TextureRect AddArt(Control parent, string name, string file, Rect2 bounds)
-    {
-        var art = new TextureRect { Name = name, MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Texture = Assets.Instance.Texture(file), Position = bounds.Position, Size = bounds.Size };
-        parent.AddChild(art);
-
-        return art;
     }
 
     private static Label AddLabel(Control parent, string name, Rect2 bounds, int fontSize)
@@ -1166,29 +1036,6 @@ internal sealed partial class CampusConversation : Control
         parent.AddChild(label);
 
         return label;
-    }
-
-    private TextureButton AddButton(Control parent, string name, string label, string file, Rect2 bounds, bool disabled, string hoverFile)
-    {
-        Texture2D? texture = Assets.Instance.Texture(file);
-        var button = new TextureButton { Name = name, AccessibilityName = label, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, TextureNormal = texture, TextureDisabled = texture, Position = bounds.Position, Size = bounds.Size, Disabled = disabled };
-        parent.AddChild(button);
-
-        if (disabled)
-        {
-            var shadeBounds = new Rect2(Vector2.Zero, bounds.Size);
-            TextureRect shade = AddArt(button, "DisabledShade", "sp_03_02_01.bmp", shadeBounds);
-            shade.Material = _shade;
-
-            return button;
-        }
-
-        var hoverBounds = new Rect2(Vector2.Zero, bounds.Size);
-        TextureRect hover = AddArt(button, "Hover", hoverFile, hoverBounds);
-        hover.Material = _glow;
-        ButtonHighlight.Bind(button, hover);
-
-        return button;
     }
 
     private enum ConversationCategory

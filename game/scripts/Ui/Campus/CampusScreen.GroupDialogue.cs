@@ -79,7 +79,7 @@ public partial class CampusScreen
         AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        CampusConversation.AddDialogueChrome(panel);
+        AddCaptionBand(panel);
         CampusConversation.AddSpeakerLabel(panel).Text = $"{member.Family} {member.Given}".Trim();
         CampusConversation.AddCaptionLabel(panel).Text = caption;
 

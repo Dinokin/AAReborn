@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using Godot;
 
 namespace AAReborn.Rendering;
@@ -48,7 +49,17 @@ internal static class GameCameraShortcuts
 
     internal static Key Code(InputEventKey keyEvent)
     {
-        if (keyEvent.Keycode is Key.Semicolon or Key.Colon or Key.Bracketright or Key.Period or Key.Slash or Key.Backslash or Key.Apostrophe)
+        Key key = Physical(keyEvent);
+
+        return Assets.Instance?.OpenedFiles is null ? key : Assets.Instance.Appearance.Shortcuts.Resolve(key) ?? Key.None;
+    }
+
+    internal static Key Physical(InputEventKey keyEvent)
+    {
+        if (keyEvent.Keycode == Key.Colon)
+            return Key.Apostrophe;
+
+        if (keyEvent.Keycode is Key.Semicolon or Key.Bracketright or Key.Period or Key.Slash or Key.Backslash or Key.Apostrophe)
             return keyEvent.Keycode;
 
         return keyEvent.PhysicalKeycode == Key.None ? keyEvent.Keycode : keyEvent.PhysicalKeycode;

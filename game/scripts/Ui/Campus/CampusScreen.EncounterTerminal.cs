@@ -125,7 +125,6 @@ public partial class CampusScreen
         conversation.ConfigureTeacherDismissal(FinishNpcTeacherDismissal);
         _conversation = conversation;
         AddChild(conversation);
-        conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
     private bool ProcessEncounterTerminal(double delta)

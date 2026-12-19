@@ -62,7 +62,6 @@ public partial class CampusScreen
         conversation.ConfigureGameEnding(actionId, _events.AwaitCue(finished));
         _conversation = conversation;
         AddChild(conversation);
-        conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
     private void QueueNpcSpecialAttack(CampusSpecialRemoval[] removals)

@@ -10,10 +10,10 @@ namespace AAReborn.Characters.Rendering.Shared;
 // that do not supply a binding retain the shader's existing defaults.
 internal sealed partial class CharacterLighting : Node
 {
-    internal const string ToonShader = "res://game/shaders/character_toon.gdshader";
-    internal const string ToonAdditiveShader = "res://game/shaders/character_toon_additive.gdshader";
-    internal const string ToonTransparentShader = "res://game/shaders/character_toon_transparent.gdshader";
-    internal const string ToonTransparentNoDepthShader = "res://game/shaders/character_toon_transparent_no_depth.gdshader";
+    internal const string ToonShader = "res://game/shaders/characters/character_toon.gdshader";
+    internal const string ToonAdditiveShader = "res://game/shaders/characters/character_toon_additive.gdshader";
+    internal const string ToonTransparentShader = "res://game/shaders/characters/character_toon_transparent.gdshader";
+    internal const string ToonTransparentNoDepthShader = "res://game/shaders/characters/character_toon_transparent_no_depth.gdshader";
     private const uint DirectionalD3DType = 3;
     private const int ToonRampLightFlagMask = 0x20;
     private const int ShadowSuppressionLightFlagMask = 0x40;
@@ -71,7 +71,7 @@ internal sealed partial class CharacterLighting : Node
     {
         string path = CharacterStencil.SourceShaderPath(material.Shader);
 
-        return IsToonShader(path) || path is "res://game/shaders/encounter_prop.gdshader" or "res://game/shaders/encounter_prop_additive.gdshader" or "res://game/shaders/encounter_prop_transparent.gdshader" or "res://game/shaders/encounter_prop_transparent_no_depth.gdshader";
+        return IsToonShader(path) || path is "res://game/shaders/characters/encounter_prop.gdshader" or "res://game/shaders/characters/encounter_prop_additive.gdshader" or "res://game/shaders/characters/encounter_prop_transparent.gdshader" or "res://game/shaders/characters/encounter_prop_transparent_no_depth.gdshader";
     }
 
     internal static bool IsToonShader(string path) => path is ToonShader or ToonAdditiveShader or ToonTransparentShader or ToonTransparentNoDepthShader;

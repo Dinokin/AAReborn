@@ -1,7 +1,6 @@
-using System.Globalization;
-using AAReborn.AssetLoading;
+﻿using System.Globalization;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
+using AAReborn.Formats.AA2U;
 using AAReborn.Storage.Presets;
 using Godot;
 
@@ -9,101 +8,260 @@ namespace AAReborn.Ui.Wardrobe;
 
 public partial class WardrobeScreen
 {
-    private const int PresetStatusFontSize = 14;
-    private const int PresetNameFontSize = 18;
-    private const int PresetDateFontSize = 16;
-    private const int SavePresetCancelX = 712;
-    private const int SavePresetDoneX = 792;
-    private const int SavePresetActionsY = 360;
-    private const int LoadPresetDeleteX = 648;
-    private const int LoadPresetCancelX = 728;
-    private const int LoadPresetDoneX = 808;
-    private const int LoadPresetActionsY = 520;
-    private const int PresetListTop = 192;
-    private const int PresetRowHeight = 32;
-    private const int PresetListLeft = 392;
-    private const int PresetListWidth = 472;
-    private const int PresetDateArrowX = 816;
-    private const int PresetNameArrowX = 616;
-    private const float PresetBackdropOpacity = .6f;
-    private const int PresetRows = 10;
-    private const int MaximumPresetNameLength = 255;
-    private static readonly Vector2 PresetNamePosition = new(451, 318);
-    private static readonly Vector2 PresetNameSize = new(378, 34);
-    private static readonly Vector2 PresetScrollbarPosition = new(864, 192);
-    private static readonly Vector2 PresetScrollbarSize = new(24, 296);
-    private static readonly Color PresetTextColor = new("#17233b");
-    private static readonly Color PresetStatusColor = new("#19254a");
+    private const int CompactWidth = 368;
+    private const int ChoiceHeight = 40;
+    private const int RowGap = 4;
+    private const int MaxRows = 6;
+    private ColorRect? _modal;
+    private Control? _previousFocus;
 
-    private static readonly Rect2 SavePresetPanelBounds = new(424, 264, 432, 152);
+    private Action? _revert;
 
-    private static readonly Rect2 SavePresetStatusBounds = new(448, 360, 244, 48);
+    private void BeginModal(bool inEditor, Color shade)
+    {
+        if (_modal is not null)
+            Dismiss();
 
-    private static readonly Rect2 LoadPresetPanelBounds = new(384, 144, 512, 432);
+        _previousFocus = GetViewport().GuiGetFocusOwner();
+        _previousFocus?.ReleaseFocus();
+        Node? activeStage = inEditor ? _preview.GetParent() : null;
 
-    private static readonly Rect2 PresetDateArrowBounds = new(816, 168, 24, 24);
+        foreach (Node node in GetChildren())
+        {
+            if (node != activeStage)
+                node.ProcessMode = ProcessModeEnum.Disabled;
+        }
 
-    private static readonly Rect2 LoadPresetStatusBounds = new(392, 520, 250, 48);
+        _modal = new ColorRect { Name = "Modal", Color = shade };
+        AddChild(_modal);
+        _modal.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        PresetCue?.Invoke(MenuSound.List);
+    }
 
-    private static readonly Rect2 PresetWheelBounds = new(392, 192, 472, 320);
+    private Panel Dialog(string title, int height, bool inEditor = false, int width = 500)
+    {
+        BeginModal(inEditor, inEditor ? Colors.Transparent : new Color("041433ab"));
+        Rect2 bounds = inEditor ? new Rect2(PanelLeft, PanelTop, PanelWidth, PanelHeight) : new Rect2((1280 - width) / 2, (720 - height) / 2, width, height);
+        Panel panel = Card(_modal!, title, bounds);
+        UiLayout.Anchor(panel, inEditor ? LayoutPreset.CenterRight : LayoutPreset.Center);
+        panel.Name = "Dialog";
+        Button cancel = Command(panel, "Cancel", TextFor("common.cancel", "Cancel"), width <= CompactWidth ? new Rect2(16, height - 54, 106, ChoiceHeight) : new Rect2(24, height - 64, 168, 46));
+        cancel.Pressed += Dismiss;
+        cancel.GrabFocus(true);
 
-    private static readonly Rect2 PresetSortNameBounds = new(424, 168, 256, 24);
+        if (inEditor)
+        {
+            _editor.Hide();
+            Command(panel, "Done", TextFor("common.done", "Done"), new Rect2(PanelWidth - 192, height - 64, 168, 46)).Pressed += Accept;
+        }
 
-    private static readonly Rect2 PresetSortDateBounds = new(680, 168, 184, 24);
+        return panel;
 
-    private static readonly Rect2 PresetRowArtworkBounds = new(32, 0, 440, 32);
+        void Accept()
+        {
+            _revert = null;
+            Dismiss();
+        }
+    }
 
-    private static readonly Rect2 PresetRowIconBounds = new(0, 0, 32, 32);
+    private void Dismiss()
+    {
+        _revert?.Invoke();
+        _revert = null;
+        _editor.Show();
+        bool patterns = _modal!.HasNode("Dialog/PatternGrid");
+        RemoveChild(_modal);
+        _modal.QueueFree();
+        _modal = null;
 
-    private static readonly Rect2 PresetRowNameBounds = new(60, 0, 223, 32);
+        foreach (Node node in GetChildren())
+            node.ProcessMode = ProcessModeEnum.Inherit;
 
-    private static readonly Rect2 PresetRowDateBounds = new(293, 0, 176, 32);
+        _previousFocus?.GrabFocus(true);
+        _previousFocus = null;
 
-    private static readonly Rect2 PresetScrollUpBounds = new(864, 168, 24, 24);
+        if (patterns)
+        {
+            int offset = _scroll.ScrollVertical;
+            RefreshPage();
+            _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
+        }
+    }
 
-    private static readonly Rect2 PresetScrollDownBounds = new(864, 488, 24, 24);
+    public override void _Input(InputEvent input)
+    {
+        if (_modal is null || !input.IsActionPressed("ui_cancel"))
+            return;
 
-    private static readonly Rect2 ConfirmPresetBounds = new(408, 192, 464, 192);
+        GetViewport().SetInputAsHandled();
+        Dismiss();
+    }
 
-    private static readonly Rect2 ConfirmPresetYesBounds = new(416, 296, 200, 80);
+    private static int ListHeight(int count) => Math.Min(count, MaxRows) * (ChoiceHeight + RowGap) - RowGap;
 
-    private static readonly Rect2 ConfirmPresetNoBounds = new(672, 296, 200, 80);
+    private VBoxContainer ChoiceList(string title, int count, int width = CompactWidth)
+    {
+        int height = ListHeight(count);
+        Panel panel = Dialog(title, height + 132, width: width);
 
-    private Action? _presetBack;
+        return AddList(panel, new Rect2(16, 66, width - 32, height));
+    }
 
-    internal event Action<MenuSound>? PresetCue;
+    private static VBoxContainer AddList(Panel panel, Rect2 bounds)
+    {
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        Place(panel, scroll, bounds);
+        var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        list.AddThemeConstantOverride("separation", RowGap);
+        scroll.AddChild(list);
+
+        return list;
+    }
+
+    private static Button ListButton(VBoxContainer list, string title, bool selected)
+    {
+        var button = new Button { Text = title, ToggleMode = true, ButtonPressed = selected, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, CustomMinimumSize = new Vector2(0, ChoiceHeight) };
+        list.AddChild(button);
+
+        if (selected)
+            button.GrabFocus(true);
+
+        return button;
+    }
+
+    private void ChooseStyle()
+    {
+        BeginModal(false, Colors.Transparent);
+        _modal!.GuiInput += CloseOutside;
+        var panel = new Panel { Name = "Styles" };
+        StyleBoxFlat paper = Box(new Color("f4f9ff"), 11, Edge);
+        paper.ShadowColor = new Color("081f48aa");
+        paper.ShadowSize = 10;
+        panel.AddThemeStyleboxOverride("panel", paper);
+        int height = ListHeight(_looks.Count);
+        Place(_modal, panel, new Rect2(_style.OffsetLeft, _style.OffsetBottom + RowGap, _style.Size.X, height + 12));
+        VBoxContainer list = AddList(panel, new Rect2(6, 6, panel.Size.X - 12, height));
+
+        void CloseOutside(InputEvent input)
+        {
+            if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+                Dismiss();
+        }
+
+        for (var index = 0; index < _looks.Count; index++)
+        {
+            int selected = index;
+            ListButton(list, _looks[index].Name, index == _look).Pressed += Select;
+
+            void Select()
+            {
+                Dismiss();
+
+                if (_look != selected)
+                    SelectLook(selected);
+            }
+        }
+    }
+
+    private void NameDialog(string title, int limit, Action<string, Label> submit)
+    {
+        Panel panel = Dialog(title, 192, width: CompactWidth);
+        LineEdit field = Field(panel, title, new Rect2(16, 64, CompactWidth - 32, 42), limit);
+        field.Name = "Name";
+        Label error = Caption(panel, "", new Rect2(16, 106, CompactWidth - 32, 30));
+        error.AddThemeColorOverride("font_color", Colors.DarkRed);
+        Command(panel, "Done", title, new Rect2(200, 138, 152, ChoiceHeight)).Pressed += Accept;
+        field.TextSubmitted += _ => Accept();
+        field.GrabFocus();
+        field.Edit();
+
+        void Accept()
+        {
+            submit(field.Text.Trim(), error);
+        }
+    }
+
+    private void CopyOutfit()
+    {
+        VBoxContainer list = ChoiceList(W("copyTo", "Copy outfit to"), _slots.Length - 1);
+
+        foreach (WardrobeSlot destination in Enum.GetValues<WardrobeSlot>())
+        {
+            if (destination == _useCase)
+                continue;
+
+            ListButton(list, $"{SlotName(_useCase)}  →  {SlotName(destination)}", false).Pressed += Copy;
+
+            void Copy()
+            {
+                Outfits[(int)destination] = CurrentOutfit;
+                Dismiss();
+                SelectSlot(destination);
+            }
+        }
+    }
+
+    private void Confirm(string title, string message, Action action)
+    {
+        Panel panel = Dialog(title, 244);
+        Label label = Caption(panel, message, new Rect2(24, 64, 452, 105), 19);
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        Command(panel, "Done", TextFor("common.confirm", "Confirm"), new Rect2(294, 180, 182, 46)).Pressed += Accept;
+
+        void Accept()
+        {
+            Dismiss();
+            action();
+        }
+    }
+
+    private void ConfirmAll()
+    {
+        Confirm(W("all", "Apply to all"), W("allPrompt", "Replace all four default outfits for everyone of the same gender?"), ApplyAll);
+    }
+
+    private void ApplyAll()
+    {
+        Apply(true);
+    }
+
+    private void ApplySingle()
+    {
+        Apply(false);
+    }
+
+    private void Apply(bool all)
+    {
+        try
+        {
+            Applied?.Invoke(AauCardMetadata.ApplyWardrobes(Member, _looks), all);
+        }
+        catch (InvalidDataException)
+        {
+            Message(W("unsupported", "This card’s styles could not be saved."));
+        }
+    }
+
+    private void Message(string message)
+    {
+        Panel panel = Dialog(TextFor("roster.wardrobe", "Wardrobe"), 178, width: CompactWidth);
+        Caption(panel, message, new Rect2(16, 56, CompactWidth - 32, 66)).AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        panel.GetNode<Button>("Cancel").Text = TextFor("common.close", "Close");
+    }
 
     private void OpenPresetSave()
     {
-        PresetPanel opened = OpenPresetPanel("SaveCostume");
-        Control panel = opened.Layer;
-        Action close = opened.Close;
-        Rect2 savePanelBounds = SavePresetPanelBounds;
-        Texture2D? savePanelTexture = Assets.Instance.Texture("sp_01_00_00.tga");
-        AddArt(savePanelBounds, savePanelTexture, panel);
-        var name = new LineEdit { Name = "PresetName", AccessibilityName = "Costume name", Position = PresetNamePosition, Size = PresetNameSize, MaxLength = MaximumPresetNameLength, SelectAllOnFocus = false };
-        var normalStyle = new StyleBoxEmpty();
-        name.AddThemeStyleboxOverride("normal", normalStyle);
-        var focusStyle = new StyleBoxEmpty();
-        name.AddThemeStyleboxOverride("focus", focusStyle);
-        name.AddThemeColorOverride("font_color", PresetTextColor);
-        name.AddThemeColorOverride("caret_color", PresetTextColor);
-        panel.AddChild(name);
-        Label status = PresetLabel(panel, SavePresetStatusBounds, PresetStatusFontSize, PresetStatusColor);
+        NameDialog(W("save", "Save preset"), 249, Save);
 
-        PresetButton(panel, "Cancel", SavePresetCancelX, SavePresetActionsY).Pressed += () => CancelPreset(close);
-        PresetButton(panel, "Done", SavePresetDoneX, SavePresetActionsY).Pressed += Save;
-        name.TextSubmitted += _ => Save();
-        name.Edit();
-
-        void Save()
+        void Save(string name, Label error)
         {
-            string title = string.IsNullOrWhiteSpace(name.Text) ? DateTime.Now.ToString("yyyy_MM_dd_HH_mm_ss", CultureInfo.InvariantCulture) : name.Text;
+            if (name.Length == 0)
+                name = DateTime.Now.ToString("yyyy_MM_dd_HH_mm_ss", CultureInfo.InvariantCulture);
 
-            if (ClothingPresetFile.FileName(title) is not { } file)
+            if (ClothingPresetFile.FileName(name) is not { } file)
             {
-                status.Text = "Enter a valid costume name.";
-                name.Edit();
+                error.Text = W("invalid", "Enter a valid preset name.");
 
                 return;
             }
@@ -111,369 +269,130 @@ public partial class WardrobeScreen
             try
             {
                 if (ClothingPresetFile.Exists(file))
-                    ConfirmPreset(panel, "sp_02_00_02.tga", name, () => Write(file, true));
+                {
+                    Confirm(W("overwrite", "Overwrite preset?"), name, () => Write(true));
+                }
                 else
-                    Write(file, false);
+                {
+                    Dismiss();
+                    Write(false);
+                }
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                status.Text = "Could not check saved costumes.";
+                Message(W("checkFailed", "Could not check saved presets."));
             }
-        }
 
-        void Write(string file, bool overwrite)
-        {
-            try
+            void Write(bool overwrite)
             {
-                var gender = (byte)Member.Gender;
-                ClothingPresetFile.Save(file, CurrentOutfit, gender, overwrite);
-                PresetCue?.Invoke(MenuSound.Confirm);
-                close();
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                status.Text = "Could not save the costume.";
-                name.Edit();
+                try
+                {
+                    ClothingPresetFile.Save(file, CurrentOutfit, (byte)_gender, overwrite);
+                    PresetCue?.Invoke(MenuSound.Confirm);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Message(W("saveFailed", "Could not save the preset."));
+                }
             }
         }
     }
 
     private void OpenPresetLoad()
     {
-        PresetPanel opened = OpenPresetPanel("LoadCostume");
-        Control panel = opened.Layer;
-        Action close = opened.Close;
-        Rect2 loadPanelBounds = LoadPresetPanelBounds;
-        Texture2D? loadPanelTexture = Assets.Instance.Texture("sp_01_02_00.tga");
-        AddArt(loadPanelBounds, loadPanelTexture, panel);
-        var rows = new (TextureButton Button, TextureRect Star, TextureRect Icon, Label Name, Label Date)[PresetRows];
-        var presets = new List<ClothingPresetFile.Preset>();
-        ClothingPresetFile.Preset? selected = null;
-        var sortByDate = true;
-        var ascending = false;
-        TextureRect dateArrow = AddArt(PresetDateArrowBounds, null, panel);
-        TextureButton delete = PresetButton(panel, "Delete", LoadPresetDeleteX, LoadPresetActionsY);
-        TextureButton cancel = PresetButton(panel, "Cancel", LoadPresetCancelX, LoadPresetActionsY);
-        TextureButton done = PresetButton(panel, "Done", LoadPresetDoneX, LoadPresetActionsY);
-        Label status = PresetLabel(panel, LoadPresetStatusBounds, PresetStatusFontSize, PresetStatusColor);
-        VScrollBar scroll = BuildPresetScroll(panel);
+        List<ClothingPresetFile.Preset> presets;
 
-        panel.GuiInput += input =>
+        try
         {
-            if (input is InputEventMouseButton { Pressed: true } mouse && mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown && PresetWheelBounds.HasPoint(mouse.Position))
-                scroll.Value += mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
-        };
-
-        AddButton("SortName", PresetSortNameBounds, () => Sort(false), panel);
-        AddButton("SortDate", PresetSortDateBounds, () => Sort(true), panel);
-
-        Texture2D? rowTexture = Assets.Instance.Texture("sp_01_02_06.bmp");
-        Texture2D? selectionTexture = Assets.Instance.Texture("sp_01_02_07.tga");
-
-        for (var rowPosition = 0; rowPosition < rows.Length; rowPosition++)
+            presets = ClothingPresetFile.Catalog((byte)_gender);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            int rowIndex = rowPosition;
-            var rowNodeName = $"PresetRow{rowPosition}";
-            float rowY = PresetListTop + rowPosition * PresetRowHeight;
-            var rowBounds = new Rect2(PresetListLeft, rowY, PresetListWidth, PresetRowHeight);
+            Message(W("listFailed", "Could not list saved presets."));
 
-            TextureButton rowButton = AddButton(rowNodeName, rowBounds, () =>
-            {
-                selected = presets[(int)scroll.Value + rowIndex];
-                PresetCue?.Invoke(MenuSound.List);
-                Refresh();
-            }, panel);
-
-            Rect2 rowArtBounds = PresetRowArtworkBounds;
-            AddArt(rowArtBounds, rowTexture, rowButton);
-            Rect2 selectionBounds = PresetRowArtworkBounds;
-            TextureRect star = AddArt(selectionBounds, selectionTexture, rowButton);
-            TextureRect icon = AddArt(PresetRowIconBounds, null, rowButton);
-            Label name = PresetLabel(rowButton, PresetRowNameBounds, PresetNameFontSize, PresetTextColor);
-            Label date = PresetLabel(rowButton, PresetRowDateBounds, PresetDateFontSize, PresetTextColor);
-            rows[rowPosition] = (rowButton, star, icon, name, date);
+            return;
         }
 
-        delete.Pressed += Delete;
-        cancel.Pressed += () => CancelPreset(close);
-        done.Pressed += Load;
-        scroll.ValueChanged += _ => Refresh();
-        Reload();
-        cancel.GrabFocus();
-
-        void Reload()
+        if (presets.Count == 0)
         {
-            selected = null;
+            Message(W("empty", "No saved presets for this character."));
 
-            try
-            {
-                var memberGender = (byte)Member.Gender;
-                presets = ClothingPresetFile.Catalog(memberGender);
-                status.Text = presets.Count == 0 ? "No compatible costumes found." : "";
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                presets.Clear();
-                status.Text = "Could not list saved costumes.";
-            }
-
-            Order();
+            return;
         }
 
-        void Sort(bool byDate)
+        VBoxContainer list = ChoiceList(W("load", "Load preset"), presets.Count);
+        Panel panel = _modal!.GetNode<Panel>("Dialog");
+        Button sort = Command(panel, "Sort", W("date", "Date"), new Rect2(131, panel.Size.Y - 54, 106, ChoiceHeight));
+        Button delete = Command(panel, "Delete", W("delete", "Delete"), new Rect2(246, panel.Size.Y - 54, 106, ChoiceHeight));
+        sort.ToggleMode = true;
+        delete.ToggleMode = true;
+        sort.Pressed += Populate;
+        Populate();
+
+        void Populate()
         {
-            PresetCue?.Invoke(MenuSound.List);
-            ascending = sortByDate == byDate ? !ascending : !byDate;
-            sortByDate = byDate;
-            Order();
-        }
-
-        void Order()
-        {
-            presets.Sort((left, right) =>
+            foreach (Node child in list.GetChildren())
             {
-                int comparison = sortByDate ? left.ModifiedAt.CompareTo(right.ModifiedAt) : StringComparer.CurrentCultureIgnoreCase.Compare(left.Name, right.Name);
-
-                if (comparison == 0)
-                    comparison = string.CompareOrdinal(left.FileName, right.FileName);
-
-                return ascending ? comparison : -comparison;
-            });
-
-            scroll.MaxValue = Math.Max(PresetRows, presets.Count);
-            int selectedPresetIndex = selected is null ? -1 : presets.IndexOf(selected);
-
-            if (selectedPresetIndex < 0)
-            {
-                scroll.Value = 0;
+                list.RemoveChild(child);
+                child.QueueFree();
             }
+
+            sort.Text = sort.ButtonPressed ? W("name", "Name") : W("date", "Date");
+
+            if (sort.ButtonPressed)
+                presets.Sort(static (left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.Name, right.Name));
             else
+                presets.Sort(static (left, right) => right.ModifiedAt.CompareTo(left.ModifiedAt));
+
+            foreach (ClothingPresetFile.Preset preset in presets)
             {
-                double currentValue = scroll.Value;
-                int minimumIndex = selectedPresetIndex - PresetRows + 1;
-                int minimumScrollOffset = Math.Max(minimumIndex, 0);
-                scroll.Value = Math.Clamp(currentValue, minimumScrollOffset, selectedPresetIndex);
-            }
+                ListButton(list, $"{preset.Name}    {preset.ModifiedAt:d}", false).Pressed += Select;
 
-            Refresh();
-        }
-
-        void Refresh()
-        {
-            for (var rowIndex = 0; rowIndex < rows.Length; rowIndex++)
-            {
-                (TextureButton Button, TextureRect Star, TextureRect Icon, Label Name, Label Date) rowControls = rows[rowIndex];
-                int presetIndex = (int)scroll.Value + rowIndex;
-                rowControls.Button.Visible = presetIndex < presets.Count;
-
-                if (!rowControls.Button.Visible)
-                    continue;
-
-                ClothingPresetFile.Preset preset = presets[presetIndex];
-                rowControls.Button.AccessibilityName = preset.Name;
-                rowControls.Star.Visible = preset == selected;
-                rowControls.Name.Text = preset.Name;
-                rowControls.Date.Text = preset.ModifiedAt.ToString("yyyy/MM/dd HH:mm", CultureInfo.InvariantCulture);
-                (OriginalWardrobeCatalog.Style Style, Texture2D? Icon) style = _styles.Find(choice => choice.Style.Id == preset.Style);
-                rowControls.Icon.Texture = style.Icon ?? (_styles.Count > 0 ? _styles[0].Icon : null);
-            }
-
-            dateArrow.Position = dateArrow.Position with { X = sortByDate ? PresetDateArrowX : PresetNameArrowX };
-            string arrowArt = ascending ? "sp_01_02_08.tga" : "sp_01_02_09.tga";
-            dateArrow.Texture = Assets.Instance.Texture(arrowArt);
-            bool disabled = selected is null;
-            delete.Disabled = disabled;
-            done.Disabled = disabled;
-            RefreshButtonArt(done);
-            RefreshButtonArt(delete);
-        }
-
-        void Load()
-        {
-            if (selected is not { } preset)
-                return;
-
-            WardrobeOutfit? presetOutfit;
-
-            try
-            {
-                string presetFileName = preset.FileName;
-                var memberGender = (byte)Member.Gender;
-                presetOutfit = ClothingPresetFile.Read(presetFileName, memberGender);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                presetOutfit = null;
-            }
-
-            if (presetOutfit is null)
-            {
-                Reload();
-                status.Text = "Could not read the costume.";
-
-                return;
-            }
-
-            int style = presetOutfit.Style;
-            int styleIndex = _styles.FindIndex(choice => choice.Style.Id == style);
-
-            if (styleIndex < 0)
-            {
-                status.Text = "This clothing style is unavailable.";
-
-                return;
-            }
-
-            CurrentOutfit = WardrobePatterns.MatchAvailablePatterns(presetOutfit.ApplyPresetCompatibility(Member.Gender));
-            _page = styleIndex / StylesPerPage;
-            _part = _patternPart = WardrobePart.None;
-            close();
-            RefreshOutfit();
-            PresetCue?.Invoke(MenuSound.Confirm);
-        }
-
-        void Delete()
-        {
-            if (selected is not { } preset)
-                return;
-
-            ConfirmPreset(panel, "sp_02_00_03.tga", delete, () =>
-            {
-                try
+                void Select()
                 {
-                    ClothingPresetFile.Delete(preset.FileName);
-                    PresetCue?.Invoke(MenuSound.Confirm);
-                    Reload();
-                    cancel.GrabFocus();
+                    if (delete.ButtonPressed)
+                        Confirm(W("deletePrompt", "Delete preset?"), preset.Name, Delete);
+                    else
+                        Load();
+
+                    void Delete()
+                    {
+                        try
+                        {
+                            ClothingPresetFile.Delete(preset.FileName);
+                            OpenPresetLoad();
+                        }
+                        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                        {
+                            Message(W("deleteFailed", "Could not delete the preset."));
+                        }
+                    }
+
+                    void Load()
+                    {
+                        try
+                        {
+                            WardrobeOutfit? outfit = ClothingPresetFile.Read(preset.FileName, (byte)_gender);
+
+                            if (outfit is null || !_catalog.Exists(style => style.Id == outfit.Style))
+                            {
+                                Message(W("unavailable", "This outfit is unavailable."));
+
+                                return;
+                            }
+
+                            CurrentOutfit = WardrobePatterns.MatchAvailablePatterns(outfit.ApplyPresetCompatibility(_gender));
+                            Dismiss();
+                            RefreshOutfit();
+                            PresetCue?.Invoke(MenuSound.Confirm);
+                        }
+                        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                        {
+                            Message(W("loadFailed", "Could not load the preset."));
+                        }
+                    }
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    status.Text = "Could not delete the costume.";
-                }
-            });
+            }
         }
     }
-
-    private VScrollBar BuildPresetScroll(Control panel)
-    {
-        var scroll = new VScrollBar { Name = "ScrollBar", Position = PresetScrollbarPosition, Size = PresetScrollbarSize, Step = 1, CustomStep = 1, Page = PresetRows, FocusMode = FocusModeEnum.None };
-        var scrollStyle = new StyleBoxEmpty();
-        scroll.AddThemeStyleboxOverride("scroll", scrollStyle);
-        var grabber = new StyleBoxTexture { Texture = Assets.Instance.Texture("sp_01_02_03.tga") };
-
-        foreach (string style in new[] { "grabber", "grabber_highlight", "grabber_pressed" })
-            scroll.AddThemeStyleboxOverride(style, grabber);
-
-        panel.AddChild(scroll);
-        AddButton("ScrollUp", PresetScrollUpBounds, () => scroll.Value--, panel).TextureHover = Assets.Instance.Texture("sp_01_02_04.bmp");
-        AddButton("ScrollDown", PresetScrollDownBounds, () => scroll.Value++, panel).TextureHover = Assets.Instance.Texture("sp_01_02_05.bmp");
-
-        return scroll;
-    }
-
-    private PresetPanel OpenPresetPanel(string name)
-    {
-        PresetCue?.Invoke(MenuSound.List);
-        Control? focus = GetViewport().GuiGetFocusOwner();
-        bool hideFocus = focus?.HasFocus(true) != true;
-        (Control control, ProcessModeEnum ProcessMode)[] controls = GetChildren().OfType<Control>().Select(control => (control, control.ProcessMode)).ToArray();
-
-        foreach ((Control control, ProcessModeEnum _) in controls)
-            control.ProcessMode = ProcessModeEnum.Disabled;
-
-        ColorRect layer = AddPresetBackdrop(this, name);
-
-        void Close()
-        {
-            layer.Hide();
-            layer.QueueFree();
-            _presetBack = null;
-
-            foreach ((Control control, ProcessModeEnum previousProcessMode) in controls)
-                control.ProcessMode = previousProcessMode;
-
-            focus?.GrabFocus(hideFocus);
-        }
-
-        _presetBack = () => CancelPreset(Close);
-
-        return new PresetPanel(layer, Close);
-    }
-
-    private void ConfirmPreset(Control panel, string art, Control focus, Action confirm)
-    {
-        bool hideFocus = !focus.HasFocus(true);
-        Action? panelBack = _presetBack;
-        ColorRect prompt = AddPresetBackdrop(this, "ConfirmCostume");
-        panel.ProcessMode = ProcessModeEnum.Disabled;
-        Rect2 confirmationBounds = ConfirmPresetBounds;
-        Texture2D? confirmationTexture = Assets.Instance.Texture(art);
-        AddArt(confirmationBounds, confirmationTexture, prompt);
-
-        TextureButton yes = AddButton("Yes", ConfirmPresetYesBounds, () =>
-        {
-            Dismiss();
-            confirm();
-        }, prompt);
-
-        TextureButton no = AddButton("No", ConfirmPresetNoBounds, () => CancelPreset(Dismiss), prompt);
-        Texture2D? yesHighlight = Assets.Instance.Texture("sp_02_01_00.tga");
-        yes.TextureFocused = yesHighlight;
-        yes.TextureHover = yesHighlight;
-        Texture2D? noHighlight = Assets.Instance.Texture("sp_02_01_01.tga");
-        no.TextureFocused = noHighlight;
-        no.TextureHover = noHighlight;
-        _presetBack = Dismiss;
-        PresetCue?.Invoke(MenuSound.List);
-        no.GrabFocus();
-
-        void Dismiss()
-        {
-            prompt.Hide();
-            prompt.QueueFree();
-            panel.ProcessMode = ProcessModeEnum.Inherit;
-            _presetBack = panelBack;
-
-            if (focus is LineEdit name)
-                name.Edit();
-            else
-                focus.GrabFocus(hideFocus);
-        }
-    }
-
-    private static ColorRect AddPresetBackdrop(Control parent, string name)
-    {
-        var layer = new ColorRect { Name = name, Color = new Color(0, 0, 0.098f, PresetBackdropOpacity) };
-        parent.AddChild(layer);
-        layer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-
-        return layer;
-    }
-
-    private void CancelPreset(Action close)
-    {
-        PresetCue?.Invoke(MenuSound.Cancel);
-        close();
-    }
-
-    private TextureButton PresetButton(Control panel, string name, int x, int y)
-    {
-        var bounds = new Rect2(x, y, FooterWardrobeButtonSize, FooterWardrobeButtonSize);
-        TextureButton button = AddButton(name, bounds, null, panel);
-        StyleButton(button);
-
-        return button;
-    }
-
-    private static Label PresetLabel(Control parent, Rect2 rect, int fontSize, Color color)
-    {
-        var label = new Label { Position = rect.Position, Size = rect.Size, VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Ignore };
-        label.AddThemeFontSizeOverride("font_size", fontSize);
-        label.AddThemeColorOverride("font_color", color);
-        parent.AddChild(label);
-
-        return label;
-    }
-
-    private readonly record struct PresetPanel(Control Layer, Action Close);
 }

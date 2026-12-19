@@ -6,72 +6,32 @@ using GodotArray = Godot.Collections.Array;
 
 namespace AAReborn.Ui.Menus;
 
-public partial class LoadGameScreen : ClassMenuScreen
+public partial class LoadGameScreen : ClassSetupScreen
 {
-    private const int SaveRowHeight = 32;
-    private const int SaveListLeft = 408;
-    private const int SaveListWidth = 440;
-    private const int SaveNameFontSize = 18;
-    private const int SaveDateFontSize = 16;
-    private const int SaveDetailX = 912;
-    private const int SaveDetailWidth = 116;
-    private const int SaveDetailHeight = 26;
-    private const int SaveDetailFontSize = 18;
-    private const int SaveDateLabelLength = 16;
-    private const int DateSortArrowX = 800;
-    private const int NameSortArrowX = 622;
-    private const int RowCount = 10;
-    private const int PlaytimeMillisecondsPerSecond = 1000;
+    private const int RowCount = 7;
+    private const int RowHeight = 42;
+    private const int DateLabelLength = 16;
+    private const int MillisecondsPerSecond = 1000;
     private const int SecondsPerMinute = 60;
     private const int SecondsPerHour = 3600;
-    private const float TrackTop = 192;
-    private const float TrackHeight = 296;
-    private static readonly Color SaveTextColor = new("#17233b");
-    private static readonly int[] SaveDetailRows = [166, 214, 262];
-
-    private static readonly Rect2 SaveSortNameBounds = new(408, 168, 256, 24);
-
-    private static readonly Rect2 SaveSortDateBounds = new(664, 168, 184, 24);
-
-    private static readonly Rect2 SaveScrollUpBounds = new(848, 168, 24, 24);
-
-    private static readonly Rect2 SaveScrollDownBounds = new(848, 488, 24, 24);
-
-    private static readonly Rect2 SaveScrollTrackBounds = new(848, TrackTop, 24, TrackHeight);
-
-    private static readonly Rect2 SaveRowNameBounds = new(28, 0, 226, 32);
-
-    private static readonly Rect2 SaveRowDateBounds = new(259, 0, 178, 32);
-
-    private static readonly Rect2 SaveListWheelBounds = new(408, 168, 464, 344);
-
+    private static readonly Rect2 ListBounds = new(225, 196, 526, 352);
     private readonly Expression _compareNames = new();
-    private readonly List<Label> _details = [];
+    private readonly List<Entry> _records = [];
 
-    private readonly List<(TextureButton Button, TextureRect Selection, Label Name, Label Date)> _rows = [];
+    private readonly Row[] _rows = new Row[RowCount];
+    private readonly VScrollBar _scroll = new() { Name = "Scroll", Step = 1, Page = RowCount };
     private bool _ascending;
-    private TextureRect _dateSort = null!;
-    private TextureButton _delete = null!;
-    private TextureButton _done = null!;
-    private bool _draggingScroll;
-    private int _firstRow;
-    private List<ClassSaveSummary> _saveRecords = [];
-    private double _scrollGrab;
-    private TextureRect _scrollThumb = null!;
-    private string _selected = "";
+    private Label _boys = null!;
+    private Label _className = null!;
+    private Button _delete = null!;
+    private Label _girls = null!;
+    private Label _playtime = null!;
+    private Label _saved = null!;
+    private Entry? _selected;
     private bool _sortByDate = true;
-    private Texture2D? _sortDown;
-    private Texture2D? _sortUp;
-
-    private int MaxOffset
-    {
-        get
-        {
-            int remainingRows = _saveRecords.Count - RowCount;
-
-            return Math.Max(0, remainingRows);
-        }
-    }
+    private Button _sortDate = null!;
+    private Button _sortName = null!;
+    private Label _status = null!;
 
     public event Action<ClassSave>? LoadRequested;
     public event Action? DeleteRequested;
@@ -80,133 +40,179 @@ public partial class LoadGameScreen : ClassMenuScreen
 
     public override void _Ready()
     {
-        base._Ready();
+        string title = TextFor("title.load_game", "Load Game");
+        BuildFrame(title, title, new Vector2(912, 594));
+        _compareNames.Parse("a.naturalnocasecmp_to(b)", ["a", "b"]);
+        Panel list = Card(this, "", ListBounds);
+        UiLayout.Anchor(list, LayoutPreset.Center);
+        list.Name = "List";
+        _sortName = SortButton(list, "SortName", new Rect2(7, 7, 296, 40));
+        _sortDate = SortButton(list, "SortDate", new Rect2(309, 7, 210, 40));
+        _sortName.Pressed += () => Sort(false);
+        _sortDate.Pressed += () => Sort(true);
+        _status = Caption(list, "", new Rect2(10, 181, 506, 44));
+        _status.HorizontalAlignment = HorizontalAlignment.Center;
+        StyleBoxFlat stripe = Box(new Color("e2effa"), 4);
+        StyleBoxFlat plain = Box(new Color("f2f8fc"), 4);
 
-        if (MissingAssets)
-            return;
-
-        _done = GetNode<TextureButton>("Done");
-        _delete = GetNode<TextureButton>("Delete");
-        _dateSort = GetNode<TextureRect>("DateSort");
-        _scrollThumb = GetNode<TextureRect>("ScrollThumb");
-        _sortUp = Assets.Instance.Texture("sp_01_02_08.tga");
-        _sortDown = _dateSort.Texture;
-        string[] parameters = ["a", "b"];
-        _compareNames.Parse("a.naturalnocasecmp_to(b)", parameters);
-
-        Hotspot("SortName", "Sort by name", SaveSortNameBounds).Pressed += () => Sort(false);
-        Hotspot("SortDate", "Sort by date", SaveSortDateBounds).Pressed += () => Sort(true);
-        Hotspot("ScrollUp", "Scroll up", SaveScrollUpBounds).Pressed += () => Scroll(-1);
-        Hotspot("ScrollDown", "Scroll down", SaveScrollDownBounds).Pressed += () => Scroll(1);
-        TextureButton track = Hotspot("ScrollTrack", "Save list scroll track", SaveScrollTrackBounds);
-        track.FocusMode = FocusModeEnum.None;
-        track.GuiInput += TrackInput;
-
-        Texture2D? rowArt = Assets.Instance.Texture("sp_01_02_06.bmp");
-        Texture2D? selectionArt = Assets.Instance.Texture("sp_01_02_07.tga");
-
-        for (var rowPosition = 0; rowPosition < RowCount; rowPosition++)
+        for (var index = 0; index < RowCount; index++)
         {
-            int rowIndex = rowPosition;
-            var rowNodeName = $"SaveRow{rowPosition}";
-            float rowY = TrackTop + rowPosition * SaveRowHeight;
-            Rect2 rowBounds = new(SaveListLeft, rowY, SaveListWidth, SaveRowHeight);
-            TextureButton rowButton = Hotspot(rowNodeName, "", rowBounds);
-            rowButton.TextureNormal = rowArt;
-            rowButton.Pressed += () => ActivateRow(rowIndex);
-            var selection = new TextureRect { Name = "Selection", Texture = selectionArt, MouseFilter = MouseFilterEnum.Ignore };
-            Label name = MakeLabel("Name", SaveRowNameBounds, SaveNameFontSize);
-            Label date = MakeLabel("Date", SaveRowDateBounds, SaveDateFontSize);
-            rowButton.AddChild(selection);
-            rowButton.AddChild(name);
-            rowButton.AddChild(date);
-            _rows.Add((rowButton, selection, name, date));
+            int slot = index;
+            var button = new Button { Name = $"SaveRow{index}", ToggleMode = true };
+            button.AddThemeStyleboxOverride("normal", index % 2 == 0 ? plain : stripe);
+            Place(list, button, new Rect2(4, 54 + index * RowHeight, 503, RowHeight - 1));
+            Label name = Caption(button, "", new Rect2(16, 0, 294, RowHeight), 16);
+            Label date = Caption(button, "", new Rect2(317, 0, 182, RowHeight), 15);
+            date.RemoveThemeFontOverride("font");
+            _rows[index] = new Row(button, name, date);
+            button.Pressed += () => SelectRow(slot);
         }
 
-        foreach (int detailY in SaveDetailRows)
-        {
-            var bounds = new Rect2(SaveDetailX, detailY, SaveDetailWidth, SaveDetailHeight);
-            Label detail = MakeLabel("Detail", bounds, SaveDetailFontSize);
-            AddChild(detail);
-            _details.Add(detail);
-        }
+        _scroll.AddThemeStyleboxOverride("scroll", Box(new Color("ccdef2"), 6));
+        _scroll.AddThemeStyleboxOverride("grabber", Box(Primary.Lightened(.25f), 6));
+        _scroll.AddThemeStyleboxOverride("grabber_highlight", Box(Primary, 6));
+        _scroll.AddThemeStyleboxOverride("grabber_pressed", Box(UiAppearance.Highlight, 6));
+        Place(list, _scroll, new Rect2(508, 54, 14, RowHeight * RowCount));
+        _scroll.ValueChanged += _ => RefreshRows();
 
-        _done.Pressed += LoadSelected;
-        _delete.Pressed += RequestDelete;
+        Panel details = Card(this, TextFor("load.details", "Class details"), new Rect2(769, 196, 286, 352));
+        UiLayout.Anchor(details, LayoutPreset.Center);
+        details.Name = "Details";
+        _className = Caption(details, "", new Rect2(18, 60, 250, 72));
+        _className.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _className.MaxLinesVisible = 3;
+        _saved = Caption(details, "", new Rect2(18, 132, 250, 25), 15);
+        _saved.AddThemeColorOverride("font_color", Muted);
+        _girls = Detail(details, TextFor("load.girls", "Girls"), Selection, 166);
+        _boys = Detail(details, TextFor("load.boys", "Boys"), Primary, 224);
+        _playtime = Detail(details, TextFor("load.playtime", "Playtime"), Gold, 282);
+        _delete = new Button { Name = "Delete", Text = TextFor("load.delete", "Delete").ToUpperInvariant(), ClipText = true };
+        Place(this, _delete, new Rect2(ListBounds.Position.X, 569, 176, 50));
+        UiLayout.Anchor(_delete, LayoutPreset.Center);
+        var danger = new Color("aa2244");
+        _delete.AddThemeStyleboxOverride("normal", Box(new Color("fff3f5"), 25, danger));
+        _delete.AddThemeStyleboxOverride("hover", Box(danger, 25, Colors.White));
+        _delete.AddThemeStyleboxOverride("focus", Box(Colors.Transparent, 25, Gold));
+        _delete.AddThemeStyleboxOverride("pressed", Box(danger.Darkened(.24f), 25, Colors.White));
+        _delete.AddThemeStyleboxOverride("disabled", Box(new Color("ccd9ea"), 25, Edge));
+        _delete.AddThemeColorOverride("font_color", danger);
+        _delete.AddThemeColorOverride("font_focus_color", danger);
+        _delete.AddThemeColorOverride("font_hover_color", Colors.White);
+        _delete.AddThemeColorOverride("font_pressed_color", Colors.White);
+        _delete.Pressed += () => DeleteRequested?.Invoke();
+        Done.Pressed += LoadSelected;
         ReloadCatalog();
     }
 
-    private TextureButton Hotspot(string name, string label, Rect2 bounds)
+    private Button SortButton(Control list, string name, Rect2 bounds)
     {
-        var button = new TextureButton { Name = name, AccessibilityName = label, Position = bounds.Position, Size = bounds.Size, IgnoreTextureSize = true };
-        AddChild(button);
+        var button = new Button { Name = name, Alignment = HorizontalAlignment.Left, ClipText = true };
+        StyleBoxFlat normal = Box(new Color("ffffff19"), 7, new Color("ffffff55"));
+        normal.ContentMarginLeft = 13;
+        StyleBoxFlat hover = Box(Primary, 7, Colors.White);
+        hover.ContentMarginLeft = 13;
+        button.AddThemeStyleboxOverride("normal", normal);
+        button.AddThemeStyleboxOverride("hover", hover);
+        button.AddThemeStyleboxOverride("pressed", hover);
+        WhiteText(button);
+        button.AddThemeColorOverride("font_pressed_color", Gold);
+        Place(list, button, bounds);
 
         return button;
     }
 
-    private static Label MakeLabel(string name, Rect2 bounds, int fontSize)
+    private Label Detail(Control panel, string title, Color bullet, int top)
     {
-        var label = new Label { Name = name, Position = bounds.Position, Size = bounds.Size, VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Ignore };
-        label.AddThemeColorOverride("font_color", SaveTextColor);
-        label.AddThemeFontSizeOverride("font_size", fontSize);
+        Place(panel, new ColorRect { Color = Edge }, new Rect2(18, top, 250, 1));
+        Caption(panel, "●", new Rect2(18, top, 21, 58), 14).AddThemeColorOverride("font_color", bullet);
+        Caption(panel, title, new Rect2(39, top, 112, 58), 16).RemoveThemeFontOverride("font");
+        Label detail = Caption(panel, "", new Rect2(151, top, 117, 58), 18);
+        detail.HorizontalAlignment = HorizontalAlignment.Right;
 
-        return label;
+        return detail;
     }
 
     private async void ReloadCatalog(bool restoreFocus = false)
     {
-        _saveRecords.Clear();
-        Refresh();
+        string? previous = _selected?.Save.Id;
+        _records.Clear();
+        _selected = null;
+        RefreshDetails();
+        RefreshRows();
+        _status.Text = TextFor("load.loading", "Loading…");
         List<ClassSaveSummary> records = await Task.Run(ClassSaveStore.Catalog);
 
         if (!IsInstanceValid(this) || !IsInsideTree())
             return;
 
-        _saveRecords = records;
+        string year = TextFor("new.year", "Year");
+        string group = TextFor("load.class", "Class");
+        long offset = Time.GetTimeZoneFromSystem()["bias"].AsInt64() * SecondsPerMinute;
+        _records.EnsureCapacity(records.Count);
+
+        foreach (ClassSaveSummary save in records)
+        {
+            var name = $"{save.University} {year} {save.Year} {group} {save.ClassNumber}";
+            string date = Time.GetDatetimeStringFromUnixTime(save.SavedAt + offset, true).Left(DateLabelLength);
+            var entry = new Entry(save, name, date);
+            _records.Add(entry);
+
+            if (save.Id == previous)
+                _selected = entry;
+        }
+
+        _status.Text = TextFor("load.empty", "No readable class saves");
+        _scroll.MaxValue = Math.Max(RowCount, _records.Count);
         OrderRecords();
+        RefreshDetails();
 
-        if (SelectedIndex() < 0)
-            _selected = "";
-
-        _firstRow = Math.Clamp(_firstRow, 0, MaxOffset);
-        KeepSelectionVisible();
-        Refresh();
-
-        if (!restoreFocus)
-            return;
-
-        int selectedRecordIndex = SelectedIndex();
-
-        if (selectedRecordIndex < 0)
-            GetNode<TextureButton>("Cancel").GrabFocus();
-        else
-            _rows[selectedRecordIndex - _firstRow].Button.GrabFocus();
+        if (restoreFocus)
+        {
+            if (_selected is null)
+                Cancel.GrabFocus();
+            else
+                _rows[_records.IndexOf(_selected) - (int)_scroll.Value].Button.GrabFocus();
+        }
     }
 
     private void OrderRecords()
     {
         using GodotArray? names = _sortByDate ? null : new GodotArray { "", "" };
+        _records.Sort(Compare);
+        string arrow = _ascending ? "  ▲" : "  ▼";
+        _sortName.AddThemeColorOverride("font_color", _sortByDate ? Colors.White : Gold);
+        _sortDate.AddThemeColorOverride("font_color", _sortByDate ? Gold : Colors.White);
+        _sortName.Text = TextFor("load.name", "Class name") + (_sortByDate ? "  ↕" : arrow);
+        _sortDate.Text = TextFor("load.saved", "Last saved") + (_sortByDate ? arrow : "  ↕");
 
-        _saveRecords.Sort((a, b) =>
+        if (_selected is not null)
+        {
+            int index = _records.IndexOf(_selected);
+            _scroll.SetValueNoSignal(Math.Clamp((int)_scroll.Value, Math.Max(0, index - RowCount + 1), index));
+        }
+
+        RefreshRows();
+
+        int Compare(Entry first, Entry second)
         {
             int order;
 
             if (_sortByDate)
             {
-                order = a.SavedAt.CompareTo(b.SavedAt);
+                order = first.Save.SavedAt.CompareTo(second.Save.SavedAt);
             }
             else
             {
-                names![0] = ClassNameText(a);
-                names[1] = ClassNameText(b);
+                names![0] = first.Title;
+                names[1] = second.Title;
                 order = _compareNames.Execute(names).AsInt32();
             }
 
             if (order == 0)
-                order = string.CompareOrdinal(a.Id, b.Id);
+                order = string.CompareOrdinal(first.Save.Id, second.Save.Id);
 
             return _ascending ? order : -order;
-        });
+        }
     }
 
     private void Sort(bool byDate)
@@ -215,141 +221,56 @@ public partial class LoadGameScreen : ClassMenuScreen
         _ascending = _sortByDate == byDate ? !_ascending : !byDate;
         _sortByDate = byDate;
         OrderRecords();
-        KeepSelectionVisible();
-        Refresh();
     }
 
-    private int SelectedIndex()
+    private void SelectRow(int slot)
     {
-        return _saveRecords.FindIndex(saveRecord => saveRecord.Id == _selected);
-    }
-
-    private void KeepSelectionVisible()
-    {
-        int selectedRecordIndex = SelectedIndex();
-
-        if (selectedRecordIndex >= 0)
-        {
-            int earliestRow = selectedRecordIndex - RowCount + 1;
-            int minimumRow = Math.Max(earliestRow, 0);
-            _firstRow = Math.Clamp(_firstRow, minimumRow, selectedRecordIndex);
-        }
-    }
-
-    private void ActivateRow(int rowIndex)
-    {
-        if (_firstRow + rowIndex < _saveRecords.Count)
-        {
-            _selected = _saveRecords[_firstRow + rowIndex].Id;
-            Refresh();
-        }
-
+        _selected = _records[(int)_scroll.Value + slot];
+        RefreshRows();
+        RefreshDetails();
         ListAction?.Invoke();
     }
 
-    private void Refresh()
+    private void RefreshRows()
     {
-        long timeZoneOffset = Time.GetTimeZoneFromSystem()["bias"].AsInt64() * SecondsPerMinute;
+        _status.Visible = _records.Count == 0;
+        _scroll.Visible = _records.Count > RowCount;
+        var first = (int)_scroll.Value;
 
-        for (var rowIndex = 0; rowIndex < RowCount; rowIndex++)
+        for (var index = 0; index < RowCount; index++)
         {
-            (TextureButton Button, TextureRect Selection, Label Name, Label Date) rowControls = _rows[rowIndex];
-            int recordIndex = _firstRow + rowIndex;
-            rowControls.Button.Visible = recordIndex < _saveRecords.Count;
+            Row row = _rows[index];
+            row.Button.Visible = first + index < _records.Count;
 
-            if (!rowControls.Button.Visible)
+            if (!row.Button.Visible)
                 continue;
 
-            ClassSaveSummary saveRecord = _saveRecords[recordIndex];
-            rowControls.Name.Text = ClassNameText(saveRecord);
-            Label date = rowControls.Date;
-            long savedAt = saveRecord.SavedAt + timeZoneOffset;
-            date.Text = Time.GetDatetimeStringFromUnixTime(savedAt, true).Left(SaveDateLabelLength);
-            rowControls.Button.AccessibilityName = rowControls.Name.Text;
-            rowControls.Selection.Visible = saveRecord.Id == _selected;
+            Entry entry = _records[first + index];
+            row.Button.ButtonPressed = ReferenceEquals(entry, _selected);
+            row.Title.Text = entry.Title;
+            row.Date.Text = entry.Date;
+            row.Button.AccessibilityName = entry.Title;
         }
-
-        int selectedIndex = SelectedIndex();
-        _done.Disabled = selectedIndex < 0;
-        _delete.Disabled = selectedIndex < 0;
-        RefreshButtonArt(_done);
-        RefreshButtonArt(_delete);
-        _dateSort.Position = _dateSort.Position with { X = _sortByDate ? DateSortArrowX : NameSortArrowX };
-        _dateSort.Texture = _ascending ? _sortUp : _sortDown;
-        RefreshDetails(selectedIndex);
-
-        float rowFraction = (float)RowCount / Math.Max(1, _saveRecords.Count);
-        float height = TrackHeight * Math.Min(1f, rowFraction);
-        _scrollThumb.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
-        _scrollThumb.Size = _scrollThumb.Size with { Y = height };
-        _scrollThumb.Position = _scrollThumb.Position with { Y = TrackTop + (TrackHeight - height) * _firstRow / Math.Max(1, MaxOffset) };
     }
 
-    protected override void RefreshButtonArt(TextureButton button)
+    private void RefreshDetails()
     {
-        base.RefreshButtonArt(button);
-
-        if (_saveRecords.Count == 0 && (button.Name == "Done" || button.Name == "Delete"))
-            button.GetNode<CanvasItem>("DisabledShade").Hide();
-    }
-
-    private void RefreshDetails(int recordIndex)
-    {
-        foreach (Label detail in _details)
-            detail.Text = "";
-
-        if (recordIndex < 0)
-            return;
-
-        ClassSaveSummary saveRecord = _saveRecords[recordIndex];
-        long seconds = saveRecord.PlaytimeMs / PlaytimeMillisecondsPerSecond;
-        Label girlDetail = _details[0];
-        FormattableString girlText = $"{saveRecord.Girls:00}";
-        girlDetail.Text = FormattableString.Invariant(girlText);
-        Label boyDetail = _details[1];
-        FormattableString boyText = $"{saveRecord.Boys:00}";
-        boyDetail.Text = FormattableString.Invariant(boyText);
-        Label timeDetail = _details[2];
-        FormattableString timeText = $"{seconds / SecondsPerHour:00}:{seconds / SecondsPerMinute % SecondsPerMinute:00}:{seconds % SecondsPerMinute:00}";
-        timeDetail.Text = FormattableString.Invariant(timeText);
-    }
-
-    private void Scroll(int change)
-    {
-        int requestedRow = _firstRow + change;
-        _firstRow = Math.Clamp(requestedRow, 0, MaxOffset);
-        Refresh();
-    }
-
-    private void TrackInput(InputEvent input)
-    {
-        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } button)
-        {
-            _draggingScroll = button.Pressed && MaxOffset > 0;
-            double grabOffset = button.Position.Y - ((double)_scrollThumb.Position.Y - TrackTop);
-            _scrollGrab = Math.Clamp(grabOffset, 0, _scrollThumb.Size.Y);
-        }
-
-        if (!_draggingScroll || input is not InputEventMouse mouse)
-            return;
-
-        double travel = TrackHeight - (double)_scrollThumb.Size.Y;
-
-        if (travel > 0)
-        {
-            double normalizedOffset = (mouse.Position.Y - _scrollGrab) / travel;
-            double rowOffset = Math.Clamp(normalizedOffset, 0, 1) * MaxOffset;
-            _firstRow = (int)Math.Round(rowOffset, MidpointRounding.AwayFromZero);
-            Refresh();
-        }
+        EnableDone(_selected is not null);
+        _delete.Disabled = _selected is null;
+        _delete.FocusMode = Done.FocusMode;
+        _className.Text = _selected?.Title ?? TextFor("load.select", "Select a class");
+        _saved.Text = _selected?.Date ?? "";
+        _girls.Text = _selected?.Save.Girls.ToString() ?? "—";
+        _boys.Text = _selected?.Save.Boys.ToString() ?? "—";
+        long seconds = (_selected?.Save.PlaytimeMs ?? 0) / MillisecondsPerSecond;
+        _playtime.Text = _selected is null ? "—" : $"{seconds / SecondsPerHour:00}:{seconds / SecondsPerMinute % SecondsPerMinute:00}:{seconds % SecondsPerMinute:00}";
     }
 
     public override void _UnhandledInput(InputEvent input)
     {
-        if (input is InputEventMouseButton { Pressed: true } mouse && mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown && SaveListWheelBounds.HasPoint(mouse.Position))
+        if (input is InputEventMouseButton { Pressed: true } mouse && mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown && ListBounds.HasPoint(mouse.Position - (Size - UiLayout.Frame) / 2))
         {
-            int scrollDelta = mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
-            Scroll(scrollDelta);
+            _scroll.Value += mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
             GetViewport().SetInputAsHandled();
 
             return;
@@ -360,39 +281,37 @@ public partial class LoadGameScreen : ClassMenuScreen
 
     private void LoadSelected()
     {
-        if (_selected.Length == 0)
+        if (_selected is null)
             return;
 
-        if (ClassSaveStore.Read(_selected) is { } saveRecord)
+        if (ClassSaveStore.Read(_selected.Save.Id) is { } save)
         {
-            LoadRequested?.Invoke(saveRecord);
+            LoadRequested?.Invoke(save);
         }
         else
         {
             ReloadCatalog();
-            OperationFailed?.Invoke("This class save could not be read.");
+            OperationFailed?.Invoke(TextFor("load.read_error", "This class save could not be read."));
         }
-    }
-
-    private void RequestDelete()
-    {
-        if (_selected.Length > 0)
-            DeleteRequested?.Invoke();
     }
 
     public void EraseSelected()
     {
-        Error deleteError = GameSession.Instance.EraseSave(_selected);
+        if (_selected is null)
+            return;
+
+        Error deleteError = GameSession.Instance.EraseSave(_selected.Save.Id);
         ReloadCatalog(true);
 
         if (deleteError != Error.Ok)
-            OperationFailed?.Invoke("This class save could not be deleted.");
+            OperationFailed?.Invoke(TextFor("load.delete_error", "This class save could not be deleted."));
     }
 
     public override void RestoreActionFocus(bool hideFocus = false)
     {
-        GetNode<TextureButton>("Delete").GrabFocus(hideFocus);
+        _delete.GrabFocus(hideFocus);
     }
 
-    private static string ClassNameText(ClassSaveSummary classDetails) => FormattableString.Invariant($"{classDetails.University} Year {classDetails.Year} Class {classDetails.ClassNumber}");
+    private readonly record struct Row(Button Button, Label Title, Label Date);
+    private sealed record Entry(ClassSaveSummary Save, string Title, string Date);
 }

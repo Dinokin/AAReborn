@@ -5,7 +5,7 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusRoomView
 {
-    private readonly List<(TextureButton Button, TextureRect Hint)> _specialDoorButtons = [];
+    private readonly List<TextureButton> _specialDoorButtons = [];
 
     public override void _Process(double delta)
     {
@@ -19,16 +19,13 @@ public partial class CampusRoomView
 
         bool available = HasFollower?.Invoke() == true;
 
-        foreach ((TextureButton button, TextureRect hint) in _specialDoorButtons)
+        foreach (TextureButton button in _specialDoorButtons)
         {
             if (button.Disabled == !available)
                 continue;
 
             button.Disabled = !available;
-            button.MouseFilter = available ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
-
-            if (!available)
-                hint.Hide();
+            button.Visible = available;
         }
     }
 

@@ -33,6 +33,9 @@ public partial class EncounterScreen
     private bool _recoverySecond;
     private float _speed = StandardPlaybackSpeed;
     private float _speedImpulse;
+
+    private TouchMode _touchMode;
+    private Vector2 _touchOrigin;
     private double _variationCooldown;
     private bool _wheelChanged;
 
@@ -118,14 +121,14 @@ public partial class EncounterScreen
     {
         if (IsInterruptionActive)
         {
-            _cameraTouch.Reset();
+            ResetEncounterTouch();
 
             return;
         }
 
         if (Session.Ending)
         {
-            _cameraTouch.Reset();
+            ResetEncounterTouch();
 
             return;
         }
@@ -150,15 +153,71 @@ public partial class EncounterScreen
             AcceptEvent();
     }
 
+    private void ResetEncounterTouch()
+    {
+        _touchMode = TouchMode.Camera;
+        _cameraTouch.Reset();
+    }
+
+    private bool HandleSpeedDrag(Vector2 position)
+    {
+        const float threshold = 8;
+        const float stepFraction = .06f;
+        Vector2 delta = position - _touchOrigin;
+
+        if (_touchMode == TouchMode.Pending)
+        {
+            if (delta.LengthSquared() < threshold * threshold)
+                return true;
+
+            _touchMode = Math.Abs(delta.Y) > Math.Abs(delta.X) ? TouchMode.Speed : TouchMode.Camera;
+        }
+
+        if (_touchMode != TouchMode.Speed)
+            return false;
+
+        int step = Mathf.RoundToInt(Size.Y * stepFraction);
+        var ticks = (int)(delta.Y / step);
+
+        if (ticks != 0)
+        {
+            _touchOrigin.Y += ticks * step;
+
+            if (CanAdjustPlayback && !Session.InterruptionPending)
+                ChangeSpeed(-ticks * PlaybackSpeedStep);
+        }
+
+        return true;
+    }
+
     private bool HandleCameraTouch(InputEvent input)
     {
         if (input is InputEventMouseMotion motion && motion.Device == InputEvent.DeviceIdEmulation)
             return true;
 
+        if (input is InputEventScreenTouch touch)
+        {
+            const float speedStrip = .15f;
+            _touchMode = TouchMode.Camera;
+
+            if (touch.Pressed && !touch.Canceled && !_cameraTouch.Active && CanAdjustPlayback && !Session.InterruptionPending && touch.Position.X < Size.X * speedStrip)
+            {
+                _touchMode = TouchMode.Pending;
+                _touchOrigin = touch.Position;
+            }
+        }
+
         if (_cameraTouch.Handle(input) is not { } gesture)
             return false;
 
-        _cameraMarkerActive = _cameraTouch.Active;
+        if (_touchMode != TouchMode.Camera && input is InputEventScreenDrag drag && HandleSpeedDrag(drag.Position))
+        {
+            AcceptEvent();
+
+            return true;
+        }
+
+        _cameraMarkerActive = _cameraTouch.Active && _touchMode == TouchMode.Camera;
 
         if (gesture.Orbit != Vector2.Zero)
             RotateCamera(gesture.Orbit);
@@ -691,6 +750,13 @@ public partial class EncounterScreen
         Session.ReleaseEndingControls();
         RefreshPlayerEndButton();
         SetEncounterControlPhase(true);
+    }
+
+    private enum TouchMode
+    {
+        Camera,
+        Pending,
+        Speed
     }
 
     private sealed class LoopAxis

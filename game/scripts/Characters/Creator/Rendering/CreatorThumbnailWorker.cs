@@ -52,7 +52,7 @@ internal sealed record CreatorThumbnailRequest(string CacheKey, string CatalogFi
     internal ulong ButtonInstanceId { get; init; }
 }
 
-internal sealed record CreatorThumbnailResult(CreatorThumbnailRequest Request, Image? Image, CreatorAssetDependency[] Dependencies, string? Error);
+internal sealed record CreatorThumbnailResult(CreatorThumbnailRequest Request, Image? Image, string? Error);
 
 internal sealed class CreatorThumbnailWorker
 {
@@ -69,6 +69,7 @@ internal sealed class CreatorThumbnailWorker
     private readonly Queue<QueuedRequest> _requests = [];
     private readonly Queue<CreatorThumbnailResult> _results = [];
     private readonly Assets _source;
+    private readonly CreatorThumbnailStore _store = new(CreatorThumbnailCache.Recipe);
     private readonly object _sync = new();
     private readonly Thread _thread;
     private readonly Task _writer;
@@ -231,24 +232,24 @@ internal sealed class CreatorThumbnailWorker
         }
     }
 
-    private void PublishImage(QueuedRequest request, Image image, CreatorAssetDependency[] dependencies)
+    private void PublishImage(QueuedRequest request, Image image)
     {
-        var thumbnailResult = new CreatorThumbnailResult(request.Request, image, dependencies, null);
+        var thumbnailResult = new CreatorThumbnailResult(request.Request, image, null);
         Publish(request, thumbnailResult);
     }
 
     private void PublishError(QueuedRequest request, Exception error)
     {
-        var thumbnailResult = new CreatorThumbnailResult(request.Request, null, [], error.Message);
+        var thumbnailResult = new CreatorThumbnailResult(request.Request, null, error.Message);
         Publish(request, thumbnailResult);
     }
 
-    private ValueTask QueueCacheWrite(string path, Image image, object manifest)
+    private ValueTask QueueCacheWrite(string path, Image image)
     {
         // The UI and writer dispose their images independently.
         var copy = (Image)image.Duplicate();
 
-        return _writes.Writer.WriteAsync(new CacheWrite(path, copy, manifest));
+        return _writes.Writer.WriteAsync(new CacheWrite(path, copy));
     }
 
     private async Task WriteCache()
@@ -259,7 +260,7 @@ internal sealed class CreatorThumbnailWorker
 
             try
             {
-                CreatorThumbnailStore.Write(write.Path, image, write.Manifest);
+                CreatorThumbnailStore.Write(write.Path, image);
             }
             catch (Exception error)
             {
@@ -272,9 +273,6 @@ internal sealed class CreatorThumbnailWorker
     {
         Assets.BackgroundReadScope? assets = null;
         var loadedAssetRevision = 0;
-        var cache = new CreatorThumbnailCache();
-        var checksums = new Dictionary<(string Kind, string Pack, string Member), string>();
-        int checksumRevision = NoCatalogGeneration;
 
         try
         {
@@ -299,18 +297,11 @@ internal sealed class CreatorThumbnailWorker
                 {
                     assets?.Dispose();
                     assets = null;
-                    checksums.Clear();
                     loadedAssetRevision = assetRevision;
                 }
 
                 if (request is null)
                     continue;
-
-                if (checksumRevision != request.Revision)
-                {
-                    checksums.Clear();
-                    checksumRevision = request.Revision;
-                }
 
                 Image? image = null;
 
@@ -319,36 +310,32 @@ internal sealed class CreatorThumbnailWorker
                     if (!IsCurrentRequest(request) || Fulfilled(request))
                         continue;
 
-                    assets ??= new Assets.BackgroundReadScope(_source, true);
-                    CreatorAssetDependency[] dependencies;
-                    ValueTask queuedWrite = default;
+                    string path = _store.FilePath(request.Request.CacheKey);
+                    image = CreatorThumbnailStore.Read(path);
 
-                    if (cache.ReadImage(request.Request.CacheKey, checksums) is { } cached)
+                    if (image is not null)
                     {
-                        image = cached.Image;
-                        dependencies = cached.Dependencies;
-                    }
-                    else if (request.Request.CatalogField == CreatorCatalog.HairHighlightField || CreatorCatalog.IsPattern(request.Request.CatalogField) || CreatorCatalog.IsBodyTexture(request.Request.CatalogField))
-                    {
-                        using (Assets.CreatorDependencyCapture capture = Assets.Instance.CaptureCreatorDependencies())
-                        {
-                            image = CreatorThumbnailRenderer.ReadSwatch(request.Request);
-                            dependencies = capture.Dependencies;
-                        }
+                        PublishImage(request, image);
+                        image = null;
 
-                        if (!IsCurrentRequest(request))
-                            continue;
-
-                        queuedWrite = QueueCacheWrite(cache.FilePath(request.Request.CacheKey), image, dependencies);
+                        continue;
                     }
-                    else
+
+                    if (request.Request.CatalogField != CreatorCatalog.HairHighlightField && !CreatorCatalog.IsPattern(request.Request.CatalogField) && !CreatorCatalog.IsBodyTexture(request.Request.CatalogField))
                     {
                         QueueRender(request);
 
                         continue;
                     }
 
-                    PublishImage(request, image, dependencies);
+                    assets ??= new Assets.BackgroundReadScope(_source, true);
+                    image = CreatorThumbnailRenderer.ReadSwatch(request.Request);
+
+                    if (!IsCurrentRequest(request))
+                        continue;
+
+                    ValueTask queuedWrite = QueueCacheWrite(path, image);
+                    PublishImage(request, image);
                     image = null;
 
                     if (!queuedWrite.IsCompletedSuccessfully)
@@ -388,7 +375,6 @@ internal sealed class CreatorThumbnailWorker
         CreatorThumbnailRenderer? renderer = null;
         var loadedAssetRevision = 0;
         int renderRevision = NoCatalogGeneration;
-        var cache = new CreatorThumbnailCache();
 
         try
         {
@@ -438,19 +424,13 @@ internal sealed class CreatorThumbnailWorker
 
                     assets ??= new Assets.BackgroundReadScope(_source, true);
                     renderer ??= new CreatorThumbnailRenderer(_msaa, WaitForFrame);
-                    CreatorAssetDependency[] dependencies;
-
-                    using (Assets.CreatorDependencyCapture capture = Assets.Instance.CaptureCreatorDependencies())
-                    {
-                        image = renderer.Render(request.Request, capture);
-                        dependencies = capture.Dependencies;
-                    }
+                    image = renderer.Render(request.Request);
 
                     if (!IsCurrentRequest(request) || Fulfilled(request))
                         continue;
 
-                    ValueTask queuedWrite = QueueCacheWrite(cache.FilePath(request.Request.CacheKey), image, dependencies);
-                    PublishImage(request, image, dependencies);
+                    ValueTask queuedWrite = QueueCacheWrite(_store.FilePath(request.Request.CacheKey), image);
+                    PublishImage(request, image);
                     image = null;
 
                     if (!queuedWrite.IsCompletedSuccessfully)
@@ -513,5 +493,5 @@ internal sealed class CreatorThumbnailWorker
     }
 
     private sealed record QueuedRequest(CreatorThumbnailRequest Request, int Revision);
-    private readonly record struct CacheWrite(string Path, Image Image, object Manifest);
+    private readonly record struct CacheWrite(string Path, Image Image);
 }

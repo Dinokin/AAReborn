@@ -95,7 +95,7 @@ internal static class CharacterCardBrowser
         if (options.DismissText is null)
         {
             actions.Hide();
-            dismiss = new Button { Text = "×", Flat = true, AccessibilityName = "Close", TooltipText = "Close", CustomMinimumSize = new Vector2(CreatorControlHeight, CreatorControlHeight) };
+            dismiss = new Button { Text = "×", Flat = true, AccessibilityName = "Close", CustomMinimumSize = new Vector2(CreatorControlHeight, CreatorControlHeight) };
             header.AddChild(dismiss);
         }
         else
@@ -158,7 +158,7 @@ internal static class CharacterCardBrowser
 
         var details = new VBoxContainer();
         columns.AddChild(details);
-        var cover = new TextureRect { Name = "CoverPreview", SizeFlagsVertical = SizeFlags.ExpandFill, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
+        var cover = new CardCover { Name = "CoverPreview", SizeFlagsVertical = SizeFlags.ExpandFill, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
         details.AddChild(cover);
         Label characterName = Text(details, "", TitleFontSize);
         Label personality = Text(details, "");
@@ -186,7 +186,7 @@ internal static class CharacterCardBrowser
 
         sort.Select(sort.GetItemIndex((int)CardSort.Filename));
         actions.AddChild(sort);
-        var direction = new Button { Text = "↑", TooltipText = "Ascending · reverse order", AccessibilityName = "Reverse sort order" };
+        var direction = new Button { Text = "↑", AccessibilityName = "Reverse sort order" };
         actions.AddChild(direction);
         Label count = Text(actions, "");
         count.Modulate = Muted;
@@ -248,7 +248,6 @@ internal static class CharacterCardBrowser
         void SortCards()
         {
             direction.Text = descending ? "↓" : "↑";
-            direction.TooltipText = descending ? "Descending · reverse order" : "Ascending · reverse order";
             cards.Sort(CompareCards);
             Populate();
         }
@@ -294,7 +293,7 @@ internal static class CharacterCardBrowser
                 }
 
                 int index = gallery.AddItem(card.Name.Length == 0 ? card.Filename : card.Name, portrait);
-                gallery.SetItemTooltip(index, card.Filename);
+                gallery.SetItemTooltipEnabled(index, false);
                 results.Add(card);
 
                 if (ReferenceEquals(selected, card))
@@ -309,7 +308,7 @@ internal static class CharacterCardBrowser
             if (results.Count == 0)
             {
                 selected = null;
-                cover.Texture = null;
+                cover.ShowPng(null);
 
                 return;
             }
@@ -327,15 +326,12 @@ internal static class CharacterCardBrowser
                 return;
 
             selected = card;
-            cover.Texture = CharacterCardImages.CoverTexture(card.Card.Member) ?? portraits[card.Card.Path];
+            cover.ShowPng(card.Card.Member.NativeCard);
+            cover.Texture ??= portraits[card.Card.Path];
             characterName.Text = card.Name;
-            characterName.TooltipText = card.Name;
             personality.Text = card.Personality;
-            personality.TooltipText = card.Personality;
             filename.Text = card.Filename;
-            filename.TooltipText = card.Filename;
             modified.Text = card.Card.Modified == 0 ? "" : DateTimeOffset.FromUnixTimeSeconds((long)card.Card.Modified).ToLocalTime().ToString("g");
-            modified.TooltipText = $"Last modified {modified.Text}";
         }
 
         void ActivateCard(long index)

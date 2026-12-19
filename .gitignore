@@ -8,7 +8,8 @@ export_templates/
 feature_profiles/
 script_templates/
 text_editor_themes/
-android/
+/android/*
+!/android/hardlinker/
 *.user
 native/.venv/
 native/**/__pycache__/

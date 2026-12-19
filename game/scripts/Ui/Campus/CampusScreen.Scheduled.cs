@@ -13,13 +13,6 @@ public partial class CampusScreen
 {
     internal const double PeriodRevealSeconds = CampusEvents.RevealSeconds;
     private const int BellExcludedMorningPeriod = 0;
-    private const int MaximumScheduledLines = 3;
-    private const int ScheduledTextLeft = 280;
-    private const int ScheduledTextTop = 632;
-    private const int ScheduledTextPitch = 28;
-    private const int ScheduledTextWidth = 1000;
-    private const int ScheduledTextFontSize = 26;
-    private const int ScheduledTextOutlineSize = 3;
     private const double MicrosecondsPerSecond = 1_000_000.0;
     private readonly CampusEvents _events = new();
     private CampusConversation? _introduction;
@@ -233,7 +226,6 @@ public partial class CampusScreen
             _introduction = new CampusConversation { Name = "Newcomer", RoomId = _currentRoom, Period = Period, IsIntroduction = true };
             _introduction.Configure(_details, GameSession.Instance.Social, _periodNewcomerSeat);
             _introduction.Closed += AdvanceScheduledResult;
-            _introduction.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             AddChild(_introduction);
 
             return;
@@ -246,7 +238,7 @@ public partial class CampusScreen
     {
         _scheduledEffort = new Control { Name = "ScheduledEffort", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_scheduledEffort);
-        _scheduledEffort.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        UiLayout.CenterFrame(_scheduledEffort);
         AddEffortChoices(_scheduledEffort, ChooseScheduledEffort);
         UpdateScheduledPresentation();
     }
@@ -300,27 +292,15 @@ public partial class CampusScreen
     {
         _scheduledMessage = new Control { Name = "ScheduledMessage", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_scheduledMessage);
-        _scheduledMessage.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        // 471700 / 471E00: up to three simultaneous lines, including the actual desk-note advice.
-        Font font = ThemeDB.FallbackFont;
 
-        for (var lineIndex = 0; lineIndex < Math.Min(lines.Length, MaximumScheduledLines); lineIndex++)
+        if (_encounterTerminalText && lines.Length > 0)
         {
-            float lineTop = ScheduledTextTop + ScheduledTextPitch * lineIndex;
-            var caption = new Label { Name = $"Line{lineIndex}", Text = lines[lineIndex], Position = new Vector2(ScheduledTextLeft, lineTop), Size = new Vector2(ScheduledTextWidth, ScheduledTextPitch), MouseFilter = MouseFilterEnum.Ignore };
-            // Keep the native line pitch with our shared Latin font. Its metrics
-            // differ from MS Gothic, whose 26-pixel glyphs originally fit here.
-            int fontSize = ScheduledTextFontSize;
-
-            while (fontSize > 1 && (font.GetHeight(fontSize) > ScheduledTextPitch || font.GetStringSize(lines[lineIndex], HorizontalAlignment.Left, -1, fontSize).X > ScheduledTextWidth))
-                fontSize--;
-
-            caption.AddThemeFontOverride("font", font);
-            caption.AddThemeFontSizeOverride("font_size", fontSize);
-            caption.AddThemeColorOverride("font_color", Colors.White);
-            caption.AddThemeColorOverride("font_outline_color", Colors.Black);
-            caption.AddThemeConstantOverride("outline_size", ScheduledTextOutlineSize);
-            _scheduledMessage.AddChild(caption);
+            _scheduledMessage.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            CampusConversation.AddEndingCaption(_scheduledMessage).Text = string.Join('\n', lines);
+        }
+        else
+        {
+            AddResultCaption(_scheduledMessage, lines);
         }
 
         ColorRect transition = _periodTransition!;

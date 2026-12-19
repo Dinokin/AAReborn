@@ -53,7 +53,7 @@ internal sealed partial class CampusSocialState
         return action is 66 or 67 && firstParticipantSeat != secondParticipantSeat && observer != firstParticipantSeat && observer != secondParticipantSeat && (firstParticipantSeat == GameSession.TeacherSeat || secondParticipantSeat == GameSession.TeacherSeat) && !GameSession.EffectiveAutoPlayer && _actors.TryGetValue(observer, out Actor? witness) && witness.Virtue == strictWitnessVirtue && _actors.ContainsKey(firstParticipantSeat) && _actors.ContainsKey(secondParticipantSeat);
     }
 
-    private enum NoticeRemovalReason
+    internal enum NoticeRemovalReason
     {
         Recipient = 0,
         Initiator = 1,

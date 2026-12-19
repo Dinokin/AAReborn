@@ -194,10 +194,7 @@ internal sealed class CharacterChestFit
         return _rest.TryGetValue(upperName, out Transform3D upper) ? lower.InterpolateWith(upper, _sizeHalfBlend) : rest;
     }
 
-    internal static string HelperName(string[] names, int slot)
-    {
-        return slot + HelperNamesOffset < names.Length ? names[slot + HelperNamesOffset] : "";
-    }
+    internal static string HelperName(string[] names, int slot) => slot + HelperNamesOffset < names.Length ? names[slot + HelperNamesOffset] : "";
 
     private float EvaluateControl(byte controlValue, int low, int high)
     {

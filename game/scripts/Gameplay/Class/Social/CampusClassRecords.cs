@@ -46,6 +46,20 @@ internal sealed partial class CampusSocialState
         return candidates.Length == 0 ? DefaultRosterOpinion : candidates[CampusRandom.Draw() % candidates.Length];
     }
 
+    internal int? SharedPartnerGender(int ownerSeat, int subjectSeat)
+    {
+        Actor owner = _actors[ownerSeat];
+        Actor subject = _actors[subjectSeat];
+
+        for (var seat = 0; seat < GameSession.SeatCount; seat++)
+        {
+            if (owner.Status.PairEncounterCount(seat) != 0 && subject.Status.PairEncounterCount(seat) != 0 && _actors.TryGetValue(seat, out Actor? partner))
+                return partner.Gender;
+        }
+
+        return null;
+    }
+
     // 0x4c3780 scales the three displayed bars.
     internal float RankingScore(int seat, int rankingCategory)
     {

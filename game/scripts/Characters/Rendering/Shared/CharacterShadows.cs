@@ -214,7 +214,7 @@ internal sealed partial class CharacterShadows : Node
                     if (outline is not null)
                     {
                         var depthOutline = (ShaderMaterial)outline.Duplicate();
-                        depthOutline.Shader = GD.Load<Shader>("res://game/shaders/character_torso_outline.gdshader");
+                        depthOutline.Shader = GD.Load<Shader>("res://game/shaders/characters/character_torso_outline.gdshader");
 
                         if (mesh is OrderedCharacterMesh { DrawPass: not CharacterDrawPass.Early } ordered)
                         {
@@ -340,7 +340,7 @@ internal sealed partial class CharacterShadows : Node
                 _depthMaterials.Remove(depthMaterialKey);
         }
 
-        Shader depthShader = GD.Load<Shader>("res://game/shaders/character_shadow_depth.gdshader");
+        Shader depthShader = GD.Load<Shader>("res://game/shaders/characters/character_shadow_depth.gdshader");
         var skipSurface = new ShaderMaterial { Shader = depthShader };
         skipSurface.SetShaderParameter("skip_surface", true);
 

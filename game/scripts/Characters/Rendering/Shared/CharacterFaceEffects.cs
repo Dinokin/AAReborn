@@ -33,7 +33,7 @@ internal sealed class CharacterFaceEffects
     internal static Material CreateMaterial(XxMaterial native, Texture2D? originalTexture, XxSurface surface)
     {
         bool tears = native.Name.EndsWith("_M_namida", StringComparison.Ordinal);
-        string shaderPath = tears ? "res://game/shaders/character_face_tears.gdshader" : "res://game/shaders/character_face_overlay.gdshader";
+        string shaderPath = tears ? "res://game/shaders/characters/character_face_tears.gdshader" : "res://game/shaders/characters/character_face_overlay.gdshader";
 
         var material = new ShaderMaterial
         {

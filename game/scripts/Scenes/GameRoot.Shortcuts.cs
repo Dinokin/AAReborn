@@ -1,5 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
+using AAReborn.Rendering;
 using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
 using Godot;
@@ -23,8 +24,8 @@ public partial class GameRoot
 
     private bool HandleAutoPlayerShortcut(InputEvent input)
     {
-        // DEVIATION: AAU toggles on any Z release; require plain Z outside text fields to preserve typing and undo.
-        if (input is not InputEventKey { Keycode: Key.Z, Pressed: false, CtrlPressed: false, AltPressed: false, MetaPressed: false, ShiftPressed: false } || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+        // DEVIATION: AAU toggles on any Z release; require a plain shortcut outside text fields to preserve typing and undo.
+        if (input is not InputEventKey { Pressed: false, Echo: false, CtrlPressed: false, AltPressed: false, MetaPressed: false, ShiftPressed: false } key || GameCameraShortcuts.Code(key) != Key.Z || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
             return false;
 
         bool enabled = !GameSession.EffectiveAutoPlayer;
@@ -38,7 +39,14 @@ public partial class GameRoot
         if (input is not InputEventKey { Pressed: true, Echo: false } key || key.CtrlPressed || key.AltPressed || key.MetaPressed)
             return false;
 
-        Key code = key.PhysicalKeycode == Key.None ? key.Keycode : key.PhysicalKeycode;
+        Key physical = GameCameraShortcuts.Physical(key);
+        ShortcutBindings shortcuts = Assets.Instance.Appearance.Shortcuts;
+
+        if (shortcuts.Resolve(physical) is not { } code)
+            return false;
+
+        if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit && physical is not (Key.F1 or Key.F2 or Key.Escape or Key.F11 or Key.Print))
+            return false;
 
         if (code is Key.Print or Key.F11)
         {
@@ -53,6 +61,18 @@ public partial class GameRoot
             {
                 CancelExit();
             }
+            else if (_hardlinker is not null)
+            {
+                _hardlinker.Back();
+            }
+            else if (_download is not null)
+            {
+                _download.Back();
+            }
+            else if (_menu.TryBack())
+            {
+                return true;
+            }
             else if (_creator is not null || _poser is not null)
             {
                 if (_settings is null)
@@ -62,13 +82,16 @@ public partial class GameRoot
             }
             else
             {
-                OpenPrompt(PromptAction.Quit, _quitPanel);
+                OpenPrompt(PromptAction.Quit);
             }
 
             return true;
         }
 
         if (_exitPrompt.Visible)
+            return false;
+
+        if (_hardlinker is not null || _download is not null)
             return false;
 
         switch (code)

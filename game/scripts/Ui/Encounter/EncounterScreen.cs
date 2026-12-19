@@ -21,7 +21,7 @@ namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen : Control
 {
-    private const int EndButtonInset = 10;
+    private const int EndButtonInset = 12;
     private const float CameraFarDistance = 200;
     private const int BackgroundBarHeight = 96;
     private const float BackgroundBlueChannel = 25f / 255;
@@ -34,7 +34,7 @@ public partial class EncounterScreen : Control
     private Camera3D _camera = null!;
     private GameCameraPose _cameraPose;
     private double _elapsed;
-    private TextureButton _endButton = null!;
+    private Button _endButton = null!;
     private EncounterMotion _motion = null!;
     private int _playerSeat;
     private Node3D? _prop;
@@ -64,7 +64,6 @@ public partial class EncounterScreen : Control
         var initiatorAppearance = new ParticipantAppearance(game, request.InitiatorSeat, initiator.CharacterId);
         var recipientAppearance = new ParticipantAppearance(game, request.RecipientSeat, recipient.CharacterId);
         EncounterMotion? motion = null;
-        Texture2D endButtonTexture;
         GameCameraPose camera;
         EncounterLighting lightingState;
 
@@ -72,7 +71,6 @@ public partial class EncounterScreen : Control
         {
             initiator.Liquid.Skin.Clear();
             recipient.Liquid.Skin.Clear();
-            endButtonTexture = Assets.Instance.Texture("sph_99_00_00.tga") ?? throw new InvalidDataException("The original End button artwork is missing.");
             // Native original slot zero is the context player, unless flag 0x80000
             // reverses the initial ordering. Role swaps do not change this identity.
             bool initiatorFirst = session.OriginalFirstIsInitiator(actors.PlayerSeat);
@@ -104,7 +102,7 @@ public partial class EncounterScreen : Control
         screen.ApplyBodyVisibility();
         string? prop = OriginalEncounterCatalog.IntroProp(request.EncounterRoom, motion.IntroMotionSlot, Assets.Instance.ReadMember);
         screen.SetProp(prop);
-        screen.AddEndButton(endButtonTexture);
+        screen.AddEndButton();
         screen.AddEncounterControls(context.Styles);
         screen.AddEncounterSubtitles();
         screen.InitializeEncounterAudio(initiator, recipient);
@@ -545,15 +543,10 @@ public partial class EncounterScreen : Control
         SetProp(member);
     }
 
-    private void AddEndButton(Texture2D art)
+    private void AddEndButton()
     {
-        using Image originalArt = art.GetImage();
-        using var disabledArt = (Image)originalArt.Duplicate();
-        disabledArt.AdjustBcs(1f, 1f, 0f);
-
-        float buttonY = FrameSize.Y - EndButtonInset - art.GetHeight();
-        _endButton = new TextureButton { Name = "End", AccessibilityName = "End", TextureNormal = art, TextureDisabled = ImageTexture.CreateFromImage(disabledArt), Position = new Vector2(EndButtonInset, buttonY) };
-        AddChild(_endButton);
+        _endButton = AddIcon(this, "End", "End", "end");
+        _endButton.Position = new Vector2(EndButtonInset, FrameSize.Y - CategoryInset);
         _endButton.Pressed += EndFromPlayer;
         RefreshPlayerEndButton();
 

@@ -17,9 +17,9 @@ namespace AAReborn.Characters.Rendering;
 
 internal static partial class CharacterModel
 {
-    internal const string OrderedUnlitShader = "res://game/shaders/character_ordered_unlit.gdshader";
-    internal const string OrderedUnlitNoDepthShader = "res://game/shaders/character_ordered_unlit_no_depth.gdshader";
-    internal const string OrderedUnlitAdditiveShader = "res://game/shaders/character_ordered_unlit_additive.gdshader";
+    internal const string OrderedUnlitShader = "res://game/shaders/characters/character_ordered_unlit.gdshader";
+    internal const string OrderedUnlitNoDepthShader = "res://game/shaders/characters/character_ordered_unlit_no_depth.gdshader";
+    internal const string OrderedUnlitAdditiveShader = "res://game/shaders/characters/character_ordered_unlit_additive.gdshader";
 
     internal static Color ReadAppearanceColor(ReadOnlySpan<byte> card, int offset) => ReadAppearanceColor(OriginalCardFields.ReadColor(card, offset));
 
@@ -670,7 +670,7 @@ internal static partial class CharacterModel
 
             if (outline is { } edge && native.Color.A == 1f && (edge.Rate > 0 || edge.Limits.X > 0))
             {
-                var pass = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/character_outline.gdshader") };
+                var pass = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/characters/character_outline.gdshader") };
 
                 if (texture is not null && textureCutoff > 0)
                     pass.SetShaderParameter("decal", texture);
@@ -858,7 +858,7 @@ internal static partial class CharacterModel
 
             if (hair)
             {
-                var material = new ShaderMaterial { ResourceName = native.Name, Shader = GD.Load<Shader>("res://game/shaders/character_body_hair.gdshader") };
+                var material = new ShaderMaterial { ResourceName = native.Name, Shader = GD.Load<Shader>("res://game/shaders/characters/character_body_hair.gdshader") };
 
                 if (texture is not null)
                 {
@@ -914,7 +914,7 @@ internal static partial class CharacterModel
             ImageTexture? texture = ModelTexture(reflection.Name, textures);
             // AA2 blend mode 2 uses ZERO / INVSRCCOLOR (0x60b27c, 0x5ddbc5).
             bool multiply = (surface.Flags & SurfaceBlendMask) == SurfaceMultiplyBlend;
-            var material = new ShaderMaterial { ResourceName = native.Name, Shader = GD.Load<Shader>(multiply ? "res://game/shaders/character_reflection_multiply.gdshader" : "res://game/shaders/character_reflection.gdshader") };
+            var material = new ShaderMaterial { ResourceName = native.Name, Shader = GD.Load<Shader>(multiply ? "res://game/shaders/characters/character_reflection_multiply.gdshader" : "res://game/shaders/characters/character_reflection.gdshader") };
 
             if (mask is not null)
                 material.SetShaderParameter("reflection_mask", mask);

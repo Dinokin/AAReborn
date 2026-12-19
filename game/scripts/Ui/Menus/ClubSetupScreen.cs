@@ -1,40 +1,26 @@
 using AAReborn.AssetLoading;
+using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
 using Godot;
 
 namespace AAReborn.Ui.Menus;
 
-public partial class ClubSetupScreen : ClassMenuScreen
+public partial class ClubSetupScreen : ClassSetupScreen
 {
-    private const string InputThemePath = "res://game/themes/class_input_theme.tres";
-    private const int FirstClubRowY = 240;
-    private const int ClubRowHeight = 32;
-    private const int ClubIconX = 392;
-    private const int ClubIconSize = 32;
-    private const int ClubNameX = 424;
-    private const int ClubNameWidth = 256;
-    private const int MaximumClubNameCharacters = 9;
-    private const int CategoryColumns = 2;
-    private const int FirstCategoryX = 688;
-    private const int FirstCategoryY = 248;
-    private const int CategoryColumnSpacing = 96;
-    private const int CategoryRowSpacing = 48;
-    private const int CategoryButtonWidth = 96;
-    private const int CategoryButtonHeight = 40;
-
+    // DEVIATION: allow names up to the save field capacity so longer translated names fit.
+    private const int ClubNameLimit = ClassSaveFile.ClubNameBytes - 1;
     private static readonly string[] DefaultNames = ["Track", "Swimming", "Baseball", "Volley", "Dojo", "Fine arts", "Culture", "Other"];
-
     private static readonly string[] CategoryNames = ["Running", "Swimming", "Outdoor ball game", "Indoor ball game", "Martial arts", "Music", "Japanese culture", "Other"];
-
-    private readonly List<int> _categories = [];
-    private readonly List<Texture2D?> _iconArt = [];
-    private readonly List<TextureRect> _icons = [];
-
-    private readonly List<LineEdit> _names = [];
-    private readonly List<TextureButton> _typeButtons = [];
-    private TextureRect _rowSelection = null!;
-    private int _selectedRow;
-    private TextureRect _typeSelection = null!;
+    private static readonly string[] IconNames = ["track", "swimming", "baseball", "volley", "dojo", "music", "culture", "other"];
+    private readonly Button[] _activities = new Button[CategoryNames.Length];
+    private readonly Club[] _clubs = new Club[DefaultNames.Length];
+    private readonly ColorRect _editor = new() { Name = "Editor", Color = new Color("021738ac"), Visible = false, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
+    private readonly Slot[] _slots = new Slot[DefaultNames.Length];
+    private int _activity;
+    private Button _apply = null!;
+    private Label _count = null!;
+    private int _editing;
+    private LineEdit _name = null!;
 
     public event Action? Confirmed;
     public event Action? NameClicked;
@@ -42,94 +28,158 @@ public partial class ClubSetupScreen : ClassMenuScreen
 
     public override void _Ready()
     {
-        base._Ready();
+        BuildFrame(TextFor("clubs.heading", "Club Setup"), TextFor("title.start_game", "Start Game"), new Vector2(640, 582), true);
+        Done.Pressed += () => Confirmed?.Invoke();
+        // DEVIATION: original edited names and categories inline. Stage both in a dialog so Cancel leaves the slot untouched.
+        AddChild(_editor);
+        _editor.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        Panel form = Card(_editor, TextFor("clubs.edit", "Edit club"), new Rect2(348, 150, 584, 420));
+        UiLayout.Anchor(form, LayoutPreset.Center);
+        form.Name = "Form";
+        string name = TextFor("clubs.name", "Club name");
+        Caption(form, name, new Rect2(22, 66, 131, 44));
+        _count = Caption(form, "", new Rect2(426, 66, 136, 44), 15);
+        _count.HorizontalAlignment = HorizontalAlignment.Right;
+        _name = Field(form, name, new Rect2(156, 66, 270, 44), ClubNameLimit);
+        _name.Name = "ClubName";
+        _name.TextChanged += UpdateCount;
+        _name.TextSubmitted += _ => Apply();
+        Caption(form, TextFor("clubs.activity", "Activity"), new Rect2(22, 115, 540, 30));
+        var group = new ButtonGroup();
+        var activityTheme = new Theme();
 
-        if (MissingAssets)
-            return;
-
-        _rowSelection = GetNode<TextureRect>("RowSelection");
-        _typeSelection = GetNode<TextureRect>("TypeSelection");
-        Theme inputTheme = GD.Load<Theme>(InputThemePath);
-        Texture2D? hoverArt = Assets.Instance.Texture("sp_11_00_02.bmp");
-
-        for (var categoryIndex = 0; categoryIndex < CategoryNames.Length; categoryIndex++)
+        foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
         {
-            var categoryArt = $"sp_11_01_{categoryIndex:00}.tga";
-            Texture2D? categoryTexture = Assets.Instance.Texture(categoryArt);
-            _iconArt.Add(categoryTexture);
-            BuildRow(categoryIndex, inputTheme);
-            BuildTypeButton(categoryIndex, hoverArt);
+            var style = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
+            style.ContentMarginLeft = 12;
+            activityTheme.SetStylebox(state, "Button", style);
         }
 
-        SelectRow(0);
-        GetNode<TextureButton>("Done").Pressed += () => Confirmed?.Invoke();
+        form.Theme = activityTheme;
+
+        for (var index = 0; index < _activities.Length; index++)
+            BuildActivity(form, group, index);
+
+        ActionButton(form, "Cancel", TextFor("common.cancel", "Cancel"), new Rect2(20, 354, 172, 52)).Pressed += CloseEditor;
+        _apply = ActionButton(form, "Apply", TextFor("common.done", "Done"), new Rect2(392, 354, 172, 52));
+        _apply.Pressed += Apply;
+
+        for (var index = 0; index < _clubs.Length; index++)
+        {
+            _clubs[index] = new Club(DefaultNames[index], index);
+            BuildSlot(index);
+            Refresh(index);
+        }
+
+        MoveChild(_editor, -1);
     }
 
-    private void BuildRow(int clubIndex, Theme inputTheme)
+    internal static Texture2D ActivityIcon(int index)
     {
-        int rowY = FirstClubRowY + clubIndex * ClubRowHeight;
-        var icon = new TextureRect { Position = new Vector2(ClubIconX, rowY), Size = new Vector2(ClubIconSize, ClubIconSize), Texture = _iconArt[clubIndex], MouseFilter = MouseFilterEnum.Ignore };
-        GetNode<Control>("Icons").AddChild(icon);
-        _icons.Add(icon);
-        _categories.Add(clubIndex);
+        string id = IconNames[index];
 
-        var nameInput = new LineEdit { Name = $"Club{clubIndex + 1}", Position = new Vector2(ClubNameX, rowY), Size = new Vector2(ClubNameWidth, ClubRowHeight), Theme = inputTheme, ThemeTypeVariation = "ClubName", Text = DefaultNames[clubIndex], MaxLength = MaximumClubNameCharacters, AccessibilityName = $"Club {clubIndex + 1} name", MouseDefaultCursorShape = CursorShape.Arrow };
-        GetNode<Control>("Names").AddChild(nameInput);
-        _names.Add(nameInput);
-        nameInput.GuiInput += OnNameInput;
-        nameInput.FocusEntered += () => SelectRow(clubIndex);
-        nameInput.TextSubmitted += _ => nameInput.ReleaseFocus();
+        return Assets.Instance.Appearance.Icon(id, "clubs") ?? GD.Load<Texture2D>($"res://game/textures/clubs/{id}.svg");
     }
 
-    private void OnNameInput(InputEvent input)
+    private void BuildActivity(Control form, ButtonGroup group, int index)
     {
-        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
-            NameClicked?.Invoke();
+        var button = new Button { Name = $"Activity{index}", Text = TextFor($"clubs.activity.{IconNames[index]}", CategoryNames[index]), Icon = ActivityIcon(index), ExpandIcon = true, Alignment = HorizontalAlignment.Left, ClipText = true, ToggleMode = true, ButtonGroup = group };
+        button.AddThemeConstantOverride("h_separation", 12);
+        button.AddThemeConstantOverride("icon_max_width", 36);
+        button.Pressed += Choose;
+        Place(form, button, new Rect2(22 + index % 2 * 274, 148 + index / 2 * 50, 266, 45));
+        _activities[index] = button;
+
+        void Choose()
+        {
+            _activity = index;
+            CategoryClicked?.Invoke();
+        }
     }
 
-    private void BuildTypeButton(int categoryIndex, Texture2D? hoverArt)
+    private void BuildSlot(int index)
     {
-        int x = FirstCategoryX + categoryIndex % CategoryColumns * CategoryColumnSpacing;
-        int y = FirstCategoryY + categoryIndex / CategoryColumns * CategoryRowSpacing;
-        var button = new TextureButton { Position = new Vector2(x, y), Size = new Vector2(CategoryButtonWidth, CategoryButtonHeight), AccessibilityName = CategoryNames[categoryIndex] };
-        GetNode<Control>("Categories").AddChild(button);
-        _typeButtons.Add(button);
-        button.Pressed += () => SetCategory(categoryIndex);
-
-        var glow = new TextureRect { Texture = hoverArt, Material = Glow, MouseFilter = MouseFilterEnum.Ignore };
-        button.AddChild(glow);
-        ButtonHighlight.Bind(button, glow);
+        var button = new Button { Name = $"Club{index + 1}" };
+        Place(this, button, new Rect2(286 + index % 2 * 360, 200 + index / 2 * 86, 348, 76));
+        UiLayout.Anchor(button, LayoutPreset.Center);
+        var icon = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+        Place(button, icon, new Rect2(14, 15, 46, 46));
+        Label name = Caption(button, "", new Rect2(72, 9, 230, 30), 19);
+        Label activity = Caption(button, "", new Rect2(72, 38, 230, 26), 15);
+        activity.RemoveThemeFontOverride("font");
+        activity.AddThemeColorOverride("font_color", Muted);
+        Caption(button, "✎", new Rect2(310, 0, 30, 76), 21).AddThemeColorOverride("font_color", Primary);
+        button.Pressed += () => Edit(index);
+        _slots[index] = new Slot(button, icon, name, activity);
     }
 
-    private void SelectRow(int clubIndex)
+    private void Refresh(int index)
     {
-        _selectedRow = clubIndex;
-        TextureRect rowSelection = _rowSelection;
-        float x = _rowSelection.Position.X;
-        int rowY = FirstClubRowY + clubIndex * ClubRowHeight;
-        rowSelection.Position = new Vector2(x, rowY);
-        _typeSelection.Position = _typeButtons[_categories[clubIndex]].Position;
+        Slot slot = _slots[index];
+        Club club = _clubs[index];
+        Button activity = _activities[club.Category];
+        slot.Icon.Texture = activity.Icon;
+        slot.Name.Text = club.Name;
+        slot.Activity.Text = activity.Text;
+        slot.Card.AccessibilityName = $"{club.Name} · {activity.Text}";
     }
 
-    private void SetCategory(int categoryIndex)
+    private void Edit(int index)
     {
-        CategoryClicked?.Invoke();
+        NameClicked?.Invoke();
+        _editing = index;
+        Club club = _clubs[index];
+        _activity = club.Category;
+        _activities[_activity].ButtonPressed = true;
+        _name.Text = club.Name;
+        UpdateCount(club.Name);
+        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
+        _editor.Show();
+        _name.GrabFocus();
+        _name.SelectAll();
+    }
 
-        if (_categories[_selectedRow] == categoryIndex)
+    private void UpdateCount(string name)
+    {
+        _apply.Disabled = !UpdateNameCount(_count, name.StripEdges(), ClubNameLimit);
+    }
+
+    private void Apply()
+    {
+        if (_apply.Disabled)
             return;
 
-        _categories[_selectedRow] = categoryIndex;
-        _icons[_selectedRow].Texture = _iconArt[categoryIndex];
-        _typeSelection.Position = _typeButtons[categoryIndex].Position;
+        _clubs[_editing] = new Club(_name.Text.StripEdges(), _activity);
+        Refresh(_editing);
+        CloseEditor();
     }
 
-    public IReadOnlyList<Club> ClubDetails()
+    private void CloseEditor()
     {
-        return _names.Select((nameInput, clubIndex) =>
-        {
-            string clubName = nameInput.Text.StripEdges();
-
-            return new Club(clubName, _categories[clubIndex]);
-        }).ToArray();
+        _editor.Hide();
+        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Inherited;
+        _slots[_editing].Card.GrabFocus();
     }
+
+    public override void _Input(InputEvent input)
+    {
+        // LineEdit consumes Escape before it reaches the dialog.
+        if (!_editor.Visible || !input.IsActionPressed("ui_cancel"))
+            return;
+
+        GetViewport().SetInputAsHandled();
+        CloseEditor();
+    }
+
+    public override void Back()
+    {
+        if (_editor.Visible)
+            CloseEditor();
+        else
+            base.Back();
+    }
+
+    public IReadOnlyList<Club> ClubDetails() => _clubs;
+
+    private readonly record struct Slot(Button Card, TextureRect Icon, Label Name, Label Activity);
 }

@@ -5,8 +5,6 @@ namespace AAReborn.Characters.Rendering;
 
 internal static class CharacterCardImages
 {
-    internal static Texture2D? CoverTexture(RosterMember member) => member.NativeCard is { } bytes ? PngTexture(bytes) : null;
-
     internal static ImageTexture? PortraitTexture(string encoded)
     {
         if (encoded.Length == 0)
@@ -17,7 +15,7 @@ internal static class CharacterCardImages
         return PngTexture(portraitBytes);
     }
 
-    private static ImageTexture? PngTexture(byte[] bytes)
+    internal static ImageTexture? PngTexture(byte[] bytes)
     {
         if (!RosterCard.IsBoundedPng(bytes, int.MaxValue))
             return null;

@@ -8,6 +8,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal partial class CharacterConversationAnimation : Node
 {
+    private const int PreviewBreathingPeriodMilliseconds = 4000;
     private const int MinimumBreathingPeriodMilliseconds = 3000;
     private const int BreathingPeriodRange = 2001;
     private const int MillisecondsPerSecond = 1000;
@@ -31,10 +32,11 @@ internal partial class CharacterConversationAnimation : Node
     private double _breathingClockMilliseconds;
     private int _breathingPeriodMilliseconds;
     private CondomPackage? _condomPackage;
-    private bool _editorAnimation;
     private CharacterConversationFace? _face;
+    private Transform3D _fixedSpine;
     private Transform3D _headAdjustment = Transform3D.Identity;
     private Transform3D _initialNeckInverse;
+    private PlaybackMode _mode;
     private Node3D _model = null!;
     private int _neck;
     private Dictionary<string, Transform3D>? _packageLocals;
@@ -69,21 +71,26 @@ internal partial class CharacterConversationAnimation : Node
             _physics = rig.Physics,
             _face = face,
             _appliedClip = playback.Clip,
-            _editorAnimation = playback.Editor
+            _mode = playback.Mode
         };
 
         if (playback.Previous is { } previous)
         {
             animation.KeepBreathingPhase(previous);
         }
-        else if (!playback.Editor)
+        else if (playback.Mode == PlaybackMode.FixedPreview)
+        {
+            animation._breathingPeriodMilliseconds = PreviewBreathingPeriodMilliseconds;
+            animation._breathingClockMilliseconds = Time.GetTicksMsec() % PreviewBreathingPeriodMilliseconds;
+        }
+        else if (playback.Mode == PlaybackMode.Conversation)
         {
             // Conversation setup 0x4498D4 draws the period and initial clock independently.
             animation._breathingPeriodMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
             animation._breathingClockMilliseconds = MinimumBreathingPeriodMilliseconds + CampusRandom.Draw() % BreathingPeriodRange;
         }
 
-        if (!playback.Editor && rig.Physics.Cloth is { } cloth)
+        if (playback.Mode == PlaybackMode.Conversation && rig.Physics.Cloth is { } cloth)
             cloth.HoldFront = !WritesFrontSkirt(animation.CurrentClip);
 
         model.AddChild(animation);
@@ -101,7 +108,7 @@ internal partial class CharacterConversationAnimation : Node
     internal void SelectClip(int clip, bool restorePhotoPose = false, float? frame = null)
     {
         _skirtTimeline?.SelectClip(clip, PhotoJoints is not null);
-        bool changed = _timeline.SelectClip(clip, _editorAnimation);
+        bool changed = _timeline.SelectClip(clip, _mode == PlaybackMode.Editor);
 
         if (changed)
             _model.SetMeta("preview_clip", clip);
@@ -112,7 +119,7 @@ internal partial class CharacterConversationAnimation : Node
             _skirtTimeline?.Seek(position);
         }
 
-        if (restorePhotoPose || (changed && _editorAnimation))
+        if (restorePhotoPose || (changed && _mode == PlaybackMode.Editor))
             AdvancePose(0, false, restorePhotoPose);
     }
 
@@ -164,16 +171,29 @@ internal partial class CharacterConversationAnimation : Node
             _photoOverrides.Clear();
         }
 
-        if (PhotoJoints is null)
+        if (_mode != PlaybackMode.FixedPreview && PhotoJoints is null)
         {
             _timeline.Advance(delta);
             _skirtTimeline?.Advance(delta);
         }
 
-        _pose.Sample(version, _timeline);
+        bool rigChanged = _rigVersion != version;
 
-        if (_rigVersion != version)
+        if (_mode != PlaybackMode.FixedPreview || rigChanged)
+            _pose.Sample(version, _timeline);
+
+        if (rigChanged)
+        {
             BindBones(version);
+
+            if (_mode == PlaybackMode.FixedPreview && _spine >= 0)
+                _fixedSpine = _pose.Local(BreathingSpineBone) ?? _rig.GetBoneRest(_spine);
+        }
+        else if (_mode == PlaybackMode.FixedPreview && _spine >= 0)
+        {
+            // Only the spine changes on a held frame. Start each breath from its authored position.
+            _pose.SetLocal(BreathingSpineBone, _fixedSpine);
+        }
 
         if (PhotoJoints is not null)
             foreach ((string bone, Transform3D adjustment) in PhotoJoints)
@@ -195,7 +215,7 @@ internal partial class CharacterConversationAnimation : Node
             }
 
         // DEVIATION: AA2Edit breathes in most poses. Creator holds the pose steady for editing.
-        if (!_editorAnimation)
+        if (_mode != PlaybackMode.Editor)
             ApplyBreathing(delta);
 
         _face?.ConstrainNeck(_pose, delta);
@@ -203,7 +223,7 @@ internal partial class CharacterConversationAnimation : Node
 
         if (rebuildPhysics || _appliedClip != _timeline.CurrentClip)
         {
-            if (!_editorAnimation && _physics.Cloth is { } cloth)
+            if (_mode == PlaybackMode.Conversation && _physics.Cloth is { } cloth)
                 cloth.HoldFront = !WritesFrontSkirt(_timeline.CurrentClip);
 
             _physics.RebuildForPose(ResetPose);
@@ -219,8 +239,12 @@ internal partial class CharacterConversationAnimation : Node
         UpdateCondomPackage();
 
         _appliedClip = _timeline.CurrentClip;
-        _model.SetMeta(AnimationClipKey, _timeline.CurrentClip);
-        _model.SetMeta(AnimationFrameKey, _timeline.Frame);
+
+        if (_mode != PlaybackMode.FixedPreview || rigChanged)
+        {
+            _model.SetMeta(AnimationClipKey, _timeline.CurrentClip);
+            _model.SetMeta(AnimationFrameKey, _timeline.Frame);
+        }
     }
 
     private void ResetPose()
@@ -360,7 +384,7 @@ internal partial class CharacterConversationAnimation : Node
     {
         int clip = _timeline.CurrentClip;
 
-        if (SuppressesBreathing(clip) || _pose.Frame("Null_kao") is not { } reference)
+        if ((_mode == PlaybackMode.Conversation && SuppressesBreathing(clip)) || _pose.Frame("Null_kao") is not { } reference)
             return;
 
         if (_spine < 0 || !_model.IsInsideTree() || _model.GetViewport().GetCamera3D() is not { } camera)
@@ -371,7 +395,7 @@ internal partial class CharacterConversationAnimation : Node
 
         Vector3 worldReference = _model.ToGlobal(reference.Origin);
         float distance = camera.GlobalPosition.DistanceTo(worldReference);
-        float breathingYOffset = BreathingOffset(clip, _breathingClockMilliseconds, _breathingPeriodMilliseconds, distance);
+        float breathingYOffset = BreathingOffset(_breathingClockMilliseconds, _breathingPeriodMilliseconds, distance);
         Transform3D spine = _pose.Local(BreathingSpineBone) ?? _rig.GetBoneRest(_spine);
         // Native row-vector G=A*(L*P) becomes parent*local*extra in Godot.
         // Apply the extra local Y translation through the authored local basis.
@@ -384,6 +408,11 @@ internal partial class CharacterConversationAnimation : Node
         if (SuppressesBreathing(clip) || periodMilliseconds <= 0)
             return 0;
 
+        return BreathingOffset(clockMilliseconds, periodMilliseconds, distance);
+    }
+
+    private static float BreathingOffset(double clockMilliseconds, int periodMilliseconds, float distance)
+    {
         // Literal binary32 constants at 0x73650C, 0x736848, 0x736410 and 0x7364A8.
         float distanceWeight = (distance - BreathingNearDistance) * (1f / BreathingDistanceRange);
         float amplitude = BreathingAmplitude * Mathf.Clamp(distanceWeight, 0, 1);
@@ -414,7 +443,14 @@ internal partial class CharacterConversationAnimation : Node
 
     internal sealed record PoseRig(CharacterRig Body, Node3D[] Attachments, Transform3D InitialNeck, CharacterPhysics Physics);
 
-    internal sealed record Playback(byte[] Motion, int Clip, CharacterModel.ConversationPose Pose, bool Editor = false)
+    internal enum PlaybackMode
+    {
+        Conversation,
+        Editor,
+        FixedPreview
+    }
+
+    internal sealed record Playback(byte[] Motion, int Clip, CharacterModel.ConversationPose Pose, PlaybackMode Mode = PlaybackMode.Conversation)
     {
         internal CharacterConversationAnimation? Previous { get; init; }
     }

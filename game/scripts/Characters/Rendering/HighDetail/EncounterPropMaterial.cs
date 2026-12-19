@@ -36,7 +36,7 @@ internal static class EncounterPropMaterial
             _ => native.Color.A != 1 || (surface.Flags & NoDepthFlag) != 0 ? "_transparent_no_depth" : ""
         };
 
-        var shaderPath = $"res://game/shaders/encounter_prop{suffix}.gdshader";
+        var shaderPath = $"res://game/shaders/characters/encounter_prop{suffix}.gdshader";
         var material = new ShaderMaterial { ResourceName = native.Name, Shader = GD.Load<Shader>(shaderPath) };
 
         if (texture is not null)

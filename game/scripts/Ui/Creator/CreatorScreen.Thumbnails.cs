@@ -17,7 +17,6 @@ public partial class CreatorScreen
     private readonly List<ThumbnailPriority> _pendingThumbnails = [];
     private readonly Dictionary<string, PropertyScrollState> _propertyScrollStates = [];
     private readonly HashSet<Button> _thumbnailButtons = [];
-    private readonly Dictionary<(string Kind, string Pack, string Member), string> _thumbnailChecksums = [];
     private readonly HashSet<ScrollContainer> _thumbnailScrolls = [];
     private string? _builtPropertyPage;
     private bool _restoringPropertyScroll;
@@ -37,7 +36,6 @@ public partial class CreatorScreen
         _thumbnailWorker = null;
         ClearCatalogThumbnails();
         _thumbnailCache.ClearMemory();
-        _thumbnailChecksums.Clear();
     }
 
     private void ScheduleCatalogThumbnails()
@@ -124,7 +122,7 @@ public partial class CreatorScreen
             if (thumbnail.Button.Icon is not null)
                 continue;
 
-            if (_thumbnailCache.ReadMemory(thumbnail.CacheKey, _thumbnailChecksums) is { } resident)
+            if (_thumbnailCache.ReadMemory(thumbnail.CacheKey) is { } resident)
                 thumbnail.Display(resident);
             else
                 _pendingThumbnails.Add(new ThumbnailPriority(thumbnail, visible, Math.Abs(buttonBounds.GetCenter().Y - scroll.CenterY)));
@@ -183,11 +181,8 @@ public partial class CreatorScreen
             return true;
         }
 
-        foreach (CreatorAssetDependency dependency in thumbnailResult.Dependencies)
-            _thumbnailChecksums[(dependency.Kind, dependency.Pack, dependency.Member)] = dependency.Checksum;
-
         var texture = ImageTexture.CreateFromImage(image!);
-        _thumbnailCache.Remember(request.CacheKey, texture, thumbnailResult.Dependencies);
+        _thumbnailCache.Remember(request.CacheKey, texture);
 
         foreach (ThumbnailPriority priority in _pendingThumbnails)
         {

@@ -1,128 +1,188 @@
-using System.Globalization;
+﻿using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using Godot;
+using static AAReborn.Ui.Menus.ClassSetupScreen;
+using static AAReborn.Ui.Menus.RosterBars;
 
 namespace AAReborn.Ui.Menus;
 
 public partial class RosterScreen
 {
-    private const int IndividualMainCounterCount = 5;
-    private const int IndividualGradeCount = 3;
-    private const int ValidIndividualGradeCount = 6;
-    private const int FirstVolumeCounter = 6;
-    private const int IndividualCounterX = 784;
-    private const int IndividualSecondaryCounterX = 1016;
-    private const int IndividualCounterTop = 136;
-    private const int RecordRowStep = 43;
-    private const int GradeTop = 179;
-    private const int GradeX = 937;
-    private const int GradeWidth = 112;
-    private const int RecordLineHeight = 24;
-    private const int PartnersTop = 351;
-    private const int ItemsTop = 480;
-    private const int RecordTextX = 600;
-    private const int RecordTextWidth = 433;
-    private const int PartnerFontSize = 16;
-    private const int RecordNotesFontSize = 15;
-    private const int MaximumNotesLines = 4;
-    private const int PairCounterX = 810;
-    private const float RecordModalOpacity = .55f;
-    private const int RankingButtonLeft = 664;
-    private const int RankingButtonStep = 72;
-    private const int RankingButtonTop = 552;
-    private const int FirstRankingButtonArt = 4;
-    private const int RankingRowsPerColumn = 15;
-    private const int RankingColumnStep = 560;
-    private const int RankingTop = 120;
-    private const int RankingRowStep = 32;
-    private const int RankingNameInset = 154;
-    private const int RankingNameWidth = 280;
-    private const int RankingNameFontSize = 25;
-    private const int RankingBarInset = 441;
-    private const int RankingBarTopInset = 2;
-    private const int RankingBarWidth = 182;
-    private const int RankingBarHeight = 28;
-    private const int CounterWidth = 70;
-    private const int CounterFontSize = 20;
-    private const int CounterUnitLeftInset = 2;
-    private const int CounterUnitTopInset = 3;
-    private const int CounterUnitWidth = 20;
-    private const int CounterUnitFontSize = 13;
-    private static readonly Vector2 RecordFrameSize = new(1280, 720);
-    private static readonly Vector2 RankingBoardSize = new(1280, 656);
-    private static readonly Vector2 RankingButtonSize = new(48, 48);
+    private const int FormerPartnerOpinion = 14;
+    private const int SharedPartnerOpinion = 29;
 
-    private static readonly Rect2 RosterOpinionBounds = new(82, 5, 125, 30);
+    private const int OpinionWidth = 116;
+    private const int OpinionPadding = 5;
+    private const int OpinionFontSize = 13;
+    private const int DetailWidth = 564;
+    private const int DetailHeight = 36;
+    private const int ColumnGap = 24;
 
-    private static readonly Rect2 RosterLoverBounds = new(57, 9, 22, 22);
+    private static readonly string[] RecordNames = ["Opinions", "Individual stats", "Pair stats", "Rankings"];
+    private static readonly string[] RecordIcons = ["book", "person", "pair", "crown"];
 
-    private static readonly Rect2 IndividualRecordBounds = new(209, 99, 862, 522);
+    private static readonly string[] OpinionNames =
+    [
+        "TOGETHER FOREVER",
+        "I'll get you",
+        "Unforgivable!",
+        "Cheater!",
+        "I hate that I...",
+        "The lowest trash...",
+        "Gone too far...",
+        "What shall I do next",
+        "Haven't spoken to",
+        "Don't know",
+        "Who?",
+        "No interest",
+        "I'm curious!",
+        "Wanna get back together",
+        "Former BF/GF",
+        "Let's get married",
+        "Mai waifu",
+        "Lover, for now.",
+        "I want to break up",
+        "Overflowing love!",
+        "Angel",
+        "Like, but can't say it",
+        "One-sided love...",
+        "No doubt it's love!",
+        "I think I like them...",
+        "Shameless!",
+        "Hate but love",
+        "Best friend",
+        "Good buddies",
+        "Hole brothers/rod sisters",
+        "Friend",
+        "Sex friend",
+        "Closer than friends, not quite lovers",
+        "Normalfags go die",
+        "Love rivals",
+        "Classmate",
+        "Piece of shit...",
+        "Fated enemies",
+        "You should die...",
+        "10000 deaths not enough",
+        "Love but hate",
+        "Physically impossible",
+        "Don't want to get involved",
+        "Not good with these types",
+        "Homeroom teacher",
+        "Incompetent teacher",
+        "Ideal teacher",
+        "Teacher I've longed for",
+        "Normal student",
+        "Problem student",
+        "Favorite student",
+        "Special student",
+        "Forbidden relationship",
+        "Secret relationship",
+        "Makes my heart throb",
+        "Really pisses me off",
+        "(´・ω・`)",
+        "Really wanna fuck",
+        "Slut",
+        "Lewd promise",
+        "Good chemistry"
+    ];
 
-    private static readonly Rect2 IndividualCoverBounds = new(310, 142, 200, 300);
+    private static readonly NodePath SeatPosition = new("position");
 
-    private static readonly Rect2 IndividualNotesBounds = new(244, 482, 330, 100);
+    private static readonly string[] GradeNames = ["F", "E", "D", "C", "B", "A"];
+    private static readonly string[] ClubResults = ["Eliminated in 1st round", "Eliminated in 2nd round", "Best 8", "Best 4", "Runner-up", "Champion"];
+    private static readonly string[] Compatibility = ["Difficult", "Normal", "Good", "Great", "Perfect"];
+    private static readonly string[] PersonalLabels = ["Partner count", "Sexual partners count", "Rejected count", "Victory count", "Winning over someone count", "Classes skipped"];
+    private static readonly string[] GradeLabels = ["Academy grade", "Sport grade", "Club grade"];
+    private static readonly string[] PartnerLabels = ["First sexual partner", "First anal partner", "Latest sexual partner"];
+    private static readonly string[] ItemLabels = ["Lover’s item", "Friend’s item", "Sexual item"];
+    private static readonly string[] PairLabels = ["Total sex", "Vaginal sex", "Anal sex", "Condom used", "Climax", "Simultaneous climax", "Total cum", "Cum in vagina", "Cum in anal", "Cum swallowed"];
 
-    private static readonly Rect2 PairRecordBounds = new(418, 99, 444, 520);
-
-    private static readonly Rect2 FirstPairCoverBounds = new(453, 130, 145, 218);
-
-    private static readonly Rect2 SecondPairCoverBounds = new(453, 370, 145, 218);
-
-    private static readonly Rect2 PairCompatibilityBounds = new(728, 136, 112, 24);
-
-    private static readonly Rect2 RecordHeaderBounds = new(0, 0, 1280, 64);
-
-    private static readonly Rect2 RankingBackgroundBounds = new(0, 0, 1280, 720);
-
-    private static readonly Rect2 RankingTitleBounds = new(928, 472, 208, 144);
-
-    private static readonly string[] RecordNames = ["Book", "Individual stats", "Pair stats", "Ranking"];
-    private static readonly string[] RecordArt = ["21", "19", "18", "17"];
-    private static readonly int[] RecordButtonX = [926, 1008, 1080, 1152];
-    private static readonly string[] RankingNames = ["Wisdom", "Strength", "Popularity"];
     private readonly Dictionary<int, int?[]> _opinionsBySubject = [];
     private readonly List<TextureButton> _recordButtons = [];
+    private Label _firstPick = null!;
+    private Vector2[] _rankSlots = [];
     private Control? _rankingBoard;
     private RankingCategory _rankingCategory;
     private int[] _rankingOrder = [];
-    private Control? _rankingRows;
+    private ShaderMaterial _recordActive = null!;
+    private Control? _recordFocus;
     private Control? _recordModal;
     private RecordMode _recordMode;
+    private ShaderMaterial _recordNormal = null!;
     private int _recordSubjectSeat = -1;
+    private Tween? _seatMotion;
     private bool _statueRoster;
 
     private void AddRecordButtons()
     {
-        for (var modeIndex = 0; modeIndex < RecordNames.Length; modeIndex++)
+        GetNode<Label>("Heading").Size = new Vector2(415, HeaderHeight);
+        _recordNormal = FooterFill(Assets.Instance.Appearance.Primary);
+        _recordActive = FooterFill(Assets.Instance.Appearance.Primary);
+        _firstPick = _bars.RoomLabel(GetNode<Control>("Seats"), "FirstPick", new Rect2(0, 0, 27, 27), 17);
+        _firstPick.AddThemeStyleboxOverride("normal", BadgeStyle(new Color("b26800")));
+        _firstPick.Text = "1";
+        _firstPick.Hide();
+        const int step = FooterButtonWidth + ButtonGap;
+        int left = (1280 - RecordNames.Length * step + ButtonGap) / 2;
+
+        foreach (RecordMode mode in Enum.GetValues<RecordMode>())
         {
-            var mode = (RecordMode)modeIndex;
-            string recordButtonName = RecordNames[modeIndex];
-            var recordButtonArt = $"sp_07_01_{RecordArt[modeIndex]}.tga";
-            TextureButton button = AddFooterButton(recordButtonName, recordButtonArt, RecordButtonX[modeIndex]);
-            button.Disabled = mode == RecordMode.Book;
+            var button = new TextureButton { Name = mode.ToString(), IgnoreTextureSize = true };
+            AddChild(button);
+            _bars.SetupFooter(button, left);
             button.Pressed += () => SetRecordMode(mode);
             _recordButtons.Add(button);
+            left += step;
+        }
+    }
+
+    private static string RecordName(RecordMode mode) => RoomText($"records.{mode}", RecordNames[(int)mode]);
+
+    private void RefreshRecordBar()
+    {
+        UiAppearance appearance = Assets.Instance.Appearance;
+        _bars.Refresh(RecordName(_recordMode));
+        ApplyFillColors(_recordNormal, appearance.Primary);
+        ApplyFillColors(_recordActive, appearance.Primary, true);
+
+        for (var index = 0; index < _recordButtons.Count; index++)
+        {
+            TextureButton button = _recordButtons[index];
+            button.AccessibilityName = RecordName((RecordMode)index);
+            button.GetNode<Label>("Caption").Text = button.AccessibilityName;
+            button.GetNode<TextureRect>("Icon").Texture = Icon(RecordIcons[index], "roster");
+            button.GetNode<ColorRect>("Fill").Material = index == (int)_recordMode ? _recordActive : _recordNormal;
+        }
+
+        bool showClubs = _recordMode is RecordMode.Individual or RecordMode.Pair;
+
+        for (var index = 0; index < _roomSeats.Count; index++)
+        {
+            RoomSeat seat = _roomSeats[index];
+            seat.Club.Visible = seat.Rule.Visible = showClubs && _draft!.Roster.ContainsKey(index);
         }
     }
 
     private void SetRecordMode(RecordMode mode)
     {
-        if (_recordModal is not null || mode == _recordMode)
+        if (_recordModal is not null)
             return;
+
+        if (mode == _recordMode)
+        {
+            if (mode == RecordMode.Pair && _recordSubjectSeat >= 0)
+                ClearRecordSelection();
+
+            return;
+        }
 
         ClearRecordSelection();
         _recordMode = mode;
-
-        for (var buttonIndex = 0; buttonIndex < _recordButtons.Count; buttonIndex++)
-        {
-            _recordButtons[buttonIndex].Disabled = buttonIndex == (int)mode;
-            RefreshButtonArt(_recordButtons[buttonIndex]);
-        }
+        RefreshRecordBar();
 
         if (mode == RecordMode.Ranking)
         {
@@ -130,16 +190,25 @@ public partial class RosterScreen
         }
         else
         {
-            RemoveRecordView(ref _rankingRows);
-            RemoveRecordView(ref _rankingBoard);
+            if (_rankingBoard is not null)
+                HideRanking();
+
+            if (mode == RecordMode.Book)
+                SelectPlayerOpinions();
         }
 
         CardSelected?.Invoke();
     }
 
+    private void SelectPlayerOpinions()
+    {
+        if (_draft?.PlayerSeat is { } player && _draft.Roster.ContainsKey(player))
+            SelectRecordSubject(player);
+    }
+
     private void SelectRecordSeat(int seat)
     {
-        if (_recordModal is not null || _recordMode == RecordMode.Ranking || _draft is null || !_draft.Roster.TryGetValue(seat, out RosterMember? member))
+        if (_recordModal is not null || _draft is null || !_draft.Roster.TryGetValue(seat, out RosterMember? member))
             return;
 
         switch (_recordMode)
@@ -152,22 +221,20 @@ public partial class RosterScreen
                 if (_recordSubjectSeat == seat)
                     return;
 
-                ShowSelectedPair(seat, member);
+                int owner = _recordSubjectSeat;
+                ClearRecordSelection();
+                ShowPair(owner, seat);
 
                 break;
             case RecordMode.Pair:
-                SelectRecordSubject(seat);
-
-                break;
             case RecordMode.Book:
                 SelectRecordSubject(seat);
-                ShowOpinions(seat);
 
                 break;
             case RecordMode.Ranking:
                 return;
             default:
-                throw new ArgumentOutOfRangeException(nameof(_recordMode), _recordMode, null);
+                throw new ArgumentOutOfRangeException(nameof(_recordMode));
         }
 
         SeatClicked?.Invoke();
@@ -177,29 +244,36 @@ public partial class RosterScreen
     {
         ClearRecordSelection();
         _recordSubjectSeat = seat;
-        _seats[seat].Selection.Show();
-    }
+        RoomSeat selected = _roomSeats[seat];
+        selected.Selection.Show();
 
-    private void ShowSelectedPair(int seat, RosterMember member)
-    {
-        int ownerSeat = _recordSubjectSeat;
-        ClearRecordSelection();
-        RosterMember ownerMember = _draft!.Roster[ownerSeat];
-        ShowPair(ownerSeat, seat, ownerMember, member);
+        if (_recordMode == RecordMode.Book)
+        {
+            ShowOpinions(seat);
+        }
+        else
+        {
+            _firstPick.Position = selected.Home + new Vector2(4, 4);
+            _firstPick.MoveToFront();
+            _firstPick.Show();
+        }
     }
 
     private void ClearRecordSelection()
     {
-        if (_recordSubjectSeat >= 0)
-            _seats[_recordSubjectSeat].Selection.Hide();
+        if (_recordSubjectSeat < 0)
+            return;
 
+        _roomSeats[_recordSubjectSeat].Selection.Hide();
         _recordSubjectSeat = -1;
+        _firstPick.Hide();
 
-        foreach (Seat seat in _seats)
-        {
-            seat.Button.GetNodeOrNull<TextureRect>("Opinion")?.Hide();
-            seat.Button.GetNodeOrNull<TextureRect>("Lover")?.Hide();
-        }
+        if (_recordMode == RecordMode.Book)
+            foreach (RoomSeat seat in _roomSeats)
+            {
+                seat.Opinion?.Hide();
+                seat.Lover?.Hide();
+            }
     }
 
     private void ShowOpinions(int subject)
@@ -208,183 +282,337 @@ public partial class RosterScreen
 
         if (!_opinionsBySubject.TryGetValue(subject, out int?[]? opinions))
         {
-            opinions = Enumerable.Range(0, _seats.Count).Select(ownerSeat => social.RosterOpinion(ownerSeat, subject)).ToArray();
+            opinions = new int?[_roomSeats.Count];
+
+            for (var owner = 0; owner < opinions.Length; owner++)
+                opinions[owner] = social.RosterOpinion(owner, subject);
+
             _opinionsBySubject.Add(subject, opinions);
         }
 
-        for (var ownerSeat = 0; ownerSeat < opinions.Length; ownerSeat++)
-        {
-            if (opinions[ownerSeat] is { } opinion)
-                SetSeatStatusArt(ownerSeat, "Opinion", $"sp_09_04_{opinion:00}.tga", RosterOpinionBounds);
+        Dictionary<int, RosterMember> roster = _draft!.Roster;
+        var subjectGender = (CardGender)roster[subject].Gender;
 
-            // The controlled seat can have a lover marker even though its opinion bubble is hidden.
-            if (social.HasLover(ownerSeat, subject))
-                SetSeatStatusArt(ownerSeat, "Lover", "sp_09_02_03.tga", RosterLoverBounds);
+        for (var owner = 0; owner < opinions.Length; owner++)
+        {
+            RoomSeat seat = _roomSeats[owner];
+
+            if (!roster.TryGetValue(owner, out RosterMember? member))
+                continue;
+
+            bool lover = social.HasLover(owner, subject);
+
+            if (opinions[owner] is { } index)
+            {
+                seat.Opinion ??= MakeBubble(seat.Button);
+                Label bubble = seat.Opinion;
+                CardGender? partnerGender = index == SharedPartnerOpinion ? (CardGender?)social.SharedPartnerGender(owner, subject) : null;
+                bubble.Text = OpinionText(index, (CardGender)member.Gender, subjectGender, partnerGender);
+                OpinionPalette palette = OpinionColors(index);
+                ((StyleBoxFlat)bubble.GetThemeStylebox("normal")).BgColor = palette.Fill;
+                bubble.AddThemeColorOverride("font_color", palette.Ink);
+                bool wrapped = _bars.Lettering.GetStringSize(bubble.Text, fontSize: OpinionFontSize).X > OpinionWidth - OpinionPadding * 2;
+                bubble.AddThemeFontSizeOverride("font_size", wrapped ? 12 : OpinionFontSize);
+
+                if (wrapped && bubble.GetLineCount() > bubble.MaxLinesVisible)
+                    bubble.AddThemeFontSizeOverride("font_size", 11);
+
+                bubble.Show();
+            }
+
+            if (lover)
+            {
+                if (seat.Lover is null)
+                {
+                    seat.Lover = new TextureRect { Name = "Lover", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+                    Place(seat.Button, seat.Lover, new Rect2(0, 0, 34, 34));
+                }
+
+                seat.Lover.Texture = Icon("lover", "roster");
+                seat.Lover.Show();
+            }
         }
     }
 
-    private void SetSeatStatusArt(int seat, string name, string file, Rect2 bounds)
+    private static string OpinionText(int index, CardGender owner, CardGender subject, CardGender? partner)
     {
-        TextureButton button = _seats[seat].Button;
-        TextureRect? image = button.GetNodeOrNull<TextureRect>(name);
-
-        if (image is null)
+        return index switch
         {
-            Control statusParent = button;
-            Texture2D? statusTexture = Assets.Instance.Texture(file);
-            image = AddRecordImage(statusParent, statusTexture, bounds);
-            image.Name = name;
-        }
-        else
-        {
-            image.Texture = Assets.Instance.Texture(file);
-        }
-
-        image.Show();
+            FormerPartnerOpinion => subject switch
+            {
+                CardGender.Male => RoomText("opinion.14.male", "Former BF"),
+                CardGender.Female => RoomText("opinion.14.female", "Former GF"),
+                _ => throw new ArgumentOutOfRangeException(nameof(subject))
+            },
+            SharedPartnerOpinion => partner switch
+            {
+                CardGender.Male when owner != subject => RoomText("opinion.29.rodSiblings", "Rod siblings"),
+                CardGender.Female when owner != subject => RoomText("opinion.29.holeSiblings", "Hole siblings"),
+                CardGender.Male when owner == CardGender.Male => RoomText("opinion.29.rodBrothers", "Rod brothers"),
+                CardGender.Female when owner == CardGender.Female => RoomText("opinion.29.holeSisters", "Hole sisters"),
+                CardGender.Male => RoomText("opinion.29.female", "Rod sisters"),
+                CardGender.Female => RoomText("opinion.29.male", "Hole brothers"),
+                null => RoomText("opinion.29", OpinionNames[index]),
+                _ => throw new ArgumentOutOfRangeException(nameof(partner))
+            },
+            _ => RoomText($"opinion.{index}", OpinionNames[index])
+        };
     }
 
-    private MemberProgress? SavedMember(int seat) => _draft?.ProgressForSeat(seat);
+    private static OpinionPalette OpinionColors(int index)
+    {
+        return index switch
+        {
+            >= 0 and <= 3 => new OpinionPalette(new Color("ff0000"), Colors.White),
+            >= 4 and <= 7 => new OpinionPalette(new Color("d5acff"), Colors.Black),
+            >= 8 and <= 11 => new OpinionPalette(Colors.White, Colors.Black),
+            12 or 14 or >= 28 and <= 35 => new OpinionPalette(new Color("ccffcc"), Colors.Black),
+            13 or >= 16 and <= 18 or >= 20 and <= 26 or 59 or 60 => new OpinionPalette(new Color("ffb5da"), Colors.Black),
+            15 or 19 => new OpinionPalette(new Color("ed0fed"), Colors.White),
+            27 => new OpinionPalette(new Color("00b158"), Colors.White),
+            36 => new OpinionPalette(new Color("3333ff"), Colors.White),
+            >= 37 and <= 43 or 58 => new OpinionPalette(new Color("ccffff"), Colors.Black),
+            >= 44 and <= 51 => new OpinionPalette(new Color("ffff99"), Colors.Black),
+            52 or 53 => new OpinionPalette(new Color("f09102"), Colors.White),
+            >= 54 and <= 57 => new OpinionPalette(new Color("fcd726"), Colors.Black),
+            _ => throw new ArgumentOutOfRangeException(nameof(index))
+        };
+    }
+
+    private Label MakeBubble(Button button)
+    {
+        Label bubble = _bars.RoomLabel(button, "Opinion", new Rect2(90, 60, OpinionWidth, 32), OpinionFontSize);
+        StyleBoxFlat style = Box(Colors.White, 13, new Color("183458a0"));
+        style.SetBorderWidthAll(1);
+        style.ContentMarginLeft = style.ContentMarginRight = OpinionPadding;
+        style.ContentMarginTop = style.ContentMarginBottom = 0;
+        bubble.AddThemeStyleboxOverride("normal", style);
+        bubble.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        bubble.AddThemeConstantOverride("line_spacing", -4);
+        bubble.MaxLinesVisible = 2;
+        Dot(new Rect2(-6, 2, 8, 8));
+        Dot(new Rect2(-12, -3, 5, 5));
+
+        return bubble;
+
+        void Dot(Rect2 bounds)
+        {
+            var dot = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+            dot.AddThemeStyleboxOverride("panel", style);
+            Place(bubble, dot, bounds);
+        }
+    }
 
     private void ShowIndividual(int seat, RosterMember member)
     {
-        Control view = OpenRecordModal("IndividualRecord", "sp_13_01_00.bmp", "sp_13_01_01.bmp", IndividualRecordBounds);
-        Texture2D? coverTexture = CharacterCardImages.CoverTexture(member);
-        AddRecordImage(view, coverTexture, IndividualCoverBounds);
-        IndividualRecord individualRecord = GameSession.Instance.Social.ReadIndividualRecord(seat, member, SavedMember(seat));
+        IndividualRecord record = GameSession.Instance.Social.ReadIndividualRecord(seat, member, _draft!.ProgressForSeat(seat));
+        VBoxContainer rows = OpenRecordModal("IndividualRecord", member);
+        var summary = new HBoxContainer();
+        summary.AddThemeConstantOverride("separation", ColumnGap);
+        rows.AddChild(summary);
+        var personal = new VBoxContainer();
+        var grades = new VBoxContainer();
+        personal.AddThemeConstantOverride("separation", 0);
+        grades.AddThemeConstantOverride("separation", 0);
+        summary.AddChild(personal);
+        summary.AddChild(grades);
+        int attendance = record.Counters.Length - 1;
 
-        for (var counterIndex = 0; counterIndex < IndividualMainCounterCount; counterIndex++)
+        for (var index = 0; index < attendance; index++)
+            AddDetail(personal, RoomText($"personal.{index}", PersonalLabels[index]), record.Counters[index].ToString(CultureInfo.InvariantCulture), DetailColumn.Personal);
+
+        AddDetail(grades, RoomText($"personal.{attendance}", PersonalLabels[attendance]), record.Counters[attendance].ToString(CultureInfo.InvariantCulture), DetailColumn.Grades);
+
+        for (var index = 0; index < record.Grades.Length; index++)
         {
-            int counterY = IndividualCounterTop + counterIndex * RecordRowStep;
-            AddCounter(view, IndividualCounterX, counterY, individualRecord.Counters[counterIndex]);
+            int grade = record.Grades[index];
+
+            string result = grade switch
+            {
+                < 0 or >= 6 => "—",
+                _ when index == 2 => RoomText($"clubResult.{grade}", ClubResults[grade]),
+                _ => RoomText($"grade.{grade}", GradeNames[grade])
+            };
+
+            AddDetail(grades, RoomText($"grades.{index}", GradeLabels[index]), result, DetailColumn.Grades);
         }
 
-        AddCounter(view, IndividualSecondaryCounterX, IndividualCounterTop, individualRecord.Counters[5]);
-        Texture2D? partnerPlaceholderTexture = null;
+        for (var index = 0; index < record.Partners.Length; index++)
+            AddDetail(rows, RoomText($"partner.{index}", PartnerLabels[index]), record.Partners[index]);
 
-        for (var detailSlot = 0; detailSlot < IndividualGradeCount; detailSlot++)
+        for (var index = 0; index < record.Items.Length; index++)
+            AddDetail(rows, RoomText($"item.{index}", ItemLabels[index]), record.Items[index]);
+
+        if (!string.IsNullOrWhiteSpace(record.Notes))
         {
-            int assessmentOutcome = individualRecord.Grades[detailSlot];
-            string art = assessmentOutcome is >= 0 and < ValidIndividualGradeCount ? $"sp_13_0{(detailSlot == 2 ? 5 : 4)}_{assessmentOutcome:00}.bmp" : "sp_13_03_00.bmp";
-            Texture2D? gradeTexture = Assets.Instance.Texture(art);
-            float gradeY = GradeTop + detailSlot * RecordRowStep;
-            var gradeBounds = new Rect2(GradeX, gradeY, GradeWidth, RecordLineHeight);
-            AddRecordImage(view, gradeTexture, gradeBounds);
-
-            if (string.IsNullOrEmpty(individualRecord.Partners[detailSlot]))
-            {
-                partnerPlaceholderTexture ??= Assets.Instance.Texture("sp_13_03_00.bmp");
-                float partnerPlaceholderY = PartnersTop + detailSlot * RecordRowStep;
-                var partnerPlaceholderBounds = new Rect2(GradeX, partnerPlaceholderY, GradeWidth, RecordLineHeight);
-                AddRecordImage(view, partnerPlaceholderTexture, partnerPlaceholderBounds);
-            }
-            else
-            {
-                string partnerName = individualRecord.Partners[detailSlot];
-                float partnerY = PartnersTop + detailSlot * RecordRowStep;
-                var partnerBounds = new Rect2(RecordTextX, partnerY, RecordTextWidth, RecordLineHeight);
-                AddRecordLabel(view, partnerName, partnerBounds, PartnerFontSize, HorizontalAlignment.Right);
-            }
-
-            if (!string.IsNullOrEmpty(individualRecord.Items[detailSlot]))
-            {
-                string itemText = individualRecord.Items[detailSlot];
-                float itemY = ItemsTop + detailSlot * RecordRowStep;
-                var itemBounds = new Rect2(RecordTextX, itemY, RecordTextWidth, RecordLineHeight);
-                AddRecordLabel(view, itemText, itemBounds, RecordNotesFontSize, HorizontalAlignment.Center);
-            }
-        }
-
-        Label notes = AddRecordLabel(view, individualRecord.Notes, IndividualNotesBounds, RecordNotesFontSize);
-        notes.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        notes.MaxLinesVisible = MaximumNotesLines;
-        notes.VerticalAlignment = VerticalAlignment.Top;
-    }
-
-    private void ShowPair(int ownerSeat, int targetSeat, RosterMember ownerMember, RosterMember targetMember)
-    {
-        Control view = OpenRecordModal("PairRecord", "sp_13_06_00.bmp", "sp_13_06_01.bmp", PairRecordBounds);
-        Texture2D? ownerCoverTexture = CharacterCardImages.CoverTexture(ownerMember);
-        AddRecordImage(view, ownerCoverTexture, FirstPairCoverBounds);
-        Texture2D? targetCoverTexture = CharacterCardImages.CoverTexture(targetMember);
-        AddRecordImage(view, targetCoverTexture, SecondPairCoverBounds);
-        CampusSocialState socialState = GameSession.Instance.Social;
-        MemberProgress? savedOwner = SavedMember(ownerSeat);
-        PairRecord pairRecord = socialState.ReadPairRecord(ownerSeat, ownerMember, savedOwner, targetSeat);
-
-        if (pairRecord.Compatibility is { } band)
-        {
-            var compatibilityArt = $"sp_13_07_{band:00}.bmp";
-            Texture2D? compatibilityTexture = Assets.Instance.Texture(compatibilityArt);
-            AddRecordImage(view, compatibilityTexture, PairCompatibilityBounds);
-        }
-
-        for (var counterIndex = 0; counterIndex < pairRecord.Counters.Length; counterIndex++)
-        {
-            int counterY = GradeTop + counterIndex * RecordRowStep;
-            int counterValue = pairRecord.Counters[counterIndex];
-            bool isVolume = counterIndex >= FirstVolumeCounter;
-            AddCounter(view, PairCounterX, counterY, counterValue, isVolume);
+            Label notes = DetailText(rows, record.Notes, HorizontalAlignment.Left);
+            notes.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            notes.CustomMinimumSize = new Vector2(DetailWidth, DetailHeight);
         }
     }
 
-    private Control OpenRecordModal(string name, string header, string panel, Rect2 bounds)
+    private void ShowPair(int ownerSeat, int targetSeat)
     {
-        GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
-        var view = new ColorRect { Name = name, Size = RecordFrameSize, Color = new Color(0, 0, 0, RecordModalOpacity), MouseFilter = MouseFilterEnum.Stop };
+        RosterMember owner = _draft!.Roster[ownerSeat];
+        PairRecord record = GameSession.Instance.Social.ReadPairRecord(ownerSeat, owner, _draft.ProgressForSeat(ownerSeat), targetSeat);
+        VBoxContainer rows = OpenRecordModal("PairRecord", owner, _draft.Roster[targetSeat]);
+        string compatibility = record.Compatibility is { } band ? RoomText($"compatibility.{band}", Compatibility[band]) : "—";
+        AddDetail(rows, RoomText("compatibility", "H compatibility"), compatibility);
 
-        view.GuiInput += input =>
+        for (var index = 0; index < record.Counters.Length; index++)
+        {
+            var number = record.Counters[index].ToString(CultureInfo.InvariantCulture);
+
+            if (index >= (int)EncounterCounterKind.WeightedFinishes)
+                number += " " + RoomText("cc", "cc");
+
+            AddDetail(rows, RoomText($"pair.{index}", PairLabels[index]), number);
+        }
+    }
+
+    private void AddDetail(VBoxContainer rows, string caption, string result, DetailColumn column = DetailColumn.Full)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(column == DetailColumn.Full ? rows.CustomMinimumSize.X : (DetailWidth - ColumnGap) / 2, DetailHeight) };
+        row.AddThemeConstantOverride("separation", 12);
+        rows.AddChild(row);
+        Label field = DetailText(row, caption, HorizontalAlignment.Left);
+        field.SizeFlagsStretchRatio = column == DetailColumn.Personal ? 3.6f : 1.1f;
+        Label score = DetailText(row, string.IsNullOrEmpty(result) ? "—" : result, HorizontalAlignment.Right);
+
+        if (column != DetailColumn.Full)
+        {
+            field.AddThemeFontSizeOverride("font_size", 15);
+            score.AddThemeFontSizeOverride("font_size", 15);
+        }
+
+        score.AddThemeColorOverride("font_color", new Color("075394"));
+        rows.AddChild(new ColorRect { Color = new Color("b7cde3"), CustomMinimumSize = new Vector2(0, 1) });
+    }
+
+    private Label DetailText(Control parent, string text, HorizontalAlignment alignment)
+    {
+        var label = new Label { Text = text, HorizontalAlignment = alignment, VerticalAlignment = VerticalAlignment.Center, SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        label.AddThemeColorOverride("font_color", RosterLabelColor);
+        label.AddThemeFontSizeOverride("font_size", 17);
+
+        if (alignment == HorizontalAlignment.Right)
+            label.AddThemeFontOverride("font", _bars.Lettering);
+
+        parent.AddChild(label);
+
+        return label;
+    }
+
+    private VBoxContainer OpenRecordModal(string name, RosterMember owner, RosterMember? target = null)
+    {
+        _recordFocus = GetViewport().GuiGetFocusOwner();
+        var view = new ColorRect { Name = name, Color = new Color("061736ab") };
+        AddChild(view);
+        view.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _recordModal = view;
+        view.GuiInput += DismissOutside;
+        var panel = new Panel { Name = "Record", MouseFilter = MouseFilterEnum.Stop };
+        const int profileWidth = 176;
+        int detailWidth = target is null ? DetailWidth : 380;
+        int panelWidth = profileWidth + detailWidth + 56;
+        Place(view, panel, new Rect2((1280 - panelWidth) / 2, 90, panelWidth, 540));
+        UiLayout.Anchor(panel, LayoutPreset.Center);
+        panel.AddThemeStyleboxOverride("panel", Box(new Color("fffcf5"), 14, Colors.White));
+        var header = new Panel();
+        Place(panel, header, new Rect2(2, 2, panelWidth - 4, 56));
+        header.AddThemeStyleboxOverride("panel", Box(Assets.Instance.Appearance.Primary.Darkened(.24f), 12));
+        Label title = _bars.RoomLabel(header, "Title", new Rect2(24, 0, panelWidth - 100, 56), 21);
+        title.HorizontalAlignment = HorizontalAlignment.Left;
+        title.Text = "★  " + RecordName(_recordMode);
+        var close = new TextureButton { Name = "Close", IgnoreTextureSize = true, AccessibilityName = Assets.Instance.Strings.Get("common.close", "Close") };
+        panel.AddChild(close);
+        _bars.SetupClose(close, new Vector2(panelWidth - 62, 6));
+        close.Pressed += CloseRecordModal;
+        var profiles = new Panel { Name = "Profiles" };
+        profiles.AddThemeStyleboxOverride("panel", Box(new Color("d9eaff"), 10));
+        Place(panel, profiles, new Rect2(14, 72, profileWidth, 454));
+
+        if (target is null)
+        {
+            Profile(owner, 98, 212);
+        }
+        else
+        {
+            Profile(owner, 1, 160);
+            Label arrow = _bars.RoomLabel(profiles, "Direction", new Rect2(0, 207, profileWidth, 40), 26);
+            arrow.Text = "\u2193";
+            arrow.AddThemeColorOverride("font_color", RosterLabelColor);
+            Profile(target, 247, 160);
+        }
+
+        var scroll = new ScrollContainer { Name = "Details", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FocusMode = FocusModeEnum.All };
+        Place(panel, scroll, new Rect2(profileWidth + 32, 72, detailWidth + 20, 454));
+        var rows = new VBoxContainer { Name = "Rows", CustomMinimumSize = new Vector2(detailWidth, 0) };
+        rows.AddThemeConstantOverride("separation", 0);
+        scroll.AddChild(rows);
+        close.FocusNeighborLeft = close.FocusNeighborRight = new NodePath(".");
+        scroll.FocusNeighborLeft = scroll.FocusNeighborRight = new NodePath(".");
+        close.FocusNeighborTop = close.FocusNeighborBottom = close.FocusPrevious = close.FocusNext = close.GetPathTo(scroll);
+        scroll.FocusNeighborTop = scroll.FocusNeighborBottom = scroll.FocusPrevious = scroll.FocusNext = scroll.GetPathTo(close);
+        close.GrabFocus(true);
+
+        return rows;
+
+        void DismissOutside(InputEvent input)
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
                 CloseRecordModal();
-        };
+        }
 
-        AddChild(view);
-        _recordModal = view;
-        Control headerParent = view;
-        Texture2D? headerTexture = Assets.Instance.Texture(header);
-        AddRecordImage(headerParent, headerTexture, RecordHeaderBounds);
-        Control panelParent = view;
-        Texture2D? panelTexture = Assets.Instance.Texture(panel);
-        AddRecordImage(panelParent, panelTexture, bounds);
-
-        return view;
+        void Profile(RosterMember member, int top, int height)
+        {
+            var cover = new CardCover { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
+            cover.ShowPng(member.NativeCard);
+            Place(profiles, cover, new Rect2(8, top + 8, profileWidth - 16, height));
+            Label fullName = _bars.RoomLabel(profiles, "Name", new Rect2(4, top + height + 12, profileWidth - 8, 26), 16);
+            fullName.Text = DisplayName(member);
+            fullName.AddThemeColorOverride("font_color", RosterLabelColor);
+        }
     }
 
     private void CloseRecordModal()
     {
         RemoveRecordView(ref _recordModal);
+        _recordFocus?.GrabFocus(true);
+        _recordFocus = null;
         PickerBacked?.Invoke();
     }
 
     private void ShowRanking()
     {
         _rankingCategory = RankingCategory.Wisdom;
-        _rankingOrder = _draft?.Roster.Keys.Order().ToArray() ?? [];
-        var board = new Control { Name = "RankingBoard", Size = RankingBoardSize, MouseFilter = MouseFilterEnum.Stop };
-        // Draw over the roster and behind its shared footer buttons.
-        AddChild(board);
-        Node rankingBoard = board;
-        int boardChildIndex = GetNode<Control>("Seats").GetIndex() + 1;
-        MoveChild(rankingBoard, boardChildIndex);
+        _rankingOrder = _draft!.Roster.Keys.Order().ToArray();
+
+        if (_rankSlots.Length == 0)
+            _rankSlots = _roomSeats.Select(static seat => seat.Home).OrderBy(static home => home.Y).ThenBy(static home => home.X).ToArray();
+
+        var board = new Panel { Name = "RankingBoard" };
         _rankingBoard = board;
-        Texture2D? boardBackground = Assets.Instance.Texture("sp_13_00_00.bmp");
-        AddRecordImage(board, boardBackground, RankingBackgroundBounds);
+        const int tabWidth = 154;
+        const int tabHeight = 42;
+        const int padding = 4;
+        RankingCategory[] categories = Enum.GetValues<RankingCategory>();
+        int width = tabWidth * categories.Length + padding * 2;
+        Place(this, board, new Rect2((1280 - width) / 2, (HeaderHeight - tabHeight) / 2 - padding, width, tabHeight + padding * 2));
+        UiLayout.Anchor(board, LayoutPreset.CenterTop);
+        board.AddThemeStyleboxOverride("panel", Box(Assets.Instance.Appearance.Header.Darkened(.25f), 25, new Color("84bcff")));
+        var group = new ButtonGroup();
 
-        for (var categoryIndex = 0; categoryIndex < RankingNames.Length; categoryIndex++)
+        foreach (RankingCategory category in categories)
         {
-            var category = (RankingCategory)categoryIndex;
-            var button = new TextureButton { Name = RankingNames[categoryIndex], AccessibilityName = RankingNames[categoryIndex] };
-            int buttonX = RankingButtonLeft + categoryIndex * RankingButtonStep;
-            button.Position = new Vector2(buttonX, RankingButtonTop);
-            button.Size = RankingButtonSize;
-            button.IgnoreTextureSize = true;
-            button.StretchMode = TextureButton.StretchModeEnum.Scale;
-            var buttonArt = $"sp_13_00_{categoryIndex + FirstRankingButtonArt:00}.tga";
-            button.TextureNormal = Assets.Instance.Texture(buttonArt);
-            board.AddChild(button);
-            StyleButton(button, "sp_03_00_10.bmp");
+            var button = new Button { Name = category.ToString(), ButtonGroup = group, ToggleMode = true, ClipText = true, ButtonPressed = category == _rankingCategory };
+            Place(board, button, new Rect2(padding + (int)category * tabWidth, padding, tabWidth, tabHeight));
+            button.AddThemeFontOverride("font", _bars.Lettering);
+            button.AddThemeFontSizeOverride("font_size", 17);
+            WhiteText(button);
+            button.Pressed += Choose;
 
-            button.Pressed += () =>
+            void Choose()
             {
                 if (_rankingCategory == category)
                     return;
@@ -392,63 +620,149 @@ public partial class RosterScreen
                 _rankingCategory = category;
                 RefreshRanking();
                 CardSelected?.Invoke();
-            };
+            }
+        }
+
+        StyleBoxFlat trackStyle = Box(new Color("14294b30"), 5);
+        int vacant = _rankingOrder.Length;
+
+        for (var index = 0; index < _roomSeats.Count; index++)
+        {
+            RoomSeat seat = _roomSeats[index];
+
+            if (!_draft.Roster.ContainsKey(index))
+            {
+                seat.Button.Position = _rankSlots[vacant++];
+
+                continue;
+            }
+
+            seat.Button.MoveToFront();
+            seat.Button.Disabled = true;
+            seat.Button.FocusMode = FocusModeEnum.None;
+            seat.Button.SelfModulate = Colors.White;
+            seat.Badge.Visible = index == _draft.PlayerSeat;
+            seat.Badge.Position = new Vector2(3, 3);
+            seat.Rank ??= CreateRankDisplay(seat, trackStyle);
+            seat.Rank.Frame.Show();
         }
 
         RefreshRanking();
     }
 
+    private RankDisplay CreateRankDisplay(RoomSeat seat, StyleBoxFlat trackStyle)
+    {
+        var frame = new Panel { Name = "Rank", MouseFilter = MouseFilterEnum.Ignore };
+        Place(seat.Button, frame, new Rect2(Vector2.Zero, seat.Button.Size));
+        Label number = _bars.RoomLabel(frame, "Number", new Rect2(12, 68, 69, 25), 16);
+        var track = new Panel { Name = "Track", MouseFilter = MouseFilterEnum.Ignore };
+        Place(frame, track, new Rect2(94, 70, 104, 10));
+        track.AddThemeStyleboxOverride("panel", trackStyle);
+        var bar = new Panel { Name = "Bar", MouseFilter = MouseFilterEnum.Ignore };
+        track.AddChild(bar);
+
+        return new RankDisplay(frame, number, bar);
+    }
+
+    private void HideRanking()
+    {
+        RemoveRecordView(ref _rankingBoard);
+        BeginSeatMotion();
+
+        foreach (RoomSeat seat in _roomSeats)
+        {
+            if (seat.Rank is null)
+            {
+                seat.Button.Position = seat.Home;
+
+                continue;
+            }
+
+            seat.Rank.Frame.Hide();
+            seat.Button.Disabled = false;
+            seat.Button.FocusMode = FocusModeEnum.All;
+            seat.Badge.Show();
+            seat.Badge.Position = new Vector2(3, seat.Button.Size.Y - BadgeHeight - 3);
+            MoveSeat(seat, seat.Home);
+        }
+    }
+
+    private void BeginSeatMotion()
+    {
+        _seatMotion?.Kill();
+        _seatMotion = CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.InOut);
+    }
+
+    private void MoveSeat(RoomSeat seat, Vector2 destination)
+    {
+        _seatMotion!.TweenProperty(seat.Button, SeatPosition, destination, .48);
+    }
+
     private void RefreshRanking()
     {
-        RemoveRecordView(ref _rankingRows);
-        var rows = new Control { Name = "RankingRows", MouseFilter = MouseFilterEnum.Ignore };
-        _rankingBoard!.AddChild(rows);
-        _rankingRows = rows;
-        var rankingTitleArt = $"sp_13_00_{(int)_rankingCategory + 1:00}.tga";
-        Texture2D? rankingTitleTexture = Assets.Instance.Texture(rankingTitleArt);
-        AddRecordImage(rows, rankingTitleTexture, RankingTitleBounds);
+        UiAppearance appearance = Assets.Instance.Appearance;
+        StyleBoxFlat normal = Box(Colors.Transparent, 21);
+        StyleBoxFlat hover = Box(appearance.Primary, 21);
+        StyleBoxFlat selected = Box(appearance.Primary.Lightened(.15f), 21, UiAppearance.Highlight);
 
-        if (_draft is null)
-            return;
+        foreach (RankingCategory category in Enum.GetValues<RankingCategory>())
+        {
+            Button button = _rankingBoard!.GetNode<Button>(category.ToString());
+            button.Text = RoomText($"ranking.{category}", category.ToString());
+            button.AddThemeStyleboxOverride("normal", normal);
+            button.AddThemeStyleboxOverride("hover", hover);
+            button.AddThemeStyleboxOverride("pressed", selected);
+            button.AddThemeStyleboxOverride("hover_pressed", selected);
+        }
 
         CampusSocialState social = GameSession.Instance.Social;
+        Span<float> scores = stackalloc float[SeatPositions.Length];
 
-        (int Seat, float Score)[] ranking = _rankingOrder.Select(seat =>
+        for (var position = 0; position < _rankingOrder.Length; position++)
         {
-            var rankingCategory = (int)_rankingCategory;
-            float score = social.RankingScore(seat, rankingCategory);
+            int seat = _rankingOrder[position];
+            float score = social.RankingScore(seat, (int)_rankingCategory);
+            scores[seat] = score;
+            int slot = position;
 
-            return (Seat: seat, Score: score);
-        }).OrderByDescending(entry => entry.Score).ToArray();
-
-        _rankingOrder = ranking.Select(entry => entry.Seat).ToArray();
-        Texture2D? bar = Assets.Instance.Texture("sp_13_00_07.tga");
-        var position = 0;
-
-        foreach ((int Seat, float Score) entry in ranking)
-        {
-            float columnX = position < RankingRowsPerColumn ? 0 : RankingColumnStep;
-            float rowY = RankingTop + (position < RankingRowsPerColumn ? position : position - RankingRowsPerColumn) * RankingRowStep;
-            position++;
-            string memberName = DisplayName(_draft.Roster[entry.Seat]);
-            float nameX = columnX + RankingNameInset;
-            var nameBounds = new Rect2(nameX, rowY, RankingNameWidth, RankingRowStep);
-            AddRecordLabel(rows, memberName, nameBounds, RankingNameFontSize, color: Colors.White);
-
-            if (bar is not null && entry.Score > 0)
+            while (slot > 0 && scores[_rankingOrder[slot - 1]] < score)
             {
-                var region = new AtlasTexture { Atlas = bar };
-                float regionWidth = bar.GetWidth() * entry.Score;
-                int regionHeight = bar.GetHeight();
-                region.Region = new Rect2(0, 0, regionWidth, regionHeight);
-                region.FilterClip = true;
-                Texture2D barTexture = region;
-                float barX = columnX + RankingBarInset;
-                float barY = rowY + RankingBarTopInset;
-                float barWidth = RankingBarWidth * entry.Score;
-                var barBounds = new Rect2(barX, barY, barWidth, RankingBarHeight);
-                AddRecordImage(rows, barTexture, barBounds);
+                _rankingOrder[slot] = _rankingOrder[slot - 1];
+                slot--;
             }
+
+            _rankingOrder[slot] = seat;
+        }
+
+        BeginSeatMotion();
+        StyleBoxFlat plain = Box(Colors.Transparent, 6);
+        StyleBoxFlat badge = BadgeStyle(appearance.Header);
+        StyleBoxFlat fill = Box(appearance.Primary, 5);
+
+        for (var position = 0; position < _rankingOrder.Length; position++)
+        {
+            int index = _rankingOrder[position];
+            RoomSeat seat = _roomSeats[index];
+            RankDisplay rank = seat.Rank!;
+            MoveSeat(seat, _rankSlots[position]);
+            bool player = index == _draft!.PlayerSeat;
+
+            Color accent = position switch
+            {
+                0 => new Color("ffcd36"),
+                1 => new Color("bbcadd"),
+                2 => new Color("ed985e"),
+                _ => player ? appearance.Selection : appearance.Primary
+            };
+
+            bool medal = position < 3;
+            var number = (position + 1).ToString(CultureInfo.InvariantCulture);
+            rank.Number.Text = medal ? "\u2605 " + number : "#" + number;
+            rank.Number.AddThemeColorOverride("font_color", medal ? RosterLabelColor : Colors.White);
+            rank.Frame.AddThemeStyleboxOverride("panel", medal || player ? Box(Colors.Transparent, 6, accent) : plain);
+            rank.Number.AddThemeStyleboxOverride("normal", medal || player ? BadgeStyle(accent) : badge);
+            rank.Bar.Size = new Vector2(rank.Bar.GetParent<Panel>().Size.X * scores[index], 10);
+            rank.Bar.AddThemeStyleboxOverride("panel", medal || player ? Box(accent, 5) : fill);
         }
     }
 
@@ -464,54 +778,28 @@ public partial class RosterScreen
         view = null;
     }
 
-    private static void AddCounter(Control parent, int rightX, int y, int counterValue, bool volume = false)
-    {
-        var counterText = counterValue.ToString(CultureInfo.InvariantCulture);
-        float counterX = rightX - CounterWidth;
-        var counterBounds = new Rect2(counterX, y, CounterWidth, RecordLineHeight);
-        AddRecordLabel(parent, counterText, counterBounds, CounterFontSize, HorizontalAlignment.Right);
-
-        if (volume)
-        {
-            float unitX = rightX + CounterUnitLeftInset;
-            float unitY = y + CounterUnitTopInset;
-            var unitBounds = new Rect2(unitX, unitY, CounterUnitWidth, RecordLineHeight);
-            AddRecordLabel(parent, "cc", unitBounds, CounterUnitFontSize);
-        }
-    }
-
-    private static Label AddRecordLabel(Control parent, string text, Rect2 bounds, int fontSize, HorizontalAlignment align = HorizontalAlignment.Left, Color? color = null)
-    {
-        var label = new Label { Text = text, Position = bounds.Position, Size = bounds.Size, MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
-        label.AddThemeFontSizeOverride("font_size", fontSize);
-        StringName fontColorName = "font_color";
-        Color textColor = color ?? new Color("#2a1c15");
-        label.AddThemeColorOverride(fontColorName, textColor);
-        parent.AddChild(label);
-
-        return label;
-    }
-
-    private static TextureRect AddRecordImage(Control parent, Texture2D? texture, Rect2 bounds)
-    {
-        var image = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Texture = texture, Position = bounds.Position, Size = bounds.Size };
-        parent.AddChild(image);
-
-        return image;
-    }
-
     private enum RecordMode
     {
-        Book = 0,
-        Individual = 1,
-        Pair = 2,
-        Ranking = 3
+        Book,
+        Individual,
+        Pair,
+        Ranking
     }
 
     private enum RankingCategory
     {
-        Wisdom = 0,
-        Strength = 1,
-        Popularity = 2
+        Wisdom,
+        Strength,
+        Popularity
+    }
+
+    private sealed record RankDisplay(Panel Frame, Label Number, Panel Bar);
+    private readonly record struct OpinionPalette(Color Fill, Color Ink);
+
+    private enum DetailColumn
+    {
+        Full,
+        Personal,
+        Grades
     }
 }

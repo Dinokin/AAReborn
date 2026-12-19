@@ -14,11 +14,7 @@ public partial class CampusScreen
 {
     private const double OutingResultHoldSeconds = 2;
     private const double KaraokeOutroSeconds = 2;
-    private const int OutingResultFontSize = 23;
-    private const int OutingResultOutlineSize = 3;
     private const int PromisedDateResultSoundOffset = 8;
-    private static readonly Vector2 OutingResultPosition = new(280, 630);
-    private static readonly Vector2 OutingResultSize = new(984, 72);
     private bool _hideKaraokePlayer;
     private OutingPhase _outingPhase;
     private double _outingRemaining;
@@ -92,7 +88,7 @@ public partial class CampusScreen
 
     private void PresentAutomaticDateReturn(int companion, Func<int?> resolve, Action release)
     {
-        BeginActivityPresentation(false);
+        BeginActivityPresentation();
         _activityCovered = ReturnAtBlack;
         _releasePresentedActivity = release;
 
@@ -391,10 +387,7 @@ public partial class CampusScreen
         if (caption is null)
             return;
 
-        var text = new Label { Name = "ActivityResult", Text = caption, Position = OutingResultPosition, Size = OutingResultSize, MouseFilter = MouseFilterEnum.Ignore };
-        text.AddThemeFontSizeOverride("font_size", OutingResultFontSize);
-        text.AddThemeConstantOverride("outline_size", OutingResultOutlineSize);
-        panel.AddChild(text);
+        AddResultCaption(panel, [Assets.Instance.Strings.Get($"campus.result.{resultTextRow}", caption)]);
     }
 
     private enum OutingPhase

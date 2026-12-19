@@ -14,6 +14,7 @@ using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Gameplay.Events;
+using AAReborn.Rendering;
 using AAReborn.Settings;
 using AAReborn.Storage.Saves;
 using AAReborn.Ui.Campus.Dialogue;
@@ -366,7 +367,7 @@ public partial class CampusScreen : Control
 
     public override void _UnhandledInput(InputEvent input)
     {
-        if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.M } || !CanNavigate || _map.Visible || InDoorway)
+        if (input is not InputEventKey { Pressed: true, Echo: false } key || GameCameraShortcuts.Code(key) != Key.M || !CanNavigate || _map.Visible || InDoorway)
             return;
 
         OpenMap();
@@ -512,7 +513,7 @@ public partial class CampusScreen : Control
         if (!ReadControlAvailability().CanOpenMap)
             return;
 
-        _map.Open(_currentRoom, destination => _room.Routes.GetRoute(_currentRoom, destination).Count > 0, room => GameSession.Instance.Social.HasRoomReservation(_details.PlayerSeat, room));
+        _map.Open(_currentRoom, _world, new MeetingRoster(_details, GameSession.Instance.Social));
 
         if (_map.Visible)
         {
@@ -824,13 +825,6 @@ public partial class CampusScreen : Control
         int conversationRoom = entryEncounter?.EncounterRoom ?? _currentRoom;
         int roomOccupants = _autonomy!.RoomOccupants(conversationRoom);
 
-        bool CanMeetInRoom(int destinationRoom)
-        {
-            IReadOnlyList<int> route = _room.Routes.GetRoute(conversationRoom, destinationRoom);
-
-            return route.Count > 0;
-        }
-
         void RequestCue(CampusCue cue)
         {
             CueRequested?.Invoke(cue);
@@ -842,7 +836,7 @@ public partial class CampusScreen : Control
             RoomId = conversationRoom,
             Period = Period,
             RoomOccupants = roomOccupants,
-            CanMeetInRoom = CanMeetInRoom,
+            MeetingWorld = _world,
             FightResult = fightResult,
             InitialReply = initialReply,
             EntryBackdrop = entryBackdrop,
@@ -882,7 +876,6 @@ public partial class CampusScreen : Control
         _conversation.GustReactionRequested += BeginGustReaction;
         _hud.Hide();
         PauseRoomActors(true);
-        _conversation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_conversation);
         RefreshSimulationReservations();
 

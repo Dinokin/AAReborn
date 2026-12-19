@@ -30,9 +30,6 @@ internal sealed partial class CampusConversation
     private const int EncounterLoveAxis = 0;
     private const int EncounterLikeAxis = 1;
     private const int StrongestEncounterRelationshipLevel = 0;
-    private const int FightInterruptionChoiceSpriteIndex = 8;
-    private const int PartnerInterruptionChoiceSpriteIndex = 2;
-    private const int PardonInterruptionChoiceSpriteIndex = 0;
     private Action<int>? _encounterChoiceHandler;
 
     private CampusEncounterInterruption? _encounterInterruption;
@@ -321,24 +318,24 @@ internal sealed partial class CampusConversation
         _interruptionChoices?.QueueFree();
         _interruptionChoices = new Control { Name = "EncounterChoices", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_interruptionChoices);
-        string firstChoiceName = fight ? "Fight" : _details.Roster[_session.Partner].Given;
-        int firstChoiceArtIndex = fight ? FightInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
-        Add(firstChoiceName, FirstEncounterChoice, InterruptionFirstChoiceGroup, firstChoiceArtIndex, InterruptionFirstChoiceBounds);
-        string secondChoiceName = fight ? "Avoid" : _details.Roster[_session.InterruptedPartner!.Value].Given;
-        int secondChoiceArtIndex = fight ? FightInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
-        Add(secondChoiceName, SecondEncounterChoice, InterruptionSecondChoiceGroup, secondChoiceArtIndex, InterruptionSecondChoiceBounds);
+        UiLayout.CenterFrame(_interruptionChoices);
+        Add(fight ? DialogueAnswer.Fight : DialogueAnswer.FirstPartner, FirstEncounterChoice);
+        Add(fight ? DialogueAnswer.Avoid : DialogueAnswer.SecondPartner, SecondEncounterChoice);
 
         if (!fight || deaf)
-        {
-            string thirdChoiceName = deaf ? "Pardon" : "Neither";
-            int thirdChoiceAnswer = _session.ThirdContestChoice(fight);
-            int thirdChoiceArtIndex = deaf ? PardonInterruptionChoiceSpriteIndex : PartnerInterruptionChoiceSpriteIndex;
-            Add(thirdChoiceName, thirdChoiceAnswer, InterruptionThirdChoiceGroup, thirdChoiceArtIndex, InterruptionThirdChoiceBounds);
-        }
+            Add(deaf ? DialogueAnswer.Pardon : DialogueAnswer.Neither, _session.ThirdContestChoice(fight));
 
-        void Add(string name, int answer, int group, int artIndex, Rect2 bounds)
+        void Add(DialogueAnswer option, int answer)
         {
-            AddDialogueChoice(_interruptionChoices, name, group, artIndex, bounds).Pressed += HandlePress;
+            Button button = CampusChoices.Answer(_interruptionChoices, option);
+
+            if (!fight && option is DialogueAnswer.FirstPartner or DialogueAnswer.SecondPartner)
+            {
+                int seat = option == DialogueAnswer.FirstPartner ? _session.Partner : _session.InterruptedPartner!.Value;
+                button.AccessibilityName = _details.Roster[seat].Given;
+            }
+
+            button.Pressed += HandlePress;
 
             void HandlePress()
             {

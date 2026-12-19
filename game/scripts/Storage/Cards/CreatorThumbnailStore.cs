@@ -1,65 +1,52 @@
+using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using AAReborn.AssetLoading;
 using Godot;
 
 namespace AAReborn.Storage.Cards;
 
-internal sealed record CreatorThumbnailFile<T>(byte[] Png, T Manifest);
-
 internal sealed class CreatorThumbnailStore(string recipe)
 {
     private static readonly Lock Publication = new();
+    private readonly string _directory = Path.Combine(OS.GetCacheDir(), "AAReborn", "creator", recipe, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Assets.Files.Identity))));
 
-    internal static CreatorThumbnailFile<T>? Read<T>(string path) where T : class
+    internal string FilePath(string key) => Path.Combine(_directory, key + ".png");
+
+    internal static Image? Read(string path)
     {
+        if (!File.Exists(path))
+            return null;
+
+        byte[] png;
+
         try
         {
-            string imagePath = path + ".png";
-            string manifestPath = path + ".json";
-
-            if (!File.Exists(imagePath) || !File.Exists(manifestPath))
-                return null;
-
-            lock (Publication)
-            {
-                T? manifest = JsonSerializer.Deserialize<T>(File.ReadAllBytes(manifestPath));
-
-                if (manifest is null)
-                    return null;
-
-                return new CreatorThumbnailFile<T>(File.ReadAllBytes(imagePath), manifest);
-            }
+            png = File.ReadAllBytes(path);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return null;
         }
+
+        var image = new Image();
+
+        if (image.LoadPngFromBuffer(png) == Error.Ok && !image.IsEmpty())
+            return image;
+
+        image.Dispose();
+
+        return null;
     }
 
-    internal static void Write(string path, Image image, object manifest)
+    internal static void Write(string path, Image image)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         byte[] png = image.SavePngToBuffer();
-        byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(manifest);
 
         lock (Publication)
         {
-            string manifestPath = path + ".json";
-            File.Delete(manifestPath);
-            WriteAtomic(path + ".png", png);
-            WriteAtomic(manifestPath, metadata);
+            WriteAtomic(path, png);
         }
-    }
-
-    internal string FilePath(string key) => Path.Combine(CacheDirectory(), key);
-
-    internal string CacheDirectory()
-    {
-        string installationPath = Assets.Files.Identity;
-        string installationHash = CreatorAssetDependency.Hash(Encoding.UTF8.GetBytes(installationPath));
-
-        return Path.Combine(OS.GetCacheDir(), "AAReborn", "creator", recipe, installationHash);
     }
 
     private static void WriteAtomic(string path, byte[] fileBytes)
