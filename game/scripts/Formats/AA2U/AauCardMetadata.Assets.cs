@@ -33,7 +33,7 @@ internal sealed partial class AauCardMetadata
 
         long decodedBytes = assets.Sum(asset => (long)asset.Bytes.Length);
 
-        if (assets.Count > MaximumRows || decodedBytes > MaximumDecodedBytes)
+        if (decodedBytes > Array.MaxLength)
             throw new InvalidDataException("Embedded character assets are too large.");
 
         ReadOnlySpan<byte> existing = aauChunk.IsEmpty ? [] : aauChunk[TagPrefixBytes..^TagBytes];
@@ -102,12 +102,12 @@ internal sealed partial class AauCardMetadata
             return VersionTagBytes;
 
         ReadOnlySpan<byte> remaining = payload[(VersionTagBytes + TagBytes)..];
-        int count = ReadBoundedCount(ref remaining, MaximumRows);
+        int count = ReadBoundedCount(ref remaining, MinimumBlobBytes);
 
         for (var index = 0; index < count; index++)
         {
             Advance(ref remaining, sizeof(int));
-            int length = ReadBoundedCount(ref remaining, MaximumTextCharacters);
+            int length = ReadBoundedCount(ref remaining, sizeof(char));
             Advance(ref remaining, length * sizeof(char));
             Advance(ref remaining, sizeof(uint));
         }
@@ -115,13 +115,13 @@ internal sealed partial class AauCardMetadata
         return payload.Length - remaining.Length;
     }
 
-    private static int ReadBoundedCount(ref ReadOnlySpan<byte> remaining, int maximum)
+    private static int ReadBoundedCount(ref ReadOnlySpan<byte> remaining, int minimumBytes)
     {
         ReadOnlySpan<byte> field = remaining;
         Advance(ref remaining, sizeof(int));
         int count = BinaryPrimitives.ReadInt32LittleEndian(field);
 
-        return count >= 0 && count <= maximum ? count : throw new InvalidDataException("Invalid card appearance count.");
+        return count >= 0 && count <= remaining.Length / minimumBytes ? count : throw new InvalidDataException("Invalid card appearance count.");
     }
 
     private static void Advance(ref ReadOnlySpan<byte> remaining, int length)

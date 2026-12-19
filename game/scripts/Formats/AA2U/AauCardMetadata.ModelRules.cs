@@ -100,13 +100,8 @@ internal sealed partial class AauCardMetadata
 
         if (selectedBlock is not null && (selectedRow is null || rule is null))
         {
-            int count = selectedBlock.Count + (rule is null ? -1 : 1);
-
-            if (count > MaximumRows)
-                throw new InvalidDataException("Too many AA2U model rules.");
-
             stream.Position = selectedBlock.CountOffset;
-            writer.Write(count);
+            writer.Write(selectedBlock.Count + (rule is null ? -1 : 1));
         }
 
         byte[] edited = ReplaceMetadata(card, preview, stream.GetBuffer().AsSpan(0, (int)stream.Length));
@@ -157,9 +152,6 @@ internal sealed partial class AauCardMetadata
             if (occurrence-- == 0)
                 break;
         }
-
-        if (opposite is null && block.Count >= MaximumRows)
-            throw new InvalidDataException("Too many AA2U model rules.");
 
         AauSrt mirrored = (opposite?.Rule.Transform ?? default).ApplyMirroredChange(source.Rule.Transform, transform);
         int addedBytes = opposite is null ? 3 * sizeof(int) + (source.Rule.Model.Length + counterpart.Length) * sizeof(char) + BoneTransformBytes : 0;
@@ -267,9 +259,6 @@ internal sealed partial class AauCardMetadata
 
     private static void WriteRuleName(BinaryWriter writer, string name, string? previous, ref ReadOnlySpan<byte> original)
     {
-        if (name.Length > MaximumTextCharacters)
-            throw new InvalidDataException("AA2U model rule selector is too long.");
-
         int length = original.IsEmpty ? 0 : sizeof(int) + BinaryPrimitives.ReadInt32LittleEndian(original) * sizeof(char);
 
         if (name == previous)

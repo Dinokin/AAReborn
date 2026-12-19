@@ -16,7 +16,7 @@ internal sealed partial class AauCardMetadata
 
     private void ReadExtraHair(BinaryReader reader, int kind, int start)
     {
-        int count = ReadCount(reader);
+        int count = ReadCount(reader, ExtraHairRecordBytes);
 
         if (SkipAppearance || _extraHairEdits is not null)
         {
@@ -64,9 +64,6 @@ internal sealed partial class AauCardMetadata
         {
             if (!edits.TryGetValue(part, out ImmutableArray<AauExtraHair> layers) || layers.IsEmpty)
                 continue;
-
-            if (layers.Length > MaximumRows)
-                throw new InvalidDataException("Too many extra hair layers on this card.");
 
             writer.Write((uint)MetadataTag.HrA0 + part);
             writer.Write(layers.Length);

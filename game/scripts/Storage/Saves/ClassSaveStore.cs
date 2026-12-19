@@ -12,7 +12,6 @@ namespace AAReborn.Storage.Saves;
 
 internal static class ClassSaveStore
 {
-    private const int MaxSaveBytes = 256 * 1024 * 1024;
     private const string Extension = ".sav";
     private static readonly Lock CatalogGate = new();
     private static Dictionary<string, CatalogEntry> _catalog = [];
@@ -54,10 +53,12 @@ internal static class ClassSaveStore
 
                     using FileStream stream = files.OpenRead(path);
 
-                    if (stream.Length > MaxSaveBytes)
+                    long fileSize = stream.Length;
+
+                    if (fileSize > Array.MaxLength)
                         continue;
 
-                    var length = (int)stream.Length;
+                    var length = (int)fileSize;
 
                     if (buffer.Length < length)
                         buffer = GC.AllocateUninitializedArray<byte>(length);
@@ -113,7 +114,7 @@ internal static class ClassSaveStore
 
             using FileStream stream = Assets.Files.OpenRead(sidecar);
 
-            if (stream.Length == 0 || stream.Length > MaxSaveBytes || AauClassStorageJson.Read(stream, record.SavedClass) is not { } imported)
+            if (stream.Length == 0 || AauClassStorageJson.Read(stream, record.SavedClass) is not { } imported)
                 return record;
 
             return record with { Trailer = new ClassSaveTrailer(record.Resume ?? new ClassSaveResume(CampusPeriod.Home), AauClassStorageJson.Merge(record.ModuleState, imported)) };
@@ -135,9 +136,6 @@ internal static class ClassSaveStore
 
         Publication Write()
         {
-            if (snapshot.Length > MaxSaveBytes)
-                return new Publication(Error.InvalidData);
-
             string path;
 
             try
@@ -242,10 +240,12 @@ internal static class ClassSaveStore
 
             using FileStream stream = files.OpenRead(path);
 
-            if (stream.Length > MaxSaveBytes)
+            long length = stream.Length;
+
+            if (length > Array.MaxLength)
                 return null;
 
-            var bytes = new byte[(int)stream.Length];
+            var bytes = new byte[(int)length];
             stream.ReadExactly(bytes);
             long savedAt = new DateTimeOffset(files.ModifiedUtc(path)).ToUnixTimeSeconds();
 

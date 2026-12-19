@@ -48,7 +48,6 @@ internal sealed partial record AauModuleSave
     private const int GuidBytes = 16;
     private const int DecalRegionCount = 5;
     private const byte MaximumDecalTier = 3;
-    private const int MaximumCardBytes = 64 * 1024 * 1024;
     private const int MinimumDelayBytes = 4 * sizeof(int) + GuidBytes + sizeof(byte);
     private const int MinimumRosterChangeBytes = sizeof(int) + 2 * sizeof(byte);
     private const int MinimumRuntimeMemberBytes = 4 * sizeof(int) + 4 * sizeof(byte);
@@ -203,7 +202,7 @@ internal sealed partial record AauModuleSave
         Guid identity = reader.Identity();
         string filename = reader.Text();
 
-        return RosterCard.ReadNative(reader.Bytes(MaximumCardBytes), filename) with { CharacterId = identity };
+        return RosterCard.ReadNative(reader.Bytes(Array.MaxLength), filename) with { CharacterId = identity };
     }
 
     private static AauModuleRuntimeMemberSave ReadRuntimeMember(ref PayloadReader reader)

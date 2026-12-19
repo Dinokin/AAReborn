@@ -37,9 +37,6 @@ internal sealed partial class AauCardMetadata
         if (parsed._assetVersion is not (LegacyModuleVersion or SupportedVersion))
             throw new InvalidDataException("This card's AA2U metadata version cannot be edited.");
 
-        if (programs.Globals.Count > MaximumRows || programs.Modules.Count > MaximumRows)
-            throw new InvalidDataException("The card has too many AA2U modules or variables.");
-
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         var position = 0;

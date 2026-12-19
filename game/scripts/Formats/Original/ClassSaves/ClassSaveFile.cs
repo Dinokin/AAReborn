@@ -36,9 +36,9 @@ internal static partial class ClassSaveFile
     internal const int LegacyVersion = 100;
     internal const int CurrentVersion = 101;
     internal const int Seats = 25;
-    private const int UniversityNameBytes = 64;
+    internal const int UniversityNameBytes = 64;
     private const int ClassNumberBytes = 16;
-    private const int ClubNameBytes = 24;
+    internal const int ClubNameBytes = 24;
     private const int ClubCount = 8;
     private const int ClassHeaderBytes = 317;
     private const int BoyCountOffset = 100;
@@ -105,10 +105,10 @@ internal static partial class ClassSaveFile
         string university = ReadText(reader.Take(UniversityNameBytes));
         int year = ReadNumber(reader.Take(ClassNumberBytes));
         int classNumber = ReadNumber(reader.Take(ClassNumberBytes));
-        int boys = reader.Count(Seats);
-        int girls = reader.Count(Seats);
+        // The header split can be stale. Only the total determines how many records follow.
+        int memberCount = reader.Count(Seats) + reader.Count(Seats);
 
-        if (boys + girls > Seats || university.Length == 0)
+        if (memberCount > Seats || university.Length == 0)
             throw new InvalidDataException("Invalid class header.");
 
         long hours = reader.UInt16();
@@ -136,7 +136,7 @@ internal static partial class ClassSaveFile
         var roster = new Dictionary<int, RosterMember>();
         var members = new Dictionary<int, NativeMemberState>();
 
-        for (var index = 0; index < boys + girls; index++)
+        for (var index = 0; index < memberCount; index++)
         {
             int gender = reader.Byte();
             int seat = reader.Seat();
@@ -148,9 +148,6 @@ internal static partial class ClassSaveFile
 
             members.Add(seat, ReadMemberState(ref reader, version, member.CharacterId));
         }
-
-        if (roster.Values.Count(static member => member.Gender == 0) != boys)
-            throw new InvalidDataException("Invalid class gender counts.");
 
         int removedStart = reader.Position;
         Dictionary<int, Range> removed = ReadRemovedRecords(ref reader);
@@ -694,13 +691,18 @@ internal static partial class ClassSaveFile
 
     private static bool FitsHeaderText(string fieldText, int fieldBytes)
     {
+        return HeaderTextBytes(fieldText) < fieldBytes;
+    }
+
+    internal static int? HeaderTextBytes(string fieldText)
+    {
         try
         {
-            return !fieldText.Contains('\0') && ShiftJis.GetByteCount(fieldText) < fieldBytes;
+            return fieldText.Contains('\0') ? null : ShiftJis.GetByteCount(fieldText);
         }
         catch (EncoderFallbackException)
         {
-            return false;
+            return null;
         }
     }
 

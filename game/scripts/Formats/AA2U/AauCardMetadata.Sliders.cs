@@ -11,7 +11,7 @@ internal sealed partial class AauCardMetadata
 
     private void ReadSliders(BinaryReader reader, int start)
     {
-        int count = ReadCount(reader);
+        int count = ReadCount(reader, SliderRecordBytes);
 
         if (SkipAppearance)
         {
@@ -49,9 +49,6 @@ internal sealed partial class AauCardMetadata
 
     internal static byte[] WriteSliders(ReadOnlyMemory<byte> originalChunk, AauSliderValue[] records)
     {
-        if (records.Length > MaximumRows)
-            throw new InvalidDataException("Could not save this card's AA2U sliders.");
-
         ReadOnlyMemory<byte> metadata = originalChunk.IsEmpty ? NewMetadata() : originalChunk[TagPrefixBytes..^TagBytes];
         var parsed = new AauCardMetadata { _sliderBlocks = [] };
         parsed.ReadMetadata(metadata);

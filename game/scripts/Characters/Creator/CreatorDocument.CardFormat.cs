@@ -16,9 +16,9 @@ internal sealed partial class CreatorDocument
     {
         RosterCard.CreatorCardSnapshot snapshot = RosterCard.ReadCreator(cardBytes, name, Fields);
         byte[] native = snapshot.Member.NativeCard!;
-        byte[] imported = snapshot.Member.ImportedCardData ?? (native.Length == cardBytes.Length ? native : cardBytes.ToArray());
+        byte[] imported = snapshot.Member.ImportedCardData ?? native;
         IReadOnlyList<AauCardStyle> styles = AauCardMetadata.ReadStyles(imported);
-        byte[] projectionBase = styles.Count > 1 ? RosterCard.CreateStyleProjectionBase(snapshot.Member.NativeCard!, BlankPreview()) : [];
+        byte[] projectionBase = styles.Count > 1 ? RosterCard.CreateStyleProjectionBase(native, BlankPreview()) : [];
 
         return new CreatorDocument { Family = snapshot.Member.Family, Given = snapshot.Member.Given, EmbedCharacterAssets = RosterCard.HasEmbeddedAssets(imported), Cover = snapshot.Cover, Portrait = snapshot.Portrait, Description = snapshot.Description, _defaultLook = ReadLook(snapshot, imported), _alternateStyles = styles.Skip(1).Select(ImportStyle).ToArray(), _importedAssets = new Lazy<CharacterEmbeddedAsset[]>(ReadEmbeddedAssets), _importedPrograms = new Lazy<AauModuleCardData>(ReadPrograms) };
 
@@ -39,13 +39,14 @@ internal sealed partial class CreatorDocument
 
     internal static void ValidateOverwrite(byte[] card)
     {
-        RosterCard.ReadLayout(card);
+        RosterCard.NativeCardLayout layout = RosterCard.ReadLayout(card);
         IReadOnlyList<AauCardStyle> styles = AauCardMetadata.ReadStyles(card);
 
         if (styles.Count < 2)
             return;
 
-        byte[] projectionBase = RosterCard.CreateStyleProjectionBase(card, BlankPreview());
+        byte[] native = layout.Version == RosterCard.NativeVersion.V103 ? card : RosterCard.UpgradeNative(card.AsSpan(0, layout.PreviewBytes + layout.NativeBytes), layout);
+        byte[] projectionBase = RosterCard.CreateStyleProjectionBase(native, BlankPreview());
 
         for (var index = 1; index < styles.Count; index++)
         {
@@ -92,6 +93,8 @@ internal sealed partial class CreatorDocument
 
     internal ComposedCreatorCard ComposeSavedCard(Func<string, byte[]?> readAsset, Func<string, byte[]?> readPackedIris, byte[]? existingCard, bool packImportedCard)
     {
+        RosterCard.ValidateNameLength(Family);
+        RosterCard.ValidateNameLength(Given);
         AauCardMetadata.ValidateCardAssets(EmbeddedAssets);
         RosterMember member = ToMember(_defaultLook);
         byte[] native = member.NativeCard!;

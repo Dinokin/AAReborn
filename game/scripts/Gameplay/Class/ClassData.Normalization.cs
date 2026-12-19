@@ -7,13 +7,11 @@ namespace AAReborn.Gameplay.Class;
 
 public sealed partial record ClassData
 {
-    private const int MaxPortraitLength = 64 * 1024;
     private const int MaximumUniversityCharacters = 63;
     private const int MaximumClassNumber = 9;
     private const int ClubCount = 8;
     private const int MaximumClubCharacters = 23;
     private const int MaximumClubCategory = ClubCount - 1;
-    private const int MaximumMemberNameCharacters = 64;
     private const int MaximumCardFilenameCharacters = 255;
 
     internal static ClassData? Normalize(ClassData classToNormalize)
@@ -46,7 +44,7 @@ public sealed partial record ClassData
 
     internal static RosterMember? NormalizeMember(RosterMember member)
     {
-        if (!IsText(member.Family, MaximumMemberNameCharacters) || !IsText(member.Given, MaximumMemberNameCharacters) || (member.Family.Length == 0 && member.Given.Length == 0) || member.NativeCard is null || member.Gender is < 0 or > 1 || member.Club is < 0 or > MaximumClubCategory || ExceedsRuneLimit(member.Portrait, MaxPortraitLength))
+        if (!IsText(member.Family, RosterCard.NativeNameBytes) || !IsText(member.Given, RosterCard.NativeNameBytes) || (member.Family.Length == 0 && member.Given.Length == 0) || member.NativeCard is null || member.Gender is < 0 or > 1 || member.Club is < 0 or > MaximumClubCategory)
             return null;
 
         if (member.Personality < 0)

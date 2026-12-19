@@ -1,3 +1,4 @@
+using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
@@ -9,11 +10,6 @@ namespace AAReborn.Storage.Cards;
 internal static class CreatorCardFile
 {
     internal const string Extension = ".png";
-    private const int MaximumBytes = 64 * 1024 * 1024;
-    private const int MaximumPreviewBytes = 16 * 1024 * 1024;
-    private const int MaximumPreviewDimension = 4096;
-    private const int MaximumCardNumber = 9999;
-    private const int MinimumPngHeaderBytes = 24;
 
     internal static string SaveFromEditor(CreatorDocument document, string? previousPath, bool asNew)
     {
@@ -50,10 +46,12 @@ internal static class CreatorCardFile
     {
         using FileStream stream = Path.IsPathFullyQualified(path) ? File.OpenRead(path) : Assets.Files.OpenRead(path);
 
-        if (stream.Length > MaximumBytes)
+        long length = stream.Length;
+
+        if (length > Array.MaxLength)
             throw new InvalidDataException("Character card is too large.");
 
-        var bytes = new byte[(int)stream.Length];
+        var bytes = new byte[(int)length];
         stream.ReadExactly(bytes);
 
         return bytes;
@@ -63,12 +61,8 @@ internal static class CreatorCardFile
     {
         CreatorDocument document = Read(path);
         document.EmbedCharacterAssets = true;
-        ComposedCreatorCard card = CharacterCardAssets.BuildCard(document, Assets.DataDirectory, document.ImportedCard, true);
 
-        if (card.Bytes.Length > MaximumBytes)
-            throw new InvalidDataException("Character card is too large.");
-
-        return card.Bytes;
+        return CharacterCardAssets.BuildCard(document, Assets.DataDirectory, document.ImportedCard, true).Bytes;
     }
 
     internal static string Save(CreatorDocument document, string directory, string? overwrite = null)
@@ -110,9 +104,6 @@ internal static class CreatorCardFile
             }
 
             ComposedCreatorCard composed = CharacterCardAssets.BuildCard(document, Assets.DataDirectory, existingCard);
-
-            if (composed.Bytes.Length > MaximumBytes)
-                throw new InvalidDataException("Character card is too large.");
 
             Publish(composed, path, overwrite is not null);
         }
@@ -173,16 +164,13 @@ internal static class CreatorCardFile
         string genderCode = gender == 0 ? "m" : "f";
         var filenames = Assets.Files.FilesIn(directory).Select(path => Path.GetFileName(path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        for (var cardNumber = 1; cardNumber <= MaximumCardNumber; cardNumber++)
+        for (var cardNumber = 1;; cardNumber++)
         {
-            FormattableString filename = $"aar_{genderCode}_{cardNumber:D4}{Extension}";
-            string name = FormattableString.Invariant(filename);
+            var name = string.Create(CultureInfo.InvariantCulture, $"aar_{genderCode}_{cardNumber:D4}{Extension}");
 
             if (!filenames.Contains(name))
                 return Path.Combine(directory, name);
         }
-
-        throw new IOException("All four-digit character card filenames are already in use.");
     }
 
     private static void ValidatePreview(byte[] previewBytes)
@@ -190,13 +178,8 @@ internal static class CreatorCardFile
         if (previewBytes.Length == 0)
             throw new InvalidDataException("A card preview image is required before saving.");
 
-        if (previewBytes.Length > MaximumPreviewBytes || RosterCard.PreviewLength(previewBytes) != previewBytes.Length || previewBytes.Length < MinimumPngHeaderBytes)
+        if (!RosterCard.IsBoundedPng(previewBytes, int.MaxValue) || RosterCard.PreviewLength(previewBytes) != previewBytes.Length)
             throw new InvalidDataException("Invalid character preview image.");
-
-        RosterCard.PngDimensions dimensions = RosterCard.ReadPngDimensions(previewBytes);
-
-        if (dimensions.Width is < 1 or > MaximumPreviewDimension || dimensions.Height is < 1 or > MaximumPreviewDimension)
-            throw new InvalidDataException("Character preview is too large.");
     }
 
     private sealed record PendingAsset(string Temporary, string Destination);

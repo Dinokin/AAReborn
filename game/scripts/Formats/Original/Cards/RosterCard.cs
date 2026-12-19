@@ -7,9 +7,7 @@ namespace AAReborn.Formats.Original.Cards;
 
 public static partial class RosterCard
 {
-    private const int MaxPortraitBytes = 4 * 1024 * 1024;
     private const int V103HeaderSize = 0xbc7;
-    private const uint NativeCardVersion = 103;
     private const int NativeVersionOffset = 0x10;
     private const int NativeGenderOffset = 0x14;
     private const int NativeFamilyNameOffset = 0x15;
@@ -27,7 +25,6 @@ public static partial class RosterCard
     private const int NeutralVoicePitchSelector = 2;
     internal const int NativePortraitLengthOffset = 0xbc3;
     private const int NativeLengthBytes = sizeof(uint);
-    internal const int MaximumPortraitDimension = 1024;
     internal const int MaximumClub = 7;
     private const int ShiftJisCodePage = 932;
     private const int PngSignatureBytes = 8;
@@ -36,8 +33,8 @@ public static partial class RosterCard
     private const int MinimumPngBytes = 33;
     private const int PngWidthOffset = 16;
     private const int PngHeightOffset = 20;
-    private const int NativeNameBytes = 260;
-    private const int MaximumNameRunes = 64;
+    internal const int NativeNameBytes = 260;
+    internal const int MaximumWrittenNameBytes = NativeNameBytes - 1;
     private const int FirstPrintableAscii = 0x20;
     private const int AsciiDelete = 0x7f;
     private const int BitsPerByte = 8;
@@ -114,41 +111,45 @@ public static partial class RosterCard
         ReadOnlySpan<byte> bytes = card.Span;
         int header = PreviewLength(bytes);
         ReadOnlySpan<byte> nativeFields = bytes[header..];
-        bool invalidVersion = nativeFields.Length < V103HeaderSize + NativeLengthBytes || !nativeFields.StartsWith(NativeMarker);
 
-        if (!invalidVersion)
-        {
-            ReadOnlySpan<byte> versionField = nativeFields[NativeVersionOffset..];
-            invalidVersion = BinaryPrimitives.ReadUInt32LittleEndian(versionField) != NativeCardVersion;
-        }
+        if (nativeFields.Length <= NativeGenderOffset || !nativeFields.StartsWith(NativeMarker))
+            throw new InvalidDataException("Missing native character card header.");
 
-        if (invalidVersion)
-            throw new InvalidDataException("Expected a version 103 character card.");
+        var version = (NativeVersion)BinaryPrimitives.ReadUInt32LittleEndian(nativeFields[NativeVersionOffset..]);
+        int wardrobeOffset = version == NativeVersion.V103 ? WardrobeFile.Offset : LegacyWardrobeOffset;
+        int portraitOffset = wardrobeOffset + WardrobeFile.SlotCount * WardrobeRecordBytes(version);
+        int headerSize = portraitOffset + sizeof(uint);
+
+        if (nativeFields.Length < headerSize + NativeLengthBytes)
+            throw new InvalidDataException("Truncated character card.");
 
         byte gender = nativeFields[NativeGenderOffset];
 
         if (gender > 1)
             throw new InvalidDataException("Invalid character card gender.");
 
-        uint portraitLength = BinaryPrimitives.ReadUInt32LittleEndian(nativeFields[NativePortraitLengthOffset..]);
+        uint portraitLength = BinaryPrimitives.ReadUInt32LittleEndian(nativeFields[portraitOffset..]);
 
-        if (portraitLength > nativeFields.Length - V103HeaderSize - NativeLengthBytes)
+        if (portraitLength > nativeFields.Length - headerSize - NativeLengthBytes)
             throw new InvalidDataException("Truncated character card portrait.");
 
-        int nativeSize = V103HeaderSize + (int)portraitLength + NativeLengthBytes;
+        int nativeSize = headerSize + (int)portraitLength + NativeLengthBytes;
         ReadOnlySpan<byte> nativeLengthField = nativeFields[(nativeSize - NativeLengthBytes)..];
 
-        if (BinaryPrimitives.ReadUInt32LittleEndian(nativeLengthField) != nativeSize)
-            throw new InvalidDataException("Invalid character card length.");
+        if (BinaryPrimitives.ReadUInt32LittleEndian(nativeLengthField) != nativeSize && ReadAssetFooter(bytes, header) is { } footer && footer.BlobStart != header + nativeSize)
+            throw new InvalidDataException("Character card length conflicts with the AA2U asset boundary.");
 
-        return new NativeCardLayout(header, nativeSize, gender);
+        return new NativeCardLayout(header, nativeSize, gender, version);
     }
 
     internal static RosterMember ReadNative(ReadOnlyMemory<byte> bytes, string filename) => ProjectMember(bytes.Span, filename, ReadLayout(bytes));
 
-    internal static RosterMember ProjectMember(ReadOnlySpan<byte> bytes, string filename, NativeCardLayout layout)
+    internal static RosterMember ProjectMember(ReadOnlySpan<byte> bytes, string filename, NativeCardLayout layout, bool preserveTail = false)
     {
-        ReadOnlySpan<byte> nativeFields = bytes[layout.PreviewBytes..];
+        int consumedBytes = layout.PreviewBytes + layout.NativeBytes;
+        ReadOnlySpan<byte> source = bytes[..consumedBytes];
+        byte[] native = layout.Version == NativeVersion.V103 ? source.ToArray() : UpgradeNative(source, layout);
+        ReadOnlySpan<byte> nativeFields = native.AsSpan(layout.PreviewBytes);
         ReadOnlySpan<byte> familyField = nativeFields[NativeFamilyNameOffset..];
         string family = ReadName(familyField);
         ReadOnlySpan<byte> givenField = nativeFields[NativeGivenNameOffset..];
@@ -168,25 +169,29 @@ public static partial class RosterCard
         }
 
         var portrait = "";
-        int consumedBytes = layout.PreviewBytes + layout.NativeBytes;
-        int portraitLength = layout.NativeBytes - V103HeaderSize - NativeLengthBytes;
+        ReadOnlySpan<byte> png = nativeFields[V103HeaderSize..^NativeLengthBytes];
 
-        if (portraitLength <= MaxPortraitBytes)
-        {
-            ReadOnlySpan<byte> png = nativeFields.Slice(V103HeaderSize, portraitLength);
-
-            if (IsBoundedPng(png, MaximumPortraitDimension))
-                portrait = Convert.ToBase64String(png);
-        }
+        if (IsBoundedPng(png, int.MaxValue))
+            portrait = Convert.ToBase64String(png);
 
         var storedClub = (int)nativeFields[NativeClubOffset];
         int club = Math.Min(storedClub, MaximumClub);
         byte[]? imported = null;
 
-        if (bytes.Length >= consumedBytes + CardFooterBytes && AssetFooterStart(bytes) >= 0)
-            imported = bytes.ToArray();
+        if (bytes.Length > consumedBytes && (preserveTail || AssetFooterStart(bytes) >= consumedBytes))
+            imported = layout.Version == NativeVersion.V103 ? bytes.ToArray() : UpgradeImportedCard(bytes, consumedBytes, native);
 
-        return new RosterMember(family, given, layout.Gender, club, portrait, filename) { NativeCard = bytes[..consumedBytes].ToArray(), ImportedCardData = imported, Personality = nativeFields[NativePersonalityOffset] };
+        // DEVIATION: AA2 skips the trailing length. Rebuild it on our copies so backwards readers can locate the native header.
+        if (layout.Version == NativeVersion.V103)
+        {
+            int lengthOffset = consumedBytes - NativeLengthBytes;
+            BinaryPrimitives.WriteInt32LittleEndian(native.AsSpan(lengthOffset), layout.NativeBytes);
+
+            if (imported is not null)
+                BinaryPrimitives.WriteInt32LittleEndian(imported.AsSpan(lengthOffset), layout.NativeBytes);
+        }
+
+        return new RosterMember(family, given, layout.Gender, club, portrait, filename) { NativeCard = native, ImportedCardData = imported, Personality = nativeFields[NativePersonalityOffset] };
     }
 
     internal static void WriteNative(BinaryWriter writer, RosterMember member)
@@ -258,19 +263,24 @@ public static partial class RosterCard
         }
 
         Span<byte> nameField = name[..decodedByteCount];
-        string decodedName = ShiftJis.GetString(nameField).Trim();
 
-        return LimitFallbackName(decodedName);
+        return ShiftJis.GetString(nameField).Trim();
+    }
+
+    internal static void ValidateNameLength(string name)
+    {
+        if (ShiftJis.GetByteCount(name) > MaximumWrittenNameBytes)
+            throw new InvalidDataException($"Each name must fit in {MaximumWrittenNameBytes} Shift-JIS bytes.");
     }
 
     private static string LimitFallbackName(string name)
     {
-        if (name.Length <= MaximumNameRunes)
+        if (name.Length <= NativeNameBytes)
             return name;
 
         var utf16Length = 0;
 
-        foreach (Rune rune in name.EnumerateRunes().Take(MaximumNameRunes))
+        foreach (Rune rune in name.EnumerateRunes().Take(NativeNameBytes))
             utf16Length += rune.Utf16SequenceLength;
 
         return name[..utf16Length];
@@ -289,7 +299,7 @@ public static partial class RosterCard
     internal static PngDimensions ReadPngDimensions(ReadOnlySpan<byte> bytes) => new(BinaryPrimitives.ReadUInt32BigEndian(bytes[PngWidthOffset..]), BinaryPrimitives.ReadUInt32BigEndian(bytes[PngHeightOffset..]));
     internal readonly record struct RosterName(byte Gender, string Family, string Given);
 
-    internal readonly record struct NativeCardLayout(int PreviewBytes, int NativeBytes, byte Gender);
+    internal readonly record struct NativeCardLayout(int PreviewBytes, int NativeBytes, byte Gender, NativeVersion Version);
 
     internal readonly record struct PngDimensions(uint Width, uint Height);
 }

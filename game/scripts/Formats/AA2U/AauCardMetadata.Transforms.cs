@@ -8,6 +8,7 @@ internal sealed partial class AauCardMetadata
     private const int LegacyTransformMatrixBytes = 16 * sizeof(float);
     private const int TransformVectorBytes = 3 * sizeof(float);
     private const int BoneTransformBytes = 3 * TransformVectorBytes;
+    private const int MinimumTransformBytes = sizeof(int) + 2 * TextLengthBytes + BoneTransformBytes;
     private readonly Dictionary<AauTransformSelector, List<AauSrt>> _boneTransformRules = [];
 
     private readonly Dictionary<AauTransformSelector, List<AauSrt>> _frameTransformRules = [];
@@ -15,9 +16,9 @@ internal sealed partial class AauCardMetadata
     private void ReadLegacyBoneTransforms(BinaryReader reader)
     {
         // The AA2Unlimited hook that used BnTr matrices was retired.
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        for (int remaining = ReadCount(reader, TextLengthBytes + LegacyTransformMatrixBytes); remaining > 0; remaining--)
         {
-            SkipText(reader, SkipAppearance);
+            ReadText(reader, true);
             Skip(reader, LegacyTransformMatrixBytes);
         }
     }
@@ -30,7 +31,7 @@ internal sealed partial class AauCardMetadata
             _boneTransformRules.Clear();
         }
 
-        int count = ReadCount(reader);
+        int count = ReadCount(reader, MinimumTransformBytes);
         ModelRuleBlock? block = BeginModelRules(MetadataTag.BnT2, reader, count);
 
         for (int remaining = count; remaining > 0; remaining--)

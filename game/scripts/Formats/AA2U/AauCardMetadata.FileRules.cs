@@ -34,9 +34,6 @@ internal sealed partial class AauCardMetadata
 
     private ReadOnlyMemory<byte> ReplaceRuleBlocks(ReadOnlyMemory<byte> metadata, AauFileOverrideKind kind, IReadOnlyList<AauFileOverride> rules)
     {
-        if (rules.Count > MaximumRows)
-            throw new InvalidDataException("Too many AA2U file overrides.");
-
         int insert = _fileRuleBlocks?[0].Start ?? (_parsedEnd == 0 ? metadata.Length : _parsedEnd);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);

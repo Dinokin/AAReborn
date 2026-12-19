@@ -334,8 +334,7 @@ internal sealed partial class CreatorDocument
         // Constructor defaults are only a fallback and do not describe this character.
         var name = $"def{gender:00}.png";
         byte[] packed = Assets.Instance.ReadMember("jg2e01_00_00", name) ?? throw new InvalidDataException($"The original creator preset {name} is missing.");
-        byte[] upgradedPresetBytes = CreatorNativePreset.Upgrade(packed);
-        CreatorDocument document = Import(upgradedPresetBytes, "");
+        CreatorDocument document = Import(packed, "");
 
         if (document.Gender != gender)
         {

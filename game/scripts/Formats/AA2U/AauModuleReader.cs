@@ -3,7 +3,6 @@ namespace AAReborn.Formats.AA2U;
 internal sealed class AauModuleReader(BinaryReader reader, bool discardPrograms = false)
 {
     // DEVIATION: original used file counts and nesting directly; now both are bounded before decoding. Reason: bound allocations and recursion for imported cards and loose files.
-    private const int MaximumRows = 65536;
     private const int MaximumDepth = 128;
     private const int MinimumActionBytes = 3 * sizeof(int);
     private const int MinimumEventBytes = 2 * sizeof(int);
@@ -66,7 +65,7 @@ internal sealed class AauModuleReader(BinaryReader reader, bool discardPrograms 
 
     internal IReadOnlyDictionary<string, AauValue> ReadCardStorage()
     {
-        int count = ReadCount(MinimumStorageEntryBytes, MaximumRows);
+        int count = ReadCount(MinimumStorageEntryBytes);
         Dictionary<string, AauValue>? storage = DiscardPrograms ? null : new Dictionary<string, AauValue>(count, StringComparer.Ordinal);
 
         for (var index = 0; index < count; index++)
@@ -199,7 +198,7 @@ internal sealed class AauModuleReader(BinaryReader reader, bool discardPrograms 
 
     private string ReadText()
     {
-        int length = ReadCount(sizeof(char), int.MaxValue);
+        int length = ReadCount(sizeof(char));
 
         if (DiscardPrograms)
         {
@@ -217,7 +216,7 @@ internal sealed class AauModuleReader(BinaryReader reader, bool discardPrograms 
 
     private T[] ReadVector<T>(Func<T> read, int minimumBytes)
     {
-        int count = ReadCount(minimumBytes, MaximumRows);
+        int count = ReadCount(minimumBytes);
 
         if (count == 0)
             return [];
@@ -235,12 +234,12 @@ internal sealed class AauModuleReader(BinaryReader reader, bool discardPrograms 
         return entries ?? [];
     }
 
-    private int ReadCount(int minimumBytes, int maximum)
+    private int ReadCount(int minimumBytes)
     {
         uint count = reader.ReadUInt32();
         long remaining = reader.BaseStream.Length - reader.BaseStream.Position;
 
-        if (count > maximum || count > remaining / minimumBytes)
+        if (count > remaining / minimumBytes)
             throw new InvalidDataException("Invalid AA2Unlimited module record count.");
 
         return (int)count;

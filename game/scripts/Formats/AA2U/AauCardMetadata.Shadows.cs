@@ -5,6 +5,7 @@ namespace AAReborn.Formats.AA2U;
 
 internal sealed partial class AauCardMetadata
 {
+    private const int MinimumSubmeshRuleBytes = 3 * TextLengthBytes + sizeof(int);
     private const int OutlineWordCount = 4;
     private const int ShadowFacingWordCount = 5;
     private const int ShadowBlurWordCount = 6;
@@ -22,7 +23,7 @@ internal sealed partial class AauCardMetadata
                 _submeshOutlines.Clear();
         }
 
-        int count = ReadCount(reader);
+        int count = ReadCount(reader, MinimumSubmeshRuleBytes);
         ModelRuleBlock? block = BeginModelRules(shadow ? MetadataTag.SMSH : MetadataTag.SMOL, reader, count);
 
         for (int remaining = count; remaining > 0; remaining--)
@@ -31,7 +32,7 @@ internal sealed partial class AauCardMetadata
             string model = ReadAppearanceText(reader);
             string frame = ReadAppearanceText(reader);
             string material = ReadAppearanceText(reader);
-            int words = ReadCount(reader);
+            int words = ReadCount(reader, sizeof(uint));
 
             if (SkipAppearance || words < OutlineWordCount)
             {

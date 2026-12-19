@@ -22,9 +22,9 @@ public static partial class RosterCard
     internal static CreatorCardSnapshot ReadCreator(byte[] card, string filename, IReadOnlyList<CreatorCardField> fields)
     {
         NativeCardLayout layout = ReadLayout(card);
-        RosterMember member = ProjectMember(card, filename, layout);
+        RosterMember member = ProjectMember(card, filename, layout, true);
         int previewLength = layout.PreviewBytes;
-        Span<byte> payload = card.AsSpan(previewLength, layout.NativeBytes);
+        Span<byte> payload = member.NativeCard.AsSpan(previewLength);
         var values = new Dictionary<string, uint>(StringComparer.Ordinal);
 
         foreach (CreatorCardField field in fields)
@@ -104,7 +104,7 @@ public static partial class RosterCard
     {
         var payload = new byte[NativePortraitLengthOffset];
         NativeMarker.CopyTo(payload, 0);
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(NativeVersionOffset), NativeCardVersion);
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(NativeVersionOffset), (uint)NativeVersion.V103);
         // AA2Edit 0x529080: defaults for fields not yet exposed.
         payload.AsSpan(NativeChestSizeOffset, CreatorChestFieldCount).Fill(DefaultCreatorSlider);
         payload[CreatorChestShapeOffset] = 1;

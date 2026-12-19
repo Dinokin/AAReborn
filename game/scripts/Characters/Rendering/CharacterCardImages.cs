@@ -5,9 +5,7 @@ namespace AAReborn.Characters.Rendering;
 
 internal static class CharacterCardImages
 {
-    private const int MaximumCoverDimension = 1024;
-
-    internal static Texture2D? CoverTexture(RosterMember member) => member.NativeCard is { } bytes ? PngTexture(bytes, MaximumCoverDimension) : null;
+    internal static Texture2D? CoverTexture(RosterMember member) => member.NativeCard is { } bytes ? PngTexture(bytes) : null;
 
     internal static ImageTexture? PortraitTexture(string encoded)
     {
@@ -16,12 +14,12 @@ internal static class CharacterCardImages
 
         byte[] portraitBytes = Marshalls.Base64ToRaw(encoded);
 
-        return PngTexture(portraitBytes, RosterCard.MaximumPortraitDimension);
+        return PngTexture(portraitBytes);
     }
 
-    private static ImageTexture? PngTexture(byte[] bytes, int maxDimension)
+    private static ImageTexture? PngTexture(byte[] bytes)
     {
-        if (!RosterCard.IsBoundedPng(bytes, maxDimension))
+        if (!RosterCard.IsBoundedPng(bytes, int.MaxValue))
             return null;
 
         using var image = new Image();

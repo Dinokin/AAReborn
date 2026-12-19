@@ -1,6 +1,7 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.Original.Cards;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
@@ -8,7 +9,6 @@ namespace AAReborn.Ui.Creator;
 public partial class CreatorScreen
 {
     private const int CatalogNameSeparation = 6;
-    private const int CatalogMaximumNameCharacters = 64;
     private const int CatalogInputHeight = 26;
     private const int CatalogRandomButtonWidth = 56;
     private const int CatalogGridColumns = 4;
@@ -38,7 +38,7 @@ public partial class CreatorScreen
         Label caption = Text(row, label);
         caption.CustomMinimumSize = new Vector2(InlineFieldLabelWidth, 0);
         caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        var edit = new LineEdit { Text = initialName, AccessibilityName = label, MaxLength = CatalogMaximumNameCharacters, CustomMinimumSize = new Vector2(0, CatalogInputHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var edit = new LineEdit { Text = initialName, AccessibilityName = label, MaxLength = RosterCard.MaximumWrittenNameBytes, CustomMinimumSize = new Vector2(0, CatalogInputHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         row.AddChild(edit);
 
         edit.TextChanged += text =>

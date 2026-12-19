@@ -9,8 +9,6 @@ namespace AAReborn.Formats.AA2U;
 
 internal sealed partial class AauCardMetadata
 {
-    private const int MaximumDecodedBytes = 256 * 1024 * 1024;
-    internal const int MaximumTextCharacters = 8192;
     internal const int TagBytes = sizeof(uint);
     internal const string DefaultStyleName = "(default)";
     private const int StyleNameBytes = 64;
@@ -18,7 +16,11 @@ internal sealed partial class AauCardMetadata
     internal const int TagPrefixBytes = 8;
     internal const int SupportedVersion = 3;
     private const int LegacyModuleVersion = 2;
-    private const int MaximumRows = 65536;
+    private const int TextLengthBytes = sizeof(int);
+    private const int MinimumBlobBytes = sizeof(int) + TextLengthBytes + sizeof(uint);
+    private const int MinimumModelRuleBytes = 3 * TextLengthBytes;
+    private const int MinimumFileRuleBytes = 2 * TextLengthBytes;
+    private const int MinimumRedirectBytes = 4 * TextLengthBytes;
     internal const float OutlineRateScale = 0.5f;
     private readonly Dictionary<string, Blob> _blobs = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<AauFileOverride> _importedFileOverrides = [];
@@ -289,7 +291,7 @@ internal sealed partial class AauCardMetadata
                 case MetadataTag.EtLF:
                 case MetadataTag.EtRF:
                 case MetadataTag.EhXF:
-                    int fileBytes = ReadCount(reader, MaximumDecodedBytes);
+                    int fileBytes = ReadCount(reader, sizeof(byte));
                     HasInlineAssets |= !SkipAppearance && fileBytes > 0;
                     Skip(reader, fileBytes);
 
@@ -339,7 +341,7 @@ internal sealed partial class AauCardMetadata
 
     private int ReadBlobs(BinaryReader reader, int decodedSize)
     {
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        for (int remaining = ReadCount(reader, MinimumBlobBytes); remaining > 0; remaining--)
         {
             int storedBlobKind = reader.ReadInt32();
             string name = ReadText(reader, SkipAssets);
@@ -348,7 +350,7 @@ internal sealed partial class AauCardMetadata
             if (SkipAssets)
                 continue;
 
-            if (blobByteCount > MaximumDecodedBytes - decodedSize)
+            if (blobByteCount > Array.MaxLength - decodedSize)
                 throw new InvalidDataException("Invalid card blob extent.");
 
             var kind = (BlobKind)storedBlobKind;
@@ -364,7 +366,7 @@ internal sealed partial class AauCardMetadata
 
     private void ReadModelRules(BinaryReader reader)
     {
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        for (int remaining = ReadCount(reader, MinimumModelRuleBytes); remaining > 0; remaining--)
         {
             string archive = ReadAppearanceText(reader);
             string member = ReadAppearanceText(reader);
@@ -401,7 +403,7 @@ internal sealed partial class AauCardMetadata
 
     private void ReadNamedFileRules(BinaryReader reader, AauFileOverrideKind kind)
     {
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        for (int remaining = ReadCount(reader, MinimumFileRuleBytes); remaining > 0; remaining--)
         {
             string source = ReadAppearanceText(reader);
             string target = ReadAppearanceText(reader);
@@ -430,7 +432,7 @@ internal sealed partial class AauCardMetadata
 
     private void ReadRedirects(BinaryReader reader)
     {
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        for (int remaining = ReadCount(reader, MinimumRedirectBytes); remaining > 0; remaining--)
         {
             string sourceArchive = ReadAppearanceText(reader);
             string sourceMember = ReadAppearanceText(reader);
@@ -457,43 +459,39 @@ internal sealed partial class AauCardMetadata
 
     private void SkipFiles(BinaryReader reader)
     {
-        for (int remaining = ReadCount(reader); remaining > 0; remaining--)
+        for (int remaining = ReadCount(reader, MinimumBlobBytes); remaining > 0; remaining--)
         {
             Skip(reader, sizeof(uint));
-            SkipText(reader, SkipAssets);
-            int inlineFileByteCount = ReadCount(reader, MaximumDecodedBytes);
+            ReadText(reader, true);
+            int inlineFileByteCount = ReadCount(reader, sizeof(byte));
             HasInlineAssets |= !SkipAssets && inlineFileByteCount > 0;
             Skip(reader, inlineFileByteCount);
         }
     }
 
-    private static int ReadCount(BinaryReader reader, int maximum = MaximumRows)
+    private static int ReadCount(BinaryReader reader, int minimumBytes)
     {
         int count = reader.ReadInt32();
+        Stream stream = reader.BaseStream;
+        long remaining = stream.Length - stream.Position;
 
-        return count >= 0 && count <= maximum ? count : throw new InvalidDataException("Invalid card appearance count.");
+        return count >= 0 && count <= remaining / minimumBytes ? count : throw new InvalidDataException("Invalid card appearance count.");
     }
 
     private string ReadAppearanceText(BinaryReader reader) => ReadText(reader, SkipAppearance);
 
     private static string ReadText(BinaryReader reader, bool skip)
     {
+        int byteCount = ReadCount(reader, sizeof(char)) * sizeof(char);
+
         if (skip)
         {
-            SkipText(reader, true);
+            reader.BaseStream.Position += byteCount;
 
             return "";
         }
 
-        byte[] bytes = ReadBytes(reader, ReadCount(reader, MaximumTextCharacters) * sizeof(char));
-
-        return Encoding.Unicode.GetString(bytes).TrimEnd('\0');
-    }
-
-    private static void SkipText(BinaryReader reader, bool allowLongText = false)
-    {
-        int maximum = allowLongText ? int.MaxValue / sizeof(char) : MaximumTextCharacters;
-        Skip(reader, ReadCount(reader, maximum) * sizeof(char));
+        return Encoding.Unicode.GetString(ReadBytes(reader, byteCount)).TrimEnd('\0');
     }
 
     private static byte[] ReadBytes(BinaryReader reader, int byteCount)

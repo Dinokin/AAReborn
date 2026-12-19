@@ -8,8 +8,6 @@ namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private const int MaximumOverridePathCharacters = 8192;
-
     private static readonly AauFileOverrideKind[] OverridePages = [AauFileOverrideKind.TextureReplacement, AauFileOverrideKind.ArchiveReplacement, AauFileOverrideKind.ArchiveRedirect, AauFileOverrideKind.ObjectReplacement];
 
     private AauFileOverrideKind _overridePage = AauFileOverrideKind.TextureReplacement;
@@ -334,5 +332,5 @@ public partial class CreatorScreen
         }
     }
 
-    private static LineEdit OverridePathEdit(string name, string pathText, string placeholder) => new() { Name = name, Text = pathText, PlaceholderText = placeholder, MaxLength = MaximumOverridePathCharacters, CustomMinimumSize = new Vector2(0, CreatorControlHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    private static LineEdit OverridePathEdit(string name, string pathText, string placeholder) => new() { Name = name, Text = pathText, PlaceholderText = placeholder, CustomMinimumSize = new Vector2(0, CreatorControlHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill };
 }
