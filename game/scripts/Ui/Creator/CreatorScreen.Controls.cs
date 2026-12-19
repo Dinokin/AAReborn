@@ -496,6 +496,8 @@ public partial class CreatorScreen
     {
         List<OriginalWardrobeCatalog.Style> styles = OriginalWardrobeCatalog.Styles(Document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
 
+        BuildOutfitPresets(styles);
+
         if (Section == CreatorSection.Colors)
         {
             BuildOutfitColors(styles);
@@ -521,17 +523,70 @@ public partial class CreatorScreen
             if (patterns.Count < MinimumSelectablePatternCount)
                 continue;
 
-            int pattern = outfit.Pattern(skirt).Id;
+            WardrobePattern pattern = outfit.Pattern(skirt);
             string patternLabel = skirt ? "Skirt texture" : "Underwear texture";
             string patternField = skirt ? "skirtPattern" : "underwearPattern";
-            var patternChoices = patterns.Select(patternChoice => new CreatorCatalog.Choice(patternChoice.Id, patternChoice.Label)).ToList();
+            var patternChoices = new List<CreatorCatalog.Choice>(patterns.Count);
+            bool available = false;
 
-            CatalogChoices(patternLabel, patternField, patternChoices, pattern, patternId => Change(d =>
+            foreach (WardrobePatterns.Choice choice in patterns)
             {
-                WardrobeOutfit selectedOutfit = d.Wardrobe[(int)useCase];
-                WardrobePattern patternSettings = selectedOutfit.Pattern(skirt) with { Id = patternId };
-                d.Wardrobe[(int)useCase] = selectedOutfit.WithPattern(skirt, patternSettings);
-            }), selected);
+                patternChoices.Add(new CreatorCatalog.Choice(choice.Id, choice.Label));
+                available |= choice.Id == pattern.Id;
+            }
+
+            const int adjustmentColumns = 3;
+            var adjustments = new GridContainer { Columns = adjustmentColumns };
+            CatalogChoices(patternLabel, patternField, patternChoices, pattern.Id, SelectPattern, selected);
+            _properties.AddChild(adjustments);
+            ShowAdjustments(available && pattern.Id != 0);
+
+            void SelectPattern(int patternId)
+            {
+                Update(pattern with { Id = patternId });
+                ShowAdjustments(patternId != 0);
+            }
+
+            void ShowAdjustments(bool visible)
+            {
+                adjustments.Visible = visible;
+
+                if (!visible || adjustments.GetChildCount() != 0)
+                    return;
+
+                AddSlider("Hue", WardrobePattern.MinHue, WardrobePattern.MaxHue, pattern.Hue).ValueChanged += hue => Update(pattern with { Hue = (int)hue });
+                AddSlider("Lightness", WardrobePattern.MinLightness, WardrobePattern.MaxLightness, pattern.Lightness).ValueChanged += lightness => Update(pattern with { Lightness = (int)lightness });
+                AddSlider("Shadow hue", WardrobePattern.MinHue, WardrobePattern.MaxHue, pattern.ShadowHue).ValueChanged += hue => Update(pattern with { ShadowHue = (int)hue });
+                AddSlider("Shadow lightness", WardrobePattern.MinLightness, WardrobePattern.MaxLightness, pattern.ShadowLightness).ValueChanged += lightness => Update(pattern with { ShadowLightness = (int)lightness });
+            }
+
+            HSlider AddSlider(string title, int minimum, int maximum, int initial)
+            {
+                Text(adjustments, title).VerticalAlignment = VerticalAlignment.Center;
+                var slider = new HSlider { AccessibilityName = $"{patternLabel} {title}", MinValue = minimum, MaxValue = maximum, Step = 1, Value = initial, SizeFlagsHorizontal = SizeFlags.ExpandFill, Scrollable = false };
+                adjustments.AddChild(slider);
+                Label amount = Text(adjustments, initial.ToString());
+                amount.CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight);
+                amount.HorizontalAlignment = HorizontalAlignment.Right;
+                amount.VerticalAlignment = VerticalAlignment.Center;
+                _continuousControls.Add(slider);
+                slider.DragStarted += _history.BeginGesture;
+                slider.DragEnded += _ => EndContinuousEdit();
+                slider.ValueChanged += position => amount.Text = position.ToString("0");
+
+                return slider;
+            }
+
+            void Update(WardrobePattern edited)
+            {
+                pattern = edited;
+                Change(ApplyPattern);
+            }
+
+            void ApplyPattern(CreatorDocument document)
+            {
+                document.Wardrobe[(int)useCase] = document.Wardrobe[(int)useCase].WithPattern(skirt, pattern);
+            }
         }
     }
 
@@ -559,6 +614,7 @@ public partial class CreatorScreen
 
             OriginalWardrobeCatalog.Style selected = styles.First(candidate => candidate.Id == selectedId);
             Change(document => document.Wardrobe[(int)slot] = document.Wardrobe[(int)slot].SelectStyle(selected));
+            _continuousControls.RemoveAll(options.IsAncestorOf);
             panel.RemoveChild(options);
             options.QueueFree();
             options = new VBoxContainer();
