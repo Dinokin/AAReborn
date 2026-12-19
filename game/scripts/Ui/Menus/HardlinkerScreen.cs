@@ -8,11 +8,18 @@ internal partial class HardlinkerScreen : ColorRect
 {
     private const double RefreshInterval = .25;
     private const string Service = "net.areab7r.aareborn.hardlinker.TransferService";
-    private readonly Button _action = new() { CustomMinimumSize = new Vector2(260, 50) };
-    private readonly Button _back = new() { Text = "Back", CustomMinimumSize = new Vector2(154, 50) };
-    private readonly Label _detail = new() { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(510, 64), VerticalAlignment = VerticalAlignment.Center };
-    private readonly ProgressBar _progress = new() { CustomMinimumSize = new Vector2(0, 28) };
+    private readonly Button _action = new() { CustomMinimumSize = new Vector2(318, 62) };
+    private readonly Button _back = new() { CustomMinimumSize = new Vector2(200, 62) };
+    private readonly Label _detail = new() { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ProgressBar _progress = new();
     private readonly Label _status = new() { HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly ImageTexture _checkIcon = ActionIcon("M2 3v5h5M2 8a7 7 0 1 1 1 5");
+    private readonly ImageTexture _downloadIcon = ActionIcon("M9 2v10M5 8l4 4 4-4M2 12v4h14v-4");
+    private ColorRect _backArt = null!;
+    private ShaderMaterial _blue = null!;
+    private ShaderMaterial _gold = null!;
+    private ShaderMaterial _disabled = null!;
+    private ColorRect _actionArt = null!;
     private CancellationTokenSource? _cancellation;
     private HardlinkerDownload? _download;
     private double _elapsed;
@@ -28,68 +35,117 @@ internal partial class HardlinkerScreen : ColorRect
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         Color = new Color("07152e66");
         UiAppearance colors = Assets.Instance.Appearance;
-        Theme = new Theme { DefaultFont = GetThemeDefaultFont(), DefaultFontSize = 20 };
-        Theme.SetStylebox("normal", "Button", Box(colors.Primary.Darkened(.36f)));
-        Theme.SetStylebox("hover", "Button", Box(colors.Primary));
-        Theme.SetStylebox("pressed", "Button", Box(colors.Header));
-        Theme.SetStylebox("disabled", "Button", Box(colors.Sidebar));
-        Theme.SetStylebox("focus", "Button", Box(Colors.Transparent, UiAppearance.Highlight));
-        var center = new CenterContainer();
-        AddChild(center);
-        center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var card = new PanelContainer { CustomMinimumSize = new Vector2(624, 0) };
-        center.AddChild(card);
-        card.AddThemeStyleboxOverride("panel", Box(colors.Header, colors.Primary.Lightened(.5f)));
-        var rows = new VBoxContainer();
-        rows.AddThemeConstantOverride("separation", 20);
-        card.AddChild(rows);
-        var heading = new Label { Text = "★  HARDLINKER" };
-        heading.AddThemeFontSizeOverride("font_size", 28);
-        rows.AddChild(heading);
-        var board = new PanelContainer();
-        board.AddThemeStyleboxOverride("panel", Box(colors.Board, new Color("a9a587")));
-        rows.AddChild(board);
-        var body = new VBoxContainer();
-        body.AddThemeConstantOverride("separation", 12);
-        board.AddChild(body);
-        var description = new Label { Text = "Download missing clothing textures and update existing ones", HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        description.AddThemeFontSizeOverride("font_size", 18);
-        body.AddChild(description);
-        body.AddChild(new HSeparator());
-        _status.AddThemeColorOverride("font_color", new Color("ffe397"));
-        body.AddChild(_status);
-        body.AddChild(_detail);
-        body.AddChild(_progress);
-        _progress.AddThemeStyleboxOverride("fill", Box(colors.Primary));
-        var buttons = new HBoxContainer();
-        rows.AddChild(buttons);
+        Theme = new Theme { DefaultFont = GetThemeDefaultFont(), DefaultFontSize = 22 };
+        var bold = new FontVariation { BaseFont = Theme.DefaultFont, VariationEmbolden = 1.1f };
+        Theme.SetFont("font", "Button", bold);
+        Theme.SetConstant("icon_max_width", "Button", 28);
+        Theme.SetConstant("h_separation", "Button", 9);
+        Theme.SetColor("font_disabled_color", "Button", new Color("e0e4ed"));
+        Theme.SetColor("icon_disabled_color", "Button", new Color("e0e4ed"));
+        var clear = new StyleBoxEmpty { ContentMarginLeft = 24, ContentMarginRight = 24 };
+        foreach (string style in new[] { "normal", "pressed", "hover", "focus", "disabled" })
+            Theme.SetStylebox(style, "Button", clear);
+
+        var panel = new ColorRect { Size = new Vector2(800, 406) };
+        AddChild(panel);
+        panel.SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.KeepSize);
+        TitlePrompt.StyleMessage(panel);
+        var heading = new Label { Text = "HARDLINKER", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        heading.AddThemeFontOverride("font", bold);
+        heading.AddThemeFontSizeOverride("font_size", 34);
+        heading.AddThemeColorOverride("font_color", UiAppearance.Highlight);
+        ClassSetupScreen.Place(panel, heading, new Rect2(50, 30, 700, 50));
+        var description = new Label { Text = "Download missing clothing textures and update existing ones", HorizontalAlignment = HorizontalAlignment.Center };
+        ClassSetupScreen.Place(panel, description, new Rect2(24, 90, 752, 40));
+        ClassSetupScreen.Place(panel, new ColorRect { Color = new Color("bfe8ff66") }, new Rect2(54, 143, 692, 2));
+        _status.AddThemeFontOverride("font", bold);
+        _status.AddThemeFontSizeOverride("font_size", 26);
+        _status.AddThemeColorOverride("font_color", UiAppearance.Highlight);
+        var steps = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        steps.AddThemeConstantOverride("separation", 14);
+        ClassSetupScreen.Place(panel, steps, new Rect2(62, 145, 676, 158));
+        steps.AddChild(_status);
+        steps.AddChild(_detail);
+        steps.AddChild(_progress);
+        _progress.CustomMinimumSize = new Vector2(0, 28);
+        _progress.AddThemeStyleboxOverride("background", Track(colors.Header));
+        _progress.AddThemeStyleboxOverride("fill", Track(UiAppearance.Highlight));
+        _progress.AddThemeFontSizeOverride("font_size", 18);
+        _progress.AddThemeConstantOverride("outline_size", 5);
+        _progress.AddThemeColorOverride("font_outline_color", colors.Header);
+
+        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        buttons.AddThemeConstantOverride("separation", 32);
+        ClassSetupScreen.Place(panel, buttons, new Rect2(50, 310, 700, 62));
         buttons.AddChild(_back);
-        buttons.AddSpacer(false);
         buttons.AddChild(_action);
+        _gold = RosterBars.FooterFill(new Color("ffba27"));
+        _disabled = RosterBars.FooterFill(new Color("788494"));
+        _blue = RosterBars.FooterFill(colors.Primary);
+        // Keep the title button shader's rounded ends at the same scale on both buttons.
+        const float capRadius = 39f;
+        float halfSpan = (_blue.GetShaderParameter("half_span").AsSingle() + capRadius) * _action.CustomMinimumSize.X / _back.CustomMinimumSize.X - capRadius;
+        _gold.SetShaderParameter("half_span", halfSpan);
+        _disabled.SetShaderParameter("half_span", halfSpan);
+        _backArt = StyleButton(_back, _blue, Colors.White, colors.Header);
+        _actionArt = StyleButton(_action, _gold, new Color("402608"), new Color("ffec9faa"));
+        _back.Icon = RosterBars.Icon("return", "roster");
         _back.Pressed += BackOrCancel;
         _action.Pressed += Activate;
 
         if (OS.HasFeature("android") && AndroidStatus() is { Active: true } saved)
             Display(saved);
         else
-            Display(new TransferStatus(TransferPhase.Idle, "Check for missing or outdated textures."));
+            Display(_state);
     }
 
-    private static StyleBoxFlat Box(Color fill, Color? border = null)
+    private static ImageTexture ActionIcon(string path)
     {
-        var box = new StyleBoxFlat { BgColor = fill };
-        box.SetCornerRadiusAll(12);
+        using var image = new Image();
+        image.LoadSvgFromString($"""<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><path d="{path}" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>""", 1.5f);
 
-        if (border is { } outline)
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    private static StyleBoxFlat Track(Color fill)
+    {
+        var track = new StyleBoxFlat { BgColor = fill };
+        track.SetCornerRadiusAll(14);
+
+        return track;
+    }
+
+    private static ColorRect StyleButton(Button button, ShaderMaterial fill, Color ink, Color outline)
+    {
+        button.AddThemeColorOverride("font_outline_color", outline);
+        button.AddThemeConstantOverride("outline_size", 2);
+        button.AddThemeColorOverride("font_color", ink);
+        button.AddThemeColorOverride("icon_normal_color", ink);
+        foreach (string state in new[] { "hover", "pressed", "focus", "hover_pressed" })
         {
-            box.BorderColor = outline;
-            box.SetBorderWidthAll(2);
-
-            if (fill != Colors.Transparent)
-                box.SetContentMarginAll(20);
+            button.AddThemeColorOverride($"font_{state}_color", ink);
+            button.AddThemeColorOverride($"icon_{state}_color", ink);
         }
 
-        return box;
+        var art = new ColorRect { Material = fill, MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true, PivotOffsetRatio = Vector2.One / 2 };
+        button.AddChild(art);
+        art.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        button.MouseEntered += Refresh;
+        button.MouseExited += Refresh;
+        button.FocusEntered += Refresh;
+        button.FocusExited += Refresh;
+        button.ButtonDown += Refresh;
+        button.ButtonUp += Refresh;
+
+        return art;
+
+        void Refresh()
+        {
+            bool highlighted = !button.Disabled && (button.IsHovered() || button.HasFocus());
+            float brightness = button.IsPressed() ? .8f : highlighted ? 1.25f : 1;
+            art.Modulate = new Color(brightness, brightness, brightness);
+            art.Scale = highlighted ? Vector2.One * 1.05f : Vector2.One;
+        }
     }
 
     public override void _ExitTree()
@@ -220,6 +276,16 @@ internal partial class HardlinkerScreen : ColorRect
                 Assets.Instance.ReloadHardlinker();
         }
 
+        if (_state.Active != next.Active)
+        {
+            _back.Icon = RosterBars.Icon(next.Active ? "close" : "return", "roster");
+            _actionArt.Material = next.Active ? _disabled : _gold;
+            _action.AddThemeConstantOverride("outline_size", next.Active ? 0 : 2);
+        }
+
+        if (_state.Phase != next.Phase)
+            _backArt.Material = next.Phase == TransferPhase.Cancelling ? _disabled : _blue;
+
         _state = next;
         SetProcess(next.Active);
         _back.Text = next.Active ? "Cancel" : "Back";
@@ -241,12 +307,14 @@ internal partial class HardlinkerScreen : ColorRect
         };
 
         _detail.Text = next.Phase == TransferPhase.Available ? $"{next.Message}\nDownloading replaces modified textures." : next.Message;
+        _detail.Visible = next.Message.Length > 0;
         _progress.Visible = next.Active;
         _progress.Indeterminate = next.Percent < 0;
         _progress.Value = Math.Max(next.Percent, 0);
 
         if (!next.Active)
         {
+            _action.Icon = next.Phase == TransferPhase.Available ? _downloadIcon : _checkIcon;
             _action.Text = next.Phase == TransferPhase.Available ? "Download Updates" : "Check for Updates";
             _action.GrabFocus();
         }
