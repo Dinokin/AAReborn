@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://game/scripts/Ui/Menus/Startup.cs" id="1"]
+[ext_resource type="Texture2D" path="res://game/textures/logo.svg" id="2"]
 
 [node name="Startup" type="ColorRect"]
 anchors_preset = 15
@@ -10,11 +11,14 @@ color = Color(1, 1, 1, 1)
 script = ExtResource("1")
 
 [node name="Logo" type="TextureRect" parent="."]
+modulate = Color(1, 1, 1, 0)
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 expand_mode = 1
+texture = ExtResource("2")
+stretch_mode = 6
 
 [node name="MissingData" type="Label" parent="."]
 visible = false
