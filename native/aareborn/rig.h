@@ -142,7 +142,8 @@ namespace aa
         bind_campus = 53,
         parents = 54,
         chain = 55,
-        joint_state = 57
+        joint_state = 57,
+        restore_poses = 58
     };
 
     struct joint_request

@@ -20,6 +20,8 @@ internal partial class CharacterLiquidEffect : Node3D
     private CharacterRig _rig = null!;
     private State _state = null!;
     private ulong _stream;
+    private ulong _boundVersion;
+    private ulong _boundRig;
     private Node3D _target = null!;
     private Vector3 _velocity;
 
@@ -67,7 +69,14 @@ internal partial class CharacterLiquidEffect : Node3D
 
             Transform3D rest = _rig.Skeleton.GetBoneGlobalRest(bone);
             bodies[i] = LiquidBody.Create(definition, rest);
-            _bindings[i] = new Binding(bone, definition.Local.AffineInverse(), rest.Basis.AxisLengths());
+            _bindings[i] = new Binding
+            {
+                Bone = definition.Writeback ? bone : -1,
+                CopyTranslation = definition.CopyTranslation ? 1 : 0,
+                Inverse = definition.Local.AffineInverse(),
+                Scale = rest.Basis.AxisLengths(),
+                Attachment = _state.Bodies[i].Attachment
+            };
             ref readonly BodyState saved = ref _state.Bodies[i];
 
             if (_state.Initialized)
@@ -100,6 +109,7 @@ internal partial class CharacterLiquidEffect : Node3D
         }
 
         Array.Resize(ref links, count);
+        BindAttachments(_physics.TargetSkeleton);
         _stream = _physics.Launch(bodies, links, _particles);
     }
 
@@ -129,39 +139,22 @@ internal partial class CharacterLiquidEffect : Node3D
             return;
 
         CharacterSkeleton skeleton = _physics.TargetSkeleton;
-        Transform3D targetWorld = skeleton.GlobalTransform;
+        if (_boundRig != skeleton.Handle || _boundVersion != skeleton.GetVersion())
+            BindAttachments(skeleton);
 
-        for (var i = 0; i < _particles.Length; i++)
-        {
-            ref readonly BodyState saved = ref _state.Bodies[i];
-
-            if (saved.AttachedBone is null)
-                continue;
-
-            int bone = skeleton.FindBone(saved.AttachedBone);
-
-            if (bone >= 0)
-                _particles[i].Transform = Pose.From(targetWorld * skeleton.GetBoneGlobalPose(bone) * saved.Attachment);
-        }
-
-        _physics.Synchronize(_stream, _particles);
-        Transform3D targetInverse = _target.GlobalTransform.AffineInverse();
-        Transform3D inverse = GlobalTransform.AffineInverse();
+        _physics.Synchronize(_stream, _particles, _bindings, new EffectFrame(_rig.Skeleton.Handle, _target.GlobalTransform, GlobalTransform));
         var firstHit = false;
 
         for (var i = 0; i < _particles.Length; i++)
         {
-            ref Particle particle = ref _particles[i];
+            ref readonly Particle particle = ref _particles[i];
             ref BodyState saved = ref _state.Bodies[i];
-            Transform3D world = particle.Transform.Transform;
 
-            if (particle.Attached == 0 && particle.Contact >= 0)
+            if (saved.AttachedBone is null && particle.Contact >= 0)
             {
                 string bone = _physics.ContactBone(particle.Contact);
-                Transform3D boneWorld = targetWorld * skeleton.GetBoneGlobalPose(skeleton.FindBone(bone));
                 saved.AttachedBone = bone;
-                saved.Attachment = boneWorld.AffineInverse() * world;
-                particle.Attached = 1;
+                saved.Attachment = _bindings[i].Attachment;
 
                 if (!_state.Stored)
                 {
@@ -171,12 +164,9 @@ internal partial class CharacterLiquidEffect : Node3D
                 }
             }
 
-            saved.Pose = targetInverse * world;
+            saved.Pose = _bindings[i].Local;
             saved.Velocity = particle.Velocity;
             saved.Gravity = particle.Gravity;
-
-            if (_state.Physics.Bodies[i].Writeback)
-                WriteBone(i, inverse * world);
         }
 
         _state.Initialized = true;
@@ -188,16 +178,13 @@ internal partial class CharacterLiquidEffect : Node3D
         }
     }
 
-    private void WriteBone(int index, Transform3D rigid)
+    private void BindAttachments(CharacterSkeleton skeleton)
     {
-        ref readonly Binding binding = ref _bindings[index];
-        Transform3D pose = rigid * binding.Inverse;
-        pose.Basis *= Basis.FromScale(binding.Scale);
+        _boundRig = skeleton.Handle;
+        _boundVersion = skeleton.GetVersion();
 
-        if (!_state.Physics.Bodies[index].CopyTranslation)
-            pose.Origin = _rig.Skeleton.GetBoneGlobalPose(binding.Bone).Origin;
-
-        _rig.Skeleton.SetBoneGlobalPose(binding.Bone, pose);
+        for (int i = 0; i < _bindings.Length; i++)
+            _bindings[i].Target = _state.Bodies[i].AttachedBone is { } name ? skeleton.FindBone(name) : -1;
     }
 
     private float TailFactor(int bodyIndex)
@@ -217,7 +204,17 @@ internal partial class CharacterLiquidEffect : Node3D
 
     internal record struct BodyState(Transform3D Pose, Vector3 Velocity, float Gravity, string? AttachedBone, Transform3D Attachment);
 
-    private readonly record struct Binding(int Bone, Transform3D Inverse, Vector3 Scale);
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    internal struct Binding
+    {
+        internal int Bone;
+        internal int CopyTranslation;
+        internal int Target;
+        internal Transform3D Inverse;
+        internal Vector3 Scale;
+        internal Transform3D Attachment;
+        internal Transform3D Local;
+    }
 
     internal sealed class State(XxModel mesh, BpsModel physics, bool condom)
     {

@@ -1,5 +1,3 @@
-using System.Runtime.CompilerServices;
-using System.Runtime.Intrinsics;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -707,8 +705,8 @@ internal static partial class CharacterModel
             CharacterConversationAnimation? editorAnimation = null;
             MotionRig? motionRig = null;
 
-            if (motionPalette is not null)
-                motionRig = new MotionRig(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics) { Tongue = tongue, FaceEffects = new CharacterFaceEffects.MotionEffects(faceMeshes!), MoveHead = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"]) };
+            if (creatorPreview?.SequencePlayback == true)
+                motionRig = new MotionRig(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics) { Controller = faceController, Tongue = tongue, FaceEffects = new CharacterFaceEffects.MotionEffects(faceMeshes!), MoveHead = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"]) };
 
             bool fixedPreview = wardrobeMode == WardrobePreviewMode.Neutral || (wardrobeMode == WardrobePreviewMode.ReadOnly && encounter is null && conversationClip is null);
 
@@ -1493,11 +1491,8 @@ internal static partial class CharacterModel
 
     private static Action<bool> BindMotionHead(CharacterRig body, Node3D model, int firstAttachment, Transform3D neckRest)
     {
-        int neck = body.Find("a01_J_Neck_03");
-        Transform3D inverseNeck = neckRest.AffineInverse();
-        List<CharacterSkeleton> skeletons = [];
-        List<HeadRoot> roots = [];
-        List<RigidHeadAttachment> rigid = [];
+        var binding = new NativeAnimation.HeadBinding(body.Skeleton.Handle, neckRest.AffineInverse(), body.Find("a01_J_Neck_03"));
+        List<NativeAnimation.HeadPiece> attachments = [];
 
         for (int child = firstAttachment, end = model.GetChildCount(); child < end; child++)
         {
@@ -1505,36 +1500,26 @@ internal static partial class CharacterModel
 
             if (attachment is CharacterSkeleton skeleton)
             {
-                skeletons.Add(skeleton);
-
                 for (int bone = 0, count = skeleton.GetBoneCount(); bone < count; bone++)
                 {
                     if (skeleton.GetBoneParent(bone) < 0)
-                        roots.Add(new HeadRoot(skeleton, bone, skeleton.GetBoneRest(bone)));
+                        attachments.Add(new NativeAnimation.HeadPiece(skeleton.Handle, bone, skeleton.GetBoneRest(bone)));
                 }
             }
             else if (attachment is MeshInstance3D { Skin: null } or CharacterTongue)
             {
                 Transform3D rest = attachment.HasMeta(CreatorGlassesOffsetMetadata) ? attachment.GetMeta(CreatorGlassesOffsetMetadata).AsTransform3D() : Transform3D.Identity;
-                rigid.Add(new RigidHeadAttachment((Node3D)attachment, rest));
+                attachments.Add(new NativeAnimation.HeadPiece(attachment.GetInstanceId(), -1, rest));
             }
         }
+
+        NativeAnimation.HeadPiece[] pieces = attachments.ToArray();
 
         return Apply;
 
         void Apply(bool reset)
         {
-            Transform3D delta = body.Skeleton.GetBoneGlobalPose(neck) * inverseNeck;
-
-            if (reset)
-                foreach (CharacterSkeleton skeleton in skeletons)
-                    skeleton.ResetBonePoses();
-
-            foreach (HeadRoot root in roots)
-                root.Skeleton.SetBonePose(root.Bone, delta * root.Rest);
-
-            foreach (RigidHeadAttachment piece in rigid)
-                piece.Node.Transform = delta * piece.Rest;
+            NativeAnimation.MoveHead(binding, pieces, reset);
         }
     }
 
@@ -2282,6 +2267,7 @@ internal static partial class CharacterModel
 
     internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], RosterMember>>? BindShape, int PoseNumber, HashSet<string>? TextureNames)
     {
+        internal bool SequencePlayback { get; init; }
         internal PhotoFaceSettings? PerformanceFace { get; init; }
         internal Action<Action<CharacterFaceExpression, float?>>? BindPhotoFace { get; init; }
     }
@@ -2289,6 +2275,7 @@ internal static partial class CharacterModel
     internal sealed record MotionRig(CharacterSkeleton Body, CharacterSkeleton Face, CharacterFaceAnimation? FaceAnimation, CharacterPhysics Physics)
     {
         internal required Action<bool> MoveHead { get; init; }
+        internal CharacterConversationFace? Controller { get; init; }
         internal CharacterTongue? Tongue { get; init; }
         internal CharacterFaceEffects.MotionEffects? FaceEffects { get; init; }
 
@@ -2371,8 +2358,6 @@ internal static partial class CharacterModel
 
     internal sealed record CatalogModel(Node3D Model, Action<RosterMember>? Select);
 
-    private readonly record struct HeadRoot(CharacterSkeleton Skeleton, int Bone, Transform3D Rest);
-    private readonly record struct RigidHeadAttachment(Node3D Node, Transform3D Rest);
 
     private readonly record struct FigureCarrier(string Pack, string Stem);
 
@@ -2386,7 +2371,8 @@ internal static partial class CharacterModel
         private Dictionary<string, Transform3D>? _chest;
         private Entry[] _entries = [];
         private bool _firstSample;
-        private Transform3D?[] _locals = [];
+        private NativeAnimation.LocalSlot[] _locals = [];
+        private readonly List<SliderFrame> _sliders = [];
         private int _ribbon;
         private ulong _rigVersion;
         private int[] _trackSlots = [];
@@ -2402,8 +2388,19 @@ internal static partial class CharacterModel
             _entries = entries.ToArray();
             Frames = new NativeAnimation.Frame[_entries.Length];
 
+            _sliders.Clear();
+
             for (var index = 0; index < _entries.Length; index++)
-                Frames[index].Parent = _entries[index].Parent;
+            {
+                ref readonly Entry entry = ref _entries[index];
+                ref NativeAnimation.Frame frame = ref Frames[index];
+                frame.Parent = entry.Parent;
+                frame.Slot = entry.ApplyLocal ? entry.Slot : -1;
+                frame.Rest = entry.ApplyLocal ? entry.Frame.Transform : Transform3D.Identity;
+
+                if (entry.ApplyLocal && AauSliderTransform.ForFrame(entry.Frame) is { } slider)
+                    _sliders.Add(new SliderFrame(index, slider));
+            }
 
             _firstSample = true;
             _waist = Index(WaistBone);
@@ -2426,7 +2423,7 @@ internal static partial class CharacterModel
                 _trackSlots[index] = slot;
             }
 
-            _locals = new Transform3D?[nextSlot];
+            _locals = new NativeAnimation.LocalSlot[nextSlot];
             _rigVersion = rigVersion;
 
             void Register(XxFrame frame, int parent, bool isRoot)
@@ -2452,10 +2449,7 @@ internal static partial class CharacterModel
                 Bind(rigVersion, timeline.Tracks);
 
             Array.Clear(_locals);
-            ReadOnlySpan<Transform3D> sampled = timeline.Sample();
-
-            for (var index = 0; index < sampled.Length; index++)
-                _locals[_trackSlots[index]] = sampled[index];
+            NativeAnimation.Scatter(timeline.Sample(), _trackSlots, _locals);
 
             if (Ribbons is { } fit)
             {
@@ -2475,9 +2469,9 @@ internal static partial class CharacterModel
             if (index < 0)
                 return;
 
-            Transform3D local = _locals[index] ?? LocalTransform(_entries[index].Frame, null);
+            Transform3D local = _locals[index].Local ?? LocalTransform(_entries[index].Frame, null);
             local.Basis *= rotation;
-            _locals[index] = local;
+            _locals[index] = new(local, 1);
         }
 
         internal void SetLocal(string bone, Transform3D pose)
@@ -2489,14 +2483,24 @@ internal static partial class CharacterModel
         internal void Override(string name, Transform3D pose)
         {
             if (_indices.TryGetValue(name, out int slot))
-                _locals[slot] = pose;
+                _locals[slot] = new(pose, 1);
         }
 
-        internal Transform3D? Local(string name) => _indices.TryGetValue(name, out int slot) ? _locals[slot] : null;
+        internal Transform3D? Local(string name) => _indices.TryGetValue(name, out int slot) ? _locals[slot].Local : null;
+
+        internal void AdjustPhoto(CharacterSkeleton rig, Span<NativeAnimation.PhotoJoint> joints)
+        {
+            NativeAnimation.AdjustPhoto(rig, joints, NativeAnimation.PhotoPhase.Adjust, _locals);
+        }
+
+        internal int Slot(string name)
+        {
+            return _indices.GetValueOrDefault(name, -1);
+        }
 
         internal int Index(string name)
         {
-            int index = _indices.GetValueOrDefault(name, -1);
+            int index = Slot(name);
 
             return index < _entries.Length ? index : -1;
         }
@@ -2518,39 +2522,18 @@ internal static partial class CharacterModel
             ref readonly Entry entry = ref _entries[index];
             Transform3D parent = entry.Parent < 0 ? Transform3D.Identity : Resolve(entry.Parent);
 
-            return entry.ApplyLocal ? parent * (_locals[entry.Slot] ?? LocalTransform(entry.Frame, null)) : parent;
-        }
-
-        private static bool Matches(ref Transform3D previous, ref Transform3D current)
-        {
-            ref float left = ref Unsafe.As<Transform3D, float>(ref previous);
-            ref float right = ref Unsafe.As<Transform3D, float>(ref current);
-            const int middle = 4;
-            const int tail = 8;
-
-            if (Vector256.IsHardwareAccelerated)
-                return Vector256.LoadUnsafe(ref left) == Vector256.LoadUnsafe(ref right) && Vector128.LoadUnsafe(ref left, tail) == Vector128.LoadUnsafe(ref right, tail);
-
-            return Vector128.LoadUnsafe(ref left) == Vector128.LoadUnsafe(ref right) && Vector128.LoadUnsafe(ref left, middle) == Vector128.LoadUnsafe(ref right, middle) && Vector128.LoadUnsafe(ref left, tail) == Vector128.LoadUnsafe(ref right, tail);
+            return entry.ApplyLocal ? parent * (_locals[entry.Slot].Local ?? LocalTransform(entry.Frame, null)) : parent;
         }
 
         internal void Map()
         {
-            for (var index = 0; index < _entries.Length; index++)
-            {
-                ref readonly Entry entry = ref _entries[index];
-                ref NativeAnimation.Frame frame = ref Frames[index];
-                Transform3D local = entry.ApplyLocal ? _locals[entry.Slot] ?? LocalTransform(entry.Frame, null) : Transform3D.Identity;
-                frame.Changed = _firstSample || !Matches(ref frame.Local, ref local) ? 1 : 0;
-
-                if (frame.Changed != 0)
-                    frame.Local = local;
-            }
+            foreach (SliderFrame binding in _sliders)
+                Frames[binding.Index].Rest = binding.Slider.Transform;
 
             if (_waist >= 0 && !_firstSample)
                 Frames[_waist].Global = _authoredWaist;
 
-            NativeAnimation.Map(Frames);
+            NativeAnimation.Map(Frames, _locals, _firstSample);
             _firstSample = false;
 
             // Waist fitting is a draw-space correction. Children inherit the authored waist.
@@ -2561,6 +2544,7 @@ internal static partial class CharacterModel
             }
         }
 
+        private readonly record struct SliderFrame(int Index, AauSliderTransform Slider);
         private readonly record struct Entry(XxFrame Frame, int Parent, int Slot, bool ApplyLocal);
     }
 

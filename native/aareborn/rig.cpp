@@ -828,6 +828,14 @@ namespace aa
                 *static_cast<joint_state*>(request.fields) = {parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent), pose.local.origin, pose.rotation, pose.scale};
                 break;
             }
+            case command::restore_poses:
+                if (index != rig->get_bone_count())
+                    return -1;
+
+                for (int bone = 0; bone < index; ++bone)
+                    rig->set_bone_pose(bone, f[bone]);
+
+                break;
             case command::set_poses:
             {
                 const auto& batch = *static_cast<const pose_batch*>(request.fields);

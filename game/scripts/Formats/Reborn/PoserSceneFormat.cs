@@ -8,7 +8,7 @@ using Godot;
 
 namespace AAReborn.Formats.Reborn;
 
-internal static class PoserSceneFormat
+internal static partial class PoserSceneFormat
 {
     internal const int MaximumSceneBytes = 64 * 1024 * 1024;
     private const int MaximumItems = 65536;
@@ -56,7 +56,7 @@ internal static class PoserSceneFormat
             if (item.Hidden)
                 kind |= Hidden;
 
-            if ((item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed)) || (item.Kind == PoserItemKind.Camera && (item.FocusDistance != PoserItem.DefaultFocusDistance || item.BlurStrength != 0)) || (item.Kind == PoserItemKind.Light && item.LightKind is PoserLightKind.Point or PoserLightKind.Spot && item.LightRange != PoserItem.DefaultLightRange))
+            if (item.AnimatedCollision || (item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed)) || (item.Kind == PoserItemKind.Camera && (item.FocusDistance != PoserItem.DefaultFocusDistance || item.BlurStrength != 0)) || (item.Kind == PoserItemKind.Light && item.LightKind is PoserLightKind.Point or PoserLightKind.Spot && item.LightRange != PoserItem.DefaultLightRange))
                 kind |= HasItemSettings;
 
             writer.Write(kind);
@@ -133,23 +133,7 @@ internal static class PoserSceneFormat
 
         if (hasEnvironment)
         {
-            ValidateEnvironment(scene.Environment);
-            writer.Write((byte)scene.Environment.Sky);
-            writer.Write(scene.Environment.RotationDegrees);
-            writer.Write(scene.Environment.Brightness);
-
-            if (scene.Environment.Sky == PoserSkyKind.Panorama)
-                WriteSource(writer, scene.Environment.PanoramaSource, embeddedFiles);
-
-            if (scene.Environment.CubeSources is { } sources)
-                foreach (PoserCubeFace face in PoserCubeSources.Faces)
-                    WriteSource(writer, sources[face], embeddedFiles);
-
-            WriteCelestial(writer, scene.Environment.Sun);
-            WriteCelestial(writer, scene.Environment.Moon);
-            writer.Write(scene.Environment.StarTwinkle);
-            writer.Write(scene.Environment.Bloom);
-            writer.Write(scene.Environment.LensFlare);
+            WriteSky(writer, scene.Environment, embeddedFiles);
 
             if (stream.Position > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
@@ -158,7 +142,7 @@ internal static class PoserSceneFormat
         if (scene.Performance is { } performance)
         {
             ValidatePerformance(performance, scene.Items);
-            PerformanceFlags flags = PerformanceFlags.HasFocusReferences;
+            PerformanceFlags flags = PerformanceFlags.HasFocusReferences | PerformanceFlags.Sequence;
 
             if (performance.AvoidObstructions)
                 flags |= PerformanceFlags.AvoidObstructions;
@@ -170,6 +154,8 @@ internal static class PoserSceneFormat
             writer.Write(performance.CameraScale);
             WriteSource(writer, performance.CameraMotion, embeddedFiles);
             WriteSource(writer, performance.Audio, embeddedFiles);
+            WriteTiming(writer, performance.CameraTiming);
+            WriteTiming(writer, performance.AudioTiming);
             writer.Write(CheckCount(performance.Performers.Count, MaximumItems));
 
             foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
@@ -177,42 +163,128 @@ internal static class PoserSceneFormat
                 actor.TryWriteBytes(id);
                 writer.Write(id);
 
-                foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
-                    WriteSource(writer, tracks.Source(layer), embeddedFiles);
-
-                FocusPointState focus = tracks.ExcludeFromFocus ? FocusPointState.Excluded : tracks.FocusOffset.HasValue ? FocusPointState.Offset : FocusPointState.Default;
-                writer.Write((byte)focus);
-
-                if (tracks.FocusOffset is { } offset)
-                    WriteVector(writer, offset);
-
-                writer.Write(tracks.FocusReferencePosition.HasValue);
-
-                if (tracks.FocusReferencePosition is { } reference)
-                    WriteVector(writer, reference);
+                WritePerformer(writer, tracks, embeddedFiles);
             }
+
+            WriteSequence(writer, performance.Sequence, embeddedFiles);
 
             if (stream.Position > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
         }
     }
 
+    private static void WriteTiming(BinaryWriter writer, AssignmentTiming? timing)
+    {
+        writer.Write(timing is not null);
+
+        if (timing is null)
+            return;
+
+        ValidateTiming(timing);
+        writer.Write(timing.Start);
+        writer.Write(timing.Length);
+        writer.Write(timing.In);
+        writer.Write(timing.Out);
+        writer.Write(timing.Speed);
+        writer.Write(timing.Repeat);
+    }
+
+    private static AssignmentTiming? ReadTiming(BinaryReader reader)
+    {
+        if (!reader.ReadBoolean())
+            return null;
+
+        var timing = new AssignmentTiming(reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadBoolean());
+        ValidateTiming(timing);
+
+        return timing;
+    }
+
+    private static void ValidateTiming(AssignmentTiming timing)
+    {
+        if (!double.IsFinite(timing.End + timing.Out) || timing.Start < 0 || timing.Length <= 0 || !(timing.In >= 0 && timing.Out > timing.In) || timing.Speed is not (>= .1 and <= 4))
+            throw new InvalidDataException("Invalid track timing.");
+    }
+
+    private static void WritePerformer(BinaryWriter writer, PoserPerformerTracks tracks, IReadOnlySet<string> embeddedFiles)
+    {
+        foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
+            WriteSource(writer, tracks.Source(layer), embeddedFiles);
+
+        FocusPointState focus = tracks.ExcludeFromFocus ? FocusPointState.Excluded : tracks.FocusOffset.HasValue ? FocusPointState.Offset : FocusPointState.Default;
+        writer.Write((byte)focus);
+
+        if (tracks.FocusOffset is { } offset)
+            WriteVector(writer, offset);
+
+        writer.Write(tracks.FocusReferencePosition.HasValue);
+
+        if (tracks.FocusReferencePosition is { } reference)
+            WriteVector(writer, reference);
+
+        foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
+            WriteTiming(writer, tracks.Timing(layer));
+    }
+
+    private static PoserPerformerTracks ReadPerformer(BinaryReader reader, Directories directories, bool hasFocusReferences, bool hasTiming = true)
+    {
+        PoserPerformerTracks tracks = new() { Body = ReadSource(reader, directories), Lips = ReadSource(reader, directories), Expression = ReadSource(reader, directories), Gaze = ReadSource(reader, directories) };
+
+        tracks = (FocusPointState)reader.ReadByte() switch
+        {
+            FocusPointState.Default => tracks,
+            FocusPointState.Offset => tracks with { FocusOffset = ReadVector(reader) },
+            FocusPointState.Excluded => tracks with { ExcludeFromFocus = true },
+            _ => throw new InvalidDataException("Invalid MMD focus point state.")
+        };
+
+        if (hasFocusReferences && reader.ReadBoolean())
+            tracks = tracks with { FocusReferencePosition = ReadVector(reader) };
+
+        if (hasTiming)
+        {
+            foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
+            {
+                if (ReadTiming(reader) is not { } timing)
+                    continue;
+
+                if (tracks.Source(layer).Length == 0)
+                    throw new InvalidDataException("Missing timed performer track source.");
+
+                tracks = tracks.WithTiming(layer, timing);
+            }
+        }
+
+        return tracks;
+    }
+
     private static void ValidatePerformance(PoserPerformance performance, IReadOnlyList<PoserItem> items)
     {
+        if ((performance.CameraTiming is not null && performance.CameraMotion.Length == 0) || (performance.AudioTiming is not null && performance.Audio.Length == 0))
+            throw new InvalidDataException("Missing timed track source.");
+
         if (!float.IsFinite(performance.CameraScale) || performance.CameraScale < 0 || (performance.CameraMotion.Length != 0 && performance.CameraScale == 0))
             throw new InvalidDataException("Invalid VMD camera scale.");
 
-        var characters = new HashSet<Guid>();
+        var targets = new Dictionary<Guid, PoserItemKind>(items.Count);
 
         foreach (PoserItem item in items)
+            targets.Add(item.Id, item.Kind);
+
+        var assigned = new HashSet<Guid>();
+
+        foreach (SequenceRole role in performance.Sequence.Roles.Values)
         {
-            if (item.Kind == PoserItemKind.Character)
-                characters.Add(item.Id);
+            if (role.Target != Guid.Empty && (!assigned.Add(role.Target) || !targets.TryGetValue(role.Target, out PoserItemKind kind) || kind != role.Kind))
+                throw new InvalidDataException("Invalid or duplicate sequence assignment.");
+
+            if (role.Pending is { } pending && (role.Target != Guid.Empty || role.Kind != PoserItemKind.Character || !pending.HasTracks))
+                throw new InvalidDataException("Invalid unassigned performer.");
         }
 
         foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
         {
-            if (!characters.Contains(actor) || !tracks.HasTracks || (tracks.FocusOffset is { } offset && !offset.IsFinite()) || (tracks.FocusReferencePosition is { } reference && !reference.IsFinite()))
+            if (!targets.TryGetValue(actor, out PoserItemKind kind) || kind != PoserItemKind.Character || !tracks.HasTracks || (tracks.FocusOffset is { } offset && !offset.IsFinite()) || (tracks.FocusReferencePosition is { } reference && !reference.IsFinite()))
                 throw new InvalidDataException("Invalid MMD performer or focus point.");
         }
     }
@@ -263,7 +335,7 @@ internal static class PoserSceneFormat
 
             items[index] = item.Kind switch
             {
-                PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories) },
+                PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories), AnimatedCollision = hasSettings },
                 PoserItemKind.Character => ReadCharacter(item, reader, directories, hasSettings),
                 PoserItemKind.Light => ReadLight(item, reader, hasSettings),
                 PoserItemKind.Camera => item with { Fov = reader.ReadSingle(), Output = new Vector2I(reader.ReadInt32(), reader.ReadInt32()), FocusDistance = hasSettings ? reader.ReadSingle() : PoserItem.DefaultFocusDistance, BlurStrength = hasSettings ? reader.ReadSingle() : 0 },
@@ -278,13 +350,7 @@ internal static class PoserSceneFormat
 
         if ((countAndFlags & HasEnvironment) != 0)
         {
-            var sky = (PoserSkyKind)reader.ReadByte();
-            environment = new PoserEnvironment { Sky = sky, RotationDegrees = reader.ReadSingle(), Brightness = reader.ReadSingle(), PanoramaSource = sky == PoserSkyKind.Panorama ? ReadSource(reader, directories) : "", CubeSources = sky == PoserSkyKind.Cubemap ? ReadCubeSources(reader, directories) : null };
-
-            if ((countAndFlags & HasSkyControls) != 0)
-                environment = environment with { Sun = ReadCelestial(reader), Moon = ReadCelestial(reader), StarTwinkle = reader.ReadSingle(), Bloom = reader.ReadSingle(), LensFlare = reader.ReadSingle() };
-
-            ValidateEnvironment(environment);
+            environment = ReadSky(reader, directories, (countAndFlags & HasSkyControls) != 0);
         }
 
         PoserPerformance? performance = null;
@@ -295,30 +361,21 @@ internal static class PoserSceneFormat
             float scale = reader.ReadSingle();
             string camera = ReadSource(reader, directories);
             string audio = ReadSource(reader, directories);
+            AssignmentTiming? cameraTiming = flags.HasFlag(PerformanceFlags.Sequence) ? ReadTiming(reader) : null;
+            AssignmentTiming? audioTiming = flags.HasFlag(PerformanceFlags.Sequence) ? ReadTiming(reader) : null;
             int count = CheckCount(reader.ReadInt32(), items.Length);
             ImmutableDictionary<Guid, PoserPerformerTracks>.Builder performers = ImmutableDictionary.CreateBuilder<Guid, PoserPerformerTracks>();
 
             for (var index = 0; index < count; index++)
             {
                 stream.ReadExactly(id);
-                PoserPerformerTracks tracks = new() { Body = ReadSource(reader, directories), Lips = ReadSource(reader, directories), Expression = ReadSource(reader, directories), Gaze = ReadSource(reader, directories) };
-
-                tracks = (FocusPointState)reader.ReadByte() switch
-                {
-                    FocusPointState.Default => tracks,
-                    FocusPointState.Offset => tracks with { FocusOffset = ReadVector(reader) },
-                    FocusPointState.Excluded => tracks with { ExcludeFromFocus = true },
-                    _ => throw new InvalidDataException("Invalid MMD focus point state.")
-                };
-
-                if ((flags & PerformanceFlags.HasFocusReferences) != 0 && reader.ReadBoolean())
-                    tracks = tracks with { FocusReferencePosition = ReadVector(reader) };
+                PoserPerformerTracks tracks = ReadPerformer(reader, directories, flags.HasFlag(PerformanceFlags.HasFocusReferences), flags.HasFlag(PerformanceFlags.Sequence));
 
                 if (!performers.TryAdd(new Guid(id), tracks))
                     throw new InvalidDataException("Duplicate MMD performer.");
             }
 
-            performance = new PoserPerformance { Performers = performers.ToImmutable(), AvoidObstructions = (flags & PerformanceFlags.AvoidObstructions) != 0, CharacterRelativeCamera = (flags & PerformanceFlags.CharacterRelativeCamera) != 0, CameraScale = scale, CameraMotion = camera, Audio = audio };
+            performance = new PoserPerformance { Sequence = flags.HasFlag(PerformanceFlags.Sequence) ? ReadSequence(reader, directories) : PoserSequence.Empty, Performers = performers.ToImmutable(), AvoidObstructions = (flags & PerformanceFlags.AvoidObstructions) != 0, CharacterRelativeCamera = (flags & PerformanceFlags.CharacterRelativeCamera) != 0, CameraScale = scale, CameraMotion = camera, Audio = audio, CameraTiming = cameraTiming, AudioTiming = audioTiming };
             ValidatePerformance(performance, items);
         }
 
@@ -326,6 +383,40 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Unexpected data at the end of the Poser scene.");
 
         return new PoserScene(items, environment, performance);
+    }
+
+    private static void WriteSky(BinaryWriter writer, PoserEnvironment environment, IReadOnlySet<string> embeddedFiles)
+    {
+        ValidateEnvironment(environment);
+        writer.Write((byte)environment.Sky);
+        writer.Write(environment.RotationDegrees);
+        writer.Write(environment.Brightness);
+
+        if (environment.Sky == PoserSkyKind.Panorama)
+            WriteSource(writer, environment.PanoramaSource, embeddedFiles);
+
+        if (environment.CubeSources is { } sources)
+            foreach (PoserCubeFace face in PoserCubeSources.Faces)
+                WriteSource(writer, sources[face], embeddedFiles);
+
+        WriteCelestial(writer, environment.Sun);
+        WriteCelestial(writer, environment.Moon);
+        writer.Write(environment.StarTwinkle);
+        writer.Write(environment.Bloom);
+        writer.Write(environment.LensFlare);
+    }
+
+    private static PoserEnvironment ReadSky(BinaryReader reader, Directories directories, bool controls)
+    {
+        var sky = (PoserSkyKind)reader.ReadByte();
+        var environment = new PoserEnvironment { Sky = sky, RotationDegrees = reader.ReadSingle(), Brightness = reader.ReadSingle(), PanoramaSource = sky == PoserSkyKind.Panorama ? ReadSource(reader, directories) : "", CubeSources = sky == PoserSkyKind.Cubemap ? ReadCubeSources(reader, directories) : null };
+
+        if (controls)
+            environment = environment with { Sun = ReadCelestial(reader), Moon = ReadCelestial(reader), StarTwinkle = reader.ReadSingle(), Bloom = reader.ReadSingle(), LensFlare = reader.ReadSingle() };
+
+        ValidateEnvironment(environment);
+
+        return environment;
     }
 
     private static void ValidateEnvironment(PoserEnvironment environment)
@@ -430,6 +521,9 @@ internal static class PoserSceneFormat
         writer.Write(face.Expression.PhotoGazeDegrees.X);
         writer.Write(face.Expression.PhotoGazeDegrees.Y);
         writer.Write(CheckCount(pose.Joints.Count, MaximumJoints));
+        if (face.LeftEye is not (>= 0 and <= PhotoFaceSettings.MaximumEyeOpening) || face.RightEye is not (>= 0 and <= PhotoFaceSettings.MaximumEyeOpening))
+            throw new InvalidDataException("Invalid eye openness.");
+
         writer.Write(face.LeftEye);
         writer.Write(face.RightEye);
         writer.Write(face.Mouth);
@@ -462,8 +556,8 @@ internal static class PoserSceneFormat
             throw new InvalidDataException("Invalid Poser face expression.");
 
         int jointCount = CheckCount(reader.ReadInt32(), MaximumJoints);
-        float left = ReadAmount(reader, 9);
-        float right = ReadAmount(reader, 9);
+        float left = ReadAmount(reader, PhotoFaceSettings.MaximumEyeOpening);
+        float right = ReadAmount(reader, PhotoFaceSettings.MaximumEyeOpening);
         float mouth = ReadAmount(reader, 18);
         float tongue = ReadAmount(reader, 9);
         expression = expression with { Blush = ReadAmount(reader, 1), BlushLines = ReadAmount(reader, 1), TearMode = reader.ReadInt32() };
@@ -591,6 +685,7 @@ internal static class PoserSceneFormat
         None = 0,
         AvoidObstructions = 1 << 1, // Bit zero was used by the experimental character physics toggle.
         CharacterRelativeCamera = 1 << 2,
-        HasFocusReferences = 1 << 3
+        HasFocusReferences = 1 << 3,
+        Sequence = 1 << 4
     }
 }

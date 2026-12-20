@@ -13,7 +13,7 @@ using Godot;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
 
-internal sealed class EncounterMotion
+internal sealed partial class EncounterMotion
 {
     private const int PrimaryRoleFlag = 1;
     private const int SecondaryRoleFlag = 2;

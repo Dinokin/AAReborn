@@ -20,7 +20,7 @@ public partial class CreatorScreen
 
     private void BuildPhotoFace(VBoxContainer page)
     {
-        PhotoCharacterControls.BuildFace(page, CurrentPhotoFace, UpdateFace, BindPhotoGesture);
+        PhotoCharacterControls.BuildFace(page, CurrentPhotoFace, UpdateFace, new PhotoFaceBindings(BindPhotoGesture));
 
         void UpdateFace(PhotoFaceSettings settings)
         {

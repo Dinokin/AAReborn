@@ -1,6 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
@@ -26,8 +27,8 @@ public partial class EncounterScreen
     private const float MinimumCameraDolly = 1.5f;
     private const float MaximumCameraDolly = 200f;
     private readonly CameraTouchGestures _cameraTouch = new();
-    private readonly LoopAxis _endingSpeed = new();
-    private readonly LoopAxis[] _variation = [new(), new()];
+    private NativePlayback.LoopAxis _endingSpeed;
+    private readonly NativePlayback.LoopAxis[] _variation = new NativePlayback.LoopAxis[2];
     private int[] _endingSlots = [];
     private bool _paused;
     private bool _recoverySecond;
@@ -327,14 +328,7 @@ public partial class EncounterScreen
 
     private void ResetLoopVariation()
     {
-        foreach (LoopAxis axis in _variation)
-        {
-            axis.CurrentCoordinate = 0;
-            axis.Target = 0;
-            axis.Rate = 0;
-            axis.Remaining = 0;
-        }
-
+        Array.Clear(_variation);
         _speedImpulse = 0;
         _variationCooldown = 0;
         _wheelChanged = false;
@@ -387,7 +381,7 @@ public partial class EncounterScreen
 
         for (var axisIndex = 0; axisIndex < _variation.Length; axisIndex++)
         {
-            LoopAxis axis = _variation[axisIndex];
+            ref NativePlayback.LoopAxis axis = ref _variation[axisIndex];
 
             if (sudden || axis.Remaining <= 0)
             {
@@ -422,12 +416,9 @@ public partial class EncounterScreen
             {
                 axis.Remaining -= delta;
             }
-
-            float change = axis.Rate * (float)delta;
-            float blendWeight = Math.Min(1, change);
-            axis.CurrentCoordinate = Mathf.Lerp(axis.CurrentCoordinate, axis.Target, blendWeight);
         }
 
+        NativePlayback.Vary(_variation, delta);
         _motion.SampleLoop(_elapsed, _variation[1].CurrentCoordinate, _variation[0].CurrentCoordinate);
     }
 
@@ -456,8 +447,9 @@ public partial class EncounterScreen
             _endingSpeed.Remaining -= delta;
         }
 
-        float speedBlendWeight = Math.Min(1, _endingSpeed.Rate * (float)delta);
-        _speed = Mathf.Lerp(_speed, _endingSpeed.Target, speedBlendWeight);
+        _endingSpeed.CurrentCoordinate = _speed;
+        _endingSpeed.Advance(delta);
+        _speed = _endingSpeed.CurrentCoordinate;
     }
 
     private void SampleEndingMotion(double delta)
@@ -509,10 +501,9 @@ public partial class EncounterScreen
         const int maximumWaitVariationMs = 3000;
         const int durationRoundingMs = 1;
         const int binaryChoices = 2;
-        const float fadeStart = 0.5f;
         float recovery = 1 - (float)Math.Min(_elapsed / recoveryDecaySeconds, 1);
         float decay = recovery * recovery;
-        LoopAxis variation = _variation[0];
+        ref NativePlayback.LoopAxis variation = ref _variation[0];
 
         if (variation.Remaining <= 0 && decay > 0)
         {
@@ -536,13 +527,7 @@ public partial class EncounterScreen
             variation.CurrentCoordinate = 0;
         }
 
-        variation.Remaining -= delta;
-        variation.CurrentCoordinate += variation.Rate * (float)delta;
-        float clipDuration = _motion.RecoveryVariationDuration(_recoverySecond);
-        variation.CurrentCoordinate = Math.Min(variation.CurrentCoordinate, clipDuration);
-        float progress = variation.CurrentCoordinate / clipDuration;
-        float envelope = progress <= fadeStart ? 1 : (1 - progress) / (1 - fadeStart);
-        float amplitudeWeight = variation.Target * envelope;
+        float amplitudeWeight = variation.Recover(delta, _motion.RecoveryVariationDuration(_recoverySecond));
         _motion.SampleRecovery(_elapsed, variation.CurrentCoordinate, _recoverySecond, amplitudeWeight);
     }
 
@@ -757,13 +742,5 @@ public partial class EncounterScreen
         Camera,
         Pending,
         Speed
-    }
-
-    private sealed class LoopAxis
-    {
-        internal float CurrentCoordinate;
-        internal float Rate;
-        internal double Remaining;
-        internal float Target;
     }
 }

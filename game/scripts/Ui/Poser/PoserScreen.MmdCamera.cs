@@ -20,6 +20,7 @@ public partial class PoserScreen
     private readonly List<Vector3> _cameraSightlinePoints = [];
     private float _cameraDistanceFraction = 1f;
     private double _cameraLastObstructedFrame;
+    private float _cameraSourceFrame;
     private double _cameraSightlineFrame = double.NaN;
     private PoserCharacter? SoloCameraActor => _sceneCharacters.Count == 1 ? _sceneCharacters[0].Visual as PoserCharacter : null;
 
@@ -41,8 +42,20 @@ public partial class PoserScreen
             return;
 
         Camera3D camera = _performanceCamera;
+        float frame = SourceFrame(performance.CameraTiming);
+
+        if (frame < 0)
+        {
+            camera.GlobalTransform = _editor.GlobalTransform;
+            camera.Projection = _editor.Projection;
+            camera.Fov = _editor.Fov;
+            _cameraSightlineFrame = double.NaN;
+
+            return;
+        }
+
         Transform3D placement = MotionCameraPlacement();
-        MmdCameraMotion.Apply(camera, track.Sample((float)_frame), performance.CameraScale, placement);
+        MmdCameraMotion.Apply(camera, track.Sample(frame), performance.CameraScale, placement);
         Vector3? groupFocus = null;
 
         if (FindSoloFocusPerformer() is { } solo)
@@ -59,7 +72,7 @@ public partial class PoserScreen
         if (performance.AvoidObstructions)
         {
             Vector3 authoredEye = camera.Position;
-            AvoidCameraObstructions(camera, track, groupFocus);
+            AvoidCameraObstructions(camera, track, groupFocus, frame);
             ClearCameraFloor(camera, authoredEye, Mathf.Max(camera.Near * 2f, performance.CameraScale * CameraFloorClearance));
         }
     }
@@ -73,7 +86,7 @@ public partial class PoserScreen
         EvaluateMotionCamera();
     }
 
-    private void AvoidCameraObstructions(Camera3D camera, VmdMotion.CameraTrack track, Vector3? selectedFocus)
+    private void AvoidCameraObstructions(Camera3D camera, VmdMotion.CameraTrack track, Vector3? selectedFocus, float frame)
     {
         if (!_propsActive)
             PreparePropColliders(true);
@@ -139,7 +152,7 @@ public partial class PoserScreen
         float clearance = Mathf.Max(camera.Near * 2f, _performance!.CameraScale * 0.5f);
         float minimumFraction = Mathf.Min(1f, camera.Near * 2f / depth);
         var fraction = 1f;
-        bool continuing = _cameraDistanceFraction < 1f && _frame >= _cameraSightlineFrame && !track.CrossesCut(_cameraSightlineFrame, (float)_frame);
+        bool continuing = _cameraDistanceFraction < 1f && _frame >= _cameraSightlineFrame && frame >= _cameraSourceFrame && !track.CrossesCut(_cameraSourceFrame, frame);
 
         if (continuing)
         {
@@ -198,6 +211,7 @@ public partial class PoserScreen
         if (!continuing || fraction < releasedFraction)
             _cameraLastObstructedFrame = _frame;
 
+        _cameraSourceFrame = frame;
         _cameraSightlineFrame = _frame;
         _cameraDistanceFraction = fraction;
 

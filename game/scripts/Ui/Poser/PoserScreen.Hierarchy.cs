@@ -294,6 +294,16 @@ public partial class PoserScreen
                     remaining = remaining with { Performers = remaining.Performers.Remove(actor) };
             }
 
+            foreach ((Guid id, SequenceRole role) in performance.Sequence.Roles)
+            {
+                if (_byId.TryGetValue(role.Target, out SceneEntry? target) && (target == branch || branch.Pivot.IsAncestorOf(target.Pivot)))
+                {
+                    PoserSequence sequence = remaining.Sequence;
+                    SequenceRole inactive = role with { Target = Guid.Empty, Pending = performance.Performers.GetValueOrDefault(role.Target) ?? role.Pending };
+                    remaining = remaining with { Sequence = sequence with { Roles = sequence.Roles.SetItem(id, inactive) } };
+                }
+            }
+
             if (remaining != performance)
                 edit.RemovedPerformance = performance;
         }
@@ -434,7 +444,7 @@ public partial class PoserScreen
         if (previous.Hidden != item.Hidden)
             entry.Pivot.Visible = !item.Hidden;
 
-        if (moved || visibilityChanged || (replace && item.Kind == PoserItemKind.Object))
+        if (moved || visibilityChanged || previous.AnimatedCollision != item.AnimatedCollision || (replace && item.Kind == PoserItemKind.Object))
             RebuildPropBranch(entry);
 
         if (moved || visibilityChanged || replace)
@@ -592,7 +602,11 @@ public partial class PoserScreen
         internal string Error = "";
         internal bool ExpandedForSearch;
         internal PoserItem Item = item;
+        internal SequencePlayer? Player;
+        internal bool? SequenceCollision;
+        internal PoserItem? PreviewSettings;
         internal StaticBody3D? PropBody;
+        internal PoserObjectPhysics.Deformation? Deformation;
         internal Node3D? Visual;
     }
 

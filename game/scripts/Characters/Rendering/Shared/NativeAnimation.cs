@@ -6,7 +6,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeAnimation
 {
-    private const int ApiVersion = 14;
+    private const int ApiVersion = 19;
 
     private const string Service = "AARemakeAnimation";
     private static readonly Api* Runtime = Load();
@@ -16,6 +16,7 @@ internal static unsafe class NativeAnimation
     internal static nint Encounter => Runtime->Encounter;
     internal static nint PlaybackApi => Runtime->PlaybackApi;
 
+    internal static nint Sequence => Runtime->Sequence;
     internal static nint Simulation => Runtime->Simulation;
 
     private static Api* Load()
@@ -42,11 +43,22 @@ internal static unsafe class NativeAnimation
         }
     }
 
-    internal static void Map(Frame[] frames)
+    internal static void Map(Frame[] frames, LocalSlot[] locals, bool first)
     {
         fixed (Frame* input = frames)
+        fixed (LocalSlot* poses = locals)
         {
-            Runtime->Map(input, frames.Length);
+            Runtime->Map(input, frames.Length, poses, first ? 1 : 0);
+        }
+    }
+
+    internal static void Scatter(ReadOnlySpan<Transform3D> sampled, int[] slots, LocalSlot[] locals)
+    {
+        fixed (Transform3D* poses = sampled)
+        fixed (int* destinations = slots)
+        fixed (LocalSlot* output = locals)
+        {
+            Runtime->Scatter(poses, destinations, output, sampled.Length);
         }
     }
 
@@ -57,7 +69,57 @@ internal static unsafe class NativeAnimation
         Runtime->Attach(rig.Handle, delta, reset ? 1 : 0);
     }
 
-    internal static void Submit(CharacterSkeleton rig, Span<Bone> bones, Frame[]? frames = null)
+    internal readonly record struct HeadPiece(ulong Instance, int Bone, Transform3D Rest);
+    internal readonly record struct HeadBinding(ulong Body, Transform3D InverseNeck, int Neck);
+
+    internal static void MoveHead(in HeadBinding binding, HeadPiece[] pieces, bool reset)
+    {
+        fixed (HeadPiece* first = pieces)
+        {
+            Runtime->MoveHead(binding, first, pieces.Length, reset ? 1 : 0);
+        }
+    }
+
+    internal enum PhotoPhase { Adjust = 0, Apply = 1, Restore = 2 }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PhotoJoint
+    {
+        internal int Bone;
+        internal int Slot;
+        internal Transform3D Offset;
+        private Transform3D _basis;
+        private Transform3D _applied;
+        internal int Extra;
+    }
+
+    internal static bool AdjustPhoto(CharacterSkeleton rig, Span<PhotoJoint> joints, PhotoPhase phase, LocalSlot[]? locals = null)
+    {
+        fixed (PhotoJoint* start = joints)
+        fixed (LocalSlot* slots = locals)
+        {
+            var update = new PhotoUpdate(rig.Handle, (nint)start, (nint)slots, joints.Length, phase);
+            return Runtime->Photo(update) != 0;
+        }
+    }
+
+    private readonly record struct PhotoUpdate(ulong Rig, nint Joints, nint Locals, int Count, PhotoPhase Phase);
+
+    internal readonly record struct IndexedBone(int Bone, int Track);
+
+    internal static void SubmitIndexed(CharacterSkeleton rig, IndexedBone[] bindings, ReadOnlySpan<Transform3D> samples)
+    {
+        if (bindings.Length == 0)
+            return;
+
+        fixed (IndexedBone* bones = bindings)
+        fixed (Transform3D* poses = samples)
+        {
+            Runtime->SubmitIndexed(rig.Handle, bones, poses, bindings.Length);
+        }
+    }
+
+    internal static void Submit(CharacterSkeleton rig, Span<Bone> bones, Frame[] frames)
     {
         fixed (Frame* input = frames)
         {
@@ -73,7 +135,7 @@ internal static unsafe class NativeAnimation
     {
         internal delegate* unmanaged[Cdecl]<in Sampling, int> Bind;
         internal delegate* unmanaged[Cdecl]<in Sampling, void> Sample;
-        internal delegate* unmanaged[Cdecl]<Frame*, int, void> Map;
+        internal delegate* unmanaged[Cdecl]<Frame*, int, LocalSlot*, int, void> Map;
         internal delegate* unmanaged[Cdecl]<in Submission, void> Submit;
         internal delegate* unmanaged[Cdecl]<ulong, in Transform3D, int, void> Attach;
         internal delegate* unmanaged[Cdecl]<in CharacterSkeleton.Request, long> Joint;
@@ -84,6 +146,11 @@ internal static unsafe class NativeAnimation
         internal nint Mmd;
         internal nint Encounter;
         internal nint PlaybackApi;
+        internal nint Sequence;
+        internal delegate* unmanaged[Cdecl]<Transform3D*, int*, LocalSlot*, int, void> Scatter;
+        internal delegate* unmanaged[Cdecl]<ulong, IndexedBone*, Transform3D*, int, void> SubmitIndexed;
+        internal delegate* unmanaged[Cdecl]<in HeadBinding, HeadPiece*, int, int, void> MoveHead;
+        internal delegate* unmanaged[Cdecl]<in PhotoUpdate, int> Photo;
     }
 
     internal readonly record struct Segment(int Frame, int Lower, int Upper);
@@ -106,12 +173,20 @@ internal static unsafe class NativeAnimation
         }
     }
 
+    internal readonly record struct LocalSlot(Transform3D Pose, int Active)
+    {
+        internal Transform3D? Local => Active != 0 ? Pose : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct Frame
     {
         internal Transform3D Local;
         internal Transform3D Global;
         internal int Parent;
         internal int Changed;
+        internal Transform3D Rest;
+        internal int Slot;
     }
 
     internal struct Bone
@@ -120,7 +195,6 @@ internal static unsafe class NativeAnimation
         internal int Frame;
         internal int ParentFrame;
         internal int ParentBone;
-        internal Transform3D Pose;
     }
 
     internal readonly record struct Playback(float Frame, float Incoming, float Weight);

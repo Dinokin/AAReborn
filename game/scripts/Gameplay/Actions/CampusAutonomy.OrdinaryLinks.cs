@@ -1,4 +1,5 @@
 using AAReborn.Characters;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Campus;
 using Godot;
@@ -322,12 +323,10 @@ internal sealed partial class CampusAutonomy
 
     private void AdvanceLookOnlyTurn(LookOnlyTurn turn, int seat, CampusActorLocation actor)
     {
-        var clampedFrameMilliseconds = (int)Math.Clamp(_publicContactFrameMilliseconds, PublicContactMinimumFrameMilliseconds, PublicContactMaximumFrameMilliseconds);
-        float rate = turn.Rate * PublicContactTurnRateScale;
-        float turnProgress = clampedFrameMilliseconds * (1f / PublicContactMinimumFrameMilliseconds) * rate + turn.Progress;
-        turn.Progress = Math.Clamp(turnProgress, 0, 1);
-        var basis = new Basis(turn.From.Slerp(turn.To, turn.Progress));
-        _world.Move(seat, actor.Room, new Transform3D(basis, actor.Pose.Origin));
+        var motion = new NativePlayback.Turn(turn.From, turn.To, turn.Progress, turn.Rate);
+        motion.Advance(_publicContactFrameMilliseconds);
+        turn.Progress = motion.Progress;
+        _world.Move(seat, actor.Room, new Transform3D(motion.Orientation, actor.Pose.Origin));
     }
 
     private bool AdvanceOrdinaryLinkMotion(Routine routine)

@@ -19,6 +19,7 @@ public partial class PoserScreen
 
     private void EnvironmentInspector()
     {
+        ActionButton("Key sky at playhead", KeySky);
         var backdrop = new OptionButton { AccessibilityName = "Skybox" };
         backdrop.AddItem("Solid background", (int)PoserSkyKind.Solid);
         backdrop.AddItem("Daylight sky", (int)PoserSkyKind.Daylight);
@@ -26,7 +27,11 @@ public partial class PoserScreen
         backdrop.AddItem("Panorama image…", (int)PoserSkyKind.Panorama);
         backdrop.AddItem("Six-face skybox…", (int)PoserSkyKind.Cubemap);
         backdrop.Select(backdrop.GetItemIndex((int)_environment.Sky));
-        _properties.AddChild(backdrop);
+        var row = new HBoxContainer();
+        _properties.AddChild(row);
+        backdrop.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(backdrop);
+        PropertyKey(row, SequenceChannel.Backdrop);
         backdrop.ItemSelected += ChooseBackdrop;
 
         if (_environment.Sky == PoserSkyKind.Panorama)
@@ -45,11 +50,16 @@ public partial class PoserScreen
 
         if (_environment.Sky != PoserSkyKind.Solid)
         {
-            SliderField("Sky rotation (°)", _environment.RotationDegrees, new NumberRange(-180, 180, 0.1), RotateSky);
-            SliderField("Sky brightness", _environment.Brightness, new NumberRange(0, PoserEnvironment.MaximumBrightness, 0.01), BrightenSky);
+            PropertyKey(SliderField("Sky rotation (°)", _environment.RotationDegrees, new NumberRange(-180, 180, 0.1), RotateSky), SequenceChannel.SkyRotation);
+            PropertyKey(SliderField("Sky brightness", _environment.Brightness, new NumberRange(0, PoserEnvironment.MaximumBrightness, 0.01), BrightenSky), SequenceChannel.SkyBrightness);
         }
 
         SkyEffectFields();
+
+        void KeySky()
+        {
+            CaptureKey(null, SequenceChannel.Sky, 1, JointBlend.Override);
+        }
 
         void ChooseBackdrop(long index)
         {
@@ -125,7 +135,12 @@ public partial class PoserScreen
 
             try
             {
-                stageEnvironment.Sky = replacement ?? PoserSky.Create(settings);
+                if (replacement is not null)
+                    stageEnvironment.Sky = replacement;
+                else if (!reload && _sequenceSkies.TryGetValue(new SkySource(settings), out Sky? prepared))
+                    stageEnvironment.Sky = prepared;
+                else
+                    stageEnvironment.Sky = PoserSky.Create(settings);
             }
             catch (Exception error) when (IsFileError(error))
             {

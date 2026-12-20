@@ -17,6 +17,7 @@ internal sealed partial class PoserCharacter : Node3D
     private PoserPose? _applied;
     private CharacterPhysics _physics = null!;
     private Action<CharacterFaceExpression, float?> _setFace = null!;
+    internal CharacterModel.MotionRig SequenceRig { get; private set; } = null!;
     internal CharacterModel.MotionRig? MotionRig { get; private set; }
     internal CharacterSkeleton Rig { get; private set; } = null!;
     internal ModelRuleTool JointTool { get; set; } = ModelRuleTool.Rotate;
@@ -38,10 +39,11 @@ internal sealed partial class PoserCharacter : Node3D
             actor.Clothing = ResolveClothing(document, item.Outfit, item.Clothing);
             RosterMember member = document.ToMember(Path.GetFileName(item.Source));
             PoserPose pose = item.Pose;
-            var controls = new CharacterModel.CreatorPreviewBinding(null, pose.Clip, null) { BindPhotoFace = setter => actor._setFace = setter, PerformanceFace = performer ? pose.Face : null };
+            var controls = new CharacterModel.CreatorPreviewBinding(null, pose.Clip, null) { BindPhotoFace = setter => actor._setFace = setter, SequencePlayback = true, PerformanceFace = performer ? pose.Face : null };
             CharacterModel.BuildResult built = CharacterModel.Build(member, (int)item.Outfit, false, CharacterModel.WardrobePreviewMode.Poser, null, bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
             actor.AddChild(built.Model);
-            actor.MotionRig = built.MotionRig;
+            actor.SequenceRig = built.MotionRig!;
+            actor.MotionRig = performer ? built.MotionRig : null;
             actor._animation = built.EditorAnimation ?? throw new InvalidDataException("The character's base pose animation is missing.");
 
             if (actor._setFace is null || actor._animateFace is null)
@@ -175,6 +177,12 @@ internal sealed partial class PoserCharacter : Node3D
 
         _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
         _applied = pose;
+    }
+
+    internal void ApplySequenceFace(PhotoFaceSettings face)
+    {
+        _setFace(face.Expression with { PhotoRightEye = face.RightEye }, face.Tongue);
+        _animateFace(face.LeftEye, face.Mouth, 0);
     }
 
     internal void ApplyStillBody(PoserPose pose)

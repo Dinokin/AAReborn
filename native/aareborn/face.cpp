@@ -1,4 +1,5 @@
 #include "face.h"
+#include "rig.h"
 #include "transform_simd.h"
 #include "core/math/transform_3d.h"
 #include "core/math/vector2.h"
@@ -888,9 +889,41 @@ namespace
         local->basis = local->basis.scaled_local(Vector3(tongue->width, 1, 1));
     }
 
-    void tongue_root(const Transform3D* head, Transform3D* local)
+    struct TongueJoint
     {
-        *local = aa::compose(*head, *local);
+        int32_t track, root;
+        Transform3D rest;
+    };
+
+    struct TongueBatch
+    {
+        uint64_t rig;
+        const TongueJoint* joints;
+        const Transform3D* samples;
+        Transform3D head;
+        int32_t count, width_bone;
+    };
+
+    static_assert(sizeof(TongueJoint) == 56 && sizeof(TongueBatch) == 80);
+
+    void apply_tongue(Tongue* tongue, const MouthPose* pose, const TongueBatch* batch)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(batch->rig));
+        ERR_FAIL_NULL(rig);
+        ERR_FAIL_COND(batch->count > rig->get_bone_count());
+
+        for (int bone = 0; bone < batch->count; ++bone)
+        {
+            const TongueJoint& joint = batch->joints[bone];
+            Transform3D local = joint.track < 0 ? joint.rest : batch->samples[joint.track];
+
+            if (bone == batch->width_bone)
+                tongue_pose(tongue, &local, pose);
+            else if (joint.root)
+                local = aa::compose(batch->head, local);
+
+            rig->set_bone_pose(bone, local);
+        }
     }
 
     void target(Transform3D* anchor, const Transform3D* base, const Transform3D* offset, const Vector3* center)
@@ -928,10 +961,10 @@ const void* aa::face_api()
         decltype(&editor) editor_pose;
         decltype(&bind_tongue) tongue_binding;
         decltype(&tongue_frame) sample_tongue;
-        decltype(&tongue_pose) apply_tongue;
-        decltype(&tongue_root) attach_tongue;
+        decltype(&tongue_pose) width_pose;
+        decltype(&apply_tongue) submit_tongue;
         decltype(&preview_blink) preview;
-    } api = { gaze<1>, gaze<2>, close_eyes, blink, interval, mouth, shimmer, select_expression, progress, coordinate, brow, morph, photo, accumulate, target, editor, bind_tongue, tongue_frame, tongue_pose, tongue_root, preview_blink };
+    } api = { gaze<1>, gaze<2>, close_eyes, blink, interval, mouth, shimmer, select_expression, progress, coordinate, brow, morph, photo, accumulate, target, editor, bind_tongue, tongue_frame, tongue_pose, apply_tongue, preview_blink };
 
     return &api;
 }

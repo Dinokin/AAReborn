@@ -6,6 +6,7 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal readonly record struct PhotoFaceSettings(CharacterFaceExpression Expression, float LeftEye, float RightEye, float Mouth, float Tongue)
 {
+    internal const int MaximumEyeOpening = 18;
     internal static PhotoFaceSettings Neutral => new(CharacterPreview.NeutralPhotoFace(), 9, 9, 0, 0);
 
     internal PhotoFaceSettings FromPose(AauPhotoFace? face)
@@ -27,7 +28,7 @@ internal readonly record struct PhotoFaceSettings(CharacterFaceExpression Expres
             PhotoTongueSample = face.TongueSample is { } sample ? Math.Clamp(sample, 0, 9) : null
         };
 
-        return new PhotoFaceSettings(expression, Math.Clamp(face.EyeOpen, 0, 9), Math.Clamp(face.RightEyeOpen ?? face.EyeOpen, 0, 9), Math.Clamp(face.ExtendedMouthOpen ?? face.MouthOpen, 0, 18), Math.Clamp(face.Tongue, 0, 9));
+        return new PhotoFaceSettings(expression, Math.Clamp(face.EyeOpen, 0, MaximumEyeOpening), Math.Clamp(face.RightEyeOpen ?? face.EyeOpen, 0, MaximumEyeOpening), Math.Clamp(face.ExtendedMouthOpen ?? face.MouthOpen, 0, 18), Math.Clamp(face.Tongue, 0, 9));
     }
 
     internal AauPhotoFace ToPose() => new(Expression.Eyes, LeftEye, Expression.Brow, Expression.Mouth, Math.Min(9, Mouth), Expression.Blush * 9, Expression.TearMode, Tongue) { RightEyeOpen = RightEye != LeftEye ? RightEye : null, GazeDegrees = Expression.PhotoGazeDegrees, BlushLines = Expression.BlushLines * 9, ExtendedMouthOpen = Mouth > 9 ? Mouth : null, TongueSample = Expression.PhotoTongueSample };

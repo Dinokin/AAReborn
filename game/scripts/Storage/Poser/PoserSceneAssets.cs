@@ -1,3 +1,4 @@
+﻿using AAReborn.Formats.Reborn;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Cards;
@@ -8,6 +9,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
 {
     private readonly HashSet<string> _paths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<AssetKey, string> _sources = [];
+    private int _nextGroup;
     internal IReadOnlySet<string> Paths => _paths;
 
     internal PoserScene Pack(PoserScene scene)
@@ -26,8 +28,51 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             };
         }
 
-        PoserEnvironment environment = scene.Environment;
+        PoserEnvironment environment = PackSky(scene.Environment);
 
+        PoserPerformance? performance = scene.Performance;
+
+        if (performance is not null)
+        {
+            var performers = performance.Performers.ToBuilder();
+
+            foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
+                performers[actor] = tracks with { Body = Add(tracks.Body), Lips = Add(tracks.Lips), Expression = Add(tracks.Expression), Gaze = Add(tracks.Gaze) };
+
+            PoserSequence sequence = performance.Sequence;
+            var clips = sequence.Clips.ToBuilder();
+
+            if (items.Length == 0 && clips.Count != 0)
+            {
+                PackMotions(clips);
+            }
+            else
+            {
+                for (int i = 0; i < clips.Count; i++)
+                    clips[i] = clips[i] with { Source = Add(clips[i].Source) };
+            }
+
+            var roles = sequence.Roles.ToBuilder();
+
+            foreach ((Guid id, SequenceRole role) in sequence.Roles)
+                if (role.Pending is { } pending)
+                    roles[id] = role with { Pending = pending with { Body = Add(pending.Body), Lips = Add(pending.Lips), Expression = Add(pending.Expression), Gaze = Add(pending.Gaze) } };
+
+            var keys = sequence.Keys.ToBuilder();
+
+            for (int i = 0; i < keys.Count; i++)
+                if (keys[i].Sky is { } sky)
+                    keys[i] = keys[i] with { Sky = PackSky(sky) };
+
+            sequence = sequence with { Roles = roles.ToImmutable(), Clips = clips.ToImmutable(), Keys = keys.ToImmutable() };
+            performance = performance with { Sequence = sequence, Performers = performers.ToImmutable(), CameraMotion = Add(performance.CameraMotion), Audio = Add(performance.Audio) };
+        }
+
+        return new PoserScene(items, environment, performance);
+    }
+
+    private PoserEnvironment PackSky(PoserEnvironment environment)
+    {
         if (environment.Sky == PoserSkyKind.Panorama)
         {
             environment = environment with { PanoramaSource = Add(environment.PanoramaSource) };
@@ -40,19 +85,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             environment = environment with { CubeSources = faces };
         }
 
-        PoserPerformance? performance = scene.Performance;
-
-        if (performance is not null)
-        {
-            var performers = performance.Performers.ToBuilder();
-
-            foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
-                performers[actor] = tracks with { Body = Add(tracks.Body), Lips = Add(tracks.Lips), Expression = Add(tracks.Expression), Gaze = Add(tracks.Gaze) };
-
-            performance = performance with { Performers = performers.ToImmutable(), CameraMotion = Add(performance.CameraMotion), Audio = Add(performance.Audio) };
-        }
-
-        return new PoserScene(items, environment, performance);
+        return environment;
     }
 
     private string Add(string source, AssetKind kind = AssetKind.File, string host = "")
@@ -66,7 +99,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             return path;
 
         using var asset = new PoserAssetSource(source);
-        var group = $"assets/{_sources.Count}/";
+        var group = $"assets/{_nextGroup++}/";
         path = group + asset.Name;
 
         switch (kind)
@@ -180,6 +213,47 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             throw new InvalidDataException($"Conflicting embedded asset names at '{path}'.");
 
         writer.Write(path);
+    }
+
+    private void PackMotions(System.Collections.Immutable.ImmutableArray<SequenceClip>.Builder clips)
+    {
+        foreach (var group in Enumerable.Range(0, clips.Count).GroupBy(index => clips[index].Source))
+        {
+            if (group.Key.Length == 0)
+                continue;
+
+            if (clips[group.First()].Kind == SequenceSource.Vmd)
+            {
+                string source = Add(group.Key);
+
+                foreach (int index in group)
+                    clips[index] = clips[index] with { Source = source };
+
+                continue;
+            }
+
+            using var asset = new PoserAssetSource(group.Key);
+            string path = $"assets/{_nextGroup++}/{asset.Name}";
+            var takes = new Dictionary<int, int>();
+
+            foreach (int index in group)
+            {
+                SequenceClip clip = clips[index];
+
+                if (!takes.TryGetValue(clip.Take, out int take))
+                {
+                    take = takes.Count;
+                    takes.Add(clip.Take, take);
+                }
+
+                clips[index] = clip with { Source = path, Take = take };
+            }
+
+            using MemoryStream packed = PoserMotionFormat.Pack(asset.Read(), takes);
+            WritePath(path);
+            writer.Write(packed.Length);
+            packed.WriteTo(writer.BaseStream);
+        }
     }
 
     private enum AssetKind

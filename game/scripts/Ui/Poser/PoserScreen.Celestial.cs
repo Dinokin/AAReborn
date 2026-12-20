@@ -22,19 +22,19 @@ public partial class PoserScreen
             PoserCelestialSettings body = _environment.Celestial;
             bool night = _environment.Sky == PoserSkyKind.Night;
             Wrapped(night ? "Moon" : "Sun");
-            SliderField("Azimuth (°)", body.Azimuth, new NumberRange(0, 360, 0.1), SetAzimuth);
-            SliderField("Elevation (°)", body.Elevation, new NumberRange(0, 90, 0.1), SetElevation);
-            SliderField("Angular diameter (°)", body.Diameter, new NumberRange(0.1, PoserCelestialSettings.MaximumDiameter, 0.1), SetDiameter);
-            SliderField(night ? "Moonlight strength" : "Sunlight strength", body.Strength, new NumberRange(0, PoserCelestialSettings.MaximumStrength, 0.01), SetLightStrength);
-            SliderField("Cloud cover (%)", body.Cover * 100, new NumberRange(0, 100, 1), SetClouds);
+            PropertyKey(SliderField("Azimuth (°)", body.Azimuth, new NumberRange(0, 360, 0.1), SetAzimuth), night ? SequenceChannel.MoonAzimuth : SequenceChannel.SunAzimuth);
+            PropertyKey(SliderField("Elevation (°)", body.Elevation, new NumberRange(0, 90, 0.1), SetElevation), night ? SequenceChannel.MoonElevation : SequenceChannel.SunElevation);
+            PropertyKey(SliderField("Angular diameter (°)", body.Diameter, new NumberRange(0.1, PoserCelestialSettings.MaximumDiameter, 0.1), SetDiameter), night ? SequenceChannel.MoonDiameter : SequenceChannel.SunDiameter);
+            PropertyKey(SliderField(night ? "Moonlight strength" : "Sunlight strength", body.Strength, new NumberRange(0, PoserCelestialSettings.MaximumStrength, 0.01), SetLightStrength), night ? SequenceChannel.MoonStrength : SequenceChannel.SunStrength);
+            PropertyKey(SliderField("Cloud cover (%)", body.Cover * 100, new NumberRange(0, 100, 1), SetClouds), night ? SequenceChannel.MoonCover : SequenceChannel.SunCover);
 
             if (night)
-                SliderField("Star twinkle (%)", _environment.StarTwinkle * 100, new NumberRange(0, 100, 1), SetTwinkle);
+                PropertyKey(SliderField("Star twinkle (%)", _environment.StarTwinkle * 100, new NumberRange(0, 100, 1), SetTwinkle), SequenceChannel.StarTwinkle);
 
-            SliderField("Lens flare", _environment.LensFlare, new NumberRange(0, 1, 0.01), SetFlare);
+            PropertyKey(SliderField("Lens flare", _environment.LensFlare, new NumberRange(0, 1, 0.01), SetFlare), SequenceChannel.LensFlare);
         }
 
-        SliderField("Bloom", _environment.Bloom, new NumberRange(0, 1, 0.01), SetBloom);
+        PropertyKey(SliderField("Bloom", _environment.Bloom, new NumberRange(0, 1, 0.01), SetBloom), SequenceChannel.Bloom);
 
         void SetAzimuth(double degrees)
         {

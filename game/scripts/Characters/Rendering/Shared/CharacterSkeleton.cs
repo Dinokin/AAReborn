@@ -41,6 +41,14 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         }
     }
 
+    internal void RestorePoses(ReadOnlySpan<Transform3D> poses)
+    {
+        fixed (Transform3D* start = poses)
+        {
+            Send(Command.RestorePoses, poses.Length, start);
+        }
+    }
+
     internal void ReadParents(Span<JointPose> joints)
     {
         fixed (JointPose* start = joints)
@@ -404,7 +412,8 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         BindCampus = 53,
         Parents = 54,
         Chain = 55,
-        JointState = 57
+        JointState = 57,
+        RestorePoses = 58
     }
 
     [StructLayout(LayoutKind.Sequential)]

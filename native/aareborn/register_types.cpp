@@ -3,12 +3,14 @@
 #include "core/io/compression.h"
 #include "core/object/class_db.h"
 #include "rig.h"
+#include "scene/3d/node_3d.h"
 #include "pose_simd.h"
 #include "campus_hair.h"
 #include "face.h"
 #include "mmd.h"
 #include "encounter.h"
 #include "playback.h"
+#include "sequence.h"
 #include "jobs.h"
 #include "servers/rendering/rendering_server.h"
 #include "core/object/callable_mp.h"
@@ -71,6 +73,14 @@ namespace
         Transform3D global;
         int32_t parent;
         int32_t changed;
+        Transform3D rest;
+        int32_t slot;
+    };
+
+    struct LocalSlot
+    {
+        Transform3D pose;
+        int32_t active;
     };
 
     struct Bone
@@ -79,7 +89,6 @@ namespace
         int32_t frame;
         int32_t parent_frame;
         int32_t parent_bone;
-        Transform3D pose;
     };
 
     struct Submission
@@ -91,7 +100,7 @@ namespace
     };
 
     static_assert(sizeof(Key) == 52 && sizeof(Track) == 44 && sizeof(Sampling) == 40);
-    static_assert(sizeof(Frame) == 104 && sizeof(Bone) == 64 && sizeof(Submission) == 32);
+    static_assert(sizeof(Frame) == 156 && sizeof(LocalSlot) == 52 && sizeof(Bone) == 16 && sizeof(Submission) == 32);
 
     // XA keys follow variable-length names and are not necessarily aligned.
     int32_t key_frame(const uint8_t* keys, int index)
@@ -291,17 +300,60 @@ namespace
         }
     }
 
-    void map_frames(Frame* frames, int count)
+    void scatter(const Transform3D* samples, const int32_t* slots, LocalSlot* output, int count)
+    {
+        for (int i = 0; i < count; ++i)
+            output[slots[i]] = { samples[i], 1 };
+    }
+
+    bool matches(const Transform3D& previous, const Transform3D& current)
+    {
+        const float* a = &previous.basis[0].x;
+        const float* b = &current.basis[0].x;
+        #if defined(__aarch64__) || defined(_M_ARM64)
+        const auto head = vceqq_f32(vld1q_f32(a), vld1q_f32(b));
+        const auto middle = vceqq_f32(vld1q_f32(a + 4), vld1q_f32(b + 4));
+        const auto tail = vceqq_f32(vld1q_f32(a + 8), vld1q_f32(b + 8));
+
+        return vminvq_u32(vandq_u32(head, vandq_u32(middle, tail))) != 0;
+        #else
+        const auto head = _mm256_cmp_ps(_mm256_loadu_ps(a), _mm256_loadu_ps(b), _CMP_EQ_OQ);
+        const auto tail = _mm_cmpeq_ps(_mm_loadu_ps(a + 8), _mm_loadu_ps(b + 8));
+
+        return _mm256_movemask_ps(head) == 0xff && _mm_movemask_ps(tail) == 0xf;
+        #endif
+    }
+
+    void map_frames(Frame* frames, int count, const LocalSlot* locals, int first)
     {
         for (auto i = 0; i < count; i++)
         {
             Frame& frame = frames[i];
-            if (frame.parent >= 0 && frames[frame.parent].changed)
-                frame.changed = 1;
+            const auto& local = frame.slot >= 0 && locals[frame.slot].active ? locals[frame.slot].pose : frame.rest;
+            frame.changed = first || !matches(frame.local, local);
+
+            if (frame.changed)
+                frame.local = local;
+            else if (frame.parent >= 0)
+                frame.changed = frames[frame.parent].changed;
 
             if (frame.changed)
                 frame.global = frame.parent < 0 ? frame.local : aa::compose(frames[frame.parent].global, frame.local);
         }
+    }
+
+    struct IndexedBone
+    {
+        int32_t bone, track;
+    };
+
+    void submit_indexed(uint64_t skeleton, const IndexedBone* bindings, const Transform3D* samples, int count)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(skeleton));
+        ERR_FAIL_NULL(rig);
+
+        for (int i = 0; i < count; ++i)
+            rig->set_bone_pose(bindings[i].bone, samples[bindings[i].track]);
     }
 
     void submit(const Submission* request)
@@ -312,24 +364,25 @@ namespace
         Transform3D inverse;
         for (auto i = 0; i < request->count; i++)
         {
-            Bone& bone = request->bones[i];
-            if (bone.frame >= 0)
+            const Bone& bone = request->bones[i];
+            Transform3D pose = request->frames[bone.frame].global;
+
+            if (bone.parent_frame >= 0)
             {
-                bone.pose = request->frames[bone.frame].global;
-                if (bone.parent_frame >= 0)
+                if (previous != bone.parent_frame)
                 {
-                    if (previous != bone.parent_frame)
-                    {
-                        previous = bone.parent_frame;
-                        inverse = request->frames[previous].global.affine_inverse();
-                    }
-                    bone.pose = aa::compose(inverse, bone.pose);
+                    previous = bone.parent_frame;
+                    inverse = request->frames[previous].global.affine_inverse();
                 }
-                else
-                    if (bone.parent_bone >= 0) { bone.pose = rig->get_bone_global_pose(bone.parent_bone).affine_inverse() * bone.pose; }
+
+                pose = aa::compose(inverse, pose);
+            }
+            else if (bone.parent_bone >= 0)
+            {
+                pose = aa::compose(rig->get_bone_global_pose(bone.parent_bone).affine_inverse(), pose);
             }
 
-            rig->set_bone_pose(bone.index, bone.pose);
+            rig->set_bone_pose(bone.index, pose);
         }
     }
 
@@ -344,6 +397,130 @@ namespace
             else if (reset)
                 rig->set_bone_pose(bone, rig->rest(bone));
         }
+    }
+
+    struct HeadPiece
+    {
+        uint64_t instance;
+        int32_t bone;
+        Transform3D rest;
+    };
+
+    struct HeadBinding
+    {
+        uint64_t body;
+        Transform3D inverse_neck;
+        int32_t neck;
+    };
+
+    static_assert(sizeof(HeadPiece) == 64 && sizeof(HeadBinding) == 64);
+
+    void move_head(const HeadBinding* binding, const HeadPiece* pieces, int count, int reset)
+    {
+        auto* body = ObjectDB::get_instance<AACharacterRig>(ObjectID(binding->body));
+        ERR_FAIL_NULL(body);
+        ERR_FAIL_INDEX(binding->neck, body->get_bone_count());
+        const auto delta = aa::compose(body->get_bone_global_pose(binding->neck), binding->inverse_neck);
+        uint64_t previous = 0;
+        AACharacterRig* rig = nullptr;
+
+        for (int i = 0; i < count; ++i)
+        {
+            const auto& piece = pieces[i];
+
+            if (piece.bone < 0)
+            {
+                auto* node = ObjectDB::get_instance<Node3D>(ObjectID(piece.instance));
+                ERR_FAIL_NULL(node);
+                node->set_transform(aa::compose(delta, piece.rest));
+                continue;
+            }
+
+            if (previous != piece.instance)
+            {
+                rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(piece.instance));
+                ERR_FAIL_NULL(rig);
+                previous = piece.instance;
+
+                if (reset)
+                    for (int bone = 0; bone < rig->get_bone_count(); ++bone)
+                        rig->set_bone_pose(bone, rig->rest(bone));
+            }
+
+            ERR_FAIL_INDEX(piece.bone, rig->get_bone_count());
+            rig->set_bone_pose(piece.bone, aa::compose(delta, piece.rest));
+        }
+    }
+
+    enum class PhotoPhase : int32_t { Adjust = 0, Apply = 1, Restore = 2 };
+
+    struct PhotoJoint
+    {
+        int32_t bone, slot;
+        Transform3D offset, base, applied;
+        int32_t extra;
+    };
+
+    struct PhotoUpdate
+    {
+        uint64_t rig;
+        PhotoJoint* joints;
+        LocalSlot* locals;
+        int32_t count;
+        PhotoPhase phase;
+    };
+
+    static_assert(sizeof(PhotoJoint) == 156 && sizeof(PhotoUpdate) == 32);
+
+    int32_t adjust_photo(const PhotoUpdate* update)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(update->rig));
+        ERR_FAIL_NULL_V(rig, 0);
+        bool changed = false;
+
+        for (int i = 0; i < update->count; ++i)
+        {
+            auto& joint = update->joints[i];
+            const int bone = joint.bone;
+
+            if (update->phase == PhotoPhase::Adjust)
+            {
+                const bool root = bone >= 0 && rig->get_bone_parent(bone) < 0;
+                joint.extra = bone >= 0 && (root || joint.extra) && joint.offset != Transform3D();
+
+                if (root || joint.slot < 0)
+                    continue;
+
+                auto& local = update->locals[joint.slot];
+
+                if (local.active || bone >= 0)
+                {
+                    local.pose = aa::compose(local.active ? local.pose : rig->rest(bone), joint.offset);
+                    local.active = 1;
+                }
+
+                continue;
+            }
+
+            if (!joint.extra)
+                continue;
+
+            if (update->phase == PhotoPhase::Restore)
+            {
+                // Physics may have replaced this joint after the photo pose was applied.
+                if (rig->get_bone_pose(bone).is_equal_approx(joint.applied))
+                    rig->set_bone_pose(bone, joint.base);
+            }
+            else
+            {
+                joint.base = rig->get_bone_pose(bone);
+                rig->set_bone_pose(bone, aa::compose(joint.base, joint.offset));
+                joint.applied = rig->get_bone_pose(bone);
+                changed = true;
+            }
+        }
+
+        return changed;
     }
 
     int64_t decode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length) { return Compression::decompress(destination, capacity, source, length, Compression::MODE_ZSTD); }
@@ -363,6 +540,11 @@ namespace
         const void* mmd = aa::mmd_api();
         const void* encounter = aa::encounter_api();
         const void* playback = aa::playback_api();
+        const void* sequence = aa::sequence_api();
+        decltype(&scatter) scatter_samples = scatter;
+        decltype(&submit_indexed) indexed = submit_indexed;
+        decltype(&move_head) head = move_head;
+        decltype(&adjust_photo) photo = adjust_photo;
     };
 
     const Api api;
@@ -380,7 +562,7 @@ class AARemakeAnimation : public Object
 
         int64_t get_api(int64_t version) const
         {
-            constexpr int64_t api_version = 14;
+            constexpr int64_t api_version = 19;
             return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
         }
 };

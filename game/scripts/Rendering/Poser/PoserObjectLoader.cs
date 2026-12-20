@@ -23,7 +23,7 @@ internal static class PoserObjectLoader
         switch (format ?? DetectFormat(bytes))
         {
             case ObjectFormat.Glb:
-                Node3D imported = AccessoryGlb.Import(bytes, asset.Reference, asset.ResolveGlbDependency) ?? throw new InvalidDataException($"'{asset.Name}' is not a readable GLB with mesh geometry.");
+                Node3D imported = AccessoryGlb.Import(bytes, asset.Reference, asset.ResolveGlbDependency, PoserMotion.PreserveJointNames) ?? throw new InvalidDataException($"'{asset.Name}' is not a readable GLB with mesh geometry.");
                 root = new Node3D();
                 root.AddChild(imported);
 

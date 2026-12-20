@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
@@ -8,14 +9,9 @@ namespace AAReborn.Ui.Campus.Dialogue;
 internal sealed partial class CampusConversation
 {
     private const float WindVerticalRange = 0.2f;
-    private const float WindStrengthScale = 0.5f;
-    private const float WindStrengthStep = 0.025f;
     private const float GustOpeningWindStrength = 3f;
-    private const double WindIntervalSeconds = 0.5;
-    private float _previousWindStrength;
-    private float _targetWindStrength;
     private Vector3 _windDirection;
-    private double _windElapsed;
+    private NativePlayback.Wind _wind;
     private float _windStrength;
 
     private bool AmbientWindActive => CampusConversationSession.IsOutdoorWindRoom(RoomId) && _session.Action != (int)CampusAction.GustOfWind;
@@ -26,40 +22,14 @@ internal sealed partial class CampusConversation
         _windDirection = direction == Vector3.Zero ? Vector3.Back : direction.Normalized();
         // AA2 consumes a fourth draw with zero amplitude before seeding both strength endpoints.
         CampusRandom.Draw();
-        _targetWindStrength = CampusRandom.DrawUnit();
-        _previousWindStrength = _targetWindStrength;
+        _wind.Target = CampusRandom.DrawUnit();
+        _wind.Previous = _wind.Target;
     }
 
     private void UpdateWind(double delta)
     {
-        if (_windElapsed >= WindIntervalSeconds)
-        {
-            _previousWindStrength = _targetWindStrength;
-            _targetWindStrength = NextWindStrength(_previousWindStrength);
-            _windElapsed = 0;
-        }
-
-        _windStrength = WindStrengthScale * Mathf.Lerp(_previousWindStrength, _targetWindStrength, (float)(_windElapsed / WindIntervalSeconds));
-        // DEVIATION: original counted integer frame milliseconds; now the timer uses Godot's frame delta. Reason: keep wind on the scene clock.
-        _windElapsed += delta;
-    }
-
-    private static float NextWindStrength(float strength)
-    {
-        const float midpoint = 0.5f;
-        double remaining = 1d - strength;
-        double next = strength >= midpoint ? strength - 2 * remaining * remaining : (2d * strength + 1) * strength;
-
-        if (Math.Abs(next - strength) < WindStrengthStep)
-            next = (float)next + (double)((CampusRandom.Draw() & 1) == 0 ? -WindStrengthStep : WindStrengthStep);
-
-        if (next >= 1f - WindStrengthStep)
-            next -= WindStrengthStep;
-
-        if (next < WindStrengthStep)
-            next += WindStrengthStep;
-
-        return (float)next;
+        // DEVIATION: original counted integer frame milliseconds. Use Godot delta to stay on the scene clock.
+        _windStrength = _wind.Advance(delta);
     }
 
     public override void _PhysicsProcess(double delta)

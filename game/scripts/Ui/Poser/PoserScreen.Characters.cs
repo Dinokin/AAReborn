@@ -84,7 +84,9 @@ public partial class PoserScreen
         _properties.AddChild(row);
         OptionButton styles = Picker("Style");
         OptionButton outfits = Picker("Outfit");
+        PropertyKey(row, SequenceChannel.Outfit);
         OptionButton states = Picker("Clothing state");
+        PropertyKey(row, SequenceChannel.ClothingState);
 
         if (entry.Visual is not PoserCharacter actor)
         {
@@ -233,7 +235,27 @@ public partial class PoserScreen
     {
         var dragging = false;
         PhotoFaceSettings? pendingFace = null;
-        PhotoCharacterControls.BuildFace(_properties, CurrentItem.Pose.Face, ChangeFace, hasMotionRig ? BindFaceSlider : null);
+        KeyActions(SequenceChannel.Eyes, SequenceChannel.Lips, SequenceChannel.Gaze);
+        PhotoCharacterControls.BuildFace(_properties, CurrentItem.Pose.Face, ChangeFace, new PhotoFaceBindings(hasMotionRig ? BindFaceSlider : null, _trackEditor ? FaceKey : null));
+
+        void FaceKey(HBoxContainer row, PhotoFaceField field)
+        {
+            PropertyKey(row, field switch
+            {
+                PhotoFaceField.Blush => SequenceChannel.Blush,
+                PhotoFaceField.BlushLines => SequenceChannel.BlushLines,
+                PhotoFaceField.Tears => SequenceChannel.Tears,
+                PhotoFaceField.Shimmer => SequenceChannel.Shimmer,
+                PhotoFaceField.EyeExpression => SequenceChannel.EyeExpression,
+                PhotoFaceField.LeftEye => SequenceChannel.LeftEye,
+                PhotoFaceField.RightEye => SequenceChannel.RightEye,
+                PhotoFaceField.HorizontalGaze => SequenceChannel.HorizontalGaze,
+                PhotoFaceField.VerticalGaze => SequenceChannel.VerticalGaze,
+                PhotoFaceField.Brow => SequenceChannel.Brow,
+                PhotoFaceField.MouthExpression => SequenceChannel.MouthExpression,
+                _ => throw new ArgumentOutOfRangeException(nameof(field))
+            });
+        }
 
         void ChangeFace(PhotoFaceSettings face)
         {

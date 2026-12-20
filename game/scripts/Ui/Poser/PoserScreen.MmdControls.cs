@@ -14,7 +14,7 @@ public partial class PoserScreen
     private readonly HSlider _scrubber = new() { Name = "PerformanceFrame", Step = 0, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, AccessibilityName = "Playback position" };
     private readonly Label _timecode = new() { TooltipText = "Elapsed time", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly PanelContainer _transport = new() { Name = "PerformanceTimeline", Visible = false };
-    private int _displayedSecond = -1;
+    private int _displayedTenth = -1;
     private Button _play = null!, _cameraView = null!, _music = null!;
 
     private void BuildPerformanceTimeline()
@@ -37,6 +37,7 @@ public partial class PoserScreen
         var header = new HBoxContainer();
         stack.AddChild(header);
         header.AddChild(_performerName);
+        header.AddChild(_timecode);
         _music = CreatorScreen.ToolbarAction(header, "Music", "music", ToggleMusic);
         _music.ToggleMode = true;
         _music.Flat = false;
@@ -44,7 +45,7 @@ public partial class PoserScreen
         _cameraView = CreatorScreen.ToolbarAction(header, "Camera", "photo", ToggleCamera);
         _cameraView.ToggleMode = true;
         _cameraView.Flat = false;
-        CreatorScreen.ToolbarAction(header, "MMD player settings", "settings", OpenPlayerInspector);
+        CreatorScreen.ToolbarAction(header, "Sequence settings", "settings", OpenPlayerInspector);
         var controls = new HBoxContainer();
         stack.AddChild(controls);
         CreatorScreen.ToolbarAction(controls, "Reset", "restart", () => SeekPerformance(0));
@@ -52,7 +53,8 @@ public partial class PoserScreen
         _play.Name = "PlayPerformance";
         CreatorScreen.ToolbarAction(controls, "Stop", "stop", () => StopPerformance());
         controls.AddChild(_scrubber);
-        controls.AddChild(_timecode);
+        BuildTrackOverview(stack);
+        BuildRangeControls(stack);
         _scrubber.ValueChanged += SeekPerformance;
         _scrubber.DragStarted += BeginScrub;
         _scrubber.DragEnded += EndScrub;
@@ -62,6 +64,7 @@ public partial class PoserScreen
         void ToggleMusic()
         {
             SetMusicEnabled(_music.ButtonPressed);
+            ApplySequenceVolume();
         }
 
         void ToggleCamera()
@@ -114,20 +117,29 @@ public partial class PoserScreen
         SeekPerformance(_scrubber.Value);
     }
 
+    private void PositionSequenceNotice()
+    {
+        _status.OffsetBottom = -CreatorScreen.FloatingInset - (_transport.Visible ? _transport.Size.Y + PanelGap : 0);
+        _status.ResetSize();
+    }
+
     private void RefreshTransport()
     {
         _transport.Visible = _performance is not null;
-        _status.OffsetBottom = -CreatorScreen.FloatingInset - (_transport.Visible ? _transport.Size.Y + PanelGap : 0);
-        _status.ResetSize();
+        PositionSequenceNotice();
 
         if (_performance is null)
         {
+            _rangeToggle.SetPressedNoSignal(false);
+            _rangeIn.Value = 0;
+            _rangeOut.Value = 0;
             _cleanPlay.Hide();
+            _assignments.Clear();
 
             return;
         }
 
-        _performerName.Text = _performance.Performers.Count == 1 ? _byId.GetValueOrDefault(_performance.Performers.Keys.First())?.Item.Name ?? "MMD player" : "MMD player";
+        _performerName.Text = _performance.Performers.Count == 1 ? _byId.GetValueOrDefault(_performance.Performers.Keys.First())?.Item.Name ?? "Sequence" : "Sequence";
         _play.Icon = CreatorIcons.Get(_playing ? "pause" : "play");
         _play.AccessibilityName = _play.TooltipText = _playing ? "Pause" : "Play";
         _play.Disabled = _lastFrame <= 0;
@@ -135,24 +147,45 @@ public partial class PoserScreen
         _cleanPlay.Icon = _play.Icon;
         _cleanPlay.AccessibilityName = _cleanPlay.TooltipText = _play.TooltipText;
         _scrubber.Editable = !_play.Disabled;
-        _cameraView.Disabled = CameraTrack is null;
+        _cameraView.Disabled = CameraTrack is null && !_hasCuts;
         _music.Disabled = _soundtrack.Stream is null;
         _scrubber.SetValueNoSignal(Math.Min(_frame, _lastFrame));
         _scrubber.MaxValue = _lastFrame;
-        _displayedSecond = -1;
+        bool followEnd = _rangeOut.Value == _rangeOut.MaxValue || _rangeOut.Value == 0;
+        _rangeIn.MaxValue = _lastFrame;
+        _rangeOut.MaxValue = _lastFrame;
+
+        if (followEnd)
+            _rangeOut.Value = _lastFrame;
+
+        if (_rangeIn.Value >= _rangeOut.Value)
+        {
+            _rangeToggle.SetPressedNoSignal(false);
+            _rangeIn.Value = 0;
+            _rangeOut.Value = _lastFrame;
+        }
+
+        RefreshTrackOverview();
+        _displayedTenth = -1;
         DisplayFrame();
     }
 
     private void DisplayFrame()
     {
         _scrubber.SetValueNoSignal(_frame);
-        int seconds = (int)_frame / VmdMotion.FramesPerSecond;
+        if (_overview.Visible)
+            _marker.Position = new Vector2(TimelineX(Seconds), 0);
 
-        if (_displayedSecond == seconds)
+        if (_timeInput is not null && !_timeInput.GetLineEdit().HasFocus())
+            _timeInput.SetValueNoSignal(Seconds);
+
+        int tenths = (int)(Seconds * 10);
+
+        if (_displayedTenth == tenths)
             return;
 
-        _displayedSecond = seconds;
-        _timecode.Text = $"{seconds / 60}:{seconds % 60:00}";
+        _displayedTenth = tenths;
+        _timecode.Text = $"{tenths / 600}:{tenths / 10 % 60:00}.{tenths % 10} / {_lastFrame / VmdMotion.FramesPerSecond:0.##}s";
     }
 
     private void PickTrack(Guid target, PerformanceTrack track)

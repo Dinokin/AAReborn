@@ -394,6 +394,90 @@ namespace
         return 1;
     }
 
+    struct Turn
+    {
+        Quaternion from, to;
+        float progress, rate;
+        Basis orientation;
+    };
+
+    void advance_turn(Turn& turn, double elapsed_ms)
+    {
+        constexpr int minimum_ms = 17;
+        constexpr int maximum_ms = 50;
+        constexpr float rate_scale = 0.1f;
+        const int milliseconds = int(std::clamp(elapsed_ms, double(minimum_ms), double(maximum_ms)));
+        const float step = milliseconds * (1.0f / minimum_ms) * (turn.rate * rate_scale);
+        turn.progress = std::clamp(step + turn.progress, 0.0f, 1.0f);
+        turn.orientation = Basis(turn.from.slerp(turn.to, turn.progress));
+    }
+
+    struct Wind
+    {
+        double elapsed;
+        float previous, target;
+    };
+
+    float advance_wind(Wind& wind, double seconds, int32_t (*draw)())
+    {
+        constexpr double interval = 0.5;
+        constexpr float step = 0.025f;
+        constexpr float strength_scale = 0.5f;
+
+        if (wind.elapsed >= interval)
+        {
+            wind.previous = wind.target;
+            const double strength = wind.previous;
+            const double remaining = 1.0 - strength;
+            double next = strength >= 0.5 ? strength - 2 * remaining * remaining : (2 * strength + 1) * strength;
+
+            if (std::abs(next - strength) < step)
+                next = float(next) + double((draw() & 1) == 0 ? -step : step);
+
+            if (next >= 1.0f - step)
+                next -= step;
+
+            if (next < step)
+                next += step;
+
+            wind.target = float(next);
+            wind.elapsed = 0;
+        }
+
+        const float amount = float(wind.elapsed / interval);
+        wind.elapsed += seconds;
+
+        return strength_scale * (wind.previous + (wind.target - wind.previous) * amount);
+    }
+
+    struct LoopAxis
+    {
+        double remaining;
+        float current, rate, target;
+    };
+
+    static_assert(sizeof(Turn) == 76 && sizeof(Wind) == 16 && sizeof(LoopAxis) == 24);
+
+    void vary(LoopAxis* axes, int32_t count, float seconds)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            auto& axis = axes[i];
+            axis.current += (axis.target - axis.current) * std::min(1.0f, axis.rate * seconds);
+        }
+    }
+
+    float recover(LoopAxis& axis, double seconds, float duration)
+    {
+        constexpr float fade_start = 0.5f;
+        axis.remaining -= seconds;
+        axis.current = std::min(axis.current + axis.rate * float(seconds), duration);
+        const float progress = axis.current / duration;
+        const float envelope = progress <= fade_start ? 1 : (1 - progress) / (1 - fade_start);
+
+        return axis.target * envelope;
+    }
+
     struct Api
     {
         decltype(&update) step = update;
@@ -403,6 +487,10 @@ namespace
         decltype(&mosaic) texture = mosaic;
         decltype(&select_clip) select = select_clip;
         decltype(&match_phase) match = match_phase;
+        decltype(&advance_turn) turn = advance_turn;
+        decltype(&advance_wind) wind = advance_wind;
+        decltype(&vary) variation = vary;
+        decltype(&recover) recovery = recover;
     };
 }
 

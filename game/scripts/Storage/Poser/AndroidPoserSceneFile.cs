@@ -9,15 +9,15 @@ internal static class AndroidPoserSceneFile
 {
     internal const string Directory = "AAReborn/scenes";
 
-    internal static string SavePath(string name)
+    internal static string SavePath(string name, string extension = PoserSceneStore.Extension)
     {
         name = name.Trim();
-        string stem = name.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase) ? name[..^PoserSceneStore.Extension.Length] : name;
+        string stem = name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? name[..^extension.Length] : name;
 
         if (stem.Length == 0 || stem.StartsWith('.') || stem.EndsWith('.') || stem.EndsWith(' ') || stem.AsSpan().ContainsAny("<>:\"/\\|?*") || stem.Any(char.IsControl))
             throw new InvalidDataException("Enter a filename that can be shared between devices.");
 
-        return Path.Combine(Directory, stem.Length == name.Length ? name + PoserSceneStore.Extension : name);
+        return Path.Combine(Directory, stem.Length == name.Length ? name + extension : name);
     }
 
     internal static bool IsInstallationPath(string path) => !Path.IsPathRooted(path) && !path.StartsWith("user://", StringComparison.Ordinal) && !PoserItem.IsDocumentSource(path);

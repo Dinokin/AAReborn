@@ -1,4 +1,5 @@
 using AAReborn.Characters;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
@@ -11,9 +12,6 @@ internal sealed partial class CampusAutonomy
     private const double PublicContactWaitLimitMilliseconds = 5000;
     private const int PublicPursuitMinimumMilliseconds = 120000;
     private const int PublicPursuitDelayChoices = 60001;
-    private const int PublicContactMinimumFrameMilliseconds = 17;
-    private const int PublicContactMaximumFrameMilliseconds = 50;
-    private const float PublicContactTurnRateScale = .1f;
     private readonly HashSet<int> _publicContactIdle = [];
 
     private readonly Dictionary<Routine, PublicContact> _publicContacts = [];
@@ -282,16 +280,10 @@ internal sealed partial class CampusAutonomy
             return;
 
         //556430 clamps frame milliseconds17..50, then scales turn progress.
-        var clampedFrameMilliseconds = (int)Math.Clamp(_publicContactFrameMilliseconds, PublicContactMinimumFrameMilliseconds, PublicContactMaximumFrameMilliseconds);
-        float rate = contact.TurnRate * PublicContactTurnRateScale;
-        float turnProgress = clampedFrameMilliseconds * (1f / PublicContactMinimumFrameMilliseconds) * rate + contact.TurnProgress;
-        contact.TurnProgress = Math.Clamp(turnProgress, 0, 1);
-        int turningRecipientSeat = contact.Recipient;
-        int recipientRoom = recipient.Room;
-        Quaternion turnRotation = contact.TurnFrom.Slerp(contact.TurnTo, contact.TurnProgress);
-        var turnBasis = new Basis(turnRotation);
-        var turnPose = new Transform3D(turnBasis, recipient.Pose.Origin);
-        _world.Move(turningRecipientSeat, recipientRoom, turnPose);
+        var motion = new NativePlayback.Turn(contact.TurnFrom, contact.TurnTo, contact.TurnProgress, contact.TurnRate);
+        motion.Advance(_publicContactFrameMilliseconds);
+        contact.TurnProgress = motion.Progress;
+        _world.Move(contact.Recipient, recipient.Room, new Transform3D(motion.Orientation, recipient.Pose.Origin));
     }
 
     private bool TryCancelPublicContact(Routine routine)

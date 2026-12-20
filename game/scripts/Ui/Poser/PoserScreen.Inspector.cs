@@ -96,6 +96,13 @@ public partial class PoserScreen
         if (_facialTrackActions.IsVisibleInTree())
             CloseHierarchyMenu();
 
+        if (_selectedKey.HasValue && (_inspectorPanel != InspectorPanel.MmdPlayer || _sequencePage != SequencePage.Keys || Sequence.Keys.IsEmpty))
+        {
+            _selectedKey = null;
+            _lanes.QueueRedraw();
+        }
+
+        _timeInput = null;
         CloseLightPicker();
         _jointControls = null;
         _markers.Hide();
@@ -106,9 +113,6 @@ public partial class PoserScreen
             _properties.RemoveChild(child);
             child.QueueFree();
         }
-
-        if (_inspectorPanel == InspectorPanel.MmdPlayer && _performance is null)
-            _inspectorPanel = InspectorPanel.Selection;
 
         RefreshPausedFacePreview();
         PresentCameraFocusPoints();
@@ -133,8 +137,8 @@ public partial class PoserScreen
             }
             else
             {
-                _inspectorTitle.Text = "MMD player";
-                PlayerInspector(_performance!);
+                _inspectorTitle.Text = "Sequence";
+                SequenceInspector();
             }
 
             _inspector.Fit();
@@ -147,6 +151,7 @@ public partial class PoserScreen
 
         PoserItem item = entry.Item;
         UpdateTransformToolbar();
+        ItemSequenceControls(entry);
 
         if (entry.Visual is PoserCharacter && _characterTab == CharacterTab.MMD)
         {
@@ -168,6 +173,7 @@ public partial class PoserScreen
         _properties.AddChild(name);
         name.TextSubmitted += SubmitName;
         name.FocusExited += SaveName;
+        KeyActions(SequenceChannel.Transform);
         VectorFields(_properties, TransformField.Position, item.Position);
         VectorFields(_properties, TransformField.Rotation, item.Rotation);
 
@@ -180,9 +186,17 @@ public partial class PoserScreen
         if (item.Kind != PoserItemKind.Group)
             _properties.AddChild(new HSeparator());
 
+        void SetAnimatedCollision(bool enabled)
+        {
+            EditItem(entry.Item with { AnimatedCollision = enabled });
+        }
+
         switch (item.Kind)
         {
             case PoserItemKind.Object:
+                var collision = new CheckButton { Text = "Animated collision", ButtonPressed = item.AnimatedCollision, TooltipText = "Follow moving meshes and bones during playback. Detailed meshes can slow down physics." };
+                collision.Toggled += SetAnimatedCollision;
+                _properties.AddChild(collision);
                 if (entry.Visual is not null && PoserObjectLoader.MaterialNotice(entry.Visual) is { Length: > 0 } notice)
                     Wrapped(notice);
 
@@ -191,15 +205,18 @@ public partial class PoserScreen
 
                 break;
             case PoserItemKind.Character:
+                KeyActions(SequenceChannel.Clothing);
                 CharacterAppearanceFields(entry);
                 ActionButton("Relink…", RelinkCharacter);
 
                 break;
             case PoserItemKind.Light:
+                KeyActions(SequenceChannel.Light);
                 LightInspector(item);
 
                 break;
             case PoserItemKind.Camera:
+                KeyActions(SequenceChannel.Lens, SequenceChannel.Cut);
                 CameraInspector(item);
 
                 break;
@@ -232,7 +249,16 @@ public partial class PoserScreen
 
     private void VectorFields(VBoxContainer fields, TransformField field, Vector3 coordinates)
     {
-        fields.AddChild(new Label { Text = field.ToString() });
+        var title = new HBoxContainer();
+        fields.AddChild(title);
+        title.AddChild(new Label { Text = field.ToString(), SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        PropertyKey(title, field switch
+        {
+            TransformField.Position => SequenceChannel.Position,
+            TransformField.Rotation => SequenceChannel.Rotation,
+            TransformField.Scale => SequenceChannel.Scale,
+            _ => throw new ArgumentOutOfRangeException(nameof(field))
+        });
         var row = new HBoxContainer();
         fields.AddChild(row);
 
@@ -295,7 +321,7 @@ public partial class PoserScreen
         _properties.AddChild(new Label { Text = caption, AutowrapMode = TextServer.AutowrapMode.WordSmart });
     }
 
-    private void Number(string caption, double current, NumberRange range, Action<double> change)
+    private SpinBox Number(string caption, double current, NumberRange range, Action<double> change)
     {
         var row = new HBoxContainer();
         _properties.AddChild(row);
@@ -303,6 +329,8 @@ public partial class PoserScreen
         var spin = new SpinBox { AccessibilityName = caption, MinValue = range.Minimum, MaxValue = range.Maximum, Step = range.Step, Value = current, CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight) };
         row.AddChild(spin);
         spin.ValueChanged += amount => change(amount);
+
+        return spin;
     }
 
     private void ActionButton(string caption, Action action)
@@ -312,7 +340,7 @@ public partial class PoserScreen
         button.Pressed += action.Invoke;
     }
 
-    private void SliderField(string caption, double current, NumberRange range, Action<double> change)
+    private HBoxContainer SliderField(string caption, double current, NumberRange range, Action<double> change)
     {
         _properties.AddChild(new Label { Text = caption });
         var row = new HBoxContainer();
@@ -324,6 +352,8 @@ public partial class PoserScreen
         slider.ValueChanged += FromSlider;
         slider.DragEnded += EndSlide;
         field.ValueChanged += FromField;
+
+        return row;
 
         void FromSlider(double amount)
         {

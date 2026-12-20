@@ -40,7 +40,7 @@ internal static unsafe class NativeFace
         internal delegate* unmanaged[Cdecl]<ref Tongue, in Basis, in Basis, Vector3*, void> BindTongue;
         internal delegate* unmanaged[Cdecl]<in MouthPose, float> TongueFrame;
         internal delegate* unmanaged[Cdecl]<ref Tongue, ref Transform3D, MouthPose*, void> TonguePose;
-        internal delegate* unmanaged[Cdecl]<in Transform3D, ref Transform3D, void> TongueRoot;
+        internal delegate* unmanaged[Cdecl]<ref Tongue, in MouthPose, in TongueBatch, void> ApplyTongue;
         internal delegate* unmanaged[Cdecl]<ref float, float, delegate* unmanaged[Cdecl]<float>, float> PreviewBlink;
     }
 
@@ -113,6 +113,9 @@ internal static unsafe class NativeFace
         internal float Extension, Width;
         internal int HasMotion;
     }
+
+    internal readonly record struct TongueJoint(int Track, int Root, Transform3D Rest);
+    internal readonly record struct TongueBatch(ulong Rig, nint Joints, nint Samples, Transform3D Head, int Count, int WidthBone);
 
     internal readonly record struct MouthPose(float Openness, float Maximum, float Minimum, float Weight, float Drop, int Expression, int Timed, int Keyed);
 }

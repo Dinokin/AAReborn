@@ -57,11 +57,35 @@ namespace liquid
         handle id;
     };
 
+    struct collider_binding
+    {
+        int bone;
+        Transform3D local;
+    };
+
+    struct effect_binding
+    {
+        int bone, copy_translation, target_bone;
+        Transform3D inverse;
+        Vector3 scale;
+        Transform3D attachment, local;
+    };
+
+    pose rigid_pose(const Transform3D& matrix)
+    {
+        const auto rotation = matrix.basis.get_rotation_quaternion();
+
+        return { Float3(matrix.origin.x, matrix.origin.y, matrix.origin.z), Float4(rotation.x, rotation.y, rotation.z, rotation.w) };
+    }
+
     struct frame
     {
         body_input* targets;
         int count;
         float seconds;
+        const collider_binding* bindings;
+        uint64_t skeleton;
+        Transform3D world;
     };
 
     struct stream_frame
@@ -69,10 +93,16 @@ namespace liquid
         handle id;
         particle_frame* frames;
         int count;
+        effect_binding* bindings;
+        uint64_t skeleton;
+        Transform3D world;
+        uint64_t rig;
+        Transform3D target_world, effect_world;
     };
 
+    static_assert(sizeof(collider_binding) == 52 && sizeof(effect_binding) == 168);
     static_assert(sizeof(body_input) == 96 && sizeof(link) == 160 && sizeof(particle_frame) == 64);
-    static_assert(sizeof(launch) == 40 && sizeof(frame) == 16 && sizeof(stream_frame) == 24);
+    static_assert(sizeof(launch) == 40 && sizeof(frame) == 80 && sizeof(stream_frame) == 192);
 
     struct particle
     {
@@ -92,6 +122,7 @@ namespace liquid
     {
         BodyID body;
         uint16_t group, mask;
+        int bone;
     };
 
     struct world final : ContactListener
@@ -255,7 +286,7 @@ namespace liquid
                 if (!body)
                     return false;
 
-                targets.push_back({body->GetID(), spec.group, spec.mask});
+                targets.push_back({body->GetID(), spec.group, spec.mask, input.bindings[i].bone});
             }
 
             return true;
@@ -367,6 +398,14 @@ namespace liquid
             if (!shot || static_cast<int>(shot->particles.size()) != input.count)
                 return false;
 
+            auto* skeleton = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.skeleton));
+            auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.rig));
+
+            if (!skeleton || !rig || !input.bindings || !input.frames)
+                return false;
+
+            const auto target_inverse = input.target_world.affine_inverse();
+            const auto effect_inverse = input.effect_world.affine_inverse();
             auto& bodies = physics.GetBodyInterface();
             auto attached = false;
             for (auto i = 0; i < input.count; ++i)
@@ -375,23 +414,61 @@ namespace liquid
                 auto& state = input.frames[i];
                 Body& body = *part.body;
                 state.contact = part.contact;
+                auto& binding = input.bindings[i];
+
                 if (!body.IsDynamic())
                 {
+                    if (binding.target_bone >= 0)
+                    {
+                        const auto bone = compose(input.world, skeleton->get_bone_global_pose(binding.target_bone));
+                        state.transform = rigid_pose(compose(bone, binding.attachment));
+                    }
+
                     bodies.SetPositionAndRotationWhenChanged(body.GetID(), Vec3(state.transform.origin), Quat(state.transform.rotation), EActivation::DontActivate);
-                    continue;
                 }
-
-                if (part.contact >= 0)
+                else
                 {
-                    attach(body);
-                    attached = true;
-                    state.contact_point = part.point;
-                    part.contact = -1;
+                    if (part.contact >= 0)
+                    {
+                        attach(body);
+                        attached = true;
+                        state.contact_point = part.point;
+                        part.contact = -1;
+                    }
+
+                    body.GetPosition().StoreFloat3(&state.transform.origin);
+                    body.GetRotation().GetXYZW().StoreFloat4(&state.transform.rotation);
+                    body.GetLinearVelocity().StoreFloat3(&state.velocity);
                 }
 
-                body.GetPosition().StoreFloat3(&state.transform.origin);
-                body.GetRotation().GetXYZW().StoreFloat4(&state.transform.rotation);
-                body.GetLinearVelocity().StoreFloat3(&state.velocity);
+                const auto& origin = state.transform.origin;
+                const auto& rotation = state.transform.rotation;
+                const Transform3D world_pose(Basis(Quaternion(rotation.x, rotation.y, rotation.z, rotation.w)), Vector3(origin.x, origin.y, origin.z));
+
+                if (!state.attached && state.contact >= 0)
+                {
+                    if (size_t(state.contact) >= targets.size())
+                        return false;
+
+                    binding.target_bone = targets[state.contact].bone;
+                    const auto bone = compose(input.world, skeleton->get_bone_global_pose(binding.target_bone));
+                    binding.attachment = compose(bone.affine_inverse(), world_pose);
+                    state.attached = 1;
+                }
+
+                binding.local = compose(target_inverse, world_pose);
+
+                if (binding.bone < 0)
+                    continue;
+
+                auto local = compose(compose(effect_inverse, world_pose), binding.inverse);
+                local.basis = local.basis.scaled_local(binding.scale);
+
+                if (!binding.copy_translation)
+                    local.origin = rig->get_bone_global_pose(binding.bone).origin;
+
+                const int parent = rig->get_bone_parent(binding.bone);
+                rig->set_bone_pose(binding.bone, parent < 0 ? local : compose(rig->get_bone_global_pose(parent).affine_inverse(), local));
             }
 
             if (attached)
@@ -436,8 +513,26 @@ namespace liquid
                     return false;
 
                 auto& update = *static_cast<frame*>(input.payload);
-                if (update.count < 0 || (update.count && !update.targets))
+                auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(update.skeleton));
+
+                if (!rig || update.count < 0 || (update.count && (!update.targets || !update.bindings)))
                     return false;
+
+                for (int i = 0; i < update.count; ++i)
+                {
+                    const auto& binding = update.bindings[i];
+
+                    if (unsigned(binding.bone) >= unsigned(rig->get_bone_count()))
+                        return false;
+
+                    auto bone = rig->get_bone_global_pose(binding.bone);
+
+                    for (int axis = 0; axis < 3; ++axis)
+                        bone.basis.set_column(axis, bone.basis.get_column(axis).normalized());
+
+                    const auto local = compose(bone, binding.local).orthonormalized();
+                    update.targets[i].rest = rigid_pose(compose(update.world, local));
+                }
 
                 return command == operation::targets ? simulation->bind_targets(update) : simulation->advance(update);
             }

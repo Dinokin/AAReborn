@@ -172,9 +172,9 @@ public partial class PoserScreen
 
     private void CameraInspector(PoserItem item)
     {
-        SliderField("Field of view", item.Fov, new NumberRange(PoserItem.MinimumFov, PoserItem.MaximumFov, 0.1), ChangeLens);
-        Number("Focus distance", item.FocusDistance, new NumberRange(PoserItem.MinimumFocusDistance, PoserItem.CameraFarDistance, 0.05), ChangeFocus);
-        SliderField("Blur strength", item.BlurStrength, new NumberRange(0, 1, 0.01), ChangeBlur);
+        PropertyKey(SliderField("Field of view", item.Fov, new NumberRange(PoserItem.MinimumFov, PoserItem.MaximumFov, 0.1), ChangeLens), SequenceChannel.Fov);
+        PropertyKey(Number("Focus distance", item.FocusDistance, new NumberRange(PoserItem.MinimumFocusDistance, PoserItem.CameraFarDistance, 0.05), ChangeFocus).GetParent<HBoxContainer>(), SequenceChannel.FocusDistance);
+        PropertyKey(SliderField("Blur strength", item.BlurStrength, new NumberRange(0, 1, 0.01), ChangeBlur), SequenceChannel.BlurStrength);
         Number("Output width", item.Output.X, new NumberRange(PoserItem.MinimumOutputDimension, PoserItem.MaximumOutputDimension, 1), ChangeWidth);
         Number("Output height", item.Output.Y, new NumberRange(PoserItem.MinimumOutputDimension, PoserItem.MaximumOutputDimension, 1), ChangeHeight);
         _previewImage = new TextureRect { Name = "CameraPreview", Texture = _shotView.GetTexture(), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
@@ -247,7 +247,7 @@ public partial class PoserScreen
         _shotView.Size = size;
         _previewImage.CustomMinimumSize = new Vector2(0, Mathf.Max(1, Mathf.RoundToInt(item.Output.Y * fitScale)));
         _shotCamera.Transform = _selected.Pivot.GlobalTransform.Orthonormalized();
-        ApplyCameraLens(_shotCamera, item);
+        ApplyCameraLens(_shotCamera, _selected.PreviewSettings ?? item);
         _previewPending = true;
     }
 
@@ -266,7 +266,7 @@ public partial class PoserScreen
         ApplyViewportSettings(capture);
         AddChild(capture);
         _captureCamera = new Camera3D { Transform = _selected.Pivot.GlobalTransform.Orthonormalized(), Far = _editor.Far, CullMask = CameraCullMask, Current = true };
-        ApplyCameraLens(_captureCamera, item);
+        ApplyCameraLens(_captureCamera, _selected.PreviewSettings ?? item);
         capture.AddChild(_captureCamera);
 
         try
@@ -415,10 +415,11 @@ public partial class PoserScreen
             if (!entry.Pivot.IsVisibleInTree())
                 continue;
 
-            Color color = entry.Item.LightColor.SrgbToLinear();
-            red += (double)color.R * entry.Item.Intensity;
-            green += (double)color.G * entry.Item.Intensity;
-            blue += (double)color.B * entry.Item.Intensity;
+            PoserItem settings = entry.PreviewSettings ?? entry.Item;
+            Color color = settings.LightColor.SrgbToLinear();
+            red += (double)color.R * settings.Intensity;
+            green += (double)color.G * settings.Intensity;
+            blue += (double)color.B * settings.Intensity;
         }
 
         double energy = Math.Max(0, Math.Max(red, Math.Max(green, blue)));
@@ -441,21 +442,25 @@ public partial class PoserScreen
         kind.Select(kind.GetItemIndex((int)item.LightKind));
         _properties.AddChild(kind);
         kind.ItemSelected += ChangeKind;
-        CreatorScreen.BuildColorField(_properties, "Light color", new CreatorScreen.ColorFieldBinding("Light color", item.LightColor, ChangeColor), OpenLightPicker);
-        SliderField("Intensity", item.Intensity, new NumberRange(0, MaximumIntensitySlider, .01, true), ChangeIntensity);
+        PropertyKey(CreatorScreen.BuildColorField(_properties, "Light color", new CreatorScreen.ColorFieldBinding("Light color", item.LightColor, ChangeColor), OpenLightPicker).Row, SequenceChannel.LightColor);
+        PropertyKey(SliderField("Intensity", item.Intensity, new NumberRange(0, MaximumIntensitySlider, .01, true), ChangeIntensity), SequenceChannel.Intensity);
 
         if (item.LightKind != PoserLightKind.Environment)
         {
             var shadows = new CheckButton { Text = "Cast shadows", ButtonPressed = item.CastShadows, TooltipText = "Light shadows also require shadows to be enabled in graphics settings." };
-            _properties.AddChild(shadows);
+            var row = new HBoxContainer();
+            _properties.AddChild(row);
+            shadows.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            row.AddChild(shadows);
+            PropertyKey(row, SequenceChannel.CastShadows);
             shadows.Toggled += ChangeShadows;
         }
 
         if (item.LightKind is PoserLightKind.Spot or PoserLightKind.Point)
-            Number("Range", item.LightRange, new NumberRange(.01, PoserItem.CameraFarDistance, .01), ChangeRange);
+            PropertyKey(Number("Range", item.LightRange, new NumberRange(.01, PoserItem.CameraFarDistance, .01), ChangeRange).GetParent<HBoxContainer>(), SequenceChannel.LightRange);
 
         if (item.LightKind == PoserLightKind.Spot)
-            SliderField("Field of view", item.Fov, new NumberRange(PoserItem.MinimumFov, PoserItem.MaximumFov, .1), ChangeCone);
+            PropertyKey(SliderField("Field of view", item.Fov, new NumberRange(PoserItem.MinimumFov, PoserItem.MaximumFov, .1), ChangeCone), SequenceChannel.Fov);
 
         void ChangeKind(long index)
         {

@@ -12,10 +12,14 @@ public partial class PoserScreen
 
     private void SetupProp(SceneEntry entry)
     {
-        if (entry.Item.Kind != PoserItemKind.Object || entry.Visual is null || !entry.Pivot.IsVisibleInTree())
+        if (entry.Item.Kind != PoserItemKind.Object || entry.Visual is null || !(entry.SequenceCollision ?? entry.Pivot.IsVisibleInTree()))
             return;
 
-        entry.PropBody = PoserObjectPhysics.Create(entry.Pivot, entry.Visual);
+        entry.Deformation = entry.Item.AnimatedCollision ? new PoserObjectPhysics.Deformation() : null;
+        entry.PropBody = PoserObjectPhysics.Create(entry.Pivot, entry.Visual, entry.Deformation);
+
+        if (entry.PropBody is null)
+            entry.Deformation = null;
     }
 
     private void RemoveProp(SceneEntry entry)
@@ -26,6 +30,7 @@ public partial class PoserScreen
         entry.Pivot.RemoveChild(body);
         body.QueueFree();
         entry.PropBody = null;
+        entry.Deformation = null;
     }
 
     private void RebuildPropBranch(SceneEntry entry)

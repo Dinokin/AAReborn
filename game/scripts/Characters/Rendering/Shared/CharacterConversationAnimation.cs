@@ -20,7 +20,9 @@ internal partial class CharacterConversationAnimation : Node
 
     private static readonly StringName AnimationClipKey = "animation_clip";
     private static readonly StringName AnimationFrameKey = "animation_frame";
-    private readonly List<PhotoBoneOverride> _photoOverrides = [];
+    private NativeAnimation.PhotoJoint[] _photoJoints = [];
+    private int _photoCount;
+    private bool _extraJoints;
     private int _appliedClip;
     private Node3D[] _attachments = [];
     private NativeAnimation.Bone[] _bones = [];
@@ -34,14 +36,12 @@ internal partial class CharacterConversationAnimation : Node
     private PlaybackMode _mode;
     private Node3D _model = null!;
     private int _neck;
-    private Dictionary<string, Transform3D>? _packageLocals;
     private CharacterPhysics _physics = null!;
     private CharacterModel.ConversationPose _pose = null!;
     private CharacterSkeleton _rig = null!;
     private ulong _rigVersion = ulong.MaxValue;
-    private NativeAnimation.Bone[] _skirtBones = [];
     private Timeline? _skirtTimeline;
-    private SkirtTrack[] _skirtTracks = [];
+    private NativeAnimation.IndexedBone[] _skirtTracks = [];
     private int _spine;
     private Timeline _timeline = null!;
 
@@ -138,7 +138,7 @@ internal partial class CharacterConversationAnimation : Node
 
     internal void BindCondomPackage(Node3D package, string motionFrame, CharacterAppearanceMotion.BoneAnimation motion)
     {
-        _condomPackage = new CondomPackage(package, motionFrame, motion);
+        _condomPackage = new CondomPackage(package, motionFrame, motion, motion.Index(motionFrame));
         UpdateCondomPackage();
     }
 
@@ -153,18 +153,11 @@ internal partial class CharacterConversationAnimation : Node
     {
         ulong version = _rig.GetVersion();
 
-        if (_photoOverrides.Count > 0)
-        {
-            // Restore bones outside the animation before resampling, unless physics or a rig rebuild replaced their pose.
-            if (_rigVersion == version)
-                foreach (PhotoBoneOverride joint in _photoOverrides)
-                {
-                    if (_rig.GetBonePose(joint.Index).IsEqualApprox(joint.AppliedPose))
-                        _rig.SetBonePose(joint.Index, joint.BasePose);
-                }
+        if (_extraJoints && _rigVersion == version)
+            NativeAnimation.AdjustPhoto(_rig, _photoJoints.AsSpan(0, _photoCount), NativeAnimation.PhotoPhase.Restore);
 
-            _photoOverrides.Clear();
-        }
+        _photoCount = 0;
+        _extraJoints = false;
 
         if (_mode != PlaybackMode.FixedPreview && PhotoJoints is null)
         {
@@ -190,24 +183,22 @@ internal partial class CharacterConversationAnimation : Node
             _pose.SetLocal(BreathingSpineBone, _fixedSpine);
         }
 
-        if (PhotoJoints is not null)
-            foreach ((string bone, Transform3D adjustment) in PhotoJoints)
+        if (PhotoJoints is { Count: > 0 } adjustments)
+        {
+            if (adjustments.Count > _photoJoints.Length)
+                _photoJoints = new NativeAnimation.PhotoJoint[adjustments.Count];
+
+            foreach ((string name, Transform3D offset) in adjustments)
             {
-                int index = _rig.FindBone(bone);
-
-                if (index >= 0 && _rig.GetBoneParent(index) < 0)
-                    continue;
-
-                if (_pose.Local(bone) is not { } local)
-                {
-                    if (index < 0)
-                        continue;
-
-                    local = _rig.GetBoneRest(index);
-                }
-
-                _pose.Override(bone, local * adjustment);
+                ref NativeAnimation.PhotoJoint joint = ref _photoJoints[_photoCount++];
+                joint.Bone = _rig.FindBone(name);
+                joint.Slot = _pose.Slot(name);
+                joint.Offset = offset;
+                joint.Extra = (uint)joint.Slot >= (uint)_pose.Frames.Length ? 1 : 0;
             }
+
+            _pose.AdjustPhoto(_rig, _photoJoints.AsSpan(0, _photoCount));
+        }
 
         // DEVIATION: AA2Edit breathes in most poses. Creator holds the pose steady for editing.
         if (_mode != PlaybackMode.Editor)
@@ -255,10 +246,7 @@ internal partial class CharacterConversationAnimation : Node
 
         if ((CondomPackageClip)_timeline.CurrentClip is CondomPackageClip.Show or CondomPackageClip.ShowAlternate)
         {
-            _packageLocals ??= new Dictionary<string, Transform3D>(StringComparer.Ordinal);
-            _packageLocals.Clear();
-            package.Motion.Sample(_timeline.Frame, _packageLocals);
-            Transform3D? sampled = _packageLocals.TryGetValue(package.MotionFrame, out Transform3D motion) ? motion : _pose.Local(package.MotionFrame);
+            Transform3D? sampled = package.Track >= 0 ? package.Motion.Sample(_timeline.Frame)[package.Track] : _pose.Local(package.MotionFrame);
 
             if (sampled is { } pose)
             {
@@ -278,24 +266,14 @@ internal partial class CharacterConversationAnimation : Node
 
         ApplySkirtFrames();
 
-        if (PhotoJoints is { Count: > 0 })
-            foreach ((string name, Transform3D offset) in PhotoJoints)
-            {
-                int bone = _rig.FindBone(name);
-
-                if (bone < 0 || offset == Transform3D.Identity || (_rig.GetBoneParent(bone) >= 0 && _pose.Index(name) >= 0))
-                    continue;
-
-                Transform3D basePose = _rig.GetBonePose(bone);
-                _rig.SetBonePose(bone, basePose * offset);
-                _photoOverrides.Add(new PhotoBoneOverride(bone, basePose, _rig.GetBonePose(bone)));
-            }
+        if (_photoCount > 0)
+            _extraJoints = NativeAnimation.AdjustPhoto(_rig, _photoJoints.AsSpan(0, _photoCount), NativeAnimation.PhotoPhase.Apply);
 
         if (_neck >= 0)
         {
             Transform3D neck = _pose.Frames[_neck].Global;
 
-            if (_photoOverrides.Count > 0 && _rig.FindBone("a01_J_Neck_03") is >= 0 and var neckIndex)
+            if (_extraJoints && _rig.FindBone("a01_J_Neck_03") is >= 0 and var neckIndex)
                 neck = _rig.GetBoneGlobalPose(neckIndex);
 
             Transform3D headDelta = neck * _initialNeckInverse * _headAdjustment;
@@ -340,18 +318,17 @@ internal partial class CharacterConversationAnimation : Node
         for (var index = 0; index < tracks.Length; index++)
             indices[tracks[index].Name] = index;
 
-        List<SkirtTrack> bindings = new(indices.Count);
+        List<NativeAnimation.IndexedBone> bindings = new(indices.Count);
 
         foreach ((string name, int index) in indices)
         {
             int bone = _rig.FindBone(name);
 
             if (bone >= 0)
-                bindings.Add(new SkirtTrack(bone, index));
+                bindings.Add(new NativeAnimation.IndexedBone(bone, index));
         }
 
         _skirtTracks = bindings.ToArray();
-        _skirtBones = new NativeAnimation.Bone[_skirtTracks.Length];
     }
 
     private void ApplySkirtFrames()
@@ -359,18 +336,7 @@ internal partial class CharacterConversationAnimation : Node
         if (_skirtTimeline is not { } timeline)
             return;
 
-        ReadOnlySpan<Transform3D> poses = timeline.Sample();
-        var count = 0;
-
-        foreach (SkirtTrack track in _skirtTracks)
-        {
-            ref readonly Transform3D pose = ref poses[track.Track];
-
-            _skirtBones[count++] = new NativeAnimation.Bone { Index = track.Bone, Frame = -1, Pose = pose };
-        }
-
-        if (count > 0)
-            NativeAnimation.Submit(_rig, _skirtBones.AsSpan(0, count));
+        NativeAnimation.SubmitIndexed(_rig, _skirtTracks, timeline.Sample());
     }
 
     private static bool WritesFrontSkirt(int clip) => (SkirtAnimationClip)clip is not (SkirtAnimationClip.HoldAgainstGust or SkirtAnimationClip.Lift or SkirtAnimationClip.Fidget);
@@ -407,9 +373,7 @@ internal partial class CharacterConversationAnimation : Node
         Fidget = 38
     }
 
-    private sealed record CondomPackage(Node3D Model, string MotionFrame, CharacterAppearanceMotion.BoneAnimation Motion);
-    private readonly record struct SkirtTrack(int Bone, int Track);
-    private readonly record struct PhotoBoneOverride(int Index, Transform3D BasePose, Transform3D AppliedPose);
+    private sealed record CondomPackage(Node3D Model, string MotionFrame, CharacterAppearanceMotion.BoneAnimation Motion, int Track);
 
     internal sealed record PoseRig(CharacterRig Body, Node3D[] Attachments, Transform3D InitialNeck, CharacterPhysics Physics);
 

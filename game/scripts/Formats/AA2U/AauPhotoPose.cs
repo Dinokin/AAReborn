@@ -111,9 +111,13 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
         AauPhotoFace? face = null;
 
         if (root.TryGetProperty("face", out JsonElement f) && f.ValueKind == JsonValueKind.Object)
-            face = new AauPhotoFace((int)Field(f, "eye", 0), Field(f, "eyeopen", 9), (int)Field(f, "eyebrow", 0), (int)Field(f, "mouth", 0), Field(f, "mouthopen", 0), Field(f, "blush", 0), (int)Field(f, "tears", 0), Field(f, "tongueExtension", 0))
+            face = new AauPhotoFace((int)Field(f, "eye", 0), Field(f, "extendedEyeOpen", Field(f, "eyeopen", 9)), (int)Field(f, "eyebrow", 0), (int)Field(f, "mouth", 0), Field(f, "mouthopen", 0), Field(f, "blush", 0), (int)Field(f, "tears", 0), Field(f, "tongueExtension", 0))
             {
-                TongueSample = f.TryGetProperty("tongue", out JsonElement tongue) ? Number(tongue) : null, RightEyeOpen = f.TryGetProperty("rightEyeOpen", out JsonElement rightEye) ? Number(rightEye) : null, GazeDegrees = new Vector2(Field(f, "gazeYaw", 0), Field(f, "gazePitch", 0)), ExtendedMouthOpen = f.TryGetProperty("extendedMouthOpen", out JsonElement mouthOpen) ? Number(mouthOpen) : null, BlushLines = Field(f, "blushlines", 0)
+                TongueSample = f.TryGetProperty("tongue", out JsonElement tongue) ? Number(tongue) : null,
+                RightEyeOpen = f.TryGetProperty("rightEyeOpen", out JsonElement rightEye) ? Number(rightEye) : null,
+                GazeDegrees = new Vector2(Field(f, "gazeYaw", 0), Field(f, "gazePitch", 0)),
+                ExtendedMouthOpen = f.TryGetProperty("extendedMouthOpen", out JsonElement mouthOpen) ? Number(mouthOpen) : null,
+                BlushLines = Field(f, "blushlines", 0)
             };
 
         return new AauPhotoPose(root.TryGetProperty("pose", out JsonElement clip) ? (int)Number(clip) : null, root.TryGetProperty("frame", out JsonElement frame) ? Number(frame) : null, joints, face);
@@ -169,7 +173,11 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
                     {
                         writer.WriteStartObject("face");
                         writer.WriteNumber("eye", face.Eye);
-                        writer.WriteNumber("eyeopen", face.EyeOpen);
+                        writer.WriteNumber("eyeopen", Math.Min(9, face.EyeOpen));
+
+                        if (face.EyeOpen > 9)
+                            writer.WriteNumber("extendedEyeOpen", face.EyeOpen);
+
                         writer.WriteNumber("eyebrow", face.Brow);
                         writer.WriteNumber("mouth", face.Mouth);
                         writer.WriteNumber("mouthopen", face.MouthOpen);

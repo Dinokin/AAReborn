@@ -44,6 +44,54 @@ internal static unsafe class NativePlayback
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal record struct Turn(Quaternion From, Quaternion To, float Progress, float Rate)
+    {
+        internal Basis Orientation;
+
+        internal void Advance(double elapsedMilliseconds)
+        {
+            Runtime->Turn(ref this, elapsedMilliseconds);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Wind
+    {
+        internal double Elapsed;
+        internal float Previous;
+        internal float Target;
+
+        internal float Advance(double seconds)
+        {
+            return Runtime->Wind(ref this, seconds, &NativeFace.Draw);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct LoopAxis
+    {
+        internal double Remaining;
+        internal float CurrentCoordinate;
+        internal float Rate;
+        internal float Target;
+
+        internal float Recover(double seconds, float duration)
+        {
+            return Runtime->Recover(ref this, seconds, duration);
+        }
+
+        internal void Advance(double seconds)
+        {
+            Runtime->Vary(ref this, 1, (float)seconds);
+        }
+    }
+
+    internal static void Vary(LoopAxis[] axes, double seconds)
+    {
+        Runtime->Vary(ref axes[0], axes.Length, (float)seconds);
+    }
+
     internal enum Mode
     {
         Conversation,
@@ -142,5 +190,9 @@ internal static unsafe class NativePlayback
         internal delegate* unmanaged[Cdecl]<Mosaic*, double, int, int> Texture;
         internal delegate* unmanaged[Cdecl]<Clock*, CharacterPose.ClipFields*, Selection*, int> Select;
         internal delegate* unmanaged[Cdecl]<in CharacterPose.ClipFields, in CharacterPose.ClipFields, float, float> Match;
+        internal delegate* unmanaged[Cdecl]<ref Turn, double, void> Turn;
+        internal delegate* unmanaged[Cdecl]<ref Wind, double, delegate* unmanaged[Cdecl]<int>, float> Wind;
+        internal delegate* unmanaged[Cdecl]<ref LoopAxis, int, float, void> Vary;
+        internal delegate* unmanaged[Cdecl]<ref LoopAxis, double, float, float> Recover;
     }
 }

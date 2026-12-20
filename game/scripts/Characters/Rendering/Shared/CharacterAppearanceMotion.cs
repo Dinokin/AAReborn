@@ -571,15 +571,17 @@ internal static class CharacterAppearanceMotion
             }
         }
 
-        internal void Sample(float coordinate, Dictionary<string, Transform3D> localTransforms)
+        internal int Index(string name)
         {
-            if (_tracks.Length == 0)
-                return;
+            return Array.IndexOf(_names, name);
+        }
 
-            NativePlayback.Sample(_tracks, _keys, _poses, coordinate);
+        internal ReadOnlySpan<Transform3D> Sample(float coordinate)
+        {
+            if (_tracks.Length != 0)
+                NativePlayback.Sample(_tracks, _keys, _poses, coordinate);
 
-            for (var index = 0; index < _poses.Length; index++)
-                localTransforms[_names[index]] = _poses[index];
+            return _poses;
         }
     }
 }

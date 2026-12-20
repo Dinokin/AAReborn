@@ -35,6 +35,7 @@ internal sealed record PoserItem
     internal Guid ParentId { get; init; }
     internal bool Hidden { get; init; }
     internal PoserItemKind Kind { get; init; }
+    internal bool AnimatedCollision { get; init; }
     internal bool CanScale => Kind is PoserItemKind.Object or PoserItemKind.Character or PoserItemKind.Group;
     internal string Name { get; init; } = "";
     internal Vector3 Position { get; init; }

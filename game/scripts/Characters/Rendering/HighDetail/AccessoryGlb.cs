@@ -11,7 +11,7 @@ internal static class AccessoryGlb
     private const uint JsonChunk = 0x4E4F534A;
     private const uint BinaryChunk = 0x004E4942;
 
-    internal static Node3D? Import(byte[] bytes, string? source = null, Func<string, string>? resolveDependency = null)
+    internal static Node3D? Import(byte[] bytes, string? source = null, Func<string, string>? resolveDependency = null, Action<GltfState, Node3D>? onImport = null)
     {
         ReadOnlySpan<byte> document = ReadDocument(bytes, resolveDependency is null ? null : SetDependencyOrigin);
 
@@ -32,7 +32,19 @@ internal static class AccessoryGlb
         Node3D root = KeepVisuals(imported);
 
         if (hasMesh)
-            return root;
+        {
+            try
+            {
+                onImport?.Invoke(state, root);
+
+                return root;
+            }
+            catch
+            {
+                root.Free();
+                throw;
+            }
+        }
 
         root.Free();
 

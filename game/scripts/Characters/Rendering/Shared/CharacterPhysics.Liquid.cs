@@ -12,10 +12,14 @@ internal partial class CharacterPhysics
     private int _streams;
     private ulong _targetVersion = ulong.MaxValue;
     private Target[] _targets = [];
+    private ColliderBinding[] _colliderBindings = [];
     internal CharacterSkeleton TargetSkeleton => Hair.Body;
 
     internal void SetLiquidTarget(BpsModel? asset)
     {
+        if (!ReferenceEquals(_collisionAsset, asset))
+            _targetVersion = ulong.MaxValue;
+
         _collisionAsset = asset;
     }
 
@@ -25,11 +29,11 @@ internal partial class CharacterPhysics
     {
         ulong version = TargetSkeleton.GetVersion();
 
-        if (_collisionAsset is not null && version != _targetVersion)
+        if (version != _targetVersion)
         {
             var targets = new List<Target>();
 
-            foreach (BpsBody definition in _collisionAsset.Bodies)
+            foreach (BpsBody definition in _collisionAsset?.Bodies ?? [])
             {
                 if ((definition.CollidesWith & LiquidProjectileGroup) == 0)
                     continue;
@@ -42,30 +46,32 @@ internal partial class CharacterPhysics
 
             _targets = targets.ToArray();
             _colliders = new LiquidBody[_targets.Length];
+            _colliderBindings = new ColliderBinding[_targets.Length];
+
+            for (int i = 0; i < _targets.Length; i++)
+            {
+                ref readonly Target target = ref _targets[i];
+                _colliderBindings[i] = new ColliderBinding(target.Bone, target.Definition.Local);
+            }
+
+            _targetVersion = version;
         }
 
-        _targetVersion = version;
+        for (int i = 0; i < _targets.Length; i++)
+        {
+            ref readonly Target target = ref _targets[i];
+            _colliders[i] = LiquidBody.Create(target.Definition, TargetSkeleton.GetBoneGlobalPose(target.Bone));
+        }
+
         SubmitTargets(Operation.Targets, 0);
     }
 
     private unsafe void SubmitTargets(Operation operation, float seconds)
     {
-        Transform3D world = TargetSkeleton.GlobalTransform;
-
-        for (var i = 0; i < _targets.Length; i++)
-        {
-            ref readonly Target target = ref _targets[i];
-            Transform3D pose = TargetSkeleton.GetBoneGlobalPose(target.Bone);
-
-            if (operation == Operation.Targets)
-                _colliders[i] = LiquidBody.Create(target.Definition, pose);
-
-            _colliders[i].Rest = Pose.From(world * RigidTransform(pose, target.Definition.Local));
-        }
-
         fixed (LiquidBody* bodies = _colliders)
+        fixed (ColliderBinding* bindings = _colliderBindings)
         {
-            var frame = new Frame((nint)bodies, _colliders.Length, seconds);
+            var frame = new Frame((nint)bodies, _colliders.Length, seconds, (nint)bindings, TargetSkeleton.Handle, TargetSkeleton.GlobalTransform);
             Submit(operation, ref frame);
         }
     }
@@ -99,11 +105,12 @@ internal partial class CharacterPhysics
         }
     }
 
-    internal unsafe void Synchronize(ulong id, Particle[] particles)
+    internal unsafe void Synchronize(ulong id, Particle[] particles, CharacterLiquidEffect.Binding[] bindings, in EffectFrame frame)
     {
         fixed (Particle* output = particles)
+        fixed (CharacterLiquidEffect.Binding* joints = bindings)
         {
-            var request = new StreamFrame(id, (nint)output, particles.Length);
+            var request = new StreamFrame(id, (nint)output, particles.Length, (nint)joints, TargetSkeleton.Handle, TargetSkeleton.GlobalTransform, frame);
             Submit(Operation.Sync, ref request);
         }
     }
@@ -145,9 +152,11 @@ internal partial class CharacterPhysics
     }
 
     private readonly record struct Target(int Bone, BpsBody Definition);
-    private readonly record struct Frame(nint Targets, int Count, float Seconds);
+    private readonly record struct ColliderBinding(int Bone, Transform3D Local);
+    private readonly record struct Frame(nint Targets, int Count, float Seconds, nint Bindings, ulong Skeleton, Transform3D World);
     private readonly record struct LaunchInput(nint Bodies, nint Links, nint Particles, int Count, int LinkCount, ulong Id);
-    private readonly record struct StreamFrame(ulong Id, nint Particles, int Count);
+    internal readonly record struct EffectFrame(ulong Rig, Transform3D Target, Transform3D Effect);
+    private readonly record struct StreamFrame(ulong Id, nint Particles, int Count, nint Bindings, ulong Skeleton, Transform3D World, EffectFrame Frame);
 
     internal readonly record struct Pose(Vector3 Origin, Quaternion Rotation)
     {

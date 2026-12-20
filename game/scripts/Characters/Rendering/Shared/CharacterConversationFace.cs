@@ -187,6 +187,19 @@ internal sealed class CharacterConversationFace
         _gaze?.SelectCardEyes();
     }
 
+    internal unsafe void SampleShimmer(bool enabled, double seconds)
+    {
+        if (!enabled && _highlightOffset == 0)
+            return;
+
+        // Start halfway through the native 50 ms stroke, with the phase derived from the playhead.
+        const int stroke = 50;
+        int elapsed = (int)(seconds % .1 * 1000) + stroke / 2;
+        var state = new NativeFace.Shimmer { Clock = (uint)(elapsed % stroke), Phase = elapsed / stroke % 2 };
+        _highlightOffset = enabled ? NativeFace.Runtime->UpdateShimmer(ref state, 0) : 0;
+        ApplyExpressionBones(new Expression(1, _highlightOffset, 1, 1));
+    }
+
     internal void ApplyEditorExpression(float eyes, float mouth, CharacterFaceAnimation? animation, double delta)
     {
         animation?.Apply(eyes, mouth);

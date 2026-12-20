@@ -80,10 +80,8 @@ internal sealed partial class CharacterTongue : Node3D
     private const int NoBone = -1;
     private CharacterAppearanceMotion.BoneAnimation _animation = null!;
     private Transform3D _head;
-    private TongueJoint[] _joints = [];
-    private Dictionary<string, Transform3D> _locals = null!;
+    private NativeFace.TongueJoint[] _joints = [];
     private float _mouth;
-    private CharacterSkeleton.JointPose[] _poses = [];
     private CharacterSkeleton _rig = null!;
     private CharacterFaceExpression _state;
     private NativeFace.Tongue _tongue = new() { Width = 1 };
@@ -95,17 +93,15 @@ internal sealed partial class CharacterTongue : Node3D
     {
         _rig = rig;
         _animation = animation;
-        _locals = locals;
         _head = head;
         int boneCount = rig.GetBoneCount();
-        _joints = new TongueJoint[boneCount];
-        _poses = new CharacterSkeleton.JointPose[boneCount];
+        _joints = new NativeFace.TongueJoint[boneCount];
         _widthBone = NoBone;
 
         for (var bone = 0; bone < boneCount; bone++)
         {
             string name = rig.GetBoneName(bone);
-            _joints[bone] = new TongueJoint(name, rig.GetBoneParent(bone) < 0);
+            _joints[bone] = new NativeFace.TongueJoint(animation.Index(name), rig.GetBoneParent(bone) < 0 ? 1 : 0, locals[name]);
 
             if (name.EndsWith("_J_sita00", StringComparison.Ordinal))
                 _widthBone = bone;
@@ -114,7 +110,7 @@ internal sealed partial class CharacterTongue : Node3D
         if (_widthBone >= 0)
         {
             Transform3D parent = _rig.GetBoneGlobalRest(_rig.GetBoneParent(_widthBone));
-            int tip = _rig.FindBone(_joints[_widthBone].Name.Replace("sita00", "sita06", StringComparison.Ordinal));
+            int tip = _rig.FindBone(_rig.GetBoneName(_widthBone).Replace("sita00", "sita06", StringComparison.Ordinal));
 
             Vector3* ends = stackalloc Vector3[] { default, default };
 
@@ -142,22 +138,13 @@ internal sealed partial class CharacterTongue : Node3D
         _tongue.Extension = extension;
         _mouth = mouth;
         var pose = new NativeFace.MouthPose(mouth, _state.MouthOpenness, _state.MouthMinimum, vowel.Weight, vowel.DropWeight, _state.Mouth, _state.TimedMouthStart.HasValue ? 1 : 0, vowel.KeyedMouth ? 1 : 0);
-        _animation.Sample(NativeFace.Runtime->TongueFrame(pose), _locals);
 
-        for (var bone = 0; bone < _joints.Length; bone++)
+        fixed (Transform3D* samples = _animation.Sample(NativeFace.Runtime->TongueFrame(pose)))
+        fixed (NativeFace.TongueJoint* joints = _joints)
         {
-            TongueJoint joint = _joints[bone];
-            Transform3D local = _locals[joint.Name];
-
-            if (bone == _widthBone)
-                NativeFace.Runtime->TonguePose(ref _tongue, ref local, &pose);
-            else if (joint.Root)
-                NativeFace.Runtime->TongueRoot(_head, ref local);
-
-            _poses[bone] = new CharacterSkeleton.JointPose(bone, local);
+            var batch = new NativeFace.TongueBatch(_rig.Handle, (nint)joints, (nint)samples, _head, _joints.Length, _widthBone);
+            NativeFace.Runtime->ApplyTongue(ref _tongue, pose, batch);
         }
-
-        _rig.SetBonePoses(_poses);
     }
 
     internal unsafe void SetWidth(float width)
@@ -172,6 +159,5 @@ internal sealed partial class CharacterTongue : Node3D
         _rig.SetBonePose(_widthBone, pose);
     }
 
-    private readonly record struct TongueJoint(string Name, bool Root);
     internal readonly record struct VowelPose(float Weight, float DropWeight, bool KeyedMouth);
 }

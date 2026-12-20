@@ -77,6 +77,7 @@ public partial class PoserScreen : Control
         CreatorScreen.ToolbarAction(row, "Save", "save", SaveScene);
         _undo = CreatorScreen.ToolbarAction(row, "Undo", "undo", Undo);
         _redo = CreatorScreen.ToolbarAction(row, "Redo", "redo", Redo);
+        CreatorScreen.ToolbarAction(row, "Sequence", "motion", OpenPlayerInspector);
         CreatorScreen.ToolbarAction(row, "Environment", "light", OpenEnvironment);
         CreatorScreen.ToolbarAction(row, "Hide UI", "eye-off", HideEditorUi);
 
@@ -116,6 +117,7 @@ public partial class PoserScreen : Control
         _status.GrowVertical = GrowDirection.Begin;
         _status.OffsetLeft = CreatorScreen.FloatingInset;
         _status.OffsetBottom = -CreatorScreen.FloatingInset;
+        _transport.Resized += PositionSequenceNotice;
         BuildHierarchyMenu();
         BuildCleanViewControls();
         ApplyViewportSettings(_stage);
@@ -379,6 +381,7 @@ public partial class PoserScreen : Control
         EndInteraction();
         GetWindow().FocusExited -= EndInteraction;
         GetWindow().FocusExited -= CloseHierarchyMenu;
+        ReleaseSequenceFiles();
         _sceneAssets?.Delete(true);
         _sceneAssets = null;
     }
