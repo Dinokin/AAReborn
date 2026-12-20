@@ -91,9 +91,11 @@ internal sealed unsafe partial class MmdBodyMotion
         };
 
         fixed (Body* body = &_body)
-        fixed (Binding* bindings = CollectionsMarshal.AsSpan(_bindings))
         {
-            VmdMotion.Native->Calibrate(body, lowerBody.Origin, bindings, _bindings.Count);
+            fixed (Binding* bindings = CollectionsMarshal.AsSpan(_bindings))
+            {
+                VmdMotion.Native->Calibrate(body, lowerBody.Origin, bindings, _bindings.Count);
+            }
         }
 
         foreach (VmdMotion.Track track in channels.Keys)
@@ -134,17 +136,7 @@ internal sealed unsafe partial class MmdBodyMotion
             Joint? indexFinger = OptionalBone($"Hito{side.Native}_01");
             Joint? middleFinger = OptionalBone($"Naka{side.Native}_01");
             Joint? littleFinger = OptionalBone($"Ko{side.Native}_01");
-            var fit = new VmdMotion.ArmFit
-            {
-                Arm = arm.Origin,
-                Elbow = forearm.Origin,
-                Wrist = hand.Origin,
-                Side = side.LateralSign,
-                Index = indexFinger?.Origin ?? default,
-                Middle = middleFinger?.Origin ?? default,
-                Little = littleFinger?.Origin ?? default,
-                HasPalm = indexFinger.HasValue && middleFinger.HasValue && littleFinger.HasValue ? 1 : 0
-            };
+            var fit = new VmdMotion.ArmFit { Arm = arm.Origin, Elbow = forearm.Origin, Wrist = hand.Origin, Side = side.LateralSign, Index = indexFinger?.Origin ?? default, Middle = middleFinger?.Origin ?? default, Little = littleFinger?.Origin ?? default, HasPalm = indexFinger.HasValue && middleFinger.HasValue && littleFinger.HasValue ? 1 : 0 };
             VmdMotion.Native->Arm(ref fit);
 
             Joint collar = Bone($"Arm{side.Native}_00");
@@ -206,9 +198,7 @@ internal sealed unsafe partial class MmdBodyMotion
                 Quaternion correction = fit.Hand;
 
                 if (firstSegment != 0 && first is { } knuckle && second is not null && third is { } distal && (firstMotion.HasMotion(false) || secondMotion.HasMotion(false) || thirdMotion.HasMotion(false)))
-                {
                     VmdMotion.Native->Finger(fit, knuckle.Origin, distal.Origin, ref correction);
-                }
 
                 var calibratedKnuckle = new Calibration(fit.Hand, correction);
 
