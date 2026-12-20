@@ -410,7 +410,7 @@ public partial class CampusAvatar : Node3D
         _animationRate = checkpoint.Rate;
         SetEyeExpression(checkpoint.Eyes);
         _motion.RestoreCheckpoint(checkpoint.Body);
-        _head.OnSkeletonUpdate();
+        _head.GetParent<CharacterSkeleton>().PublishPose();
 
         if (_hairPhysics.Count != checkpoint.Hair.Length)
             return;

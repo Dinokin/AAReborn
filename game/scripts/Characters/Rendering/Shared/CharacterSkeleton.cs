@@ -333,6 +333,14 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         _mountVersion = _version;
     }
 
+    internal void PublishPose()
+    {
+        if (_mountVersion != _version)
+            RefreshMounts();
+
+        Send(Command.Publish);
+    }
+
     public override void _Process(double delta)
     {
         if (_mountVersion != _version)
