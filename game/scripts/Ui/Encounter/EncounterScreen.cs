@@ -23,7 +23,7 @@ public partial class EncounterScreen : Control
 {
     private const int EndButtonInset = 12;
     private const float CameraFarDistance = 200;
-    private const int BackgroundBarHeight = 96;
+    private const float BackgroundBarHeightRatio = 96f / 720;
     private const float BackgroundBlueChannel = 25f / 255;
     private const float BackgroundDimOpacity = 0.6f;
     private const int BackgroundCanvasLayer = -1;
@@ -134,15 +134,16 @@ public partial class EncounterScreen : Control
     {
         // 43B5F0 enters view state3 through 4F16D0; 4F1850 draws these
         // background masks and tint before the detailed encounter actors.
-        var barSize = new Vector2(FrameSize.X, BackgroundBarHeight);
-        var top = new ColorRect { Name = "BackgroundTopBar", Size = barSize, Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
-        var bottom = new ColorRect { Name = "BackgroundBottomBar", Position = new Vector2(0, FrameSize.Y - BackgroundBarHeight), Size = barSize, Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
+        var top = new ColorRect { Name = "BackgroundTopBar", Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
+        var bottom = new ColorRect { Name = "BackgroundBottomBar", Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
         var dim = new ColorRect { Name = "BackgroundDim", Color = new Color(0, 0, BackgroundBlueChannel, BackgroundDimOpacity), MouseFilter = MouseFilterEnum.Ignore };
         background.AddChild(top);
         background.AddChild(bottom);
         background.AddChild(dim);
-        UiLayout.Anchor(top, LayoutPreset.TopWide);
-        UiLayout.Anchor(bottom, LayoutPreset.BottomWide);
+        top.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        top.SetAnchor(Side.Bottom, BackgroundBarHeightRatio, keepOffset: true);
+        bottom.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        bottom.SetAnchor(Side.Top, 1 - BackgroundBarHeightRatio, keepOffset: true);
         dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 

@@ -7,14 +7,9 @@ namespace AAReborn.Ui.Campus;
 public partial class CampusScreen
 {
     internal const int CaptionBandHeight = 112;
-    private const int ScheduledBarHeight = 48;
     private const float ScheduledDimOpacity = .36f;
-    private static readonly Vector2 ScheduledBarSize = new(1280, ScheduledBarHeight);
-    private ColorRect? _scheduledBottomBar;
-    private ColorRect? _scheduledDim;
     private Control? _scheduledPresentation;
     private TextureRect? _scheduledTime;
-    private ColorRect? _scheduledTopBar;
     private bool _scheduledView;
     private float _scheduledViewBlend;
 
@@ -40,26 +35,19 @@ public partial class CampusScreen
 
     private void CreateScheduledPresentation()
     {
-        _scheduledPresentation = new Control
+        _scheduledPresentation = new ColorRect
         {
             // Effort controls are later siblings; block free-time room hover
             // and clicks underneath this view while those controls stay live.
-            Name = "ScheduledPresentation", MouseFilter = MouseFilterEnum.Stop
+            Name = "ScheduledPresentation",
+            MouseFilter = MouseFilterEnum.Stop,
+            Color = Assets.Instance.Appearance.Header.Darkened(.55f),
+            SelfModulate = new Color(1, 1, 1, ScheduledDimOpacity)
         };
 
         AddChild(_scheduledPresentation);
         _scheduledPresentation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        Color band = Assets.Instance.Appearance.Header.Darkened(.55f);
-        _scheduledTopBar = new ColorRect { Name = "TopBar", Size = ScheduledBarSize, Color = band, MouseFilter = MouseFilterEnum.Ignore };
-        _scheduledBottomBar = new ColorRect { Name = "BottomBar", Size = ScheduledBarSize, Color = band, MouseFilter = MouseFilterEnum.Ignore };
-        _scheduledDim = new ColorRect { Name = "RoomDim", Color = band, MouseFilter = MouseFilterEnum.Ignore };
-        _scheduledPresentation.AddChild(_scheduledDim);
-        _scheduledDim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _scheduledPresentation.AddChild(_scheduledTopBar);
-        _scheduledPresentation.AddChild(_scheduledBottomBar);
-        UiLayout.Anchor(_scheduledTopBar, LayoutPreset.TopWide);
-        UiLayout.Anchor(_scheduledBottomBar, LayoutPreset.BottomWide);
-        _scheduledTime = _hud.AddWeekday(_scheduledTopBar);
+        _scheduledTime = _hud.AddWeekday(_scheduledPresentation);
     }
 
     internal static TextureRect AddCaptionBand(Control panel)
@@ -135,7 +123,6 @@ public partial class CampusScreen
             RemoveChild(presentation);
             presentation.QueueFree();
             _scheduledPresentation = null;
-            _scheduledTopBar = _scheduledBottomBar = _scheduledDim = null;
             _scheduledTime = null;
         }
     }
@@ -145,15 +132,7 @@ public partial class CampusScreen
         if (_scheduledPresentation is null)
             return;
 
-        ColorRect topBar = _scheduledTopBar!;
-        float top = ScheduledBarHeight * _scheduledViewBlend - ScheduledBarHeight;
-        topBar.Position = new Vector2(0, top);
-        ColorRect bottomBar = _scheduledBottomBar!;
-        float bottom = _scheduledPresentation.Size.Y - ScheduledBarHeight * _scheduledViewBlend;
-        bottomBar.Position = new Vector2(0, bottom);
-        ColorRect dim = _scheduledDim!;
-        float opacity = ScheduledDimOpacity * _scheduledViewBlend;
-        dim.Modulate = new Color(1, 1, 1, opacity);
+        _scheduledPresentation.Modulate = new Color(1, 1, 1, _scheduledViewBlend);
         bool revealed = _scheduledView && _scheduledViewBlend == 1;
 
         if (_scheduledEffort is { } effort)
