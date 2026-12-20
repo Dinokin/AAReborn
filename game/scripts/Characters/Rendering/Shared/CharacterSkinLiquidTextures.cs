@@ -26,6 +26,16 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         _overrides = overrides;
     }
 
+    internal void Rebind(CharacterSkinLiquidState state)
+    {
+        if (ReferenceEquals(_state, state))
+            return;
+
+        _state = state;
+        Refresh(null);
+        Flush();
+    }
+
     public override void _EnterTree()
     {
         _state.Changed += Refresh;

@@ -117,11 +117,17 @@ internal sealed partial class PoserCharacter : Node3D
 
     private void ApplySkirtJoints()
     {
+        const int stackLimit = 64;
+        Span<CharacterSkeleton.JointPose> joints = Adjustments.Count <= stackLimit ? stackalloc CharacterSkeleton.JointPose[Adjustments.Count] : new CharacterSkeleton.JointPose[Adjustments.Count];
+        var count = 0;
+
         foreach ((string name, Transform3D offset) in Adjustments)
         {
             if (JoltGarment.IsSkirt(name) && Rig.FindBone(name) is >= 0 and var bone)
-                Rig.SetBonePose(bone, Rig.GetBoneRest(bone) * offset);
+                joints[count++] = new CharacterSkeleton.JointPose(bone, offset);
         }
+
+        Rig.Offsets(joints[..count], CharacterSkeleton.OffsetMode.ApplyRest);
     }
 
     internal void Apply(PoserPose pose)

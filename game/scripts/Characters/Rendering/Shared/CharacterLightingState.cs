@@ -22,6 +22,8 @@ internal sealed class CharacterLightingState
     private const int GreenChannelShift = 8;
 
     private readonly Matrix[] _matrices;
+    private readonly int[] _ordinaryLights;
+    private readonly int _shadowLight = -1;
     private readonly float[] _yaw;
 
     internal CharacterLightingState(XlModel profile)
@@ -29,24 +31,31 @@ internal sealed class CharacterLightingState
         Profile = profile;
         _matrices = new Matrix[profile.Lights.Count];
         _yaw = new float[profile.Lights.Count];
+        Span<int> ordinary = stackalloc int[MaximumOrdinaryLights];
+        var count = 0;
+
+        for (var index = 0; index < profile.Lights.Count; index++)
+        {
+            XlLight light = profile.Lights[index];
+
+            if (light.EngineKind == ShadowLightKind)
+            {
+                if (_shadowLight < 0)
+                    _shadowLight = index;
+            }
+            else if (count < ordinary.Length && light.EngineKind != ExcludedOrdinaryLightKind && (light.Flags & ExcludedOrdinaryLightFlag) == 0)
+            {
+                ordinary[count++] = index;
+            }
+        }
+
+        _ordinaryLights = ordinary[..count].ToArray();
         Reset();
     }
 
     internal XlModel Profile { get; }
 
-    internal Vector3 ShadowDirection
-    {
-        get
-        {
-            for (var lightIndex = 0; lightIndex < Profile.Lights.Count; lightIndex++)
-            {
-                if (Profile.Lights[lightIndex].EngineKind == ShadowLightKind)
-                    return Direction(lightIndex);
-            }
-
-            return Vector3.Zero;
-        }
-    }
+    internal Vector3 ShadowDirection { get; private set; }
 
     internal Vector3 GlobalAmbient
     {
@@ -60,10 +69,7 @@ internal sealed class CharacterLightingState
         }
     }
 
-    internal IEnumerable<int> OrdinaryLights
-    {
-        get { return Enumerable.Range(0, Profile.Lights.Count).Where(lightIndex => Profile.Lights[lightIndex].EngineKind is not (ExcludedOrdinaryLightKind or ShadowLightKind) && (Profile.Lights[lightIndex].Flags & ExcludedOrdinaryLightFlag) == 0).Take(MaximumOrdinaryLights); }
-    }
+    internal ReadOnlySpan<int> OrdinaryLights => _ordinaryLights;
 
     internal event Action? Changed;
 
@@ -97,7 +103,7 @@ internal sealed class CharacterLightingState
             _yaw[lightIndex] = Profile.Lights[lightIndex].Yaw ?? 0;
         }
 
-        Changed?.Invoke();
+        PublishDirections();
     }
 
     internal void Rotate(int nativeRandom)
@@ -120,7 +126,7 @@ internal sealed class CharacterLightingState
             _matrices[lightIndex].Translation = light.Translation ?? System.Numerics.Vector3.Zero;
         }
 
-        Changed?.Invoke();
+        PublishDirections();
     }
 
     internal void CopyOrientationFrom(CharacterLightingState sourceLightingState)
@@ -130,6 +136,14 @@ internal sealed class CharacterLightingState
 
         Array.Copy(sourceLightingState._matrices, _matrices, _matrices.Length);
         Array.Copy(sourceLightingState._yaw, _yaw, _yaw.Length);
+        PublishDirections();
+    }
+
+    private void PublishDirections()
+    {
+        if (_shadowLight >= 0)
+            ShadowDirection = Direction(_shadowLight);
+
         Changed?.Invoke();
     }
 

@@ -27,7 +27,7 @@
         <NMakeCleanCommandLine>$(NMakeBuildCommandLine) --clean</NMakeCleanCommandLine>
         <NMakeReBuildCommandLine>$(NMakeCleanCommandLine) &amp;&amp; $(NMakeBuildCommandLine)</NMakeReBuildCommandLine>
         <NMakeOutput>$(OutDir)godot.windows.editor.x86_64.mono.exe</NMakeOutput>
-        <NMakeIncludeSearchPath>$(GodotRoot);$(GodotRoot)\platform\windows;$(NMakeIncludeSearchPath)</NMakeIncludeSearchPath>
+        <NMakeIncludeSearchPath>$(GameRoot)\build\native\opus-1.6.1\include;$(GodotRoot)\thirdparty\libogg;$(GodotRoot);$(GodotRoot)\platform\windows;$(NMakeIncludeSearchPath)</NMakeIncludeSearchPath>
         <NMakePreprocessorDefinitions>WINDOWS_ENABLED;TOOLS_ENABLED;DEBUG_ENABLED;__SSE4_1__;$(NMakePreprocessorDefinitions)</NMakePreprocessorDefinitions>
         <AdditionalOptions>/arch:AVX2 /std:c++17 /Zc:__cplusplus $(AdditionalOptions)</AdditionalOptions>
         <LocalDebuggerCommand>$(NMakeOutput)</LocalDebuggerCommand>
@@ -37,6 +37,8 @@
     </PropertyGroup>
     <ItemGroup>
         <ClCompile Include="register_types.cpp"/>
+        <ClCompile Include="audio.cpp"/>
+        <ClInclude Include="audio.h"/>
         <ClCompile Include="rig.cpp"/>
         <ClCompile Include="campus_hair.cpp"/>
         <ClInclude Include="campus_hair.h"/>

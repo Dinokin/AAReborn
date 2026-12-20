@@ -71,7 +71,19 @@ internal static class CharacterStencil
         }
     }
 
-    internal static string SourceShaderPath(Shader shader) => shader.ResourcePath.Length == 0 && shader.HasMeta(SourcePathMetadata) ? shader.GetMeta(SourcePathMetadata).AsString() : shader.ResourcePath;
+    internal static string SourceShaderPath(Shader shader)
+    {
+        string path = shader.ResourcePath;
+
+        if (path.Length == 0 && shader.HasMeta(SourcePathMetadata))
+        {
+            using Variant source = shader.GetMeta(SourcePathMetadata);
+
+            return source.AsString();
+        }
+
+        return path;
+    }
 
     internal static bool HasHardwareToonCulling(Material? material) => UseHardwareToonCulling && material is ShaderMaterial { Shader: { } shader } && HardwareCullKey(shader, shader.HasMeta(DirectToonSource)).HasValue;
 

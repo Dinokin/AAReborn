@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using AAReborn.Formats.Mmd;
 using Godot;
 
@@ -11,7 +12,6 @@ internal sealed partial class MmdBodyMotion
         Joint shin = Bone($"Leg{side.Native}_01");
         Joint ankle = Ankle(_rig, side.Native);
         Joint? toe = OptionalBone($"Toes{side.Native}_01");
-        Basis thighInverse = thigh.WorldRest.Inverse();
         Channel parent = read(side.Japanese + "足IK親", side.Japanese + "足ＩＫ親");
         Channel foot = read(side.Japanese + "足ＩＫ", side.Japanese + "足IK");
         Channel ankleFk = read(side.Japanese + "足首", null);
@@ -26,9 +26,6 @@ internal sealed partial class MmdBodyMotion
             UpperHip = OptionalBone($"UplegDD{side.Native}_010") ?? Joint.Missing,
             OuterHip = OptionalBone($"UplegDD{side.Native}_020") ?? Joint.Missing,
             ThighParentRest = _rig.GetBoneGlobalRest(thigh.Parent).Basis,
-            RestForward = thighInverse * Vector3.Back,
-            RestLateral = thighInverse * Vector3.Right,
-            IkParentOrigin = new Vector3(ankle.Origin.X, _root.Origin.Y, ankle.Origin.Z),
             IkParent = parent.Index,
             FootIk = foot.Index,
             AnkleFk = ankleFk.Index,
@@ -46,8 +43,6 @@ internal sealed partial class MmdBodyMotion
 
         if (toe is { } toes)
         {
-            leg.AnkleRestInverse = ankle.WorldRest.Inverse();
-            leg.AnkleToToe = leg.AnkleRestInverse * (toes.Origin - ankle.Origin);
             leg.ToeIk = read(side.Japanese + "つま先ＩＫ", side.Japanese + "つま先IK").Index;
             leg.ToeSwitch = Switch("つま先");
             leg.ToeEnd = read(side.Japanese + "つま先", null).Index;
@@ -71,6 +66,7 @@ internal sealed partial class MmdBodyMotion
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
     private struct LegBinding
     {
         internal Joint Thigh, Shin, Ankle, Toe, Kneecap, UpperHip, OuterHip;

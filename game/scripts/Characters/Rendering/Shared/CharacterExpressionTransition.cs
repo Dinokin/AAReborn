@@ -1,15 +1,23 @@
+using System.Runtime.InteropServices;
+
 namespace AAReborn.Characters.Rendering.Shared;
 
-internal sealed unsafe class CharacterExpressionTransition
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct CharacterExpressionTransition
 {
-    private NativeFace.Transition _transition;
+    private NativeFace.Transition _eyes, _mouth, _brow;
+    private double _milliseconds;
+    internal float EyeWeight, MouthWeight, BrowWeight, MouthSample;
 
-    public void Select(int expressionIndex, double animationMilliseconds)
+    internal CharacterFaceExpression Select(in CharacterFaceExpression expression)
     {
-        NativeFace.Runtime->Select(ref _transition, expressionIndex, animationMilliseconds);
+        NativeFace.Runtime->Select(ref this, expression.Eyes, expression.Mouth, expression.Brow);
+
+        return expression with { PreviousEyes = _eyes.Previous, PreviousMouth = _mouth.Previous, PreviousBrow = _brow.Previous };
     }
 
-    public SampledChannel Sample(double animationMilliseconds) => new(_transition.Previous, NativeFace.Runtime->Progress(ref _transition, animationMilliseconds));
-
-    internal readonly record struct SampledChannel(int PreviousExpressionIndex, float Progress);
+    internal void Advance(double delta, in NativeFace.MouthTiming timing)
+    {
+        NativeFace.Runtime->AdvanceExpression(ref this, delta, timing);
+    }
 }

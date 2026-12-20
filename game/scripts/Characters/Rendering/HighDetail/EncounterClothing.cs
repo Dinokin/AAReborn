@@ -25,6 +25,8 @@ internal sealed partial class EncounterClothing : Node
     internal Func<Target, int, Garment> BuildSkirt { get; init; } = null!;
     internal Action? ReleaseBodyAssets { private get; init; }
 
+    internal bool Matches(CharacterModel.EncounterOutfit outfit) => _active == Select(outfit);
+
     private Selection Select(CharacterModel.EncounterOutfit outfit)
     {
         var legs = new Footwear(outfit.Socks, outfit.Shoes, outfit.CampusBarefoot);

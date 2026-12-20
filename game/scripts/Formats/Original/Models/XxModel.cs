@@ -16,14 +16,14 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
     internal bool SupportsObjectOverrides { get; private init; }
 
-    internal static XxModel DecodeNative(byte[] bytes, string modelName)
+    internal static XxModel DecodeNative(byte[] bytes, string modelName, Func<string, byte[]?>? readGlobalTexture = null)
     {
         ArgumentNullException.ThrowIfNull(bytes);
 
         if (bytes.Length > MaximumBytes)
             throw new InvalidDataException("The AA2 model exceeds the supported size.");
 
-        return new Reader(bytes).ReadModel(modelName);
+        return new Reader(bytes).ReadModel(modelName, readGlobalTexture);
     }
 
     internal static XxFrame DecodeReplacementFrame(byte[] bytes, string name) => Reader.ReadReplacementFrame(bytes, name);
@@ -71,7 +71,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private int _offset;
         private int VertexBytes => _format == 1 ? 52 : 70;
 
-        public XxModel ReadModel(string modelName)
+        public XxModel ReadModel(string modelName, Func<string, byte[]?>? readGlobalTexture)
         {
             ReadOnlySpan<byte> header = Take(HeaderBytes);
             _format = BinaryPrimitives.ReadInt32LittleEndian(header);
@@ -98,7 +98,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
                 // Some modded models repeat a texture name. Keep the first embedded image.
                 if (!textures.ContainsKey(name))
-                    textures.Add(name, image.ToArray());
+                    textures.Add(name, readGlobalTexture?.Invoke(name) ?? image.ToArray());
             }
 
             if (_format != 1)
@@ -185,7 +185,11 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
             XxFrame[] children = [];
 
-            if (childCount > 0)
+            if (childCount == 1)
+            {
+                children = [ReadFrame(depth + 1)];
+            }
+            else if (childCount > 1)
             {
                 // Grow as frames are consumed so nested counts cannot repeatedly reserve the same input bytes.
                 var decoded = new List<XxFrame>();
@@ -446,13 +450,14 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
         private string ReadName()
         {
-            int nameByteCount = ReadNameLength();
-            byte[] decoded = Take(nameByteCount).ToArray();
+            const int StackNameBytes = 256;
+            ReadOnlySpan<byte> encoded = Take(ReadNameLength()).TrimEnd(byte.MaxValue);
+            Span<byte> decoded = encoded.Length <= StackNameBytes ? stackalloc byte[encoded.Length] : new byte[encoded.Length];
 
             for (var i = 0; i < decoded.Length; i++)
-                decoded[i] = (byte)~decoded[i];
+                decoded[i] = (byte)~encoded[i];
 
-            return ShiftJis.GetString(decoded.AsSpan().TrimEnd((byte)0));
+            return ShiftJis.GetString(decoded);
         }
 
         private void SkipName()

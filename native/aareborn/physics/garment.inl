@@ -721,7 +721,6 @@ int garment_capture(handle actor, character_state& character, const pose_output&
         return -1;
 
     auto inverse = rig->world<true>(state.hip).affine_inverse();
-    std::vector<point3> offsets;
     auto count = 0;
     for (auto& panel : state.panels)
     {
@@ -729,15 +728,23 @@ int garment_capture(handle actor, character_state& character, const pose_output&
         if (!positions || panel.bones.size() > static_cast<size_t>(output.capacity - count))
             return -1;
 
-        offsets.resize(panel.bones.size());
-        for (size_t i = 0; i < panel.bones.size(); ++i)
+        if (panel.bones.empty())
+            continue;
+
+        auto* offsets = output.joints + count;
+        for (int bone : panel.bones)
         {
-            int bone = panel.bones[i];
             auto& rest = rig->world<true>(bone);
             point3 target = cloth::xyz(inverse.xform(rest.origin) * state.units);
-            offsets[i] = panel.capture(target, positions, state.units);
-            point3 relative = panel.relative(i, rig->get_bone_parent(bone), offsets);
-            output.joints[count++] = {bone, (inverse.basis * rest.basis).inverse().xform(cloth::vector(relative))};
+            output.joints[count++] = {bone, cloth::vector(panel.capture(target, positions, state.units))};
+        }
+
+        // Only earlier joints can supply parent offsets. Consume children before overwriting their parents.
+        for (size_t i = panel.bones.size(); i-- > 0;)
+        {
+            auto& joint = offsets[i];
+            Vector3 relative = panel.relative(i, rig->get_bone_parent(joint.index), offsets);
+            joint.offset = (inverse.basis * rig->world<true>(joint.index).basis).inverse().xform(relative);
         }
     }
 

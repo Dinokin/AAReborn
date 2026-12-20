@@ -166,7 +166,7 @@ public partial class EncounterScreen
         }
 
         EncounterEyeTiming timing = style.Category < (int)EncounterStyleCategory.CaressClimax
-            ? (EncounterEyeTiming)EncounterVoiceTable.SpeedClass(_speed)
+            ? (EncounterEyeTiming)EncounterVoiceTable.SpeedClass(_clock.Speed)
             : Session.EndingPhase switch
             {
                 EncounterEndingPhase.Initial => EncounterEyeTiming.BeforeClimax,
@@ -317,9 +317,9 @@ public partial class EncounterScreen
             PlayEncounterEffect(slot, gain: gain);
         }
 
-        if (_motion.PrimarySlapBoundary && _style?.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.VaginalClimax or (int)EncounterStyleCategory.AnalClimax && _speed > StandardPlaybackSpeed)
+        if (_motion.PrimarySlapBoundary && _style?.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.VaginalClimax or (int)EncounterStyleCategory.AnalClimax && _clock.Speed > StandardPlaybackSpeed)
         {
-            float gain = Math.Clamp((_speed - StandardPlaybackSpeed) * SlapSpeedMultiplier, 0, 1);
+            float gain = Math.Clamp((_clock.Speed - StandardPlaybackSpeed) * SlapSpeedMultiplier, 0, 1);
             PlayEncounterEffect(SlapEffectSlot, gain: gain);
         }
     }

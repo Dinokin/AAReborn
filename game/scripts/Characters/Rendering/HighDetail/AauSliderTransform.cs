@@ -58,23 +58,15 @@ internal sealed class AauSliderTransform(Transform3D transform)
                 continue;
             }
 
-            Transform3D rest = frame.Origin * modifier;
-            skeleton.SetBoneRest(frame.Bone, rest);
-            skeleton.SetBonePose(frame.Bone, rest);
+            skeleton.SetSliderFrame(frame.Bone, frame.Origin, modifier);
         }
 
         for (int index = _binds.Count - 1; index >= 0; index--)
         {
             BindSlot bind = _binds[index];
 
-            if (GodotObject.InstanceFromId(bind.Skin) is not Skin skin)
-            {
+            if (!CharacterSkeleton.SetSliderBind(bind.Skin, bind.Index, bind.Bind, modifier))
                 _binds.RemoveAt(index);
-
-                continue;
-            }
-
-            skin.SetBindPose(bind.Index, bind.Bind * modifier);
         }
 
         return _frames.Count > 0;

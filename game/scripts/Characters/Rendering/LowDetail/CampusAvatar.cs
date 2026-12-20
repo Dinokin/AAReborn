@@ -366,9 +366,7 @@ public partial class CampusAvatar : Node3D
         if (UsesRosterClock)
             return;
 
-        _motionTimeRemainder += delta * 1000;
-        var milliseconds = (uint)_motionTimeRemainder;
-        _motionTimeRemainder -= milliseconds;
+        uint milliseconds = NativePlayback.CampusMilliseconds(ref _motionTimeRemainder, delta);
         AdvanceBodyMotion(milliseconds);
         AdvanceHairMotion(milliseconds);
     }

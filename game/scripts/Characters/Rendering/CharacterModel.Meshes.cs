@@ -1,5 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using Godot;
@@ -218,120 +219,122 @@ internal static partial class CharacterModel
         float[] skinWeights = slots is null ? [] : new float[positions.Length * MaximumBoneInfluences];
         Vector3[] closedPositions = animateBlink ? new Vector3[positions.Length] : [];
         Vector3[] closedNormals = animateBlink ? new Vector3[positions.Length] : [];
-        int influenceCount = slots is null && pose.Bones?.Count is not > 0 ? 0 : MaximumBoneInfluences;
+        var arrays = new SurfaceArrays(positions, normals, uvs, skinIndices, skinWeights, closedPositions, closedNormals);
+        PrepareVertices(surface.Vertices, pose, palette, new SurfaceOutput(arrays, closed));
 
-        for (var vertexIndex = 0; vertexIndex < positions.Length; vertexIndex++)
+        return arrays;
+    }
+
+    internal static unsafe void PrepareVertices(XxVertex[] vertices, SurfacePose pose, SkinPalette palette, SurfaceOutput output)
+    {
+        SurfaceArrays arrays = output.Arrays;
+        SurfacePose closed = output.Closed;
+
+        if (closed.Vertices is not null && closed.Vertices.Length < vertices.Length)
+            throw new InvalidDataException("Missing blink vertices.");
+
+        const int boneLimit = byte.MaxValue;
+        int boneCount = palette.Slots is null ? Math.Min(boneLimit, pose.Bones?.Count ?? 0) : 0;
+        Span<int> slots = palette.Slots is not null || boneCount != 0 ? stackalloc int[boneLimit] : [];
+        Span<Transform3D> bones = stackalloc Transform3D[boneCount];
+        Span<Transform3D> blink = closed.Bones is null ? [] : stackalloc Transform3D[boneCount];
+        slots.Fill(-1);
+
+        if (palette.Slots is not null)
         {
-            XxVertex vertex = surface.Vertices[vertexIndex];
-            XxVertex closedVertex = closed.Vertices?[vertexIndex] ?? vertex;
-            float total = 0;
-
-            for (var influenceIndex = 0; influenceIndex < influenceCount; influenceIndex++)
+            foreach ((int bone, int index) in palette.Slots)
             {
-                int bone = (byte)(vertex.BoneIndices >> (BoneIndexBits * influenceIndex));
-                float influenceWeight = influenceIndex == MaximumBoneInfluences - 1 ? 1 - vertex.Weights.X - vertex.Weights.Y - vertex.Weights.Z : vertex.Weights[influenceIndex];
+                if ((uint)bone < boneLimit)
+                    slots[bone] = index;
+            }
+        }
+        else if (boneCount > 0)
+        {
+            var index = 0;
 
-                if (bone == byte.MaxValue || influenceWeight <= 0)
+            foreach ((int bone, Transform3D transform) in pose.Bones!)
+            {
+                if ((uint)bone >= boneLimit)
                     continue;
 
-                if (slots is not null)
-                {
-                    if (!slots.TryGetValue(bone, out int slot))
-                        continue;
+                slots[bone] = index;
+                bones[index] = transform;
 
-                    skinIndices[vertexIndex * MaximumBoneInfluences + influenceIndex] = slot;
-                    skinWeights[vertexIndex * MaximumBoneInfluences + influenceIndex] = influenceWeight;
-                }
-                else
-                {
-                    if (!pose.Bones!.TryGetValue(bone, out Transform3D transform))
-                        continue;
+                if (closed.Bones is not null)
+                    blink[index] = closed.Bones.GetValueOrDefault(bone, transform);
 
-                    positions[vertexIndex] += transform * vertex.Position * influenceWeight;
-                    normals[vertexIndex] += transform.Basis * vertex.Normal * influenceWeight;
-
-                    if (animateBlink)
-                    {
-                        Transform3D blinkTransform = closed.Bones?.GetValueOrDefault(bone, transform) ?? transform;
-                        closedPositions[vertexIndex] += blinkTransform * closedVertex.Position * influenceWeight;
-                        closedNormals[vertexIndex] += blinkTransform.Basis * closedVertex.Normal * influenceWeight;
-                    }
-                }
-
-                total += influenceWeight;
+                index++;
             }
-
-            if (slots is not null)
-            {
-                positions[vertexIndex] = vertex.Position;
-                normals[vertexIndex] = vertex.Normal.Normalized();
-
-                if (animateBlink)
-                {
-                    closedPositions[vertexIndex] = closedVertex.Position;
-                    closedNormals[vertexIndex] = closedVertex.Normal.Normalized();
-                }
-
-                if (total == 0)
-                {
-                    skinIndices[vertexIndex * MaximumBoneInfluences] = palette.Fallback;
-                    skinWeights[vertexIndex * MaximumBoneInfluences] = 1;
-                }
-                else
-                {
-                    for (var influenceIndex = 0; influenceIndex < MaximumBoneInfluences; influenceIndex++)
-                        skinWeights[vertexIndex * MaximumBoneInfluences + influenceIndex] /= total;
-                }
-            }
-            else
-            {
-                positions[vertexIndex] = total > 0 ? positions[vertexIndex] / total : pose.Frame * vertex.Position;
-                normals[vertexIndex] = (total > 0 ? normals[vertexIndex] : pose.Frame.Basis * vertex.Normal).Normalized();
-
-                if (animateBlink)
-                {
-                    closedPositions[vertexIndex] = total > 0 ? closedPositions[vertexIndex] / total : closed.Frame * closedVertex.Position;
-                    closedNormals[vertexIndex] = (total > 0 ? closedNormals[vertexIndex] : closed.Frame.Basis * closedVertex.Normal).Normalized();
-                }
-            }
-
-            uvs[vertexIndex] = vertex.Uv;
         }
 
-        return new SurfaceArrays(positions, normals, uvs, skinIndices, skinWeights, closedPositions, closedNormals);
+        fixed (XxVertex* source = vertices, alternate = closed.Vertices)
+        {
+            fixed (Vector3* positions = arrays.Positions, normals = arrays.Normals, closedPositions = arrays.ClosedPositions, closedNormals = arrays.ClosedNormals)
+            {
+                fixed (Vector2* uvs = arrays.Uvs)
+                {
+                    fixed (int* joints = arrays.SkinIndices, indices = slots)
+                    {
+                        fixed (float* weights = arrays.SkinWeights)
+                        {
+                            fixed (Transform3D* transforms = bones, blinkTransforms = blink)
+                            {
+                                var request = new NativeFace.SurfaceInput
+                                {
+                                    Open = new NativeFace.Geometry { Vertices = source, Positions = positions, Normals = normals, Frame = pose.Frame }, Closed = new NativeFace.Geometry { Vertices = alternate == null ? source : alternate, Positions = closedPositions, Normals = closedNormals, Frame = closed.Frame }, Uvs = uvs, Joints = joints, Weights = weights, Slots = indices, Bones = transforms, Blink = blinkTransforms, Count = vertices.Length, Fallback = palette.Fallback
+                                };
+
+                                NativeFace.Runtime->PrepareSurface(request);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static void InstallSurface(ArrayMesh mesh, XxSurface source, Material? material, SurfaceArrays surface)
     {
         using var arrays = new Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = surface.Positions;
-        arrays[(int)Mesh.ArrayType.Normal] = surface.Normals;
-        arrays[(int)Mesh.ArrayType.TexUV] = surface.Uvs;
-        arrays[(int)Mesh.ArrayType.Index] = source.Indices;
+        SetChannel(arrays, Mesh.ArrayType.Vertex, surface.Positions);
+        SetChannel(arrays, Mesh.ArrayType.Normal, surface.Normals);
+        SetChannel(arrays, Mesh.ArrayType.TexUV, surface.Uvs);
+        SetChannel(arrays, Mesh.ArrayType.Index, source.Indices);
 
         if (surface.SkinIndices.Length != 0)
         {
-            arrays[(int)Mesh.ArrayType.Bones] = surface.SkinIndices;
-            arrays[(int)Mesh.ArrayType.Weights] = surface.SkinWeights;
+            SetChannel(arrays, Mesh.ArrayType.Bones, surface.SkinIndices);
+            SetChannel(arrays, Mesh.ArrayType.Weights, surface.SkinWeights);
         }
 
-        var shapes = new Array<Array>();
-
-        if (surface.ClosedPositions.Length != 0)
+        if (surface.ClosedPositions.Length == 0)
         {
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        }
+        else
+        {
+            var shapes = new Array<Array>();
             using var shape = new Array();
             shape.Resize((int)Mesh.ArrayType.Max);
-            shape[(int)Mesh.ArrayType.Vertex] = surface.ClosedPositions;
-            shape[(int)Mesh.ArrayType.Normal] = surface.ClosedNormals;
+            SetChannel(shape, Mesh.ArrayType.Vertex, surface.ClosedPositions);
+            SetChannel(shape, Mesh.ArrayType.Normal, surface.ClosedNormals);
             shapes.Add(shape);
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
+            shapes.Clear();
         }
-
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
-        shapes.Clear();
 
         if (material is not null)
             mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
+
+        // Godot retains the packed array on assignment. Release the temporary reference before the next surface.
+        static void SetChannel(Array target, Mesh.ArrayType channel, Variant buffer)
+        {
+            using (buffer)
+            {
+                target[(int)channel] = buffer;
+            }
+        }
     }
 
     private static SurfaceArrays PrepareSkinnedBlink(SurfaceArrays surface, XxVertex[]? vertices)
@@ -342,18 +345,16 @@ internal static partial class CharacterModel
         var positions = new Vector3[surface.Positions.Length];
         var normals = new Vector3[positions.Length];
 
-        for (var index = 0; index < positions.Length; index++)
-        {
-            positions[index] = vertices[index].Position;
-            normals[index] = vertices[index].Normal.Normalized();
-        }
+        NativeFace.CopyGeometry(vertices, positions, normals);
 
         return surface with { ClosedPositions = positions, ClosedNormals = normals };
     }
 
+    internal readonly record struct SurfaceOutput(SurfaceArrays Arrays, SurfacePose Closed);
+
     // AA2Play 0x52DBC0: adjust only this global frame, leaving descendant globals intact.
 
     internal readonly record struct SurfaceArrays(Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, int[] SkinIndices, float[] SkinWeights, Vector3[] ClosedPositions, Vector3[] ClosedNormals);
-    private readonly record struct SurfacePose(System.Collections.Generic.Dictionary<int, Transform3D>? Bones, Transform3D Frame, XxVertex[]? Vertices = null);
-    private readonly record struct SkinPalette(System.Collections.Generic.Dictionary<int, int>? Slots, int Fallback);
+    internal readonly record struct SurfacePose(System.Collections.Generic.Dictionary<int, Transform3D>? Bones, Transform3D Frame, XxVertex[]? Vertices = null);
+    internal readonly record struct SkinPalette(System.Collections.Generic.Dictionary<int, int>? Slots, int Fallback);
 }

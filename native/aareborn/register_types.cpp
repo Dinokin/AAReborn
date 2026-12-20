@@ -1,9 +1,11 @@
 #include "register_types.h"
+#include "audio.h"
 #include "core/config/engine.h"
 #include "core/io/compression.h"
 #include "core/object/class_db.h"
 #include "rig.h"
 #include "scene/3d/node_3d.h"
+#include "scene/resources/3d/skin.h"
 #include "pose_simd.h"
 #include "campus_hair.h"
 #include "face.h"
@@ -209,6 +211,57 @@ namespace
         }
     }
 
+    enum class PoseResult : int { missing, sample, fallback };
+
+    struct InitialTrack
+    {
+        int offset, count;
+        Transform3D pose;
+        PoseResult result;
+    };
+
+    static_assert(sizeof(InitialTrack) == 60);
+
+    Transform3D initial_transform(const uint8_t* keys, int index)
+    {
+        Key key;
+        std::memcpy(&key, keys + index * sizeof(Key), sizeof(Key));
+        return Transform3D(Basis(rotation(key)).scaled_local(key.fourth), key.third);
+    }
+
+    void initial_pose(const uint8_t* bytes, InitialTrack* tracks, int count, float frame)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            auto& track = tracks[i];
+            const auto* keys = bytes + track.offset;
+            int previous = -1;
+            track.result = PoseResult::missing;
+            for (int j = 0; j < track.count; ++j)
+            {
+                const int current = key_frame(keys, j);
+                if (current < frame)
+                {
+                    previous = current;
+                    continue;
+                }
+
+                track.pose = initial_transform(keys, j);
+                if (previous >= 0)
+                    track.pose = initial_transform(keys, j - 1).interpolate_with(track.pose, (frame - previous) / (current - previous));
+
+                track.result = PoseResult::sample;
+                break;
+            }
+
+            if (track.result == PoseResult::missing && previous >= 0)
+            {
+                track.pose = initial_transform(keys, track.count - 1);
+                track.result = PoseResult::fallback;
+            }
+        }
+    }
+
     int bind_motion(const Sampling* request)
     {
         auto active = 0;
@@ -300,10 +353,40 @@ namespace
         }
     }
 
-    void scatter(const Transform3D* samples, const int32_t* slots, LocalSlot* output, int count)
+    struct Scatter
     {
-        for (int i = 0; i < count; ++i)
-            output[slots[i]] = { samples[i], 1 };
+        const Transform3D* samples;
+        const int32_t* slots;
+        LocalSlot* output;
+        const Frame* frames;
+        const Basis* rotations;
+        int32_t count, ribbon, alternate;
+    };
+
+    static_assert(sizeof(Scatter) == 56);
+
+    void scatter(const Scatter& input)
+    {
+        for (int i = 0; i < input.count; ++i)
+            input.output[input.slots[i]] = { input.samples[i], 1 };
+
+        if (!input.rotations)
+            return;
+
+        auto rotate = [&](int index, const Basis& rotation)
+        {
+            if (index < 0)
+                return;
+
+            LocalSlot& slot = input.output[index];
+            if (!slot.active)
+                slot = { input.frames[index].rest, 1 };
+
+            slot.pose.basis *= rotation;
+        };
+
+        rotate(input.ribbon, input.rotations[0]);
+        rotate(input.alternate, input.rotations[1]);
     }
 
     bool matches(const Transform3D& previous, const Transform3D& current)
@@ -324,13 +407,25 @@ namespace
         #endif
     }
 
-    void map_frames(Frame* frames, int count, const LocalSlot* locals, int first)
+    struct Mapping
     {
-        for (auto i = 0; i < count; i++)
+        Frame* frames;
+        const LocalSlot* locals;
+        int32_t count, first, waist;
+        Vector3 scale;
+    };
+
+    static_assert(sizeof(Mapping) == 40);
+
+    void map_frames(const Mapping& input, Transform3D& authored)
+    {
+        auto* frames = input.frames;
+        const auto* locals = input.locals;
+        for (auto i = 0; i < input.count; i++)
         {
             Frame& frame = frames[i];
             const auto& local = frame.slot >= 0 && locals[frame.slot].active ? locals[frame.slot].pose : frame.rest;
-            frame.changed = first || !matches(frame.local, local);
+            frame.changed = input.first || !matches(frame.local, local);
 
             if (frame.changed)
                 frame.local = local;
@@ -339,6 +434,51 @@ namespace
 
             if (frame.changed)
                 frame.global = frame.parent < 0 ? frame.local : aa::compose(frames[frame.parent].global, frame.local);
+        }
+
+        // Children inherit the authored waist, before the draw-space correction.
+        if (input.waist >= 0)
+        {
+            auto& waist = frames[input.waist].global;
+            authored = waist;
+            waist.basis = waist.basis.scaled_local(input.scale);
+        }
+    }
+
+    Transform3D resolve(const Frame* frames, const LocalSlot* locals, int index)
+    {
+        const Frame& frame = frames[index];
+        const auto parent = frame.parent < 0 ? Transform3D() : resolve(frames, locals, frame.parent);
+        if (frame.slot < 0)
+            return parent;
+
+        const LocalSlot& local = locals[frame.slot];
+
+        return aa::compose(parent, local.active ? local.pose : frame.rest);
+    }
+
+    void resolve_frame(const Mapping& input, int index, Transform3D* output)
+    {
+        *output = resolve(input.frames, input.locals, index);
+        output->basis = output->basis.scaled_local(input.scale);
+    }
+
+    void head_delta(const Transform3D& neck, const Transform3D& inverse, const Transform3D* adjustment, Transform3D* output)
+    {
+        *output = aa::compose(neck, inverse);
+        if (adjustment)
+            *output = aa::compose(*output, *adjustment);
+    }
+
+    void rotate_photo(Transform3D& joint, Transform3D* mirror, const Vector3& radians)
+    {
+        const Basis rotation = Basis::from_euler(radians);
+        joint.basis = rotation.scaled_local(joint.basis.get_scale());
+
+        if (mirror)
+        {
+            const Basis reflection = Basis::from_scale(Vector3(-1, 1, 1));
+            mirror->basis = (reflection * rotation * reflection).scaled_local(mirror->basis.get_scale());
         }
     }
 
@@ -525,6 +665,198 @@ namespace
 
     int64_t decode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length) { return Compression::decompress(destination, capacity, source, length, Compression::MODE_ZSTD); }
 
+    constexpr int midpoint = 50;
+    constexpr float half_range = .02f;
+
+    float proportion(int size, float low, float high)
+    {
+        if (size <= midpoint)
+            return low + (1 - low) * (size * half_range);
+
+        return 1 + (high - 1) * ((size - midpoint) * half_range);
+    }
+
+    void fit_head(Transform3D& neck, int size, int length, const Transform3D* rest)
+    {
+        const float width = proportion(size, .95f, 1.14f);
+        const float height = width * proportion(length, .90f, 1.10f);
+        neck.basis = neck.basis.scaled_local(Vector3(width, height, width));
+        if (rest)
+            neck = aa::compose(neck, rest->affine_inverse());
+    }
+
+    void fit_waist(int figure, int size, Vector3& scale)
+    {
+        constexpr float low[] = { .85f, .8f, .75f };
+        constexpr float high[] = { 1.2f, 1.18f, 1.1f };
+        size = std::clamp(size, 0, 100);
+        scale = Vector3(proportion(size, low[figure], high[figure]), 1, proportion(size, .75f, figure == 0 ? 1.1f : 1.f));
+    }
+
+    void fit_ribbons(int figure, int size, int height, Basis* rotations)
+    {
+        constexpr float small[] = { 33, 33, 45 };
+        constexpr float large[] = { -33, -33, -20 };
+        constexpr float alternate_small[] = { 25, 25, 22 };
+        constexpr float alternate_large[] = { -30, -25, -30 };
+        constexpr float lift[] = { -20, -10, -20 };
+        const float fraction = std::abs(size - midpoint) * half_range;
+        const float raised = std::max(0, height - midpoint) * half_range;
+        const float regular = (size > midpoint ? large : small)[figure] * fraction;
+        const float alternate = (size > midpoint ? alternate_large : alternate_small)[figure] * fraction + lift[figure] * raised;
+        rotations[0] = Basis(Vector3(1, 0, 0), Math::deg_to_rad(regular));
+        rotations[1] = Basis(Vector3(1, 0, 0), Math::deg_to_rad(alternate));
+    }
+
+    void fit_chest(Transform3D& first, const Transform3D& last, int size)
+    {
+        const int offset = size > midpoint ? midpoint : 0;
+        first = first.interpolate_with(last, (std::min(size, 100) - offset) * half_range);
+    }
+
+    struct SkinBind
+    {
+        Transform3D bind, modifier, open, closed;
+        int joint, modified, has_open, has_closed;
+    };
+
+    static_assert(sizeof(SkinBind) == 208);
+
+    void bind_skin(uint64_t id, SkinBind* bindings, int count)
+    {
+        auto* skin = id ? ObjectDB::get_instance<Skin>(ObjectID(id)) : nullptr;
+        int next = 0;
+        if (skin)
+        {
+            next = skin->get_bind_count();
+            int end = next;
+            for (int i = 0; i < count; ++i)
+                end += bindings[i].joint >= 0;
+            if (end != next)
+                skin->set_bind_count(end);
+        }
+
+        for (int i = 0; i < count; ++i)
+        {
+            auto& bone = bindings[i];
+            const auto bind = bone.modified ? aa::compose(bone.bind, bone.modifier) : bone.bind;
+            if (bone.has_open)
+                bone.open = aa::compose(bone.open, bind);
+            if (bone.has_closed)
+                bone.closed = aa::compose(bone.closed, bind);
+            if (skin && bone.joint >= 0)
+            {
+                skin->set_bind_bone(next, bone.joint);
+                skin->set_bind_pose(next, bind);
+                ++next;
+            }
+        }
+    }
+
+    struct SliderTransform
+    {
+        Vector3 scale, rotation, translation;
+    };
+
+    enum class SliderOperation : int { add = 0, multiply = 1, divide = 2 };
+
+    struct SliderPreview
+    {
+        SliderTransform baseline, factors, delta;
+        Basis offset;
+        int frame;
+    };
+
+    struct SliderResult
+    {
+        Transform3D modifier;
+        Vector3 translation;
+    };
+
+    static_assert(sizeof(SliderTransform) == 36 && sizeof(SliderPreview) == 148 && sizeof(SliderResult) == 60);
+
+    Vector3 replace_zero(Vector3 axes, float fallback)
+    {
+        for (int i = 0; i < 3; ++i)
+            if (axes[i] == 0)
+                axes[i] = fallback;
+
+        return axes;
+    }
+
+    int adjust_slider(SliderTransform& target, const SliderTransform& change, SliderOperation operation)
+    {
+        switch (operation)
+        {
+            case SliderOperation::add:
+                target.scale += change.scale;
+                target.translation += change.translation;
+                break;
+            case SliderOperation::multiply:
+                target.scale *= replace_zero(change.scale, 1);
+                target.translation *= replace_zero(change.translation, 1);
+                break;
+            case SliderOperation::divide:
+                target.scale /= replace_zero(change.scale, 1);
+                target.translation /= replace_zero(change.translation, 1);
+                break;
+            default:
+                return 0;
+        }
+
+        target.rotation += change.rotation;
+        return 1;
+    }
+
+    void compose_slider(const SliderTransform& slider, int frame, Transform3D& transform)
+    {
+        constexpr float minimum_frame_scale = .0001f;
+        const auto scale = frame ? replace_zero(slider.scale, minimum_frame_scale) : slider.scale;
+        transform = Transform3D(Basis::from_euler(slider.rotation).scaled_local(scale), slider.translation);
+    }
+
+    void preview_slider(const SliderPreview& input, SliderResult& result)
+    {
+        const auto translation = input.delta.translation * input.factors.translation;
+        const SliderTransform slider{ input.baseline.scale + input.delta.scale * input.factors.scale, input.baseline.rotation + input.delta.rotation, input.baseline.translation + translation };
+        compose_slider(slider, input.frame, result.modifier);
+        result.translation = input.frame ? Vector3() : input.offset.xform(translation);
+    }
+
+    struct RestBind
+    {
+        Transform3D pose;
+        int joint;
+    };
+
+    static_assert(sizeof(RestBind) == 52);
+
+    void bind_rest(uint64_t id, const RestBind* bindings, int count)
+    {
+        auto* skin = ObjectDB::get_instance<Skin>(ObjectID(id));
+        if (!skin || !count)
+            return;
+
+        const int first = skin->get_bind_count();
+        skin->set_bind_count(first + count);
+        for (int i = 0; i < count; ++i)
+        {
+            skin->set_bind_bone(first + i, bindings[i].joint);
+            skin->set_bind_pose(first + i, bindings[i].pose);
+        }
+    }
+
+    void inverse_frame(Transform3D& frame)
+    {
+        frame = frame.affine_inverse();
+    }
+
+    void place_attachment(uint64_t id, const Transform3D& delta, const Transform3D* offset)
+    {
+        if (auto* node = ObjectDB::get_instance<Node3D>(ObjectID(id)))
+            node->set_transform(offset ? aa::compose(delta, *offset) : delta);
+    }
+
     struct Api
     {
         decltype(&bind_motion) bind = bind_motion;
@@ -545,6 +877,22 @@ namespace
         decltype(&submit_indexed) indexed = submit_indexed;
         decltype(&move_head) head = move_head;
         decltype(&adjust_photo) photo = adjust_photo;
+        decltype(&resolve_frame) resolve_pose = resolve_frame;
+        decltype(&head_delta) head_transform = head_delta;
+        decltype(&rotate_photo) rotate_joint = rotate_photo;
+        decltype(&initial_pose) initial = initial_pose;
+        decltype(&fit_head) head_fit = fit_head;
+        decltype(&fit_waist) waist_fit = fit_waist;
+        decltype(&fit_ribbons) ribbon_fit = fit_ribbons;
+        decltype(&fit_chest) chest_fit = fit_chest;
+        decltype(&bind_skin) skin = bind_skin;
+        decltype(&inverse_frame) inverse = inverse_frame;
+        decltype(&place_attachment) place = place_attachment;
+        decltype(&bind_rest) rest = bind_rest;
+        decltype(&adjust_slider) adjust = adjust_slider;
+        decltype(&compose_slider) compose_srt = compose_slider;
+        decltype(&preview_slider) preview_srt = preview_slider;
+        decltype(&aa::read_opus) opus = aa::read_opus;
     };
 
     const Api api;
@@ -562,7 +910,7 @@ class AARemakeAnimation : public Object
 
         int64_t get_api(int64_t version) const
         {
-            constexpr int64_t api_version = 19;
+            constexpr int64_t api_version = 34;
             return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
         }
 };
@@ -575,6 +923,7 @@ void initialize_aareborn_module(ModuleInitializationLevel level)
         return;
 
     GDREGISTER_INTERNAL_CLASS(AACharacterRig);
+    aa::register_prop_collision();
     GDREGISTER_INTERNAL_CLASS(AARemakeAnimation);
     aa::jobs = new aa::job_queue;
     runtime = memnew(AARemakeAnimation);

@@ -122,22 +122,25 @@ public partial class EncounterScreen
         return true;
     }
 
-    private void AddCameraMarker()
-    {
-        _cameraMarker = new TextureRect { Name = "CameraFocus", Texture = CharacterPreview.LoadCameraCenter(), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
-        AddChild(_cameraMarker);
-        RefreshCameraMarker();
-    }
-
     private void RefreshCameraMarker()
     {
-        if (_cameraMarker is not { } marker)
+        if (!_cameraMarkerActive || !GameSettings.Instance.GetValue("system", "show_focus_point").AsBool())
+        {
+            _cameraMarker?.Hide();
+
             return;
+        }
+
+        if (_cameraMarker is null)
+        {
+            _cameraMarker = new TextureRect { Name = "CameraFocus", Texture = CharacterPreview.LoadCameraCenter(), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+            AddChild(_cameraMarker);
+        }
 
         float halfFov = Mathf.DegToRad(_cameraPose.Fov) * 0.5f;
         float diameter = Size.Y / (Mathf.Tan(halfFov) * _cameraPose.Dolly);
-        marker.Size = new Vector2(diameter, diameter);
-        marker.Position = (Size - marker.Size) * 0.5f;
-        marker.Visible = _cameraMarkerActive && GameSettings.Instance.GetValue("system", "show_focus_point").AsBool();
+        _cameraMarker.Size = new Vector2(diameter, diameter);
+        _cameraMarker.Position = (Size - _cameraMarker.Size) * 0.5f;
+        _cameraMarker.Show();
     }
 }

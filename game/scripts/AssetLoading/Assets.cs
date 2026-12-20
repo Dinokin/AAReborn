@@ -136,7 +136,9 @@ public partial class Assets : Node
                 "e_back_01.bmp" => "MP44_00.bmp",
                 _ => throw new ArgumentOutOfRangeException(nameof(name))
             };
+
             using Image? image = DecodeTextureImage(installation.Read(OriginalCampusRooms.Artwork, bedroom), bedroom);
+
             if (image is null)
                 return DecodeTexture(installation.ReadPackedMember(editorPack, name), name);
 
@@ -150,10 +152,7 @@ public partial class Assets : Node
     {
         return GetAsset(_textures, $"map/{name}", Load);
 
-        Texture2D? Load(Installation installation)
-        {
-            return DecodeTexture(installation.ReadOverride(UiPack, name), name);
-        }
+        Texture2D? Load(Installation installation) => DecodeTexture(installation.ReadOverride(UiPack, name), name);
     }
 
     internal Texture2D? Texture(string pack, string name) => Texture(pack, name, _textures);
@@ -243,6 +242,8 @@ public partial class Assets : Node
     }
 
     internal byte[]? ReadMember(string pack, string name) => ReadMember(pack, name, false);
+
+    internal byte[]? ReadSharedMotion(string pack, string name) => ReportIfMissing(_installation?.ReadAsset(pack, name, true).Bytes, name, pack);
 
     internal byte[]? ReadOptionalMember(string pack, string name) => ReadMember(pack, name, true);
 
@@ -749,13 +750,13 @@ public partial class Assets : Node
 
         private byte[]? ReadSubtitleFile(string path) => ReadLoose(path, Array.MaxLength);
 
-        private byte[]? ReadLooseMember(string pack, string member)
+        private byte[]? ReadLooseMember(string pack, string member, bool shareBytes = false)
         {
             if (!IsLeaf(pack) || !IsLeaf(member))
                 throw new ArgumentException("Invalid AA2 archive or member name.");
 
             var unpackedPath = $"{pack}/{member}";
-            byte[]? bytes = ReadDataFile(unpackedPath);
+            byte[]? bytes = ReadDataFile(unpackedPath, shareBytes);
 
             if (bytes is not null)
                 return bytes;
@@ -764,26 +765,20 @@ public partial class Assets : Node
             {
                 string? resolved = ResolveLoosePath(directory, unpackedPath);
 
-                if (resolved is not null && ReadLoose(resolved) is { } shadowed)
+                if (resolved is not null && ReadLoose(resolved, shareBytes: shareBytes) is { } shadowed)
                     return shadowed;
             }
 
             return null;
         }
 
-        internal byte[]? ReadOverride(string pack, string member)
-        {
-            return ReadLooseMember(pack, member) ?? (_packed.HasBackgroundOverride(pack, member) ? _packed.Read(pack, member) : null);
-        }
+        internal byte[]? ReadOverride(string pack, string member) => ReadLooseMember(pack, member) ?? (_packed.HasBackgroundOverride(pack, member) ? _packed.Read(pack, member) : null);
 
-        public byte[]? Read(string pack, string member)
-        {
-            return ReadAsset(pack, member).Bytes;
-        }
+        public byte[]? Read(string pack, string member) => ReadAsset(pack, member).Bytes;
 
-        internal AssetMember ReadAsset(string pack, string member)
+        internal AssetMember ReadAsset(string pack, string member, bool shareBytes = false)
         {
-            if (ReadLooseMember(pack, member) is { } loose)
+            if (ReadLooseMember(pack, member, shareBytes) is { } loose)
                 return new AssetMember(loose);
 
             if (pack == OriginalCampusRooms.Artwork && !_packed.HasBackgroundOverride(pack, member))
@@ -799,14 +794,14 @@ public partial class Assets : Node
                     var bundled = $"res://game/textures/backgrounds/{file}";
 
                     if (FileAccess.FileExists(bundled))
-                        return new AssetMember(FileAccess.GetFileAsBytes(bundled), Bundled: true);
+                        return new AssetMember(FileAccess.GetFileAsBytes(bundled), true);
                 }
             }
 
-            return new AssetMember(ReadPackedMember(pack, member));
+            return new AssetMember(ReadPackedMember(pack, member, shareBytes));
         }
 
-        public byte[]? ReadPackedMember(string pack, string member) => _packed.Read(pack, member) ?? _retail.Read(pack, member);
+        public byte[]? ReadPackedMember(string pack, string member, bool shareBytes = false) => _packed.Read(pack, member, shareBytes) ?? _retail.Read(pack, member);
 
         private static bool IsLeaf(string name) => name.Length > 0 && name is not ("." or "..") && name.AsSpan().IndexOfAny('/', '\\', ':') < 0;
 
@@ -930,7 +925,7 @@ public partial class Assets : Node
             return ids.ToArray();
         }
 
-        internal byte[]? ReadLoose(string path, int maximumBytes = MaximumLooseBytes)
+        internal byte[]? ReadLoose(string path, int maximumBytes = MaximumLooseBytes, bool shareBytes = false)
         {
             if (!Files.FileExists(path))
                 return null;
@@ -962,11 +957,11 @@ public partial class Assets : Node
             // Android document listings can keep an old timestamp. Use the opened file for revision checks.
             var key = new AssetByteCache.Key(AssetByteCache.Source.LooseFile, OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path);
 
-            return Cache.Read(key, (int)length, ReadBytes, modified.Ticks);
+            return shareBytes ? Cache.ReadShared(key, (int)length, ReadBytes, modified.Ticks) : Cache.Read(key, (int)length, ReadBytes, modified.Ticks);
 
             byte[] ReadBytes()
             {
-                var bytes = new byte[(int)length];
+                byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
                 stream.ReadExactly(bytes);
 
                 return bytes;

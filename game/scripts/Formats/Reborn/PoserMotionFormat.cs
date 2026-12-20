@@ -1,4 +1,5 @@
 ﻿using System.Buffers.Binary;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -18,7 +19,7 @@ internal static class PoserMotionFormat
         try
         {
             int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(12));
-            using JsonDocument document = JsonDocument.Parse(bytes.AsMemory(JsonStart, length));
+            using var document = JsonDocument.Parse(bytes.AsMemory(JsonStart, length));
             JsonElement root = document.RootElement;
             int start = checked(JsonStart + length + ChunkHeader);
             using var binary = new MemoryStream();
@@ -33,8 +34,10 @@ internal static class PoserMotionFormat
                 var joint = new JsonObject();
 
                 foreach (JsonProperty field in node.EnumerateObject())
+                {
                     if (field.Name is "name" or "children" or "translation" or "rotation" or "scale" or "matrix")
                         joint.Add(field.Name, JsonSerializer.SerializeToNode(field.Value));
+                }
 
                 nodes.Add(joint);
             }
@@ -48,11 +51,7 @@ internal static class PoserMotionFormat
 
                 foreach (JsonElement sampler in animation.GetProperty("samplers").EnumerateArray())
                 {
-                    var curve = new JsonObject
-                    {
-                        ["input"] = CopyAccessor(sampler.GetProperty("input").GetInt32()),
-                        ["output"] = CopyAccessor(sampler.GetProperty("output").GetInt32())
-                    };
+                    var curve = new JsonObject { ["input"] = CopyAccessor(sampler.GetProperty("input").GetInt32()), ["output"] = CopyAccessor(sampler.GetProperty("output").GetInt32()) };
 
                     if (sampler.TryGetProperty("interpolation", out JsonElement mode))
                         curve["interpolation"] = mode.GetString();
@@ -60,23 +59,10 @@ internal static class PoserMotionFormat
                     samplers.Add(curve);
                 }
 
-                animations[packed] = new JsonObject
-                {
-                    ["name"] = animation.TryGetProperty("name", out JsonElement name) ? name.GetString() : $"Take {original + 1}",
-                    ["channels"] = JsonSerializer.SerializeToNode(animation.GetProperty("channels")),
-                    ["samplers"] = samplers
-                };
+                animations[packed] = new JsonObject { ["name"] = animation.TryGetProperty("name", out JsonElement name) ? name.GetString() : $"Take {original + 1}", ["channels"] = JsonSerializer.SerializeToNode(animation.GetProperty("channels")), ["samplers"] = samplers };
             }
 
-            var motion = new JsonObject
-            {
-                ["asset"] = new JsonObject { ["version"] = "2.0" },
-                ["nodes"] = nodes,
-                ["animations"] = new JsonArray(animations),
-                ["accessors"] = accessors,
-                ["bufferViews"] = views,
-                ["buffers"] = new JsonArray(new JsonObject { ["byteLength"] = binary.Length })
-            };
+            var motion = new JsonObject { ["asset"] = new JsonObject { ["version"] = "2.0" }, ["nodes"] = nodes, ["animations"] = new JsonArray(animations), ["accessors"] = accessors, ["bufferViews"] = views, ["buffers"] = new JsonArray(new JsonObject { ["byteLength"] = binary.Length }) };
 
             const string vrma = "VRMC_vrm_animation";
 
@@ -97,13 +83,16 @@ internal static class PoserMotionFormat
                 JsonElement view = root.GetProperty("bufferViews")[accessor.GetProperty("bufferView").GetInt32()];
                 int count = accessor.GetProperty("count").GetInt32();
                 string? type = accessor.GetProperty("type").GetString();
-                int width = sizeof(float) * type switch
-                {
-                    "SCALAR" => 1,
-                    "VEC3" => 3,
-                    "VEC4" => 4,
-                    _ => throw new InvalidDataException("Unsupported motion accessor.")
-                };
+
+                int width = sizeof(float) *
+                    type switch
+                    {
+                        "SCALAR" => 1,
+                        "VEC3" => 3,
+                        "VEC4" => 4,
+                        _ => throw new InvalidDataException("Unsupported motion accessor.")
+                    };
+
                 int stride = view.TryGetProperty("byteStride", out JsonElement step) ? step.GetInt32() : width;
                 const int floatComponent = 5126;
 
@@ -125,14 +114,10 @@ internal static class PoserMotionFormat
                 views.Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = binary.Position, ["byteLength"] = count * width });
 
                 if (stride == width)
-                {
                     binary.Write(samples);
-                }
                 else
-                {
-                    for (int i = 0; i < count; i++)
+                    for (var i = 0; i < count; i++)
                         binary.Write(samples.Slice(i * stride, width));
-                }
 
                 return mapped;
             }
@@ -143,18 +128,15 @@ internal static class PoserMotionFormat
         }
     }
 
-    private static int Offset(JsonElement element)
-    {
-        return element.TryGetProperty("byteOffset", out JsonElement offset) ? offset.GetInt32() : 0;
-    }
+    private static int Offset(JsonElement element) => element.TryGetProperty("byteOffset", out JsonElement offset) ? offset.GetInt32() : 0;
 
     private static MemoryStream Write(JsonObject motion, MemoryStream binary)
     {
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(motion);
-        int padding = (-json.Length) & 3;
+        int padding = -json.Length & 3;
         int total = checked(JsonStart + json.Length + padding + ChunkHeader + (int)binary.Length);
         var output = new MemoryStream(total);
-        using var writer = new BinaryWriter(output, System.Text.Encoding.UTF8, true);
+        using var writer = new BinaryWriter(output, Encoding.UTF8, true);
         writer.Write("glTF"u8);
         writer.Write(2);
         writer.Write(total);

@@ -197,6 +197,7 @@ public partial class PoserScreen
                 var collision = new CheckButton { Text = "Animated collision", ButtonPressed = item.AnimatedCollision, TooltipText = "Follow moving meshes and bones during playback. Detailed meshes can slow down physics." };
                 collision.Toggled += SetAnimatedCollision;
                 _properties.AddChild(collision);
+
                 if (entry.Visual is not null && PoserObjectLoader.MaterialNotice(entry.Visual) is { Length: > 0 } notice)
                     Wrapped(notice);
 
@@ -252,6 +253,7 @@ public partial class PoserScreen
         var title = new HBoxContainer();
         fields.AddChild(title);
         title.AddChild(new Label { Text = field.ToString(), SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
         PropertyKey(title, field switch
         {
             TransformField.Position => SequenceChannel.Position,
@@ -259,6 +261,7 @@ public partial class PoserScreen
             TransformField.Scale => SequenceChannel.Scale,
             _ => throw new ArgumentOutOfRangeException(nameof(field))
         });
+
         var row = new HBoxContainer();
         fields.AddChild(row);
 

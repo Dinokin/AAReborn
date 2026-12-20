@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Models;
 using Godot;
 
@@ -104,54 +105,9 @@ internal static class CharacterPose
         if (!float.IsFinite(sampleFrame) || sampleFrame < 0)
             return null;
 
-        var boneTransforms = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
+        Track[] tracks = ReadTracks(animationBytes, 0, "Invalid character pose track count.").ToArray();
 
-        foreach (Track track in ReadTracks(animationBytes, 0, "Invalid character pose track count."))
-            SampleTrack(animationBytes, track, sampleFrame, boneTransforms);
-
-        return boneTransforms;
-    }
-
-    private static void SampleTrack(byte[] animationBytes, Track track, float sampleFrame, Dictionary<string, Transform3D> boneTransforms)
-    {
-        int previousFrame = -1;
-
-        for (var index = 0; index < track.KeyCount; index++)
-        {
-            Span<byte> keyBytes = animationBytes.AsSpan(track.KeyOffset(index));
-            int frame = ReadKeyFrame(keyBytes);
-
-            if (frame < sampleFrame)
-            {
-                previousFrame = frame;
-
-                continue;
-            }
-
-            Transform3D transform = ReadKeyTransform(keyBytes);
-
-            if (previousFrame >= 0)
-            {
-                Transform3D previous = ReadKeyTransform(animationBytes.AsSpan(track.KeyOffset(index - 1)));
-                float progress = (sampleFrame - previousFrame) / (frame - previousFrame);
-                transform = previous.InterpolateWith(transform, progress);
-            }
-
-            boneTransforms[track.Name] = transform;
-
-            return;
-        }
-
-        if (previousFrame >= 0)
-            boneTransforms.TryAdd(track.Name, ReadKeyTransform(animationBytes.AsSpan(track.KeyOffset(track.KeyCount - 1))));
-    }
-
-    private static Transform3D ReadKeyTransform(ReadOnlySpan<byte> bytes)
-    {
-        QuaternionKey key = ReadQuaternionKey(bytes);
-        Basis basis = new Basis(key.Rotation.Normalized()) * Basis.FromScale(key.Scale);
-
-        return new Transform3D(basis, key.Position);
+        return NativeAnimation.InitialPose(animationBytes, tracks, sampleFrame);
     }
 
     internal static bool IsAnimationOnly(byte[] animationBytes) => animationBytes.Length >= MinimumAnimationBytes + ClipCount * ClipSize && animationBytes.AsSpan().StartsWith("\x03\0\0\0\0\0\0\0\0\x01"u8);

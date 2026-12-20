@@ -150,10 +150,6 @@ public partial class PoserScreen
             }
         }
 
-        bool hasSky = stageEnvironment.Sky is not null;
-        stageEnvironment.BackgroundMode = hasSky ? Environment.BGMode.Sky : Environment.BGMode.Color;
-        stageEnvironment.BackgroundEnergyMultiplier = hasSky ? settings.Brightness : 1f;
-        stageEnvironment.SkyRotation = new Vector3(0, Mathf.DegToRad(settings.RotationDegrees), 0);
         ApplySkyLighting(settings, stageEnvironment, skyChanged);
         _environment = settings;
         _previewPending = true;

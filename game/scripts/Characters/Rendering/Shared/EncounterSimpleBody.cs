@@ -84,12 +84,6 @@ internal static class EncounterSimpleBody
         }
     }
 
-    internal static void SetSurfaceOpacity(MeshInstance3D mesh, int surface, float opacity)
-    {
-        if (SimpleMaterial(mesh, surface) is { } simple)
-            simple.SetShaderParameter("material_alpha", opacity);
-    }
-
     private static ShaderMaterial? SimpleMaterial(MeshInstance3D mesh, int surface) => mesh.GetSurfaceOverrideMaterial(surface) is ShaderMaterial { Shader.ResourcePath: ShaderPath } simple ? simple : null;
 
     private static Material? SavedMaterial(GodotObject owner, string key) => owner.HasMeta(key) ? owner.GetMeta(key).As<Material>() : null;

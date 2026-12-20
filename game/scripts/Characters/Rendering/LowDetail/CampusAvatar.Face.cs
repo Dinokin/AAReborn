@@ -72,16 +72,8 @@ public partial class CampusAvatar
         XxSurface surface = surfaces[indices.Surface];
         var vertices = (XxVertex[])surface.Vertices.Clone();
 
-        for (var mapping = 0; mapping < indices.Mesh.Length; mapping++)
-        {
-            int vertex = indices.Mesh[mapping];
-            int morph = indices.Morph[mapping];
-
-            if (vertex >= vertices.Length || morph >= key.VertexCount)
-                continue;
-
-            vertices[vertex] = vertices[vertex] with { Position = XaAppearance.ReadMorphVector(reader, key, morph, false), Normal = surface.MorphNormals ? XaAppearance.ReadMorphVector(reader, key, morph, true) : vertices[vertex].Normal };
-        }
+        var sample = new NativeFace.MorphVectors(reader, key);
+        NativeFace.WriteVertices(vertices, new NativeFace.VertexMap(indices.Mesh, indices.Morph, surface.MorphNormals, 0), sample, sample);
 
         surfaces[indices.Surface] = surface with { Vertices = vertices };
 

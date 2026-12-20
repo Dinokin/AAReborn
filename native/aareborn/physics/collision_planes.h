@@ -61,13 +61,28 @@ namespace
                 directions local {local_axis(point, 0), local_axis(point, 1), local_axis(point, 2)};
                 directions upper {local.x, difference(local.y, splat(top)), local.z};
                 directions lower {local.x, difference(local.y, splat(bottom)), local.z};
-                auto upper_length = square_root(dot(upper, upper));
-                auto lower_length = square_root(dot(lower, lower));
-                auto slope = splat(sine);
-                auto on_top = greater_equal(upper.y, product_of(slope, upper_length));
-                auto on_bottom = less_equal(lower.y, product_of(slope, lower_length));
-                auto on_cap = either(on_top, on_bottom);
-                auto cap_length = select(on_top, upper_length, lower_length);
+                lane on_top, on_cap, cap_length;
+                if (sine == 0)
+                {
+                    // Equal radii make the cap tests independent of distance.
+                    on_top = greater_equal(upper.y, zero);
+                    on_cap = either(on_top, less_equal(lower.y, zero));
+                    directions cap {local.x, select(on_top, upper.y, lower.y), local.z};
+                    cap_length = square_root(dot(cap, cap));
+                }
+                else
+                {
+                    auto slope = splat(sine);
+                    cap_length = square_root(dot(upper, upper));
+                    on_top = greater_equal(upper.y, product_of(slope, cap_length));
+                    on_cap = on_top;
+                    if (!all_lanes(on_top))
+                    {
+                        auto lower_length = square_root(dot(lower, lower));
+                        on_cap = either(on_top, less_equal(lower.y, product_of(slope, lower_length)));
+                        cap_length = select(on_top, cap_length, lower_length);
+                    }
+                }
                 auto at_center = equal(cap_length, zero);
                 auto cap_y = select(at_center, select(on_top, one, splat(-1.0f)), select(on_top, upper.y, lower.y));
                 directions normal {select(at_center, zero, local.x), cap_y, select(at_center, zero, local.z)};
@@ -113,6 +128,9 @@ namespace
                         auto next = frames[index].evaluate(point);
                         // Equal penetration keeps the first collider in Jolt's traversal order.
                         auto closer = greater(next.penetration, best.penetration);
+                        if (!any_lane(closer))
+                            continue;
+
                         best.normal.x = select(closer, next.normal.x, best.normal.x);
                         best.normal.y = select(closer, next.normal.y, best.normal.y);
                         best.normal.z = select(closer, next.normal.z, best.normal.z);

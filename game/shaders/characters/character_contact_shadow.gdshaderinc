@@ -64,12 +64,13 @@ vec4 character_shadow_offsets(vec2 jitter_uv, int layer) {
 	return textureLod(character_shadow_jitter, vec3(jitter_uv, jitter_layer), 0.0) * CONTACT_SHADOW_JITTER_DIAMETER - 1.0;
 }
 
-float character_shadow_filtered_tap(vec2 uv, float depth_limit) {
-	if (!(all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))))
-		return 0.0;
+float character_shadow_filtered_tap(vec2 uv, float depth_limit, bool interior) {
 	vec2 packed_depth = textureLod(character_shadow_map, uv, 0.0).rg;
 	float blocker = packed_depth.r + packed_depth.g / CONTACT_SHADOW_DEPTH_PACK_SCALE;
-	return float(blocker < depth_limit);
+	if (interior)
+		return float(blocker < depth_limit);
+
+	return float(blocker < depth_limit && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))));
 }
 
 vec2 character_shadow_contour_extension(vec3 normal) {
@@ -84,27 +85,36 @@ vec2 character_shadow_contour_extension(vec3 normal) {
 	return max(vec2(alignment, -alignment), vec2(0.0)) * (sign(filtered_shadow_radius) * extension * grazing);
 }
 
-float character_shadow_filtered_pair(vec3 center, vec2 radii, vec2 jitter_uv, int layer) {
+float character_shadow_filtered_pair(vec3 center, vec2 radii, vec2 jitter_uv, int layer, bool interior) {
 	vec4 offset = character_shadow_offsets(jitter_uv, layer) * radii.xyxy;
-	return character_shadow_filtered_tap(center.xy + offset.xy, center.z) + character_shadow_filtered_tap(center.xy + offset.zw, center.z);
+	return character_shadow_filtered_tap(center.xy + offset.xy, center.z, interior) + character_shadow_filtered_tap(center.xy + offset.zw, center.z, interior);
 }
 
-float character_shadow_filtered(vec3 center, vec2 jitter_uv, vec2 contour_extension) {
-	if (filtered_shadow_radius == 0.0)
-		return character_shadow_filtered_tap(center.xy, center.z);
-
-	vec2 radii = vec2(filtered_shadow_radius) + contour_extension;
+float character_shadow_kernel(vec3 center, vec2 radii, vec2 jitter_uv, bool interior) {
 	float occlusion = 0.0;
 	// Group independent reads so the GPU can fetch eight samples before testing coverage.
 	for (int i = 0; i < CONTACT_SHADOW_KERNEL_ITERATIONS; i += CONTACT_SHADOW_EARLY_PAIRS) {
-		occlusion += character_shadow_filtered_pair(center, radii, jitter_uv, i)
-			+ character_shadow_filtered_pair(center, radii, jitter_uv, i + 1)
-			+ character_shadow_filtered_pair(center, radii, jitter_uv, i + 2)
-			+ character_shadow_filtered_pair(center, radii, jitter_uv, i + 3);
+		occlusion += character_shadow_filtered_pair(center, radii, jitter_uv, i, interior)
+			+ character_shadow_filtered_pair(center, radii, jitter_uv, i + 1, interior)
+			+ character_shadow_filtered_pair(center, radii, jitter_uv, i + 2, interior)
+			+ character_shadow_filtered_pair(center, radii, jitter_uv, i + 3, interior);
 		if (i == 0 && (occlusion == 0.0 || occlusion == CONTACT_SHADOW_EARLY_TAPS))
 			return occlusion / CONTACT_SHADOW_EARLY_TAPS;
 	}
 	return occlusion / CONTACT_SHADOW_TOTAL_TAPS;
+}
+
+float character_shadow_filtered(vec3 center, vec2 jitter_uv, vec2 contour_extension) {
+	if (filtered_shadow_radius == 0.0)
+		return character_shadow_filtered_tap(center.xy, center.z, false);
+
+	// The normalized jitter volume limits both offsets to [-1, 1].
+	vec2 radii = vec2(filtered_shadow_radius) + contour_extension;
+	vec2 extent = abs(radii);
+	if (all(greaterThanEqual(center.xy - extent, vec2(0.0))) && all(lessThan(center.xy + extent, vec2(1.0))))
+		return character_shadow_kernel(center, radii, jitter_uv, true);
+
+	return character_shadow_kernel(center, radii, jitter_uv, false);
 }
 
 struct CharacterShadowReceiver {

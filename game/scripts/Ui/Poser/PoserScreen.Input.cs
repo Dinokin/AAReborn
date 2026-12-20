@@ -39,10 +39,7 @@ public partial class PoserScreen
         bool twinkling = _environment.Sky == PoserSkyKind.Night && _environment.StarTwinkle > 0;
 
         if (twinkling)
-        {
-            _starPhase += delta;
-            RenderingServer.GlobalShaderParameterSet(StarPhase, (float)_starPhase);
-        }
+            NativeSequence.AdvanceStars(ref _starPhase, delta);
 
         if ((_playing || twinkling) && _previewImage is not null)
         {

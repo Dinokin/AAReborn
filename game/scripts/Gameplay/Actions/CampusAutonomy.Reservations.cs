@@ -1,14 +1,16 @@
-using AAReborn.Characters.Rendering.LowDetail;
+﻿using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Actions;
 
-internal sealed record CampusConversationReservation(int Partner, int Action, int? OtherSeat, IEnumerable<int> Participants)
+internal readonly record struct CampusConversationReservation(int Partner, int Action, int? OtherSeat, int? AdditionalParticipant)
 {
     internal CampusManualIntervention? Intervention { get; init; }
+
+    internal bool Includes(int seat) => Partner == seat || AdditionalParticipant == seat;
 }
 
-internal sealed record CampusManualReservations
+internal readonly record struct CampusManualReservations
 {
     internal CampusConversationReservation? Conversation { get; init; }
 
@@ -31,13 +33,9 @@ internal sealed partial class CampusAutonomy
 {
     private readonly HashSet<int> _manualInteractionSeats = [];
 
-    internal void SetManualInteractionSeats(IEnumerable<int> seats)
-    {
-        _manualInteractionSeats.Clear();
-        _manualInteractionSeats.UnionWith(seats.Where(_class.Roster.ContainsKey));
-    }
+    private readonly HashSet<int> _reservedActors = [];
 
-    internal HashSet<int> UpdateManualReservations(CampusManualReservations reservations)
+    internal HashSet<int> UpdateManualReservations(in CampusManualReservations reservations)
     {
         int player = _class.PlayerSeat;
 
@@ -76,53 +74,58 @@ internal sealed partial class CampusAutonomy
             ClearManualAiContext();
         }
 
-        var seats = ManualInteractionSeats(reservations, player).ToHashSet();
-        SetManualInteractionSeats(seats);
+        _reservedActors.Clear();
 
-        return seats;
-    }
-
-    private IEnumerable<int> ManualInteractionSeats(CampusManualReservations reservations, int player)
-    {
-        if (reservations.Conversation is { } conversation)
+        if (reservations.Conversation is { } talk)
         {
-            yield return player;
+            _reservedActors.Add(player);
+            _reservedActors.Add(talk.Partner);
 
-            foreach (int seat in conversation.Participants)
-                yield return seat;
+            if (talk.AdditionalParticipant is { } participant)
+                _reservedActors.Add(participant);
         }
 
         if (reservations.IncomingGroup is { } group)
         {
-            yield return player;
-            yield return group.Initiator;
+            _reservedActors.Add(player);
+            _reservedActors.Add(group.Initiator);
 
             foreach (int seat in group.Participants)
-                yield return seat;
+                _reservedActors.Add(seat);
         }
 
-        if (reservations.Fight is { InProgress: true } fight)
+        if (reservations.Fight is { InProgress: true } activeFight)
         {
-            yield return fight.Outcome.InitiatorSeat;
-            yield return fight.Outcome.RecipientSeat;
+            _reservedActors.Add(activeFight.Outcome.InitiatorSeat);
+            _reservedActors.Add(activeFight.Outcome.RecipientSeat);
         }
 
         if (reservations.GesturePartner is { } partner)
         {
-            yield return player;
-            yield return partner;
+            _reservedActors.Add(player);
+            _reservedActors.Add(partner);
         }
 
         if (reservations.Outing is { } outing)
         {
-            yield return outing.Initiator;
+            _reservedActors.Add(outing.Initiator);
 
             foreach (int seat in outing.Participants)
-                yield return seat;
+                _reservedActors.Add(seat);
         }
 
         if ((reservations.PlayerBusy && !ManualPlayerFollowingActivity) || reservations.Dismissing)
-            yield return player;
+            _reservedActors.Add(player);
+
+        _manualInteractionSeats.Clear();
+
+        foreach (int seat in _reservedActors)
+        {
+            if (_class.Roster.ContainsKey(seat))
+                _manualInteractionSeats.Add(seat);
+        }
+
+        return _reservedActors;
     }
 
     private bool IsApproachingManualIntervention(Routine routine) => routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Stage != RoutineStage.PlayerPrompt && routine.Plan.TargetSeat is { } selected && routine.Plan.AboutSeat is { } aboutSeat && (IsManualPlayer(selected) || IsManualPlayer(aboutSeat));

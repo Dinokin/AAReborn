@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using AAReborn.Characters.Rendering.Shared;
 
 namespace AAReborn.Poser;
 
@@ -72,10 +73,7 @@ internal enum SequenceChannel : byte
 
 internal static class SequenceChannels
 {
-    internal static bool IsSky(this SequenceChannel channel)
-    {
-        return channel is SequenceChannel.Sky or (>= SequenceChannel.Backdrop and <= SequenceChannel.MoonStrength);
-    }
+    internal static bool IsSky(this SequenceChannel channel) => channel is SequenceChannel.Sky or >= SequenceChannel.Backdrop and <= SequenceChannel.MoonStrength;
 }
 
 internal enum JointBlend : byte
@@ -110,20 +108,11 @@ internal sealed record SequenceClip(Guid Role, string Source, int Take, double S
     internal bool Repeat { get; init; }
     internal MotionChannels Channels { get; init; } = MotionChannels.All;
 
-    internal bool Contains(double seconds, bool final)
-    {
-        double remaining = Start + Length - seconds;
+    internal NativeSequence.Timing Timing => new(Start, Length, In, Out) { Speed = Speed, Repeat = Repeat ? 1 : 0 };
 
-        return seconds + PoserSequence.TimeTolerance >= Start && (remaining > PoserSequence.TimeTolerance || (final && remaining >= -PoserSequence.TimeTolerance));
-    }
+    internal unsafe bool Contains(double seconds, bool final) => NativeSequence.Runtime->Contains(Timing, seconds, final ? 1 : 0) != 0;
 
-    internal float SampleTime(double seconds)
-    {
-        double elapsed = Math.Clamp(seconds - Start, 0, Length) * Speed;
-        double span = Out - In;
-
-        return (float)(In + (Repeat ? AssignmentTiming.RepeatOffset(elapsed, span, Length * Speed) : Math.Min(elapsed, span)));
-    }
+    internal unsafe float SampleTime(double seconds) => (float)NativeSequence.Runtime->SampleTime(Timing, seconds);
 }
 
 internal readonly record struct SequenceTrack(Guid Role, SequenceChannel Channel, string Joint = "");
@@ -148,22 +137,26 @@ internal sealed record PoserSequence
     internal double Speed { get; init; } = 1;
     internal bool Loop { get; init; }
 
-    internal double End()
+    internal unsafe double End()
     {
-        double end = Duration;
+        const int stackLimit = 128;
+        Span<NativeSequence.ClipSpan> clips = Clips.Length <= stackLimit ? stackalloc NativeSequence.ClipSpan[Clips.Length] : new NativeSequence.ClipSpan[Clips.Length];
 
-        foreach (SequenceClip clip in Clips)
-            end = Math.Max(end, clip.Start + clip.Length);
+        for (var index = 0; index < Clips.Length; index++)
+        {
+            SequenceClip clip = Clips[index];
+            clips[index] = new NativeSequence.ClipSpan(clip.Start, clip.Length);
+        }
 
-        if (!Keys.IsEmpty)
-            end = Math.Max(end, Keys[^1].Time);
-
-        return end;
+        fixed (NativeSequence.ClipSpan* entries = clips)
+        {
+            return NativeSequence.Runtime->SequenceEnd(Duration, Keys.IsEmpty ? Duration : Keys[^1].Time, entries, clips.Length);
+        }
     }
 
     internal PoserSequence Put(SequenceKey key)
     {
-        int index = 0;
+        var index = 0;
 
         while (index < Keys.Length && Keys[index].Time <= key.Time + TimeTolerance)
         {

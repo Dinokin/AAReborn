@@ -50,10 +50,19 @@ internal sealed class AssetByteCache
 
     internal byte[] Read(Key key, int length, Func<byte[]> load, long version = 0)
     {
+        CachedRead result = Fetch(key, length, load, version);
+
+        return result.Shared ? (byte[])result.Bytes.Clone() : result.Bytes;
+    }
+
+    internal byte[] ReadShared(Key key, int length, Func<byte[]> load, long version = 0) => Fetch(key, length, load, version).Bytes;
+
+    private CachedRead Fetch(Key key, int length, Func<byte[]> load, long version)
+    {
         Entry? entry = FindOrCreateEntry(key, length, version);
 
         if (entry is null)
-            return load();
+            return new CachedRead(load(), false);
 
         byte[] bytes;
 
@@ -83,24 +92,37 @@ internal sealed class AssetByteCache
                 lock (_gate)
                 {
                     if (_resizeTask is not null || _entries.GetValueOrDefault(key) != entry)
-                        return bytes;
+                        return new CachedRead(bytes, false);
 
                     if (entry.Length > _capacity)
                     {
                         _entries.Remove(key);
 
-                        return bytes;
+                        return new CachedRead(bytes, false);
                     }
 
                     Admit(entry, bytes);
 
                     if (entry.Bytes is null)
-                        return bytes;
+                        return new CachedRead(bytes, false);
                 }
             }
         }
 
-        return (byte[])bytes.Clone();
+        return new CachedRead(bytes, true);
+    }
+
+    internal void Offer(Key key, ReadOnlySpan<byte> bytes)
+    {
+        lock (_gate)
+        {
+            if (_resizeTask is not null || bytes.IsEmpty || bytes.Length > _capacity - _retainedBytes || _entries.ContainsKey(key))
+                return;
+
+            var entry = new Entry(key, bytes.Length, 0) { LastRead = ++_sequence };
+            _entries.Add(key, entry);
+            Admit(entry, bytes.ToArray());
+        }
     }
 
     private Entry? FindOrCreateEntry(Key key, int length, long version)
@@ -247,6 +269,8 @@ internal sealed class AssetByteCache
 
         _recentReads[entry.Key] = entry.Reads;
     }
+
+    private readonly record struct CachedRead(byte[] Bytes, bool Shared);
 
     internal enum Source
     {

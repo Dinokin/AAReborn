@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using Godot;
 
@@ -68,11 +69,13 @@ internal static class XaAppearance
         }
     }
 
-    internal static Vector3 ReadMorphVector(BinaryReader reader, MorphKey key, int index, bool normal)
+    internal static ReadOnlySpan<Vector3> MorphVectors(BinaryReader reader, MorphKey key, bool normal)
     {
-        reader.BaseStream.Position = key.DataOffset + (index + (normal ? key.VertexCount : 0)) * VectorBytes;
+        var stream = (MemoryStream)reader.BaseStream;
+        int length = key.VertexCount * VectorBytes;
+        int start = (int)key.DataOffset + (normal ? length : 0);
 
-        return ReadVector(reader);
+        return MemoryMarshal.Cast<byte, Vector3>(stream.GetBuffer().AsSpan(start, length));
     }
 
     internal static BinaryReader? Open(byte[] bytes)
@@ -80,7 +83,7 @@ internal static class XaAppearance
         if (bytes.Length < 10 || bytes[0] is < 1 or > 3 || bytes[1] != 0 || bytes[2] != 0 || bytes[3] != 0)
             return null;
 
-        var stream = new MemoryStream(bytes, false);
+        var stream = new MemoryStream(bytes, 0, bytes.Length, false, true);
         var reader = new BinaryReader(stream);
         reader.BaseStream.Position = 5;
 

@@ -139,6 +139,8 @@ public partial class CharacterPreview : TextureRect
     internal bool HasVisibleModel => ShowsActor || _secondParticipant?.ShowsActor == true;
     internal Action<string?>? UpdateHairHighlight { get; private set; }
 
+    internal CharacterModel.PreparedEncounterModels? PartnerModels { get; private set; }
+
     internal IReadOnlyList<CreatorModelTargets> ModelRuleTargets() => _ruleTargets;
 
     internal void FrameCreator()
@@ -241,6 +243,18 @@ public partial class CharacterPreview : TextureRect
         _yaw = _pitch = 0;
         _distance = HeadCameraDistance;
         UpdateCamera();
+    }
+
+    internal void RenderConversationOpening()
+    {
+        // Shared previews normally hide both models when their dialogue layer is hidden.
+        if (_secondParticipant is { } second)
+        {
+            _model?.Show();
+            second._model?.Show();
+        }
+
+        RenderOnce();
     }
 
     internal void RenderOnce()
@@ -458,6 +472,8 @@ public partial class CharacterPreview : TextureRect
             CharacterModel.CreatorPreviewBinding? creatorPreview = EditorInput ? new CharacterModel.CreatorPreviewBinding(update => _updateShape = update, editorPoseNumber, _creatorTextureNames ??= new HashSet<string>(StringComparer.Ordinal)) { BindPhotoFace = setter => _setPhotoFace = setter } : null;
             CharacterModel.BuildResult built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip, bindFaceAnimation: animate => _animateFace = animate, bindGazeTarget: setter => _setGazeTarget = setter, lighting: lighting, bindPalette: update => _updatePalette = update, previewOutfit: previewOutfit, creatorPreview: creatorPreview, conversation: presentation, preparedModels: preparedModels);
 
+            PartnerModels = built.Partner;
+
             if (_conversation && presentation.Appearance.HasValue)
                 _conversationWardrobe = new ConversationWardrobe(selected, useCase, presentation);
 
@@ -526,6 +542,8 @@ public partial class CharacterPreview : TextureRect
 
     private void ClearModel()
     {
+        PartnerModels = null;
+
         if (_model is not null)
         {
             SetGazeTargetModel(null);
@@ -857,7 +875,7 @@ public partial class CharacterPreview : TextureRect
         foreach (MeshInstance3D mesh in _blinkMeshes)
         {
             if (mesh.GetBlendShapeCount() > 0)
-                mesh.SetBlendShapeValue(0, closure);
+                NativeFace.SetWeights(mesh, 0, [closure]);
         }
     }
 

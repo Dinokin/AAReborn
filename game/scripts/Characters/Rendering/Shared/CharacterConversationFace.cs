@@ -13,7 +13,6 @@ internal sealed class CharacterConversationFace
 {
     private const int TearModeCount = 4;
     private const int MaximumInitialEyeOpenness = 9;
-    private const int EyeJointCount = 4;
     private const int NoBone = -1;
     private const char MaximumNumberedFrame = '3';
     private readonly CharacterSkeleton _body;
@@ -21,7 +20,6 @@ internal sealed class CharacterConversationFace
     private readonly CharacterGazeFormat.LookTargets _eyeTargets;
     private readonly CharacterConversationGaze? _gaze;
     private readonly EyeHighlightShimmer _highlight = new();
-    private readonly MeshInstance3D[] _highlightMeshes;
     private readonly Node3D _model;
     private readonly CharacterMouthVariation _mouth = new();
     private readonly CharacterGazeFormat.LookTargets _neckTargets;
@@ -29,7 +27,6 @@ internal sealed class CharacterConversationFace
     private readonly CharacterSkeleton _rig;
     private readonly OriginalGazeRouting? _routing;
     private int _browBone;
-    private Transform3D _browRest;
     private Vector3 _centerOrigin;
     private Vector2 _editorGazeDegrees;
     private CharacterFaceExpression _expressionState = new(0, MaximumInitialEyeOpenness, 0, 0, false);
@@ -37,12 +34,12 @@ internal sealed class CharacterConversationFace
     private int _gazeCenter = NoBone;
     private bool _gazeEnabled = true;
     private float _highlightOffset;
-    private EyeBinding _leftEye = new("", NoBone, NoBone, default, default);
+    private EyeBinding _leftEye = new("", NoBone, NoBone, default);
     private int _neckBone;
     private int _neckParent;
     private string _neckParentName = "";
     private ulong _neckRigVersion = ulong.MaxValue;
-    private EyeBinding _rightEye = new("", NoBone, NoBone, default, default);
+    private EyeBinding _rightEye = new("", NoBone, NoBone, default);
     private OriginalGazeRouting.Row _route;
 
     internal CharacterConversationFace(Node3D model, CharacterSkeleton rig, CharacterSkeleton body, IEnumerable<MeshInstance3D> meshes, CharacterConversationGaze? gaze, OriginalGazeRouting? routing, CharacterGazeFormat.LookTargets eyeTargets, CharacterGazeFormat.LookTargets neckTargets)
@@ -52,9 +49,7 @@ internal sealed class CharacterConversationFace
         RefreshBindings();
         _body = body;
         _resolveOtherFrame = OtherFrame;
-        MeshInstance3D[] faceMeshes = meshes.ToArray();
-        _effects = new CharacterFaceEffects(faceMeshes);
-        _highlightMeshes = Array.FindAll(faceMeshes, IsHighlight);
+        _effects = new CharacterFaceEffects(meshes);
         _gaze = gaze;
         _routing = routing;
         _eyeTargets = eyeTargets;
@@ -65,7 +60,7 @@ internal sealed class CharacterConversationFace
     internal Action<float>? ApplyTongueWidth { get; set; }
     internal CharacterModuleVisuals? ModuleVisuals { get; init; }
 
-    private static bool IsHighlight(MeshInstance3D mesh) => mesh.Name.ToString().Contains("_O_mehi", StringComparison.Ordinal);
+    private NativeFace.Eyes Eyes => new(_rightEye.Observation, _rightEye.Iris, _leftEye.Observation, _leftEye.Iris);
 
     private void RefreshBindings()
     {
@@ -74,8 +69,8 @@ internal sealed class CharacterConversationFace
 
         _faceVersion = _rig.GetVersion();
         _gazeCenter = NoBone;
-        _rightEye = new EyeBinding("", NoBone, NoBone, default, default);
-        _leftEye = new EyeBinding("", NoBone, NoBone, default, default);
+        _rightEye = new EyeBinding("", NoBone, NoBone, default);
+        _leftEye = new EyeBinding("", NoBone, NoBone, default);
         List<ExpressionBone> bindings = [];
         _browBone = _rig.FindBone(CharacterAppearanceMotion.BrowBone);
 
@@ -99,7 +94,6 @@ internal sealed class CharacterConversationFace
                 bindings.Add(new ExpressionBone(index, ExpressionBoneKind.Highlight));
         }
 
-        _browRest = _browBone < 0 ? default : _rig.GetBoneRest(_browBone);
         _centerOrigin = _gazeCenter < 0 ? default : _rig.GetBoneRest(_gazeCenter).Origin;
         BindExpressions(CollectionsMarshal.AsSpan(bindings));
     }
@@ -134,12 +128,10 @@ internal sealed class CharacterConversationFace
         if (ModuleVisuals?.Override(ModuleFacePart.Tears) is { } shown)
             tearMode = shown ? (int)CharacterFaceEffects.TearMode.Tears : (int)CharacterFaceEffects.TearMode.None;
 
-        _effects.Apply(blushIntensity, blushLineIntensity, tearMode);
         ModuleVisuals?.Observe(ModuleFacePart.Highlights, _expressionState.EyeHighlights);
         bool highlights = ModuleVisuals?.Override(ModuleFacePart.Highlights) ?? _expressionState.EyeHighlights;
 
-        foreach (MeshInstance3D mesh in _highlightMeshes)
-            mesh.Visible = highlights;
+        _effects.Apply(blushIntensity, blushLineIntensity, tearMode, highlights);
     }
 
     internal void DisableEditorCameraTracking()
@@ -160,25 +152,10 @@ internal sealed class CharacterConversationFace
         ApplyEditorGaze();
     }
 
-    internal void ApplyEditorGaze()
+    internal unsafe void ApplyEditorGaze()
     {
         RefreshBindings();
-        Span<CharacterSkeleton.JointPose> poses = stackalloc CharacterSkeleton.JointPose[EyeJointCount];
-        var count = 0;
-        RotateEye(_rightEye, poses, ref count);
-        RotateEye(_leftEye, poses, ref count);
-        _rig.SetBonePoses(poses[..count]);
-    }
-
-    private unsafe void RotateEye(in EyeBinding eye, Span<CharacterSkeleton.JointPose> poses, ref int count)
-    {
-        if (eye.Observation < 0)
-            return;
-
-        Transform3D pose = eye.Rest;
-        NativeFace.Runtime->Editor(ref pose, _editorGazeDegrees);
-        poses[count++] = new CharacterSkeleton.JointPose(eye.Observation, pose);
-        CopyEyeOrientation(eye, pose.Basis, poses, ref count);
+        NativeFace.Runtime->ApplyEyes(_rig.Handle, Eyes, null, _editorGazeDegrees);
     }
 
     internal void SelectCardEyes(CharacterFaceExpression expression)
@@ -192,11 +169,7 @@ internal sealed class CharacterConversationFace
         if (!enabled && _highlightOffset == 0)
             return;
 
-        // Start halfway through the native 50 ms stroke, with the phase derived from the playhead.
-        const int stroke = 50;
-        int elapsed = (int)(seconds % .1 * 1000) + stroke / 2;
-        var state = new NativeFace.Shimmer { Clock = (uint)(elapsed % stroke), Phase = elapsed / stroke % 2 };
-        _highlightOffset = enabled ? NativeFace.Runtime->UpdateShimmer(ref state, 0) : 0;
+        _highlightOffset = enabled ? NativeFace.Runtime->SeekShimmer(seconds) : 0;
         ApplyExpressionBones(new Expression(1, _highlightOffset, 1, 1));
     }
 
@@ -206,10 +179,7 @@ internal sealed class CharacterConversationFace
         RefreshBindings();
 
         if (_browBone >= 0 && animation is not null)
-        {
-            Transform3D pose = animation.GetBrowPose(animation.PhotoRightEye.HasValue ? CharacterFaceAnimation.OpennessCap : eyes, _browRest);
-            _rig.SetBonePose(_browBone, pose);
-        }
+            animation.ApplyBrow(_rig, _browBone, animation.PhotoRightEye.HasValue ? CharacterFaceAnimation.OpennessCap : eyes);
 
         ApplyEyeGaze(delta);
         bool shimmer = CharacterFaceEffects.HighlightShimmer(_expressionState.TearMode);
@@ -267,10 +237,7 @@ internal sealed class CharacterConversationFace
         RefreshBindings();
 
         if (_browBone >= 0 && animation is not null)
-        {
-            Transform3D browPose = animation.GetBrowPose(eyes, _browRest);
-            _rig.SetBonePose(_browBone, browPose);
-        }
+            animation.ApplyBrow(_rig, _browBone, eyes);
 
         ApplyEyeGaze(delta);
 
@@ -286,7 +253,7 @@ internal sealed class CharacterConversationFace
         ApplyExpressionBones(new Expression(width, shimmer, _expressionState.NarrowEyes ? CharacterConversationGaze.NarrowEyeScale : 1, 0));
     }
 
-    internal void ApplyEyeGaze(double delta)
+    internal unsafe void ApplyEyeGaze(double delta)
     {
         RefreshBindings();
 
@@ -303,13 +270,7 @@ internal sealed class CharacterConversationFace
                 var anchor = new CharacterConversationGaze.TargetAnchor(_eyeTargets, parents[0].Local, _centerOrigin);
                 eyeTarget = CharacterConversationGaze.ResolveTarget(_route.EyeTarget, eyeTarget, anchor, _resolveOtherFrame);
                 CharacterConversationGaze.EyePoses poses = _gaze.UpdateEyes(new CharacterConversationGaze.EyeFrames(_rightEye.Rest, parents[1].Local, _leftEye.Rest, parents[2].Local), eyeTarget, delta, _expressionState.EyeOpenness);
-                Span<CharacterSkeleton.JointPose> changes = stackalloc CharacterSkeleton.JointPose[EyeJointCount];
-                var count = 0;
-                changes[count++] = new CharacterSkeleton.JointPose(rightEyeBoneIndex, poses.Right);
-                changes[count++] = new CharacterSkeleton.JointPose(leftEyeBoneIndex, poses.Left);
-                CopyEyeOrientation(_rightEye, poses.Right.Basis, changes, ref count);
-                CopyEyeOrientation(_leftEye, poses.Left.Basis, changes, ref count);
-                _rig.SetBonePoses(changes[..count]);
+                NativeFace.Runtime->ApplyEyes(_rig.Handle, Eyes, &poses, default);
             }
         }
     }
@@ -328,19 +289,7 @@ internal sealed class CharacterConversationFace
         int observation = _rig.FindBone(name);
         int iris = _rig.FindBone(name.Replace("_N_kansoku", "_N_sisen", StringComparison.Ordinal));
 
-        return new EyeBinding(name, observation, iris, observation < 0 ? default : _rig.GetBoneRest(observation), iris < 0 ? default : _rig.GetBoneRest(iris));
-    }
-
-    private static void CopyEyeOrientation(in EyeBinding eye, Basis orientation, Span<CharacterSkeleton.JointPose> poses, ref int count)
-    {
-        // 5CB732..5CB7B9 copies the observation frame's 3x3 matrix into
-        // its sibling sisen frame, which actually owns the iris hierarchy.
-        if (eye.Iris < 0)
-            return;
-
-        Transform3D pose = eye.IrisRest;
-        pose.Basis = orientation;
-        poses[count++] = new CharacterSkeleton.JointPose(eye.Iris, pose);
+        return new EyeBinding(name, observation, iris, observation < 0 ? default : _rig.GetBoneRest(observation));
     }
 
     private Vector3? OtherFrame(int frameCacheIndex) => OtherCharacterFrame?.Invoke(frameCacheIndex) is { } world ? _model.ToLocal(world) : null;
@@ -378,5 +327,5 @@ internal sealed class CharacterConversationFace
 
     private readonly record struct ExpressionBone(int Index, ExpressionBoneKind Kind);
     private readonly record struct Expression(float Width, float HighlightOffset, float EyeScale, int HighlightsOnly);
-    private readonly record struct EyeBinding(string Name, int Observation, int Iris, Transform3D Rest, Transform3D IrisRest);
+    private readonly record struct EyeBinding(string Name, int Observation, int Iris, Transform3D Rest);
 }

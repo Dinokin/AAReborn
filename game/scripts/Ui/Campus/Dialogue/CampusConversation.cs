@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
@@ -85,6 +85,7 @@ internal sealed partial class CampusConversation : Control
     private readonly AudioStreamPlayer _voice = new() { Name = "ConversationVoice" };
 
     private double _actionChoiceElapsed;
+    private bool _awaitingOpeningFrame;
     private Label _caption = null!;
     private ConversationCategory _category = ConversationCategory.None;
     private Control _chance = null!;
@@ -149,7 +150,10 @@ internal sealed partial class CampusConversation : Control
 
     internal CampusWorld? MeetingWorld { get; init; }
 
+    internal CharacterModel.PreparedEncounterModels? PartnerModels => _preview.PartnerModels;
     internal CharacterModel.PreparedEncounterModels? PreparedPartner { get; set; }
+    internal CampusScreen.PendingConversationPartner? PartnerPreparation { get; set; }
+    internal CampusScreen.PendingConversationPartner? InterruptionPreparation { get; set; }
 
     internal CampusReplyResult ResolveReplyContinuation(int room) => _session.ResolveReplyContinuation(room, InitialReply?.Encounter);
 
@@ -174,7 +178,7 @@ internal sealed partial class CampusConversation : Control
         if (!IsIntroduction)
         {
             _session.BeginTalk();
-            InitializeWind();
+            _wind.Initialize();
         }
 
         MouseFilter = MouseFilterEnum.Stop;
@@ -233,17 +237,67 @@ internal sealed partial class CampusConversation : Control
         if (!IsIntroduction && !ending)
             CreateCategoryButtons();
 
+        if (PartnerPreparation is not null)
+            Hide();
+
+        TryStartDialogue();
+    }
+
+    private void TryStartDialogue()
+    {
+        if (PartnerPreparation is { } pending)
+        {
+            if (pending.Generation == Assets.Instance.ClassCacheGeneration)
+            {
+                if (!pending.Preparation.Completion.IsCompleted || InterruptionPreparation is { Preparation.Completion.IsCompleted: false })
+                    return;
+
+                PreparedPartner ??= pending.Preparation.ReadyModels;
+            }
+
+            PartnerPreparation = null;
+            pending.Dispose();
+            _awaitingOpeningFrame = true;
+        }
+
         StartDialogue();
+        InterruptionPreparation?.Dispose();
+        InterruptionPreparation = null;
         SampleOpeningPoses();
 
         if (_presentLineVoice is not null)
             _presentLineVoice += _ => SampleOpeningPoses();
+
+        if (_awaitingOpeningFrame)
+        {
+            // A hidden preview is not sampled by its parent. Render the close-up before revealing the dialogue layer.
+            _preview.RenderConversationOpening();
+            RenderingServer.FramePostDraw += RevealOpeningFrame;
+        }
 
         void SampleOpeningPoses()
         {
             _preview.SampleConversationOpeningPose();
             _interruptionPreview?.SampleConversationOpeningPose();
         }
+    }
+
+    private void RevealOpeningFrame()
+    {
+        RenderingServer.FramePostDraw -= RevealOpeningFrame;
+        _awaitingOpeningFrame = false;
+
+        if (IsQueuedForDeletion())
+            return;
+
+        if (!_preview.PreviewAvailable || _interruptionPreview is { PreviewAvailable: false })
+        {
+            Closed?.Invoke();
+
+            return;
+        }
+
+        Show();
     }
 
     private void StartDialogue()
@@ -357,6 +411,8 @@ internal sealed partial class CampusConversation : Control
 
         if (seat == _session.Partner)
             PreparedPartner = null;
+        else if (InterruptionPreparation is { } other && other.Seat == seat && other.Generation == Assets.Instance.ClassCacheGeneration)
+            prepared = other.Preparation.ReadyModels;
 
         preview.Display(member, (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid, conversationClothing: clothing, preparedModels: prepared);
 
@@ -372,6 +428,13 @@ internal sealed partial class CampusConversation : Control
 
     public override void _ExitTree()
     {
+        if (_awaitingOpeningFrame)
+            RenderingServer.FramePostDraw -= RevealOpeningFrame;
+
+        InterruptionPreparation?.Dispose();
+        InterruptionPreparation = null;
+        PartnerPreparation?.Dispose();
+        PartnerPreparation = null;
         StopLineVoice();
         _session?.EndTalk(DeferFightConversationEnd || FightResult is not null);
 
@@ -412,6 +475,16 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Process(double delta)
     {
+        if (PartnerPreparation is not null)
+        {
+            TryStartDialogue();
+
+            return;
+        }
+
+        if (_awaitingOpeningFrame)
+            return;
+
         if (GameSession.Instance?.Modules is { } modules)
             foreach ((CharacterPreview preview, LoadedConversationModel appearance) in _modulePreviews)
             {
@@ -420,7 +493,7 @@ internal sealed partial class CampusConversation : Control
             }
 
         if (AmbientWindActive)
-            UpdateWind(delta);
+            _wind.Advance(delta);
 
         if (_voice.Playing)
             RefreshConversationVoiceVolume(_voice, _voicePersonality);
@@ -492,7 +565,7 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Input(InputEvent input)
     {
-        if (IsIntroduction || MenuShortcuts.IsQuitShortcut(input))
+        if (PartnerPreparation is not null || _awaitingOpeningFrame || IsIntroduction || MenuShortcuts.IsQuitShortcut(input))
             return;
 
         if (HandleConversationCameraInput(input))
@@ -1077,5 +1150,5 @@ internal sealed partial class CampusConversation : Control
     internal sealed record FightReply(CampusSocialOutcome Outcome, bool PartnerWon);
     internal sealed record DoorReply(CampusSocialOutcome Outcome, CampusEncounterRequest? Encounter = null);
     internal sealed record ParticipantAppearance(int Seat, ClothingPreviewState Clothing, bool HideSkirt, CharacterModel.ConversationLiquid Liquid);
-    internal sealed record EncounterEnding(int Result, ParticipantAppearance? Appearance);
+    internal sealed record EncounterEnding(int Result, ParticipantAppearance? Appearance, CharacterModel.PreparedEncounterModels? Models);
 }

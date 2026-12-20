@@ -1,10 +1,13 @@
 import argparse
 from enum import StrEnum
+import hashlib
 import os
 import shutil
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
+from urllib.request import urlretrieve
 
 
 class Target(StrEnum):
@@ -22,11 +25,34 @@ def run(*command):
     subprocess.run(command, cwd=engine, check=True)
 
 
+def install_opus():
+    directory = native.parent / "build/native"
+    archive = directory / "opus-1.6.1.tar.gz"
+    directory.mkdir(parents=True, exist_ok=True)
+    if not archive.is_file():
+        download = archive.with_suffix(".part")
+        urlretrieve(f"https://downloads.xiph.org/releases/opus/{archive.name}", download)
+        download.replace(archive)
+
+    with archive.open("rb") as source:
+        if hashlib.file_digest(source, "sha256").hexdigest() != "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1":
+            raise RuntimeError(f"Invalid libopus archive: {archive}")
+
+    ready = directory / "opus-1.6.1/.installed"
+    if not ready.exists():
+        with tarfile.open(archive) as package:
+            package.extractall(directory, filter="data")
+        ready.touch()
+
+
 def build(target, jobs, clean):
     if not (engine / "SConstruct").is_file():
         if clean:
             return
         subprocess.run(["git", "submodule", "update", "--init", "--depth", "1", "--", "native/godot"], cwd=native.parent, check=True)
+
+    if not clean:
+        install_opus()
 
     platform = "windows" if windows else "linuxbsd"
     options = [f"-j{jobs}", "module_mono_enabled=yes"]

@@ -1,13 +1,13 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.Original.Models;
+using Godot;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
 internal static class CharacterFigure
 {
     private const int ChestSizeMidpoint = 50;
-    private const float ChestHalfReciprocal = 0.02f;
 
     internal static ApplyResult Apply(XxModel model, byte[]? carrier, CardModelOverrides? overrides)
     {
@@ -63,7 +63,7 @@ internal static class CharacterFigure
         }
     }
 
-    public static void ApplyChestSurface(XxModel model, byte[]? small, byte[]? large, int chestSize, bool blendNormals = true)
+    public static unsafe void ApplyChestSurface(XxModel model, byte[]? small, byte[]? large, int chestSize, bool blendNormals = true)
     {
         if (large is null || (chestSize <= ChestSizeMidpoint && small is null))
             return;
@@ -77,9 +77,10 @@ internal static class CharacterFigure
         }
 
         IEnumerable<SviFigureFormat.Section> lower = chestSize <= ChestSizeMidpoint ? SviFigureFormat.ReadSections(small!) : upper.Values;
-        float chestInterpolationWeight = chestSize <= ChestSizeMidpoint ? chestSize * ChestHalfReciprocal : 1;
         var frames = new Dictionary<string, XxFrame>(StringComparer.Ordinal);
         Register(model.Root);
+
+        NativeFace.FigureSection* sections = stackalloc NativeFace.FigureSection[2];
 
         foreach (SviFigureFormat.Section from in lower)
         {
@@ -88,11 +89,20 @@ internal static class CharacterFigure
             if (!upper.TryGetValue(sectionKey, out SviFigureFormat.Section? to) || !from.Indices.AsSpan().SequenceEqual(to.Indices) || !frames.TryGetValue(from.Name, out XxFrame? frame) || Vertices(frame, from) is not { } vertices)
                 continue;
 
-            for (var sectionVertexIndex = 0; sectionVertexIndex < from.Indices.Length; sectionVertexIndex++)
+            fixed (XxVertex* output = vertices)
             {
-                int meshVertexIndex = from.Indices[sectionVertexIndex];
-                XxVertex vertex = vertices[meshVertexIndex];
-                vertices[meshVertexIndex] = vertex with { Normal = blendNormals && from.Normals is not null && to.Normals is not null ? from.Normals[sectionVertexIndex].Lerp(to.Normals[sectionVertexIndex], chestInterpolationWeight) : vertex.Normal, Uv = from.Uvs is not null && to.Uvs is not null ? from.Uvs[sectionVertexIndex].Lerp(to.Uvs[sectionVertexIndex], chestInterpolationWeight) : vertex.Uv };
+                fixed (ushort* indices = from.Indices)
+                {
+                    fixed (Vector3* firstNormals = from.Normals, lastNormals = to.Normals)
+                    {
+                        fixed (Vector2* firstUvs = from.Uvs, lastUvs = to.Uvs)
+                        {
+                            sections[0] = new NativeFace.FigureSection((nint)indices, blendNormals ? (nint)firstNormals : 0, (nint)firstUvs);
+                            sections[1] = new NativeFace.FigureSection(0, (nint)lastNormals, (nint)lastUvs);
+                            NativeFace.Runtime->FitSection(output, sections, from.Indices.Length, chestSize);
+                        }
+                    }
+                }
             }
         }
 

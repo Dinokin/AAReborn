@@ -1,4 +1,5 @@
-using AAReborn.Characters.Appearance;
+﻿using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
@@ -12,7 +13,7 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private readonly List<(Node3D Actor, bool Visible)> _encounterBackgroundActors = [];
+    private readonly Dictionary<Node3D, bool> _encounterBackgroundActors = [];
 
     private CampusEncounterRequest? _worldEncounter;
 
@@ -119,21 +120,27 @@ public partial class CampusScreen
         if (_worldEncounter is null)
             return;
 
-        bool showOthers = GameSettings.Instance.GetValue("system", "show_background_characters").AsBool();
+        if (GameSettings.Instance.GetValue("system", "show_background_characters").AsBool() || _room.ActorRoot is not { } root)
+            return;
 
-        if (_room.ActorRoot is { } root)
-            foreach (Node3D actor in root.GetChildren().OfType<Node3D>())
+        int count = root.GetChildCount();
+
+        for (var index = 0; index < count; index++)
+        {
+            if (root.GetChild(index) is not Node3D actor)
+                continue;
+
+            if (!_encounterBackgroundActors.ContainsKey(actor))
             {
-                int actorSeat = actor == _actor ? _details.PlayerSeat : actor.GetMeta("seat", -1).AsInt32();
+                if (actor != _actor && actor.GetMeta("seat", -1).AsInt32() < 0)
+                    continue;
 
-                if (!showOthers && actorSeat >= 0)
-                {
-                    if (!_encounterBackgroundActors.Any(savedVisibility => savedVisibility.Actor == actor))
-                        _encounterBackgroundActors.Add((actor, actor.Visible));
-
-                    actor.Hide();
-                }
+                _encounterBackgroundActors.Add(actor, actor.Visible);
             }
+
+            if (actor.Visible)
+                actor.Hide();
+        }
     }
 
     internal void EndEncounterWorld(CampusEncounterRequest request)
@@ -170,7 +177,7 @@ public partial class CampusScreen
         RefreshHud();
     }
 
-    internal void ShowEncounterEnding(CampusEncounterSession session, CampusConversation.ParticipantAppearance? appearance = null)
+    internal void ShowEncounterEnding(CampusEncounterSession session, CampusConversation.ParticipantAppearance? appearance = null, CharacterModel.PreparedEncounterModels? models = null)
     {
         GameSession game = GameSession.Instance;
 
@@ -188,7 +195,7 @@ public partial class CampusScreen
         {
             _activities.RememberHomeEncounter(request);
             CampusEncounterEnding ending = session.EndingForPlayer(_details.PlayerSeat);
-            showsEnding = ending.Result is { } endingResult && OpenConversation(ending.Partner, encounterEnding: new CampusConversation.EncounterEnding(endingResult, appearance));
+            showsEnding = ending.Result is { } endingResult && OpenConversation(ending.Partner, encounterEnding: new CampusConversation.EncounterEnding(endingResult, appearance, models));
         }
 
         game.Modules?.CompleteModuleEncounter(session, showsEnding);

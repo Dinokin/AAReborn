@@ -1,6 +1,6 @@
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay.Campus;
 using Godot;
 

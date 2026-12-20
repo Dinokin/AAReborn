@@ -225,6 +225,7 @@ public partial class PoserScreen
         if (!saving)
         {
             dialog.AddButton("Browse device…").Pressed += BrowseDevice;
+
             if (!sequence)
                 dialog.AddButton("App-private scenes…").Pressed += BrowsePrivate;
         }
@@ -252,6 +253,7 @@ public partial class PoserScreen
         {
             dialog.Hide();
             dialog.QueueFree();
+
             if (sequence)
                 PickFile("Import sequence", SequenceFilters, ImportSequence);
             else

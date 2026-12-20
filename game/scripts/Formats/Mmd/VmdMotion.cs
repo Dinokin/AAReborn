@@ -257,6 +257,15 @@ internal sealed unsafe class VmdMotion
 
     internal readonly record struct BonePose(Vector3 Position, Quaternion Rotation);
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct CameraPlacement
+    {
+        internal Transform3D Placement;
+        internal Vector3 Offset, Current, Rest;
+        internal float Scale;
+        internal int Count;
+    }
+
     internal readonly record struct CameraPose
     {
         internal Vector3 Target { get; init; }
@@ -290,6 +299,15 @@ internal sealed unsafe class VmdMotion
     internal readonly record struct TrackView(nint Address, int Count);
 
     [StructLayout(LayoutKind.Sequential)]
+    internal struct ArmFit
+    {
+        internal Vector3 Arm, Elbow, Wrist, Index, Middle, Little;
+        internal int Side, HasPalm;
+        internal Quaternion Upper, Forearm, Hand, Skin;
+        internal Vector3 Target, Spread, Finger;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct Api
     {
         internal delegate* unmanaged[Cdecl]<TrackView*, float, BonePose*, void> Bone;
@@ -298,8 +316,17 @@ internal sealed unsafe class VmdMotion
         internal delegate* unmanaged[Cdecl]<TrackView*, float, CameraPose*, void> Camera;
         internal delegate* unmanaged[Cdecl]<TrackView*, double, float, int> Cut;
         internal delegate* unmanaged[Cdecl]<void*, float, void> Body;
-        internal delegate* unmanaged[Cdecl]<void*, float, void> Face;
-        internal delegate* unmanaged[Cdecl]<CameraPose*, float, Transform3D*, float> Orbit;
+        internal delegate* unmanaged[Cdecl]<void*, float, void*, void> Face;
+        internal delegate* unmanaged[Cdecl]<ulong, in CameraPose, ref CameraPlacement, void> Orbit;
+        internal delegate* unmanaged[Cdecl]<ulong, void*, int, in Vector2, void> Gaze;
+        internal delegate* unmanaged[Cdecl]<ulong, int, void*, int> Joint;
+        internal delegate* unmanaged[Cdecl]<in Vector3, in Vector3, in Vector3, float> Scale;
+        internal delegate* unmanaged[Cdecl]<void*, in Vector3, void*, int, void> Calibrate;
+        internal delegate* unmanaged[Cdecl]<ref ArmFit, void> Arm;
+        internal delegate* unmanaged[Cdecl]<in ArmFit, in Vector3, in Vector3, ref Quaternion, void> Finger;
+        internal delegate* unmanaged[Cdecl]<float*, float*, CharacterFaceAnimation.SequenceChannels*, void*, void> Mask;
+        internal delegate* unmanaged[Cdecl]<ulong, void*, int, in Vector2, Basis*, void> BindEyes;
+        internal delegate* unmanaged[Cdecl]<ulong, void*, int, void*, int> ReleaseFace;
     }
 
     internal class Timeline<T> where T : unmanaged

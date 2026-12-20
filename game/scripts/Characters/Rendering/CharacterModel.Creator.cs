@@ -25,24 +25,7 @@ internal static partial class CharacterModel
 
     private static void UpdateCreatorRest(CharacterSkeleton rig, IReadOnlyDictionary<string, Transform3D> frames)
     {
-        for (int bone = 0, boneCount = rig.GetBoneCount(); bone < boneCount; bone++)
-        {
-            string name = rig.GetBoneName(bone);
-
-            if (!frames.TryGetValue(name, out Transform3D rest))
-                continue;
-
-            int parentBoneIndex = rig.GetBoneParent(bone);
-
-            if (parentBoneIndex >= 0)
-            {
-                string parentName = rig.GetBoneName(parentBoneIndex);
-                rest = frames[parentName].AffineInverse() * rest;
-            }
-
-            rig.SetBoneRest(bone, rest);
-            rig.SetBonePose(bone, rest);
-        }
+        rig.ApplyModelPose(frames, true);
     }
 
     private readonly record struct CreatorHairLayer(AauExtraHair Selection, CreatorHairPart? Part);

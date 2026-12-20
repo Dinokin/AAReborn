@@ -1,4 +1,7 @@
 #include "playback.h"
+#include "runtime_random.h"
+#include "core/os/os.h"
+#include "scene/3d/node_3d.h"
 #include "physics/lanes.h"
 #include "core/math/transform_3d.h"
 
@@ -229,22 +232,92 @@ namespace
         return clip.reverse ? Math::lerp(clip.end, clip.start, fraction) : Math::lerp(clip.start, clip.end, fraction);
     }
 
-    struct Breath
+    enum class ConversationMode : int { conversation = 0, editor = 1, fixed_preview = 2 };
+    enum class ConversationClip : int { show = 31, alternate = 32, gust = 36, lift = 37, fidget = 38 };
+
+    struct ConversationState
     {
-        double clock, seconds;
-        Vector3 camera, reference;
-        int32_t period;
+        double clock;
+        int period, clip;
+        bool breathe, hold_front, show_item;
     };
 
-    void breathe(Breath& breath, Transform3D& spine)
+    static_assert(sizeof(ConversationState) == 24);
+
+    void configure_clip(ConversationState& state, ConversationMode mode, int clip)
     {
-        if (std::isfinite(breath.seconds) && breath.seconds > 0)
-            breath.clock = std::fmod(breath.clock + breath.seconds * milliseconds_per_second, breath.period);
+        constexpr int first_suppressed = 1, last_suppressed = 42, extra_suppressed = 44;
+        const bool suppressed = (clip >= first_suppressed && clip <= last_suppressed) || clip == extra_suppressed;
+        state.clip = clip;
+        state.breathe = mode == ConversationMode::fixed_preview || (mode == ConversationMode::conversation && !suppressed);
+        state.hold_front = false;
+        state.show_item = false;
+        switch (ConversationClip(clip))
+        {
+            case ConversationClip::show:
+            case ConversationClip::alternate:
+                state.show_item = true;
+                break;
+            case ConversationClip::gust:
+            case ConversationClip::lift:
+            case ConversationClip::fidget:
+                state.hold_front = true;
+                break;
+            default:
+                break;
+        }
+    }
+
+    void seed_breath(ConversationState& state, ConversationMode mode)
+    {
+        constexpr int preview_period = 4000, minimum_period = 3000, range = 2001;
+        switch (mode)
+        {
+            case ConversationMode::fixed_preview:
+                state.period = preview_period;
+                state.clock = double(OS::get_singleton()->get_ticks_msec() % preview_period);
+                break;
+            case ConversationMode::conversation:
+                state.period = minimum_period + aa::runtime_random::draw() % range;
+                state.clock = minimum_period + aa::runtime_random::draw() % range;
+                break;
+            case ConversationMode::editor:
+                state.period = 0;
+                state.clock = 0;
+                break;
+        }
+    }
+
+    struct Breath
+    {
+        double seconds;
+        Vector3 camera, reference;
+        Transform3D world;
+    };
+
+    void breathe(ConversationState& state, const Breath& breath, Transform3D& spine)
+    {
+        if (std::isfinite(breath.seconds) && breath.seconds > 0 && state.period)
+            state.clock = std::fmod(state.clock + breath.seconds * milliseconds_per_second, state.period);
+
+        if (!state.period)
+            return;
 
         constexpr float near_distance = 5, range = 15, amplitude = 0.03f;
-        float weight = (breath.camera.distance_to(breath.reference) - near_distance) * (1.f / range);
-        float phase = Math::deg_to_rad(float(breath.clock / breath.period) * 360.f);
+        const float weight = (breath.camera.distance_to(breath.world.xform(breath.reference)) - near_distance) * (1.f / range);
+        const float phase = Math::deg_to_rad(float(state.clock / state.period) * 360.f);
         spine.origin += spine.basis.get_column(1) * (amplitude * std::clamp(weight, 0.f, 1.f) * Math::cos(phase));
+    }
+
+    void place_item(uint64_t id, const Transform3D* pose)
+    {
+        if (auto* node = ObjectDB::get_instance<Node3D>(ObjectID(id)))
+        {
+            if (pose)
+                node->set_transform(*pose);
+
+            node->set_visible(pose != nullptr);
+        }
     }
 
     struct Key
@@ -270,31 +343,43 @@ namespace
 
     static_assert(sizeof(Key) == 44);
 
-    Transform3D sample(const Key* keys, int count, float coordinate)
+    struct AppearanceSampler
     {
-        const Key* last = keys + count - 1;
+        float coordinate;
+        int next = 1;
 
-        if (coordinate <= keys->frame)
-            last = keys;
-        else if (coordinate <= last->frame)
+        Transform3D sample(const Key* keys, int count)
         {
-            const Key* upper = std::lower_bound(keys + 1, last, coordinate, [](const Key& key, float frame) { return key.frame < frame; });
-            const Key& lower = upper[-1];
-            float weight = (coordinate - lower.frame) / (upper->frame - lower.frame);
-            Basis rotation(lower.rotation.slerp(upper->rotation, weight));
+            const Key* last = keys + count - 1;
 
-            return Transform3D(rotation.scaled_local(lower.scale.lerp(upper->scale, weight)), lower.position.lerp(upper->position, weight));
+            if (coordinate <= keys->frame)
+            {
+                last = keys;
+            }
+            else if (coordinate <= last->frame)
+            {
+                if (next >= count || keys[next - 1].frame >= coordinate || keys[next].frame < coordinate)
+                    next = int(std::lower_bound(keys + 1, last, coordinate, [](const Key& key, float frame) { return key.frame < frame; }) - keys);
+
+                const Key& upper = keys[next];
+                const Key& lower = keys[next - 1];
+                float weight = (coordinate - lower.frame) / (upper.frame - lower.frame);
+                Basis rotation(lower.rotation.slerp(upper.rotation, weight));
+
+                return Transform3D(rotation.scaled_local(lower.scale.lerp(upper.scale, weight)), lower.position.lerp(upper.position, weight));
+            }
+
+            return Transform3D(Basis(last->rotation).scaled_local(last->scale), last->position);
         }
-
-        return Transform3D(Basis(last->rotation).scaled_local(last->scale), last->position);
-    }
+    };
 
     void appearance(const Appearance& request)
     {
+        AppearanceSampler sampler {request.coordinate};
         for (int i = 0; i < request.count; ++i)
         {
             const Track& track = request.tracks[i];
-            request.output[i] = sample(request.keys + track.first, track.count, request.coordinate);
+            request.output[i] = sampler.sample(request.keys + track.first, track.count);
         }
     }
 
@@ -416,9 +501,33 @@ namespace
     {
         double elapsed;
         float previous, target;
+        Vector3 direction;
+        float strength;
     };
 
-    float advance_wind(Wind& wind, double seconds, int32_t (*draw)())
+    struct WindSample
+    {
+        Vector3 direction;
+        float strength;
+    };
+
+    void seed_wind(Wind& wind)
+    {
+        constexpr float vertical_range = .2f;
+        const Vector3 direction{ aa::runtime_random::unit() * 2 - 1, aa::runtime_random::unit() * (2 * vertical_range) - vertical_range, aa::runtime_random::unit() * 2 - 1 };
+        // AA2 consumes a fourth draw with zero amplitude before the strength sample.
+        aa::runtime_random::draw();
+        const float target = aa::runtime_random::unit();
+        wind = { 0, target, target, direction == Vector3() ? Vector3(0, 0, 1) : direction.normalized(), 0 };
+    }
+
+    void sample_wind(const Wind& wind, int gust, WindSample& sample)
+    {
+        constexpr float gust_strength = 3;
+        sample = gust ? WindSample{ Vector3(0, 1, 0), gust_strength } : WindSample{ wind.direction, wind.strength };
+    }
+
+    void advance_wind(Wind& wind, double seconds)
     {
         constexpr double interval = 0.5;
         constexpr float step = 0.025f;
@@ -432,7 +541,7 @@ namespace
             double next = strength >= 0.5 ? strength - 2 * remaining * remaining : (2 * strength + 1) * strength;
 
             if (std::abs(next - strength) < step)
-                next = float(next) + double((draw() & 1) == 0 ? -step : step);
+                next = float(next) + double((aa::runtime_random::draw() & 1) == 0 ? -step : step);
 
             if (next >= 1.0f - step)
                 next -= step;
@@ -447,7 +556,7 @@ namespace
         const float amount = float(wind.elapsed / interval);
         wind.elapsed += seconds;
 
-        return strength_scale * (wind.previous + (wind.target - wind.previous) * amount);
+        wind.strength = strength_scale * (wind.previous + (wind.target - wind.previous) * amount);
     }
 
     struct LoopAxis
@@ -456,26 +565,225 @@ namespace
         float current, rate, target;
     };
 
-    static_assert(sizeof(Turn) == 76 && sizeof(Wind) == 16 && sizeof(LoopAxis) == 24);
+    static_assert(sizeof(Turn) == 76 && sizeof(Wind) == 32 && sizeof(WindSample) == 16 && sizeof(LoopAxis) == 24);
 
-    void vary(LoopAxis* axes, int32_t count, float seconds)
+    enum class EncounterPhase : int32_t { plain, loop, completion, recovery };
+
+    struct EncounterClock
     {
-        for (int i = 0; i < count; ++i)
+        double elapsed, cooldown;
+        LoopAxis amplitude, direction, ending;
+        float speed, impulse, weight;
+        int32_t changed, second;
+    };
+
+    constexpr float minimum_speed = 0.5f;
+    constexpr float maximum_speed = 3.5f;
+
+    void change_speed(EncounterClock& clock, float difference)
+    {
+        float speed = std::clamp(clock.speed + difference, minimum_speed, maximum_speed);
+        clock.impulse += std::max(0.f, speed - clock.speed);
+        clock.changed = 1;
+        clock.speed = speed;
+    }
+
+    void advance_axis(LoopAxis& axis, double seconds)
+    {
+        axis.current += (axis.target - axis.current) * std::min(1.f, axis.rate * float(seconds));
+    }
+
+    void ending_speed(EncounterClock& clock, double seconds)
+    {
+        using namespace aa::runtime_random;
+        auto& axis = clock.ending;
+        if (axis.remaining <= 0)
         {
-            auto& axis = axes[i];
-            axis.current += (axis.target - axis.current) * std::min(1.0f, axis.rate * seconds);
+            constexpr float offset = 0.75f;
+            constexpr float spread = 2.25f;
+            constexpr float wrap = 1.5f;
+            constexpr float minimum_rate = 2;
+            constexpr float rate_range = 3;
+            constexpr int minimum_ms = 500;
+            constexpr int limit_ms = 2001;
+            axis.target = std::fmod(clock.speed + offset + fraction() * spread, wrap) + offset;
+            axis.remaining = range(minimum_ms, limit_ms) / milliseconds_per_second;
+            axis.rate = minimum_rate + fraction() * rate_range;
+        }
+        else
+            axis.remaining -= seconds;
+
+        axis.current = clock.speed;
+        advance_axis(axis, seconds);
+        clock.speed = axis.current;
+    }
+
+    void variation(EncounterClock& clock, double seconds, bool completion)
+    {
+        using namespace aa::runtime_random;
+        constexpr float impulse_decay = 10;
+        constexpr float sudden_threshold = 0.75f;
+        constexpr double cooldown = 3;
+        constexpr float midpoint = 0.5f;
+        constexpr float sudden_scale = 0.2f;
+        constexpr float direction_scale = 0.3f;
+        constexpr float direction_offset = 0.7f;
+        constexpr float regular_exponent = 4;
+        constexpr float regular_rate = 2;
+        constexpr float speed_rate = 3;
+        constexpr int minimum_ms = 500;
+        constexpr int minimum_speed_ms = 1000;
+        constexpr int limit_ms = 3001;
+        constexpr int completion_minimum_ms = 100;
+        constexpr int completion_limit_ms = 501;
+        constexpr int axis_bias_choices = 3;
+        constexpr float minimum_sudden_rate = 3;
+        constexpr float maximum_sudden_rate = 5;
+        constexpr float minimum_regular_rate = 0.5f;
+
+        // 0x4953E0 detects a sharp increase, then 0x495AA0 resamples both axes.
+        if (!clock.changed)
+            clock.impulse = std::max(0.f, clock.impulse - float(seconds) * impulse_decay);
+
+        clock.changed = 0;
+        clock.cooldown -= seconds;
+        bool sudden = !completion && clock.cooldown <= 0 && clock.impulse >= sudden_threshold;
+        if (sudden)
+        {
+            clock.impulse = 0;
+            clock.cooldown = cooldown;
+        }
+
+        const float speed = (clock.speed - minimum_speed) / (maximum_speed - minimum_speed);
+        auto update_axis = [&](LoopAxis& axis)
+        {
+            if (sudden || axis.remaining <= 0)
+            {
+                int duration = completion ? range(completion_minimum_ms, completion_limit_ms) : range(minimum_ms, limit_ms);
+                int speed_duration = completion ? range(completion_minimum_ms, completion_limit_ms) : range(minimum_speed_ms, limit_ms);
+                axis.remaining = (duration + speed_duration * (1 - speed)) / milliseconds_per_second;
+                float draw = fraction();
+
+                if (&axis == &clock.amplitude)
+                {
+                    float offset = sudden ? draw * sudden_scale : std::pow(draw, regular_exponent) * midpoint;
+                    bool high = sudden ? axis.current <= midpoint : range(0, 2) != 0;
+                    axis.target = high ? 1 - offset : offset;
+                }
+                else
+                {
+                    axis.target = sudden ? draw * direction_scale + direction_offset : 1 - std::pow(draw, regular_exponent);
+                    if (!sudden && axis.target < midpoint && range(0, axis_bias_choices) != 0)
+                        axis.target += midpoint;
+                }
+
+                float distance = axis.target - axis.current;
+                float minimum_rate = sudden ? minimum_sudden_rate : minimum_regular_rate;
+                float maximum_rate = sudden ? maximum_sudden_rate : (regular_rate + speed * speed_rate) * (1 - distance * distance);
+                axis.rate = minimum_rate + (maximum_rate - minimum_rate) * fraction();
+            }
+            else
+                axis.remaining -= seconds;
+
+            advance_axis(axis, seconds);
+        };
+
+        update_axis(clock.amplitude);
+        update_axis(clock.direction);
+    }
+
+    void recover(EncounterClock& clock, double seconds, const Vector2& durations)
+    {
+        using namespace aa::runtime_random;
+        constexpr double decay_seconds = 60;
+        constexpr float fade_start = 0.5f;
+        constexpr float amplitude_scale = 0.5f;
+        constexpr float amplitude_offset = 0.3f;
+        constexpr float base_rate = 0.75f;
+        constexpr float rate_scale = 1.5f;
+        constexpr int minimum_wait = 500;
+        constexpr int wait_range = 1000;
+        constexpr int variation_range = 3000;
+        auto& axis = clock.amplitude;
+        if (axis.remaining <= 0 && clock.elapsed < decay_seconds)
+        {
+            float recovery = 1 - float(clock.elapsed / decay_seconds);
+            float decay = recovery * recovery;
+            if (decay > 0)
+            {
+                clock.second = range(0, 2);
+                float low = amplitude_scale * decay;
+                axis.target = low + (std::min(1.f, amplitude_offset + decay) - low) * fraction();
+                float slow = base_rate * (1 + decay);
+                axis.rate = slow + (base_rate + rate_scale * decay - slow) * fraction();
+                int cycle = int(durations[clock.second] / axis.rate * milliseconds_per_second + 1);
+                float wait = 1 - decay;
+                int delay = int(wait * wait_range + minimum_wait);
+                axis.remaining = (cycle + delay + range(0, int(wait * variation_range) + 1)) / milliseconds_per_second;
+                axis.current = 0;
+            }
+        }
+
+        float duration = durations[clock.second];
+        axis.remaining -= seconds;
+        axis.current = std::min(axis.current + axis.rate * float(seconds), duration);
+        float progress = axis.current / duration;
+        clock.weight = axis.target * (progress <= fade_start ? 1 : (1 - progress) / (1 - fade_start));
+    }
+
+    void advance_encounter(EncounterClock& clock, double seconds, EncounterPhase phase, const Vector2& durations)
+    {
+        if (phase == EncounterPhase::completion)
+            ending_speed(clock, seconds);
+
+        clock.elapsed += seconds * clock.speed;
+        switch (phase)
+        {
+            case EncounterPhase::plain:
+                break;
+            case EncounterPhase::loop:
+            case EncounterPhase::completion:
+                variation(clock, seconds, phase == EncounterPhase::completion);
+                break;
+            case EncounterPhase::recovery:
+                recover(clock, seconds, durations);
+                break;
         }
     }
 
-    float recover(LoopAxis& axis, double seconds, float duration)
+    struct Launch
     {
-        constexpr float fade_start = 0.5f;
-        axis.remaining -= seconds;
-        axis.current = std::min(axis.current + axis.rate * float(seconds), duration);
-        const float progress = axis.current / duration;
-        const float envelope = progress <= fade_start ? 1 : (1 - progress) / (1 - fade_start);
+        Transform3D camera, target;
+        Vector3 origin, direction;
+        float yaw, yaw_range, elevation, offset, elevation_range, roll_range, speed;
+        int32_t count;
+        Transform3D local;
+        Vector3 velocity;
+        int32_t asset;
+    };
 
-        return axis.target * envelope;
+    static_assert(sizeof(EncounterClock) == 112 && sizeof(Launch) == 216);
+
+    void launch(Launch& shot)
+    {
+        using namespace aa::runtime_random;
+        float yaw = shot.yaw + (fraction() * 2 - 1) * shot.yaw_range;
+        float elevation = shot.elevation + shot.offset + (fraction() * 2 - 1) * shot.elevation_range;
+        float roll = (fraction() * 2 - 1) * shot.roll_range;
+        Vector3 angles(Math::deg_to_rad(-elevation), Math::deg_to_rad(yaw), Math::deg_to_rad(roll));
+        Basis basis = Basis::looking_at(shot.direction, Vector3::UP, true) * Basis::from_euler(angles);
+        shot.local = shot.target.affine_inverse() * Transform3D(basis, shot.camera.xform(shot.origin));
+        shot.velocity = basis.get_column(2) * shot.speed;
+        shot.asset = range(0, shot.count);
+    }
+
+    uint32_t campus_milliseconds(double& remainder, double seconds)
+    {
+        remainder += seconds * milliseconds_per_second;
+        auto elapsed = static_cast<uint32_t>(remainder);
+        remainder -= elapsed;
+
+        return elapsed;
     }
 
     struct Api
@@ -489,8 +797,15 @@ namespace
         decltype(&match_phase) match = match_phase;
         decltype(&advance_turn) turn = advance_turn;
         decltype(&advance_wind) wind = advance_wind;
-        decltype(&vary) variation = vary;
-        decltype(&recover) recovery = recover;
+        decltype(&seed_wind) initialize_wind = seed_wind;
+        decltype(&sample_wind) read_wind = sample_wind;
+        decltype(&advance_encounter) encounter = advance_encounter;
+        decltype(&change_speed) speed = change_speed;
+        decltype(&launch) projectile = launch;
+        decltype(&seed_breath) seed = seed_breath;
+        decltype(&configure_clip) configure = configure_clip;
+        decltype(&place_item) item = place_item;
+        decltype(&campus_milliseconds) milliseconds = campus_milliseconds;
     };
 }
 

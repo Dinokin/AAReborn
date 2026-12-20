@@ -1,4 +1,5 @@
-﻿using AAReborn.Formats.Reborn;
+﻿using System.Collections.Immutable;
+using AAReborn.Formats.Reborn;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Cards;
@@ -43,26 +44,26 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             var clips = sequence.Clips.ToBuilder();
 
             if (items.Length == 0 && clips.Count != 0)
-            {
                 PackMotions(clips);
-            }
             else
-            {
-                for (int i = 0; i < clips.Count; i++)
+                for (var i = 0; i < clips.Count; i++)
                     clips[i] = clips[i] with { Source = Add(clips[i].Source) };
-            }
 
             var roles = sequence.Roles.ToBuilder();
 
             foreach ((Guid id, SequenceRole role) in sequence.Roles)
+            {
                 if (role.Pending is { } pending)
                     roles[id] = role with { Pending = pending with { Body = Add(pending.Body), Lips = Add(pending.Lips), Expression = Add(pending.Expression), Gaze = Add(pending.Gaze) } };
+            }
 
             var keys = sequence.Keys.ToBuilder();
 
-            for (int i = 0; i < keys.Count; i++)
+            for (var i = 0; i < keys.Count; i++)
+            {
                 if (keys[i].Sky is { } sky)
                     keys[i] = keys[i] with { Sky = PackSky(sky) };
+            }
 
             sequence = sequence with { Roles = roles.ToImmutable(), Clips = clips.ToImmutable(), Keys = keys.ToImmutable() };
             performance = performance with { Sequence = sequence, Performers = performers.ToImmutable(), CameraMotion = Add(performance.CameraMotion), Audio = Add(performance.Audio) };
@@ -215,9 +216,9 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
         writer.Write(path);
     }
 
-    private void PackMotions(System.Collections.Immutable.ImmutableArray<SequenceClip>.Builder clips)
+    private void PackMotions(ImmutableArray<SequenceClip>.Builder clips)
     {
-        foreach (var group in Enumerable.Range(0, clips.Count).GroupBy(index => clips[index].Source))
+        foreach (IGrouping<string, int> group in Enumerable.Range(0, clips.Count).GroupBy(index => clips[index].Source))
         {
             if (group.Key.Length == 0)
                 continue;
@@ -233,7 +234,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             }
 
             using var asset = new PoserAssetSource(group.Key);
-            string path = $"assets/{_nextGroup++}/{asset.Name}";
+            var path = $"assets/{_nextGroup++}/{asset.Name}";
             var takes = new Dictionary<int, int>();
 
             foreach (int index in group)

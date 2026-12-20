@@ -173,13 +173,14 @@ public partial class PoserScreen
     private void DisplayFrame()
     {
         _scrubber.SetValueNoSignal(_frame);
+
         if (_overview.Visible)
             _marker.Position = new Vector2(TimelineX(Seconds), 0);
 
         if (_timeInput is not null && !_timeInput.GetLineEdit().HasFocus())
             _timeInput.SetValueNoSignal(Seconds);
 
-        int tenths = (int)(Seconds * 10);
+        var tenths = (int)(Seconds * 10);
 
         if (_displayedTenth == tenths)
             return;

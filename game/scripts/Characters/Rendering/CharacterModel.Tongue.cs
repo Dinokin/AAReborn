@@ -41,6 +41,9 @@ internal static partial class CharacterModel
                 return null;
 
             tongueModel = ParseModelAsset(name, source, overrides);
+
+            if (prepared is not null)
+                prepared.Tongue = tongueModel;
         }
 
         string rootName = prefix + "_N_sita";
@@ -81,9 +84,7 @@ internal sealed partial class CharacterTongue : Node3D
     private CharacterAppearanceMotion.BoneAnimation _animation = null!;
     private Transform3D _head;
     private NativeFace.TongueJoint[] _joints = [];
-    private float _mouth;
     private CharacterSkeleton _rig = null!;
-    private CharacterFaceExpression _state;
     private NativeFace.Tongue _tongue = new() { Width = 1 };
     private int _widthBone;
 
@@ -124,39 +125,49 @@ internal sealed partial class CharacterTongue : Node3D
         }
     }
 
-    internal void Select(CharacterFaceExpression faceExpression)
+    internal unsafe void ResetExpression()
     {
-        float mouth = _state.TimedMouthStart == faceExpression.TimedMouthStart ? _mouth : faceExpression.TimedMouthStart ?? 0;
-        _state = faceExpression;
-        Apply(mouth);
+        _tongue.Width = 1;
+        NativeFace.Runtime->TongueFrame(ref _tongue, default, null);
+        Select(CharacterModel.InitialTongueState);
+    }
+
+    internal unsafe void Select(CharacterFaceExpression faceExpression)
+    {
+        var expression = new NativeFace.MouthExpression(faceExpression.MouthOpenness, faceExpression.MouthMinimum, faceExpression.TimedMouthStart.GetValueOrDefault(), faceExpression.Mouth, faceExpression.TimedMouthStart.HasValue ? 1 : 0);
+        Sample(default, &expression, 0, null);
+    }
+
+    internal void ApplyPhoto(float mouth, float tongue, float? sample)
+    {
+        NativeFace.PhotoMouth pose = NativeFace.ResolveMouth(mouth, tongue, sample);
+        Apply(pose.Openness, pose.Extension);
     }
 
     internal unsafe void Apply(float mouth, float extension = 0, Transform3D? motion = null, VowelPose vowel = default)
     {
+        Sample(new NativeFace.MouthInput(mouth, vowel.Weight, vowel.DropWeight, vowel.KeyedMouth ? 1 : 0), null, extension, motion);
+    }
+
+    private unsafe void Sample(NativeFace.MouthInput input, NativeFace.MouthExpression* selection, float extension, Transform3D? motion)
+    {
         _tongue.Motion = motion.GetValueOrDefault();
         _tongue.HasMotion = motion.HasValue ? 1 : 0;
         _tongue.Extension = extension;
-        _mouth = mouth;
-        var pose = new NativeFace.MouthPose(mouth, _state.MouthOpenness, _state.MouthMinimum, vowel.Weight, vowel.DropWeight, _state.Mouth, _state.TimedMouthStart.HasValue ? 1 : 0, vowel.KeyedMouth ? 1 : 0);
 
-        fixed (Transform3D* samples = _animation.Sample(NativeFace.Runtime->TongueFrame(pose)))
-        fixed (NativeFace.TongueJoint* joints = _joints)
+        fixed (Transform3D* samples = _animation.Sample(NativeFace.Runtime->TongueFrame(ref _tongue, input, selection)))
         {
-            var batch = new NativeFace.TongueBatch(_rig.Handle, (nint)joints, (nint)samples, _head, _joints.Length, _widthBone);
-            NativeFace.Runtime->ApplyTongue(ref _tongue, pose, batch);
+            fixed (NativeFace.TongueJoint* joints = _joints)
+            {
+                var batch = new NativeFace.TongueBatch(_rig.Handle, (nint)joints, (nint)samples, _head, _joints.Length, _widthBone);
+                NativeFace.Runtime->ApplyTongue(ref _tongue, batch);
+            }
         }
     }
 
     internal unsafe void SetWidth(float width)
     {
-        _tongue.Width = width;
-
-        if (_widthBone < 0)
-            return;
-
-        Transform3D pose = default;
-        NativeFace.Runtime->TonguePose(ref _tongue, ref pose, null);
-        _rig.SetBonePose(_widthBone, pose);
+        NativeFace.Runtime->TongueWidth(ref _tongue, _rig.Handle, _widthBone, width);
     }
 
     internal readonly record struct VowelPose(float Weight, float DropWeight, bool KeyedMouth);

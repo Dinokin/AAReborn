@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using AAReborn.Characters.Rendering.Shared;
 using Godot;
+using Godot.Collections;
 
 namespace AAReborn.Rendering.Poser;
 
@@ -7,18 +9,15 @@ internal sealed partial class PoserMotion
 {
     private static readonly StringName SourceJoint = "poser_source_joint";
 
-    private static string JointName(string? name, int index)
-    {
-        return string.IsNullOrEmpty(name) ? $"__gltf_node_{index}" : name;
-    }
+    private static string JointName(string? name, int index) => string.IsNullOrEmpty(name) ? $"__gltf_node_{index}" : name;
 
     internal static void PreserveJointNames(GltfState state, Node3D root)
     {
-        var nodes = state.GetNodes();
-        var skeletons = state.GetSkeletons();
-        Dictionary<string, string> renamed = new(StringComparer.Ordinal);
+        Array<GltfNode> nodes = state.GetNodes();
+        Array<GltfSkeleton> skeletons = state.GetSkeletons();
+        System.Collections.Generic.Dictionary<string, string> renamed = new(StringComparer.Ordinal);
 
-        for (int i = 0; i < nodes.Count; i++)
+        for (var i = 0; i < nodes.Count; i++)
         {
             GltfNode node = nodes[i];
             string original = JointName(node.OriginalName, i);
@@ -30,6 +29,7 @@ internal sealed partial class PoserMotion
             if (node.Skeleton < 0)
             {
                 renamed[imported] = original;
+
                 continue;
             }
 
@@ -54,20 +54,11 @@ internal sealed partial class PoserMotion
         }
     }
 
-    private static string BoneName(Skeleton3D skeleton, int index)
-    {
-        return skeleton.HasBoneMeta(index, SourceJoint) ? skeleton.GetBoneMeta(index, SourceJoint).AsString() : skeleton.GetBoneName(index);
-    }
+    private static string BoneName(Skeleton3D skeleton, int index) => skeleton.HasBoneMeta(index, SourceJoint) ? skeleton.GetBoneMeta(index, SourceJoint).AsString() : skeleton.GetBoneName(index);
 
-    private static string SpatialName(Node node)
-    {
-        return node.HasMeta(SourceJoint) ? node.GetMeta(SourceJoint).AsString() : node.Name;
-    }
+    private static string SpatialName(Node node) => node.HasMeta(SourceJoint) ? node.GetMeta(SourceJoint).AsString() : node.Name;
 
-    internal Binding Bind(Node3D root)
-    {
-        return new(this, root);
-    }
+    internal Binding Bind(Node3D root) => new(this, root);
 
     internal sealed class Binding
     {
@@ -75,17 +66,7 @@ internal sealed partial class PoserMotion
         private readonly PoserMotion _motion;
         private readonly NativeSequence.Target[] _tracks;
 
-        private sealed record Target(Joint Source, int Index, Node3D? Spatial, Transform3D Rest)
-        {
-            internal Quaternion Axes = Quaternion.Identity;
-            internal Basis Travel = Basis.Identity;
-            internal readonly Quaternion Orientation = Rest.Basis.GetRotationQuaternion();
-            internal readonly Quaternion Inverse = Source.Rest.Basis.GetRotationQuaternion().Inverse();
-            internal readonly Vector3 Size = Rest.Basis.Scale;
-            internal readonly Vector3 ScaleRatio = Rest.Basis.Scale / Source.Rest.Basis.Scale;
-        }
-
-        internal Binding(PoserMotion motion, Node3D root)
+        internal unsafe Binding(PoserMotion motion, Node3D root)
         {
             _motion = motion;
             List<Target> targets = new(motion._body.Count);
@@ -106,34 +87,19 @@ internal sealed partial class PoserMotion
                     if (index < 0 && joint.Human != null)
                     {
                         motion.Warn(name);
+
                         continue;
                     }
 
                     if (index < 0 || !bound.Add(index))
                         throw new InvalidDataException($"Missing or ambiguous character joint '{name}'.");
 
-                    int parent = _character.GetBoneParent(index);
                     var target = new Target(joint, index, null, _character.GetBoneRest(index));
 
-                    if (joint.Human != null)
+                    if (joint.Human is null)
                     {
-                        Transform3D sourceParent = joint.ParentRest();
-                        Transform3D parentRest = parent < 0 ? Transform3D.Identity : _character.GetBoneGlobalRest(parent);
-                        target.Axes = parentRest.Basis.GetRotationQuaternion().Inverse() * sourceParent.Basis.GetRotationQuaternion();
-
-                        if (joint.Position != null)
-                        {
-                            float height = (sourceParent * joint.Rest).Origin.Y;
-
-                            if (height <= 0)
-                                throw new InvalidDataException("VRMA hips must be above the ground.");
-
-                            target.Travel = parentRest.Basis.Inverse() * sourceParent.Basis.Scaled(Vector3.One * (MathF.Abs(_character.GetBoneGlobalRest(index).Origin.Y) / height));
-                        }
-                    }
-                    else
-                    {
-                        Validate(target, parent < 0 ? null : _character.GetBoneName(parent), true);
+                        int parent = _character.GetBoneParent(index);
+                        Validate(target, parent < 0 ? null : _character.GetBoneName(parent));
                     }
 
                     targets.Add(target);
@@ -144,12 +110,14 @@ internal sealed partial class PoserMotion
                 if (motion.Vrma)
                     throw new InvalidDataException("VRMA requires a character.");
 
-                Dictionary<string, Joint> sources = new(motion._body.Count, StringComparer.Ordinal);
-                Dictionary<string, Target> matches = new(motion._body.Count, StringComparer.Ordinal);
+                System.Collections.Generic.Dictionary<string, Joint> sources = new(motion._body.Count, StringComparer.Ordinal);
+                System.Collections.Generic.Dictionary<string, Target> matches = new(motion._body.Count, StringComparer.Ordinal);
 
                 foreach (Joint joint in motion._body)
+                {
                     if (!sources.TryAdd(joint.Name, joint))
                         throw new InvalidDataException($"Duplicate animated name '{joint.Name}'.");
+                }
 
                 Find(root);
 
@@ -160,7 +128,7 @@ internal sealed partial class PoserMotion
                 {
                     if (node is Skeleton3D skeleton)
                     {
-                        for (int index = 0; index < skeleton.GetBoneCount(); index++)
+                        for (var index = 0; index < skeleton.GetBoneCount(); index++)
                         {
                             string name = BoneName(skeleton, index);
 
@@ -168,7 +136,7 @@ internal sealed partial class PoserMotion
                                 continue;
 
                             int parent = skeleton.GetBoneParent(index);
-                            Add(name, new(bone, index, skeleton, skeleton.GetBoneRest(index)), parent < 0 ? null : BoneName(skeleton, parent));
+                            Add(name, new Target(bone, index, skeleton, skeleton.GetBoneRest(index)), parent < 0 ? null : BoneName(skeleton, parent));
                         }
                     }
                     else if (node != root && node is Node3D spatial)
@@ -176,7 +144,7 @@ internal sealed partial class PoserMotion
                         string name = SpatialName(node);
 
                         if (sources.TryGetValue(name, out Joint? animated))
-                            Add(name, new(animated, -1, spatial, spatial.Transform), SpatialName(node.GetParent()));
+                            Add(name, new Target(animated, -1, spatial, spatial.Transform), SpatialName(node.GetParent()));
                     }
 
                     foreach (Node child in node.GetChildren())
@@ -188,44 +156,45 @@ internal sealed partial class PoserMotion
                     if (!matches.TryAdd(name, target))
                         throw new InvalidDataException($"Ambiguous object joint '{name}'.");
 
-                    Validate(target, parent, false);
+                    Validate(target, parent);
                 }
             }
 
             _tracks = new NativeSequence.Target[targets.Count];
+            List<Transform3D> parents = [];
 
-            for (int slot = 0; slot < targets.Count; slot++)
+            for (var slot = 0; slot < targets.Count; slot++)
             {
                 Target target = targets[slot];
 
-                _tracks[slot] = new NativeSequence.Target
+                _tracks[slot] = new NativeSequence.Target { Spatial = target.Spatial?.GetInstanceId() ?? 0, Rest = target.Rest, Position = target.Source.Position?.Range ?? default, Rotation = target.Source.Rotation?.Range ?? default, Scale = target.Source.Scale?.Range ?? default, Index = target.Index };
+
+                parents.Clear();
+
+                if (target.Source.Human is not null)
+                    for (Joint? parent = target.Source.Parent; parent is not null; parent = parent.Parent)
+                        parents.Add(parent.Rest);
+
+                fixed (Transform3D* ancestors = CollectionsMarshal.AsSpan(parents))
                 {
-                    Spatial = target.Spatial?.GetInstanceId() ?? 0,
-                    Rest = target.Rest,
-                    Travel = target.Travel,
-                    Origin = target.Source.Rest.Origin,
-                    Orientation = target.Orientation,
-                    Inverse = target.Inverse,
-                    Axes = target.Axes,
-                    Size = target.Size,
-                    ScaleRatio = target.ScaleRatio,
-                    Position = target.Source.Position?.Range ?? default,
-                    Rotation = target.Source.Rotation?.Range ?? default,
-                    Scale = target.Source.Scale?.Range ?? default,
-                    Index = target.Index
-                };
+                    var binding = new NativeSequence.Source(_character?.Handle ?? 0, target.Source.Rest, (nint)ancestors, parents.Count) { Human = target.Source.Human is null ? 0 : 1 };
+                    NativeSequence.BindResult result = NativeSequence.Runtime->BindTarget(ref _tracks[slot], binding);
+
+                    if (result == NativeSequence.BindResult.InvalidHeight)
+                        throw new InvalidDataException("VRMA hips must be above the ground.");
+
+                    if (result != NativeSequence.BindResult.Success)
+                        throw new InvalidDataException($"Incompatible rest transform for '{target.Source.Name}'. Check units and axes.");
+                }
             }
         }
 
-        private static void Validate(Target target, string? parent, bool fitted)
+        private static void Validate(Target target, string? parent)
         {
             Joint joint = target.Source;
 
             if (parent != null && joint.Parent != null && joint.Parent.Name != parent)
                 throw new InvalidDataException($"'{joint.Name}' expects parent '{joint.Parent.Name}', found '{parent}'.");
-
-            if (MathF.Abs(target.Orientation.Dot(joint.Rest.Basis.GetRotationQuaternion())) < .999f || (!fitted && (target.Rest.Origin.DistanceTo(joint.Rest.Origin) > .001f || target.Size.DistanceTo(joint.Rest.Basis.Scale) > .001f)))
-                throw new InvalidDataException($"Incompatible rest transform for '{joint.Name}'. Check units and axes.");
         }
 
         internal void Restore()
@@ -241,20 +210,17 @@ internal sealed partial class PoserMotion
         private unsafe void Apply(float seconds, bool restore)
         {
             fixed (float* times = _motion._times)
-            fixed (Vector4* samples = _motion._samples)
-            fixed (NativeSequence.Target* targets = _tracks)
             {
-                NativeSequence.Runtime->Sample(new NativeSequence.Clip
+                fixed (Vector4* samples = _motion._samples)
                 {
-                    Times = times,
-                    Samples = samples,
-                    Targets = targets,
-                    Rig = _character?.Handle ?? 0,
-                    Count = _tracks.Length,
-                    Seconds = seconds,
-                    Restore = restore ? 1 : 0
-                });
+                    fixed (NativeSequence.Target* targets = _tracks)
+                    {
+                        NativeSequence.Runtime->Sample(new NativeSequence.Clip { Times = times, Samples = samples, Targets = targets, Rig = _character?.Handle ?? 0, Count = _tracks.Length, Seconds = seconds, Restore = restore ? 1 : 0 });
+                    }
+                }
             }
         }
+
+        private sealed record Target(Joint Source, int Index, Node3D? Spatial, Transform3D Rest);
     }
 }

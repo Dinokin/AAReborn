@@ -29,16 +29,18 @@ namespace hair
     struct wind_body
     {
         int32_t index;
-        Float3 linear_factor, impulse;
+        Float3 linear_factor;
     };
 
     struct wind_input
     {
         const wind_body* impulses;
         int32_t count;
+        Vector3 direction;
+        float strength;
     };
 
-    static_assert(sizeof(wind_body) == 28 && sizeof(wind_input) == 16);
+    static_assert(sizeof(wind_body) == 16 && sizeof(wind_input) == 32);
 
     struct chain_input
     {
@@ -118,6 +120,7 @@ namespace hair
         {
             const auto& collider = input.bodies[pelvis];
             const auto& center = collider.rest.origin;
+            std::vector<int> tips;
             for (int i = 0; i < input.count; ++i)
             {
                 const auto& anchor = input.bones[i];
@@ -128,13 +131,26 @@ namespace hair
                 if (root.z >= center.z || root.y <= center.y)
                     continue;
 
-                // A strand threaded through the pelvis on reset can settle on the wrong side.
-                for (int j = 0; j < input.count; ++j)
+                if (tips.empty())
                 {
-                    const auto& tip = input.bodies[j].rest.origin;
-                    if (input.bones[j].rig != anchor.rig || input.bodies[j].mass <= 0 || tip.y > center.y || tip.z <= center.z || !ShouldCollide(ObjectLayer(j), ObjectLayer(pelvis)))
+                    for (int j = 0; j < input.count; ++j)
+                    {
+                        const auto& body = input.bodies[j];
+                        if (body.mass > 0 && body.rest.origin.y <= center.y && body.rest.origin.z > center.z && ShouldCollide(ObjectLayer(j), ObjectLayer(pelvis)))
+                            tips.push_back(j);
+                    }
+
+                    if (tips.empty())
+                        return;
+                }
+
+                // Keep the first matching tip in input order for each anchor.
+                for (int j : tips)
+                {
+                    if (input.bones[j].rig != anchor.rig)
                         continue;
 
+                    const auto& tip = input.bodies[j].rest.origin;
                     float fraction = (root.y - center.y) / (root.y - tip.y);
                     if (std::abs(root.x + fraction * (tip.x - root.x) - center.x) >= collider.radius || root.z + fraction * (tip.z - root.z) <= center.z)
                         continue;
@@ -142,7 +158,7 @@ namespace hair
                     auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(anchor.rig));
                     for (auto& part : segments)
                     {
-                        if (part.binding.rig != anchor.rig || !part.body->IsDynamic())
+                        if (part.binding.rig != anchor.rig || (part.binding.flags & tilt_on_reset) || !part.body->IsDynamic())
                             continue;
 
                         int parent = rig->get_bone_parent(part.binding.bone);
@@ -315,7 +331,10 @@ namespace hair
                 if (static_cast<size_t>(target.index) >= segments.size())
                     return false;
 
-                Vec3 impulse(target.impulse);
+                const Vector3 draws{ runtime_random::unit(), runtime_random::unit(), runtime_random::unit() };
+                const auto direction = (input.direction * draws).normalized();
+                const auto force = direction * (runtime_random::unit() * input.strength);
+                const auto impulse = Vec3(force.x, force.y, force.z) * Vec3(target.linear_factor);
                 if (!impulse.IsNearZero())
                     bodies.AddImpulse(segments[target.index].body->GetID(), impulse);
             }

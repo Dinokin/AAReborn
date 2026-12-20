@@ -66,6 +66,7 @@ namespace
             RID mesh;
             RID mapping_buffer;
             RID uniform_set;
+            uint32_t first, bind_count;
 
             struct parameters
             {
@@ -80,12 +81,18 @@ namespace
         {
             int index;
             Transform3D pose;
+        };
+
+        struct fixed_part
+        {
+            uint32_t joint;
             AABB bounds;
         };
 
         static constexpr uint32_t matrix_floats = 12;
         std::vector<draw> draws;
         std::vector<bind_joint> joints;
+        std::vector<fixed_part> fixed_parts;
         RID particles;
         uint32_t particle_count = 0;
         float max_offset = 0;
@@ -113,6 +120,37 @@ namespace
                 device->free_rid(particles);
         }
 
+        uint32_t bind_palette(const Skin& skin, int hip, uint32_t count)
+        {
+            for (const auto& surface : draws)
+            {
+                if (surface.bind_count != count)
+                    continue;
+
+                uint32_t bind = 0;
+                for (; bind < count; ++bind)
+                {
+                    const auto& joint = joints[surface.first + bind];
+                    if (joint.index != skin.get_bind_bone(bind))
+                        break;
+
+                    auto pose = skin.get_bind_pose(bind);
+                    if (memcmp(&joint.pose, &pose, sizeof(pose)) != 0)
+                        break;
+                }
+
+                if (bind == count)
+                    return surface.first;
+            }
+
+            auto first = static_cast<uint32_t>(joints.size());
+            for (uint32_t bind = 0; bind < count; ++bind)
+                joints.push_back({skin.get_bind_bone(bind), skin.get_bind_pose(bind)});
+            joints.push_back({hip, Transform3D()});
+
+            return first;
+        }
+
         template <class Group, class Sheet>
         bool bind(const Group& group, int hip, Sheet& sheet)
         {
@@ -122,6 +160,7 @@ namespace
                 return false;
 
             particle_count = static_cast<uint32_t>(sheet.positions.size());
+            draws.reserve(group.sources.size());
             for (size_t i = 0; i < group.sources.size(); ++i)
             {
                 auto* source = group.sources[i];
@@ -131,15 +170,22 @@ namespace
                 if (bounds.empty() || mesh->get_surface_count() != 1 || mesh->get_blend_shape_count())
                     return false;
 
+                auto count = static_cast<uint32_t>(skin->get_bind_count());
+                auto first = bind_palette(*skin, hip, count);
+                for (uint32_t bind = 0; bind < count; ++bind)
+                {
+                    if (bounds[bind].size.x >= 0)
+                        fixed_parts.push_back({first + bind, bounds[bind]});
+                }
+
                 auto& surface = draws.emplace_back();
+                surface.first = first;
+                surface.bind_count = count;
                 surface.mesh = mesh->get_rid();
                 const auto& geometry = sheet.simulation.draws[i];
                 uint32_t pairs = (mesh->surface_get_format(0) & Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS) ? 4u : 2u;
-                uint32_t palette = particle_count * 3 + static_cast<uint32_t>(joints.size()) * matrix_floats;
+                uint32_t palette = particle_count * 3 + first * matrix_floats;
                 surface.params = {static_cast<uint32_t>(geometry.vertices.size()), static_cast<uint32_t>(geometry.stride / sizeof(uint32_t)), geometry.units, pairs, palette, {}};
-                for (auto bind = 0; bind < skin->get_bind_count(); ++bind)
-                    joints.push_back({skin->get_bind_bone(bind), skin->get_bind_pose(bind), bounds[bind]});
-                joints.push_back({hip, Transform3D(), AABB(Vector3(), Vector3(-1, -1, -1))});
             }
 
             if (!garment_compute.prepare(*device))
@@ -195,14 +241,13 @@ namespace
         {
             auto changed = false;
             hip_pose = rig.get_bone_global_pose(joints.back().index);
-            fixed_bounds = AABB(hip_pose.origin, Vector3());
-            auto* palette = reinterpret_cast<uint8_t*>(positions.data() + particle_count);
-            for (const auto& joint : joints)
+            auto* matrices = reinterpret_cast<uint8_t*>(positions.data() + particle_count);
+            const auto bone_count = static_cast<unsigned>(rig.get_bone_count());
+            for (size_t i = 0; i < joints.size(); ++i)
             {
-                int index = static_cast<unsigned>(joint.index) < static_cast<unsigned>(rig.get_bone_count()) ? joint.index : 0;
+                const auto& joint = joints[i];
+                int index = static_cast<unsigned>(joint.index) < bone_count ? joint.index : 0;
                 auto pose = rig.get_bone_global_pose(index) * joint.pose;
-                if (joint.bounds.size.x >= 0)
-                    fixed_bounds.merge_with(pose.xform(joint.bounds));
 
                 float rows[matrix_floats];
                 for (auto row = 0; row < 3; ++row)
@@ -212,10 +257,38 @@ namespace
                     rows[row * 4 + 3] = pose.origin[row];
                 }
 
+                auto* palette = matrices + i * sizeof(rows);
                 if constexpr (detect_changes)
-                    changed |= memcmp(palette, rows, sizeof(rows)) != 0;
+                {
+                    if (!changed && memcmp(palette, rows, sizeof(rows)) == 0)
+                        continue;
+
+                    changed = true;
+                }
+
                 memcpy(palette, rows, sizeof(rows));
-                palette += sizeof(rows);
+            }
+
+            if constexpr (detect_changes)
+            {
+                if (!changed)
+                    return false;
+            }
+
+            // Shared matrices still contribute each surface's bounds in the original order.
+            fixed_bounds = AABB(hip_pose.origin, Vector3());
+            for (const auto& part : fixed_parts)
+            {
+                float rows[matrix_floats];
+                memcpy(rows, matrices + part.joint * sizeof(rows), sizeof(rows));
+                Transform3D pose;
+                for (int row = 0; row < 3; ++row)
+                {
+                    pose.basis[row] = Vector3(rows[row * 4], rows[row * 4 + 1], rows[row * 4 + 2]);
+                    pose.origin[row] = rows[row * 4 + 3];
+                }
+
+                fixed_bounds.merge_with(pose.xform(part.bounds));
             }
 
             return changed;

@@ -75,16 +75,7 @@ public partial class CharacterPreview
 
     internal static void RotateJoint(Dictionary<string, Transform3D> joints, string bone, string? mirrorBone, Vector3 radians)
     {
-        Transform3D local = joints.GetValueOrDefault(bone, Transform3D.Identity);
-        var rotation = Basis.FromEuler(radians);
-        joints[bone] = new Transform3D(rotation.ScaledLocal(local.Basis.Scale), local.Origin);
-
-        if (mirrorBone is { } opposite)
-        {
-            Basis reflected = Basis.FlipX * rotation * Basis.FlipX;
-            Transform3D other = joints.GetValueOrDefault(opposite, Transform3D.Identity);
-            joints[opposite] = new Transform3D(reflected.ScaledLocal(other.Basis.Scale), other.Origin);
-        }
+        NativeAnimation.RotatePhoto(joints, bone, mirrorBone, radians);
     }
 
     internal static CharacterFaceExpression NeutralPhotoFace() => new(0, CharacterFaceAnimation.OpennessCap, 0, CharacterFaceAnimation.OpennessCap, false);

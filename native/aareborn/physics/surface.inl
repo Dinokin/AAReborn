@@ -105,6 +105,9 @@ namespace
     JPH::Ref<surface_settings> build_surface(const surface_pattern& pattern, float blend)
     {
         JPH::Ref<surface_settings> surface = new surface_settings();
+        surface->mVertices.reserve(pattern.count);
+        surface->mSkinnedConstraints.reserve(pattern.count);
+        surface->mFaces.reserve(pattern.index_count / 3);
         surface->mInvBindMatrices.emplace_back(0, Mat44::sIdentity());
         for (auto i = 0; i < pattern.count; ++i)
         {
@@ -365,26 +368,6 @@ namespace
             }
         }
 
-        // Resist inward collapse of long panels without opposing outward lift.
-        void support_dress(SoftBodyMotionProperties& motion, Mat44Arg anchor, float duration) const
-        {
-            auto& vertices = motion.GetVertices();
-            const auto& rest = motion.GetSettings()->mVertices;
-            float impulse = duration * radial_stiffness;
-            for (int i = 0; i < render_count; ++i)
-            {
-                auto& vertex = vertices[i];
-                if (!vertex.mInvMass)
-                    continue;
-
-                Vec3 radial = anchor.Multiply3x3(Vec3(radial_directions[i]));
-                Vec3 target = anchor * Vec3::sLoadFloat3Unsafe(rest[i].mPosition);
-                float inward = (target - vertex.mPosition).Dot(radial);
-                if (inward > 0)
-                    vertex.mVelocity += radial * (impulse * inward);
-            }
-        }
-
         void place_contact(int i, Vec3Arg start, Vec3Arg end)
         {
             Quat rotation = Quat::sFromTo(Vec3::sAxisY(), (end - start).NormalizedOr(Vec3::sAxisY()));
@@ -471,6 +454,11 @@ namespace
             // Finish contact evaluation at the animated pose, including at non-divisor frame rates.
             auto steps = static_cast<int>(std::ceil(static_cast<float>(delta / max_step)));
             float duration = steps > 0 ? static_cast<float>(delta / steps) : 0;
+            const auto target_rotation = target.GetQuaternion();
+            const auto* radial = radial_stiffness > 0 ? radial_directions.data() : nullptr;
+            const float impulse = duration * radial_stiffness;
+            const Vec3 stage_normal(pose.stage_normal);
+            const bool has_stage = !stage_normal.IsNearZero();
             for (auto step = 1; step <= steps; ++step)
             {
                 float fraction = static_cast<float>(step) / steps;
@@ -483,16 +471,13 @@ namespace
 
                     place_contact(i, start, end);
                 }
-                Quat rotation = Quat(previous.rotation).SLERP(target.GetQuaternion(), fraction);
+                Quat rotation = Quat(previous.rotation).SLERP(target_rotation, fraction);
                 Mat44 anchor = Mat44::sRotationTranslation(rotation, interpolate(Vec3(previous.translation), target.GetTranslation(), fraction));
-                anchor_vertices(solver, motion, anchor);
-                if (radial_stiffness > 0)
-                    support_dress(motion, anchor, duration);
+                bending::anchor_vertices(motion, anchor, radial, impulse);
 
                 solver.advance(motion, duration, *body, physics);
-                Vec3 normal(pose.stage_normal);
-                if (!normal.IsNearZero())
-                    stage_contact(motion.GetVertices(), Vec3(pose.stage_point), normal);
+                if (has_stage)
+                    stage_contact(motion.GetVertices(), Vec3(pose.stage_point), stage_normal);
             }
             if (delta > 0)
                 previous = pose;
@@ -576,9 +561,51 @@ struct triangle_bounds
     struct box
     {
         Vec3 lower, upper;
+
+        float distance_squared(Vec3Arg point) const
+        {
+            Vec3 nearest = Vec3::sMax(lower, Vec3::sMin(point, upper));
+            return (nearest - point).LengthSq();
+        }
     };
 
+    struct range
+    {
+        box bounds;
+        int end, next;
+    };
+
+    static constexpr int leaf_size = 16;
     std::vector<box> faces;
+    std::vector<range> ranges;
+
+    // Preorder keeps the original face order. A rejected range jumps past both children.
+    box build(int first, int end)
+    {
+        int index = static_cast<int>(ranges.size());
+        ranges.emplace_back();
+        box bounds;
+        if (end - first <= leaf_size)
+        {
+            bounds = faces[first];
+            for (int i = first + 1; i < end; ++i)
+            {
+                bounds.lower = Vec3::sMin(bounds.lower, faces[i].lower);
+                bounds.upper = Vec3::sMax(bounds.upper, faces[i].upper);
+            }
+        }
+        else
+        {
+            int middle = first + (end - first) / 2;
+            box left = build(first, middle);
+            box right = build(middle, end);
+            bounds = {Vec3::sMin(left.lower, right.lower), Vec3::sMax(left.upper, right.upper)};
+        }
+
+        ranges[index] = {bounds, end, static_cast<int>(ranges.size())};
+
+        return bounds;
+    }
 
     explicit triangle_bounds(const surface_pattern& pattern)
     {
@@ -593,6 +620,12 @@ struct triangle_bounds
             Vec3 c(pattern.particles[face[2]].rest);
             faces.push_back({Vec3::sMin(Vec3::sMin(a, b), c) - Vec3::sReplicate(margin), Vec3::sMax(Vec3::sMax(a, b), c) + Vec3::sReplicate(margin)});
         }
+
+        if (faces.size() > leaf_size)
+        {
+            ranges.reserve(4 * faces.size() / leaf_size);
+            build(0, static_cast<int>(faces.size()));
+        }
     }
 };
 
@@ -602,6 +635,8 @@ static inline int aa_cloth_bind(garment_simulation* garment, const surface_patte
     draw.stride = stream->stride;
     draw.units = stream->units;
     draw.vertices.reserve(stream->count);
+    const int face_count = pattern->index_count / 3;
+    const int initial_end = bounds.ranges.empty() ? face_count : 0;
     for (auto i = 0; i < stream->count; ++i)
     {
         const mesh_vertex& vertex = stream->vertices[i];
@@ -616,14 +651,32 @@ static inline int aa_cloth_bind(garment_simulation* garment, const surface_patte
             auto closest = FLT_MAX;
             Vec3 point(vertex.point);
             binding.offset = point / stream->units;
-            for (auto j = 0; j < pattern->index_count; j += 3)
+            int cursor = 0;
+            int end = initial_end;
+            for (int j = 0; j < face_count;)
             {
-                const auto& box = bounds.faces[j / 3];
-                Vec3 nearest = Vec3::sMax(box.lower, Vec3::sMin(point, box.upper));
-                if ((nearest - point).LengthSq() > closest)
+                if (j == end)
+                {
+                    const auto& range = bounds.ranges[cursor++];
+                    if (range.bounds.distance_squared(point) > closest)
+                    {
+                        cursor = range.next;
+                        end = range.end;
+                        j = end;
+                        continue;
+                    }
+
+                    if (cursor != range.next)
+                        continue;
+
+                    end = range.end;
+                }
+
+                int face_index = j++;
+                if (bounds.faces[face_index].distance_squared(point) > closest)
                     continue;
 
-                const uint* face = pattern->indices + j;
+                const uint* face = pattern->indices + face_index * 3;
                 Vec3 a(pattern->particles[face[0]].rest);
                 Vec3 b(pattern->particles[face[1]].rest);
                 Vec3 c(pattern->particles[face[2]].rest);

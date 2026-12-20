@@ -1,5 +1,6 @@
 #include "mmd.h"
 #include "rig.h"
+#include "scene/3d/camera_3d.h"
 #include "scene/3d/physics/ray_cast_3d.h"
 
 #include <algorithm>
@@ -152,7 +153,11 @@ namespace
 
         Interval locate(double frame) const
         {
-            int start = previous(frame);
+            return interval(frame, previous(frame));
+        }
+
+        Interval interval(double frame, int start) const
+        {
             if (start < 0)
                 return {0, 0, 0};
 
@@ -248,8 +253,24 @@ namespace
             pose.fov = to.fov.interpolate(pose.fov, to.pose.fov, fraction);
     }
 
-    float orbit(const CameraPose& pose, float scale, Transform3D& placement)
+    struct CameraPlacement
     {
+        Transform3D placement;
+        Vector3 offset, current, rest;
+        float scale;
+        int count;
+    };
+
+    static_assert(sizeof(CameraPlacement) == 92);
+
+    void orbit(uint64_t id, const CameraPose& pose, CameraPlacement& shot)
+    {
+        auto* camera = ObjectDB::get_instance<Camera3D>(ObjectID(id));
+        if (!camera)
+            return;
+
+        const auto& placement = shot.placement;
+        const float scale = shot.scale;
         Basis axes = Basis::from_euler(Vector3(pose.rotation.x, pose.rotation.y, -pose.rotation.z));
         float distance = -pose.distance * scale;
         Vector3 target = Vector3(pose.target.x, pose.target.y, -pose.target.z) * scale;
@@ -258,9 +279,26 @@ namespace
             axes = Basis(-axes.get_column(0), -axes.get_column(1), axes.get_column(2));
 
         float width = Math::abs(distance) * placement.basis.get_column(0).length();
-        placement = aa::compose(placement, Transform3D(axes, target + axes.get_column(2) * distance)).orthonormalized();
+        auto transform = aa::compose(placement, Transform3D(axes, target + axes.get_column(2) * distance)).orthonormalized();
+        if (shot.count)
+        {
+            shot.current /= float(shot.count);
+            transform.origin += shot.current - shot.rest / float(shot.count);
+        }
+        else
+        {
+            transform.origin += placement.basis.xform(shot.offset);
+        }
 
-        return width;
+        camera->set_transform(transform);
+        const auto aspect = pose.perspective ? Camera3D::KEEP_HEIGHT : Camera3D::KEEP_WIDTH;
+        if (camera->get_keep_aspect_mode() != aspect)
+            camera->set_keep_aspect_mode(aspect);
+
+        if (pose.perspective)
+            camera->set_perspective(pose.fov, camera->get_near(), camera->get_far());
+        else
+            camera->set_orthogonal(width == 0 ? camera->get_near() : width, camera->get_near(), camera->get_far());
     }
 
     struct Joint
@@ -335,12 +373,35 @@ namespace
     {
         Timeline<BoneKey> track;
         Pose pose;
+        int cursor;
+
+        Interval locate(double frame)
+        {
+            if (track.keys[cursor].frame <= frame)
+            {
+                if (cursor + 1 == track.count || track.keys[cursor + 1].frame > frame)
+                    return track.interval(frame, cursor);
+
+                if (cursor + 2 == track.count || track.keys[cursor + 2].frame > frame)
+                {
+                    ++cursor;
+                    return track.interval(frame, cursor);
+                }
+            }
+
+            const auto result = track.locate(frame);
+            cursor = result.start;
+
+            return result;
+        }
 
         Pose at(float frame, float scale) const
         {
             return sample(track, frame).scene(scale);
         }
     };
+
+    static_assert(sizeof(Channel) == 48);
 
     // Only enqueue nonlinear curves. Rotation-only tracks can fill a batch across bones.
     struct CurveBatch
@@ -444,7 +505,7 @@ namespace
                     continue;
                 }
 
-                auto interval = track.locate(frame);
+                auto interval = channel.locate(frame);
                 const Pose& from = track.keys[interval.start].sample.pose;
                 if (interval.start == interval.end)
                 {
@@ -1713,10 +1774,11 @@ namespace
         int lip_count, expression_count, eye_count, iris_count;
         Timeline<BoneKey> both, left, right, tongue_bone;
         Basis gaze;
+        float lip_frame, expression_frame;
         float scale, iris_scale, base_mouth, base_tongue, base_eye;
         float vowel_weight, tongue_drop, openness, tongue, eye_openness;
         Transform3D tongue_motion;
-        bool authored_tongue, reset, keyed_mouth;
+        bool authored_tongue, reset, keyed_mouth, select_base, apply_tongue, preview_default;
 
         void accumulate(const NativeMorph* tracks, int count, float frame)
         {
@@ -1875,11 +1937,93 @@ namespace
         }
     };
 
-    void play_face(Face& face, float frame)
+    static_assert(sizeof(EyeJoint) == 164 && sizeof(Face) == 272);
+
+    void bind_eyes(uint64_t handle, EyeJoint* eyes, int count, const Vector2& degrees, Basis& gaze)
     {
+        gaze = Basis::from_euler(Vector3(-Math::deg_to_rad(degrees.y), Math::deg_to_rad(degrees.x), 0));
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(handle));
+        if (!rig)
+            return;
+
+        for (int i = 0; i < count; ++i)
+        {
+            auto& eye = eyes[i];
+            const int parent = rig->get_bone_parent(eye.bone);
+            const auto basis = parent < 0 ? Basis() : rig->get_bone_global_rest(parent).basis;
+            eye.rest = rig->rest(eye.bone);
+            eye.parent_axes = basis.orthonormalized();
+            eye.parent_inverse = eye.parent_axes.transposed();
+            eye.translation_axes = basis.inverse();
+        }
+    }
+
+    void gaze(uint64_t handle, const EyeJoint* eyes, int count, const Vector2& degrees)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(handle));
+        ERR_FAIL_NULL(rig);
+        const Basis rotation = Basis::from_euler(Vector3(-Math::deg_to_rad(degrees.y), Math::deg_to_rad(degrees.x), 0));
+
+        for (int i = 0; i < count; ++i)
+        {
+            const auto& eye = eyes[i];
+            rig->set_bone_pose(eye.bone, Transform3D(rotation * eye.rest.basis, eye.rest.origin));
+        }
+    }
+
+    struct FacePlayback
+    {
+        float iris_scale, openness, tongue, vowel_weight, tongue_drop;
+        Transform3D motion;
+        bool has_motion, keyed, applied, sequence;
+    };
+
+    static_assert(sizeof(FacePlayback) == 72);
+
+    int release_face(uint64_t handle, const IrisJoint* irises, int count, FacePlayback& state)
+    {
+        if (state.iris_scale != 1)
+        {
+            if (auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(handle)))
+                for (int i = 0; i < count; ++i)
+                    rig->set_bone_pose(irises[i].bone, irises[i].rest);
+
+            state.iris_scale = 1;
+        }
+
+        bool restore = state.applied || state.sequence;
+        state.applied = false;
+        state.sequence = false;
+
+        return restore;
+    }
+
+    void play_face(Face& face, float frame, FacePlayback& state)
+    {
+        if (face.preview_default || !(face.lip_frame >= 0))
+            face.lip_count = 0;
+
+        if (face.preview_default || !(face.expression_frame >= 0))
+        {
+            face.expression_count = 0;
+            face.authored_tongue = false;
+        }
+
+        if (face.preview_default || !(frame >= 0))
+        {
+            face.both = {};
+            face.left = {};
+            face.right = {};
+            face.tongue_bone = {};
+        }
+        else if (face.tongue_bone.count)
+        {
+            face.authored_tongue = true;
+        }
+
         std::fill_n(face.weights, Count, 0.f);
-        face.accumulate(face.lips, face.lip_count, frame);
-        face.accumulate(face.expressions, face.expression_count, frame);
+        face.accumulate(face.lips, face.lip_count, face.lip_frame);
+        face.accumulate(face.expressions, face.expression_count, face.expression_frame);
         float surprise = face.weights[Surprise];
 
         if (surprise > 0)
@@ -1887,10 +2031,181 @@ namespace
                 face.weights[slot] = std::max(face.weights[slot], surprise);
 
         face.mouth(frame);
+        face.select_base = state.sequence;
+        if (state.sequence)
+        {
+            state.sequence = false;
+            state.applied = false;
+        }
+
+        bool motion = face.tongue_bone.count != 0;
+        bool active = face.authored_tongue || face.keyed_mouth || state.applied;
+        face.apply_tongue = active && (!state.applied || state.keyed != face.keyed_mouth ||
+                state.openness != face.openness || state.tongue != face.tongue ||
+                state.vowel_weight != face.vowel_weight || state.tongue_drop != face.tongue_drop ||
+                state.has_motion != motion || (motion && state.motion != face.tongue_motion));
+        if (face.apply_tongue)
+        {
+            state.applied = true;
+            state.keyed = face.keyed_mouth;
+            state.openness = face.openness;
+            state.tongue = face.tongue;
+            state.vowel_weight = face.vowel_weight;
+            state.tongue_drop = face.tongue_drop;
+            state.has_motion = motion;
+            if (motion)
+                state.motion = face.tongue_motion;
+        }
+
+        face.iris_scale = state.iris_scale;
         face.eye_openness = face.base_eye * (1 - std::min(face.eyelid(0), face.eyelid(1)));
 
         if (auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(face.rig)))
             face.eyes_pose(*rig, frame);
+
+        state.iris_scale = face.iris_scale;
+    }
+
+    int bind_joint(uint64_t id, int index, Joint& joint)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(id));
+        if (!rig || unsigned(index) >= unsigned(rig->get_bone_count()))
+            return 0;
+
+        joint.index = index;
+        joint.parent = rig->get_bone_parent(index);
+        const auto parent = joint.parent < 0 ? Basis() : rig->get_bone_global_rest(joint.parent).basis;
+        const auto& rest = rig->get_bone_global_rest(index);
+        joint.origin = rest.origin;
+        joint.world_rest = rest.basis;
+        const auto& local = rig->rest(index);
+        joint.rest_position = local.origin;
+        joint.parent_inverse = parent.inverse();
+        const auto rotation = parent.get_rotation_quaternion();
+        joint.parent_inverse_rotation = rotation.inverse();
+        joint.rest_rotation = rotation * local.basis.get_rotation_quaternion();
+        joint.rest_inverse_rotation = joint.rest_rotation.inverse();
+
+        return 1;
+    }
+
+    float translation_scale(const Vector3& thigh, const Vector3& shin, const Vector3& foot)
+    {
+        constexpr float reference_length = 9.42f;
+        return (thigh.distance_to(shin) + shin.distance_to(foot)) / reference_length;
+    }
+
+    void calibrate_body(Body& body, const Vector3& lower, Binding* bindings, int count)
+    {
+        const auto& leg = body.left_leg;
+        body.scale = translation_scale(leg.thigh.origin, leg.shin.origin, leg.ankle.origin);
+        body.center_pivot = body.root.origin + Vector3(0, 8.f * body.scale, 0);
+        body.groove_pivot = body.center_pivot + Vector3(0, .2f * body.scale, 0);
+        body.waist_pivot = Vector3(body.hip.origin.x, lower.y + (leg.thigh.origin.y - lower.y) * .6f, lower.z - (lower.y - body.root.origin.y) * .02f);
+        body.arm_length = 0;
+        for (const auto* arm : { &body.left_arm, &body.right_arm })
+            body.arm_length += arm->arm.origin.distance_to(arm->elbow.origin) + arm->elbow.origin.distance_to(arm->wrist.origin);
+
+        body.arm_length *= .5f;
+        for (auto* side : { &body.left_leg, &body.right_leg })
+        {
+            const auto inverse = side->thigh.world_rest.inverse();
+            side->rest_forward = inverse.get_column(2);
+            side->rest_lateral = inverse.get_column(0);
+            side->ik_parent_origin = Vector3(side->ankle.origin.x, body.root.origin.y, side->ankle.origin.z);
+            if (side->toe.index >= 0)
+            {
+                side->ankle_rest_inverse = side->ankle.world_rest.inverse();
+                side->ankle_to_toe = side->ankle_rest_inverse.xform(side->toe.origin - side->ankle.origin);
+            }
+        }
+
+        for (int i = 0; i < count; ++i)
+        {
+            auto& binding = bindings[i];
+            binding.parent_inverse = binding.parent_inverse.inverse();
+            if (binding.upstream)
+                binding.offset = binding.joint.origin - binding.offset;
+        }
+    }
+
+    struct ArmFit
+    {
+        Vector3 arm, elbow, wrist, index, middle, little;
+        int side, has_palm;
+        Quaternion upper, forearm, hand, skin;
+        Vector3 target, spread, finger;
+    };
+
+    static_assert(sizeof(ArmFit) == 180);
+
+    Quaternion arm_rotation(const Vector3& direction, int side, float slope)
+    {
+        const float angle = Math::deg_to_rad(slope);
+        return Quaternion(direction, Vector3(side * std::cos(angle), -std::sin(angle), 0));
+    }
+
+    void calibrate_arm(ArmFit& fit)
+    {
+        const auto direction = (fit.elbow - fit.arm).normalized();
+        fit.upper = arm_rotation(direction, fit.side, 30);
+        fit.forearm = arm_rotation((fit.wrist - fit.elbow).normalized(), fit.side, 40);
+        fit.skin = fit.upper.slerp(fit.forearm, .5f);
+        fit.target = fit.arm + arm_rotation(direction, fit.side, 37).xform(fit.wrist - fit.arm);
+        const float slope = Math::deg_to_rad(41.f);
+        const float yaw = Math::deg_to_rad(2.f);
+        const Vector3 along(fit.side * std::cos(slope) * std::cos(yaw), -std::sin(slope) * std::cos(yaw), std::sin(yaw));
+        const auto across = Vector3(0, 0, 1).slide(along).normalized().rotated(along, -fit.side * Math::deg_to_rad(12.5f));
+        const Basis palm(along, across, along.cross(across));
+        fit.spread = palm.get_column(2) * float(fit.side);
+        fit.finger = along.rotated(across, fit.side * Math::deg_to_rad(5.f));
+        fit.hand = fit.forearm;
+        if (fit.has_palm)
+        {
+            const auto forward = (fit.middle - fit.wrist).normalized();
+            const auto lateral = (fit.index - fit.little).slide(forward).normalized();
+            const Basis native(forward, lateral, forward.cross(lateral));
+            fit.hand = (palm * native.transposed()).get_rotation_quaternion();
+        }
+    }
+
+    void calibrate_finger(const ArmFit& fit, const Vector3& first, const Vector3& last, Quaternion& result)
+    {
+        result = Quaternion(fit.hand.xform((last - first).normalized()), fit.finger) * fit.hand;
+    }
+
+    struct Overrides
+    {
+        bool left, right, mouth, brows;
+    };
+
+    void mask_weights(const float* source, float* output, const Overrides& channels, FacePlayback& state)
+    {
+        std::copy_n(source, ClosedMouth, output);
+        if (channels.mouth)
+        {
+            state.sequence = true;
+            std::fill(output, output + BlinkLeft, 0.f);
+            output[AuthoredLeftMouth] = 0;
+            output[AuthoredRightMouth] = 0;
+        }
+
+        for (int side = 0; side < 2; ++side)
+        {
+            if (!(side == 0 ? channels.left : channels.right))
+                continue;
+
+            for (int pose = BlinkLeft + side; pose < RaisedLeftBrow; pose += 2)
+                output[pose] = 0;
+
+            output[AuthoredLeftEye + side] = 0;
+        }
+
+        if (channels.brows)
+        {
+            std::fill(output + RaisedLeftBrow, output + AuthoredLeftMouth, 0.f);
+            std::fill(output + AuthoredLeftBrow, output + ClosedMouth, 0.f);
+        }
     }
 
     struct Api
@@ -1903,6 +2218,15 @@ namespace
         decltype(&play_body) body = play_body;
         decltype(&play_face) face = play_face;
         decltype(&orbit) camera_orbit = orbit;
+        decltype(&gaze) sequence_gaze = gaze;
+        decltype(&bind_joint) joint = bind_joint;
+        decltype(&translation_scale) scale = translation_scale;
+        decltype(&calibrate_body) calibrate = calibrate_body;
+        decltype(&calibrate_arm) arm = calibrate_arm;
+        decltype(&calibrate_finger) finger = calibrate_finger;
+        decltype(&mask_weights) mask = mask_weights;
+        decltype(&bind_eyes) eye_binding = bind_eyes;
+        decltype(&release_face) release = release_face;
     };
 }
 

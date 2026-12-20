@@ -49,20 +49,21 @@ void vertex() {
 	vec3 model_normal = MODEL_NORMAL_MATRIX * NORMAL;
 	vec3 n = normalize(model_normal);
 	vec3 position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec3 camera_direction = CAMERA_POSITION_WORLD - position;
-	vec3 eye = normalize(camera_direction);
-	vec4 view_position = VIEW_MATRIX * vec4(position, 1.0);
-	vec3 view_normal = mat3(VIEW_MATRIX) * n;
+	bool has_specular = any(notEqual(material_specular, vec3(0.0)));
+	vec3 eye = has_specular ? normalize(CAMERA_POSITION_WORLD - position) : vec3(0.0);
 	// The native normal VS has no secondary UV input; type 0 leaves it at zero.
 	secondary_uv = vec2(0.0);
-	if (secondary_coordinates == ENCOUNTER_PROP_CAMERA_NORMAL) {
-		secondary_uv = view_normal.xy;
-	} else if (secondary_coordinates == ENCOUNTER_PROP_CAMERA_POSITION) {
-		secondary_uv = view_position.xy;
-	} else if (secondary_coordinates == ENCOUNTER_PROP_CAMERA_REFLECTION) {
-		// Unified VS 0xd8cf48 normalizes the full view-position float4.
-		vec3 view_direction = view_position.xyz / length(view_position);
-		secondary_uv = reflect(view_direction, view_normal).xy;
+	if (secondary_blend != ENCOUNTER_PROP_SECONDARY_DISABLED) {
+		if (secondary_coordinates == ENCOUNTER_PROP_CAMERA_NORMAL) {
+			secondary_uv = (mat3(VIEW_MATRIX) * n).xy;
+		} else if (secondary_coordinates == ENCOUNTER_PROP_CAMERA_POSITION) {
+			secondary_uv = (VIEW_MATRIX * vec4(position, 1.0)).xy;
+		} else if (secondary_coordinates == ENCOUNTER_PROP_CAMERA_REFLECTION) {
+			// Unified VS 0xd8cf48 normalizes the full view-position float4.
+			vec4 view_position = VIEW_MATRIX * vec4(position, 1.0);
+			vec3 view_direction = view_position.xyz / length(view_position);
+			secondary_uv = reflect(view_direction, mat3(VIEW_MATRIX) * n).xy;
+		}
 	}
 	vec3 contribution = vec3(0.0);
 	vertex_specular = vec3(0.0);
@@ -73,12 +74,14 @@ void vertex() {
 		float amount = clamp(direction_facing, 0.0, 1.0);
 		contribution += native_light_diffuse[i] * amount;
 		shadow_suppression += native_light_flags[i].y * amount;
-		vec3 half_direction = eye + direction;
-		vec3 half_normal = normalize(half_direction);
-		float specular_facing = dot(n, half_normal);
-		float specular_amount = clamp(specular_facing, 0.0, 1.0);
-		vertex_specular += material_specular * native_light_specular[i]
-			* pow(specular_amount, material_power);
+		if (has_specular) {
+			vec3 half_direction = eye + direction;
+			vec3 half_normal = normalize(half_direction);
+			float specular_facing = dot(n, half_normal);
+			float specular_amount = clamp(specular_facing, 0.0, 1.0);
+			vertex_specular += material_specular * native_light_specular[i]
+				* pow(specular_amount, material_power);
+		}
 	}
 	// Native fixed-function and Unified normal paths both light the vertices.
 	vec3 ambient_rgb = ambient * (native_global_ambient + native_light_ambient) + emissive;
@@ -92,11 +95,11 @@ void vertex() {
 }
 
 void fragment() {
-	if (!two_sided && FRONT_FACING) {
+	if (diffuse_alpha <= 0.0 || (!two_sided && FRONT_FACING)) {
 		discard;
 	}
 	vec4 base = texture(decal, UV);
-	if (diffuse_alpha <= 0.0 || base.a < alpha_cutoff) {
+	if (base.a < alpha_cutoff) {
 		discard;
 	}
 	decal_rgb = base.rgb;

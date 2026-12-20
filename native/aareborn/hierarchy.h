@@ -188,8 +188,9 @@ namespace aa
 
             void set_bone_pose(int index, const Matrix& pose)
             {
-                auto rotation = pose.basis.get_rotation_quaternion();
-                auto scale = pose.basis.get_scale();
+                const bool identity = pose.basis == decltype(pose.basis)();
+                const auto rotation = identity ? decltype(poses[index].rotation)() : pose.basis.get_rotation_quaternion();
+                const auto scale = identity ? decltype(poses[index].scale)(1, 1, 1) : pose.basis.get_scale();
                 const auto& current = poses[index];
                 if (current.local.origin == pose.origin && current.rotation == rotation && current.scale == scale)
                     return;

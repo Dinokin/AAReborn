@@ -1,5 +1,6 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
+using AAReborn.Gameplay.Actions;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus.Dialogue;
 using Godot;
@@ -48,7 +49,10 @@ public partial class CampusScreen
         _pendingGroupVoice = null;
         StopNpcLine(_details.PlayerSeat);
 
-        foreach (int participant in conversation.Reservation.Participants)
+        CampusConversationReservation reservation = conversation.Reservation;
+        StopNpcLine(reservation.Partner);
+
+        if (reservation.AdditionalParticipant is { } participant)
             StopNpcLine(participant);
     }
 
@@ -72,7 +76,7 @@ public partial class CampusScreen
         if (_speechBubbles is not { } bubbles || !bubbles.IsVisibleInTree() || _room.PresentedRoom != _currentRoom || _map.Visible)
             return null;
 
-        if (_conversation is { } conversation && (conversation.EntryBackdrop is not null || seat == _details.PlayerSeat || conversation.Reservation.Participants.Contains(seat)))
+        if (_conversation is { } conversation && (conversation.EntryBackdrop is not null || seat == _details.PlayerSeat || conversation.Reservation.Includes(seat)))
             return null;
 
         if (_worldEncounter is { } encounter && (encounter.EncounterRoom != _currentRoom || encounter.Includes(seat) || _autonomy?.EncounterInterruptionObserverSeat == seat))

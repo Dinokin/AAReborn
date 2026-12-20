@@ -1,5 +1,6 @@
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
+using AAReborn.Rendering.Poser;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -10,17 +11,12 @@ public partial class PoserScreen
     private const int NameWidth = 110;
     private const int MarkerWidth = 2;
     private const int VisibleLanes = 4;
-    private readonly ScrollContainer _overview = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+    private readonly List<AssignmentRow> _assignments = [];
     private readonly Control _lanes = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
     private readonly ColorRect _marker = new() { Color = new Color("ffcf78"), MouseFilter = MouseFilterEnum.Ignore };
+    private readonly ScrollContainer _overview = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
     private readonly Dictionary<Guid, int> _rows = [];
-    private readonly List<AssignmentRow> _assignments = [];
     private SpinBox? _timeInput;
-
-    private sealed record AssignmentRow(TrackSlot Slot, string Name, string File, AssignmentTiming Timing)
-    {
-        internal double Limit { get; init; }
-    }
 
     private void BuildAssignmentTiming(VBoxContainer parent)
     {
@@ -51,6 +47,7 @@ public partial class PoserScreen
             void Replace(AssignmentTiming edited)
             {
                 PoserPerformance current = _performance!;
+
                 PoserPerformance next = slot.Kind switch
                 {
                     PerformanceTrack.Camera => current with { CameraTiming = edited },
@@ -58,6 +55,7 @@ public partial class PoserScreen
                     PerformanceTrack.Body or PerformanceTrack.Lips or PerformanceTrack.Expression or PerformanceTrack.Gaze => current with { Performers = current.Performers.SetItem(slot.Actor, current.Performers[slot.Actor].WithTiming(slot.Kind, edited)) },
                     _ => throw new ArgumentOutOfRangeException()
                 };
+
                 ChangePerformance(next);
             }
         }
@@ -84,7 +82,7 @@ public partial class PoserScreen
 
         void Add(TrackSlot slot, AssignmentTiming? timing, int? lastFrame)
         {
-            if (!_tracks.TryGetValue(slot, out var asset))
+            if (!_tracks.TryGetValue(slot, out PoserTrackAsset? asset))
                 return;
 
             double duration = slot == AudioSlot ? _soundLength : (double)(lastFrame ?? asset.Motion!.LastFrame) / VmdMotion.FramesPerSecond;
@@ -125,6 +123,7 @@ public partial class PoserScreen
                 continue;
 
             _rows.Add(Guid.Empty, _rows.Count);
+
             break;
         }
 
@@ -137,10 +136,7 @@ public partial class PoserScreen
         _lanes.QueueRedraw();
     }
 
-    private float TimelineX(double seconds)
-    {
-        return NameWidth + (_lastFrame <= 0 ? 0 : (float)(seconds * VmdMotion.FramesPerSecond / _lastFrame) * (_lanes.Size.X - NameWidth - MarkerWidth));
-    }
+    private float TimelineX(double seconds) => NameWidth + (_lastFrame <= 0 ? 0 : (float)(seconds * VmdMotion.FramesPerSecond / _lastFrame) * (_lanes.Size.X - NameWidth - MarkerWidth));
 
     private void SeekTrack(InputEvent input)
     {
@@ -162,14 +158,17 @@ public partial class PoserScreen
             }
 
             foreach ((Guid id, int row) in _rows)
+            {
                 if (row == index && Sequence.Roles.TryGetValue(id, out SequenceRole? role) && _byId.TryGetValue(role.Target, out SceneEntry? target))
                     Select(target);
+            }
         }
         else
         {
             if (click.DoubleClick && TryEditKey(click.Position))
             {
                 _lanes.AcceptEvent();
+
                 return;
             }
 
@@ -227,7 +226,7 @@ public partial class PoserScreen
             _lanes.DrawRect(new Rect2(NameWidth, y + 1, _lanes.Size.X - NameWidth, LaneHeight - 2), new Color("35363d"));
         }
 
-        for (int index = 0; index < _assignments.Count; index++)
+        for (var index = 0; index < _assignments.Count; index++)
         {
             AssignmentRow row = _assignments[index];
             int y = (_rows.Count + index) * LaneHeight;
@@ -247,7 +246,7 @@ public partial class PoserScreen
             float width = Mathf.Max(1, TimelineX(clip.Start + clip.Length) - start);
             string title = clip.Kind == SequenceSource.Encounter ? EncounterTitle(clip).Split('\n', 2)[0] : Path.GetFileName(clip.Source);
 
-            if (_motions.TryGetValue(clip, out var motion) && motion.Takes.Length > 1)
+            if (_motions.TryGetValue(clip, out PoserMotion? motion) && motion.Takes.Length > 1)
                 title = motion.Takes[clip.Take];
 
             if (clip.Repeat)
@@ -276,5 +275,10 @@ public partial class PoserScreen
 
         if (_selectedKey is { } selected && _rows.TryGetValue(selected.Track.Role, out int selectedRow))
             _lanes.DrawCircle(new Vector2(TimelineX(selected.Time), (selectedRow + .5f) * LaneHeight), 5, Colors.White);
+    }
+
+    private sealed record AssignmentRow(TrackSlot Slot, string Name, string File, AssignmentTiming Timing)
+    {
+        internal double Limit { get; init; }
     }
 }

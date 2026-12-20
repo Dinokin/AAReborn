@@ -242,7 +242,6 @@ internal static partial class PoserSceneFormat
             tracks = tracks with { FocusReferencePosition = ReadVector(reader) };
 
         if (hasTiming)
-        {
             foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
             {
                 if (ReadTiming(reader) is not { } timing)
@@ -253,7 +252,6 @@ internal static partial class PoserSceneFormat
 
                 tracks = tracks.WithTiming(layer, timing);
             }
-        }
 
         return tracks;
     }
@@ -349,9 +347,7 @@ internal static partial class PoserSceneFormat
         PoserEnvironment environment = PoserEnvironment.Default;
 
         if ((countAndFlags & HasEnvironment) != 0)
-        {
             environment = ReadSky(reader, directories, (countAndFlags & HasSkyControls) != 0);
-        }
 
         PoserPerformance? performance = null;
 
@@ -521,6 +517,7 @@ internal static partial class PoserSceneFormat
         writer.Write(face.Expression.PhotoGazeDegrees.X);
         writer.Write(face.Expression.PhotoGazeDegrees.Y);
         writer.Write(CheckCount(pose.Joints.Count, MaximumJoints));
+
         if (face.LeftEye is not (>= 0 and <= PhotoFaceSettings.MaximumEyeOpening) || face.RightEye is not (>= 0 and <= PhotoFaceSettings.MaximumEyeOpening))
             throw new InvalidDataException("Invalid eye openness.");
 

@@ -104,10 +104,10 @@ internal static partial class PoserSceneFormat
         if (!double.IsFinite(duration) || duration < 0 || speed is not (>= 0.1 and <= 4))
             throw new InvalidDataException("Invalid playback timing.");
 
-        var roles = ImmutableDictionary.CreateBuilder<Guid, SequenceRole>();
+        ImmutableDictionary<Guid, SequenceRole>.Builder roles = ImmutableDictionary.CreateBuilder<Guid, SequenceRole>();
         int count = CheckCount(reader.ReadInt32(), MaximumItems);
 
-        for (int i = 0; i < count; i++)
+        for (var i = 0; i < count; i++)
         {
             Guid id = ReadId();
             var role = new SequenceRole(ReadId(), (PoserItemKind)reader.ReadByte(), reader.ReadString());
@@ -119,7 +119,7 @@ internal static partial class PoserSceneFormat
                 throw new InvalidDataException("Invalid sequence role.");
         }
 
-        var clips = ImmutableArray.CreateBuilder<SequenceClip>(CheckCount(reader.ReadInt32(), MaximumItems));
+        ImmutableArray<SequenceClip>.Builder clips = ImmutableArray.CreateBuilder<SequenceClip>(CheckCount(reader.ReadInt32(), MaximumItems));
 
         while (clips.Count < clips.Capacity)
         {
@@ -143,7 +143,7 @@ internal static partial class PoserSceneFormat
             clips.Add(clip);
         }
 
-        var keys = ImmutableArray.CreateBuilder<SequenceKey>(CheckCount(reader.ReadInt32(), MaximumItems));
+        ImmutableArray<SequenceKey>.Builder keys = ImmutableArray.CreateBuilder<SequenceKey>(CheckCount(reader.ReadInt32(), MaximumItems));
 
         var simultaneous = new HashSet<SequenceTrack>();
 
@@ -182,7 +182,7 @@ internal static partial class PoserSceneFormat
                     SequenceChannel.Fov => role.Kind is PoserItemKind.Light or PoserItemKind.Camera,
                     SequenceChannel.Light or SequenceChannel.LightColor or SequenceChannel.Intensity or SequenceChannel.LightRange or SequenceChannel.CastShadows => role.Kind == PoserItemKind.Light,
                     SequenceChannel.Cut or SequenceChannel.Lens or SequenceChannel.FocusDistance or SequenceChannel.BlurStrength => role.Kind == PoserItemKind.Camera,
-                    SequenceChannel.Pose or SequenceChannel.Joint or SequenceChannel.Face or SequenceChannel.Eyes or SequenceChannel.Lips or SequenceChannel.Gaze or SequenceChannel.Clothing or (>= SequenceChannel.Outfit and <= SequenceChannel.MouthExpression) => role.Kind == PoserItemKind.Character,
+                    SequenceChannel.Pose or SequenceChannel.Joint or SequenceChannel.Face or SequenceChannel.Eyes or SequenceChannel.Lips or SequenceChannel.Gaze or SequenceChannel.Clothing or >= SequenceChannel.Outfit and <= SequenceChannel.MouthExpression => role.Kind == PoserItemKind.Character,
                     SequenceChannel.Enabled or SequenceChannel.Animation or SequenceChannel.Collision => role.Kind == PoserItemKind.Object,
                     _ => false
                 };
@@ -190,7 +190,25 @@ internal static partial class PoserSceneFormat
                 if (!compatible)
                     throw new InvalidDataException("Incompatible sequence key.");
 
-                var item = new PoserItem { Kind = role.Kind, Position = ReadVector(reader), Rotation = ReadVector(reader), Scale = ReadVector(reader), Shear = ReadVector(reader), LightColor = new Color(reader.ReadUInt32()), Intensity = reader.ReadSingle(), LightRange = reader.ReadSingle(), CastShadows = reader.ReadBoolean(), Fov = reader.ReadSingle(), FocusDistance = reader.ReadSingle(), BlurStrength = reader.ReadSingle(), Outfit = (WardrobeSlot)reader.ReadByte(), Clothing = (ClothingPreviewState)reader.ReadByte(), Pose = role.Kind == PoserItemKind.Character ? ReadPose(reader) : new PoserPose() };
+                var item = new PoserItem
+                {
+                    Kind = role.Kind,
+                    Position = ReadVector(reader),
+                    Rotation = ReadVector(reader),
+                    Scale = ReadVector(reader),
+                    Shear = ReadVector(reader),
+                    LightColor = new Color(reader.ReadUInt32()),
+                    Intensity = reader.ReadSingle(),
+                    LightRange = reader.ReadSingle(),
+                    CastShadows = reader.ReadBoolean(),
+                    Fov = reader.ReadSingle(),
+                    FocusDistance = reader.ReadSingle(),
+                    BlurStrength = reader.ReadSingle(),
+                    Outfit = (WardrobeSlot)reader.ReadByte(),
+                    Clothing = (ClothingPreviewState)reader.ReadByte(),
+                    Pose = role.Kind == PoserItemKind.Character ? ReadPose(reader) : new PoserPose()
+                };
+
                 ValidateItem(item);
 
                 if (track.Channel is SequenceChannel.Light or SequenceChannel.Fov && item.Fov is not (>= PoserItem.MinimumFov and <= PoserItem.MaximumFov))

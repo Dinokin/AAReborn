@@ -33,7 +33,6 @@ public partial class EncounterScreen : Control
     private Control _background = null!;
     private Camera3D _camera = null!;
     private GameCameraPose _cameraPose;
-    private double _elapsed;
     private Button _endButton = null!;
     private EncounterMotion _motion = null!;
     private int _playerSeat;
@@ -53,6 +52,27 @@ public partial class EncounterScreen : Control
     internal event Action? IntroRolesSwapped;
     internal event Action<EncounterStyle>? PositionChanged;
     internal event Action<CampusThreeCharacterEncounter>? ThreeCharacterEncounterStarted;
+
+    internal static async Task<EncounterScreen?> PrepareViewportAsync(CampusEncounterSession session, CancellationToken cancellation)
+    {
+        // First use registers the screen's C# script. Keep scene nodes on the main thread.
+        CSharpScript? script = await Assets.Instance.PrepareInBackground(LoadScript, cancellation);
+
+        if (cancellation.IsCancellationRequested || script is null)
+            return null;
+
+        return PrepareViewport(session);
+
+        static CSharpScript? LoadScript(CancellationToken stop) => GD.Load<CSharpScript>("res://game/scripts/Ui/Encounter/EncounterScreen.cs");
+    }
+
+    private static EncounterScreen PrepareViewport(CampusEncounterSession session)
+    {
+        var screen = new EncounterScreen { Name = "EncounterScreen", Size = FrameSize, Session = session };
+        screen.CreateViewport();
+
+        return screen;
+    }
 
     internal static EncounterScreen Build(CampusEncounterActors actors, CampusScreen.EncounterAppearances appearances, Control backdrop, BuildContext context)
     {
@@ -96,7 +116,12 @@ public partial class EncounterScreen : Control
             throw;
         }
 
-        var screen = new EncounterScreen { Name = "EncounterScreen", Size = FrameSize, _motion = motion, _styles = context.Styles, _playerSeat = actors.PlayerSeat, Session = session, _actors = actors, _lighting = lightingState };
+        EncounterScreen screen = context.PreparedViewport ?? PrepareViewport(session);
+        screen._motion = motion;
+        screen._styles = context.Styles;
+        screen._playerSeat = actors.PlayerSeat;
+        screen._actors = actors;
+        screen._lighting = lightingState;
         screen.TreeExiting += CloseAppearance;
         screen.AddModels(camera, backdrop);
         screen.ApplyBodyVisibility();
@@ -115,11 +140,22 @@ public partial class EncounterScreen : Control
 
         void CloseAppearance()
         {
+            motion.CancelPositionModels();
             game.Modules?.EndRenderedEncounter(session);
             initiatorAppearance.Dispose();
             recipientAppearance.Dispose();
         }
     }
+
+    internal CharacterModel.PreparedEncounterModels? PlayerModels()
+    {
+        if (Session.Request.InitiatorSeat == _playerSeat)
+            return _motion.DialogueModels(true);
+
+        return Session.Request.RecipientSeat == _playerSeat ? _motion.DialogueModels(false) : null;
+    }
+
+    internal CharacterModel.PreparedEncounterModels? PartnerModelsForDialogue() => _motion.DialogueModels(Session.Request.InitiatorSeat != _playerSeat);
 
     internal CampusConversation.ParticipantAppearance PartnerAppearanceForDialogue()
     {
@@ -141,9 +177,9 @@ public partial class EncounterScreen : Control
         background.AddChild(bottom);
         background.AddChild(dim);
         top.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        top.SetAnchor(Side.Bottom, BackgroundBarHeightRatio, keepOffset: true);
+        top.SetAnchor(Side.Bottom, BackgroundBarHeightRatio, true);
         bottom.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        bottom.SetAnchor(Side.Top, 1 - BackgroundBarHeightRatio, keepOffset: true);
+        bottom.SetAnchor(Side.Top, 1 - BackgroundBarHeightRatio, true);
         dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
@@ -160,6 +196,19 @@ public partial class EncounterScreen : Control
 
     private void AddModels(GameCameraPose camera, Control backdrop)
     {
+        _background.AddChild(backdrop);
+        _background.MoveChild(backdrop, 0);
+        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _stage.AddChild(_motion.Initiator);
+        _stage.AddChild(_motion.Recipient);
+        _resetCamera = camera;
+        ApplyCamera(camera);
+        _lighting.Source.Changed += ApplyShadowLight;
+        ApplyShadowLight();
+    }
+
+    private void CreateViewport()
+    {
         var viewport = new SubViewport { Name = "EncounterViewport", Size = FrameSize, OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
         AddChild(viewport);
         _lightingPass = CharacterShadows.CreateLight();
@@ -172,8 +221,6 @@ public partial class EncounterScreen : Control
         var background = new Control { Name = "EncounterBackground", Size = FrameSize, MouseFilter = MouseFilterEnum.Ignore };
         _background = background;
         backgroundLayer.AddChild(background);
-        background.AddChild(backdrop);
-        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddBackgroundPresentation(background);
         viewport.SizeChanged += ResizeBackground;
         Resized += ResizeBackground;
@@ -184,23 +231,16 @@ public partial class EncounterScreen : Control
         viewport.AddChild(new WorldEnvironment { Environment = environment });
         _stage = new Node3D { Name = "Stage" };
         viewport.AddChild(_stage);
-        _stage.AddChild(_motion.Initiator);
-        _stage.AddChild(_motion.Recipient);
         _camera = new Camera3D { Name = "EncounterCamera", Current = true, KeepAspect = Camera3D.KeepAspectEnum.Height, Far = CameraFarDistance };
-        _resetCamera = camera;
-        ApplyCamera(_resetCamera);
         // Both actors use the same shadow light and caster layer in this viewport.
         _camera.AddToGroup(CharacterShadows.SharedShadowCameraGroup);
         viewport.AddChild(_camera);
         CharacterDrawOrder.EncodeBackdrop(_camera);
         viewport.AddChild(_lightingPass);
-        _lighting.Source.Changed += ApplyShadowLight;
-        ApplyShadowLight();
 
         var viewportTexture = new TextureRect { Name = "Models", MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Texture = viewport.GetTexture() };
         AddChild(viewportTexture);
         viewportTexture.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddCameraMarker();
         Resized += RefreshCameraMarker;
 
         void ResizeBackground()
@@ -213,6 +253,17 @@ public partial class EncounterScreen : Control
     public override void _Ready()
     {
         _motion.Sample(0);
+
+        foreach (EncounterStyle style in _styles)
+        {
+            if (style.HalfDressRoleMask == 0)
+                continue;
+
+            _motion.PreparePositionModels();
+
+            break;
+        }
+
         GameSettings.Instance.ValueChanged += ApplyLiveSettings;
     }
 
@@ -305,19 +356,7 @@ public partial class EncounterScreen : Control
             return;
         }
 
-        UpdateEndingPlaybackSpeed(delta);
-        _elapsed += delta * _speed;
-
-        if (!OutsideFinishEffectActive && _style is { Category: < (int)EncounterStyleCategory.CaressClimax })
-        {
-            SampleLoop(delta);
-            EncounterAudioMotionBoundary();
-        }
-        else
-        {
-            SampleEndingMotion(delta);
-        }
-
+        AdvanceMotion(delta);
         TickEncounterFaces(delta);
         TickOutsideFinishEffect(delta);
         UpdateEndingSequence(delta);
@@ -380,7 +419,7 @@ public partial class EncounterScreen : Control
 
         void RefreshSwapPresentation()
         {
-            _elapsed = 0;
+            _clock.Elapsed = 0;
 
             if (LoadCamera(FormattableString.Invariant($"cam_intro_{_motion.IntroMotionSlot:00}.icf")) is { } camera)
             {
@@ -454,8 +493,8 @@ public partial class EncounterScreen : Control
         void PresentPosition(EncounterStyle selected)
         {
             _style = selected;
-            _elapsed = 0;
-            ResetLoopVariation();
+            _clock.Elapsed = 0;
+            _clock.ResetVariation();
             _motion.Sample(0);
             ApplyBodyVisibility();
 
@@ -480,7 +519,7 @@ public partial class EncounterScreen : Control
         try
         {
             _motion.ChangeWardrobe(wardrobeCommand);
-            _motion.Sample(_elapsed);
+            _motion.Sample(_clock.Elapsed);
 
             return true;
         }
@@ -584,6 +623,7 @@ public partial class EncounterScreen : Control
 
     internal sealed record BuildContext(CampusEncounterSession Session, IReadOnlyList<EncounterStyle> Styles, CampusPeriod Period)
     {
+        internal EncounterScreen? PreparedViewport { get; init; }
         internal EncounterMotion.PreparedPair? PreparedModels { get; init; }
     }
 

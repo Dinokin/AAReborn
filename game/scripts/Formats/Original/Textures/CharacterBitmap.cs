@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Godot;
 
 namespace AAReborn.Formats.Original.Textures;
@@ -57,7 +58,17 @@ internal static class CharacterBitmap
         if (start < MinimumHeaderBytes || width is <= 0 or > MaximumDimension || height is <= 0 or > MaximumDimension || width * height * RgbaChannels > bitmap.Length - start)
             return false;
 
-        int end = start + width * (int)height * RgbaChannels;
+        int pixelBytes = width * (int)height * RgbaChannels;
+
+        if (BitConverter.IsLittleEndian)
+        {
+            const uint MaximumBgr = 0x00ffffff;
+            ReadOnlySpan<uint> pixels = MemoryMarshal.Cast<byte, uint>(bitmap.Slice(start, pixelBytes));
+
+            return !pixels.ContainsAnyExceptInRange(0u, MaximumBgr);
+        }
+
+        int end = start + pixelBytes;
 
         for (int index = start + RgbChannels; index < end; index += RgbaChannels)
         {

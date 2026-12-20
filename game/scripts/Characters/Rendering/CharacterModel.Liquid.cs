@@ -33,24 +33,34 @@ internal static partial class CharacterModel
         if (geometry is MeshInstance3D rootMesh)
             materials[rootMesh.Name] = rootMesh;
 
+        const int batchSize = 32;
+        Span<NativeAnimation.RestBind> bindings = stackalloc NativeAnimation.RestBind[batchSize];
+
         foreach (XxFrame frame in Frames(liquidModel.Root))
         {
             if (frame.Surfaces.Length == 0)
                 continue;
 
             var skin = new Skin();
-            var slots = new Dictionary<int, int>();
+            int fallback = frame.Bones.Length;
+            var slots = new Dictionary<int, int>(fallback);
+            var count = 0;
 
-            foreach (XxBone bone in frame.Bones)
+            for (var i = 0; i < fallback; i++)
             {
-                int skeletonBoneIndex = rig.Find(bone.Name);
-                slots[bone.VertexBoneIndex] = skin.GetBindCount();
-                skin.AddBind(skeletonBoneIndex, bone.Bind);
+                XxBone bone = frame.Bones[i];
+                slots[bone.VertexBoneIndex] = i;
+                bindings[count++] = new NativeAnimation.RestBind(bone.Bind, rig.Find(bone.Name));
+
+                if (count == batchSize)
+                {
+                    NativeAnimation.BindRest(skin, bindings);
+                    count = 0;
+                }
             }
 
-            int fallback = skin.GetBindCount();
-            int frameBone = rig.Find(frame.Name);
-            skin.AddBind(frameBone, Transform3D.Identity);
+            bindings[count++] = new NativeAnimation.RestBind(Transform3D.Identity, rig.Find(frame.Name));
+            NativeAnimation.BindRest(skin, bindings[..count]);
             var mesh = new ArrayMesh();
             var bones = new Dictionary<int, Transform3D>();
 

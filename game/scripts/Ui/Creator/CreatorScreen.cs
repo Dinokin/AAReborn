@@ -77,6 +77,8 @@ public partial class CreatorScreen : Control
     private static readonly Color Track = new("5d5a57");
     private static readonly Color SectionHeader = new("1a191b");
     private static readonly Color SectionBody = new("212022");
+
+    private readonly ShaderMaterial _bedroomBlur = new() { Shader = GD.Load<Shader>("res://game/shaders/ui/editor_bedroom.gdshader") };
     private readonly Dictionary<CreatorCategory, Button> _categories = [];
     private readonly List<Control> _continuousControls = [];
     private readonly List<BaseButton> _documentButtons = [];
@@ -90,8 +92,6 @@ public partial class CreatorScreen : Control
     private int _hairPartIndex;
     private bool _headView;
     private EditorInspector _inspectorPanel = null!;
-
-    private readonly ShaderMaterial _bedroomBlur = new() { Shader = GD.Load<Shader>("res://game/shaders/ui/editor_bedroom.gdshader") };
     private CharacterPreview _preview = null!;
     private TextureRect _previewBackdrop = null!;
     private GradientTexture2D _previewBackdropFallback = null!;
@@ -271,7 +271,7 @@ public partial class CreatorScreen : Control
 
         if (reset || _renderedDocument?.Gender != Document.Gender)
         {
-            string editorArt = $"e_back_{Document.Gender:00}.bmp";
+            var editorArt = $"e_back_{Document.Gender:00}.bmp";
             Texture2D? bedroom = Assets.Instance.EditorBackdrop(editorArt);
             _previewBackdrop.Texture = bedroom ?? _previewBackdropFallback;
             _previewBackdrop.Material = bedroom is not null && bedroom.ResourceName != editorArt ? _bedroomBlur : null;

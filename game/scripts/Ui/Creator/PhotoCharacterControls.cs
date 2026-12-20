@@ -152,7 +152,7 @@ internal static class PhotoCharacterControls
                 picker.AddItem(face.Caption);
 
             picker.Select(selected);
-            var row = PhotoRow(page, label);
+            HBoxContainer row = PhotoRow(page, label);
             row.AddChild(picker);
             bindings.Key?.Invoke(row, faces == EyeExpressions ? PhotoFaceField.EyeExpression : PhotoFaceField.MouthExpression);
 
@@ -171,8 +171,10 @@ internal static class PhotoCharacterControls
                 PhotoFaceField.VerticalGaze => "Vertical gaze",
                 _ => throw new ArgumentOutOfRangeException(nameof(field))
             };
+
             HBoxContainer row = PhotoRow(page, label);
             var slider = new HSlider { AccessibilityName = label, MinValue = range.X, MaxValue = range.Y, Step = range.Y == 100 ? 1 : 0.1, Value = initial, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(60, CreatorControlHeight), Scrollable = false };
+
             if (range.Y == PhotoFaceSettings.MaximumEyeOpening)
             {
                 slider.TickCount = 3;

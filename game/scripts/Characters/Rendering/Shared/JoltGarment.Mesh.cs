@@ -71,7 +71,7 @@ internal sealed partial class JoltGarment
         var body = new List<MeshInstance3D>();
         var garments = new List<Replacement>();
         _hip = hip;
-        _legLength = _rig.GetBoneGlobalRest(hip).Origin.DistanceTo(_rig.GetBoneGlobalRest(left.Foot).Origin);
+        _legLength = StageLength(hip, left.Foot);
         var sources = new List<Source>();
 
         foreach (MeshInstance3D node in _rig.GetParent().FindChildren("*", "MeshInstance3D", true, false))
@@ -154,8 +154,7 @@ internal sealed partial class JoltGarment
             var skin = (Skin)replacement.Skin.Duplicate();
             skin.AddBind(hip, Transform3D.Identity);
             _replacements.Add(replacement);
-            replacement.Node.Mesh = replacement.Dynamic;
-            CharacterSurface.Rebind(replacement.Node, skin);
+            CharacterShadows.RebindGarment(replacement.Node, replacement.Dynamic, skin);
         }
     }
 

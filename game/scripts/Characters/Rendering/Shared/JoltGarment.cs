@@ -50,23 +50,20 @@ internal sealed partial class JoltGarment : Node
         }
     }
 
+    internal Stage StageBinding => _stage is null || !_running || _replacements.Count == 0 ? default : new Stage(_stage.GetInstanceId(), _rig.GetInstanceId(), _hip, _legLength);
+
     internal void EnableStage(uint layer)
     {
         _stage = new RayCast3D { Enabled = false, CollisionMask = layer };
         AddChild(_stage);
     }
 
-    internal Contact StageContact()
+    private unsafe float StageLength(int hip, int foot)
     {
-        if (_stage is null || !_running || _replacements.Count == 0)
-            return default;
+        float length;
+        _rig.Send(CharacterSkeleton.Command.StageLength, hip, &length, foot);
 
-        Transform3D world = _rig.GlobalTransform;
-        _stage.GlobalPosition = world * _rig.GetBoneGlobalPose(_hip).Origin;
-        _stage.TargetPosition = Vector3.Down * world.Basis.Y.Length() * _legLength;
-        _stage.ForceRaycastUpdate();
-
-        return _stage.IsColliding() ? new Contact(world.AffineInverse() * _stage.GetCollisionPoint(), _stage.GetCollisionNormal()) : default;
+        return length;
     }
 
     public override void _Ready()
@@ -165,8 +162,7 @@ internal sealed partial class JoltGarment : Node
             if (!IsInstanceValid(replacement.Node) || replacement.Node.Mesh != replacement.Dynamic)
                 continue;
 
-            replacement.Node.Mesh = replacement.Original;
-            CharacterSurface.Rebind(replacement.Node, replacement.Skin);
+            CharacterShadows.RebindGarment(replacement.Node, replacement.Original, replacement.Skin);
         }
 
         _replacements.Clear();
@@ -181,5 +177,5 @@ internal sealed partial class JoltGarment : Node
         _sources.Clear();
     }
 
-    internal readonly record struct Contact(Vector3 Point, Vector3 Normal);
+    internal readonly record struct Stage(ulong Ray, ulong Node, int Hip, float Length);
 }

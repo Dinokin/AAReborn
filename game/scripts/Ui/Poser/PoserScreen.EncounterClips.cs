@@ -14,13 +14,11 @@ public partial class PoserScreen
     private IReadOnlyList<EncounterStyle>? _positions;
     private IReadOnlyList<EncounterStyle> Positions => _positions ??= OriginalEncounterCatalog.LoadStyles(Assets.Instance.ReadMember);
 
-    private sealed record EncounterBinding(EncounterMotion.PositionRigs Rigs, EncounterMotion.PositionSegment? Segment);
-
     private string EncounterTitle(SequenceClip clip)
     {
         try
         {
-            EncounterMotion.PositionSource source = EncounterMotion.PositionSource.Decode(Positions, clip.Take);
+            var source = EncounterMotion.PositionSource.Decode(Positions, clip.Take);
 
             return $"{source.Style.Name} · XA {clip.Take % CharacterPose.ClipCount} · {source.PrimaryHeight}{source.SecondaryHeight}\nS · {Sequence.Roles[clip.Role].Name}\nU · {Sequence.Roles[clip.Partner].Name}";
         }
@@ -38,7 +36,7 @@ public partial class PoserScreen
 
         void Open()
         {
-            TryFileAction(BuildPicker, string.Empty);
+            TryFileAction(BuildPicker, "");
         }
 
         void BuildPicker(string unused)
@@ -51,8 +49,10 @@ public partial class PoserScreen
             var actors = new List<SceneEntry?> { null };
 
             foreach (SceneEntry entry in _byId.Values)
+            {
                 if (entry.Visual is PoserCharacter)
                     actors.Add(entry);
+            }
 
             var order = new Label();
             var segments = new OptionButton { FitToLongestItem = false, AccessibilityName = "Encounter segment" };
@@ -73,7 +73,7 @@ public partial class PoserScreen
             picker.AddChild(add);
             SceneEntry? primary = null;
             SceneEntry? secondary = null;
-            bool initiatorPrimary = false;
+            var initiatorPrimary = false;
             EncounterMotion.PositionSource source = default;
             Dictionary<int, float> durations = [];
             check.Pressed += FindSegments;
@@ -102,7 +102,7 @@ public partial class PoserScreen
 
             void FindSegments()
             {
-                TryFileAction(Resolve, string.Empty);
+                TryFileAction(Resolve, "");
             }
 
             void Resolve(string path)
@@ -137,7 +137,7 @@ public partial class PoserScreen
                 PoserSequence sequence = Sequence;
                 Guid primaryId = Assign(primary, initiatorPrimary ? "Initiator" : "Recipient");
                 Guid secondaryId = Assign(secondary, initiatorPrimary ? "Recipient" : "Initiator");
-                var clip = new SequenceClip(primaryId, string.Empty, source.Take(slot), Seconds) { Kind = SequenceSource.Encounter, Partner = secondaryId, Out = duration, Length = duration };
+                var clip = new SequenceClip(primaryId, "", source.Take(slot), Seconds) { Kind = SequenceSource.Encounter, Partner = secondaryId, Out = duration, Length = duration };
                 _sequencePage = SequencePage.Clips;
                 EditSequence(sequence with { Clips = sequence.Clips.Add(clip) });
 
@@ -151,17 +151,14 @@ public partial class PoserScreen
                         return role;
                     }
 
-                    Guid id = Guid.NewGuid();
+                    var id = Guid.NewGuid();
                     sequence = sequence with { Roles = sequence.Roles.Add(id, new SequenceRole(Guid.Empty, PoserItemKind.Character, name)) };
 
                     return id;
                 }
             }
 
-            static int Height(SceneEntry? entry)
-            {
-                return entry?.Visual is PoserCharacter actor ? (int)actor.Document.Get("height") : 1;
-            }
+            static int Height(SceneEntry? entry) => entry?.Visual is PoserCharacter actor ? (int)actor.Document.Get("height") : 1;
         }
     }
 
@@ -204,4 +201,6 @@ public partial class PoserScreen
 
         binding.Segment.Sample(seconds, first?.Previous == clip, second?.Previous == clip);
     }
+
+    private sealed record EncounterBinding(EncounterMotion.PositionRigs Rigs, EncounterMotion.PositionSegment? Segment);
 }

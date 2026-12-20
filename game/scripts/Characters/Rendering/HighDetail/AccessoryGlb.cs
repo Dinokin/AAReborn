@@ -32,7 +32,6 @@ internal static class AccessoryGlb
         Node3D root = KeepVisuals(imported);
 
         if (hasMesh)
-        {
             try
             {
                 onImport?.Invoke(state, root);
@@ -42,9 +41,9 @@ internal static class AccessoryGlb
             catch
             {
                 root.Free();
+
                 throw;
             }
-        }
 
         root.Free();
 

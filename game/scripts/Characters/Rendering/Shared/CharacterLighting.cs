@@ -18,7 +18,18 @@ internal sealed partial class CharacterLighting : Node
     private const int ToonRampLightFlagMask = 0x20;
     private const int ShadowSuppressionLightFlagMask = 0x40;
     private const float MinimumShadowDirectionSquared = 0.5f;
+    private static readonly StringName NativeLighting = "native_lighting";
+    private static readonly StringName NativeLightCount = "native_light_count";
+    private static readonly StringName NativeLightDirections = "native_light_directions";
+    private static readonly StringName NativeLightDiffuse = "native_light_diffuse";
+    private static readonly StringName NativeLightSpecular = "native_light_specular";
+    private static readonly StringName NativeLightFlags = "native_light_flags";
+    private static readonly StringName NativeLightAmbient = "native_light_ambient";
+    private static readonly StringName NativeGlobalAmbient = "native_global_ambient";
+    private static readonly StringName NativeShadowDirection = "native_shadow_direction";
+    private static readonly StringName NativeShadowEnabled = "native_shadow_enabled";
     private readonly List<ShaderMaterial> _materials = [];
+    private readonly HashSet<ShaderMaterial> _visited = [];
     internal CharacterLightingBinding Binding { get; private set; } = null!;
 
     internal Vector3 ShadowDirection => Binding.ShadowSource.ShadowDirection;
@@ -50,19 +61,10 @@ internal sealed partial class CharacterLighting : Node
     {
         // Shadow receivers duplicate materials after this node becomes ready.
         // Resolve active materials again rather than updating a stale source.
-        _materials.Clear();
-        Node modelRoot = GetParent();
-
-        foreach (MeshInstance3D mesh in Meshes(modelRoot))
-        {
-            for (int surfaceIndex = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surfaceIndex < surfaceCount; surfaceIndex++)
-            {
-                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surfaceIndex) is ShaderMaterial material && UsesCharacterLightingShader(material) && !_materials.Contains(material))
-                    _materials.Add(material);
-            }
-        }
-
+        CollectMaterials(GetParent());
+        _visited.Clear();
         ApplyTo(CollectionsMarshal.AsSpan(_materials), Binding);
+        _materials.Clear();
     }
 
     internal static CharacterLighting? ForModel(Node model) => model.GetNodeOrNull<CharacterLighting>("CharacterLighting");
@@ -82,10 +84,14 @@ internal sealed partial class CharacterLighting : Node
             return;
 
         CharacterLightingState actor = binding.Actor;
-        var directions = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
-        var diffuse = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
-        var specular = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
-        var shaderLightFlags = new Vector3[CharacterLightingState.MaximumOrdinaryLights];
+        Span<Vector3> directions = stackalloc Vector3[CharacterLightingState.MaximumOrdinaryLights];
+        Span<Vector3> diffuse = stackalloc Vector3[CharacterLightingState.MaximumOrdinaryLights];
+        Span<Vector3> specular = stackalloc Vector3[CharacterLightingState.MaximumOrdinaryLights];
+        Span<Vector3> shaderLightFlags = stackalloc Vector3[CharacterLightingState.MaximumOrdinaryLights];
+        directions.Clear();
+        diffuse.Clear();
+        specular.Clear();
+        shaderLightFlags.Clear();
         Vector3 ambient = Vector3.Zero;
         var shaderLightCount = 0;
 
@@ -118,42 +124,43 @@ internal sealed partial class CharacterLighting : Node
 
         foreach (ShaderMaterial material in materials)
         {
-            material.SetShaderParameter("native_lighting", true);
-            material.SetShaderParameter("native_light_count", shaderLightCount);
-            material.SetShaderParameter("native_light_directions", lightDirections);
-            material.SetShaderParameter("native_light_diffuse", lightDiffuse);
-            material.SetShaderParameter("native_light_specular", lightSpecular);
-            material.SetShaderParameter("native_light_flags", lightFlags);
-            material.SetShaderParameter("native_light_ambient", ambient);
-            material.SetShaderParameter("native_global_ambient", globalAmbient);
-            material.SetShaderParameter("native_shadow_direction", shadowDirection);
-            material.SetShaderParameter("native_shadow_enabled", shadowsEnabled);
+            material.SetShaderParameter(NativeLighting, true);
+            material.SetShaderParameter(NativeLightCount, shaderLightCount);
+            material.SetShaderParameter(NativeLightDirections, lightDirections);
+            material.SetShaderParameter(NativeLightDiffuse, lightDiffuse);
+            material.SetShaderParameter(NativeLightSpecular, lightSpecular);
+            material.SetShaderParameter(NativeLightFlags, lightFlags);
+            material.SetShaderParameter(NativeLightAmbient, ambient);
+            material.SetShaderParameter(NativeGlobalAmbient, globalAmbient);
+            material.SetShaderParameter(NativeShadowDirection, shadowDirection);
+            material.SetShaderParameter(NativeShadowEnabled, shadowsEnabled);
             RefreshToonLighting(material);
         }
     }
 
     internal static void RefreshToonLighting(ShaderMaterial material)
     {
-        if (!IsToonShader(CharacterStencil.SourceShaderPath(material.Shader)) || !material.GetShaderParameter("native_lighting").AsBool())
+        if (!IsToonShader(CharacterStencil.SourceShaderPath(material.Shader)) || !material.GetShaderParameter(NativeLighting).AsBool())
             return;
 
         bool filteredReceiver = material.GetShaderParameter("receive_filtered_shadow").AsBool();
         // A filtered contact receiver replaces Godot's light attenuation with its own shadow map.
-        bool usesDirectionalShadows = material.GetShaderParameter("native_shadow_enabled").AsBool() && material.GetShaderParameter("native_shadow_receiver").AsBool() && (filteredReceiver || !material.GetShaderParameter("has_card_shadow").AsBool()) && (!filteredReceiver || !material.GetShaderParameter("use_character_contact_shadow").AsBool());
+        bool usesDirectionalShadows = material.GetShaderParameter(NativeShadowEnabled).AsBool() && material.GetShaderParameter("native_shadow_receiver").AsBool() && (filteredReceiver || !material.GetShaderParameter("has_card_shadow").AsBool()) && (!filteredReceiver || !material.GetShaderParameter("use_character_contact_shadow").AsBool());
         CharacterStencil.SetDirectToonLighting(material, !usesDirectionalShadows);
     }
 
     private static Vector3 Rgb(Vector4 rgba) => new(rgba.X, rgba.Y, rgba.Z);
 
-    private static IEnumerable<MeshInstance3D> Meshes(Node subtreeNode)
+    private void CollectMaterials(Node node)
     {
-        if (subtreeNode is MeshInstance3D mesh)
-            yield return mesh;
+        if (node is MeshInstance3D mesh)
+            for (int surface = 0, count = mesh.Mesh.GetSurfaceCount(); surface < count; surface++)
+            {
+                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is ShaderMaterial material && _visited.Add(material) && UsesCharacterLightingShader(material))
+                    _materials.Add(material);
+            }
 
-        foreach (Node childNode in subtreeNode.GetChildren())
-        {
-            foreach (MeshInstance3D nested in Meshes(childNode))
-                yield return nested;
-        }
+        for (int child = 0, count = node.GetChildCount(); child < count; child++)
+            CollectMaterials(node.GetChild(child));
     }
 }

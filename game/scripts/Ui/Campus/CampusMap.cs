@@ -13,9 +13,9 @@ public partial class CampusMap : Control
 {
     private const int StarSize = 30;
     private const int AtlasColumns = 8;
-    private static readonly Vector2 AtlasPhotoSize = new(348, 210);
     private const float MarkerPulseAmplitude = .14f;
     private const float MarkerPulseFrequency = 5;
+    private static readonly Vector2 AtlasPhotoSize = new(348, 210);
     private static readonly Vector2 TileSize = new(116, 70);
     private static readonly Color CurrentColor = new("ffe363");
     private static readonly Color BorderColor = new("bddfff");
@@ -226,6 +226,7 @@ public partial class CampusMap : Control
 
         Dictionary<string, OriginalCampusSprite> sprites = OriginalCampusLayouts.ReadMap(Assets.Instance.ReadMember);
         Texture2D? customMap = null;
+
         if (sprites.TryGetValue("BG", out OriginalCampusSprite? art))
             customMap = art.File.Equals("sp_12_00_00.bmp", StringComparison.OrdinalIgnoreCase) ? Assets.Instance.MapOverride(art.File) : Assets.Instance.Texture(art.File);
 

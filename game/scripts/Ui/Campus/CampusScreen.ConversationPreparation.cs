@@ -27,7 +27,7 @@ public partial class CampusScreen
         CharacterAppearanceState appearance = _world.SchoolDay.Appearance(seat);
         var request = new CharacterModel.EncounterModelRequest(member, member.ActiveAauAppearance, appearance.Outfit, (int)appearance.Clothing) { Conversation = true };
         var stop = new CancellationTokenSource();
-        _conversationPartnerPreparation = new PendingConversationPartner(seat, assets.ClassCacheGeneration, stop, new CharacterModel.PreparingCharacter(assets, request, stop.Token)) { Incoming = incoming };
+        _conversationPartnerPreparation = new PendingConversationPartner(seat, assets.ClassCacheGeneration, stop, new CharacterModel.PreparingCharacter(assets, request, stop.Token, true)) { Incoming = incoming };
     }
 
     private void CancelAbandonedConversationPreparation()
@@ -36,13 +36,15 @@ public partial class CampusScreen
             CancelConversationPartner();
     }
 
-    private CharacterModel.PreparedEncounterModels? TakeConversationPartner(int seat)
+    private PendingConversationPartner TakeConversationPartner(int seat)
     {
-        PendingConversationPartner? pending = _conversationPartnerPreparation;
-        CharacterModel.PreparedEncounterModels? models = pending is not null && pending.Seat == seat && pending.Generation == Assets.Instance.ClassCacheGeneration ? pending.Preparation.ReadyModels : null;
-        CancelConversationPartner();
+        if (_conversationPartnerPreparation is not { } pending || pending.Seat != seat || pending.Generation != Assets.Instance.ClassCacheGeneration)
+            PrepareConversationPartner(seat);
 
-        return models;
+        PendingConversationPartner partner = _conversationPartnerPreparation!;
+        _conversationPartnerPreparation = null;
+
+        return partner;
     }
 
     private void CancelConversationPartner()
@@ -51,12 +53,17 @@ public partial class CampusScreen
             return;
 
         _conversationPartnerPreparation = null;
-        pending.Cancellation.Cancel();
-        pending.Cancellation.Dispose();
+        pending.Dispose();
     }
 
-    private sealed record PendingConversationPartner(int Seat, int Generation, CancellationTokenSource Cancellation, CharacterModel.PreparingCharacter Preparation)
+    internal sealed record PendingConversationPartner(int Seat, int Generation, CancellationTokenSource Cancellation, CharacterModel.PreparingCharacter Preparation) : IDisposable
     {
         internal bool Incoming { get; init; }
+
+        public void Dispose()
+        {
+            Cancellation.Cancel();
+            Cancellation.Dispose();
+        }
     }
 }

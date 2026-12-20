@@ -1,7 +1,10 @@
-﻿using AAReborn.AssetLoading;
+﻿using System.Runtime.InteropServices;
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Content.Original;
+using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Formats.Original.Textures;
@@ -53,13 +56,13 @@ internal static partial class CharacterModel
             bones.Add(frame.Name);
     }
 
-    private static Dictionary<XxFrame, PreparedFrame> PrepareSkinnedSurfaces(XxFrame root, HashSet<string> bones, CancellationToken cancellation, Dictionary<string, XxVertex[]>? blink)
+    private static Dictionary<XxFrame, PreparedFrame> PrepareSkinnedSurfaces(XxFrame root, HashSet<string> bones, CancellationToken cancellation, SurfaceSources sources)
     {
         var prepared = new Dictionary<XxFrame, PreparedFrame>(ReferenceEqualityComparer.Instance);
 
         foreach (XxFrame frame in Frames(root))
         {
-            if (frame.Surfaces.Length == 0 || (frame.Bones.Length == 0 && blink is null))
+            if (frame.Surfaces.Length == 0 || (frame.Bones.Length == 0 && sources.Blink is null) || sources.Rendered?.Frames.ContainsKey(frame) == true)
                 continue;
 
             var slots = new Dictionary<int, int>(frame.Bones.Length);
@@ -71,24 +74,27 @@ internal static partial class CharacterModel
                     slots[bone.VertexBoneIndex] = fallback++;
             }
 
-            if (fallback == 0 && blink is null)
+            if (fallback == 0 && sources.Blink is null)
                 continue;
 
             cancellation.ThrowIfCancellationRequested();
             var surfaces = new Dictionary<XxVertex[], SurfaceArrays>(frame.Surfaces.Length, ReferenceEqualityComparer.Instance);
-            XxVertex[]? closed = blink?.GetValueOrDefault(frame.Name);
+            XxVertex[]? closed = sources.Blink?.GetValueOrDefault(frame.Name);
 
             foreach (XxSurface surface in frame.Surfaces)
             {
-                if (!surface.Disabled && surface.MaterialIndex >= 0 && surface.Vertices.Length != 0 && surface.Indices.Length != 0)
-                {
-                    SurfaceArrays arrays = PrepareSurface(surface, default, new SkinPalette(slots, fallback));
+                if (surface.Disabled || surface.MaterialIndex < 0 || surface.Vertices.Length == 0 || surface.Indices.Length == 0)
+                    continue;
 
-                    if (closed is not null && closed.Length >= arrays.Positions.Length)
-                        arrays = PrepareSkinnedBlink(arrays, closed);
+                ref SurfaceArrays arrays = ref CollectionsMarshal.GetValueRefOrAddDefault(surfaces, surface.Vertices, out bool preparedAlready);
 
-                    surfaces.TryAdd(surface.Vertices, arrays);
-                }
+                if (preparedAlready)
+                    continue;
+
+                arrays = PrepareSurface(surface, default, new SkinPalette(slots, fallback));
+
+                if (closed is not null && closed.Length >= arrays.Positions.Length)
+                    arrays = PrepareSkinnedBlink(arrays, closed);
             }
 
             if (surfaces.Count != 0)
@@ -98,25 +104,120 @@ internal static partial class CharacterModel
         return prepared;
     }
 
+    private static PreparedGaze ReadGaze(string faceName, bool male, CardModelOverrides? overrides)
+    {
+        string eyeDescriptorName = Path.ChangeExtension(faceName, ".eyes");
+        byte[]? eyeData = ReadModelBytes(Maker, eyeDescriptorName, "jg2e01_", overrides);
+        string neckDescriptorName = male ? "s00_00_00_00.neck" : "a00_00_00_00.neck";
+        byte[]? neckData = ReadModelBytes(Maker, neckDescriptorName, null, overrides);
+        CharacterConversationGaze? gaze = null;
+
+        if (eyeData is not null && neckData is not null)
+        {
+            CharacterGazeFormat.Descriptor eyeDescriptor = CharacterGazeFormat.ReadEyes(eyeData);
+            CharacterGazeFormat.Descriptor neckDescriptor = CharacterGazeFormat.ReadNeck(neckData);
+            gaze = new CharacterConversationGaze(eyeDescriptor, neckDescriptor);
+        }
+
+        var gazeRouting = OriginalGazeRouting.Load(Assets.Instance.ReadMember);
+        string eyeTargetsName = Path.ChangeExtension(faceName, ".dat");
+        byte[]? eyeTargetsBytes = ReadModelBytes(Maker, eyeTargetsName, "jg2e01_", overrides);
+        CharacterGazeFormat.LookTargets eyeLookTargets = CharacterConversationGaze.ReadLookTargets(eyeTargetsBytes);
+        byte[]? neckTargetsBytes = ReadModelBytes(Maker, "LookTarget_00.dat", null, overrides);
+        CharacterGazeFormat.LookTargets neckLookTargets = CharacterConversationGaze.ReadLookTargets(neckTargetsBytes);
+
+        return new PreparedGaze(gaze, gazeRouting, eyeLookTargets, neckLookTargets);
+    }
+
+    internal sealed record PreparedGaze(CharacterConversationGaze? Controller, OriginalGazeRouting? Routing, CharacterGazeFormat.LookTargets EyeTargets, CharacterGazeFormat.LookTargets NeckTargets);
+
+    private readonly record struct SurfaceSources(Dictionary<string, XxVertex[]>? Blink, RenderedMeshes? Rendered);
+
+    internal sealed record RenderedFrame(OrderedCharacterMesh Instance, ulong Geometry, Dictionary<int, int> Slots, int BindCount);
+
+    internal sealed record RenderedOutfit(PreparedBody Body, XxModel? Skirt, RenderedMeshes Meshes);
+
+    internal sealed class RenderedMeshes
+    {
+        internal Dictionary<XxFrame, RenderedFrame> Frames { get; set; } = new(ReferenceEqualityComparer.Instance);
+        internal required Node3D Model { get; init; }
+        internal RenderedMeshes? Previous { get; set; }
+
+        internal CharacterShadows? Shadows { get; set; }
+
+        internal void ReleaseCasters()
+        {
+            // Contact shadow casters are children of the live meshes but belong to the outgoing viewport.
+            Shadows?.ReleaseCasters();
+            Shadows = null;
+        }
+
+        internal Node Park()
+        {
+            ReleaseCasters();
+            var storage = new Node();
+
+            Model.Reparent(storage, false);
+
+            return storage;
+        }
+
+        internal OrderedCharacterMesh? Find(XxFrame frame, Dictionary<int, int> slots, int bindCount, NodePath skeleton)
+        {
+            if (Previous is null || !Previous.Frames.TryGetValue(frame, out RenderedFrame? prior) || prior.BindCount != bindCount || prior.Slots.Count != slots.Count || Frames.ContainsKey(frame))
+                return null;
+
+            foreach (KeyValuePair<int, int> pair in slots)
+            {
+                if (!prior.Slots.TryGetValue(pair.Key, out int index) || index != pair.Value)
+                    return null;
+            }
+
+            OrderedCharacterMesh mesh = prior.Instance;
+
+            if (!GodotObject.IsInstanceValid(mesh) || mesh.Mesh.GetInstanceId() != prior.Geometry || mesh.Skeleton != skeleton)
+                return null;
+
+            return mesh;
+        }
+    }
+
     internal sealed class PreparedEncounterModels(EncounterModelRequest request, XxModel skeleton, XxModel legs, XxModel face)
     {
         private readonly Dictionary<XxModel, Dictionary<XxFrame, PreparedFrame>> _meshes = new(ReferenceEqualityComparer.Instance);
         private readonly List<Dictionary<string, byte[]>> _textureSources = [];
         internal XxModel Skeleton { get; } = skeleton;
         internal XxModel Legs { get; } = legs;
+        internal CharacterLegSelection? LegSelection { get; private set; }
+        internal PreviewVisibility? Visibility { get; private set; }
         internal XxModel Face { get; } = face;
-        internal PreparedBody? Body { get; private set; }
-        internal XxModel? Skirt { get; private set; }
-        internal XxModel? Glasses { get; private set; }
+        internal BpsModel? Colliders { get; init; }
+        internal byte[]? ChestPreset { get; private set; }
+        internal Action? Suspend { get; set; }
+        internal Func<SceneChange, BuildResult>? Resume { get; set; }
+        internal RenderedMeshes? Rendered { get; set; }
+        internal EncounterTextures? SharedTextures { get; init; }
+        internal PreparedBody? Body { get; set; }
+        internal XxModel? Skirt { get; set; }
+        internal XxModel? Glasses { get; set; }
         internal XxModel? Blood { get; private set; }
-        internal XxModel? Tongue { get; private set; }
-        internal PreparedFace? MorphedFace { get; private set; }
+        internal XxModel? Tongue { get; set; }
+        internal PreparedGaze? Gaze { get; private set; }
+        internal PreparedFace? MorphedFace { get; set; }
         internal Dictionary<HairKey, HairPart?> Hair { get; } = [];
         internal PreparedTextures Textures { get; } = new();
 
-        internal bool Matches(RosterMember currentMember, AauMemberAppearance? currentStyle) => ReferenceEquals(request.Member, currentMember) && ReferenceEquals(request.Style, currentStyle);
+        internal bool Matches(RosterMember currentMember, AauMemberAppearance? currentStyle) => ReferenceEquals(request.Member, currentMember) && ReferenceEquals(request.Style, currentStyle) && (SharedTextures is null || SharedTextures.Matches(currentStyle?.NativeCard ?? currentMember.NativeCard, currentStyle));
 
-        private static PreparedEncounterModels Read(EncounterModelRequest request, CancellationToken cancellation)
+        internal void AdoptOutfit(RenderedOutfit outfit)
+        {
+            Visibility = null;
+            Body = outfit.Body;
+            Skirt = outfit.Skirt;
+            Rendered!.Frames = outfit.Meshes.Frames;
+        }
+
+        private static PreparedEncounterModels Read(EncounterModelRequest request, CancellationToken cancellation, PreparingCharacter preparation, bool prepareGarments)
         {
             (RosterMember member, AauMemberAppearance? style, WardrobeSlot wardrobe, int bodyVariant) = request;
             using var assetContext = new Assets.CharacterAssetContext(member);
@@ -127,29 +228,51 @@ internal static partial class CharacterModel
             string prefix = sex + "00";
             int height = RosterCard.ReadCampusBodyVariantField(fields, !male);
             var overrides = CardModelOverrides.FromMember(member, style);
-            XxModel skeleton = ReadModel(FormattableString.Invariant($"{prefix}_00_{height:D2}_00h.xx"), overrides);
+            PreparedEncounterModels? previous = request.Partner;
+            XxModel skeleton = previous?.Skeleton ?? ReadModel(FormattableString.Invariant($"{prefix}_00_{height:D2}_00h.xx"), overrides);
             cancellation.ThrowIfCancellationRequested();
-            XxModel legs = ReadModel(FormattableString.Invariant($"{sex}01_00_{height:D2}_00.xx"), overrides);
+            XxModel legs = previous?.Legs ?? ReadModel(FormattableString.Invariant($"{sex}01_00_{height:D2}_00.xx"), overrides);
             string faceName = FormattableString.Invariant($"{prefix}_10_{fields[CardFaceSlotOffset]:D2}_00.xx");
-            XxModel face = ParseFaceModelAsset(faceName, ReadModelAsset(Maker, faceName, "jg2e01_", overrides), overrides);
+            XxModel face = previous?.Face ?? ParseFaceModelAsset(faceName, ReadModelAsset(Maker, faceName, "jg2e01_", overrides), overrides);
             cancellation.ThrowIfCancellationRequested();
 
             // The actual intro can change the second actor's clothing. Unmatched variants use the live build.
             var buildAppearance = new CharacterAppearanceState(wardrobe, ClothingPreviewState.Dressed, style) { UseStoredStyle = true };
-            var bodyKey = new BodyModelKey(prefix, height, bodyVariant == 0 ? 0 : buildAppearance.ReadOutfit(member).Style, bodyVariant);
-            BodyAsset source = ReadBodyAsset(bodyKey, overrides);
-            XxModel model = ParseModelAsset(source.Name, source.File, overrides);
-            var fit = new BodyFit(RosterCard.ReadCampusFigureField(fields), fields[OriginalCardFields.ChestSize], fields[OriginalCardFields.AreolaSize]);
-            BodyModelKey resolvingKey = bodyKey with { Slot = source.Slot };
-            model = FitBodyModel(model, resolvingKey, fit, overrides);
+            WardrobeOutfit? outfit = bodyVariant == 0 ? null : buildAppearance.ReadOutfit(member);
+            var bodyKey = new BodyModelKey(prefix, height, outfit?.Style ?? 0, bodyVariant);
+            PreparedBody? body = request.BodyOnly ? null : previous?.Body;
+            int figure = RosterCard.ReadCampusFigureField(fields);
 
-            if (!male && fit.Figure < FigureCount)
-                legs = FitLegs(legs, BodyFigureSuffix(fit.Figure), overrides);
+            if (body is null || body.Key != bodyKey)
+            {
+                BodyAsset source = ReadBodyAsset(bodyKey, overrides);
+                XxModel parsed = ParseModelAsset(source.Name, source.File, overrides);
+                var fit = new BodyFit(figure, fields[OriginalCardFields.ChestSize], fields[OriginalCardFields.AreolaSize]);
+                XxModel fitted = FitBodyModel(parsed, bodyKey with { Slot = source.Slot }, fit, overrides);
+                body = new PreparedBody(bodyKey, source with { File = null }, fitted);
+            }
 
-            var result = new PreparedEncounterModels(request, skeleton, legs, face) { Body = new PreparedBody(bodyKey, source, model) };
+            if (previous is null && !male && figure < FigureCount)
+                legs = FitLegs(legs, BodyFigureSuffix(figure), overrides);
+
+            // Position preparation can borrow the immutable sources, but cannot take the live actor.
+            PreparedEncounterModels? transfer = request.BodyOnly ? null : previous;
+            BpsModel? colliders = previous?.Colliders;
+
+            if (colliders is null && !request.BodyOnly && (male || figure < FigureCount))
+                colliders = ReadPhysics(Maker, FormattableString.Invariant($"{prefix}_00_{(male ? height : figure):D2}_00.bps"), null, overrides);
+
+            var result = new PreparedEncounterModels(request with { Partner = null }, skeleton, legs, face) { Body = body, Colliders = colliders, SharedTextures = transfer?.SharedTextures, Rendered = transfer?.Rendered, Resume = transfer?.Resume };
+
+            if (!male && figure < FigureCount)
+                result.ChestPreset = ReadModelBytes(Maker, FormattableString.Invariant($"A00_00_00_{fields[OriginalCardFields.ChestSoftness]:D2}.tty"), null, overrides);
+
             var bodyBones = new HashSet<string>(StringComparer.Ordinal);
             AddBoneNames(skeleton.Root, bodyBones);
-            result.PrepareModel(model, bodyBones, cancellation);
+            result.PrepareModel(body.Model, bodyBones, cancellation);
+
+            if (!male && bodyVariant is (int)EncounterMotion.BodyVariant.ReducedDressed or (int)EncounterMotion.BodyVariant.ReducedUnderwear)
+                result.Textures.PrepareBody(body.Model, fields, overrides, cancellation);
 
             if (!male && !request.Conversation)
             {
@@ -159,50 +282,101 @@ internal static partial class CharacterModel
 
             result.PrepareModel(legs, bodyBones, cancellation);
 
-            if (!male && bodyVariant != 0 && ReadSkirtModel(source.Slot, fit.Figure, overrides) is { } skirt)
+            if (!male && bodyVariant != 0)
             {
-                result.Skirt = skirt;
-                result.PrepareModel(skirt, bodyBones, cancellation);
+                result.Skirt = transfer is not null && ReferenceEquals(body, transfer.Body) ? transfer.Skirt : ReadSkirtModel(body.Source.Slot, figure, overrides);
+
+                if (result.Skirt is not null)
+                    result.PrepareModel(result.Skirt, bodyBones, cancellation);
             }
 
-            XxFrame faceRoot = CloneFace(Attachment(face, prefix + "_N_kao"));
-            byte[]? faceMotion = ReadModelBytes(Maker, Path.ChangeExtension(faceName, ".xa"), "jg2e01_", overrides);
-            byte[]? faceEdit = Assets.Instance.ReadMember(Maker, male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa");
-            CharacterAppearanceMotion.FacePose facePose = CharacterAppearanceMotion.ApplyFace(Frames(faceRoot), faceMotion, faceEdit, fields, null);
-            result.MorphedFace = new PreparedFace(faceRoot, facePose);
-            result.PrepareModel(face, new HashSet<string>(StringComparer.Ordinal), cancellation, faceRoot);
-            string tongueName = TongueModelName(prefix, fields[CardFaceSlotOffset]);
-
-            if (ReadModelAsset(Maker, tongueName, "jg2e01_", overrides) is { } tongueFile)
+            if (previous?.Resume is null && !request.BodyOnly)
             {
-                result.Tongue = ParseModelAsset(tongueName, tongueFile, overrides);
-                result.PrepareModel(result.Tongue, new HashSet<string>(StringComparer.Ordinal), cancellation, Attachment(result.Tongue, prefix + "_N_sita"));
-            }
-
-            for (var part = 0; part < HairPartCount; part++)
-            {
-                result.ReadHairPart(HairKey.FromCard(fields, part), overrides, cancellation);
-
-                if (overrides is not null)
-                    foreach (AauExtraHair extra in overrides.ExtraHair(part))
-                        result.ReadHairPart(HairKey.FromPiece(part, extra), overrides, cancellation);
-            }
-
-            if (fields[OriginalCardFields.Glasses] is var glassesSlot && glassesSlot != 0)
-            {
-                string glassesName = FormattableString.Invariant($"AS00_3{glassesSlot - 1}_00_00.xx");
-
-                if (ReadModelAsset(Maker, glassesName, "jg2e01_", overrides) is { } glassesFile)
+                if (previous?.MorphedFace is { } morphed)
                 {
-                    result.Glasses = ParseModelAsset(glassesName, glassesFile, overrides);
-                    result._textureSources.Add(result.Glasses.Textures);
+                    result.MorphedFace = morphed;
                 }
+                else
+                {
+                    XxFrame faceRoot = CloneFace(Attachment(face, prefix + "_N_kao"));
+                    byte[]? faceMotion = ReadModelBytes(Maker, Path.ChangeExtension(faceName, ".xa"), "jg2e01_", overrides);
+                    byte[]? faceEdit = Assets.Instance.ReadMember(Maker, male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa");
+                    CharacterAppearanceMotion.FacePose facePose = CharacterAppearanceMotion.ApplyFace(Frames(faceRoot), faceMotion, faceEdit, fields, null);
+                    result.MorphedFace = new PreparedFace(faceRoot, facePose, faceMotion, CharacterAppearanceMotion.ReadFaceMotion(faceMotion));
+                }
+
+                result.Gaze = ReadGaze(faceName, male, overrides);
+                result.PrepareModel(face, new HashSet<string>(StringComparer.Ordinal), cancellation, result.MorphedFace.Root);
+                result.Tongue = previous?.Tongue;
+
+                if (previous is null)
+                {
+                    string tongueName = TongueModelName(prefix, fields[CardFaceSlotOffset]);
+
+                    if (ReadModelAsset(Maker, tongueName, "jg2e01_", overrides) is { } tongueFile)
+                        result.Tongue = ParseModelAsset(tongueName, tongueFile, overrides);
+                }
+
+                if (result.Tongue is not null)
+                    result.PrepareModel(result.Tongue, new HashSet<string>(StringComparer.Ordinal), cancellation, Attachment(result.Tongue, prefix + "_N_sita"));
+
+                for (var part = 0; part < HairPartCount; part++)
+                {
+                    result.ReadHairPart(HairKey.FromCard(fields, part), overrides, previous, cancellation);
+
+                    if (overrides is not null)
+                        foreach (AauExtraHair extra in overrides.ExtraHair(part))
+                            result.ReadHairPart(HairKey.FromPiece(part, extra), overrides, previous, cancellation);
+                }
+
+                result.Glasses = previous?.Glasses;
+
+                if (previous is null && fields[OriginalCardFields.Glasses] is var glassesSlot && glassesSlot != 0)
+                {
+                    string glassesName = FormattableString.Invariant($"AS00_3{glassesSlot - 1}_00_00.xx");
+
+                    if (ReadModelAsset(Maker, glassesName, "jg2e01_", overrides) is { } glassesFile)
+                        result.Glasses = ParseModelAsset(glassesName, glassesFile, overrides);
+                }
+
+                if (result.Glasses is not null)
+                    result._textureSources.Add(result.Glasses.Textures);
+            }
+
+            cancellation.ThrowIfCancellationRequested();
+
+            if (request.Conversation)
+            {
+                result.LegSelection = new CharacterLegSelection(legs.Root, male);
+                result.Visibility = PreviewVisibility.Read(body.Model, male, body.Source.Slot, bodyVariant);
+                cancellation.ThrowIfCancellationRequested();
+            }
+
+            preparation.Publish(result);
+
+            if (prepareGarments && previous is null)
+            {
+                var source = new SkinSource(ReadAppearanceColor(fields, OriginalCardFields.SkinColor), fields[OriginalCardFields.TanType], fields[OriginalCardFields.TanOpacity] * PercentReciprocal, OriginalSkinTextures.Read(male, overrides), overrides);
+                result.Textures.PrepareSkin(result, source, fields[CardFaceSlotOffset], cancellation);
+            }
+
+            if (prepareGarments && outfit is not null)
+                result.Textures.PrepareGarments(result, outfit, overrides, cancellation);
+
+            try
+            {
+                foreach (Dictionary<string, byte[]> textures in result._textureSources)
+                    result.Textures.Prepare(textures, cancellation);
+            }
+            finally
+            {
+                result._textureSources.Clear();
             }
 
             return result;
         }
 
-        private static XxFrame CloneFace(XxFrame frame)
+        internal static XxFrame CloneFace(XxFrame frame)
         {
             var surfaces = (XxSurface[])frame.Surfaces.Clone();
 
@@ -217,13 +391,13 @@ internal static partial class CharacterModel
             return clone;
         }
 
-        private void ReadHairPart(HairKey key, CardModelOverrides? overrides, CancellationToken cancellation)
+        private void ReadHairPart(HairKey key, CardModelOverrides? overrides, PreparedEncounterModels? previous, CancellationToken cancellation)
         {
             if (Hair.ContainsKey(key))
                 return;
 
             cancellation.ThrowIfCancellationRequested();
-            HairPart? loaded = ReadHair(key, overrides);
+            HairPart? loaded = previous?.Hair.TryGetValue(key, out HairPart? existing) == true ? existing : ReadHair(key, overrides);
             Hair.Add(key, loaded);
 
             if (loaded is not { } hair)
@@ -237,17 +411,17 @@ internal static partial class CharacterModel
             root ??= model.Root;
             AddBoneNames(root, bones);
             Dictionary<string, XxVertex[]>? blink = ReferenceEquals(root, MorphedFace?.Root) ? MorphedFace?.Pose.Blink : null;
-            _meshes.Add(model, PrepareSkinnedSurfaces(root, bones, cancellation, blink));
+            _meshes.Add(model, PrepareSkinnedSurfaces(root, bones, cancellation, new SurfaceSources(blink, Rendered)));
             _textureSources.Add(model.Textures);
         }
 
         internal Dictionary<XxFrame, PreparedFrame>? Meshes(XxModel model) => _meshes.GetValueOrDefault(model);
 
-        internal static PreparedEncounterModels? TryRead(EncounterModelRequest request, CancellationToken cancellation)
+        internal static PreparedEncounterModels? TryRead(EncounterModelRequest request, CancellationToken cancellation, PreparingCharacter preparation, bool prepareGarments)
         {
             try
             {
-                return Read(request, cancellation);
+                return Read(request, cancellation, preparation, prepareGarments);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException or UnauthorizedAccessException)
             {
@@ -260,40 +434,42 @@ internal static partial class CharacterModel
             _meshes.Clear();
             Textures.Clear();
         }
-
-        internal void PrepareTextures(CancellationToken cancellation)
-        {
-            foreach (Dictionary<string, byte[]> source in _textureSources)
-                Textures.Prepare(source, cancellation);
-        }
     }
 
     internal sealed class PreparingCharacter
     {
         private volatile PreparedEncounterModels? _readyModels;
 
-        internal PreparingCharacter(Assets assets, EncounterModelRequest request, CancellationToken cancellation)
+        internal PreparingCharacter(Assets assets, EncounterModelRequest request, CancellationToken cancellation, bool prepareGarments = false)
         {
+            _readyModels = request.BodyOnly ? null : request.Partner;
             Completion = assets.PrepareInBackground(Read, cancellation);
 
-            PreparedEncounterModels? Read(CancellationToken stop)
-            {
-                var models = PreparedEncounterModels.TryRead(request, stop);
-                stop.ThrowIfCancellationRequested();
-                _readyModels = models;
-                models?.PrepareTextures(stop);
-
-                return models;
-            }
+            PreparedEncounterModels? Read(CancellationToken stop) => PreparedEncounterModels.TryRead(request, stop, this, prepareGarments);
         }
 
         internal PreparedEncounterModels? ReadyModels => _readyModels;
         internal Task Completion { get; }
+
+        internal void Publish(PreparedEncounterModels models)
+        {
+            _readyModels = models;
+        }
     }
 
     internal readonly record struct EncounterModelRequest(RosterMember Member, AauMemberAppearance? Style, WardrobeSlot Wardrobe, int BodyVariant)
     {
         internal bool Conversation { get; init; }
+        internal bool BodyOnly { get; init; }
+        internal PreparedEncounterModels? Partner { get; init; }
+
+        internal EncounterModelRequest WithPartner(PreparedEncounterModels? partner)
+        {
+            if (partner is null || !partner.Matches(Member, Style))
+                return this;
+
+            return this with { Partner = partner };
+        }
     }
 
     internal readonly record struct HairKey(int Part, int Slot, byte Flip)
@@ -317,7 +493,9 @@ internal static partial class CharacterModel
     private readonly record struct BodyFit(int Figure, int Chest, byte Areola);
     internal sealed record PreparedFrame(Dictionary<int, int> Slots, Dictionary<XxVertex[], SurfaceArrays> Surfaces);
     internal sealed record PreparedBody(BodyModelKey Key, BodyAsset Source, XxModel Model);
-    internal sealed record PreparedFace(XxFrame Root, CharacterAppearanceMotion.FacePose Pose);
+    internal sealed record PreparedFace(XxFrame Root, CharacterAppearanceMotion.FacePose Pose, byte[]? Expression, CharacterFaceAnimation.Motion? Animation);
+
+    internal readonly record struct PatternKey(int Slot, bool Skirt, WardrobePattern Style);
 
     internal sealed class PreparedTextures
     {
@@ -327,8 +505,215 @@ internal static partial class CharacterModel
         private static readonly Dictionary<EmbeddedTexture, WeakReference<TextureData>> Shared = [];
         private readonly Lock _gate = new();
         private readonly Dictionary<byte[], TextureData> _textures = new(ReferenceEqualityComparer.Instance);
+        private Dictionary<string, TextureData>? _bodyTextures;
         private int _bytes;
         private bool _closed;
+        private Dictionary<ArchiveTextureKey, TextureData>? _garments;
+        private Dictionary<PatternKey, TextureData>? _patterns;
+        private Dictionary<string, TextureData>? _skin;
+
+        internal void PrepareSkin(PreparedEncounterModels models, SkinSource source, int faceSlot, CancellationToken cancellation)
+        {
+            PreparedBody body = models.Body!;
+            int height = body.Key.Male ? body.Key.Height : 0;
+            Prepare(body.Model);
+            Prepare(models.Face);
+            Prepare(models.Legs);
+
+            void Prepare(XxModel model)
+            {
+                foreach (XxMaterial material in model.Materials)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    int separator = material.Name.IndexOf("_M_", StringComparison.Ordinal);
+                    string part = separator >= 0 ? material.Name[(separator + 3)..] : material.Name;
+
+                    if (part is "tikubi_00" or "Kmoza_00" || _skin?.ContainsKey(part) == true)
+                        continue;
+
+                    if (source.Table.Texture(part, part == "kao" ? faceSlot : height, 0, 0) is not { } name)
+                        continue;
+
+                    using Image? image = Appearance.ComposeSkinTexture(name, part, source);
+
+                    if (image is null || image.GetDataSize() > MaximumBytes - _bytes)
+                        continue;
+
+                    var texture = new TextureData(name, image.GetSize(), image.GetFormat(), image.HasMipmaps(), image.GetData());
+
+                    lock (_gate)
+                    {
+                        if (_closed)
+                            return;
+
+                        (_skin ??= new Dictionary<string, TextureData>(StringComparer.OrdinalIgnoreCase)).Add(part, texture);
+                        _bytes += texture.Pixels.Length;
+                    }
+                }
+            }
+        }
+
+        internal Image? OpenSkin(string part, string name)
+        {
+            TextureData? texture;
+
+            lock (_gate)
+            {
+                texture = _skin?.GetValueOrDefault(part);
+            }
+
+            return texture?.Name == name ? texture.Open() : null;
+        }
+
+        internal void PrepareGarments(PreparedEncounterModels models, WardrobeOutfit outfit, CardModelOverrides? overrides, CancellationToken cancellation)
+        {
+            PreparedBody body = models.Body!;
+            string prefix = body.Key.Male ? "s00" : "a00";
+            var channels = 0;
+            Prepare(body.Model);
+            Prepare(models.Legs);
+
+            if (models.Skirt is not null)
+                Prepare(models.Skirt);
+
+            void Prepare(XxModel model)
+            {
+                foreach (XxMaterial material in model.Materials)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    int separator = material.Name.IndexOf("_M_", StringComparison.Ordinal);
+                    ReadOnlySpan<char> part = material.Name.AsSpan(separator < 0 ? 0 : separator + 3);
+                    int channel = OutfitColor(part);
+
+                    if (channel < 0 || channel >= (int)GarmentPart.IndoorShoes || (channels & (1 << channel)) != 0)
+                        continue;
+
+                    channels |= 1 << channel;
+
+                    if (!body.Key.Male && part is "Lo_00" or "sitagi_00")
+                    {
+                        bool skirt = part.SequenceEqual("Lo_00");
+
+                        if (PreparePattern(new PatternKey(body.Source.Slot, skirt, skirt ? outfit.SkirtPattern : outfit.UnderwearPattern)))
+                            continue;
+                    }
+
+                    string decal = Appearance.GarmentDecal(channel, body.Source.Slot, body.Key.Male ? null : outfit.Socks, outfit.IndoorShoes);
+
+                    if (decal.Length == 0)
+                        continue;
+
+                    var key = new ArchiveTextureKey(ClothingTextures, $"{prefix}_{decal}.tga", Palette.Garment, ReadWardrobeColor(outfit.Palette[channel]));
+
+                    if (Appearance.ReadTextureFile(key.Pack, key.Name, overrides) is not { } file)
+                        continue;
+
+                    using Image? image = CharacterTextureFormat.DecodeImage(file);
+
+                    if (image is null || image.IsEmpty() || image.GetDataSize() > MaximumBytes - _bytes)
+                        continue;
+
+                    Appearance.Compose(image, key.Palette, key.Tint);
+                    image.GenerateMipmaps();
+
+                    if (image.GetDataSize() > MaximumBytes - _bytes)
+                        continue;
+
+                    var texture = new TextureData(key.Name, image.GetSize(), image.GetFormat(), image.HasMipmaps(), image.GetData());
+
+                    lock (_gate)
+                    {
+                        if (_closed)
+                            return;
+
+                        (_garments ??= []).Add(key, texture);
+                        _bytes += texture.Pixels.Length;
+                    }
+                }
+            }
+        }
+
+        private bool PreparePattern(PatternKey key)
+        {
+            WardrobePattern style = key.Style;
+
+            if (style.Id is <= 0 or > Appearance.MaximumPatternId || Assets.Instance.ReadClothingPattern(key.Slot, style.Id, key.Skirt) is not { } file)
+                return false;
+
+            using Image? image = CharacterTextureFormat.DecodeImage(file);
+
+            if (image is null || image.HasMipmaps() || (long)image.GetWidth() * image.GetHeight() * RgbaBytes > MaximumBytes - _bytes)
+                return false;
+
+            byte[] pixels = Appearance.PatternPixels(image, style.Hue, style.Lightness, false);
+            var texture = new TextureData(file.Name, image.GetSize(), Image.Format.Rgba8, false, pixels);
+
+            lock (_gate)
+            {
+                if (_closed)
+                    return false;
+
+                (_patterns ??= []).Add(key, texture);
+                _bytes += pixels.Length;
+            }
+
+            return true;
+        }
+
+        internal Image? OpenPattern(PatternKey key)
+        {
+            TextureData? texture;
+
+            lock (_gate)
+            {
+                texture = _patterns?.GetValueOrDefault(key);
+            }
+
+            return texture?.Open();
+        }
+
+        internal Image? OpenGarment(string name, Color tint)
+        {
+            TextureData? texture;
+
+            lock (_gate)
+            {
+                texture = _garments?.GetValueOrDefault(new ArchiveTextureKey(ClothingTextures, name, Palette.Garment, tint));
+            }
+
+            return texture?.Open();
+        }
+
+        internal void PrepareBody(XxModel model, ReadOnlySpan<byte> fields, CardModelOverrides? overrides, CancellationToken cancellation)
+        {
+            // Only resolve the archive layers used by the incoming model. Tinted layers need the live palette.
+            foreach (XxMaterial material in model.Materials)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                int separator = material.Name.IndexOf("_M_", StringComparison.Ordinal);
+                ReadOnlySpan<char> part = material.Name.AsSpan(separator < 0 ? 0 : separator + 3);
+
+                string? name = part switch
+                {
+                    "tikubi_00" => OriginalSkinTextures.Read(false, overrides).Texture("tikubi_00", 0, fields[OriginalCardFields.NippleType], fields[OriginalCardFields.NippleColor]),
+                    "Kmoza_00" => BodyHairName("a00", fields[OriginalCardFields.PubicShape]),
+                    "Smoza_00" when material.Texture.StartsWith("AS00_03_00_", StringComparison.OrdinalIgnoreCase) => MosaicStem(fields[CardMosaicOffset]) + "_00.tga",
+                    _ => null
+                };
+
+                if (string.IsNullOrEmpty(name) || _bodyTextures?.ContainsKey(name) == true || Appearance.ReadTextureFile(MakerTextures, name, overrides) is not { } file)
+                    continue;
+
+                if (Decode(file.Name, file.Bytes, MaximumBytes - _bytes) is not { } texture)
+                    continue;
+
+                _bodyTextures ??= new Dictionary<string, TextureData>(StringComparer.Ordinal);
+                _bodyTextures.Add(name, texture);
+                _bytes += texture.Pixels.Length;
+            }
+        }
+
+        internal Image? OpenBody(string name) => _bodyTextures?.GetValueOrDefault(name)?.Open();
 
         internal void Prepare(Dictionary<string, byte[]> source, CancellationToken cancellation)
         {
@@ -412,7 +797,7 @@ internal static partial class CharacterModel
                     return null;
             }
 
-            return Image.CreateFromData(texture.Size.X, texture.Size.Y, texture.Mipmaps, texture.Format, texture.Pixels);
+            return texture.Open();
         }
 
         internal void Clear()
@@ -420,10 +805,17 @@ internal static partial class CharacterModel
             lock (_gate)
             {
                 _closed = true;
+                _bodyTextures = null;
+                _skin = null;
+                _garments = null;
+                _patterns = null;
                 _textures.Clear();
             }
         }
 
-        private sealed record TextureData(string Name, Vector2I Size, Image.Format Format, bool Mipmaps, byte[] Pixels);
+        private sealed record TextureData(string Name, Vector2I Size, Image.Format Format, bool Mipmaps, byte[] Pixels)
+        {
+            internal Image Open() => Image.CreateFromData(Size.X, Size.Y, Mipmaps, Format, Pixels);
+        }
     }
 }

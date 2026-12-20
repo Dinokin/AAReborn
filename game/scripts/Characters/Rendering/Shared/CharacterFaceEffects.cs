@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Formats.Original.Models;
 using Godot;
 
@@ -12,14 +13,33 @@ internal sealed class CharacterFaceEffects
     private const int CheekRenderPriority = 1;
     private const float AlphaByteScale = byte.MaxValue;
     private static readonly StringName OpacityParameter = "opacity";
-    private readonly List<MeshInstance3D> _meshes = [];
-    private float _blush;
-    private float _blushLines;
-    private int _tearMode;
+    private readonly Overlay[] _overlays;
 
-    public CharacterFaceEffects(IEnumerable<MeshInstance3D> meshes)
+    internal CharacterFaceEffects(IEnumerable<MeshInstance3D> meshes)
     {
-        Retarget(meshes);
+        var overlays = new List<Overlay>();
+
+        foreach (MeshInstance3D mesh in meshes)
+        {
+            string name = mesh.Name;
+
+            if (name.Contains("_O_mehi", StringComparison.Ordinal))
+            {
+                overlays.Add(new Overlay(mesh.GetInstanceId(), Effect.Highlights));
+
+                continue;
+            }
+
+            if (!IsEffectFrame(name))
+                continue;
+
+            mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            Effect effect = name.EndsWith("_O_namida", StringComparison.Ordinal) ? Effect.Tears : name.EndsWith("_O_hohosen", StringComparison.Ordinal) ? Effect.BlushLines : Effect.Blush;
+            overlays.Add(new Overlay(mesh.GetInstanceId(), effect));
+        }
+
+        _overlays = [.. overlays];
+        Apply(0, 0, 0, null);
     }
 
     internal static bool IsEffectMaterial(string name) => name.EndsWith("_M_hoho", StringComparison.Ordinal) || name.EndsWith("_M_hohosen", StringComparison.Ordinal) || name.EndsWith("_M_namida", StringComparison.Ordinal);
@@ -64,51 +84,33 @@ internal sealed class CharacterFaceEffects
         return material;
     }
 
-    public void Retarget(IEnumerable<MeshInstance3D> meshes)
+    internal unsafe void Apply(float blush, float blushLines, int tearMode, bool? highlights)
     {
-        _meshes.Clear();
-        IEnumerable<MeshInstance3D> matchingEffectMeshes = meshes.Where(mesh => IsEffectFrame(mesh.Name));
-        _meshes.AddRange(matchingEffectMeshes);
+        var input = new Appearance(blush, blushLines, tearMode, highlights.HasValue ? highlights.Value ? 1 : 0 : -1);
 
-        foreach (MeshInstance3D mesh in _meshes)
-            mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-
-        Refresh();
-    }
-
-    // Inputs are normalized material alphas, already decoded from line columns.
-    // Applying immediately matches the native setter, without an invented fade.
-    public void Apply(float blush, float blushLines, int tearMode)
-    {
-        _blush = Alpha(blush);
-        _blushLines = Alpha(blushLines);
-        _tearMode = tearMode;
-        Refresh();
-    }
-
-    private static float Alpha(float normalizedAlpha) => float.IsFinite(normalizedAlpha) ? Mathf.Clamp(normalizedAlpha, 0, 1) : 0;
-
-    private void Refresh()
-    {
-        foreach (MeshInstance3D mesh in _meshes)
+        fixed (Overlay* overlays = _overlays)
         {
-            string name = mesh.Name;
-            bool tears = name.EndsWith("_O_namida", StringComparison.Ordinal);
-            float opacity = tears ? 1 : name.EndsWith("_O_hohosen", StringComparison.Ordinal) ? _blushLines : _blush;
-            mesh.Visible = tears ? TearsVisible(_tearMode) : opacity > 0;
-
-            if (tears || mesh.Mesh is null)
-                continue;
-
-            for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
-            {
-                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is ShaderMaterial material)
-                {
-                    material.SetShaderParameter("opacity", opacity);
-                    EncounterSimpleBody.SetSurfaceOpacity(mesh, surface, opacity);
-                }
-            }
+            NativeFace.Runtime->ApplyEffects(overlays, _overlays.Length, input);
         }
+    }
+
+    internal readonly record struct Appearance(float Blush, float Lines, int TearMode, int Highlights);
+
+    internal enum Effect
+    {
+        Blush = 0,
+        BlushLines = 1,
+        Tears = 2,
+        Highlights = 3
+    }
+
+    internal readonly record struct Overlay(ulong Mesh, Effect Effect)
+    {
+        internal int Surface { get; init; }
+        internal ulong Material { get; init; }
+        internal float NativeOpacity { get; init; }
+        internal int HasTint { get; init; }
+        internal Vector4 Tint { get; init; }
     }
 
     internal enum TearMode
@@ -124,7 +126,7 @@ internal sealed class CharacterFaceEffects
         private static readonly StringName TintParameter = "tint";
 
         private readonly Overlay[] _overlays;
-        private Weights? _applied;
+        private EffectState _state;
 
         internal MotionEffects(IEnumerable<MeshInstance3D> meshes)
         {
@@ -180,7 +182,7 @@ internal sealed class CharacterFaceEffects
                     if (nativeOpacity <= 0 || material is not (ShaderMaterial or BaseMaterial3D))
                         continue;
 
-                    overlays.Add(new Overlay(mesh, surface, material, nativeOpacity, kind) { Tint = tint });
+                    overlays.Add(new Overlay(mesh.GetInstanceId(), kind) { Surface = surface, Material = material.GetInstanceId(), NativeOpacity = nativeOpacity, HasTint = tint.HasValue ? 1 : 0, Tint = tint.GetValueOrDefault() });
                     bound = true;
                 }
 
@@ -218,68 +220,27 @@ internal sealed class CharacterFaceEffects
         internal bool HasTears { get; }
         internal bool HasHighlights { get; }
 
-        internal void Apply(CharacterFaceExpression authored, Weights weights)
+        internal unsafe void Apply(CharacterFaceExpression authored, Weights weights, MmdFaceMotion.Overrides keyed = default)
         {
-            bool showTears = TearsVisible(authored.TearMode) || (authored.TearMode == (int)TearMode.None && authored.Tears);
-            var state = new Weights(weights.Blush > 0 ? weights.Blush : authored.Blush, weights.BlushLines > 0 ? weights.BlushLines : authored.BlushLines, weights.Tears > 0 ? weights.Tears : showTears ? 1 : 0, weights.HideHighlights > 0 || authored.EyeHighlights ? weights.HideHighlights : 1);
+            var input = new EffectInput(weights, authored.Blush, authored.BlushLines, authored.TearMode) { Tears = authored.Tears ? 1 : 0, Highlights = authored.EyeHighlights ? 1 : 0, OverrideBlush = keyed.Blush ? 1 : 0, OverrideLines = keyed.Lines ? 1 : 0, OverrideTears = keyed.Tears ? 1 : 0 };
 
-            if (_applied == state)
-                return;
-
-            Weights? previous = _applied;
-            _applied = state;
-
-            foreach (Overlay overlay in _overlays)
+            fixed (Overlay* overlays = _overlays)
             {
-                float strength = Strength(state, overlay.Effect);
-
-                if (previous is { } last && Strength(last, overlay.Effect) == strength)
-                    continue;
-
-                float opacity = overlay.NativeOpacity * strength;
-                overlay.Mesh.Visible = opacity > 0;
-
-                if (overlay.Material is ShaderMaterial shader)
-                {
-                    if (overlay.Tint is { } tint)
-                        shader.SetShaderParameter(TintParameter, tint with { W = opacity });
-                    else
-                        shader.SetShaderParameter(OpacityParameter, opacity);
-                }
-                else if (overlay.Material is BaseMaterial3D material)
-                {
-                    material.AlbedoColor = material.AlbedoColor with { A = opacity };
-                }
-
-                EncounterSimpleBody.SetSurfaceOpacity(overlay.Mesh, overlay.Surface, opacity);
+                NativeFace.Runtime->MotionEffects(overlays, _overlays.Length, input, ref _state);
             }
-        }
-
-        private static float Strength(Weights weights, Effect effect)
-        {
-            return effect switch
-            {
-                Effect.Blush => weights.Blush,
-                Effect.BlushLines => weights.BlushLines,
-                Effect.Tears => weights.Tears,
-                Effect.Highlights => 1 - weights.HideHighlights,
-                _ => throw new ArgumentOutOfRangeException(nameof(effect))
-            };
         }
 
         internal readonly record struct Weights(float Blush, float BlushLines, float Tears, float HideHighlights);
 
-        private enum Effect
+        internal readonly record struct EffectInput(Weights Weights, float Blush, float Lines, int TearMode)
         {
-            Blush,
-            BlushLines,
-            Tears,
-            Highlights
+            internal int Tears { get; init; }
+            internal int Highlights { get; init; }
+            internal int OverrideBlush { get; init; }
+            internal int OverrideLines { get; init; }
+            internal int OverrideTears { get; init; }
         }
 
-        private readonly record struct Overlay(MeshInstance3D Mesh, int Surface, Material Material, float NativeOpacity, Effect Effect)
-        {
-            internal Vector4? Tint { get; init; }
-        }
+        internal record struct EffectState(Weights Applied, int Initialized);
     }
 }

@@ -20,12 +20,12 @@ public partial class Assets
     {
         var path = $"override/Global/{name}";
 
-        return ReadDataFile(path, true);
+        return _installation?.ReadDataFile(path, true);
     }
 
     internal XxModel ReadModel(byte[] bytes, CardModelOverrides? overrides = null, string modelName = "")
     {
-        var model = XxModel.DecodeNative(bytes, modelName);
+        var model = XxModel.DecodeNative(bytes, modelName, ReadGlobalTexture);
 
         if (model.SupportsObjectOverrides && overrides is { HasObjectOverrides: true })
             model = model with { Root = overrides.ApplyObjectOverrides(model.Root) };
@@ -36,12 +36,6 @@ public partial class Assets
         {
             model = model with { Root = overrides.ApplyTransforms(model.Root, modelName) };
             overrides.ApplySubmeshRules(model);
-        }
-
-        foreach (string name in model.Textures.Keys)
-        {
-            if (ReadGlobalTexture(name) is { } replacement)
-                model.Textures[name] = replacement;
         }
 
         return model;
@@ -86,11 +80,11 @@ public partial class Assets
             return Files.FilesIn(directory).Select(static path => Path.GetFileName(path));
         }
 
-        public byte[]? ReadDataFile(string relative)
+        public byte[]? ReadDataFile(string relative, bool shareBytes = false)
         {
             string? path = ResolveLoosePath(DataPath, relative);
 
-            return path is null ? null : ReadLoose(path);
+            return path is null ? null : ReadLoose(path, shareBytes: shareBytes);
         }
 
         private string? ResolveLoosePath(string root, string relative)

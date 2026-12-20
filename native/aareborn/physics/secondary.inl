@@ -47,6 +47,30 @@ namespace tty
         int32_t limb_start, limb_end, contact_tip;
     };
 
+    struct endpoint
+    {
+        const float* parameters;
+        float translation, upward, rotation, correction;
+        int correct, suppress;
+    };
+
+    static_assert(sizeof(endpoint) == 32);
+
+    void blend_chain(chain& result, const endpoint& first, const endpoint& last, float weight)
+    {
+        constexpr unsigned count = sizeof(parameters) / sizeof(float);
+        float blended[count];
+        for (unsigned i = 0; i < count; ++i)
+            blended[i] = first.parameters[i] + (last.parameters[i] - first.parameters[i]) * weight;
+
+        std::memcpy(&result.spring, blended, sizeof(blended));
+        result.translation = first.translation + (last.translation - first.translation) * weight;
+        result.upward = first.upward + (last.upward - first.upward) * weight;
+        result.rotation = first.rotation + (last.rotation - first.rotation) * weight;
+        result.correction = first.correct ? first.correction + (last.correction - first.correction) * weight : 0;
+        result.suppress_positive = uint8_t(first.suppress);
+    }
+
     struct binding
     {
         const chain* chains;
@@ -92,13 +116,14 @@ namespace tty
         {
             constexpr auto delay_seconds = .035;
             double target = time - delay_seconds;
-            if (glute && history.size() == glute_samples)
-                history.erase(history.begin());
-
-            history.push_back({time, origin});
+            size_t expired = glute && history.size() == glute_samples ? 1 : 0;
             if (!glute)
-                while (history.size() > 2 && history[1].time <= target)
-                    history.erase(history.begin());
+                while (expired + 1 < history.size() && history[expired + 1].time <= target)
+                    ++expired;
+
+            if (expired)
+                history.erase(history.begin(), history.begin() + expired);
+            history.push_back({time, origin});
 
             if (history.size() == 1 || ((!glute || history.size() < glute_samples) && target <= history.front().time))
                 return history.front().origin;

@@ -34,7 +34,7 @@ internal static class WardrobePose
     internal static Action<int> CreateClipChange(Node3D model, CharacterSkeleton rig, CharacterPhysics physics, Node3D[] headAttachments, Transform3D initialNeck, Func<int, Dictionary<string, Transform3D>> readRig, int initialClip)
     {
         var poses = new Dictionary<int, Dictionary<string, Transform3D>>();
-        Transform3D initialNeckInverse = initialNeck.AffineInverse();
+        Transform3D initialNeckInverse = NativeAnimation.Inverse(initialNeck);
         int activeClip = initialClip;
 
         return nextClip =>
@@ -58,7 +58,7 @@ internal static class WardrobePose
     {
         rig.ApplyModelPose(frames);
 
-        Transform3D neck = frames["a01_J_Neck_03"] * initialNeckInverse;
+        Transform3D neck = NativeAnimation.Compose(frames["a01_J_Neck_03"], initialNeckInverse);
         CharacterModel.MoveHead(attachments, neck);
     }
 }

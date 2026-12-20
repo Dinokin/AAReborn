@@ -268,13 +268,8 @@ public partial class CampusScreen
         _warmRooms.Clear();
 
         if (_preparingDeparture)
-        {
-            if (!_departureInitialized)
-                _actor.Free();
-
             if (_population?.ConfiguredSchoolDay is { } day && ReferenceEquals(GameSession.Instance.Social.SchoolDay, day))
                 GameSession.Instance.Social.SchoolDay = null;
-        }
     }
 
     private readonly record struct RoomWindow(CampusRoomView.RoomArtKey Current, int? Destination, CampusRoomView.RoomArtKey? Activity);

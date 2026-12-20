@@ -47,6 +47,7 @@ public partial class CharacterPreview
         _setGazeTarget = setGazeTarget;
         _updatePalette = null;
         _conversationWardrobe = wardrobe with { Presentation = presentation };
+        PartnerModels = rebuilt.Partner;
         AttachModel(rebuilt);
 
         if (_conversationFace is { } face)

@@ -46,14 +46,14 @@ internal sealed class CharacterRig
         return index < _owner.SharedBoneCount ? index : NoBone;
     }
 
-    internal bool MatchesPrefix(CharacterRig other, int count)
+    internal bool MatchesPrefix(CharacterRig other, int count, bool refit)
     {
-        if (!Skeleton.Matches(other.Skeleton, count))
+        if (!refit && !Skeleton.Matches(other.Skeleton, count))
             return false;
 
         for (var bone = 0; bone < count; bone++)
         {
-            if (Skeleton.GetBoneName(bone) != other.Skeleton.GetBoneName(bone))
+            if (Skeleton.GetBoneName(bone) != other.Skeleton.GetBoneName(bone) || (refit && Skeleton.GetBoneParent(bone) != other.Skeleton.GetBoneParent(bone)))
                 return false;
         }
 
@@ -83,7 +83,7 @@ internal sealed class CharacterRig
             foreach (SliderFrame slider in sliders)
             {
                 CharacterSkeleton.FittedJoint fitted = frames[slider.Frame];
-                slider.Transform.AddFrame(Skeleton, fitted.Index, fitted.Frame * slider.Parent);
+                slider.Transform.AddFrame(Skeleton, fitted.Index, NativeAnimation.Compose(fitted.Frame, slider.Parent));
             }
 
         void Register(XxFrame frame, int parentBoneIndex, Transform3D parentFrame)

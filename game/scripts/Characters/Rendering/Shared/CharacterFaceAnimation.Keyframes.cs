@@ -1,5 +1,6 @@
 using Godot;
 using Godot.Collections;
+using Range = System.Range;
 using Array = Godot.Collections.Array;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -8,7 +9,6 @@ internal sealed partial class CharacterFaceAnimation
 {
     private sealed class KeyframeMesh
     {
-        private readonly float[] _applied;
         private readonly KeyframeTrack[] _ordinary;
         private readonly KeyframeTrack[] _timed;
         private readonly float[] _weights;
@@ -20,7 +20,6 @@ internal sealed partial class CharacterFaceAnimation
             _ordinary = ordinary;
             _timed = timed;
             _weights = new float[shapeCount];
-            _applied = new float[shapeCount];
         }
 
         internal ArrayMesh Mesh { get; }
@@ -47,27 +46,29 @@ internal sealed partial class CharacterFaceAnimation
                     continue;
 
                 var slots = new System.Collections.Generic.Dictionary<MorphKey, int>();
-                IEnumerable<KeyValuePair<int, MorphKey>[]> blocks = track.MorphMode == CharacterMorphMode.TimedMouth ? [track.Samples] : track.ExpressionBlocks.Values;
+                IEnumerable<Range> blocks = track.MorphMode == CharacterMorphMode.TimedMouth ? [..track.Samples.Length] : track.ExpressionBlocks.Values;
 
-                foreach (KeyValuePair<int, MorphKey>[] block in blocks)
+                foreach (Range range in blocks)
                 {
-                    if (block.Length == 0 || (track.MorphMode == CharacterMorphMode.Brows && block[0].Key / ChannelSampleCount / BrowExpressionsPerStyle != browStyle))
+                    ReadOnlySpan<MorphKey> block = track.Samples.AsSpan(range);
+
+                    if (block.IsEmpty || (track.MorphMode == CharacterMorphMode.Brows && track.Times[range.Start] / ChannelSampleCount / BrowExpressionsPerStyle != browStyle))
                         continue;
 
-                    MorphKey first = block[0].Value;
+                    MorphKey first = block[0];
 
-                    foreach (KeyValuePair<int, MorphKey> entry in block)
+                    foreach (MorphKey entry in block)
                     {
                         // Normalizing between different authored normals makes the path curved. Keep the sampled mesh for those tracks.
-                        if (surface.Source.MorphNormals && entry.Value != first && !entry.Value.Normals.AsSpan().SequenceEqual(first.Normals))
+                        if (surface.Source.MorphNormals && entry != first && !entry.Normals.AsSpan().SequenceEqual(first.Normals))
                             return null;
 
-                        if (slots.TryAdd(entry.Value, sources.Count))
+                        if (slots.TryAdd(entry, sources.Count))
                         {
                             if (sources.Count == shapeBudget)
                                 return null;
 
-                            sources.Add(new ShapeSource(track, entry.Value));
+                            sources.Add(new ShapeSource(track, entry));
                         }
                     }
                 }
@@ -116,21 +117,8 @@ internal sealed partial class CharacterFaceAnimation
             if (surface.Source.MorphNormals)
                 surface.Normals.CopyTo(normals, 0);
 
-            CharacterMorphChannel channel = Channel(track.MorphMode);
-
-            for (var i = 0; i < track.MeshIndices.Length; i++)
-            {
-                int vertex = track.MeshIndices[i];
-                int morph = track.MorphIndices[i];
-
-                if (vertex >= positions.Length || surface.Ordinary.VertexOwners[vertex] != channel || morph >= key.Positions.Length)
-                    continue;
-
-                positions[vertex] = key.Positions[morph];
-
-                if (surface.Source.MorphNormals)
-                    normals[vertex] = key.Normals[morph].Normalized();
-            }
+            var target = new MorphTarget(positions, normals, surface.Ordinary.VertexOwners, surface.Source.MorphNormals);
+            WriteInterval(track, new MorphInterval(key, key, 0), target);
 
             var shape = new Array();
             shape.Resize((int)Godot.Mesh.ArrayType.Max);
@@ -153,11 +141,6 @@ internal sealed partial class CharacterFaceAnimation
             return true;
         }
 
-        internal void ResetWeights()
-        {
-            System.Array.Fill(_applied, float.NaN);
-        }
-
         internal void Apply(MeshInstance3D instance, ReadOnlySpan<float> pose)
         {
             System.Array.Clear(_weights);
@@ -165,14 +148,7 @@ internal sealed partial class CharacterFaceAnimation
             foreach (KeyframeTrack track in _active)
                 track.Accumulate(_weights, pose);
 
-            for (var slot = 0; slot < _weights.Length; slot++)
-            {
-                if (_applied[slot] != _weights[slot])
-                {
-                    instance.SetBlendShapeValue(slot, _weights[slot]);
-                    _applied[slot] = _weights[slot];
-                }
-            }
+            NativeFace.SetWeights(instance, 0, _weights);
         }
 
         private readonly record struct ShapeSource(MorphTrack Track, MorphKey Key);

@@ -1,13 +1,12 @@
 ﻿using System.Runtime.InteropServices;
 using Godot;
+using static AAReborn.Characters.Rendering.Shared.CharacterPhysics;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed unsafe class NativeCharacter
 {
     private readonly ulong _actor;
-    private Vector3 _wind;
-    private ulong _windTick;
 
     internal NativeCharacter(CharacterSkeleton body)
     {
@@ -17,6 +16,76 @@ internal sealed unsafe class NativeCharacter
 
     private static Api* Runtime => (Api*)NativeAnimation.Simulation;
     private CharacterSkeleton Body { get; }
+
+    internal static ChestPresets SelectPresets(int figure, int size, bool clothed)
+    {
+        ChestPresets presets;
+        Runtime->Presets(figure, size, clothed ? 1 : 0, &presets);
+
+        return presets;
+    }
+
+    internal static ChestFit FitChest(int figure, bool clothed, ReadOnlySpan<byte> fields)
+    {
+        if ((uint)figure >= 3 || fields.Length < 8)
+            throw new ArgumentOutOfRangeException();
+
+        ChestFit fit;
+
+        fixed (byte* source = fields)
+        {
+            Runtime->Fit(figure, clothed ? 1 : 0, source, &fit);
+        }
+
+        return fit;
+    }
+
+    internal static void ConfigureChest(in ChestFit fit, Span<float> group, int chain)
+    {
+        if (group.Length < 21)
+            throw new ArgumentException(nameof(group));
+
+        fixed (float* parameters = group)
+        {
+            Runtime->Configure(fit, parameters, chain);
+        }
+    }
+
+    internal static Transform3D BlendHelper(Transform3D lower, Transform3D upper, float blend)
+    {
+        Runtime->Helper(ref lower, upper, blend);
+
+        return lower;
+    }
+
+    internal static Transform3D HairAnchor(Transform3D neck, Transform3D reference, Transform3D local)
+    {
+        Transform3D anchor = default;
+        Runtime->Anchor(neck, reference, local, ref anchor);
+
+        return anchor;
+    }
+
+    internal static void PrepareBody(ref LiquidBody body, in BodySource source, CharacterLiquidEffect.Binding* binding)
+    {
+        Runtime->PrepareBody(ref body, source, binding);
+    }
+
+    internal static void PrepareLink(ref Link link, in JointSource source, LiquidBody* bodies, Transform3D* anchors)
+    {
+        Runtime->PrepareLink(ref link, source, bodies, anchors);
+    }
+
+    internal static void PrepareParticle(ref Particle particle, in LiquidBody body, in CharacterLiquidEffect.Emitter emitter, in CharacterLiquidEffect.LaunchSample sample)
+    {
+        if (Runtime->PrepareParticle(ref particle, body, emitter, sample) == 0)
+            throw new InvalidDataException("Unknown original liquid tail mode.");
+    }
+
+    internal static void BlendSpring(void* chain, in SpringEndpoint lower, in SpringEndpoint upper, float blend)
+    {
+        Runtime->Blend(chain, lower, upper, blend);
+    }
 
     internal void Release()
     {
@@ -56,22 +125,39 @@ internal sealed unsafe class NativeCharacter
         }
     }
 
-    internal void SetWind(Vector3 wind)
+    internal void SetWind(in Vector3 direction, float strength)
     {
-        _wind = wind;
-        _windTick = Engine.GetPhysicsFrames();
+        Runtime->SetWind(_actor, direction, strength);
     }
 
     internal void Simulate(CharacterSkeleton rig, double seconds, JoltGarment? garment)
     {
-        if (_wind != Vector3.Zero && _windTick != Engine.GetPhysicsFrames())
-            _wind = Vector3.Zero;
-
-        JoltGarment.Contact stage = garment?.StageContact() ?? default;
-        var input = new SimulationFrame(_actor, rig.Handle, Body.GlobalTransform, seconds, Engine.GetProcessFrames(), stage.Point, stage.Normal, _wind);
+        var input = new SimulationFrame(_actor, rig.Handle, Body.GetInstanceId(), seconds) { Stage = garment?.StageBinding ?? default };
 
         if (Runtime->Run(input) < 0)
             throw new InvalidOperationException("Character simulation failed.");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ChestFit
+    {
+        internal byte* Slots;
+        internal float Depth, Blend;
+        internal int Shape, Control;
+        internal fixed byte Fields[8];
+    }
+
+    internal struct ChestPresets
+    {
+        internal int Baseline, Lower, Upper, Key;
+        internal float Weight;
+    }
+
+    internal readonly record struct SpringEndpoint(nint Parameters, float Translation, float Upward, float Rotation)
+    {
+        internal float Correction { get; init; }
+        internal int Correct { get; init; }
+        internal int Suppress { get; init; }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -83,6 +169,16 @@ internal sealed unsafe class NativeCharacter
         internal delegate* unmanaged[Cdecl]<ulong, in SimulationChange, int> Change;
         internal delegate* unmanaged[Cdecl]<in SimulationFrame, int> Run;
         internal delegate* unmanaged[Cdecl]<ulong, in PoseOutput, int> Capture;
+        internal delegate* unmanaged[Cdecl]<int, int, byte*, ChestFit*, void> Fit;
+        internal delegate* unmanaged[Cdecl]<in ChestFit, float*, int, void> Configure;
+        internal delegate* unmanaged[Cdecl]<ref Transform3D, in Transform3D, float, void> Helper;
+        internal delegate* unmanaged[Cdecl]<in Transform3D, in Transform3D, in Transform3D, ref Transform3D, void> Anchor;
+        internal delegate* unmanaged[Cdecl]<ref LiquidBody, in BodySource, CharacterLiquidEffect.Binding*, void> PrepareBody;
+        internal delegate* unmanaged[Cdecl]<ref Link, in JointSource, LiquidBody*, Transform3D*, void> PrepareLink;
+        internal delegate* unmanaged[Cdecl]<ref Particle, in LiquidBody, in CharacterLiquidEffect.Emitter, in CharacterLiquidEffect.LaunchSample, int> PrepareParticle;
+        internal delegate* unmanaged[Cdecl]<void*, in SpringEndpoint, in SpringEndpoint, float, void> Blend;
+        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int, int, ChestPresets*, void> Presets;
+        internal delegate* unmanaged[Cdecl]<ulong, in Vector3, float, void> SetWind;
     }
 
     internal enum Part
@@ -115,5 +211,8 @@ internal sealed unsafe class NativeCharacter
     internal readonly record struct JointOffset(int Index, Vector3 Offset);
 
     [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct SimulationFrame(ulong Actor, ulong Rig, Transform3D World, double Seconds, ulong Frame, Vector3 StagePoint, Vector3 StageNormal, Vector3 Wind);
+    internal readonly record struct SimulationFrame(ulong Actor, ulong Rig, ulong Body, double Seconds)
+    {
+        internal JoltGarment.Stage Stage { get; init; }
+    }
 }

@@ -1,4 +1,4 @@
-using AAReborn.Characters;
+﻿using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
@@ -94,25 +94,15 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     internal CampusManualIntervention? ManualIntervention { get; private set; }
     internal bool CanPardon => social.HasTrait(details.PlayerSeat, DeafInterruptionTrait);
 
-    private IEnumerable<int> SimulationParticipants
+    private int? AdditionalParticipant()
     {
-        get
-        {
-            yield return Partner;
+        if (ManualIntervention is not { } intervention)
+            return InterruptedPartner;
 
-            if (ManualIntervention is { } intervention)
-            {
-                if (intervention.ActionId == (int)CampusAction.ContestConversation)
-                    yield return intervention.Observer;
-                else
-                    yield return intervention.Selected == details.PlayerSeat ? intervention.OtherSeat : intervention.Selected;
+        if (intervention.ActionId == (int)CampusAction.ContestConversation)
+            return intervention.Observer;
 
-                yield break;
-            }
-
-            if (InterruptedPartner is { } interruptedPartnerSeat)
-                yield return interruptedPartnerSeat;
-        }
+        return intervention.Selected == details.PlayerSeat ? intervention.OtherSeat : intervention.Selected;
     }
 
     internal void BeginTalk()
@@ -346,7 +336,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     {
         int action = encounterInterruption || InterruptedEncounter is not null ? Action : ManualIntervention?.ActionId ?? (publicSlap || Incoming || promisedDate ? Action : Outcome?.Action ?? (int)CampusAction.None);
 
-        return new CampusConversationReservation(Partner, action, InterruptedPartner, SimulationParticipants) { Intervention = ManualIntervention };
+        return new CampusConversationReservation(Partner, action, InterruptedPartner, AdditionalParticipant()) { Intervention = ManualIntervention };
     }
 
     // 470E10 filters invitation and romance widgets using the period and relationship state.

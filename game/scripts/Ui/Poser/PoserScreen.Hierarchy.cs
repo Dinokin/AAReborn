@@ -599,14 +599,14 @@ public partial class PoserScreen
     {
         internal readonly Node3D Pivot = pivot;
         internal readonly TreeItem Row = row;
+        internal PoserObjectPhysics.Deformation? Deformation;
         internal string Error = "";
         internal bool ExpandedForSearch;
         internal PoserItem Item = item;
         internal SequencePlayer? Player;
-        internal bool? SequenceCollision;
         internal PoserItem? PreviewSettings;
         internal StaticBody3D? PropBody;
-        internal PoserObjectPhysics.Deformation? Deformation;
+        internal bool? SequenceCollision;
         internal Node3D? Visual;
     }
 

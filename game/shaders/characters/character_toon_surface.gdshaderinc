@@ -93,6 +93,10 @@ varying vec4 shadow_position_and_facing;
 // Filtered receivers use xy for the extra filter radii. Other receivers use xyz for the normal and w for the neck weight.
 varying vec4 shadow_receiver;
 
+bool character_receives_shadow() {
+	return (!native_lighting || (native_shadow_enabled && native_shadow_receiver)) && (!has_card_shadow || receive_filtered_shadow);
+}
+
 void vertex() {
 	vec3 model_normal = MODEL_NORMAL_MATRIX * NORMAL;
 	vec3 n = normalize(model_normal);
@@ -107,7 +111,7 @@ void vertex() {
 	}
 	vec3 shadow_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	shadow_receiver = vec4(n, 0.0);
-	if (use_character_contact_shadow) {
+	if (use_character_contact_shadow && character_receives_shadow()) {
 		if (receive_filtered_shadow) {
 			shadow_receiver.xy = character_shadow_contour_extension(n);
 		} else {
@@ -204,28 +208,27 @@ void vertex() {
 }
 
 vec3 character_toon_color(float attenuation, vec2 screen_pixel) {
-	float shadow_facing = shadow_position_and_facing.w;
-	float facing_shadow = shadow_facing > 0.0 ? CHARACTER_TOON_DEFAULT_SHADOW_FACING - CHARACTER_TOON_POSITIVE_SHADOW_SLOPE * shadow_facing : CHARACTER_TOON_DEFAULT_SHADOW_FACING - shadow_facing;
-	if (native_lighting || has_card_shadow) {
-		facing_shadow = shadow_facing >= CHARACTER_TOON_SHADOW_FACING_CUTOFF ? 0.0 : native_shadow_facing
-			- (shadow_facing > 0.0 ? CHARACTER_TOON_POSITIVE_SHADOW_SLOPE * shadow_facing : shadow_facing);
-	}
-	bool filtered_shadow_map = use_character_contact_shadow && receive_filtered_shadow;
 	bool shadow_pass = native_shadow_enabled && native_shadow_receiver;
-	bool receives_shadow = (!native_lighting || shadow_pass) && (!has_card_shadow || receive_filtered_shadow);
-	float occlusion = filtered_shadow_map ? 0.0 : 1.0 - attenuation;
-	// Contact samples can only increase the shadow up to full occlusion.
-	if (use_character_contact_shadow && receives_shadow && max(occlusion, facing_shadow) < 1.0) {
-		float contact = character_contact_shadow(shadow_position_and_facing.xyz, shadow_receiver, screen_pixel, filtered_shadow_map);
-		occlusion = max(occlusion, contact);
-	}
-	float maximum_shadow = max(occlusion, facing_shadow);
-	float shadow = clamp(maximum_shadow, 0.0, 1.0);
-	if (native_lighting) {
-		shadow *= 1.0 - shadow_suppression;
-	}
-	if (!receives_shadow) {
-		shadow = 0.0;
+	float shadow = 0.0;
+	if (character_receives_shadow() && (!native_lighting || shadow_suppression != 1.0)) {
+		float shadow_facing = shadow_position_and_facing.w;
+		float facing_shadow = shadow_facing > 0.0 ? CHARACTER_TOON_DEFAULT_SHADOW_FACING - CHARACTER_TOON_POSITIVE_SHADOW_SLOPE * shadow_facing : CHARACTER_TOON_DEFAULT_SHADOW_FACING - shadow_facing;
+		if (native_lighting || has_card_shadow) {
+			facing_shadow = shadow_facing >= CHARACTER_TOON_SHADOW_FACING_CUTOFF ? 0.0 : native_shadow_facing
+				- (shadow_facing > 0.0 ? CHARACTER_TOON_POSITIVE_SHADOW_SLOPE * shadow_facing : shadow_facing);
+		}
+		bool filtered_shadow_map = use_character_contact_shadow && receive_filtered_shadow;
+		float occlusion = filtered_shadow_map ? 0.0 : 1.0 - attenuation;
+		// Contact samples can only increase the shadow up to full occlusion.
+		if (use_character_contact_shadow && max(occlusion, facing_shadow) < 1.0) {
+			float contact = character_contact_shadow(shadow_position_and_facing.xyz, shadow_receiver, screen_pixel, filtered_shadow_map);
+			occlusion = max(occlusion, contact);
+		}
+		float maximum_shadow = max(occlusion, facing_shadow);
+		shadow = clamp(maximum_shadow, 0.0, 1.0);
+		if (native_lighting) {
+			shadow *= 1.0 - shadow_suppression;
+		}
 	}
 	vec3 shaded;
 	if (native_lighting || has_card_shadow) {
@@ -262,10 +265,10 @@ void fragment() {
 #ifdef CHARACTER_TOON_ALPHA
 	ALPHA = base.a * opacity;
 #endif
-	reflection_rgb = use_reflection_map ? texture(reflection_map, reflection_uv).rgb : vec3(0.0);
 	if (base.a < alpha_cutoff) {
 		discard;
 	}
+	reflection_rgb = use_reflection_map ? texture(reflection_map, reflection_uv).rgb : vec3(0.0);
 	base_rgb = base.rgb * base_color;
 	if (use_multiply_map && !(native_shadow_enabled && native_shadow_receiver)) {
 		base_rgb *= texture(multiply_map, UV).rgb;

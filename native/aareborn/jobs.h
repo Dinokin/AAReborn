@@ -35,13 +35,8 @@ namespace aa
         bool expanded_ = false;
         bool closing_ = false;
 
-        void enqueue(worker_job& job)
+        void insert_after(worker_job& job, worker_job* previous)
         {
-            // Pose results are needed before deferred garment draws.
-            auto* previous = last_;
-            while (previous && previous->particles && (!job.particles || job.particles > previous->particles))
-                previous = previous->previous;
-
             job.previous = previous;
             job.next = previous ? previous->next : first_;
             if (previous)
@@ -141,7 +136,11 @@ namespace aa
                 bool expand;
                 {
                     std::lock_guard lock(mutex_);
-                    enqueue(job);
+                    auto* previous = last_;
+                    while (previous && previous->particles && (!job.particles || job.particles > previous->particles))
+                        previous = previous->previous;
+
+                    insert_after(job, previous);
                     expand = !expanded_ && garments_ >= large_backlog && concurrency_ > primary_workers + 1;
                     if (expand)
                         expanded_ = true;
@@ -162,11 +161,35 @@ namespace aa
             }
 
             template <class Actor>
-            void finish(const std::vector<Actor*>& actors)
+            void run_batch(const std::vector<Actor*>& actors, void (*run)(worker_job*))
             {
+                if (actors.size() < parallel_threshold || concurrency_ < 2)
+                {
+                    for (auto* actor : actors)
+                        run(actor);
+
+                    return;
+                }
+
+                if (pool_.empty())
+                    grow(primary_workers);
+
+                // Insert the whole pose batch ahead of deferred garments and keep the last pose for the caller.
                 std::unique_lock lock(mutex_);
-                // Workers take poses from the front. Claim the newest queued poses before waiting.
-                for (auto it = actors.rbegin(); it != actors.rend(); ++it)
+                worker_job* previous = nullptr;
+                for (auto it = actors.begin(); it != actors.end() - 1; ++it)
+                {
+                    (*it)->run = run;
+                    insert_after(**it, previous);
+                    previous = *it;
+                }
+
+                lock.unlock();
+                work_.notify_all();
+                run(actors.back());
+                lock.lock();
+
+                for (auto it = actors.rbegin() + 1; it != actors.rend(); ++it)
                     finish_locked(**it, lock);
             }
 

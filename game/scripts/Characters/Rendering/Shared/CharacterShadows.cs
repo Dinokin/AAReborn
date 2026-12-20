@@ -1,4 +1,4 @@
-using AAReborn.Settings;
+﻿using AAReborn.Settings;
 using Godot;
 using Godot.Collections;
 using Environment = Godot.Environment;
@@ -36,12 +36,28 @@ internal sealed partial class CharacterShadows : Node
 
     [ThreadStatic] private static ImageTexture3D? _jitter;
 
+    private static readonly StringName[] AppearanceParameters = ["toon_ramp", "base_color", "sharp_decal", "decal", "use_sharp_decal", "alpha_cutoff"];
     private readonly List<(ShaderMaterial SourceMaterial, ShaderMaterial Receiver)> _appearanceCopies = [];
     private readonly System.Collections.Generic.Dictionary<MeshInstance3D, MeshInstance3D> _casters = [];
     private readonly System.Collections.Generic.Dictionary<(ShaderMaterial Material, CasterRegion Region), ShaderMaterial> _depthMaterials = [];
     private readonly List<ShaderMaterial> _receivers = [];
     private Camera3D? _lightCamera;
     private Vector3 _shadowDirection = LightDirection;
+    private NativeFace.ShadowPair[] _shadowPairs = [];
+
+    internal void ReleaseCasters()
+    {
+        SetProcess(false);
+
+        foreach (MeshInstance3D caster in _casters.Values)
+        {
+            if (IsInstanceValid(caster))
+                caster.Free();
+        }
+
+        _casters.Clear();
+        _shadowPairs = [];
+    }
 
     internal void RefreshSettings()
     {
@@ -73,11 +89,10 @@ internal sealed partial class CharacterShadows : Node
         // belongs to the source material updated by the creator/wardrobe.
         foreach ((ShaderMaterial sourceMaterial, ShaderMaterial receiver) in _appearanceCopies)
         {
-            foreach (string parameter in new[] { "toon_ramp", "base_color", "sharp_decal", "decal", "use_sharp_decal", "alpha_cutoff" })
+            foreach (StringName parameter in AppearanceParameters)
             {
-                StringName appearanceUniformName = parameter;
-                Variant appearanceUniformValue = sourceMaterial.GetShaderParameter(parameter);
-                receiver.SetShaderParameter(appearanceUniformName, appearanceUniformValue);
+                using Variant appearance = sourceMaterial.GetShaderParameter(parameter);
+                receiver.SetShaderParameter(parameter, appearance);
             }
         }
     }
@@ -140,6 +155,24 @@ internal sealed partial class CharacterShadows : Node
             SynchronizeCasters(model);
     }
 
+    internal static void RebindGarment(MeshInstance3D source, Mesh geometry, Skin skin)
+    {
+        source.Mesh = geometry;
+        CharacterSurface.Rebind(source, skin);
+
+        // A refit adds a hip bind. The contact pass must switch geometry and skin together.
+        int count = source.GetChildCount();
+
+        for (var index = 0; index < count; index++)
+        {
+            if (source.GetChild(index) is not CharacterSurface { Layers: CasterLayer } caster)
+                continue;
+
+            caster.Mesh = geometry;
+            CharacterSurface.Rebind(caster, skin);
+        }
+    }
+
     private void SynchronizeCasters(Node3D model)
     {
         Vector3 direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
@@ -147,17 +180,7 @@ internal sealed partial class CharacterShadows : Node
         if (!direction.IsEqualApprox(_shadowDirection))
             UpdateProjection(direction);
 
-        foreach ((MeshInstance3D sourceMesh, MeshInstance3D caster) in _casters)
-        {
-            if (caster.Mesh != sourceMesh.Mesh)
-                caster.Mesh = sourceMesh.Mesh;
-
-            for (int shape = 0, blendShapeCount = sourceMesh.GetBlendShapeCount(); shape < blendShapeCount; shape++)
-            {
-                float blendShapeWeight = sourceMesh.GetBlendShapeValue(shape);
-                caster.SetBlendShapeValue(shape, blendShapeWeight);
-            }
-        }
+        NativeFace.SyncCasters(_shadowPairs);
     }
 
     internal void Attach(Node3D model, Camera3D viewCamera, Vector3 lightDirection, int shadowMapPixels)
@@ -245,7 +268,8 @@ internal sealed partial class CharacterShadows : Node
 
         if (receivers.Count == 0)
         {
-            RefreshMeshes();
+            if (_lightCamera is not null)
+                RefreshMeshes(model, meshes);
 
             return;
         }
@@ -263,7 +287,7 @@ internal sealed partial class CharacterShadows : Node
         UpdateProjection(lightDirection);
         viewCamera.CullMask &= ~CasterLayer;
 
-        RefreshMeshes();
+        RefreshMeshes(model, meshes);
 
         ViewportTexture shadowMapTexture = shadowMapViewport.GetTexture();
         Basis lightBasis = lightCamera.IsInsideTree() ? lightCamera.GlobalBasis : lightCamera.Basis;
@@ -306,9 +330,12 @@ internal sealed partial class CharacterShadows : Node
 
     internal void RefreshMeshes()
     {
-        if (_lightCamera is null || GetParent() is not Node3D model)
-            return;
+        if (_lightCamera is not null && GetParent() is Node3D model)
+            RefreshMeshes(model, CharacterModel.Meshes(model).ToArray());
+    }
 
+    private void RefreshMeshes(Node3D model, MeshInstance3D[] meshes)
+    {
         foreach (MeshInstance3D sourceMesh in _casters.Keys.ToArray())
         {
             if (!IsInstanceValid(sourceMesh))
@@ -322,7 +349,6 @@ internal sealed partial class CharacterShadows : Node
             }
         }
 
-        MeshInstance3D[] meshes = CharacterModel.Meshes(model).ToArray();
         var activeMaterials = new HashSet<Material>();
 
         foreach (MeshInstance3D mesh in meshes)
@@ -415,6 +441,14 @@ internal sealed partial class CharacterShadows : Node
 
             caster.Visible = hasDepthSurface;
         }
+
+        if (_shadowPairs.Length != _casters.Count)
+            _shadowPairs = new NativeFace.ShadowPair[_casters.Count];
+
+        var index = 0;
+
+        foreach ((MeshInstance3D source, MeshInstance3D caster) in _casters)
+            _shadowPairs[index++] = new NativeFace.ShadowPair(source.GetInstanceId(), caster.GetInstanceId());
     }
 
     private void UpdateProjection(Vector3 direction)

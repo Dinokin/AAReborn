@@ -127,6 +127,8 @@ namespace
             }
         }
 
+        void anchor_vertices(motion&, JPH::Mat44Arg, const JPH::Float3*, float);
+
         struct surface_step
         {
             std::vector<packet> packets;
@@ -136,7 +138,6 @@ namespace
             plane_targets targets;
             std::vector<edge_packet> edges;
 
-            friend void anchor_vertices(const surface_step&, motion&, JPH::Mat44Arg);
             friend void prepare(surface_step&, const motion&);
             friend void solve_constraints(const surface_step&, motion&, JPH::SoftBodyUpdateContext&, const JPH::PhysicsSettings&);
 
@@ -172,15 +173,26 @@ namespace
         {
             // build_surface creates one identity bind and one unit-weight constraint per vertex.
             // The initial hard skin still initializes normals and velocities through Jolt.
-            friend void anchor_vertices(const surface_step&, motion& body, JPH::Mat44Arg anchor)
+            friend void anchor_vertices(motion& body, JPH::Mat44Arg anchor, const JPH::Float3* radial_directions, float impulse)
             {
                 auto& states = body.*States;
                 const auto& rest = body.GetSettings()->mVertices;
+                auto& vertices = body.GetVertices();
                 for (size_t index = 0; index < rest.size(); ++index)
                 {
                     auto& state = states[index];
                     state.mPreviousPosition = state.mPosition;
                     state.mPosition = anchor * JPH::Vec3::sLoadFloat3Unsafe(rest[index].mPosition);
+
+                    // Long panels resist inward collapse using the same target as the skin constraint.
+                    if (!radial_directions || !vertices[index].mInvMass)
+                        continue;
+
+                    auto& vertex = vertices[index];
+                    auto radial = anchor.Multiply3x3(JPH::Vec3(radial_directions[index]));
+                    float inward = (state.mPosition - vertex.mPosition).Dot(radial);
+                    if (inward > 0)
+                        vertex.mVelocity += radial * (impulse * inward);
                 }
                 body.*Valid = true;
             }
@@ -194,7 +206,9 @@ namespace
                 step.targets.bind(body.GetVertices());
                 const auto& ranges = settings.*Groups;
                 planner plan;
-                planner edge_plan;
+                auto max_constraints = std::max(settings.mDihedralBendConstraints.size(), settings.mEdgeConstraints.size());
+                plan.dependencies.reserve(max_constraints);
+                plan.batches.reserve((max_constraints + width - 1) / width);
                 unsigned begin = 0;
                 unsigned edge_start = 0;
                 if (ranges.size() > 1)
@@ -203,30 +217,9 @@ namespace
                     begin = independent.mDihedralBendEndIndex;
                     edge_start = independent.mEdgeEndIndex;
                     plan.append(settings, 0, begin);
-                    edge_plan.append<2>(settings, 0, edge_start);
                     step.parallel_bends = static_cast<unsigned>(plan.batches.size());
-                    step.parallel_edges = static_cast<unsigned>(edge_plan.batches.size());
                 }
                 plan.append(settings, begin, ranges.back().mDihedralBendEndIndex);
-                edge_plan.append<2>(settings, edge_start, ranges.back().mEdgeEndIndex);
-
-                step.edges.resize(edge_plan.batches.size());
-                for (size_t index = 0; index < step.edges.size(); ++index)
-                {
-                    auto& batch = step.edges[index];
-                    for (unsigned slot = 0; slot < width; ++slot)
-                    {
-                        const auto& edge = settings.mEdgeConstraints[edge_plan.batches[index][slot]];
-                        batch.rest[slot] = edge.mRestLength;
-                        batch.compliance[slot] = edge.mCompliance;
-                        for (unsigned corner = 0; corner < 2; ++corner)
-                        {
-                            unsigned vertex = edge.mVertex[corner];
-                            batch.vertex[corner][slot] = vertex;
-                            batch.mass[corner][slot] = body.GetVertices()[vertex].mInvMass;
-                        }
-                    }
-                }
                 step.packets.resize(plan.batches.size());
                 for (size_t index = 0; index < step.packets.size(); ++index)
                 {
@@ -241,6 +234,28 @@ namespace
                             unsigned vertex = bend.mVertex[corner];
                             batch.vertex[corner][slot] = vertex;
                             batch.inverse_mass[corner][slot] = body.GetVertices()[vertex].mInvMass;
+                        }
+                    }
+                }
+
+                plan.batches.clear();
+                plan.append<2>(settings, 0, edge_start);
+                step.parallel_edges = static_cast<unsigned>(plan.batches.size());
+                plan.append<2>(settings, edge_start, ranges.back().mEdgeEndIndex);
+                step.edges.resize(plan.batches.size());
+                for (size_t index = 0; index < step.edges.size(); ++index)
+                {
+                    auto& batch = step.edges[index];
+                    for (unsigned slot = 0; slot < width; ++slot)
+                    {
+                        const auto& edge = settings.mEdgeConstraints[plan.batches[index][slot]];
+                        batch.rest[slot] = edge.mRestLength;
+                        batch.compliance[slot] = edge.mCompliance;
+                        for (unsigned corner = 0; corner < 2; ++corner)
+                        {
+                            unsigned vertex = edge.mVertex[corner];
+                            batch.vertex[corner][slot] = vertex;
+                            batch.mass[corner][slot] = body.GetVertices()[vertex].mInvMass;
                         }
                     }
                 }

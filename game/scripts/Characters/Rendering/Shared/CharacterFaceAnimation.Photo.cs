@@ -6,7 +6,6 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class CharacterFaceAnimation
 {
-    private float _lastRightEye = float.NaN;
     internal float? PhotoRightEye { get; set; }
 
     internal void SelectPhotoExpression(CharacterFaceExpression expression)
@@ -69,20 +68,16 @@ internal sealed partial class CharacterFaceAnimation
                 surface.Instance.Mesh = surface.PhotoMesh;
         }
 
-        _lastEye = _lastRightEye = _lastMouth = float.NaN;
+        _weights = default;
     }
 
     private unsafe void ApplyPhoto(float left, float right, float mouth)
     {
-        if (left == _lastEye && right == _lastRightEye && mouth == _lastMouth)
-            return;
-
         Span<float> pose = stackalloc float[3 * ChannelSampleCount];
+        var request = new NativeFace.Morph(left, mouth, 0, 0, 0) { RightEye = right };
 
-        fixed (float* eyeTimes = _eyeSamples, mouthTimes = _mouthSamples, weights = pose)
-        {
-            NativeFace.Runtime->PhotoWeights(new Vector3(left, right, mouth), eyeTimes, mouthTimes, weights);
-        }
+        if (!SampleWeights(request, NativeFace.SamplingMode.Photo, pose))
+            return;
 
         foreach (SkinnedSurface surface in _skinnedSurfaces)
         {
@@ -91,15 +86,10 @@ internal sealed partial class CharacterFaceAnimation
             foreach (CharacterMorphChannel channel in surface.Ordinary.Channels)
             {
                 ReadOnlySpan<float> weights = channel == CharacterMorphChannel.Mouth ? pose[ChannelBlendShapeCount..] : pose[..ChannelBlendShapeCount];
-                SetWeights(surface.Instance, offset, weights);
+                NativeFace.SetWeights(surface.Instance, offset, weights);
                 offset += weights.Length;
             }
         }
-
-        _lastEyeBlend = float.NaN;
-        _lastEye = left;
-        _lastRightEye = right;
-        _lastMouth = mouth;
     }
 
     private enum PhotoSide

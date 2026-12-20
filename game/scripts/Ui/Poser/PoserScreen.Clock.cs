@@ -1,120 +1,67 @@
-using AAReborn.Formats.Mmd;
-using AAReborn.Poser;
-using Godot;
+using AAReborn.Characters.Rendering.Shared;
+using PlaybackEvent = AAReborn.Characters.Rendering.Shared.NativeSequence.Event;
 
 namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private const double ClockResponseSeconds = .10;
-    private const double ClockResyncSeconds = .5;
-    private double _soundRate;
-    private double _soundOrigin;
-    private double _soundBoundary;
+    private NativeSequence.Clock _clock;
 
-    private void SyncMusic()
+    private unsafe void SetFrame(double frame)
     {
-        _soundtrack.Stop();
-        _soundBoundary = double.PositiveInfinity;
+        NativeSequence.Runtime->Seek(ref _clock, frame, _lastFrame);
+    }
 
-        if (!_sequenceAudio || !_playing || _scrubbing || _capturing || _soundtrack.Stream is null)
-            return;
+    private unsafe void SyncMusic()
+    {
+        bool enabled = _sequenceAudio && _playing && !_scrubbing && !_capturing;
+        var music = new NativeSequence.Music(_soundtrack.GetInstanceId(), _soundLength, Sequence.Speed, enabled ? 1 : 0);
+        NativeSequence.Timing? timing = _performance?.AudioTiming?.Timing;
+        NativeSequence.Timing clip = timing.GetValueOrDefault();
 
-        AssignmentTiming? timing = _performance?.AudioTiming;
-        double seconds = Seconds;
-
-        if (timing is not null && seconds + PoserSequence.TimeTolerance < timing.Start)
-        {
-            _soundBoundary = timing.Start;
-
-            return;
-        }
-
-        if (seconds + PoserSequence.TimeTolerance >= (timing?.AudioEnd ?? _soundLength))
-            return;
-
-        double sample = timing?.Sample(seconds) ?? seconds;
-        double speed = timing?.Speed ?? 1;
-        _soundOrigin = seconds - sample / speed;
-        _soundBoundary = Math.Min(timing?.AudioEnd ?? _soundLength, _soundOrigin + (timing?.Out ?? _soundLength) / speed);
-
-        if (sample >= _soundLength)
+        if (NativeSequence.Runtime->SyncMusic(ref _clock, music, timing.HasValue ? &clip : null) == 0)
             return;
 
         SetMusicEnabled(_music.ButtonPressed);
-        _outputLatency = AudioServer.GetOutputLatency();
-        _soundRate = Sequence.Speed;
-        _soundtrack.PitchScale = (float)(Sequence.Speed * speed);
-        _soundtrack.Play((float)sample);
         ApplySequenceVolume();
     }
 
-    public override void _PhysicsProcess(double delta)
+    public override unsafe void _PhysicsProcess(double delta)
     {
         if (!_playing || _scrubbing || _capturing)
             return;
 
-        double seconds = Seconds;
-        double next = seconds + delta * Sequence.Speed;
-        var discontinuity = false;
-
-        if (next < _soundBoundary && _soundtrack.Playing)
-        {
-            double speed = _performance?.AudioTiming?.Speed ?? 1;
-            double audible = _soundOrigin + _soundtrack.GetPlaybackPosition() / speed + (AudioServer.GetTimeSinceLastMix() - _outputLatency) * Sequence.Speed;
-            double clock = Math.Clamp(audible, 0, _soundBoundary);
-            next = seconds + delta * _soundRate;
-            double error = clock - next;
-            discontinuity = error > ClockResyncSeconds;
-
-            if (discontinuity)
-            {
-                next = clock;
-                _soundRate = Sequence.Speed;
-            }
-            else
-            {
-                // Follow the audio clock without passing its block-sized jumps into the springs.
-                double response = 1 - Math.Exp(-delta / ClockResponseSeconds);
-                next += response * error;
-                _soundRate = Math.Clamp(_soundRate + response * response * error / (4 * delta), 0, Engine.MaxPhysicsStepsPerFrame);
-            }
-
-            next = Math.Max(next, seconds);
-        }
-
-        double nextFrame = next * VmdMotion.FramesPerSecond;
+        var tick = new NativeSequence.Tick(_soundtrack.GetInstanceId(), delta, Sequence.Speed, _lastFrame);
 
         if (RangeActive || Sequence.Loop)
+            tick = tick with { Loop = 1, Start = LoopStart, End = LoopEnd };
+
+        PlaybackEvent playback = NativeSequence.Runtime->Advance(ref _clock, tick);
+
+        if (playback == PlaybackEvent.Seek)
         {
-            double start = LoopStart;
-            double end = LoopEnd;
+            SeekPerformance(_frame);
 
-            if (nextFrame < start || nextFrame >= end)
-            {
-                SeekPerformance(nextFrame < start ? start : start + (nextFrame - end) % (end - start));
-
-                return;
-            }
+            return;
         }
 
-        _frame = Math.Min(nextFrame, _lastFrame);
+        bool discontinuity = playback is PlaybackEvent.Resync or PlaybackEvent.ResyncFinish or PlaybackEvent.ResyncMusic;
 
         if (discontinuity)
-            _cameraSightlineFrame = double.NaN;
+            _clearance.Frame = double.NaN;
 
         SampleProps();
 
         foreach (Performer performer in _performers.Values)
         {
-            if (!performer.Eligible || performer.Holding || performer.Actor is null)
+            if (!performer.Eligible || performer.Playback.Holding || performer.Actor is null)
                 continue;
 
             if (discontinuity)
             {
                 SeekPerformer(performer);
 
-                if (performer.Holding)
+                if (performer.Playback.Holding)
                     SetPerformerPhysics(performer, false);
 
                 continue;
@@ -122,20 +69,15 @@ public partial class PoserScreen
 
             SamplePerformer(performer, false);
 
-            if (_frame < performer.EndFrame)
-                continue;
-
-            performer.Holding = true;
-
-            if (performer.Running)
+            if (performer.Playback.Step(NativeSequence.PerformanceAction.Finish, _frame))
                 HoldAfterPhysics(performer);
         }
 
         SampleSequence();
 
-        if (_frame >= _lastFrame)
+        if (playback is PlaybackEvent.Finish or PlaybackEvent.ResyncFinish)
             FinishPerformance(true);
-        else if (Seconds + PoserSequence.TimeTolerance >= _soundBoundary)
+        else if (playback is PlaybackEvent.Music or PlaybackEvent.ResyncMusic)
             SyncMusic();
 
         DisplayFrame();

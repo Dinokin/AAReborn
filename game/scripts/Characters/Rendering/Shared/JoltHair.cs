@@ -55,7 +55,7 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
 
         void Capture(XxFrame frame, Transform3D parent, bool isRoot)
         {
-            Transform3D transform = isRoot && !frame.AauTransformParent ? parent : parent * frame.Transform;
+            Transform3D transform = isRoot && !frame.AauTransformParent ? parent : NativeAnimation.Compose(parent, frame.Transform);
             int bone = rig.FindBone(frame.Name);
 
             if (bone >= 0 && reference[bone] == default)

@@ -1,6 +1,5 @@
 ﻿using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
-using AAReborn.Gameplay.AI;
 using Godot;
 using static AAReborn.Characters.Rendering.Shared.CharacterPhysics;
 
@@ -59,16 +58,9 @@ internal sealed partial class JoltHair
 
         Span<WindBody> impulses = CollectionsMarshal.AsSpan(_windBodies);
 
-        foreach (ref WindBody target in impulses)
-        {
-            var weights = new Vector3(CampusRandom.DrawUnit(), CampusRandom.DrawUnit(), CampusRandom.DrawUnit());
-            float magnitude = CampusRandom.DrawUnit() * strength;
-            target.Impulse = (direction * weights).Normalized() * magnitude * target.LinearFactor;
-        }
-
         fixed (WindBody* targets = impulses)
         {
-            var input = new WindInput((nint)targets, impulses.Length);
+            var input = new WindInput((nint)targets, impulses.Length, direction, strength);
             Runtime!.Bind(NativeCharacter.Part.Hair, body.Handle, (int)Operation.Wind, ref input);
         }
     }
@@ -119,7 +111,7 @@ internal sealed partial class JoltHair
                 indices[index] = bodies.Count;
 
                 // AA2 binds joints before head and length adjustments, but scales collision shapes after fitting.
-                anchors[index] = RigidTransform(neck * part.Reference[bone], definition.Local);
+                anchors[index] = NativeCharacter.HairAnchor(neck, part.Reference[bone], definition.Local);
                 var spec = LiquidBody.Create(definition, rig.GetBoneGlobalRest(bone));
                 Motion motion = definition.Name == "A00_J_kamiBtop" && spec.Mass == 0 ? Motion.BackAnchor : Motion.None;
 
@@ -137,7 +129,7 @@ internal sealed partial class JoltHair
                     if (definition.Revision && HasLimits(definition))
                         motion |= Motion.Revise;
 
-                    _windBodies.Add(new WindBody(bodies.Count, spec.LinearFactor, default));
+                    _windBodies.Add(new WindBody(bodies.Count, spec.LinearFactor));
                     groups |= spec.Group;
                     masks |= spec.Mask;
                 }
@@ -157,7 +149,7 @@ internal sealed partial class JoltHair
                 if (first < 0 || second < 0)
                     continue;
 
-                var link = Link.Create(joint, anchors[joint.BodyAIndex].Inverse() * anchors[joint.BodyBIndex], first, second);
+                var link = Link.Hair(joint, anchors, first, second);
 
                 // AA2Edit 0x64fa70 extracts the opposite signed angles from the relative joint basis.
                 links.Add(link with { AngularLower = -joint.AngularUpper, AngularUpper = -joint.AngularLower });
@@ -220,8 +212,8 @@ internal sealed partial class JoltHair
     private readonly record struct BoneBinding(ulong Rig, int Bone, Motion Motion, Transform3D Local, float Gravity, Vector3 AngleMin, Vector3 AngleMax, Vector3 PositionMin, Vector3 PositionMax);
     private readonly record struct Chains(nint Bodies, nint Bones, nint Links, int BodyCount, int LinkCount);
 
-    private readonly record struct WindInput(nint Impulses, int Count);
-    private record struct WindBody(int Index, Vector3 LinearFactor, Vector3 Impulse);
+    private readonly record struct WindInput(nint Impulses, int Count, Vector3 Direction, float Strength);
+    private readonly record struct WindBody(int Index, Vector3 LinearFactor);
 
     private enum Operation
     {

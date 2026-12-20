@@ -20,6 +20,7 @@ internal sealed partial class CharacterDrawOrder : Node
     private readonly List<DrawBranch> _branches = [];
     private readonly DrawQueue _frames = new();
     private readonly Dictionary<Node, int> _indices = [];
+    private readonly List<NativeFace.DrawTransform> _transforms = [];
     private ulong _indexedRevision;
     private bool _treeChanged = true;
     private Viewport _viewport = null!;
@@ -47,6 +48,7 @@ internal sealed partial class CharacterDrawOrder : Node
         GetTree().TreeChanged -= InvalidateBranches;
         InvalidateBranches();
         _branches.Clear();
+        _transforms.Clear();
         _frames.Clear();
     }
 
@@ -69,8 +71,9 @@ internal sealed partial class CharacterDrawOrder : Node
     internal static void PrepareThumbnail(Node3D model, Camera3D camera)
     {
         var frames = new DrawQueue();
-        CollectFrames(model, Transform3D.Identity, View(camera), frames);
-        frames.Apply(detachedThumbnail: true);
+        DrawView view = View(camera);
+        CollectFrames(model, Transform3D.Identity, view, frames);
+        frames.Apply(view.Transform.Origin, detachedThumbnail: true);
     }
 
     internal static MeshInstance3D EncodeBackdrop(Camera3D camera)
@@ -95,25 +98,22 @@ internal sealed partial class CharacterDrawOrder : Node
         }
 
         _frames.Clear();
+
+        if (_branches.Count <= 1)
+            return;
+
         DrawView view = View(camera);
         Span<DrawBranch> branches = CollectionsMarshal.AsSpan(_branches);
+        Span<NativeFace.DrawTransform> transforms = CollectionsMarshal.AsSpan(_transforms);
+        NativeFace.UpdateTransforms(transforms);
 
         for (var index = 1; index < branches.Length; index++)
         {
-            ref DrawBranch branch = ref branches[index];
-            ref DrawBranch parent = ref branches[branch.Parent];
-            branch.Visible = parent.Visible && branch.Node is not Node3D { Visible: false };
-
-            if (!branch.Visible)
-                continue;
-
-            branch.World = branch.Node is Node3D spatial ? parent.World * spatial.Transform : parent.World;
-
-            if (branch.Node is OrderedCharacterMesh mesh)
-                _frames.Add(mesh, branch.World, view);
+            if (transforms[index].Visible != 0 && branches[index].Node is OrderedCharacterMesh mesh)
+                _frames.Add(mesh, transforms[index].World, view);
         }
 
-        _frames.Apply(DirectionalShadowLight?.ShadowEnabled ?? true);
+        _frames.Apply(view.Transform.Origin, DirectionalShadowLight?.ShadowEnabled ?? true);
     }
 
     private void InvalidateBranches()
@@ -140,7 +140,9 @@ internal sealed partial class CharacterDrawOrder : Node
     {
         _indexedRevision = OrderedCharacterMesh.TreeRevision;
         _branches.Clear();
-        _branches.Add(new DrawBranch(_viewport, 0, 0) { Visible = true, World = Transform3D.Identity });
+        _transforms.Clear();
+        _branches.Add(new DrawBranch(_viewport, 0));
+        _transforms.Add(new NativeFace.DrawTransform { Visible = 1, World = Transform3D.Identity });
 
         // Godot returns group members in tree order. Visit each shared ancestor once, parent first.
         foreach (Node mesh in GetTree().GetNodesInGroup(OrderedCharacterMesh.DrawGroup))
@@ -164,7 +166,8 @@ internal sealed partial class CharacterDrawOrder : Node
             return -1;
 
         int index = _branches.Count;
-        _branches.Add(new DrawBranch(node, parentIndex, node.GetIndex()));
+        _branches.Add(new DrawBranch(node, node.GetIndex()));
+        _transforms.Add(new NativeFace.DrawTransform { Instance = node is Node3D ? node.GetInstanceId() : 0, Parent = parentIndex });
         _indices.Add(node, index);
 
         return index;
@@ -194,56 +197,49 @@ internal sealed partial class CharacterDrawOrder : Node
 
     private sealed class DrawQueue
     {
-        private readonly List<CameraFrame> _camera = [];
-        private readonly Comparison<int> _compare;
-        private readonly List<DrawFrame> _early = [];
+        private readonly List<NativeFace.DrawBounds> _bounds = [];
+        private readonly List<NativeFace.DrawCommand> _commands = [];
+        private readonly List<DrawFrame> _frames = [];
+        private readonly List<NativeFace.DrawKey> _keys = [];
         private readonly List<int> _order = [];
-        private readonly List<DrawFrame> _readers = [];
-
-        internal DrawQueue() => _compare = Compare;
+        private readonly List<NativeFace.DrawSurface> _surfaces = [];
 
         internal void Clear()
         {
-            _early.Clear();
-            _readers.Clear();
-            _camera.Clear();
+            _frames.Clear();
+            _keys.Clear();
+            _bounds.Clear();
+            _commands.Clear();
+            _surfaces.Clear();
         }
 
         internal void Add(OrderedCharacterMesh mesh, Transform3D world, DrawView view)
         {
             Vector3 displacement = world.Origin - view.Transform.Origin;
             float depth = view.OrthographicNear is { } near ? -view.Transform.Basis.Z.Dot(displacement) - near : displacement.Length();
-            var frame = new DrawFrame(mesh, depth);
+            _frames.Add(new DrawFrame(mesh, depth));
 
             if (mesh.SortedDraw is { } sorted)
-                _camera.Add(new CameraFrame(frame, sorted.Priority, mesh.DistanceToBounds(world, view.Transform.Origin)));
-            else if (mesh.Stencil.Operation(false) == XxStencilOperation.Read)
-                _readers.Add(frame);
-            else
-                _early.Add(frame);
-        }
-
-        internal void Apply(bool directionalShadows = true, bool detachedThumbnail = false)
-        {
-            SortCamera();
-            var drawIndex = 0;
-
-            foreach (DrawFrame frame in _early)
-                drawIndex = frame.Mesh.SubmitDraws(frame.Depth, drawIndex, directionalShadows, detachedThumbnail);
-
-            foreach (DrawFrame frame in _readers)
-                drawIndex = frame.Mesh.SubmitDraws(frame.Depth, drawIndex, directionalShadows, detachedThumbnail);
-
-            foreach (int index in _order)
             {
-                DrawFrame frame = _camera[index].Frame;
-                drawIndex = frame.Mesh.SubmitDraws(frame.Depth, drawIndex, directionalShadows, detachedThumbnail);
+                _bounds.Add(mesh.DrawBounds(_keys.Count, sorted, world));
+                _keys.Add(new NativeFace.DrawKey(NativeFace.DrawGroup.Camera, sorted.Priority, 0));
+            }
+            else if (mesh.Stencil.Operation(false) == XxStencilOperation.Read)
+            {
+                _keys.Add(new NativeFace.DrawKey(NativeFace.DrawGroup.Stencil, 0, 0));
+            }
+            else
+            {
+                _keys.Add(default);
             }
         }
 
-        private void SortCamera()
+        internal unsafe void Apply(Vector3 eye, bool directionalShadows = true, bool detachedThumbnail = false)
         {
-            int count = _camera.Count;
+            int count = _frames.Count;
+
+            if (count == 0)
+                return;
 
             if (_order.Count != count)
             {
@@ -252,64 +248,52 @@ internal sealed partial class CharacterDrawOrder : Node
 
                 for (var index = 0; index < count; index++)
                     _order.Add(index);
-
-                _order.Sort(_compare);
-
-                return;
             }
 
-            // Repair the previous permutation, bounding insertion work on cuts and large visibility changes.
-            Span<int> order = CollectionsMarshal.AsSpan(_order);
-            int remaining = count;
+            _commands.EnsureCapacity(count);
 
-            for (var index = 1; index < count; index++)
+            foreach (DrawFrame frame in _frames)
+                _commands.Add(detachedThumbnail ? default : frame.Mesh.QueueDraws(_surfaces, frame.Depth, directionalShadows));
+
+            fixed (NativeFace.DrawCommand* commands = CollectionsMarshal.AsSpan(_commands))
             {
-                int current = order[index];
-                int position = index;
-
-                while (position > 0 && Compare(current, order[position - 1]) < 0)
+                fixed (NativeFace.DrawSurface* surfaces = CollectionsMarshal.AsSpan(_surfaces))
                 {
-                    order[position] = order[position - 1];
-                    position--;
-
-                    if (--remaining == 0)
+                    fixed (NativeFace.DrawKey* keys = CollectionsMarshal.AsSpan(_keys))
                     {
-                        order[position] = current;
-                        _order.Sort(_compare);
+                        fixed (NativeFace.DrawBounds* bounds = CollectionsMarshal.AsSpan(_bounds))
+                        {
+                            fixed (int* order = CollectionsMarshal.AsSpan(_order))
+                            {
+                                var batch = new NativeFace.DrawBatch { Commands = commands, Surfaces = surfaces, Keys = keys, Order = order, Bounds = bounds, Count = count, BoundsCount = _bounds.Count, Eye = eye };
+                                NativeFace.DrawCursor cursor = default;
 
-                        return;
+                                while (cursor.Frame < count)
+                                {
+                                    if (cursor.Frame == 0 || commands[order[cursor.Frame]].Source.Instance != 0)
+                                        cursor = NativeFace.Runtime->SubmitDraws(&batch, cursor);
+
+                                    if (cursor.Frame < 0)
+                                        throw new InvalidOperationException($"Failed to resolve draw bounds for character joint {cursor.Offset}.");
+
+                                    if (cursor.Frame == count)
+                                        break;
+
+                                    // Only changed resources need managed surface construction and material binding.
+                                    DrawFrame frame = _frames[order[cursor.Frame]];
+                                    int offset = frame.Mesh.SubmitDraws(frame.Depth, cursor.Offset, directionalShadows, detachedThumbnail);
+                                    cursor = new NativeFace.DrawCursor(cursor.Frame + 1, offset);
+                                }
+                            }
+                        }
                     }
                 }
-
-                order[position] = current;
             }
-        }
-
-        private int Compare(int left, int right)
-        {
-            CameraFrame first = _camera[left];
-            CameraFrame second = _camera[right];
-            int priority = second.Priority.CompareTo(first.Priority);
-
-            if (priority != 0)
-                return priority;
-
-            int distance = second.Distance.CompareTo(first.Distance);
-
-            return distance == 0 ? right.CompareTo(left) : distance;
         }
     }
 
     private readonly record struct DrawFrame(OrderedCharacterMesh Mesh, float Depth);
-    private readonly record struct CameraFrame(DrawFrame Frame, byte Priority, float Distance);
     private readonly record struct DrawView(Transform3D Transform, float? OrthographicNear);
 
-    private struct DrawBranch(Node node, int parent, int sibling)
-    {
-        internal readonly Node Node = node;
-        internal readonly int Parent = parent;
-        internal readonly int Sibling = sibling;
-        internal Transform3D World;
-        internal bool Visible;
-    }
+    private readonly record struct DrawBranch(Node Node, int Sibling);
 }

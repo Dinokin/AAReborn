@@ -9,6 +9,8 @@ public partial class Assets
     private readonly List<Task> _closingVoiceReaders = [];
     private readonly Dictionary<string, AudioStream?> _menuVoices = new(StringComparer.OrdinalIgnoreCase);
     private ClassVoices? _classVoices;
+
+    internal bool CanPrepareVoices => _classVoices is not null;
     internal int ClassCacheGeneration { get; private set; }
 
     internal Task<PreparedDialogueVoice?> PrepareDialogueVoice(PersonalityResource resource, bool animateMouth, CancellationToken cancellation) => _classVoices?.PrepareDialogueVoice(resource, animateMouth, cancellation) ?? Task.FromResult<PreparedDialogueVoice?>(null);

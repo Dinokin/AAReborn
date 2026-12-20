@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Content.Original;
 
@@ -31,7 +31,9 @@ internal sealed partial class CampusConversation
         _currentLineVoice = _nextLineVoice ?? Queue(current);
         _nextLineVoice = Queue(Resolve(lineIndex + 1));
         _presentLineVoice = present;
-        TickPreparedLineVoice();
+
+        if (!_awaitingOpeningFrame)
+            TickPreparedLineVoice();
 
         PersonalityResource? Resolve(int index)
         {

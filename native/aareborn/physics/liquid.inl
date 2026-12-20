@@ -61,6 +61,7 @@ namespace liquid
     {
         int bone;
         Transform3D local;
+        int scale_shape, kinematic;
     };
 
     struct effect_binding
@@ -76,6 +77,144 @@ namespace liquid
         const auto rotation = matrix.basis.get_rotation_quaternion();
 
         return { Float3(matrix.origin.x, matrix.origin.y, matrix.origin.z), Float4(rotation.x, rotation.y, rotation.z, rotation.w) };
+    }
+
+    struct definition
+    {
+        Transform3D pose, local;
+        int scale_shape, kinematic;
+    };
+
+    Transform3D transform_of(const pose& source)
+    {
+        const auto& q = source.rotation;
+        const auto& p = source.origin;
+        return Transform3D(Basis(Quaternion(q.x, q.y, q.z, q.w)), Vector3(p.x, p.y, p.z));
+    }
+
+    Transform3D rigid(Transform3D bone, const Transform3D& local)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+            bone.basis.set_column(axis, bone.basis.get_column(axis).normalized());
+
+        return compose(bone, local).orthonormalized();
+    }
+
+    void anchor(const Transform3D& neck, const Transform3D& reference, const Transform3D& local, Transform3D& result)
+    {
+        result = rigid(compose(neck, reference), local);
+    }
+
+    float drag(float damping, float ticks)
+    {
+        return ticks * (1 - std::pow(1 - std::clamp(damping, 0.f, 1.f), 1.f / ticks));
+    }
+
+    void prepare_properties(body_input& body, const Vector3& scale, bool kinematic, float ticks)
+    {
+        const float transverse = std::max(scale.x, scale.z);
+        const float radius = body.shape == shape_type::sphere ? std::max(scale.y, transverse) : transverse;
+        constexpr float minimum = .01f;
+        constexpr float maximum = 30;
+        body.radius = std::clamp(body.radius * radius, minimum, maximum);
+        body.size.x = std::clamp(std::abs(body.size.x) * scale.x, minimum, maximum);
+        body.size.y = std::clamp(std::abs(body.size.y) * scale.y, minimum, maximum);
+        body.size.z = std::clamp(std::abs(body.size.z) * scale.z, minimum, maximum);
+        body.bounce = body.mass <= 0 && body.bounce == 1 ? 0 : std::clamp(body.bounce, 0.f, 1.f);
+        body.mass = kinematic || body.mass <= 0 ? 0 : std::clamp(body.mass, .01f, 1000.f);
+        body.friction = std::clamp(body.friction, 0.f, 1.f);
+        body.drag = drag(body.drag, ticks);
+        body.spin_drag = drag(body.spin_drag, ticks);
+    }
+
+    void prepare_body(body_input& body, const definition& source, effect_binding* binding)
+    {
+        const auto lengths = source.pose.basis.get_scale_abs();
+        prepare_properties(body, source.scale_shape ? lengths : Vector3(1, 1, 1), source.kinematic, float(Engine::get_singleton()->get_physics_ticks_per_second()));
+        body.rest = rigid_pose(rigid(source.pose, source.local));
+        if (binding)
+        {
+            binding->inverse = source.local.affine_inverse();
+            binding->scale = lengths;
+        }
+    }
+
+    struct joint_source
+    {
+        Transform3D local;
+        Basis parent;
+        int override_parent;
+    };
+
+    void prepare_link(link& joint, const joint_source& source, const body_input* bodies, const Transform3D* anchors)
+    {
+        const auto relative = anchors ? compose(anchors[0].inverse(), anchors[1]) :
+            compose(transform_of(bodies[joint.first].rest).affine_inverse(), transform_of(bodies[joint.second].rest));
+        auto parent = compose(relative, source.local);
+        if (source.override_parent)
+            parent.basis = source.parent;
+
+        joint.parent = rigid_pose(parent);
+        joint.child = rigid_pose(source.local);
+    }
+
+    enum class tail_mode : int { uniform, slow, graduated };
+
+    struct emitter
+    {
+        Transform3D world;
+        Vector3 velocity;
+        float minimum, maximum, gravity, yaw, pitch;
+        tail_mode tail;
+        int attract, restore, count;
+    };
+
+    struct shot
+    {
+        Transform3D saved;
+        int index;
+    };
+
+    static_assert(sizeof(emitter) == 96 && sizeof(shot) == 52 && sizeof(definition) == 104 && sizeof(joint_source) == 88);
+
+    int prepare_particle(particle_frame& particle, const body_input& body, const emitter& settings, const shot& input)
+    {
+        if (settings.restore)
+        {
+            particle.transform = rigid_pose(compose(settings.world, input.saved));
+            return 1;
+        }
+
+        float tail;
+        switch (settings.tail)
+        {
+            case tail_mode::uniform:
+                tail = 1;
+                break;
+            case tail_mode::slow:
+                tail = input.index == settings.count - 1 ? 1.f : .1f;
+                break;
+            case tail_mode::graduated:
+                tail = (input.index + 1.f) / settings.count;
+                break;
+            default:
+                return 0;
+        }
+
+        const float speed = settings.minimum + (settings.maximum - settings.minimum) * runtime_random::fraction();
+        const float yaw = Math::deg_to_rad((runtime_random::fraction() * 2 - 1) * settings.yaw);
+        const float pitch = Math::deg_to_rad((runtime_random::fraction() * 2 - 1) * settings.pitch);
+        const auto& world = settings.world;
+        const auto direction = settings.velocity.rotated(world.basis.get_column(1).normalized(), yaw).rotated(world.basis.get_column(0).normalized(), pitch);
+        auto initial = compose(world, transform_of(body.rest));
+        if (settings.attract)
+            initial.origin = world.origin;
+
+        const auto velocity = direction * speed * tail;
+        particle.transform = rigid_pose(initial);
+        particle.velocity = Float3(velocity.x, velocity.y, velocity.z);
+        particle.gravity = settings.gravity * tail;
+        return 1;
     }
 
     struct frame
@@ -100,7 +239,7 @@ namespace liquid
         Transform3D target_world, effect_world;
     };
 
-    static_assert(sizeof(collider_binding) == 52 && sizeof(effect_binding) == 168);
+    static_assert(sizeof(collider_binding) == 60 && sizeof(effect_binding) == 168);
     static_assert(sizeof(body_input) == 96 && sizeof(link) == 160 && sizeof(particle_frame) == 64);
     static_assert(sizeof(launch) == 40 && sizeof(frame) == 80 && sizeof(stream_frame) == 192);
 
@@ -518,6 +657,8 @@ namespace liquid
                 if (!rig || update.count < 0 || (update.count && (!update.targets || !update.bindings)))
                     return false;
 
+                const bool initialize = command == operation::targets;
+                const float ticks = initialize ? float(Engine::get_singleton()->get_physics_ticks_per_second()) : 0.f;
                 for (int i = 0; i < update.count; ++i)
                 {
                     const auto& binding = update.bindings[i];
@@ -525,12 +666,11 @@ namespace liquid
                     if (unsigned(binding.bone) >= unsigned(rig->get_bone_count()))
                         return false;
 
-                    auto bone = rig->get_bone_global_pose(binding.bone);
+                    const auto& joint = rig->get_bone_global_pose(binding.bone);
+                    if (initialize)
+                        prepare_properties(update.targets[i], binding.scale_shape ? joint.basis.get_scale_abs() : Vector3(1, 1, 1), binding.kinematic, ticks);
 
-                    for (int axis = 0; axis < 3; ++axis)
-                        bone.basis.set_column(axis, bone.basis.get_column(axis).normalized());
-
-                    const auto local = compose(bone, binding.local).orthonormalized();
+                    const auto local = rigid(joint, binding.local);
                     update.targets[i].rest = rigid_pose(compose(update.world, local));
                 }
 

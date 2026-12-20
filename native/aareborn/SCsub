@@ -1,7 +1,44 @@
 Import("env")
 Import("env_modules")
 
-env_modules.add_source_files(env.modules_sources, "*.cpp")
+from pathlib import Path
+
+opus = Path(Dir("#").abspath).parents[1] / "build/native/opus-1.6.1"
+codec = env_modules.Clone()
+codec.disable_warnings()
+codec.Prepend(CPPPATH=[(opus / folder).as_posix() for folder in (".", "include", "silk", "silk/float", "celt", "src", "dnn")])
+codec.Append(CPPDEFINES=["OPUS_BUILD", "USE_ALLOCA"])
+groups = {"OPUS_SOURCES", "OPUS_SOURCES_FLOAT", "SILK_SOURCES", "SILK_SOURCES_FLOAT", "CELT_SOURCES"}
+if env["arch"] == "arm64":
+    groups.update(["SILK_SOURCES_ARM_NEON_INTR", "CELT_SOURCES_ARM_NEON_INTR"])
+    codec.Append(CPPDEFINES=["OPUS_ARM_MAY_HAVE_NEON_INTR", "OPUS_ARM_PRESUME_NEON_INTR"])
+else:
+    for extension in ("SSE", "SSE2", "SSE4_1", "AVX2"):
+        groups.add("CELT_SOURCES_" + extension)
+        codec.Append(CPPDEFINES=["OPUS_X86_MAY_HAVE_" + extension, "OPUS_X86_PRESUME_" + extension])
+    groups.update(["SILK_SOURCES_SSE4_1", "SILK_SOURCES_AVX2", "SILK_SOURCES_FLOAT_AVX2"])
+    if env["platform"] == "windows" and "/fp:strict" in codec["CCFLAGS"]:
+        # MSVC rejects SILK's constant table initializers under Godot's /fp:strict.
+        codec["CCFLAGS"].remove("/fp:strict")
+    if env["platform"] == "linuxbsd":
+        codec.Append(CFLAGS=["-mfma"], CPPDEFINES=["HAVE_ALLOCA_H"])
+
+# Use the release's source lists to exclude fixed-point and optional neural codec variants.
+for manifest in ("opus_sources.mk", "silk_sources.mk", "celt_sources.mk"):
+    if not (opus / manifest).exists() and GetOption("clean"):
+        continue
+    contents = (opus / manifest).read_text().replace("\\\n", " ")
+    for line in contents.splitlines():
+        name, _, sources = line.partition("=")
+        if name.strip() in groups:
+            for source in sources.split():
+                env.modules_sources.append(codec.Object("opus/" + source[:-2], (opus / source).as_posix()))
+
+module = env_modules.Clone()
+module.Prepend(CPPPATH=[(opus / "include").as_posix()])
+if env["builtin_libogg"]:
+    module.Prepend(CPPPATH=["#thirdparty/libogg"])
+module.add_source_files(env.modules_sources, "*.cpp")
 
 runtime = env_modules.Clone()
 runtime.Prepend(CPPPATH=["#thirdparty/jolt_physics", "#thirdparty/meshoptimizer"])

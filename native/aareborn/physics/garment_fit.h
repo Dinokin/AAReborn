@@ -19,12 +19,19 @@ namespace cloth
     struct section
     {
         point3 center;
-        float radius;
+        float radius, band;
+        float radius_squared = 0;
     };
 
     struct spatial_bounds
     {
         point3 low, high;
+
+        float distance_squared(point3 p) const
+        {
+            point3 nearest {std::clamp(p.x, low.x, high.x), std::clamp(p.y, low.y, high.y), std::clamp(p.z, low.z, high.z)};
+            return squared(p - nearest);
+        }
 
         void expand(point3 p)
         {
@@ -43,35 +50,43 @@ namespace cloth
 
         std::vector<sample> visible, covered;
 
-        struct slice
-        {
-            point3 center, axis;
-            float band, fallback;
-            int bone;
-        };
-
-        section cross_section(const slice& cut) const
+        template<size_t count>
+        void fit_sections(int bone, point3 axis, std::array<section*, count> cuts) const
         {
             // Encounter rest poses can be seated or inverted. Slice across the limb, in its own skin group.
+            size_t active = count;
             for (const auto* samples : {&visible, &covered})
             {
-                float radius_squared = 0;
                 for (const auto& vertex : *samples)
                 {
-                    if (vertex.bone != cut.bone)
+                    if (vertex.bone != bone)
                         continue;
 
-                    auto delta = vertex.position - cut.center;
-                    float along = delta.dot(cut.axis);
-                    if (std::abs(along) <= cut.band)
-                        radius_squared = std::max(radius_squared, squared(delta) - along * along);
+                    for (size_t i = 0; i < active; ++i)
+                    {
+                        auto& cut = *cuts[i];
+                        auto delta = vertex.position - cut.center;
+                        float along = delta.dot(axis);
+                        if (std::abs(along) <= cut.band)
+                            cut.radius_squared = std::max(cut.radius_squared, squared(delta) - along * along);
+                    }
                 }
 
-                if (radius_squared > 0)
-                    return {cut.center, std::sqrt(radius_squared)};
-            }
+                size_t remaining = 0;
+                for (size_t i = 0; i < active; ++i)
+                {
+                    auto& cut = *cuts[i];
+                    if (cut.radius_squared > 0)
+                        cut.radius = std::sqrt(cut.radius_squared);
+                    else
+                        cuts[remaining++] = &cut;
+                }
 
-            return {cut.center, cut.fallback};
+                if (!remaining)
+                    return;
+
+                active = remaining;
+            }
         }
 
         surface_contact foot(point3 ankle, int bone, float length) const
@@ -108,11 +123,13 @@ namespace cloth
             float band = length * .09f;
             auto femur = (knee - upper).normalized();
             auto shin_axis = (ankle - knee).normalized();
-            auto thigh = cross_section({upper + (knee - upper) * thigh_start, femur, band, length * .21f, joints.hip});
-            auto lower = cross_section({upper + (knee - upper) * thigh_end, femur, band, length * .15f, joints.hip});
-            auto joint = cross_section({knee, shin_axis, band, length * .13f, joints.knee});
-            auto calf = cross_section({knee + (ankle - knee) * .32f, shin_axis, band, length * .13f, joints.knee});
-            auto shin = cross_section({ankle, shin_axis, band * .5f, length * .09f, joints.knee});
+            section thigh {upper + (knee - upper) * thigh_start, length * .21f, band};
+            section lower {upper + (knee - upper) * thigh_end, length * .15f, band};
+            section joint {knee, length * .13f, band};
+            section calf {knee + (ankle - knee) * .32f, length * .13f, band};
+            section shin {ankle, length * .09f, band * .5f};
+            fit_sections(joints.hip, femur, std::array {&thigh, &lower});
+            fit_sections(joints.knee, shin_axis, std::array {&joint, &calf, &shin});
             out[0] = {joints.hip, {thigh.center, lower.center, thigh.radius, lower.radius}};
             out[1] = {joints.hip, {lower.center, joint.center, lower.radius, joint.radius}};
             out[2] = {joints.knee, {joint.center, calf.center, joint.radius, calf.radius}};
@@ -247,6 +264,20 @@ namespace cloth
                 return;
 
             std::sort(contacts.begin(), contacts.end(), [](const gap& a, const gap& b) { return a.depth > b.depth; });
+            constexpr size_t block_size = 16;
+            std::vector<spatial_bounds> blocks;
+            if (contacts.size() >= block_size * 2)
+            {
+                blocks.reserve((contacts.size() - 1) / block_size);
+                for (size_t start = block_size; start < contacts.size(); start += block_size)
+                {
+                    auto& bounds = blocks.emplace_back(spatial_bounds {contacts[start].point, contacts[start].point});
+                    auto end = std::min(start + block_size, contacts.size());
+                    for (size_t i = start + 1; i < end; ++i)
+                        bounds.expand(contacts[i].point);
+                }
+            }
+
             for (auto& vertex : vertices)
             {
                 if (!vertex.influence)
@@ -255,12 +286,25 @@ namespace cloth
                 auto p = point(vertex.point);
                 constexpr auto slope = .2f;
                 float offset = 0;
-                for (const auto& contact : contacts)
+                size_t end = blocks.empty() ? contacts.size() : block_size;
+                for (size_t i = 0; i < contacts.size();)
                 {
+                    const auto& contact = contacts[i];
                     float difference = contact.depth - offset;
                     if (difference <= 0)
                         break;
 
+                    if (i == end)
+                    {
+                        end += block_size;
+                        if (blocks[i / block_size - 1].distance_squared(p) * (slope * slope) >= difference * difference)
+                        {
+                            i = end;
+                            continue;
+                        }
+                    }
+
+                    ++i;
                     float falloff = squared(p - contact.point) * (slope * slope);
                     if (falloff < difference * difference)
                         offset = contact.depth - std::sqrt(falloff);
@@ -285,21 +329,106 @@ namespace cloth
         std::vector<uint32_t> faces;
         std::unordered_map<motion_key, uint32_t, hash> weld;
         std::unordered_set<motion_key, hash> seen;
+        std::unordered_map<motion_key, uint32_t, hash> cells;
+        std::vector<uint32_t> previous;
+
+        static constexpr float lining_gap = .004f;
+        static constexpr float seam = .0016f;
+        static constexpr uint32_t linear_limit = 128;
+
+        static motion_key cell(point3 p)
+        {
+            constexpr float cells_per_metre = 64;
+            return {static_cast<int>(std::floor(p.x * cells_per_metre)), static_cast<int>(std::floor(p.y * cells_per_metre)), static_cast<int>(std::floor(p.z * cells_per_metre))};
+        }
+
+        void prepare_cells()
+        {
+            if (points.size() <= linear_limit || previous.size() == points.size())
+                return;
+
+            previous.reserve(points.size());
+            for (auto i = static_cast<uint32_t>(previous.size()); i < points.size(); ++i)
+            {
+                auto entry = cells.try_emplace(cell(point(points[i].rest)), UINT32_MAX);
+                previous.push_back(entry.first->second);
+                entry.first->second = i;
+            }
+        }
+
+        template<bool lining_only>
+        uint32_t match(point3 target, uint32_t start, uint32_t end) const
+        {
+            constexpr float radius = lining_only ? lining_gap : seam;
+            float nearest = radius * radius;
+            uint32_t best = UINT32_MAX;
+            auto consider = [&](uint32_t i)
+            {
+                float distance = squared(point(points[i].rest) - target);
+                if constexpr (lining_only)
+                {
+                    if (distance <= nearest)
+                        return true;
+                }
+                else if (distance < nearest || (best != UINT32_MAX && distance == nearest && i < best))
+                {
+                    best = i;
+                    nearest = distance;
+                }
+
+                return false;
+            };
+
+            if (end - start <= linear_limit)
+            {
+                for (uint32_t i = start; i < end; ++i)
+                {
+                    if (consider(i))
+                        return i;
+                }
+
+                return best;
+            }
+
+            // Widen only the cell search to cover rounding at cell boundaries.
+            constexpr float padding = radius * 1.01f;
+            constexpr point3 extent {padding, padding, padding};
+            auto low = cell(target - extent);
+            auto high = cell(target + extent);
+            for (int x = low[0]; x <= high[0]; ++x)
+            {
+                for (int y = low[1]; y <= high[1]; ++y)
+                {
+                    for (int z = low[2]; z <= high[2]; ++z)
+                    {
+                        auto entry = cells.find({x, y, z});
+                        if (entry == cells.end())
+                            continue;
+
+                        for (auto i = entry->second; i != UINT32_MAX && i >= start; i = previous[i])
+                        {
+                            if (consider(i))
+                                return i;
+                        }
+                    }
+                }
+            }
+
+            return best;
+        }
 
         surface_pattern pattern() const { return {points.data(), faces.data(), static_cast<int>(points.size()), static_cast<int>(faces.size())}; }
 
-        bool lining(const std::vector<mesh_vertex>& vertices, size_t start) const
+        bool lining(const std::vector<mesh_vertex>& vertices, size_t start)
         {
-            constexpr auto gap = .004f;
+            auto first = static_cast<uint32_t>(start);
+            auto end = static_cast<uint32_t>(points.size());
+            if (end - first > linear_limit)
+                prepare_cells();
+
             for (auto& v : vertices)
             {
-                if (!v.influence)
-                    continue;
-
-                size_t i = start;
-                while (i < points.size() && squared(point(points[i].rest) - point(v.point)) > gap * gap)
-                    ++i;
-                if (i == points.size())
+                if (v.influence && match<true>(point(v.point), first, end) == UINT32_MAX)
                     return false;
             }
 
@@ -315,21 +444,18 @@ namespace cloth
             if (!entry.second)
                 return entry.first->second;
 
-            constexpr auto seam = .0016f;
-            float nearest = seam * seam;
             auto& id = entry.first->second;
-            for (uint32_t i = 0; i < preceding; ++i)
+            if (preceding)
             {
-                float distance = squared(point(points[i].rest) - point(v.point));
-                if (distance < nearest)
+                auto candidate = match<false>(point(v.point), 0, static_cast<uint32_t>(preceding));
+                if (candidate != UINT32_MAX)
                 {
-                    id = i;
-                    nearest = distance;
+                    id = candidate;
+                    return id;
                 }
             }
 
-            if (id == points.size())
-                points.push_back({v.point, v.influence});
+            points.push_back({v.point, v.influence});
 
             return id;
         }
@@ -338,6 +464,9 @@ namespace cloth
         {
             size_t preceding = points.size();
             size_t candidates = preceding && std::all_of(vertices.begin(), vertices.end(), [](auto& v) { return v.influence > 0; }) ? preceding : 0;
+            if (candidates)
+                prepare_cells();
+
             for (auto i = 0; i < count; i += 3)
             {
                 auto &a = vertices[indices[i]], &b = vertices[indices[i + 1]], &c = vertices[indices[i + 2]];
@@ -564,12 +693,12 @@ namespace cloth
             return (point(positions[nearest]) - point(rest[nearest].rest)) / units;
         }
 
-        point3 relative(size_t index, int parent, const std::vector<point3>& offsets) const
+        Vector3 relative(size_t index, int parent, const joint_offset* offsets) const
         {
             auto end = bones.begin() + index;
             auto joint = std::lower_bound(bones.begin(), end, parent);
 
-            return joint == end || *joint != parent ? offsets[index] : offsets[index] - offsets[joint - bones.begin()];
+            return joint == end || *joint != parent ? offsets[index].offset : offsets[index].offset - offsets[joint - bones.begin()].offset;
         }
     };
 }

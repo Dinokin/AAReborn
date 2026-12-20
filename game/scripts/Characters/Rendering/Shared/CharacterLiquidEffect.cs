@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using Godot;
@@ -12,6 +13,8 @@ internal partial class CharacterLiquidEffect : Node3D
     private const int SupportedJointType = 0;
     private double _age;
     private Binding[] _bindings = [];
+    private ulong _boundRig;
+    private ulong _boundVersion;
     private Action? _hit;
     private CharacterLiquidState _owner = null!;
     private OriginalEncounterCatalog.LiquidEmitterDefinition _parameters = null!;
@@ -20,8 +23,6 @@ internal partial class CharacterLiquidEffect : Node3D
     private CharacterRig _rig = null!;
     private State _state = null!;
     private ulong _stream;
-    private ulong _boundVersion;
-    private ulong _boundRig;
     private Node3D _target = null!;
     private Vector3 _velocity;
 
@@ -45,7 +46,7 @@ internal partial class CharacterLiquidEffect : Node3D
         return effect;
     }
 
-    public override void _Ready()
+    public override unsafe void _Ready()
     {
         _physics = _target.GetNode<CharacterPhysics>("CharacterPhysics");
         BpsModel model = _state.Physics;
@@ -56,8 +57,7 @@ internal partial class CharacterLiquidEffect : Node3D
         var bodies = new LiquidBody[model.Bodies.Length];
         _particles = new Particle[bodies.Length];
         _bindings = new Binding[bodies.Length];
-        Transform3D world = GlobalTransform;
-        Transform3D targetWorld = _target.GlobalTransform;
+        Emitter emitter = _state.Initialized ? new Emitter { World = _target.GlobalTransform, Restore = 1 } : new Emitter { World = GlobalTransform, Velocity = _velocity, Minimum = _parameters.MinimumSpeed, Maximum = _parameters.MaximumSpeed, Gravity = _parameters.Gravity, Yaw = _parameters.YawSpread, Pitch = _parameters.PitchSpread, Tail = _parameters.Tail, Attract = _parameters.AttractStart ? 1 : 0, Count = bodies.Length };
 
         for (var i = 0; i < bodies.Length; i++)
         {
@@ -68,35 +68,12 @@ internal partial class CharacterLiquidEffect : Node3D
                 throw new InvalidDataException($"Missing liquid bone {definition.Name}.");
 
             Transform3D rest = _rig.Skeleton.GetBoneGlobalRest(bone);
-            bodies[i] = LiquidBody.Create(definition, rest);
-            _bindings[i] = new Binding
-            {
-                Bone = definition.Writeback ? bone : -1,
-                CopyTranslation = definition.CopyTranslation ? 1 : 0,
-                Inverse = definition.Local.AffineInverse(),
-                Scale = rest.Basis.AxisLengths(),
-                Attachment = _state.Bodies[i].Attachment
-            };
             ref readonly BodyState saved = ref _state.Bodies[i];
-
-            if (_state.Initialized)
-            {
-                _particles[i] = new Particle(Pose.From(targetWorld * saved.Pose), saved.Velocity, saved.Gravity, saved.AttachedBone is null ? 0 : 1, -1, default);
-            }
-            else
-            {
-                float tail = TailFactor(i);
-                float speed = Mathf.Lerp(_parameters.MinimumSpeed, _parameters.MaximumSpeed, Random.Shared.NextSingle());
-                float yaw = Mathf.DegToRad((Random.Shared.NextSingle() * 2 - 1) * _parameters.YawSpread);
-                float pitch = Mathf.DegToRad((Random.Shared.NextSingle() * 2 - 1) * _parameters.PitchSpread);
-                Vector3 direction = _velocity.Rotated(world.Basis.Y.Normalized(), yaw).Rotated(world.Basis.X.Normalized(), pitch);
-                Transform3D initial = world * bodies[i].Rest.Transform;
-
-                if (_parameters.AttractStart)
-                    initial.Origin = world.Origin;
-
-                _particles[i] = new Particle(Pose.From(initial), direction * speed * tail, _parameters.Gravity * tail, 0, -1, default);
-            }
+            var binding = new Binding { Bone = definition.Writeback ? bone : -1, CopyTranslation = definition.CopyTranslation ? 1 : 0, Attachment = saved.Attachment };
+            bodies[i] = LiquidBody.Create(definition, rest, &binding);
+            _bindings[i] = binding;
+            _particles[i] = new Particle(default, saved.Velocity, saved.Gravity, saved.AttachedBone is null ? 0 : 1, -1, default);
+            NativeCharacter.PrepareParticle(ref _particles[i], bodies[i], emitter, new LaunchSample(saved.Pose, i));
         }
 
         var links = new Link[model.Joints.Length];
@@ -139,6 +116,7 @@ internal partial class CharacterLiquidEffect : Node3D
             return;
 
         CharacterSkeleton skeleton = _physics.TargetSkeleton;
+
         if (_boundRig != skeleton.Handle || _boundVersion != skeleton.GetVersion())
             BindAttachments(skeleton);
 
@@ -183,28 +161,27 @@ internal partial class CharacterLiquidEffect : Node3D
         _boundRig = skeleton.Handle;
         _boundVersion = skeleton.GetVersion();
 
-        for (int i = 0; i < _bindings.Length; i++)
+        for (var i = 0; i < _bindings.Length; i++)
             _bindings[i].Target = _state.Bodies[i].AttachedBone is { } name ? skeleton.FindBone(name) : -1;
     }
 
-    private float TailFactor(int bodyIndex)
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Emitter
     {
-        const float slowFactor = 0.1f;
-
-        return _parameters.Tail switch
-        {
-            LiquidTailMode.Uniform => 1,
-            LiquidTailMode.Slow => bodyIndex == _particles.Length - 1 ? 1 : slowFactor,
-            LiquidTailMode.Graduated => (bodyIndex + 1f) / _particles.Length,
-            _ => throw new InvalidDataException("Unknown original liquid tail mode.")
-        };
+        internal Transform3D World;
+        internal Vector3 Velocity;
+        internal float Minimum, Maximum, Gravity, Yaw, Pitch;
+        internal LiquidTailMode Tail;
+        internal int Attract, Restore, Count;
     }
+
+    internal readonly record struct LaunchSample(Transform3D Saved, int Index);
 
     internal readonly record struct Shot(Transform3D Transform, Vector3 Velocity, OriginalEncounterCatalog.LiquidEmitterDefinition Emitter, Action Hit);
 
     internal record struct BodyState(Transform3D Pose, Vector3 Velocity, float Gravity, string? AttachedBone, Transform3D Attachment);
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Sequential)]
     internal struct Binding
     {
         internal int Bone;

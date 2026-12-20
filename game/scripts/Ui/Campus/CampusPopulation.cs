@@ -1,7 +1,8 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
@@ -14,6 +15,7 @@ internal readonly record struct CampusAnimationPresentation(CampusAvatar? Player
 public partial class CampusPopulation : Node3D
 {
     internal const int RosterAnimationPriority = 1;
+    private readonly CampusAvatar[] _animated = new CampusAvatar[GameSession.SeatCount];
     private readonly Dictionary<int, AvatarRequest> _avatarRequests = [];
     private readonly Dictionary<int, CampusAvatar?> _avatars = [];
     private readonly CampusMotion.FrameRequest[] _frames = new CampusMotion.FrameRequest[GameSession.SeatCount];
@@ -114,25 +116,27 @@ public partial class CampusPopulation : Node3D
         if (_visibleActors is null || (_visibleActors.ProcessMode == ProcessModeEnum.Disabled && !presentation.AdvancesWhileRoomPaused))
             return;
 
-        _animationTimeRemainder += delta * 1000;
-        var elapsedMilliseconds = (uint)_animationTimeRemainder;
-        _animationTimeRemainder -= elapsedMilliseconds;
-
+        uint elapsedMilliseconds = NativePlayback.CampusMilliseconds(ref _animationTimeRemainder, delta);
         var count = 0;
 
         for (var seat = 0; seat < GameSession.SeatCount; seat++)
         {
-            if (AnimationAvatar(seat, presentation.PlayerAvatar) is { } avatar)
-                _frames[count++] = avatar.PrepareBodyMotion(elapsedMilliseconds);
+            if (AnimationAvatar(seat, presentation.PlayerAvatar) is not { } avatar)
+                continue;
+
+            _animated[count] = avatar;
+            _frames[count++] = avatar.PrepareBodyMotion(elapsedMilliseconds);
         }
 
         CampusMotion.Submit(_frames.AsSpan(0, count));
 
-        for (var seat = 0; seat < GameSession.SeatCount; seat++)
-            AnimationAvatar(seat, presentation.PlayerAvatar)?.UpdateHead();
+        for (var index = 0; index < count; index++)
+            _animated[index].UpdateHead();
 
-        for (var seat = 0; seat < GameSession.SeatCount; seat++)
-            AnimationAvatar(seat, presentation.PlayerAvatar)?.AdvanceHairMotion(elapsedMilliseconds);
+        for (var index = 0; index < count; index++)
+            _animated[index].AdvanceHairMotion(elapsedMilliseconds);
+
+        Array.Clear(_animated, 0, count);
     }
 
     private CampusAvatar? AnimationAvatar(int seat, CampusAvatar? playerAvatar)
@@ -408,16 +412,21 @@ public partial class CampusPopulation : Node3D
 
     internal void SetManualInteractionActors(IReadOnlySet<int> reserved)
     {
+        if (reserved.Count == 0 && _manualIdleActors.Count == 0)
+            return;
+
         foreach ((int seat, CampusAvatar? avatar) in _avatars)
         {
-            if (avatar is null || avatar.GetParent() != _visibleActors)
+            bool held = reserved.Contains(seat);
+
+            if (avatar is null || (!held && !_manualIdleActors.Contains(seat)) || avatar.GetParent() != _visibleActors)
                 continue;
 
             //55BA10 still advances animations while a manual interaction holds
             //the controllers. Stop gait without stopping gestures or idle motion.
-            if (reserved.Contains(seat))
+            if (held)
                 avatar.SetWalking(false);
-            else if (_manualIdleActors.Contains(seat))
+            else
                 avatar.ApplyMotion(_world.Motion(seat));
         }
 

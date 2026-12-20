@@ -83,22 +83,20 @@ bool AACharacterRig::upload(skin_binding& binding)
 }
 
 // Editing and contact tests need the palette published before the temporary modifier pose was restored.
-void AACharacterRig::palette(Skin& skin, Transform3D* output)
+const std::vector<Transform3D>& AACharacterRig::palette(Skin& skin, std::vector<Transform3D>& fallback)
 {
     for (const auto& binding : bindings_)
-    {
         if (binding.skin == skin.get_instance_id() && static_cast<int>(binding.transforms.size()) == skin.get_bind_count())
-        {
-            std::copy(binding.transforms.begin(), binding.transforms.end(), output);
-            return;
-        }
-    }
+            return binding.transforms;
 
+    fallback.resize(skin.get_bind_count());
     for (auto i = 0; i < skin.get_bind_count(); ++i)
     {
         int joint = skin.get_bind_bone(i);
-        output[i] = joint >= 0 && joint < get_bone_count() ? aa::compose(get_bone_global_pose(joint), skin.get_bind_pose(i)) : Transform3D();
+        fallback[i] = joint >= 0 && joint < get_bone_count() ? aa::compose(get_bone_global_pose(joint), skin.get_bind_pose(i)) : Transform3D();
     }
+
+    return fallback;
 }
 
 bool AACharacterRig::pick(MeshInstance3D& mesh, aa_ray& ray)
@@ -108,12 +106,8 @@ bool AACharacterRig::pick(MeshInstance3D& mesh, aa_ray& ray)
     if (source.is_null() || skin.is_null())
         return false;
 
-    std::vector<Transform3D> transforms;
-    if (!source->has_meta(SNAME("_aa_gpu_skinned")))
-    {
-        transforms.resize(skin->get_bind_count());
-        palette(**skin, transforms.data());
-    }
+    std::vector<Transform3D> fallback;
+    const auto& transforms = source->has_meta(SNAME("_aa_gpu_skinned")) ? fallback : palette(**skin, fallback);
 
     auto nearest = FLT_MAX;
     for (auto section = 0; section < source->get_surface_count(); ++section)
@@ -130,8 +124,11 @@ bool AACharacterRig::pick(MeshInstance3D& mesh, aa_ray& ray)
         PackedInt32Array binds = arrays[Mesh::ARRAY_BONES];
         PackedFloat32Array weights = arrays[Mesh::ARRAY_WEIGHTS];
         int influences = binds.size() / vertices.size();
-        auto* points = vertices.ptrw();
-        if (source->get_blend_shape_count())
+        const bool skin_vertices = !transforms.empty() && influences > 0 && binds.size() == weights.size();
+        const bool morph = source->get_blend_shape_count() != 0;
+        auto* writable = morph || skin_vertices ? vertices.ptrw() : nullptr;
+        const auto* points = writable ? writable : vertices.ptr();
+        if (morph)
         {
             Array shapes = source->surface_get_blend_shape_arrays(section);
             float base = 1;
@@ -142,7 +139,7 @@ bool AACharacterRig::pick(MeshInstance3D& mesh, aa_ray& ray)
 
             if (base != 1)
                 for (auto index = 0; index < vertices.size(); ++index)
-                    points[index] *= base;
+                    writable[index] *= base;
 
             for (auto shape = 0; shape < shapes.size(); ++shape)
             {
@@ -154,11 +151,11 @@ bool AACharacterRig::pick(MeshInstance3D& mesh, aa_ray& ray)
                 PackedVector3Array offsets = attributes[Mesh::ARRAY_VERTEX];
                 if (offsets.size() == vertices.size())
                     for (auto index = 0; index < vertices.size(); ++index)
-                        points[index] += offsets[index] * weight;
+                        writable[index] += offsets[index] * weight;
             }
         }
 
-        if (!transforms.empty() && influences > 0 && binds.size() == weights.size())
+        if (skin_vertices)
             for (auto index = 0; index < vertices.size(); ++index)
             {
                 Vector3 point;
@@ -167,7 +164,7 @@ bool AACharacterRig::pick(MeshInstance3D& mesh, aa_ray& ray)
                     if (weights[slot] > 0 && static_cast<unsigned>(binds[slot]) < transforms.size())
                         point += transforms[binds[slot]].xform(points[index]) * weights[slot];
                 }
-                points[index] = point;
+                writable[index] = point;
             }
 
         int count = indices.is_empty() ? vertices.size() : indices.size();
@@ -312,6 +309,7 @@ namespace aa
         motion_digest digest;
         std::vector<campus_key> keys;
         std::vector<campus_track> tracks;
+        std::vector<int> unordered_tracks;
     };
 
     struct campus_frame
@@ -350,34 +348,72 @@ namespace aa
         return Transform3D(Basis(rotation).scaled_local(first.scale.lerp(last.scale, weight)), first.position.lerp(last.position, weight));
     }
 
+    struct campus_cursor
+    {
+        int upper = 0;
+        simd::rotation_arc arc {};
+
+        int locate(const campus_key* keys, int count, float frame)
+        {
+            if (count <= 2)
+                return count - 1;
+
+            if (upper < 0)
+                return campus_upper(keys, count, frame);
+
+            if (upper && keys[upper - 1].frame < frame)
+            {
+                if (keys[upper].frame >= frame || upper == count - 1)
+                    return upper;
+
+                if (keys[upper + 1].frame >= frame)
+                    return ++upper;
+            }
+
+            upper = campus_upper(keys, count, frame);
+
+            return upper;
+        }
+    };
+
     struct campus_binding : worker_job
     {
         AACharacterRig* rig;
         std::shared_ptr<const campus_motion> motion;
         std::vector<int32_t> bones;
         std::vector<Transform3D> poses;
+        std::vector<campus_cursor> cursors;
         int spine;
         float held_frame = -FLT_MAX;
         campus_frame playback;
         campus_binding* sample;
+        size_t batch_index = 0;
 
-        static void sample_tracks(const campus_motion& source, size_t index, float frame, Transform3D* output)
+        void sample_tracks(size_t index, float frame, Transform3D* output, bool incoming)
         {
+            const auto& source = *motion;
+            auto* cursor = cursors.data() + index + (incoming ? source.tracks.size() : 0);
             simd::pose_packet packet;
+            simd::key_intervals intervals;
+            simd::rotation_arc* arcs[simd::width];
 
             for (unsigned i = 0; i < simd::width; ++i)
             {
                 const auto& track = source.tracks[index + i];
                 const auto* keys = source.keys.data() + track.start;
-                int upper = campus_upper(keys, track.count, frame);
+                int upper = cursor[i].locate(keys, track.count, frame);
+                arcs[i] = &cursor[i].arc;
                 const auto& first = keys[upper ? upper - 1 : 0];
                 const auto& last = keys[upper];
-                packet.weights.values[i] = first.frame == last.frame ? 0 : std::clamp((frame - first.frame) / (last.frame - first.frame), 0.f, 1.f);
+                intervals.set(i, first.frame, last.frame);
                 packet.first.set(i, first.rotation, first.position, first.scale);
                 packet.last.set(i, last.rotation, last.position, last.scale);
             }
 
-            packet.evaluate(output);
+            auto weight = intervals.weights(frame);
+            weight = simd::select(simd::less(weight, simd::zero_lane()), simd::zero_lane(), weight);
+            packet.weights.write(simd::select(simd::greater(weight, simd::splat(1)), simd::splat(1), weight));
+            packet.evaluate(output, arcs);
         }
 
         static void evaluate(worker_job* job)
@@ -389,12 +425,12 @@ namespace aa
             for (; i + simd::width <= source.tracks.size(); i += simd::width)
             {
                 Transform3D* poses = actor.poses.data() + i;
-                sample_tracks(source, i, input.frame, poses);
+                actor.sample_tracks(i, input.frame, poses, false);
 
                 if (input.blend)
                 {
                     Transform3D incoming[simd::width];
-                    sample_tracks(source, i, input.incoming, incoming);
+                    actor.sample_tracks(i, input.incoming, incoming, true);
 
                     simd::pose_packet::crossfade(poses, incoming, input.weight);
                 }
@@ -412,6 +448,19 @@ namespace aa
             }
 
             actor.held_frame = input.held ? input.frame : -FLT_MAX;
+        }
+
+        bool needs_sample() const
+        {
+            return !playback.held || held_frame != playback.frame;
+        }
+
+        static void evaluate_and_map(worker_job* job)
+        {
+            if (static_cast<campus_binding*>(job)->needs_sample())
+                evaluate(job);
+
+            map_pose(job);
         }
 
         static void map_pose(worker_job* job)
@@ -441,6 +490,8 @@ namespace aa
         actor->spine = source.spine;
         actor->bones.assign(source.bones, source.bones + count);
         actor->poses.resize(count);
+        actor->cursors.resize(2 * count);
+
         for (auto it = motions.begin(); it != motions.end();)
         {
             auto motion = it->lock();
@@ -462,30 +513,27 @@ namespace aa
             std::copy_n(source.digest, motion->digest.size(), motion->digest.begin());
             motion->keys.assign(source.keys, source.keys + source.key_count);
             motion->tracks.assign(source.tracks, source.tracks + count);
+
+            // Scan each motion once. Unordered tracks need the original binary search.
+            for (int i = 0; i < count; ++i)
+            {
+                const auto& track = source.tracks[i];
+                const auto* keys = source.keys + track.start;
+                if (!std::is_sorted(keys, keys + track.count, [](const campus_key& a, const campus_key& b) { return a.frame < b.frame; }))
+                    motion->unordered_tracks.push_back(i);
+            }
+
             motions.push_back(motion);
             actor->motion = std::move(motion);
         }
 
+        for (int index : actor->motion->unordered_tracks)
+        {
+            actor->cursors[index].upper = -1;
+            actor->cursors[count + index].upper = -1;
+        }
+
         rig.campus = std::move(actor);
-    }
-
-    static void run_campus(const std::vector<campus_binding*>& batch, void (*run)(worker_job*))
-    {
-        if (batch.size() < job_queue::parallel_threshold)
-        {
-            for (auto actor : batch)
-                run(actor);
-
-            return;
-        }
-
-        for (auto actor : batch)
-        {
-            actor->run = run;
-            jobs->submit(*actor);
-        }
-
-        jobs->finish(batch);
     }
 
     static bool apply_campus(const campus_frame* frames, int count)
@@ -493,6 +541,7 @@ namespace aa
         thread_local std::vector<campus_binding*> actors, samples;
         actors.clear();
         samples.clear();
+
         for (auto i = 0; i < count; ++i)
         {
             const auto& input = frames[i];
@@ -501,26 +550,40 @@ namespace aa
                 return false;
 
             auto actor = rig->campus.get();
+            if (actor->batch_index < actors.size() && actors[actor->batch_index] == actor)
+                return false;
+
+            actor->batch_index = actors.size();
             actor->sample = actor;
             actor->playback = input;
-            for (auto other : actors)
+            for (auto other : samples)
             {
-                if (other == actor)
-                    return false;
-
                 const auto& previous = other->playback;
                 if (other->motion == actor->motion && previous.frame == input.frame && previous.blend == input.blend && previous.incoming == input.incoming && previous.weight == input.weight)
-                    actor->sample = other->sample;
+                {
+                    actor->sample = other;
+                    break;
+                }
             }
 
-            if (actor->sample == actor && !(input.held && actor->held_frame == input.frame))
+            if (actor->sample == actor)
                 samples.push_back(actor);
 
             actors.push_back(actor);
         }
 
-        run_campus(samples, campus_binding::evaluate);
-        run_campus(actors, campus_binding::map_pose);
+        if (samples.size() != actors.size())
+        {
+            // Held poses remain eligible to supply a shared sample, but need no evaluation.
+            auto held = std::remove_if(samples.begin(), samples.end(), [](campus_binding* actor) { return !actor->needs_sample(); });
+            samples.erase(held, samples.end());
+            jobs->run_batch(samples, campus_binding::evaluate);
+            jobs->run_batch(actors, campus_binding::map_pose);
+        }
+        else
+        {
+            jobs->run_batch(actors, campus_binding::evaluate_and_map);
+        }
 
         return true;
     }
@@ -530,6 +593,146 @@ namespace aa
         int index;
         Transform3D local;
     };
+
+    enum class offset_mode : int32_t { apply_rest = 0, to_additive = 1, to_absolute = 2 };
+
+    enum class capture_mode : int32_t { absolute = 0, rest = 1, local = 2, layer = 3 };
+
+    struct capture_batch
+    {
+        Transform3D* output;
+        const Transform3D* frames;
+        int32_t first;
+        capture_mode mode;
+        int32_t draft;
+        Transform3D initial;
+    };
+
+    static_assert(sizeof(capture_batch) == 80);
+
+    struct offset_batch
+    {
+        joint_pose* joints;
+        const Transform3D* frames;
+        offset_mode mode;
+    };
+
+    using editor_limb = limb_solver<Vector3, Basis, Quaternion, Transform3D>;
+
+    struct limb_bones
+    {
+        int32_t upper, bend, end;
+    };
+
+    void resolve_limb(AACharacterRig& rig, limb_bones& bones, int mirror)
+    {
+        auto has_ancestor = [&](int bone, int ancestor)
+        {
+            for (int parent = rig.get_bone_parent(bone); parent >= 0; parent = rig.get_bone_parent(parent))
+                if (parent == ancestor)
+                    return true;
+
+            return false;
+        };
+
+        if (bones.upper >= 0 && bones.bend >= 0 && has_ancestor(bones.end, bones.bend) && has_ancestor(bones.bend, bones.upper))
+            return;
+
+        auto parent_with_length = [&](int bone)
+        {
+            const Vector3 position = rig.get_bone_global_rest(bone).origin;
+            constexpr float minimum = editor_limb::minimum_distance;
+
+            for (int parent = rig.get_bone_parent(bone); parent >= 0; parent = rig.get_bone_parent(parent))
+            {
+                if (mirror >= 0 && (parent == mirror || has_ancestor(mirror, parent)))
+                    break;
+
+                if (position.distance_squared_to(rig.get_bone_global_rest(parent).origin) >= minimum * minimum)
+                    return parent;
+            }
+
+            return -1;
+        };
+
+        bones.bend = parent_with_length(bones.end);
+        bones.upper = bones.bend < 0 ? -1 : parent_with_length(bones.bend);
+    }
+
+    struct limb_capture
+    {
+        editor_limb chain;
+        Basis world;
+        int32_t upper, bend, end, foot, mirror;
+    };
+
+    static_assert(sizeof(limb_capture) == 560);
+
+    bool capture_limb(AACharacterRig& rig, limb_capture& capture)
+    {
+        auto& chain = capture.chain;
+        const Transform3D& anchor = rig.get_bone_global_pose(capture.upper);
+        if (Math::is_zero_approx(anchor.basis.determinant()))
+            return false;
+
+        // Work before the upper adjustment so scaled parents keep their reach.
+        const Basis from_rig = chain.upper.adjustment.basis * anchor.basis.inverse();
+        Basis world_to_rig = capture.world.inverse();
+        if (capture.mirror)
+            world_to_rig[0] = -world_to_rig[0];
+
+        chain.from_rig = from_rig * world_to_rig;
+        chain.upper.to_joint = Basis();
+        if (capture.upper == capture.end)
+            return true;
+
+        auto bind_joint = [&](int bone, editor_limb::bone_joint& joint)
+        {
+            const Transform3D& pose = rig.get_bone_global_pose(bone);
+            const Basis axes = from_rig * pose.basis;
+            if (Math::is_zero_approx(axes.determinant()))
+                return false;
+
+            joint.position = from_rig.xform(pose.origin - anchor.origin);
+            joint.to_joint = joint.adjustment.basis * axes.inverse();
+
+            return true;
+        };
+
+        if (!bind_joint(capture.end, chain.end))
+            return false;
+
+        chain.segments = 1;
+        if (capture.bend < 0)
+            return true;
+
+        if (!bind_joint(capture.bend, chain.bend))
+            return false;
+
+        chain.segments = 2;
+        chain.upper_length = chain.bend.position.length();
+        chain.lower_length = chain.end.position.distance_to(chain.bend.position);
+        constexpr float minimum = editor_limb::minimum_distance;
+        if (chain.upper_length < minimum || chain.lower_length < minimum)
+            return false;
+
+        const Vector3 direction = chain.end.position.normalized();
+        Vector3 pole = direction.is_zero_approx() ? chain.bend.position : chain.bend.position.slide(direction);
+        if (pole.length_squared() < minimum * minimum)
+            pole = from_rig.xform(Vector3(0, 0, capture.foot ? 1 : -1));
+
+        chain.pole = pole.normalized();
+
+        return true;
+    }
+
+    struct joint_rotation
+    {
+        Transform3D initial;
+        Vector3 degrees;
+    };
+
+    static_assert(sizeof(offset_batch) == 24 && sizeof(joint_rotation) == 60);
 
     struct pose_batch
     {
@@ -675,12 +878,22 @@ namespace aa
             return instance->get_instance_id();
         }
 
+        if (request.action == command::slider_bind)
+        {
+            auto* skin = ObjectDB::get_instance<Skin>(ObjectID(request.id));
+            if (!skin)
+                return 0;
+
+            const auto* transforms = static_cast<const Transform3D*>(request.fields);
+            skin->set_bind_pose(request.joint, compose(transforms[0], transforms[1]));
+            return 1;
+        }
+
         if (request.action == command::campus)
             return apply_campus(static_cast<const campus_frame*>(request.fields), request.joint) ? 0 : -1;
 
         if (request.action == command::solve_limb)
         {
-            using editor_limb = limb_solver<Vector3, Basis, Quaternion, Transform3D>;
             static_assert(sizeof(editor_limb) == 504);
             return static_cast<editor_limb*>(request.fields)->solve();
         }
@@ -696,6 +909,73 @@ namespace aa
 
         switch (request.action)
         {
+            case command::mount:
+            {
+                auto* node = ObjectDB::get_instance<Node3D>(ObjectID(uint64_t(request.argument)));
+                if (node && unsigned(index) < unsigned(rig->get_bone_count()))
+                    node->set_transform(rig->get_bone_global_pose(index));
+
+                break;
+            }
+            case command::encounter_focus:
+            {
+                struct FocusPoint
+                {
+                    Transform3D world;
+                    Vector3 point;
+                };
+                enum class Anchor : int { head, chest, pelvis };
+                auto& focus = *static_cast<FocusPoint*>(request.fields);
+                Vector3 offset;
+                switch (Anchor(request.argument))
+                {
+                    case Anchor::head:
+                        offset = Vector3(0, 1, 0);
+                        break;
+                    case Anchor::chest:
+                        offset = Vector3(0, .5f, .5f);
+                        break;
+                    case Anchor::pelvis:
+                        offset = Vector3(0, -.5f, 0);
+                        break;
+                    default:
+                        return -1;
+                }
+
+                focus.point = focus.world.xform(rig->get_bone_global_pose(index).xform(offset));
+                break;
+            }
+            case command::slider_bind:
+                return -1;
+            case command::slider_frame:
+            {
+                const auto rest = compose(f[0], f[1]);
+                rig->set_rest(index, rest);
+                rig->set_bone_pose(index, rest);
+                break;
+            }
+            case command::stage_length:
+                *static_cast<float*>(request.fields) = rig->world<true>(index).origin.distance_to(rig->world<true>(int(request.argument)).origin);
+                break;
+            case command::camera_focus:
+            {
+                struct Focus
+                {
+                    Transform3D world;
+                    Basis basis;
+                    Vector3 offset, current, rest, reference, pivot;
+                };
+                auto& focus = *static_cast<Focus*>(request.fields);
+                const int spine = int(request.argument);
+                const int first = index >= 0 ? index : spine;
+                const int second = spine >= 0 ? spine : first;
+                const auto current = (rig->get_bone_global_pose(first).origin + rig->get_bone_global_pose(second).origin) * .5f;
+                const auto rest = (rig->world<true>(first).origin + rig->world<true>(second).origin) * .5f;
+                focus.current += focus.world.xform(current) + focus.basis.xform(focus.offset);
+                focus.rest += focus.world.xform(rest);
+                focus.rest += focus.reference - focus.pivot;
+                break;
+            }
             case command::thumbnail:
             {
                 auto skin = ObjectDB::get_instance<Skin>(ObjectID(static_cast<uint64_t>(request.argument)));
@@ -754,7 +1034,28 @@ namespace aa
             case command::model_pose:
                 if (index != rig->get_bone_count())
                     return -1;
-                apply_model_pose(*rig, static_cast<pose_target*>(request.fields));
+                if (request.argument)
+                {
+                    const auto* targets = static_cast<const pose_target*>(request.fields);
+                    for (int bone = 0; bone < index; ++bone)
+                    {
+                        if (!targets[bone].enabled)
+                            continue;
+
+                        const int parent = rig->get_bone_parent(bone);
+                        if (parent >= 0 && !targets[parent].enabled)
+                            return -1;
+
+                        const auto& pose = targets[bone].pose;
+                        const auto local = parent < 0 ? pose : compose(targets[parent].pose.affine_inverse(), pose);
+                        rig->set_rest(bone, local);
+                        rig->set_bone_pose(bone, local);
+                    }
+                }
+                else
+                {
+                    apply_model_pose(*rig, static_cast<pose_target*>(request.fields));
+                }
                 break;
             case command::pick:
             {
@@ -790,8 +1091,8 @@ namespace aa
             case command::global_rest:
                 *f = rig->world<true>(index);
                 break;
-            case command::set_pose:
-                rig->set_bone_pose(index, *f);
+            case command::hair_root:
+                rig->set_bone_pose(index, aa::compose(*f, rig->rest(index)));
                 break;
             case command::parents:
                 for (auto i = 0; i < index; ++i)
@@ -836,6 +1137,76 @@ namespace aa
                     rig->set_bone_pose(bone, f[bone]);
 
                 break;
+            case command::resolve_limb:
+                resolve_limb(*rig, *static_cast<limb_bones*>(request.fields), index);
+                break;
+            case command::reset_adjustment:
+            {
+                if (!request.argument)
+                {
+                    f->origin = Vector3();
+                    return !f->basis.is_equal_approx(Basis());
+                }
+
+                const Vector3 scale = f->basis.get_scale();
+                f->basis = Basis::from_scale(scale);
+
+                return !scale.is_equal_approx(Vector3(1, 1, 1)) || f->origin != Vector3();
+            }
+            case command::capture_limb:
+                return capture_limb(*rig, *static_cast<limb_capture*>(request.fields));
+            case command::capture_joints:
+            {
+                const auto& batch = *static_cast<const capture_batch*>(request.fields);
+                for (int i = 0; i < index; ++i)
+                {
+                    const int bone = batch.first + i;
+                    const Transform3D local = rig->get_bone_pose(bone);
+                    if (batch.mode == capture_mode::absolute)
+                    {
+                        batch.output[i] = local;
+                        continue;
+                    }
+
+                    const Transform3D& base = bone == batch.draft ? batch.initial :
+                        batch.mode == capture_mode::layer ? batch.frames[bone] :
+                        batch.mode == capture_mode::rest ? rig->rest(bone) : local;
+                    batch.output[i] = compose(base.affine_inverse(), local);
+                }
+                break;
+            }
+            case command::rotate_joint:
+            {
+                const auto& edit = *static_cast<const joint_rotation*>(request.fields);
+                Transform3D pose = edit.initial;
+                pose.basis *= Basis::from_euler(edit.degrees * (float(Math::PI) / 180));
+                rig->set_bone_pose(index, pose);
+                break;
+            }
+            case command::offsets:
+            {
+                const auto& batch = *static_cast<const offset_batch*>(request.fields);
+                for (int i = 0; i < index; ++i)
+                {
+                    auto& joint = batch.joints[i];
+                    const int bone = joint.index;
+                    switch (batch.mode)
+                    {
+                        case offset_mode::apply_rest:
+                            rig->set_bone_pose(bone, compose(rig->rest(bone), joint.local));
+                            break;
+                        case offset_mode::to_additive:
+                            joint.local = compose(batch.frames[bone].affine_inverse(), joint.local);
+                            break;
+                        case offset_mode::to_absolute:
+                            joint.local = compose(batch.frames[bone], joint.local);
+                            break;
+                        default:
+                            return -1;
+                    }
+                }
+                break;
+            }
             case command::set_poses:
             {
                 const auto& batch = *static_cast<const pose_batch*>(request.fields);
@@ -920,6 +1291,33 @@ namespace aa
                 break;
             case command::bind:
                 return rig->attach(static_cast<uint64_t>(request.argument)) ? 0 : -1;
+            case command::campus_frames:
+            {
+                struct CampusFrame
+                {
+                    Transform3D local;
+                    int parent, identity, scale_height;
+                    float height;
+                };
+
+                static_assert(sizeof(CampusFrame) == 64);
+                const auto* frames = static_cast<const CampusFrame*>(request.fields);
+                for (int i = 0; i < index; ++i)
+                {
+                    const auto& frame = frames[i];
+                    const int bone = rig->add();
+                    if (!rig->link(bone, frame.parent))
+                        return -1;
+
+                    auto rest = frame.identity ? Transform3D() : frame.local;
+                    if (frame.scale_height)
+                        rest.basis = Basis::from_scale(Vector3(frame.height, frame.height, frame.height));
+
+                    rig->set_rest(bone, rest);
+                    rig->set_bone_pose(bone, rest);
+                }
+                break;
+            }
             case command::add:
                 return rig->add();
             case command::link:

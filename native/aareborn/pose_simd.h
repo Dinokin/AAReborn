@@ -7,6 +7,11 @@ namespace
 {
     namespace simd
     {
+        struct rotation_arc
+        {
+            float magnitude, angle, sine;
+        };
+
         struct rotations
         {
             lane x, y, z, w;
@@ -26,7 +31,7 @@ namespace
                 return scaled(quotient(splat(1), square_root(dot(*this))));
             }
 
-            rotations interpolate(const rotations& other, lane fraction) const
+            rotations interpolate(const rotations& other, lane fraction, rotation_arc* const* arcs) const
             {
                 lane cosine = dot(other);
                 lane opposite = less(cosine, zero_lane());
@@ -47,8 +52,20 @@ namespace
                         if (1.f - angles.values[i] <= CMP_EPSILON)
                             continue;
 
-                        float omega = Math::acos(angles.values[i]);
-                        float denominator = Math::sin(omega);
+                        rotation_arc* arc = arcs ? arcs[i] : nullptr;
+                        float omega, denominator;
+                        if (arc && arc->sine != 0 && arc->magnitude == angles.values[i])
+                        {
+                            omega = arc->angle;
+                            denominator = arc->sine;
+                        }
+                        else
+                        {
+                            omega = Math::acos(angles.values[i]);
+                            denominator = Math::sin(omega);
+                            if (arc)
+                                *arc = {angles.values[i], omega, denominator};
+                        }
                         float weight = last.values[i];
                         first.values[i] = float(Math::sin((1.0 - weight) * omega) / denominator);
                         last.values[i] = Math::sin(weight * omega) / denominator;
@@ -92,6 +109,27 @@ namespace
             return sum(a, product_of(difference(b, a), weight));
         }
 
+        struct key_intervals
+        {
+            column starts, spans;
+
+            void set(unsigned index, int first, int last)
+            {
+                starts.values[index] = float(first);
+                spans.values[index] = float(last - first);
+            }
+
+            lane weights(float frame) const
+            {
+                const lane span = spans.read();
+                const lane fixed = equal(span, zero_lane());
+                const lane offset = difference(splat(frame), starts.read());
+                const lane fraction = quotient(offset, select(fixed, splat(1), span));
+
+                return select(fixed, zero_lane(), fraction);
+            }
+        };
+
         struct pose_packet
         {
             endpoints first, last;
@@ -114,7 +152,7 @@ namespace
             }
 
             template<bool normalize_keys = false>
-            void evaluate(Transform3D* poses) const
+            void evaluate(Transform3D* poses, rotation_arc* const* arcs = nullptr) const
             {
                 rotations start = first.read();
                 rotations end = last.read();
@@ -125,7 +163,7 @@ namespace
                 }
 
                 lane weight = weights.read();
-                rotations q = start.interpolate(end, weight);
+                rotations q = start.interpolate(end, weight, arcs);
                 lane factor = quotient(splat(2), q.dot(q));
                 rotations doubled = q.scaled(factor);
                 lane xx = product_of(q.x, doubled.x);

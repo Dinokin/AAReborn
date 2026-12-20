@@ -73,6 +73,20 @@ internal sealed partial class EncounterVoiceTable
 
     internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)
     {
+        List<Entry> matches = Candidates(voiceKindCode, context, played);
+
+        if (matches.Count == 0)
+            return null;
+
+        // 49AE40 avoids the current expanded record if another candidate is available.
+        if (matches.Count > 1 && previousVoiceEntry is { SourceRecord: >= 0 })
+            matches.RemoveAll(entry => entry.SourceRecord == previousVoiceEntry.SourceRecord);
+
+        return matches[(int)((uint)draw() % (uint)matches.Count)];
+    }
+
+    internal List<Entry> Candidates(int voiceKindCode, Context context, ISet<int> played)
+    {
         var matches = new List<Entry>();
         SelectionTier highestTier = SelectionTier.Ineligible;
 
@@ -92,14 +106,7 @@ internal sealed partial class EncounterVoiceTable
             matches.Add(entry);
         }
 
-        if (matches.Count == 0)
-            return null;
-
-        // 49AE40 avoids the current expanded record if another candidate is available.
-        if (matches.Count > 1 && previousVoiceEntry is { SourceRecord: >= 0 })
-            matches.RemoveAll(entry => entry.SourceRecord == previousVoiceEntry.SourceRecord);
-
-        return matches[(int)((uint)draw() % (uint)matches.Count)];
+        return matches;
     }
 
     internal static bool CanInterrupt(Entry nextVoice, Entry currentVoice) => nextVoice.Priority > currentVoice.Priority || (nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt);

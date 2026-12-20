@@ -61,6 +61,6 @@ public partial class EncounterScreen
         }
 
         if (_encounterAi is not null && !Session.Finishing)
-            _speed = ai.PlaybackSpeed(now, _speed, Session.HasViolentInitiator);
+            _clock.Speed = ai.PlaybackSpeed(now, _clock.Speed, Session.HasViolentInitiator);
     }
 }

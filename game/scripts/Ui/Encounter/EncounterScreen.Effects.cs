@@ -65,7 +65,7 @@ public partial class EncounterScreen
         {
             _outsideFinishCovered = true;
             _motion.StartOutsideFinish(_outsideFinishAlternateSlot, Session.PlaybackRoles);
-            _elapsed = 0;
+            _clock.Elapsed = 0;
         }
 
         List<OriginalEncounterCatalog.LiquidShot> shots = _liquidEmitter.Definition.Shots;
@@ -108,23 +108,27 @@ public partial class EncounterScreen
         Node3D targetModel = _liquidTarget.GetNode<Node3D>("CharacterModel");
         var viewport = (SubViewport)_camera.GetViewport();
         Vector2 localMouse = GetLocalMousePosition() / Size * viewport.Size;
-        Vector3 direction = _camera.ProjectRayNormal(localMouse);
-        var forward = Basis.LookingAt(direction, Vector3.Up, true);
         OriginalEncounterCatalog.LiquidEmitterDefinition definition = emitter.Definition;
-        float yaw = definition.Yaw + (Random.Shared.NextSingle() * 2 - 1) * definition.YawRandom;
-        float elevation = definition.Elevation + shot.Elevation + (Random.Shared.NextSingle() * 2 - 1) * definition.ElevationRandom;
-        float roll = (Random.Shared.NextSingle() * 2 - 1) * definition.RollRandom;
-        float pitchRadians = Mathf.DegToRad(-elevation);
-        float yawRadians = Mathf.DegToRad(yaw);
-        float rollRadians = Mathf.DegToRad(roll);
-        var angles = new Vector3(pitchRadians, yawRadians, rollRadians);
-        Basis basis = forward * Basis.FromEuler(angles);
-        Vector3 position = _camera.GlobalTransform * definition.Origin;
-        var launch = new Transform3D(basis, position);
-        Transform3D local = targetModel.GlobalTransform.AffineInverse() * launch;
-        Vector3 velocity = basis.Z * shot.Speed;
-        LiquidAsset asset = emitter.Assets[Random.Shared.Next(emitter.Assets.Length)];
-        var effect = CharacterLiquidEffect.Launch(new CharacterLiquidEffect.State(asset.Mesh, asset.Physics, emitter.Condom), targetModel, _liquidMember.Liquid, new CharacterLiquidEffect.Shot(local, velocity, definition, OnLiquidHit));
+
+        var launch = new NativePlayback.Launch
+        {
+            Camera = _camera.GlobalTransform,
+            Target = targetModel.GlobalTransform,
+            Origin = definition.Origin,
+            Direction = _camera.ProjectRayNormal(localMouse),
+            Yaw = definition.Yaw,
+            YawRange = definition.YawRandom,
+            Elevation = definition.Elevation,
+            Offset = shot.Elevation,
+            ElevationRange = definition.ElevationRandom,
+            RollRange = definition.RollRandom,
+            Speed = shot.Speed,
+            Count = emitter.Assets.Length
+        };
+
+        launch.Prepare();
+        LiquidAsset asset = emitter.Assets[launch.Asset];
+        var effect = CharacterLiquidEffect.Launch(new CharacterLiquidEffect.State(asset.Mesh, asset.Physics, emitter.Condom), targetModel, _liquidMember.Liquid, new CharacterLiquidEffect.Shot(launch.Local, launch.Velocity, definition, OnLiquidHit));
         targetModel.GetNode<Node3D>(CharacterLiquidState.EffectsName).AddChild(effect);
     }
 

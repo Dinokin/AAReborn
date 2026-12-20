@@ -201,9 +201,46 @@ public partial class CampusRoomView : Control
         if (_roomArt.ContainsKey(key) || !Rooms.TryGetValue(roomId, out Room? room))
             return null;
 
+        Dictionary<string, bool> cachedBackdrops = CachedBackdrops(room.Backdrops, evening);
+        bool readNavigation = !CampusRooms.HasNavigation(roomId);
+
+        return () => ReadPreparedRoomArt(key, new RoomRead(room.Backdrops, room, readNavigation), cachedBackdrops);
+    }
+
+    internal Task<PreparedRoomArt?>? PrepareEncounterBackdrop(int roomId, bool evening, CancellationToken cancellation)
+    {
+        Backdrop[] layers;
+
+        try
+        {
+            layers = Rooms.TryGetValue(roomId, out Room? room) ? room.Backdrops : ReadPrivateBackdrops(roomId).ToArray();
+        }
+        catch (Exception error) when (IsRoomAssetError(error) || error is UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        Dictionary<string, bool> cached = CachedBackdrops(layers, evening);
+
+        foreach (Backdrop layer in layers)
+        {
+            if (evening && cached.TryGetValue("U_" + layer.File, out bool available) && available)
+                continue;
+
+            if (!cached.ContainsKey(layer.File) || (evening && !cached.ContainsKey("U_" + layer.File)))
+                return Assets.Instance.PrepareInBackground(ReadLayers, cancellation);
+        }
+
+        return null;
+
+        PreparedRoomArt? ReadLayers(CancellationToken stop) => ReadPreparedRoomArt(new RoomArtKey(roomId, evening), new RoomRead(layers, null, false), cached, stop);
+    }
+
+    private Dictionary<string, bool> CachedBackdrops(Backdrop[] layers, bool evening)
+    {
         var cachedBackdrops = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (Backdrop backdrop in room.Backdrops)
+        foreach (Backdrop backdrop in layers)
         {
             CaptureBackdrop(backdrop.File);
 
@@ -211,9 +248,7 @@ public partial class CampusRoomView : Control
                 CaptureBackdrop("U_" + backdrop.File);
         }
 
-        bool readNavigation = !CampusRooms.HasNavigation(roomId);
-
-        return () => ReadPreparedRoomArt(key, room, cachedBackdrops, readNavigation);
+        return cachedBackdrops;
 
         void CaptureBackdrop(string file)
         {
@@ -222,15 +257,17 @@ public partial class CampusRoomView : Control
         }
     }
 
-    private static PreparedRoomArt? ReadPreparedRoomArt(RoomArtKey key, Room room, Dictionary<string, bool> cachedBackdrops, bool readNavigation)
+    private static PreparedRoomArt? ReadPreparedRoomArt(RoomArtKey key, RoomRead request, Dictionary<string, bool> cachedBackdrops, CancellationToken cancellation = default)
     {
         var images = new Dictionary<string, Image?>(StringComparer.OrdinalIgnoreCase);
         PreparedRoomArt? prepared = null;
 
         try
         {
-            foreach (Backdrop backdrop in room.Backdrops)
+            foreach (Backdrop backdrop in request.Layers)
             {
+                cancellation.ThrowIfCancellationRequested();
+
                 if (key.Evening && ReadBackdrop("U_" + backdrop.File))
                     continue;
 
@@ -238,8 +275,11 @@ public partial class CampusRoomView : Control
                     return prepared = new PreparedRoomArt(key, images, null, null);
             }
 
+            if (request.Geometry is not { } room)
+                return prepared = new PreparedRoomArt(key, images, null, null);
+
             XxModel? model = ReadRoomModel(room, key.Evening);
-            CampusRoomNavigation? navigation = readNavigation ? ReadNavigation(room) : null;
+            CampusRoomNavigation? navigation = request.Navigation ? ReadNavigation(room) : null;
 
             return prepared = new PreparedRoomArt(key, images, model, navigation);
         }
@@ -269,6 +309,21 @@ public partial class CampusRoomView : Control
         }
     }
 
+    internal void CacheBackdropImages(PreparedRoomArt prepared)
+    {
+        foreach ((string file, Image? image) in prepared.Backdrops)
+        {
+            var textureKey = $"{Artwork}/{file}";
+
+            if (_backdropTextures.ContainsKey(textureKey))
+                continue;
+
+            ImageTexture? texture = image is null ? null : Assets.CreateTexture(image, file);
+
+            _backdropTextures.Add(textureKey, texture);
+        }
+    }
+
     internal void CachePreparedRoomArt(PreparedRoomArt? prepared)
     {
         if (prepared is null)
@@ -284,17 +339,7 @@ public partial class CampusRoomView : Control
 
             try
             {
-                foreach ((string file, Image? image) in prepared.Backdrops)
-                {
-                    var textureKey = $"{Artwork}/{file}";
-
-                    if (_backdropTextures.ContainsKey(textureKey))
-                        continue;
-
-                    ImageTexture? texture = image is null ? null : Assets.CreateTexture(image, file);
-
-                    _backdropTextures.Add(textureKey, texture);
-                }
+                CacheBackdropImages(prepared);
 
                 if (prepared.Navigation is { } navigation)
                     CampusRooms.InstallNavigation(key.RoomId, navigation);
@@ -656,10 +701,7 @@ public partial class CampusRoomView : Control
 
         return projection == default ? new RoomFrame(overlay, artwork.X) : new RoomFrame(ToCanvas(projection), artwork.X, overlay);
 
-        Rect2 ToCanvas(Rect2 bounds)
-        {
-            return new Rect2(bounds.Position * scale - artwork / 2, bounds.Size * scale);
-        }
+        Rect2 ToCanvas(Rect2 bounds) => new(bounds.Position * scale - artwork / 2, bounds.Size * scale);
     }
 
     private static Rect2 BundledProjection(ReadOnlySpan<char> file)
@@ -670,28 +712,28 @@ public partial class CampusRoomView : Control
         // Camera bounds in bundled pixels, weighted toward landmarks near walking anchors and shared across lighting variants.
         return file switch
         {
-            "MP00_00.bmp" => new(320, -2.4f, 2421.4f, 1332.6f),
-            "MP01_00.bmp" => new(354, 0, 2384, 1328),
-            "MP02_00.bmp" => new(298.8f, -0.3f, 2403.7f, 1336.2f),
-            "MP03_00.bmp" => new(383, 91, 2315, 1233),
-            "MP04_00.bmp" => new(175.5f, 2.3f, 2433, 1348.2f),
-            "MP05_00.bmp" => new(328.9f, -0.6f, 2338.4f, 1341.7f),
-            "MP06_00.bmp" => new(335.9f, 0.7f, 2387.7f, 1343.8f),
-            "MP08_00.bmp" => new(328.5f, -0.9f, 2442.1f, 1349),
-            "MP09_00.bmp" => new(407, 80.6f, 2257.3f, 1255.1f),
-            "MP10_00.bmp" => new(360.3f, 6.2f, 2447.1f, 1340.7f),
-            "MP11_00.bmp" => new(363, -0.3f, 2401.7f, 1340.7f),
-            "MP13_00.bmp" => new(266.1f, -5.9f, 2450, 1353.2f),
-            "MP15_00.bmp" => new(292.9f, 7.9f, 2439.4f, 1339.8f),
-            "MP16_00.bmp" => new(322.3f, 21.7f, 2382.2f, 1313),
-            "MP21_00.bmp" => new(286, -6.4f, 2401.6f, 1345.8f),
-            "MP23_00.bmp" => new(353.5f, 0.4f, 2362.9f, 1339.4f),
-            "MP27_00.bmp" => new(286.9f, -1.6f, 2420.2f, 1348.8f),
-            "MP28_00.bmp" => new(161.6f, 7, 2445.6f, 1346.5f),
-            "MP30_00.bmp" => new(274.7f, -12.1f, 2346.5f, 1350.9f),
-            "MP32_00.bmp" => new(290.7f, 13.2f, 2486, 1350.8f),
-            "MP38_00.bmp" => new(372.9f, 0, 2355.8f, 1347.5f),
-            "MP39_00.bmp" => new(383.4f, 13.7f, 2402.6f, 1334.6f),
+            "MP00_00.bmp" => new Rect2(320, -2.4f, 2421.4f, 1332.6f),
+            "MP01_00.bmp" => new Rect2(354, 0, 2384, 1328),
+            "MP02_00.bmp" => new Rect2(298.8f, -0.3f, 2403.7f, 1336.2f),
+            "MP03_00.bmp" => new Rect2(383, 91, 2315, 1233),
+            "MP04_00.bmp" => new Rect2(175.5f, 2.3f, 2433, 1348.2f),
+            "MP05_00.bmp" => new Rect2(328.9f, -0.6f, 2338.4f, 1341.7f),
+            "MP06_00.bmp" => new Rect2(335.9f, 0.7f, 2387.7f, 1343.8f),
+            "MP08_00.bmp" => new Rect2(328.5f, -0.9f, 2442.1f, 1349),
+            "MP09_00.bmp" => new Rect2(407, 80.6f, 2257.3f, 1255.1f),
+            "MP10_00.bmp" => new Rect2(360.3f, 6.2f, 2447.1f, 1340.7f),
+            "MP11_00.bmp" => new Rect2(363, -0.3f, 2401.7f, 1340.7f),
+            "MP13_00.bmp" => new Rect2(266.1f, -5.9f, 2450, 1353.2f),
+            "MP15_00.bmp" => new Rect2(292.9f, 7.9f, 2439.4f, 1339.8f),
+            "MP16_00.bmp" => new Rect2(322.3f, 21.7f, 2382.2f, 1313),
+            "MP21_00.bmp" => new Rect2(286, -6.4f, 2401.6f, 1345.8f),
+            "MP23_00.bmp" => new Rect2(353.5f, 0.4f, 2362.9f, 1339.4f),
+            "MP27_00.bmp" => new Rect2(286.9f, -1.6f, 2420.2f, 1348.8f),
+            "MP28_00.bmp" => new Rect2(161.6f, 7, 2445.6f, 1346.5f),
+            "MP30_00.bmp" => new Rect2(274.7f, -12.1f, 2346.5f, 1350.9f),
+            "MP32_00.bmp" => new Rect2(290.7f, 13.2f, 2486, 1350.8f),
+            "MP38_00.bmp" => new Rect2(372.9f, 0, 2355.8f, 1347.5f),
+            "MP39_00.bmp" => new Rect2(383.4f, 13.7f, 2402.6f, 1334.6f),
             _ => default
         };
     }
@@ -932,6 +974,8 @@ public partial class CampusRoomView : Control
         }
     }
 
+    private readonly record struct RoomRead(Backdrop[] Layers, Room? Geometry, bool Navigation);
+
     private readonly record struct RoomFrame(Rect2 Source, float Width, Rect2? OverlaySource = null)
     {
         // Keep the vertical FOV and fit the horizontal projection independently of the background.
@@ -985,7 +1029,7 @@ public partial class CampusRoomView : Control
             if (!rooms.TryGetValue(roomId, out Room? room))
                 return null;
 
-            PreparedRoomArt? prepared = ReadPreparedRoomArt(new RoomArtKey(roomId, evening), room, [], true);
+            PreparedRoomArt? prepared = ReadPreparedRoomArt(new RoomArtKey(roomId, evening), new RoomRead(room.Backdrops, room, true), []);
 
             if (prepared is null)
                 return null;

@@ -48,7 +48,7 @@ internal sealed class CreatorModelTargets
                 return new CreatorRuleTarget(_rig.Skeleton, joint, joint, offset);
 
             if (_baked is not null && _baked.Frames.TryGetValue(name, out Transform3D bakedBone))
-                return new CreatorRuleTarget(_baked.Attachment, -1, -1, bakedBone * offset);
+                return new CreatorRuleTarget(_baked.Attachment, -1, -1, NativeAnimation.Compose(bakedBone, offset));
 
             return null;
         }
@@ -200,15 +200,11 @@ internal sealed record CreatorRuleTarget(Node3D Anchor, int Joint, int AxesJoint
             return true;
 
         _appliedDelta = delta;
-        AauSrt baseline = Adjustment.Baseline;
-        Vector3 translation = delta.Translation * Adjustment.Factors.Translation;
-        var effective = new AauSrt(baseline.Scale + delta.Scale * Adjustment.Factors.Scale, baseline.Rotation + delta.Rotation, baseline.Translation + translation);
-        Transform3D modifier = effective.Transform(frame);
-        binding?.Update(modifier);
-        figure?.Update(modifier);
-
-        if (!frame)
-            _bindTranslation = Offset.Basis * translation;
+        var input = new NativeAnimation.SliderPreview(Adjustment.Baseline, Adjustment.Factors, delta, Offset.Basis) { Frame = frame ? 1 : 0 };
+        NativeAnimation.SliderResult result = NativeAnimation.PreviewSlider(input);
+        binding?.Update(result.Modifier);
+        figure?.Update(result.Modifier);
+        _bindTranslation = result.Translation;
 
         return true;
     }
@@ -236,7 +232,7 @@ internal sealed record CreatorRuleTarget(Node3D Anchor, int Joint, int AxesJoint
     internal Transform3D GetPose()
     {
         if (Anchor is not CharacterSkeleton skeleton)
-            return Anchor.GlobalTransform * Offset;
+            return NativeAnimation.Compose(Anchor.GlobalTransform, Offset);
 
         Transform3D jointPose = skeleton.GetBoneGlobalPose(Joint);
         Basis axes = AxesJoint == Joint ? jointPose.Basis : skeleton.GetBoneGlobalPose(AxesJoint).Basis;

@@ -95,7 +95,7 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pos
         std::vector<rig_mount> mounts;
         void publish();
 
-        void palette(Skin& skin, Transform3D* output);
+        const std::vector<Transform3D>& palette(Skin& skin, std::vector<Transform3D>& fallback);
         bool pick(MeshInstance3D& mesh, aa_ray& ray);
         bool attach(uint64_t instance);
         ~AACharacterRig() override;
@@ -112,7 +112,7 @@ namespace aa
         global = 6,
         rest = 7,
         global_rest = 8,
-        set_pose = 9,
+        hair_root = 9,
         set_global = 10,
         set_rest = 11,
         position = 12,
@@ -143,7 +143,20 @@ namespace aa
         parents = 54,
         chain = 55,
         joint_state = 57,
-        restore_poses = 58
+        restore_poses = 58,
+        offsets = 59,
+        rotate_joint = 60,
+        capture_limb = 61,
+        capture_joints = 62,
+        resolve_limb = 63,
+        reset_adjustment = 64,
+        slider_frame = 65,
+        slider_bind = 66,
+        stage_length = 67,
+        camera_focus = 69,
+        mount = 70,
+        encounter_focus = 71,
+        campus_frames = 72
     };
 
     struct joint_request

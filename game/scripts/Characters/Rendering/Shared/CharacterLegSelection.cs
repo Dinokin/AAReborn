@@ -1,4 +1,4 @@
-using AAReborn.Content.Original;
+﻿using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -13,9 +13,11 @@ internal sealed class CharacterLegSelection
     {
         // AA2Play 52FFD0 reads rows 12..16 into a five-by-six frame table.
         // 5415C0 selects a whole branch, including pantyhose skin companions.
+        Dictionary<string, XxFrame> frames = CharacterBodyVisibility.FirstFramesByName(root);
+
         foreach (OriginalLegSelection.Branch row in OriginalLegSelection.Read(male))
         {
-            if (Find(root, row.Name) is not { } branch)
+            if (!frames.TryGetValue(row.Name, out XxFrame? branch))
                 continue;
 
             var names = new HashSet<string>(StringComparer.Ordinal);
@@ -34,20 +36,6 @@ internal sealed class CharacterLegSelection
     }
 
     internal bool Controls(string name) => _controlledFrames.Contains(name);
-
-    private static XxFrame? Find(XxFrame frame, string name)
-    {
-        if (frame.Name == name)
-            return frame;
-
-        foreach (XxFrame childFrame in frame.Children)
-        {
-            if (Find(childFrame, name) is { } found)
-                return found;
-        }
-
-        return null;
-    }
 
     private static void Collect(XxFrame frame, HashSet<string> names)
     {

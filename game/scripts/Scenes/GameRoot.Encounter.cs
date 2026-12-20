@@ -29,7 +29,7 @@ public partial class GameRoot
         OpenEncounter([request]);
     }
 
-    private void OpenEncounter(IReadOnlyList<CampusEncounterRequest> requests)
+    private void OpenEncounter(IReadOnlyList<CampusEncounterRequest> requests, CharacterModel.PreparedEncounterModels? partner = null)
     {
         GameSession saves = GameSession.Instance;
 
@@ -72,7 +72,7 @@ public partial class GameRoot
 
                     break;
                 case { Mode: CampusEncounterMode.Interactive, Session: { } session, Actors: { } actors }:
-                    ShowEncounter(campus, new EncounterPresentation(session, actors, styles));
+                    ShowEncounter(campus, new EncounterPresentation(session, actors, styles), partner: partner);
 
                     break;
                 default:
@@ -81,7 +81,7 @@ public partial class GameRoot
         }
     }
 
-    private void ShowEncounter(CampusScreen campus, EncounterPresentation presentation, bool coveredByFade = false)
+    private void ShowEncounter(CampusScreen campus, EncounterPresentation presentation, bool coveredByFade = false, CharacterModel.PreparedEncounterModels? partner = null)
     {
         CampusEncounterSession session = presentation.Session;
         CampusEncounterRequest request = session.Request;
@@ -100,17 +100,58 @@ public partial class GameRoot
         int assetGeneration = assets.ClassCacheGeneration;
         CancellationTokenSource? preparationCancellation = null;
         EncounterMotion.PreparingPair? preparation = null;
+        Node? parked = null;
+        Task<EncounterScreen?>? viewport = null;
+        Task<CampusRoomView.PreparedRoomArt?>? backdropRead = null;
 
-        void LoadEncounter()
+        void CancelPreparation()
         {
-            EncounterMotion.PreparedPair? preparedModels = assets.ClassCacheGeneration == assetGeneration ? preparation?.ReadyModels() : null;
+            if (preparation is null)
+                return;
+
+            campus.TreeExiting -= CancelPreparation;
+            parked?.QueueFree();
+            parked = null;
+
+            if (viewport is { IsCompletedSuccessfully: true })
+                viewport.Result?.QueueFree();
+
+            viewport = null;
             preparation = null;
             preparationCancellation?.Cancel();
             preparationCancellation?.Dispose();
             preparationCancellation = null;
 
+            if (backdropRead is not null)
+            {
+                _ = backdropRead.ContinueWith(DisposeBackdrop, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                backdropRead = null;
+            }
+
+            static void DisposeBackdrop(Task<CampusRoomView.PreparedRoomArt?> read)
+            {
+                read.Result?.Dispose();
+            }
+        }
+
+        void LoadEncounter()
+        {
+            bool current = assets.ClassCacheGeneration == assetGeneration;
+            using CampusRoomView.PreparedRoomArt? room = current && backdropRead is { IsCompletedSuccessfully: true } ? backdropRead.Result : null;
+
+            if (room is not null)
+                backdropRead = null;
+
+            EncounterScreen? preparedViewport = viewport is { IsCompletedSuccessfully: true } ? viewport.Result : null;
+            viewport = null;
+
+            if (preparation is not null)
+                campus.ReleaseEncounterPlayer();
+
             if (!saves.Social.IsCurrentEncounter(session))
             {
+                CancelPreparation();
+                preparedViewport?.Free();
                 saves.Modules?.EndRenderedEncounter(session);
                 campus.EndEncounterWorld(request);
                 campus.EncounterFinished(request);
@@ -123,12 +164,18 @@ public partial class GameRoot
 
             try
             {
-                encounterBackdrop = campus.EncounterBackdrop(request);
-                screen = EncounterScreen.Build(actors, appearances, encounterBackdrop, new EncounterScreen.BuildContext(session, styles, campus.Period) { PreparedModels = preparedModels });
+                encounterBackdrop = campus.EncounterBackdrop(request, room);
+
+                // Let workers finish model and texture preparation during backdrop upload.
+                EncounterMotion.PreparedPair? preparedModels = current ? preparation?.ReadyModels() : null;
+                CancelPreparation();
+                screen = EncounterScreen.Build(actors, appearances, encounterBackdrop, new EncounterScreen.BuildContext(session, styles, campus.Period) { PreparedModels = preparedModels, PreparedViewport = preparedViewport });
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
+                CancelPreparation();
                 saves.Modules?.EndRenderedEncounter(session);
+                preparedViewport?.Free();
                 var encounterLoadWarning = $"Could not load the original encounter data. {error.Message}";
                 GD.PushWarning(encounterLoadWarning);
                 campus.EndEncounterWorld(request);
@@ -201,8 +248,10 @@ public partial class GameRoot
                 FadeTo(() =>
                 {
                     saves.CommitRenderedEncounterExit(screen.Session, true);
+                    screen.SetProcess(false);
+                    campus.StoreEncounterPlayer(screen.PlayerModels());
                     CloseScreen(true);
-                    campus.ShowEncounterEnding(screen.Session, appearance);
+                    campus.ShowEncounterEnding(screen.Session, appearance, screen.PartnerModelsForDialogue());
                 }, _cancelSound, revealDuration: EncounterRevealSeconds);
             };
 
@@ -246,7 +295,16 @@ public partial class GameRoot
             if (!_fade.Visible)
             {
                 preparationCancellation = new CancellationTokenSource();
-                preparation = EncounterMotion.PreparePair(assets, new CharacterModel.EncounterModelRequest(actors.Initiator, actors.Initiator.ActiveAauAppearance, appearances.Initiator.Outfit, (int)appearances.Initiator.Clothing), new CharacterModel.EncounterModelRequest(actors.Recipient, actors.Recipient.ActiveAauAppearance, appearances.Recipient.Outfit, (int)appearances.Recipient.Clothing), preparationCancellation.Token);
+
+                bool playerInitiates = request.InitiatorSeat == actors.PlayerSeat;
+                CharacterModel.EncounterModelRequest initiator = new CharacterModel.EncounterModelRequest(actors.Initiator, actors.Initiator.ActiveAauAppearance, appearances.Initiator.Outfit, (int)appearances.Initiator.Clothing).WithPartner(playerInitiates ? campus.EncounterPlayer : partner);
+                CharacterModel.EncounterModelRequest recipient = new CharacterModel.EncounterModelRequest(actors.Recipient, actors.Recipient.ActiveAauAppearance, appearances.Recipient.Outfit, (int)appearances.Recipient.Clothing).WithPartner(playerInitiates ? partner : campus.EncounterPlayer);
+                var intro = new EncounterMotion.IntroSetup(session.PlaybackRoles, request.UsesForcedIntro(actors.PlayerSeat));
+                preparation = EncounterMotion.PreparePair(initiator, recipient, intro, preparationCancellation.Token);
+                backdropRead = campus.PrepareEncounterBackdrop(request, preparationCancellation.Token);
+                parked = (playerInitiates ? recipient : initiator).Partner?.Rendered?.Park();
+                campus.TreeExiting += CancelPreparation;
+                viewport = EncounterScreen.PrepareViewportAsync(session, preparationCancellation.Token);
             }
 
             // DEVIATION: original 5ABE90 reveals the transferred pair in the private campus room before the encounter; now the same fade reveals the private backdrop in the encounter view. Reason: the private rooms are loaded by the shared encounter controller.

@@ -121,6 +121,11 @@ namespace
             return vminvq_u32(vreinterpretq_u32_f32(mask)) == UINT32_MAX;
         }
 
+        inline bool any_lane(lane mask)
+        {
+            return vmaxvq_u32(vreinterpretq_u32_f32(mask)) != 0;
+        }
+
         inline indices_lane update_index(indices_lane previous, unsigned index, lane mask)
         {
             return vbslq_s32(vreinterpretq_u32_f32(mask), vdupq_n_s32(index), previous);
@@ -238,6 +243,11 @@ namespace
         inline bool all_lanes(lane mask)
         {
             return _mm256_movemask_ps(mask) == (1 << width) - 1;
+        }
+
+        inline bool any_lane(lane mask)
+        {
+            return _mm256_movemask_ps(mask) != 0;
         }
 
         inline indices_lane update_index(indices_lane previous, unsigned index, lane mask)

@@ -39,10 +39,7 @@ public partial class CampusScreen
         {
             // Effort controls are later siblings; block free-time room hover
             // and clicks underneath this view while those controls stay live.
-            Name = "ScheduledPresentation",
-            MouseFilter = MouseFilterEnum.Stop,
-            Color = Assets.Instance.Appearance.Header.Darkened(.55f),
-            SelfModulate = new Color(1, 1, 1, ScheduledDimOpacity)
+            Name = "ScheduledPresentation", MouseFilter = MouseFilterEnum.Stop, Color = Assets.Instance.Appearance.Header.Darkened(.55f), SelfModulate = new Color(1, 1, 1, ScheduledDimOpacity)
         };
 
         AddChild(_scheduledPresentation);

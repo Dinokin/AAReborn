@@ -1,6 +1,7 @@
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using Godot;
+using static AAReborn.Characters.Rendering.Shared.NativeFace.AdjustmentMode;
 using static AAReborn.Formats.Original.Models.XaAppearance;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -55,28 +56,16 @@ internal readonly record struct CharacterFaceExpression(int Eyes, float EyeOpenn
 
 internal static class CharacterAppearanceMotion
 {
-    private const float PercentReciprocal = 0.01f;
-    private const float EyeWidthBase = 0.85f;
-    private const float EyeWidthRange = 0.25f;
-    private const float EyeHeightBase = 0.80f;
-    private const float EyeHeightRange = 0.20f;
-    private const float EyeDepthBase = 0.50f;
-    private const float EyeDepthRange = 0.55f;
     private const int MaximumOpenness = 9;
     private const int ChannelSampleCount = 10;
     private const int BrowExpressionsPerStyle = 7;
     internal const int BrowStyleKeySpan = BrowExpressionsPerStyle * ChannelSampleCount;
-    private const int FirstFixedBrowEyeExpression = 4;
-    private const int LastFixedBrowEyeExpression = 7;
 
     internal const string BrowBone = "A00_J_mayumaba";
 
-    private static readonly (int FirstKeyIndex, int Last, int CardFieldOffset, bool Move, bool Rotate, bool Scale)[] Adjustments =
-    [
-        (12, 10, OriginalCardFields.EyePosition, true, true, false), (16, 14, OriginalCardFields.EyeSpacing, true, true, false), (20, 18, OriginalCardFields.EyeAngle, false, true, false), (43, 41, OriginalCardFields.EyebrowAngle, false, true, false), (40, 38, OriginalCardFields.IrisWidth, false, false, true), (36, 34, OriginalCardFields.IrisHeight, false, false, true), (32, 30, OriginalCardFields.IrisPosition, true, false, false)
-    ];
+    private static readonly AdjustmentSource[] Adjustments = [new(12, 10, OriginalCardFields.EyePosition, Move | Rotate), new(16, 14, OriginalCardFields.EyeSpacing, Move | Rotate), new(20, 18, OriginalCardFields.EyeAngle, Rotate), new(43, 41, OriginalCardFields.EyebrowAngle, Rotate), new(40, 38, OriginalCardFields.IrisWidth, Scale), new(36, 34, OriginalCardFields.IrisHeight, Scale), new(32, 30, OriginalCardFields.IrisPosition, Move)];
 
-    public static FacePose ApplyFace(IEnumerable<XxFrame> frames, byte[]? expression, byte[]? edit, ReadOnlySpan<byte> card, CharacterFaceExpression? expressionState, float? eyeOpenness = null, float? mouthOpenness = null)
+    public static unsafe FacePose ApplyFace(IEnumerable<XxFrame> frames, byte[]? expression, byte[]? edit, ReadOnlySpan<byte> card, CharacterFaceExpression? expressionState, float? eyeOpenness = null, float? mouthOpenness = null)
     {
         var blink = new Dictionary<string, XxVertex[]>(StringComparer.Ordinal);
         Transform3D? closedBrow = null;
@@ -91,35 +80,21 @@ internal static class CharacterAppearanceMotion
         {
             Dictionary<string, Dictionary<int, BoneKey>> keys = ReadKeys(edit, byName.ContainsKey);
 
+            Span<NativeFace.Adjustment> changes = stackalloc NativeFace.Adjustment[Adjustments.Length];
+
             foreach ((string name, Dictionary<int, BoneKey> track) in keys)
             {
                 Transform3D local = byName[name].Transform;
 
-                foreach ((int FirstKeyIndex, int Last, int CardFieldOffset, bool Move, bool Rotate, bool Scale) adjustment in Adjustments)
+                var count = 0;
+
+                foreach (AdjustmentSource adjustment in Adjustments)
                 {
-                    if (!track.TryGetValue(adjustment.FirstKeyIndex, out BoneKey first) || !track.TryGetValue(adjustment.Last, out BoneKey last))
-                        continue;
-
-                    float blend = card[adjustment.CardFieldOffset] * PercentReciprocal;
-
-                    if (adjustment.Move)
-                        local.Origin = first.Position.Lerp(last.Position, blend);
-
-                    if (adjustment.Rotate)
-                    {
-                        Quaternion rotation = first.Rotation.Slerp(last.Rotation, blend).Normalized();
-                        var rotationBasis = new Basis(rotation);
-                        Vector3 scale = local.Basis.AxisLengths();
-                        local.Basis = rotationBasis * Basis.FromScale(scale);
-                    }
-
-                    if (adjustment.Scale)
-                    {
-                        Vector3 scale = first.Scale.Lerp(last.Scale, blend);
-                        local.Basis = WithScale(local.Basis, scale);
-                    }
+                    if (track.TryGetValue(adjustment.FirstKeyIndex, out BoneKey first) && track.TryGetValue(adjustment.Last, out BoneKey last))
+                        changes[count++] = new NativeFace.Adjustment(first, last, card[adjustment.CardFieldOffset], adjustment.Mode);
                 }
 
+                NativeFace.Adjust(ref local, changes[..count]);
                 locals[name] = local;
             }
         }
@@ -138,19 +113,7 @@ internal static class CharacterAppearanceMotion
 
                     if (browTracks.TryGetValue(BrowBone, out Dictionary<int, BoneKey>? track))
                     {
-                        float time;
-
-                        if (expressionState?.Eyes is >= FirstFixedBrowEyeExpression and <= LastFixedBrowEyeExpression)
-                        {
-                            float fixedEyeMaximum = expressionState?.EyeOpenness ?? MaximumOpenness;
-                            time = Math.Min(fixedEyeMaximum, CharacterFaceAnimation.OpennessCap);
-                        }
-                        else
-                        {
-                            float openness = eyeOpenness ?? MaximumOpenness;
-                            float eyeMaximum = expressionState?.EyeOpenness ?? MaximumOpenness;
-                            time = CharacterFaceAnimation.Coordinate(openness, eyeMaximum);
-                        }
+                        float time = NativeFace.Runtime->BrowTime(expressionState?.Eyes ?? 0, eyeOpenness ?? MaximumOpenness, expressionState?.EyeOpenness ?? MaximumOpenness);
 
                         if (SamplePosition(track, time) is { } open)
                         {
@@ -170,21 +133,13 @@ internal static class CharacterAppearanceMotion
             }
         }
 
-        float width = card[OriginalCardFields.EyeWidth] * PercentReciprocal;
-        float height = card[OriginalCardFields.EyeHeight] * PercentReciprocal;
-        float eyeScaleX = EyeWidthBase + width * EyeWidthRange;
-        float eyeScaleY = EyeHeightBase + height * EyeHeightRange;
-        float eyeScaleZ = EyeDepthBase + height * EyeDepthRange;
-        var eyeScaleFactors = new Vector3(eyeScaleX, eyeScaleY, eyeScaleZ);
-        var eyeScale = Basis.FromScale(eyeScaleFactors);
-
         foreach (string eye in new[] { "A00_J_meL2", "A00_J_meR2" })
         {
             if (!byName.TryGetValue(eye, out XxFrame? frame))
                 continue;
 
             Transform3D local = locals.GetValueOrDefault(eye, frame.Transform);
-            local.Basis *= eyeScale;
+            NativeFace.Runtime->ScaleEye(ref local, card[OriginalCardFields.EyeWidth], card[OriginalCardFields.EyeHeight]);
             locals[eye] = local;
         }
 
@@ -280,9 +235,7 @@ internal static class CharacterAppearanceMotion
                 continue;
 
             Transform3D local = byName[name].Transform;
-            float blend = lengthPercent * PercentReciprocal;
-            Vector3 scale = first.Scale.Lerp(last.Scale, blend);
-            local.Basis = WithScale(local.Basis, scale);
+            NativeFace.Adjust(ref local, [new NativeFace.Adjustment(first, last, lengthPercent, Scale)]);
             locals[name] = local;
         }
 
@@ -306,6 +259,10 @@ internal static class CharacterAppearanceMotion
     {
         Dictionary<MorphKey, CharacterFaceAnimation.MorphKey>? animationKeys = collect is null ? null : [];
 
+        const int inlineKeys = 128;
+        Span<NativeFace.AppearanceKey> scratch = stackalloc NativeFace.AppearanceKey[inlineKeys];
+        var appearance = new NativeFace.Appearance { Style = browStyle, Eyes = expressionState?.Eyes ?? 0, Mouth = expressionState?.Mouth ?? 0, Brow = expressionState?.Brow ?? 0, Restore = expressionState?.UseRestoredCardBrow == true ? 1 : 0, EyeOpening = eyeOpenness ?? MaximumOpenness, EyeLimit = expressionState?.EyeOpenness ?? MaximumOpenness, MouthOpening = mouthOpenness ?? 0, MouthLimit = expressionState?.MouthOpenness ?? MaximumOpenness, MouthMinimum = expressionState?.MouthMinimum ?? 0 };
+
         foreach (MorphTrack track in selectedTracks ?? ReadMorphTracks(reader))
         {
             var mode = (CharacterMorphMode)track.Mode;
@@ -314,14 +271,6 @@ internal static class CharacterAppearanceMotion
             Dictionary<string, MorphIndices> sets = track.Sets;
             string mesh = track.Mesh;
             string indexSetName = track.IndexSetName;
-
-            int neutral = mode switch
-            {
-                CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes => MaximumOpenness,
-                CharacterMorphMode.Mouth => 0,
-                CharacterMorphMode.Brows => browStyle * BrowStyleKeySpan + 9,
-                _ => -1
-            };
 
             if (collect is not null && mode is CharacterMorphMode.TimedMouth or CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes or CharacterMorphMode.Mouth or CharacterMorphMode.Brows && sets.TryGetValue(indexSetName, out MorphIndices collectedIndices))
             {
@@ -334,16 +283,7 @@ internal static class CharacterAppearanceMotion
 
                     if (!animationKeys!.TryGetValue(sourceKey, out CharacterFaceAnimation.MorphKey? animationKey))
                     {
-                        var positions = new Vector3[sourceKey.VertexCount];
-                        var normals = new Vector3[sourceKey.VertexCount];
-
-                        for (var k = 0; k < positions.Length; k++)
-                            positions[k] = ReadMorphVector(reader, sourceKey, k, false);
-
-                        for (var k = 0; k < normals.Length; k++)
-                            normals[k] = ReadMorphVector(reader, sourceKey, k, true);
-
-                        animationKey = new CharacterFaceAnimation.MorphKey(positions, normals);
+                        animationKey = new CharacterFaceAnimation.MorphKey(MorphVectors(reader, sourceKey, false).ToArray(), MorphVectors(reader, sourceKey, true).ToArray());
                         animationKeys.Add(sourceKey, animationKey);
                     }
 
@@ -357,43 +297,31 @@ internal static class CharacterAppearanceMotion
             if (!frames.TryGetValue(mesh, out XxFrame? meshFrame) || meshFrame.Surfaces.Length != 1)
                 continue;
 
-            float currentEyeOpenness = eyeOpenness ?? MaximumOpenness;
-            float maximumEyeOpenness = expressionState?.EyeOpenness ?? MaximumOpenness;
-            float eyes = CharacterFaceAnimation.Coordinate(currentEyeOpenness, maximumEyeOpenness);
-            float currentMouthOpenness = mouthOpenness ?? 0;
-            float maximumMouthOpenness = expressionState?.MouthOpenness ?? MaximumOpenness;
-            float minimumMouthOpenness = expressionState?.MouthMinimum ?? 0;
-            float mouth = CharacterFaceAnimation.Coordinate(currentMouthOpenness, maximumMouthOpenness, minimumMouthOpenness);
-
-            float time = expressionState is { } face
-                ? mode switch
-                {
-                    CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes => face.Eyes * ChannelSampleCount + eyes,
-                    CharacterMorphMode.Mouth => face.Mouth * ChannelSampleCount + mouth,
-                    CharacterMorphMode.Brows => browStyle * BrowStyleKeySpan + face.Brow * ChannelSampleCount + eyes,
-                    _ => neutral
-                }
-                : mode switch
-                {
-                    CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes => eyes,
-                    CharacterMorphMode.Mouth => mouth,
-                    CharacterMorphMode.Brows => browStyle * BrowStyleKeySpan + eyes,
-                    _ => neutral
-                };
-
-            if (neutral < 0 || Interval(time) is not { } interval || !sets.TryGetValue(indexSetName, out MorphIndices indices))
+            if (!sets.TryGetValue(indexSetName, out MorphIndices indices))
                 continue;
 
-            if (mode == CharacterMorphMode.Brows && interval.HasKeyPair && expressionState?.UseRestoredCardBrow == true)
-                interval = RestoredBrowInterval(eyes, interval.Blend) ?? interval;
+            if (references.Count > scratch.Length)
+                scratch = new NativeFace.AppearanceKey[references.Count];
 
-            MorphKey lower = interval.First;
-            MorphKey upper = interval.Last;
-            float fraction = interval.Blend;
+            var count = 0;
+
+            foreach ((int frame, string name) in references)
+                scratch[count++] = new NativeFace.AppearanceKey(frame, keys.ContainsKey(name) ? 1 : 0);
+
+            appearance.Mode = mode;
+            NativeFace.AppearanceSelection interval = NativeFace.SelectAppearance(scratch[..count], appearance);
+
+            if (interval.First < 0)
+                continue;
+
+            MorphKey lower = keys[references[interval.First]];
+            MorphKey upper = keys[references[interval.Last]];
             XxSurface surface = meshFrame.Surfaces[0];
 
-            if (blink is not null && mode is CharacterMorphMode.Eyes or CharacterMorphMode.AlternateEyes && ClosedKey() is { } closed)
+            if (blink is not null && interval.Closed >= 0)
             {
+                MorphKey closed = keys[references[interval.Closed]];
+
                 if (!blink.TryGetValue(mesh, out XxVertex[]? closedVertices))
                     blink[mesh] = closedVertices = (XxVertex[])surface.Vertices.Clone();
 
@@ -401,99 +329,15 @@ internal static class CharacterAppearanceMotion
             }
             else if (blink is not null && blink.TryGetValue(mesh, out XxVertex[]? vertices))
             {
-                Apply(vertices, lower, upper, fraction);
+                Apply(vertices, lower, upper, interval.Blend);
             }
 
-            Apply(surface.Vertices, lower, upper, fraction);
-
-            MorphKey? ClosedKey()
-            {
-                int closedIndex = (expressionState?.Eyes ?? 0) * ChannelSampleCount;
-
-                return (references.TryGetValue(closedIndex, out string? closedName) || references.TryGetValue(0, out closedName)) && keys.TryGetValue(closedName, out MorphKey closed) ? closed : null;
-            }
-
-            MorphInterval? Interval(float coordinate)
-            {
-                MorphKey first;
-                MorphKey last;
-                float blend = 0;
-                float expressionBlock = coordinate / ChannelSampleCount;
-                var expressionBlockIndex = (int)MathF.Floor(expressionBlock);
-                KeyValuePair<int, string>[] points = references.Where(pair => pair.Key / ChannelSampleCount == expressionBlockIndex).OrderBy(pair => pair.Key).ToArray();
-
-                if (points.Length == 0)
-                {
-                    if (!references.TryGetValue(neutral, out string? fallback) || !keys.TryGetValue(fallback, out first))
-                        return null;
-
-                    last = first;
-
-                    return new MorphInterval(first, last, blend);
-                }
-
-                for (var intervalIndex = 0; intervalIndex < points.Length - 1; intervalIndex++)
-                {
-                    if (coordinate >= points[intervalIndex].Key && coordinate <= points[intervalIndex + 1].Key && keys.TryGetValue(points[intervalIndex].Value, out first) && keys.TryGetValue(points[intervalIndex + 1].Value, out last))
-                    {
-                        blend = (coordinate - points[intervalIndex].Key) / (points[intervalIndex + 1].Key - points[intervalIndex].Key);
-
-                        return new MorphInterval(first, last, blend, true);
-                    }
-                }
-
-                if (!keys.TryGetValue(points[coordinate <= points[0].Key ? 0 : points.Length - 1].Value, out first))
-                    return null;
-
-                last = first;
-
-                return new MorphInterval(first, last, blend);
-            }
-
-            MorphInterval? RestoredBrowInterval(float openness, float blend)
-            {
-                // 524ACC reapplies the style to an already combined selector. If the XA has no pair, 5F28E0 retains the cover's brow vertices.
-                int restoredBrow = unchecked((byte)(2 * browStyle * BrowExpressionsPerStyle));
-                float coordinate = restoredBrow * ChannelSampleCount + openness;
-                KeyValuePair<int, string>[] points = references.OrderBy(pair => pair.Key).ToArray();
-
-                for (var index = 0; index < points.Length - 1; index++)
-                {
-                    KeyValuePair<int, string> first = points[index];
-                    KeyValuePair<int, string> last = points[index + 1];
-
-                    if (first.Key % ChannelSampleCount == 0 && first.Key <= coordinate && coordinate <= last.Key && keys.TryGetValue(first.Value, out MorphKey previousFirst) && keys.TryGetValue(last.Value, out MorphKey previousLast))
-                        return new MorphInterval(previousFirst, previousLast, blend, true);
-                }
-
-                return null;
-            }
+            Apply(surface.Vertices, lower, upper, interval.Blend);
 
             void Apply(XxVertex[] vertices, MorphKey first, MorphKey last, float blend)
             {
-                for (var mappingIndex = 0; mappingIndex < indices.Mesh.Length; mappingIndex++)
-                {
-                    int vertexIndex = indices.Mesh[mappingIndex];
-                    int morph = indices.Morph[mappingIndex];
-
-                    if (vertexIndex >= vertices.Length || morph >= first.VertexCount || morph >= last.VertexCount)
-                        continue;
-
-                    XxVertex vertex = vertices[vertexIndex];
-                    Vector3 firstPosition = ReadMorphVector(reader, first, morph, false);
-                    Vector3 lastPosition = ReadMorphVector(reader, last, morph, false);
-                    Vector3 position = firstPosition.Lerp(lastPosition, blend);
-                    Vector3 normal = vertex.Normal;
-
-                    if (surface.MorphNormals)
-                    {
-                        Vector3 firstNormal = ReadMorphVector(reader, first, morph, true);
-                        Vector3 lastNormal = ReadMorphVector(reader, last, morph, true);
-                        normal = firstNormal.Lerp(lastNormal, blend);
-                    }
-
-                    vertices[vertexIndex] = vertex with { Position = position, Normal = normal };
-                }
+                var map = new NativeFace.VertexMap(indices.Mesh, indices.Morph, surface.MorphNormals, blend);
+                NativeFace.WriteVertices(vertices, map, new NativeFace.MorphVectors(reader, first), new NativeFace.MorphVectors(reader, last));
             }
         }
     }
@@ -521,20 +365,9 @@ internal static class CharacterAppearanceMotion
         keys.Sort(static (left, right) => left.Frame.CompareTo(right.Frame));
     }
 
-    private static Basis WithScale(Basis basis, Vector3 targetScale)
-    {
-        Vector3 currentScale = basis.AxisLengths();
-
-        float xScaleRatio = currentScale.X == 0 ? 0 : targetScale.X / currentScale.X;
-        float yScaleRatio = currentScale.Y == 0 ? 0 : targetScale.Y / currentScale.Y;
-        float zScaleRatio = currentScale.Z == 0 ? 0 : targetScale.Z / currentScale.Z;
-        var scale = new Vector3(xScaleRatio, yScaleRatio, zScaleRatio);
-
-        return basis * Basis.FromScale(scale);
-    }
+    private readonly record struct AdjustmentSource(int FirstKeyIndex, int Last, int CardFieldOffset, NativeFace.AdjustmentMode Mode);
 
     internal sealed record FacePose(Dictionary<string, Transform3D> Pose, Dictionary<string, XxVertex[]> Blink, Transform3D? ClosedBrow);
-    private readonly record struct MorphInterval(MorphKey First, MorphKey Last, float Blend, bool HasKeyPair = false);
 
     internal sealed class BoneAnimation
     {
@@ -571,10 +404,7 @@ internal static class CharacterAppearanceMotion
             }
         }
 
-        internal int Index(string name)
-        {
-            return Array.IndexOf(_names, name);
-        }
+        internal int Index(string name) => Array.IndexOf(_names, name);
 
         internal ReadOnlySpan<Transform3D> Sample(float coordinate)
         {

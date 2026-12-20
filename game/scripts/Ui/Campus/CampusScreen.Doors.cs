@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
@@ -73,11 +74,11 @@ public partial class CampusScreen
         OpenConversation(trip.Follower, initialReply: new CampusConversation.DoorReply(trip.Outcome, request));
     }
 
-    private void BeginSpecialDoorEncounter(CampusEncounterRequest request)
+    private void BeginSpecialDoorEncounter(CampusEncounterRequest request, CharacterModel.PreparedEncounterModels? partner = null)
     {
         _playerActivity = true;
         _specialDoorEncounter = request;
-        RequestEncounters([request]);
+        RequestEncounters([request], partner);
 
         if (_worldEncounter != request)
             EncounterFinished(request);

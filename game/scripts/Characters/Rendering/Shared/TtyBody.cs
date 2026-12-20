@@ -21,8 +21,7 @@ internal sealed partial class TtyBody : Node
     private static readonly string[] ChestBones = ["a01_J_MuneL_01", "a01_J_MuneL_02", "a01_J_ChikuL_01", "a01_J_ChikuL_02", "a01_J_MuneR_01", "a01_J_MuneR_02", "a01_J_ChikuR_01", "a01_J_ChikuR_02"];
     private readonly List<Chain> _chains = [];
     private Parameters _animated;
-    private int _chestKey;
-    private float _chestWeight;
+    private ChestPresets? _chestPresets;
     private CharacterSkeleton _rig = null!;
     private bool _running = true;
 
@@ -92,6 +91,17 @@ internal sealed partial class TtyBody : Node
         Runtime?.Change(Part.Body, enabled ? ActionKind.Run : ActionKind.Suspend);
     }
 
+    internal void AdoptFit(TtyBody source)
+    {
+        _chains.Clear();
+        _chains.AddRange(source._chains);
+        _chestPresets = source._chestPresets;
+        _animated = source._animated;
+
+        if (Runtime is not null)
+            Bind();
+    }
+
     internal void Refit()
     {
         Runtime?.Change(Part.Body, ActionKind.Reset);
@@ -106,7 +116,7 @@ internal sealed partial class TtyBody : Node
     internal void Configure(CharacterSkeleton rig, Chest chest, Dictionary<string, Transform3D> rest, byte[]? glutes)
     {
         _rig = rig;
-        _chestKey = -1;
+        _chestPresets = null;
         _chains.Clear();
         _chains.EnsureCapacity(SideCount * (ChestChains + GluteChains));
 
@@ -209,22 +219,12 @@ internal sealed partial class TtyBody : Node
 
     private void AddChest(TtyPreset preset, Chest chest)
     {
-        const int presetsPerFigure = 5;
-        const int baselineStart = 1;
-        const int sizeStart = 3;
-        const int midpoint = 50;
-        const int banksPerFigure = 2;
-        int bank = chest.Clothed ? 1 : 0;
-        int size = Math.Min(chest.Size, midpoint * 2);
-        int half = size > midpoint ? 1 : 0;
-        int lowerId = sizeStart + half + presetsPerFigure * (bank + banksPerFigure * chest.Figure);
+        ChestPresets selected = SelectPresets(chest.Figure, chest.Size, chest.Clothed);
 
-        if (!preset.Presets.TryGetValue(baselineStart + presetsPerFigure * bank, out Preset? baseline) || !preset.Presets.TryGetValue(lowerId, out Preset? lower) || !preset.Presets.TryGetValue(lowerId + 1, out Preset? upper))
+        if (!preset.Presets.TryGetValue(selected.Baseline, out Preset? baseline) || !preset.Presets.TryGetValue(selected.Lower, out Preset? lower) || !preset.Presets.TryGetValue(selected.Upper, out Preset? upper))
             return;
 
-        const int keysPerFigure = 3;
-        _chestKey = chest.Figure * keysPerFigure + half;
-        _chestWeight = (float)(size - half * midpoint) / midpoint;
+        _chestPresets = selected;
 
         for (var side = 0; side < SideCount; side++)
         {
@@ -241,7 +241,7 @@ internal sealed partial class TtyBody : Node
 
                 Group group = baseline.Groups[index];
                 var chain = new Chain(bone, group, baseline.PerChain ? _chains.Count : first);
-                chain.Blend(lower.Groups[index], upper.Groups[index], _chestWeight);
+                chain.Blend(lower.Groups[index], upper.Groups[index], selected.Weight);
 
                 if (!chest.Clothed)
                     chest.Fit.Configure(chain.Spring, index);
@@ -275,12 +275,12 @@ internal sealed partial class TtyBody : Node
 
     private void BindChestAnimation()
     {
-        if (_chestKey < 0)
+        if (_chestPresets is not { } selected)
             return;
 
-        string lower = ChestSuffixes[_chestKey];
-        string upper = ChestSuffixes[_chestKey + 1];
-        var input = new ChestBinding { Weight = _chestWeight };
+        string lower = ChestSuffixes[selected.Key];
+        string upper = ChestSuffixes[selected.Key + 1];
+        var input = new ChestBinding { Weight = selected.Weight };
 
         for (var side = 0; side < SideCount; side++)
         {
@@ -377,16 +377,17 @@ internal sealed partial class TtyBody : Node
             group.Parameters.AsSpan().CopyTo(Spring);
         }
 
-        internal void Blend(Group lower, Group upper, float blend)
+        internal unsafe void Blend(Group lower, Group upper, float blend)
         {
-            for (var index = 0; index < GroupValueCount; index++)
-                Spring[index] = Mathf.Lerp(lower.Parameters[index], upper.Parameters[index], blend);
+            fixed (Chain* chain = &this)
+            {
+                fixed (float* first = lower.Parameters, last = upper.Parameters)
+                {
+                    BlendSpring(chain, Endpoint(lower, first), Endpoint(upper, last), blend);
+                }
+            }
 
-            Translation = Mathf.Lerp(lower.Translation, upper.Translation, blend);
-            Upward = Mathf.Lerp(lower.UpwardTranslation, upper.UpwardTranslation, blend);
-            Rotation = Mathf.Lerp(lower.Rotation, upper.Rotation, blend);
-            Correction = lower.CorrectRotation ? Mathf.Lerp(lower.CorrectionGain, upper.CorrectionGain, blend) : 0;
-            SuppressPositive = lower.SuppressPositiveCorrection ? (byte)1 : (byte)0;
+            static SpringEndpoint Endpoint(Group group, float* parameters) => new((nint)parameters, group.Translation, group.UpwardTranslation, group.Rotation) { Correction = group.CorrectionGain, Correct = group.CorrectRotation ? 1 : 0, Suppress = group.SuppressPositiveCorrection ? 1 : 0 };
         }
     }
 }

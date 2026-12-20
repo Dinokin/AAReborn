@@ -13,6 +13,7 @@ namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
+    private const int MaxPreparedActions = 3;
     private const int VoicePreClimaxPhase = 0;
     private const int VoiceClimaxPhase = 1;
     private const int VoiceRecoveryStartPhase = 3;
@@ -92,14 +93,14 @@ public partial class EncounterScreen
                 continue;
 
             // Motion-boundary requests below handle slow speech and speed changes.
-            bool canRefreshActionVoice = _style is { Category: < (int)EncounterStyleCategory.CaressClimax } && _speed >= EncounterVoiceTable.MinimumMediumSpeed;
+            bool canRefreshActionVoice = _style is { Category: < (int)EncounterStyleCategory.CaressClimax } && _clock.Speed >= EncounterVoiceTable.MinimumMediumSpeed;
 
             if (canRefreshActionVoice && (!speaker.Player.Playing || speaker.Current is { Loop: true }))
             {
                 CampusEncounterSession.PreferenceMatches matches = Session.CurrentPreferenceMatches;
                 bool preferred = (speaker.Initiator ? matches.Initiator : matches.Recipient) > 0;
                 // 0x49574E includes the default speed in the preference voice range.
-                bool playedPreferencePair = preferred && _speed <= EncounterVoiceTable.MaximumMediumSpeed && speaker.Current?.Kind != (int)EncounterVoiceKind.Preference && PlayEncounterPreference(speaker);
+                bool playedPreferencePair = preferred && _clock.Speed <= EncounterVoiceTable.MaximumMediumSpeed && speaker.Current?.Kind != (int)EncounterVoiceKind.Preference && PlayEncounterPreference(speaker);
 
                 if (!playedPreferencePair)
                     PlayEncounterVoice(speaker, (int)EncounterVoiceKind.Action);
@@ -157,8 +158,8 @@ public partial class EncounterScreen
 
         foreach (EncounterSpeaker speaker in _encounterSpeakers)
         {
-            bool changedSpeed = speaker.Current is { Speed: >= 0 } currentVoice && currentVoice.Speed != EncounterVoiceTable.SpeedClass(_speed);
-            bool slow = _speed < EncounterVoiceTable.MinimumMediumSpeed;
+            bool changedSpeed = speaker.Current is { Speed: >= 0 } currentVoice && currentVoice.Speed != EncounterVoiceTable.SpeedClass(_clock.Speed);
+            bool slow = _clock.Speed < EncounterVoiceTable.MinimumMediumSpeed;
 
             if (slow || changedSpeed)
             {
@@ -290,6 +291,11 @@ public partial class EncounterScreen
         foreach (EncounterSpeaker speaker in _encounterSpeakers)
         {
             DiscardQueuedEncounterVoices(speaker);
+
+            foreach (QueuedDialogueVoice pending in speaker.Actions.Values)
+                pending.Discard();
+
+            speaker.Actions.Clear();
             StopEncounterVoice(speaker);
         }
 
@@ -340,10 +346,15 @@ public partial class EncounterScreen
 
     private void PlayEncounterEntry(EncounterSpeaker speaker, EncounterVoiceTable.Entry voiceEntry, PreparedDialogueVoice? prepared = null)
     {
+        bool replay = prepared is null && speaker.Mouth is not null && speaker.Current is { } previous && previous.Stem == voiceEntry.Stem && previous.Loop == voiceEntry.Loop;
+
+        if (!replay && prepared is null && speaker.Actions.Remove(voiceEntry.Stem, out QueuedDialogueVoice? pending))
+            prepared = pending.TakeIfReady();
+
         // 49B260 keeps the selection even when the audio resource is unavailable.
         speaker.Current = voiceEntry;
         speaker.Played.Add(voiceEntry.SourceRecord);
-        AudioStream? stream = prepared?.Stream;
+        AudioStream? stream = replay ? speaker.Player.Stream : prepared?.Stream;
 
         // Unvoiced personalities can request the same breathing clip on every frame.
         if (stream is null && speaker.MissingClips?.Contains(voiceEntry.Stem) != true)
@@ -363,15 +374,20 @@ public partial class EncounterScreen
             return;
         }
 
-        string voiceMemberName = stream.ResourceName;
+        string voiceMemberName = replay ? speaker.VoiceName : stream.ResourceName;
 
-        if (voiceEntry.Loop)
+        if (voiceEntry.Loop && !replay)
         {
             stream = LoopEncounterStream(stream, "Unsupported encounter voice stream.");
             prepared?.Stream.Dispose();
         }
 
-        speaker.Mouth = prepared?.Mouth ?? new VoiceMouth(stream);
+        if (replay)
+            speaker.Mouth!.Reset();
+        else
+            speaker.Mouth = prepared?.Mouth ?? new VoiceMouth(stream);
+
+        speaker.VoiceName = voiceMemberName;
         SelectEncounterVoiceFace(speaker, voiceEntry);
         speaker.Player.Stream = stream;
         AudioStreamPlayer player = speaker.Player;
@@ -379,8 +395,56 @@ public partial class EncounterScreen
         ApplyEncounterVoiceVolume(speaker);
         speaker.Player.Play();
 
+        if (voiceEntry.Kind is (int)EncounterVoiceKind.Insertion or (int)EncounterVoiceKind.Action)
+            PrepareActionVoices(speaker);
+
         if (GameSettings.Instance.SubtitlesEnabled)
             _subtitles.Begin(player, Assets.Instance.Subtitles.Find(voiceMemberName), $"{speaker.Member.Family} {speaker.Member.Given}".Trim(), voiceEntry.Loop);
+    }
+
+    private void PrepareActionVoices(EncounterSpeaker speaker)
+    {
+        if (_encounterVoices is null || !Assets.Instance.CanPrepareVoices)
+            return;
+
+        // Prepare alternatives during playback. Selection and its random draw still happen at dispatch.
+        EncounterVoiceTable.Context context = EncounterVoiceContext(speaker, EncounterVoiceCondition.None);
+
+        List<EncounterVoiceTable.Entry> candidates = _encounterVoices.Candidates((int)EncounterVoiceKind.Action, context, speaker.Played);
+
+        foreach ((string stem, QueuedDialogueVoice pending) in speaker.Actions)
+        {
+            if (StillEligible(stem))
+                continue;
+
+            speaker.Actions.Remove(stem);
+            pending.Discard();
+        }
+
+        foreach (EncounterVoiceTable.Entry candidate in candidates)
+        {
+            if (speaker.Actions.Count == MaxPreparedActions)
+                break;
+
+            if (candidate.Stem == speaker.Current?.Stem || speaker.Actions.ContainsKey(candidate.Stem) || speaker.MissingClips?.Contains(candidate.Stem) == true)
+                continue;
+
+            if (CharacterVoice.ResolveLine(Assets.Instance, speaker.Member.Personality, "_" + candidate.Stem) is not { } resource)
+                continue;
+
+            speaker.Actions.Add(candidate.Stem, new QueuedDialogueVoice(resource, true));
+        }
+
+        bool StillEligible(string stem)
+        {
+            foreach (EncounterVoiceTable.Entry candidate in candidates)
+            {
+                if (candidate.Stem == stem)
+                    return true;
+            }
+
+            return false;
+        }
     }
 
     private static AudioStream LoopEncounterStream(AudioStream source, string unsupportedMessage)
@@ -442,7 +506,7 @@ public partial class EncounterScreen
 
     private EncounterVoiceTable.Context EncounterVoiceContext(EncounterSpeaker speaker, EncounterVoiceCondition eventFlags)
     {
-        var playback = new EncounterVoiceTable.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _speed, _playerSeat) { EventFlags = eventFlags, OutsideFinishEffectActive = OutsideFinishEffectActive };
+        var playback = new EncounterVoiceTable.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _clock.Speed, _playerSeat) { EventFlags = eventFlags, OutsideFinishEffectActive = OutsideFinishEffectActive };
 
         return EncounterVoiceTable.ContextForPlayback(Session, playback, speaker.Initiator, GameSession.Instance.Social);
     }
@@ -455,6 +519,7 @@ public partial class EncounterScreen
 
     private sealed class EncounterSpeaker(RosterMember member, bool initiator, AudioStreamPlayer player)
     {
+        internal readonly Dictionary<string, QueuedDialogueVoice> Actions = new(MaxPreparedActions);
         internal readonly bool Initiator = initiator;
         internal readonly RosterMember Member = member;
         internal readonly HashSet<int> Played = [];
@@ -464,6 +529,7 @@ public partial class EncounterScreen
         internal HashSet<string>? MissingClips;
         internal VoiceMouth? Mouth;
         internal bool UsesPreClimaxVariantTiming;
+        internal string VoiceName = "";
     }
 
     private readonly record struct QueuedEncounterVoice(EncounterVoiceTable.Entry Entry, QueuedDialogueVoice? Preparation);

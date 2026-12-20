@@ -1111,6 +1111,7 @@ public partial class GameRoot : Control
         }
 
         bool transitioning = _fade.Visible && _reveal is null;
+
         if (!transitioning && _settings is null && input is InputEventKey { Pressed: true } pressed && GameSession.Instance.Modules is { } modules && modules.HasListeners(AauEventId.KeyPressed))
             modules.ReceiveKey(pressed.Keycode == Key.None ? pressed.PhysicalKeycode : pressed.Keycode, _campus?.ModuleKeyTarget);
 

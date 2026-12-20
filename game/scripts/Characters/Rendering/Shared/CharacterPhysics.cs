@@ -52,7 +52,7 @@ internal partial class CharacterPhysics : Node3D
 
     internal void ApplyWind(Vector3 direction, float strength)
     {
-        Secondary.Runtime?.SetWind(direction * strength);
+        Secondary.Runtime?.SetWind(direction, strength);
         Hair.ApplyWind(direction, strength);
     }
 }

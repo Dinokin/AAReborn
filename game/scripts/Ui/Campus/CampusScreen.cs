@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
@@ -36,12 +36,12 @@ public partial class CampusScreen : Control
     private const float VolumePercentScale = 100f;
     private const float OverheardVoiceGain = 0.95f;
 
-    private readonly Node3D _actor = new() { Name = "Player" };
-
     private readonly CampusUi _controls = new();
     private readonly Dictionary<int, NpcVoice> _npcVoices = [];
     private readonly Dictionary<int, WeakReference<CampusVoicePlayback>> _pendingNpcVoices = [];
     private CampusPlayerActivities _activities = null!;
+
+    private Node3D _actor = null!;
     private CampusAutonomy? _autonomy;
     private CampusAvatar? _avatar;
     private CampusConversation? _conversation;
@@ -52,6 +52,7 @@ public partial class CampusScreen : Control
     private RosterScreen? _groupSubject;
     private CampusHud _hud = null!;
     private CampusMap _map = null!;
+    private Node? _parkedPlayer;
     private CampusPeriodClock _periodClock = null!;
     private RosterMember _player = null!;
     private bool _playerActivity;
@@ -76,13 +77,15 @@ public partial class CampusScreen : Control
 
     private int VoiceListenerRoom => _worldEncounter?.EncounterRoom ?? _conversation?.InitialReply?.Encounter?.EncounterRoom ?? _currentRoom;
 
+    internal CharacterModel.PreparedEncounterModels? EncounterPlayer { get; private set; }
+
     internal event Action? HomeRequested;
     internal event Action<CampusPeriod>? PeriodStarted;
     internal event Action<string>? NoticeRequested;
     internal event Action? RosterRequested;
     internal event Action? StatueRequested;
     internal event Action<CampusCue>? CueRequested;
-    internal event Action<IReadOnlyList<CampusEncounterRequest>>? EncountersRequested;
+    internal event Action<IReadOnlyList<CampusEncounterRequest>, CharacterModel.PreparedEncounterModels?>? EncountersRequested;
     internal event Action<CampusEncounterRequest, CampusEncounterInterruptionResult>? EncounterInterruptionResolved;
 
     internal void Configure(ClassData details, RosterMember player, int? pregnancyExpulsion = null, ClassSaveResume? resume = null)
@@ -180,6 +183,7 @@ public partial class CampusScreen : Control
             RefreshHud();
         };
 
+        _actor = new Node3D { Name = "Player" };
         RoomAvailable = ShowRoom(_resumeSnapshot?.World.PlayerLocation.Room ?? (int)CampusRoom.Station);
 
         if (RoomAvailable)
@@ -790,7 +794,7 @@ public partial class CampusScreen : Control
         if (manualPromisedDate)
             _autonomy!.BeginManualPromisedDateContact(partnerSeat);
 
-        CharacterModel.PreparedEncounterModels? preparedPartner = ordinaryGreeting || incoming is not null ? TakeConversationPartner(partnerSeat) : null;
+        PendingConversationPartner? preparation = ordinaryContact || incoming is not null ? TakeConversationPartner(partnerSeat) : null;
         _population.MarkClassmate(null);
         StopWalking();
         Vector3 towardPartner = partner.Pose.Origin - PlayerPosition;
@@ -847,7 +851,9 @@ public partial class CampusScreen : Control
             DateInitiatorSeat = isPromisedDate ? dateInitiatorSeat ?? (manualPromisedDate ? _details.PlayerSeat : partnerSeat) : null,
             DateReturnOutcomeTier = dateReturnOutcome,
             GreetingContext = greetingContext,
-            PreparedPartner = preparedPartner
+            PreparedPartner = encounterEnding?.Models,
+            PartnerPreparation = preparation,
+            InterruptionPreparation = interruptedPartner is { } otherSeat ? TakeConversationPartner(otherSeat) : null
         };
 
         _conversation.Configure(_details, social, partnerSeat);
@@ -905,6 +911,7 @@ public partial class CampusScreen : Control
             _autonomy?.CompleteManualGreeting(conversation.PartnerSeat);
 
         conversation.DeferFightConversationEnd = conversation.Outcome is { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Accepted };
+        CharacterModel.PreparedEncounterModels? partner = conversation.PartnerModels;
         RemoveChild(conversation);
         conversation.QueueFree();
         PauseRoomActors(false);
@@ -958,11 +965,11 @@ public partial class CampusScreen : Control
         switch (reply.Continuation)
         {
             case CampusReplyContinuation.DoorEncounter:
-                BeginSpecialDoorEncounter(reply.Encounter!);
+                BeginSpecialDoorEncounter(reply.Encounter!, partner);
 
                 break;
             case CampusReplyContinuation.Encounter:
-                RequestEncounters([reply.Encounter!]);
+                RequestEncounters([reply.Encounter!], partner);
 
                 break;
             case CampusReplyContinuation.Recruitment:
@@ -1241,8 +1248,13 @@ public partial class CampusScreen : Control
 
     private void RequestEncounters(IReadOnlyList<CampusEncounterRequest> encounters)
     {
+        RequestEncounters(encounters, null);
+    }
+
+    private void RequestEncounters(IReadOnlyList<CampusEncounterRequest> encounters, CharacterModel.PreparedEncounterModels? partner)
+    {
         if (EncountersRequested is { } open)
-            open(encounters);
+            open(encounters, partner);
         else if (encounters.Any(pair => pair.InitiatorSeat == _details.PlayerSeat || pair.RecipientSeat == _details.PlayerSeat))
             ShowNotice("This encounter scene is unavailable.");
     }
@@ -1252,11 +1264,40 @@ public partial class CampusScreen : Control
         NoticeRequested?.Invoke(message);
     }
 
-    internal Control EncounterBackdrop(CampusEncounterRequest request)
+    internal void StoreEncounterPlayer(CharacterModel.PreparedEncounterModels? player)
+    {
+        ReleaseEncounterPlayer();
+
+        if (player is null)
+            return;
+
+        _parkedPlayer = player.Rendered!.Park();
+        player.Suspend!();
+        EncounterPlayer = player;
+        TreeExiting += ReleaseEncounterPlayer;
+    }
+
+    internal void ReleaseEncounterPlayer()
+    {
+        if (EncounterPlayer is null)
+            return;
+
+        TreeExiting -= ReleaseEncounterPlayer;
+        _parkedPlayer?.QueueFree();
+        _parkedPlayer = null;
+        EncounterPlayer = null;
+    }
+
+    internal Task<CampusRoomView.PreparedRoomArt?>? PrepareEncounterBackdrop(CampusEncounterRequest request, CancellationToken cancellation) => _room.PrepareEncounterBackdrop(request.EncounterRoom, Period == CampusPeriod.Evening, cancellation);
+
+    internal Control EncounterBackdrop(CampusEncounterRequest request, CampusRoomView.PreparedRoomArt? prepared = null)
     {
         CampusRoomView roomView = _room;
         int encounterRoom = request.EncounterRoom;
         bool isEvening = Period == CampusPeriod.Evening;
+
+        if (prepared is not null && prepared.Key == new CampusRoomView.RoomArtKey(encounterRoom, isEvening))
+            roomView.CacheBackdropImages(prepared);
 
         return roomView.CreateEncounterBackdrop(encounterRoom, isEvening);
     }

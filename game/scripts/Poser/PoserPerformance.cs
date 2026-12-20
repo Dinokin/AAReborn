@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using AAReborn.Characters.Rendering.Shared;
 using Godot;
 
 namespace AAReborn.Poser;
@@ -16,28 +17,7 @@ internal enum PerformanceTrack : byte
 internal sealed record AssignmentTiming(double Start, double Length, double In, double Out, double Speed, bool Repeat)
 {
     internal double End => Start + Length;
-    internal double AudioEnd => Repeat ? End : Math.Min(End, Start + (Out - In) / Speed);
-
-    internal double Sample(double seconds)
-    {
-        double elapsed = Math.Clamp(seconds - Start, 0, Length) * Speed;
-        double span = Out - In;
-
-        return In + (Repeat ? RepeatOffset(elapsed, span, Length * Speed) : Math.Min(elapsed, span));
-    }
-
-    internal static double RepeatOffset(double elapsed, double span, double duration)
-    {
-        // Decimal intervals can leave a remainder on either side of a cycle boundary.
-        const double boundaryToleranceSeconds = 1e-9;
-        double tolerance = Math.Min(boundaryToleranceSeconds, span * 1e-6);
-        double offset = elapsed % span;
-
-        if (offset > tolerance && span - offset > tolerance)
-            return offset;
-
-        return elapsed > tolerance && duration - elapsed <= tolerance ? span : 0;
-    }
+    internal NativeSequence.Timing Timing => new(Start, Length, In, Out) { Speed = Speed, Repeat = Repeat ? 1 : 0 };
 }
 
 internal sealed record PoserPerformerTracks

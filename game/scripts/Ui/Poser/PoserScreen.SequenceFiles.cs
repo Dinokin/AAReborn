@@ -1,11 +1,11 @@
 using System.Collections.Immutable;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Formats.Original;
-using AAReborn.Storage.Installation;
 using AAReborn.Formats.Mmd;
+using AAReborn.Formats.Original;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
+using AAReborn.Storage.Installation;
 using AAReborn.Storage.Poser;
 using Godot;
 
@@ -74,6 +74,7 @@ public partial class PoserScreen
             roles[id] = role with { Target = Guid.Empty };
 
         PoserSequence sequence = Sequence with { Roles = roles.ToImmutable(), Duration = _lastFrame / VmdMotion.FramesPerSecond };
+
         if (!_exportAudio && performance.Audio.Length != 0)
         {
             sequence = sequence with { Keys = sequence.Keys.RemoveAll(static key => key.Track.Channel is SequenceChannel.Audio or SequenceChannel.Volume) };
@@ -105,7 +106,7 @@ public partial class PoserScreen
             if (loaded.Scene.Items.Count != 0 || loaded.Scene.Performance is not { } imported || imported.Performers.Count != 0 || imported.Sequence.Roles.Values.Any(static role => role.Target != Guid.Empty))
                 throw new InvalidDataException("Choose an exported sequence.");
 
-            var motions = ValidateImportedMotions(imported);
+            Dictionary<MotionSource, PoserMotion> motions = ValidateImportedMotions(imported);
             PoserPerformance next = imported;
 
             if (_performance is { } current)
@@ -118,7 +119,7 @@ public partial class PoserScreen
 
                 foreach ((Guid id, SequenceRole role) in imported.Sequence.Roles)
                 {
-                    Guid fresh = Guid.NewGuid();
+                    var fresh = Guid.NewGuid();
                     roles.Add(fresh, role);
                     mapping.Add(id, fresh);
                 }
@@ -128,7 +129,7 @@ public partial class PoserScreen
                 foreach (SequenceClip clip in imported.Sequence.Clips)
                     clips.Add(clip with { Role = mapping[clip.Role], Partner = mapping.GetValueOrDefault(clip.Partner) });
 
-                var keys = ImmutableArray.CreateBuilder<SequenceKey>(Sequence.Keys.Length + imported.Sequence.Keys.Length);
+                ImmutableArray<SequenceKey>.Builder keys = ImmutableArray.CreateBuilder<SequenceKey>(Sequence.Keys.Length + imported.Sequence.Keys.Length);
                 var occupied = new HashSet<SequenceChannel>();
                 var cuts = new HashSet<double>();
 
@@ -140,7 +141,7 @@ public partial class PoserScreen
                         cuts.Add(key.Time);
                 }
 
-                int index = 0;
+                var index = 0;
 
                 foreach (SequenceKey key in imported.Sequence.Keys)
                 {
@@ -175,6 +176,7 @@ public partial class PoserScreen
         catch
         {
             loaded.AssetDirectory?.Delete(true);
+
             throw;
         }
     }
@@ -295,18 +297,18 @@ public partial class PoserScreen
                 problems.Remove(id);
 
                 if (picked != Guid.Empty)
-                {
                     try
                     {
                         foreach (SequenceClip clip in next.Sequence.Clips)
+                        {
                             if (clip.Role == id && clip.Kind == SequenceSource.Gltf)
                                 motions[new MotionSource(clip.Source, clip.Take)].Bind(_byId[picked].Visual ?? throw new InvalidDataException("Relink the model first."));
+                        }
                     }
                     catch (InvalidDataException error)
                     {
                         problems[id] = $"{role.Name} — {error.Message}";
                     }
-                }
 
                 var used = new HashSet<Guid>();
                 bool conflict = choices.Values.Any(target => target != Guid.Empty && !used.Add(target));
@@ -339,8 +341,10 @@ public partial class PoserScreen
             }
 
             foreach (SequenceClip clip in next.Sequence.Clips)
+            {
                 if (motions.TryGetValue(new MotionSource(clip.Source, clip.Take), out PoserMotion? motion))
                     _motions[clip] = motion;
+            }
 
             if (directory is not null)
                 _sequenceAssets.Add(directory);
@@ -384,13 +388,15 @@ public partial class PoserScreen
             void Assign(long index)
             {
                 Guid target = targets[(int)index];
+
                 if (target != Guid.Empty)
-                {
                     try
                     {
                         foreach (SequenceClip clip in Sequence.Clips)
+                        {
                             if (clip.Role == id && _motions.TryGetValue(clip, out PoserMotion? source))
                                 source.Bind(_byId[target].Visual ?? throw new InvalidDataException("Relink the model first."));
+                        }
                     }
                     catch (InvalidDataException error)
                     {
@@ -399,11 +405,10 @@ public partial class PoserScreen
 
                         return;
                     }
-                }
 
                 PoserPerformance performance = _performance!;
                 PoserPerformerTracks? motion = performance.Performers.GetValueOrDefault(role.Target) ?? role.Pending;
-                var performers = performance.Performers.Remove(role.Target);
+                ImmutableDictionary<Guid, PoserPerformerTracks> performers = performance.Performers.Remove(role.Target);
 
                 if (motion is not null && target != Guid.Empty)
                 {

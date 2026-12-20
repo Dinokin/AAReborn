@@ -7,6 +7,7 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 using Godot;
+using MotionPhase = AAReborn.Characters.Rendering.Shared.NativePlayback.EncounterPhase;
 
 namespace AAReborn.Ui.Encounter;
 
@@ -20,26 +21,16 @@ public partial class EncounterScreen
     private const float InitialEndingPlaybackSpeed = 4;
     private const float ClimaxTransitionSeconds = 0.1f;
     private const float PlaybackSpeedStep = 0.24f;
-    private const float MinimumPlaybackSpeed = 0.5f;
-    private const float MaximumPlaybackSpeed = 3.5f;
     private const float CameraRotationScale = 0.01f;
     private const float CameraDragScale = 0.1f;
     private const float MinimumCameraDolly = 1.5f;
     private const float MaximumCameraDolly = 200f;
     private readonly CameraTouchGestures _cameraTouch = new();
-    private NativePlayback.LoopAxis _endingSpeed;
-    private readonly NativePlayback.LoopAxis[] _variation = new NativePlayback.LoopAxis[2];
+    private NativePlayback.EncounterClock _clock = new() { Speed = StandardPlaybackSpeed };
     private int[] _endingSlots = [];
     private bool _paused;
-    private bool _recoverySecond;
-    private float _speed = StandardPlaybackSpeed;
-    private float _speedImpulse;
-
     private TouchMode _touchMode;
     private Vector2 _touchOrigin;
-    private double _variationCooldown;
-    private bool _wheelChanged;
-
     private bool CanAdjustPlayback => !UsesEncounterAi && !Session.Finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
 
     public override void _Input(InputEvent inputEvent)
@@ -317,218 +308,54 @@ public partial class EncounterScreen
 
     private void ChangeSpeed(float difference)
     {
-        float requestedSpeed = _speed + difference;
-        float newSpeed = Mathf.Clamp(requestedSpeed, MinimumPlaybackSpeed, MaximumPlaybackSpeed);
-        float increase = newSpeed - _speed;
-        _speedImpulse += Math.Max(0, increase);
-        _wheelChanged = true;
-        _speed = newSpeed;
+        _clock.ChangeSpeed(difference);
         _paused = false;
     }
 
-    private void ResetLoopVariation()
+    private MotionPhase CurrentMotionPhase()
     {
-        Array.Clear(_variation);
-        _speedImpulse = 0;
-        _variationCooldown = 0;
-        _wheelChanged = false;
+        if (OutsideFinishEffectActive || _style is null)
+            return MotionPhase.Plain;
+
+        if (_style.Category < (int)EncounterStyleCategory.CaressClimax)
+            return MotionPhase.Loop;
+
+        return Session.EndingPhase switch
+        {
+            EncounterEndingPhase.Initial or EncounterEndingPhase.Climax => MotionPhase.Plain,
+            EncounterEndingPhase.Completion => MotionPhase.Completion,
+            EncounterEndingPhase.Recovery => _motion.HasRecoveryVariations ? MotionPhase.Recovery : MotionPhase.Plain,
+            _ => throw new InvalidOperationException("Unknown encounter ending phase.")
+        };
     }
 
-    private void SampleLoop(double delta, bool completion = false)
+    private void AdvanceMotion(double delta)
     {
-        const float impulseDecay = 10;
-        const float suddenImpulse = 0.75f;
-        const double cooldownSeconds = 3;
-        const int minimumDurationMs = 500;
-        const int minimumSpeedDurationMs = 1000;
-        const int maximumDurationMsExclusive = 3001;
-        const int completionMinimumDurationMs = 100;
-        const int completionMaximumDurationMsExclusive = 501;
-        const double millisecondsPerSecond = 1000.0;
-        const float regularTargetExponent = 4;
-        const float suddenVariationScale = 0.2f;
-        const float regularVariationScale = 0.5f;
-        const float suddenAxisScale = 0.3f;
-        const float suddenAxisOffset = 0.7f;
-        const float targetMidpoint = 0.5f;
-        const int binaryChoices = 2;
-        const int axisBiasChoices = 3;
-        const float minimumSuddenRate = 3;
-        const float maximumSuddenRate = 5;
-        const float minimumRegularRate = 0.5f;
-        const float regularBaseRate = 2;
-        const float regularSpeedRate = 3;
+        MotionPhase phase = CurrentMotionPhase();
+        Vector2 durations = phase == MotionPhase.Recovery ? new Vector2(_motion.RecoveryVariationDuration(false), _motion.RecoveryVariationDuration(true)) : default;
+        _clock.Advance(delta, phase, durations);
 
-        // 0x4953E0 detects a quick speed increase, then 0x495AA0 resamples both variation axes.
-        if (!_wheelChanged)
+        switch (phase)
         {
-            float remainingImpulse = _speedImpulse - (float)delta * impulseDecay;
-            _speedImpulse = Math.Max(0, remainingImpulse);
-        }
-
-        _wheelChanged = false;
-        _variationCooldown -= delta;
-        bool sudden = !completion && _variationCooldown <= 0 && _speedImpulse >= suddenImpulse;
-
-        if (sudden)
-        {
-            _speedImpulse = 0;
-            _variationCooldown = cooldownSeconds;
-        }
-
-        float normalizedSpeed = (_speed - MinimumPlaybackSpeed) / (MaximumPlaybackSpeed - MinimumPlaybackSpeed);
-        Random random = Random.Shared;
-
-        for (var axisIndex = 0; axisIndex < _variation.Length; axisIndex++)
-        {
-            ref NativePlayback.LoopAxis axis = ref _variation[axisIndex];
-
-            if (sudden || axis.Remaining <= 0)
-            {
-                int minimumDuration = completion ? completionMinimumDurationMs : minimumDurationMs;
-                int minimumSpeedDuration = completion ? completionMinimumDurationMs : minimumSpeedDurationMs;
-                int maximumDuration = completion ? completionMaximumDurationMsExclusive : maximumDurationMsExclusive;
-                int durationMs = random.Next(minimumDuration, maximumDuration);
-                int speedDurationMs = random.Next(minimumSpeedDuration, maximumDuration);
-                axis.Remaining = (durationMs + speedDurationMs * (1 - normalizedSpeed)) / millisecondsPerSecond;
-                float draw = random.NextSingle();
-
-                if (axisIndex == 0)
-                {
-                    float targetOffset = sudden ? draw * suddenVariationScale : Mathf.Pow(draw, regularTargetExponent) * regularVariationScale;
-                    axis.Target = (sudden ? axis.CurrentCoordinate <= targetMidpoint : random.Next(binaryChoices) != 0) ? 1 - targetOffset : targetOffset;
-                }
-                else
-                {
-                    axis.Target = sudden ? draw * suddenAxisScale + suddenAxisOffset : 1 - Mathf.Pow(draw, regularTargetExponent);
-
-                    if (!sudden && axis.Target < targetMidpoint && random.Next(axisBiasChoices) != 0)
-                        axis.Target += targetMidpoint;
-                }
-
-                float difference = axis.Target - axis.CurrentCoordinate;
-                float minimumRate = sudden ? minimumSuddenRate : minimumRegularRate;
-                float maximumRate = sudden ? maximumSuddenRate : (regularBaseRate + normalizedSpeed * regularSpeedRate) * (1 - difference * difference);
-                float rateDraw = random.NextSingle();
-                axis.Rate = Mathf.Lerp(minimumRate, maximumRate, rateDraw);
-            }
-            else
-            {
-                axis.Remaining -= delta;
-            }
-        }
-
-        NativePlayback.Vary(_variation, delta);
-        _motion.SampleLoop(_elapsed, _variation[1].CurrentCoordinate, _variation[0].CurrentCoordinate);
-    }
-
-    private void UpdateEndingPlaybackSpeed(double delta)
-    {
-        if (_style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } || Session.EndingPhase != EncounterEndingPhase.Completion || OutsideFinishEffectActive)
-            return;
-
-        const float speedOffset = 0.75f;
-        const float randomSpeedRange = 2.25f;
-        const float speedWrap = 1.5f;
-        const float minimumRate = 2;
-        const float rateRange = 3;
-        const int minimumDurationMs = 500;
-        const int maximumDurationMsExclusive = 2001;
-        const double millisecondsPerSecond = 1000;
-
-        if (_endingSpeed.Remaining <= 0)
-        {
-            _endingSpeed.Target = (_speed + speedOffset + Random.Shared.NextSingle() * randomSpeedRange) % speedWrap + speedOffset;
-            _endingSpeed.Remaining = Random.Shared.Next(minimumDurationMs, maximumDurationMsExclusive) / millisecondsPerSecond;
-            _endingSpeed.Rate = minimumRate + Random.Shared.NextSingle() * rateRange;
-        }
-        else
-        {
-            _endingSpeed.Remaining -= delta;
-        }
-
-        _endingSpeed.CurrentCoordinate = _speed;
-        _endingSpeed.Advance(delta);
-        _speed = _endingSpeed.CurrentCoordinate;
-    }
-
-    private void SampleEndingMotion(double delta)
-    {
-        if (_style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } || OutsideFinishEffectActive)
-        {
-            _motion.Sample(_elapsed);
-
-            return;
-        }
-
-        switch (Session.EndingPhase)
-        {
-            case EncounterEndingPhase.Initial:
-            case EncounterEndingPhase.Climax:
-                _motion.Sample(_elapsed);
+            case MotionPhase.Plain:
+                _motion.Sample(_clock.Elapsed);
 
                 break;
-            case EncounterEndingPhase.Completion:
-                SampleLoop(delta, true);
+            case MotionPhase.Loop:
+            case MotionPhase.Completion:
+                _motion.SampleLoop(_clock.Elapsed, _clock.Direction.CurrentCoordinate, _clock.Amplitude.CurrentCoordinate);
+
+                if (phase == MotionPhase.Loop)
+                    EncounterAudioMotionBoundary();
 
                 break;
-            case EncounterEndingPhase.Recovery:
-                SampleRecoveryMotion(delta);
+            case MotionPhase.Recovery:
+                _motion.SampleRecovery(_clock.Elapsed, _clock.Amplitude.CurrentCoordinate, _clock.Second, _clock.Weight);
 
                 break;
             default:
-                throw new InvalidOperationException("Unknown encounter ending phase.");
+                throw new InvalidOperationException("Unknown encounter motion phase.");
         }
-    }
-
-    private void SampleRecoveryMotion(double delta)
-    {
-        if (!_motion.HasRecoveryVariations)
-        {
-            _motion.Sample(_elapsed);
-
-            return;
-        }
-
-        const double recoveryDecaySeconds = 60;
-        const float minimumAmplitudeScale = 0.5f;
-        const float maximumAmplitudeOffset = 0.3f;
-        const float minimumSpeedScale = 0.75f;
-        const float maximumSpeedScale = 1.5f;
-        const double millisecondsPerSecond = 1000;
-        const int minimumWaitMs = 500;
-        const int waitDecayRangeMs = 1000;
-        const int maximumWaitVariationMs = 3000;
-        const int durationRoundingMs = 1;
-        const int binaryChoices = 2;
-        float recovery = 1 - (float)Math.Min(_elapsed / recoveryDecaySeconds, 1);
-        float decay = recovery * recovery;
-        ref NativePlayback.LoopAxis variation = ref _variation[0];
-
-        if (variation.Remaining <= 0 && decay > 0)
-        {
-            _recoverySecond = Random.Shared.Next(binaryChoices) != 0;
-            float minimumAmplitude = minimumAmplitudeScale * decay;
-            float maximumAmplitude = Math.Min(1, maximumAmplitudeOffset + decay);
-            float amplitudeDraw = Random.Shared.NextSingle();
-            variation.Target = Mathf.Lerp(minimumAmplitude, maximumAmplitude, amplitudeDraw);
-            float minimumSpeed = minimumSpeedScale * (1 + decay);
-            float maximumSpeed = minimumSpeedScale + maximumSpeedScale * decay;
-            float speedDraw = Random.Shared.NextSingle();
-            variation.Rate = Mathf.Lerp(minimumSpeed, maximumSpeed, speedDraw);
-            float duration = _motion.RecoveryVariationDuration(_recoverySecond);
-            var cycleMs = (int)(duration / variation.Rate * millisecondsPerSecond + durationRoundingMs);
-            float waitDecay = 1 - decay;
-            var waitMs = (int)(waitDecay * waitDecayRangeMs + minimumWaitMs);
-            var maximumWaitMs = (int)(waitDecay * maximumWaitVariationMs);
-            int maximumWaitMsExclusive = maximumWaitMs + 1;
-            int randomWaitMs = Random.Shared.Next(maximumWaitMsExclusive);
-            variation.Remaining = (cycleMs + waitMs + randomWaitMs) / millisecondsPerSecond;
-            variation.CurrentCoordinate = 0;
-        }
-
-        float amplitudeWeight = variation.Recover(delta, _motion.RecoveryVariationDuration(_recoverySecond));
-        _motion.SampleRecovery(_elapsed, variation.CurrentCoordinate, _recoverySecond, amplitudeWeight);
     }
 
     private void BeginEndingSequence(int[] slots)
@@ -536,7 +363,7 @@ public partial class EncounterScreen
         bool offerOutsideFinish = Session.BeginRenderedEnding(_style!, Session.PlaybackRoles.InitiatorPrimary);
         _endingSlots = slots;
         _paused = false;
-        _speed = InitialEndingPlaybackSpeed;
+        _clock.Speed = InitialEndingPlaybackSpeed;
         RefreshPlayerEndButton();
         Func<bool>? outsideFinishChoice = offerOutsideFinish ? TryOutsideFinish : null;
         _setEncounterTerminalChoice?.Invoke(outsideFinishChoice);
@@ -559,9 +386,9 @@ public partial class EncounterScreen
 
         if (nextEndingPhase == EncounterEndingPhase.Climax)
         {
-            _speed = StandardPlaybackSpeed;
-            ResetLoopVariation();
-            _endingSpeed.Remaining = 0;
+            _clock.Speed = StandardPlaybackSpeed;
+            _clock.ResetVariation();
+            _clock.Ending.Remaining = 0;
             _setEncounterTerminalChoice?.Invoke(null);
 
             if (Session.UsesAutomaticOutsideFinish(style))
@@ -606,7 +433,7 @@ public partial class EncounterScreen
                     RefreshPreferenceHearts();
                 }
 
-                _elapsed = 0;
+                _clock.Elapsed = 0;
                 motionLoaded = true;
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
@@ -626,8 +453,8 @@ public partial class EncounterScreen
 
         if (nextEndingPhase == EncounterEndingPhase.Recovery)
         {
-            _speed = StandardPlaybackSpeed;
-            ResetLoopVariation();
+            _clock.Speed = StandardPlaybackSpeed;
+            _clock.ResetVariation();
         }
 
         // 4967D0 enables position changes at the motion boundary while speech can still play.
@@ -714,7 +541,7 @@ public partial class EncounterScreen
                 SetProp(null);
 
             BeginOutsideFinishEffect(style, initiatorWasPrimary, emitter, condomEmitter);
-            _speed = StandardPlaybackSpeed;
+            _clock.Speed = StandardPlaybackSpeed;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
@@ -724,7 +551,7 @@ public partial class EncounterScreen
             return false;
         }
 
-        _elapsed = 0;
+        _clock.Elapsed = 0;
 
         return true;
     }

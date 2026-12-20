@@ -1,10 +1,11 @@
+using System.Runtime.InteropServices;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
 using AAReborn.Ui.Creator;
 using Godot;
-using Environment = Godot.Environment;
 
 namespace AAReborn.Ui.Poser;
 
@@ -14,7 +15,7 @@ public partial class PoserScreen
     private const double AnimatedPreviewInterval = 1.0 / 12;
     private const float DefaultAmbientEnergy = 0.8f;
     private const float MaximumIntensitySlider = 1000;
-    private static readonly StringName PoserAmbientLight = "poser_ambient_light";
+    private readonly List<NativeSequence.AmbientLight> _ambientLights = [];
     private readonly Camera3D _shotCamera = new() { Far = PoserItem.CameraFarDistance, Current = true, CullMask = CameraCullMask };
     private readonly SubViewport _shotView = new() { Name = "CameraPreviewViewport", RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
     private bool _ambientDirty = true;
@@ -208,28 +209,10 @@ public partial class PoserScreen
         }
     }
 
-    private static void ApplyCameraLens(Camera3D camera, PoserItem item)
+    private static unsafe void ApplyCameraLens(Camera3D camera, PoserItem item, Node3D? pivot = null)
     {
-        camera.Projection = Camera3D.ProjectionType.Perspective;
-        camera.KeepAspect = Camera3D.KeepAspectEnum.Height;
-        camera.Fov = item.Fov;
-
-        if (item.BlurStrength == 0)
-        {
-            camera.Attributes = null;
-
-            return;
-        }
-
-        const float sharpHalfWidthRatio = 0.05f;
-        const float blurTransitionRatio = 0.25f;
-        CameraAttributesPractical lens = camera.Attributes as CameraAttributesPractical ?? new CameraAttributesPractical { DofBlurNearEnabled = true, DofBlurFarEnabled = true };
-        lens.DofBlurNearDistance = item.FocusDistance * (1 - sharpHalfWidthRatio);
-        lens.DofBlurFarDistance = item.FocusDistance * (1 + sharpHalfWidthRatio);
-        lens.DofBlurNearTransition = item.FocusDistance * blurTransitionRatio;
-        lens.DofBlurFarTransition = lens.DofBlurNearTransition;
-        lens.DofBlurAmount = item.BlurStrength;
-        camera.Attributes = lens;
+        var lens = new NativeSequence.Lens(item.Fov, item.FocusDistance, item.BlurStrength);
+        NativeSequence.Runtime->ApplyLens(camera.GetInstanceId(), pivot?.GetInstanceId() ?? 0, lens);
     }
 
     private void UpdatePreview()
@@ -402,33 +385,18 @@ public partial class PoserScreen
     private void UpdateAmbientLight()
     {
         _ambientDirty = false;
-        double red = 0, green = 0, blue = 0;
-        var authored = false;
+        _ambientLights.Clear();
 
         foreach (SceneEntry entry in _byId.Values)
         {
             if (entry.Item.Kind != PoserItemKind.Light || entry.Item.LightKind != PoserLightKind.Environment)
                 continue;
 
-            authored = true;
-
-            if (!entry.Pivot.IsVisibleInTree())
-                continue;
-
             PoserItem settings = entry.PreviewSettings ?? entry.Item;
-            Color color = settings.LightColor.SrgbToLinear();
-            red += (double)color.R * settings.Intensity;
-            green += (double)color.G * settings.Intensity;
-            blue += (double)color.B * settings.Intensity;
+            _ambientLights.Add(new NativeSequence.AmbientLight(entry.Pivot.GetInstanceId(), settings.LightColor, settings.Intensity));
         }
 
-        double energy = Math.Max(0, Math.Max(red, Math.Max(green, blue)));
-        Color tint = energy > 0 ? new Color((float)(Math.Max(red, 0) / energy), (float)(Math.Max(green, 0) / energy), (float)(Math.Max(blue, 0) / energy)) : Colors.White;
-        Environment environment = _stage.World3D.Environment;
-        environment.AmbientLightColor = tint.LinearToSrgb();
-        environment.AmbientLightEnergy = authored ? (float)Math.Min(energy, float.MaxValue) : DefaultAmbientEnergy;
-        Vector3 characterAmbient = authored ? new Vector3(tint.R, tint.G, tint.B) * (float)Math.Min(energy / DefaultAmbientEnergy, float.MaxValue) : Vector3.One;
-        RenderingServer.GlobalShaderParameterSet(PoserAmbientLight, characterAmbient);
+        NativeSequence.ApplyAmbient(_stage.World3D.Environment.GetInstanceId(), CollectionsMarshal.AsSpan(_ambientLights), DefaultAmbientEnergy);
         _previewPending = true;
     }
 

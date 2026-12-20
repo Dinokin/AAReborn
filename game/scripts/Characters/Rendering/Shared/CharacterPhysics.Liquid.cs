@@ -7,12 +7,12 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal partial class CharacterPhysics
 {
     private const ushort LiquidProjectileGroup = 1 << 14;
+    private ColliderBinding[] _colliderBindings = [];
     private LiquidBody[] _colliders = [];
     private BpsModel? _collisionAsset;
     private int _streams;
     private ulong _targetVersion = ulong.MaxValue;
     private Target[] _targets = [];
-    private ColliderBinding[] _colliderBindings = [];
     internal CharacterSkeleton TargetSkeleton => Hair.Body;
 
     internal void SetLiquidTarget(BpsModel? asset)
@@ -48,20 +48,17 @@ internal partial class CharacterPhysics
             _colliders = new LiquidBody[_targets.Length];
             _colliderBindings = new ColliderBinding[_targets.Length];
 
-            for (int i = 0; i < _targets.Length; i++)
+            for (var i = 0; i < _targets.Length; i++)
             {
                 ref readonly Target target = ref _targets[i];
-                _colliderBindings[i] = new ColliderBinding(target.Bone, target.Definition.Local);
+                _colliderBindings[i] = new ColliderBinding(target.Bone, target.Definition.Local, target.Definition.ScaleShape ? 1 : 0, target.Definition.MotionState == BpsMotionState.Kinematic ? 1 : 0);
             }
 
             _targetVersion = version;
         }
 
-        for (int i = 0; i < _targets.Length; i++)
-        {
-            ref readonly Target target = ref _targets[i];
-            _colliders[i] = LiquidBody.Create(target.Definition, TargetSkeleton.GetBoneGlobalPose(target.Bone));
-        }
+        for (var i = 0; i < _targets.Length; i++)
+            _colliders[i] = LiquidBody.FromDefinition(_targets[i].Definition);
 
         SubmitTargets(Operation.Targets, 0);
     }
@@ -69,18 +66,13 @@ internal partial class CharacterPhysics
     private unsafe void SubmitTargets(Operation operation, float seconds)
     {
         fixed (LiquidBody* bodies = _colliders)
-        fixed (ColliderBinding* bindings = _colliderBindings)
         {
-            var frame = new Frame((nint)bodies, _colliders.Length, seconds, (nint)bindings, TargetSkeleton.Handle, TargetSkeleton.GlobalTransform);
-            Submit(operation, ref frame);
+            fixed (ColliderBinding* bindings = _colliderBindings)
+            {
+                var frame = new Frame((nint)bodies, _colliders.Length, seconds, (nint)bindings, TargetSkeleton.Handle, TargetSkeleton.GlobalTransform);
+                Submit(operation, ref frame);
+            }
         }
-    }
-
-    internal static Transform3D RigidTransform(Transform3D bone, Transform3D local)
-    {
-        var normalized = new Transform3D(new Basis(bone.Basis.X.Normalized(), bone.Basis.Y.Normalized(), bone.Basis.Z.Normalized()), bone.Origin);
-
-        return (normalized * local).Orthonormalized();
     }
 
     internal unsafe ulong Launch(LiquidBody[] bodies, Link[] links, Particle[] particles)
@@ -108,10 +100,12 @@ internal partial class CharacterPhysics
     internal unsafe void Synchronize(ulong id, Particle[] particles, CharacterLiquidEffect.Binding[] bindings, in EffectFrame frame)
     {
         fixed (Particle* output = particles)
-        fixed (CharacterLiquidEffect.Binding* joints = bindings)
         {
-            var request = new StreamFrame(id, (nint)output, particles.Length, (nint)joints, TargetSkeleton.Handle, TargetSkeleton.GlobalTransform, frame);
-            Submit(Operation.Sync, ref request);
+            fixed (CharacterLiquidEffect.Binding* joints = bindings)
+            {
+                var request = new StreamFrame(id, (nint)output, particles.Length, (nint)joints, TargetSkeleton.Handle, TargetSkeleton.GlobalTransform, frame);
+                Submit(Operation.Sync, ref request);
+            }
         }
     }
 
@@ -152,60 +146,58 @@ internal partial class CharacterPhysics
     }
 
     private readonly record struct Target(int Bone, BpsBody Definition);
-    private readonly record struct ColliderBinding(int Bone, Transform3D Local);
+    private readonly record struct ColliderBinding(int Bone, Transform3D Local, int ScaleShape, int Kinematic);
     private readonly record struct Frame(nint Targets, int Count, float Seconds, nint Bindings, ulong Skeleton, Transform3D World);
     private readonly record struct LaunchInput(nint Bodies, nint Links, nint Particles, int Count, int LinkCount, ulong Id);
     internal readonly record struct EffectFrame(ulong Rig, Transform3D Target, Transform3D Effect);
     private readonly record struct StreamFrame(ulong Id, nint Particles, int Count, nint Bindings, ulong Skeleton, Transform3D World, EffectFrame Frame);
 
-    internal readonly record struct Pose(Vector3 Origin, Quaternion Rotation)
-    {
-        internal Transform3D Transform => new(new Basis(Rotation), Origin);
-
-        internal static Pose From(Transform3D transform) => new(transform.Origin, transform.Basis.GetRotationQuaternion());
-    }
+    internal readonly record struct BodySource(Transform3D Pose, Transform3D Local, int ScaleShape, int Kinematic);
+    internal readonly record struct JointSource(Transform3D Local, Basis Parent, int OverrideParent);
+    internal readonly record struct Pose(Vector3 Origin, Quaternion Rotation);
 
     internal record struct Particle(Pose Transform, Vector3 Velocity, float Gravity, int Attached, int Contact, Vector3 ContactPoint);
 
     internal record struct LiquidBody(Pose Rest, Vector3 Size, float Radius, float Mass, float Friction, float Bounce, float Drag, float SpinDrag, Vector3 AngularFactor, Vector3 LinearFactor, BpsShape Shape, ushort Group, ushort Mask)
     {
-        internal static LiquidBody Create(BpsBody body, Transform3D pose)
+        internal static LiquidBody FromDefinition(BpsBody body) => new(default, body.Size, body.Radius, body.Mass, body.Friction, body.Restitution, body.LinearDamping, body.AngularDamping, body.AngularFactor, body.LinearFactor, body.Shape, body.Group, body.CollidesWith);
+
+        internal static unsafe LiquidBody Create(BpsBody body, Transform3D pose, CharacterLiquidEffect.Binding* binding = null)
         {
-            const float minimumSize = 0.01f;
-            const float maximumSize = 30;
-            const float minimumMass = 0.01f;
-            const float maximumMass = 1000;
-            Vector3 scale = body.ScaleShape ? pose.Basis.AxisLengths() : Vector3.One;
-            float transverse = Mathf.Max(scale.X, scale.Z);
-            float radiusScale = body.Shape == BpsShape.Sphere ? Mathf.Max(scale.Y, transverse) : transverse;
-            float radius = Mathf.Clamp(body.Radius * radiusScale, minimumSize, maximumSize);
-            Vector3 size = (body.Size.Abs() * scale).Clamp(Vector3.One * minimumSize, Vector3.One * maximumSize);
-            float mass = body.MotionState == BpsMotionState.Kinematic || body.Mass <= 0 ? 0 : Mathf.Clamp(body.Mass, minimumMass, maximumMass);
-            float bounce = body.Mass <= 0 && body.Restitution == 1 ? 0 : Mathf.Clamp(body.Restitution, 0, 1);
+            var source = new BodySource(pose, body.Local, body.ScaleShape ? 1 : 0, body.MotionState == BpsMotionState.Kinematic ? 1 : 0);
+            LiquidBody result = FromDefinition(body);
+            PrepareBody(ref result, source, binding);
 
-            return new LiquidBody(Pose.From(RigidTransform(pose, body.Local)), size, radius, mass, Mathf.Clamp(body.Friction, 0, 1), bounce, Damping(body.LinearDamping), Damping(body.AngularDamping), body.AngularFactor, body.LinearFactor, body.Shape, body.Group, body.CollidesWith);
-        }
-
-        private static float Damping(float damping)
-        {
-            int ticks = Engine.PhysicsTicksPerSecond;
-
-            return ticks * (1 - Mathf.Pow(1 - Mathf.Clamp(damping, 0, 1), 1f / ticks));
+            return result;
         }
     }
 
     internal readonly record struct Link(int First, int Second, Pose Parent, Pose Child, Vector3 LinearLower, Vector3 AngularLower, Vector3 LinearUpper, Vector3 AngularUpper, Vector3 LinearStiffness, Vector3 AngularStiffness, Vector3 LinearDamping, Vector3 AngularDamping)
     {
-        internal static Link Create(BpsJoint joint, ReadOnlySpan<LiquidBody> bodies, int first, int second) => Create(joint, bodies[first].Rest.Transform.AffineInverse() * bodies[second].Rest.Transform, first, second);
-
-        internal static Link Create(BpsJoint joint, Transform3D relative, int first, int second)
+        internal static unsafe Link Create(BpsJoint joint, ReadOnlySpan<LiquidBody> bodies, int first, int second)
         {
-            Transform3D parent = relative * joint.Local;
-
-            if (joint.ParentBasis is { } basis)
-                parent.Basis = basis;
-
-            return new Link(first, second, Pose.From(parent), Pose.From(joint.Local), joint.LinearLower, joint.AngularLower, joint.LinearUpper, joint.AngularUpper, joint.LinearStiffness, joint.AngularStiffness, joint.LinearDamping, joint.AngularDamping);
+            fixed (LiquidBody* source = bodies)
+            {
+                return Build(joint, new Endpoints(first, second), source, null);
+            }
         }
+
+        internal static unsafe Link Hair(BpsJoint joint, ReadOnlySpan<Transform3D> anchors, int first, int second)
+        {
+            Transform3D* pair = stackalloc Transform3D[2] { anchors[joint.BodyAIndex], anchors[joint.BodyBIndex] };
+
+            return Build(joint, new Endpoints(first, second), null, pair);
+        }
+
+        private static unsafe Link Build(BpsJoint joint, Endpoints pair, LiquidBody* bodies, Transform3D* anchors)
+        {
+            var source = new JointSource(joint.Local, joint.ParentBasis.GetValueOrDefault(), joint.ParentBasis.HasValue ? 1 : 0);
+            var link = new Link(pair.First, pair.Second, default, default, joint.LinearLower, joint.AngularLower, joint.LinearUpper, joint.AngularUpper, joint.LinearStiffness, joint.AngularStiffness, joint.LinearDamping, joint.AngularDamping);
+            PrepareLink(ref link, source, bodies, anchors);
+
+            return link;
+        }
+
+        private readonly record struct Endpoints(int First, int Second);
     }
 }

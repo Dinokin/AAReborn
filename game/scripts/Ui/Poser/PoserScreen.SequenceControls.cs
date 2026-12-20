@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using AAReborn.Characters.Rendering.Mmd;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -15,6 +17,15 @@ public partial class PoserScreen
     private readonly HSlider _rangeIn = new() { Step = 0, AccessibilityName = "Loop start", SizeFlagsHorizontal = SizeFlags.ExpandFill };
     private readonly HSlider _rangeOut = new() { Step = 0, AccessibilityName = "Loop end", SizeFlagsHorizontal = SizeFlags.ExpandFill };
     private readonly CheckBox _rangeToggle = new() { Text = "Range" };
+    private bool _additiveKeys;
+    private SequenceChannel _itemChannel;
+    private JointDraft? _jointDraft;
+    private SequenceChannel _sceneChannel = SequenceChannel.Sky;
+    private KeySelection? _selectedKey;
+
+    private SequencePage _sequencePage;
+
+    private bool _trackEditor;
     private bool RangeActive => _rangeToggle.ButtonPressed && _rangeOut.Value > _rangeIn.Value;
     private double LoopStart => RangeActive ? _rangeIn.Value : 0;
     private double LoopEnd => RangeActive ? _rangeOut.Value : _lastFrame;
@@ -51,19 +62,6 @@ public partial class PoserScreen
         _properties.AddChild(toggle);
         toggle.Toggled += changed.Invoke;
     }
-
-    private enum SequencePage
-    {
-        Scene,
-        Roles,
-        Clips,
-        Keys
-    }
-
-    private SequencePage _sequencePage;
-    private SequenceChannel _itemChannel;
-    private SequenceChannel _sceneChannel = SequenceChannel.Sky;
-    private bool _additiveKeys;
 
     private void SequenceInspector()
     {
@@ -103,6 +101,7 @@ public partial class PoserScreen
             case SequencePage.Roles:
                 Wrapped("Assign each role to a scene item. Unassigned roles stay inactive.");
                 RoleControls();
+
                 break;
             case SequencePage.Clips:
                 BuildAssignmentTiming(_properties);
@@ -112,12 +111,14 @@ public partial class PoserScreen
                     Wrapped("Select a character or object and turn on Animation tracks to add a motion file.");
 
                 ClipControls();
+
                 break;
             case SequencePage.Keys:
                 if (Sequence.Keys.IsEmpty)
                     Wrapped("Use Key at playhead in the Scene tab or on an item's Animation tracks.");
 
                 KeyControls();
+
                 break;
             default:
                 throw new ArgumentOutOfRangeException();
@@ -166,7 +167,7 @@ public partial class PoserScreen
         if (!_trackEditor && !channel.IsSky())
             return;
 
-        string label = $"Key {channel} at the playhead";
+        var label = $"Key {channel} at the playhead";
         var key = new Button { Text = "Key", TooltipText = label, AccessibilityName = label };
         row.AddChild(key);
         key.Pressed += RecordProperty;
@@ -199,21 +200,18 @@ public partial class PoserScreen
         }
     }
 
-    private bool _trackEditor;
-
     private Guid SequenceRoleId(PoserItem item)
     {
         foreach ((Guid id, SequenceRole role) in Sequence.Roles)
+        {
             if (role.Target == item.Id)
                 return id;
+        }
 
         return Guid.NewGuid();
     }
 
-    private static PoserSequence WithTarget(PoserSequence sequence, Guid id, PoserItem item)
-    {
-        return sequence with { Roles = sequence.Roles.SetItem(id, new SequenceRole(item.Id, item.Kind, item.Name)) };
-    }
+    private static PoserSequence WithTarget(PoserSequence sequence, Guid id, PoserItem item) => sequence with { Roles = sequence.Roles.SetItem(id, new SequenceRole(item.Id, item.Kind, item.Name)) };
 
     private void AddMotionClip(SceneEntry entry, string source)
     {
@@ -228,7 +226,7 @@ public partial class PoserScreen
         if (file.Name.EndsWith(".vmd", StringComparison.OrdinalIgnoreCase) && entry.Visual is PoserCharacter character)
         {
             using Stream stream = file.OpenRead();
-            VmdMotion vmd = VmdMotion.Read(stream);
+            var vmd = VmdMotion.Read(stream);
             MmdBodyMotion body = BindBody(character.SequenceRig, new MmdTrackLookup(vmd));
             length = Math.Max(.001, (double)body.LastFrame / VmdMotion.FramesPerSecond);
             clip = clip with { Kind = SequenceSource.Vmd, Channels = MotionChannels.Body };
@@ -236,7 +234,7 @@ public partial class PoserScreen
         }
         else
         {
-            PoserMotion motion = PoserMotion.Read(file.Read());
+            var motion = PoserMotion.Read(file.Read());
             motion.Bind(entry.Visual);
             length = Math.Max(motion.Duration, .001);
             _motions[clip] = motion;
@@ -256,6 +254,7 @@ public partial class PoserScreen
         {
             _properties.AddChild(new HSeparator());
             Wrapped(clip.Kind == SequenceSource.Encounter ? EncounterTitle(clip) : $"{Sequence.Roles[clip.Role].Name} · {Path.GetFileName(clip.Source)}");
+
             if (_motions.TryGetValue(clip, out PoserMotion? motion))
             {
                 if (motion.Warning.Length != 0)
@@ -313,7 +312,7 @@ public partial class PoserScreen
                 void ReadTake(string source)
                 {
                     using var file = new PoserAssetSource(source);
-                    PoserMotion selected = PoserMotion.Read(file.Read(), (int)index);
+                    var selected = PoserMotion.Read(file.Read(), (int)index);
                     Guid target = Sequence.Roles[clip.Role].Target;
 
                     if (_byId.TryGetValue(target, out SceneEntry? assigned) && assigned.Visual is { } visual)
@@ -366,6 +365,7 @@ public partial class PoserScreen
                     Add(SequenceChannel.Enabled);
                     Add(SequenceChannel.Animation);
                     Add(SequenceChannel.Collision);
+
                     break;
                 case PoserItemKind.Character:
                     if (entry.Visual is PoserCharacter)
@@ -379,13 +379,16 @@ public partial class PoserScreen
                     Add(SequenceChannel.Lips);
                     Add(SequenceChannel.Gaze);
                     Add(SequenceChannel.Clothing);
+
                     break;
                 case PoserItemKind.Camera:
                     Add(SequenceChannel.Lens);
                     Add(SequenceChannel.Cut);
+
                     break;
                 case PoserItemKind.Light:
                     Add(SequenceChannel.Light);
+
                     break;
                 case PoserItemKind.Group:
                     break;
@@ -416,6 +419,7 @@ public partial class PoserScreen
         void UpdateOptions(long index)
         {
             var property = (SequenceChannel)channel.GetSelectedId();
+
             if (entry is null)
                 _sceneChannel = property;
             else
@@ -439,15 +443,12 @@ public partial class PoserScreen
         }
     }
 
-    private sealed record JointDraft(PoserCharacter Actor, int Index, Transform3D Initial);
-    private JointDraft? _jointDraft;
-
     private void BuildKeyJoint(VBoxContainer panel, PoserCharacter actor)
     {
         var picker = new OptionButton { FitToLongestItem = false, AccessibilityName = "Joint to key" };
         panel.AddChild(picker);
 
-        for (int i = 0; i < actor.Rig.GetBoneCount(); i++)
+        for (var i = 0; i < actor.Rig.GetBoneCount(); i++)
             picker.AddItem(actor.Rig.GetBoneName(i));
 
         picker.Select(actor.Rig.FindBone(actor.SelectedJoint));
@@ -488,16 +489,10 @@ public partial class PoserScreen
             if (_jointDraft is null || _jointDraft.Actor != actor || _jointDraft.Index != index)
                 _jointDraft = new JointDraft(actor, index, actor.Rig.GetBonePose(index));
 
-            Vector3 radians = new Vector3((float)x.Value, (float)y.Value, (float)z.Value) * (Mathf.Pi / 180);
-            Transform3D pose = _jointDraft.Initial;
-            pose.Basis *= Basis.FromEuler(radians);
-            actor.Rig.SetBonePose(index, pose);
+            actor.Rig.RotateJoint(index, _jointDraft.Initial, new Vector3((float)x.Value, (float)y.Value, (float)z.Value));
             actor.SequenceRig.MoveHead(false);
         }
     }
-
-    private readonly record struct KeySelection(SequenceTrack Track, double Time);
-    private KeySelection? _selectedKey;
 
     private string KeyOwner(SequenceKey key)
     {
@@ -519,19 +514,14 @@ public partial class PoserScreen
             return;
 
         const int listHeight = 180;
-        var keys = Sequence.Keys;
-        var list = new ItemList
-        {
-            AccessibilityName = "Sequence keys",
-            CustomMinimumSize = new Vector2(0, listHeight),
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-        };
+        ImmutableArray<SequenceKey> keys = Sequence.Keys;
+        var list = new ItemList { AccessibilityName = "Sequence keys", CustomMinimumSize = new Vector2(0, listHeight), TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         _properties.AddChild(list);
-        int nearest = 0;
+        var nearest = 0;
         int selected = -1;
         double seconds = Seconds;
 
-        for (int index = 0; index < keys.Length; index++)
+        for (var index = 0; index < keys.Length; index++)
         {
             SequenceKey key = keys[index];
             list.AddItem($"{key.Time:0.###}s  ·  {key.Track.Channel}  ·  {KeyOwner(key)} {key.Track.Joint}");
@@ -577,11 +567,13 @@ public partial class PoserScreen
         void Nearest()
         {
             double playhead = Seconds;
-            int closest = 0;
+            var closest = 0;
 
-            for (int index = 1; index < keys.Length; index++)
+            for (var index = 1; index < keys.Length; index++)
+            {
                 if (Math.Abs(keys[index].Time - playhead) < Math.Abs(keys[closest].Time - playhead))
                     closest = index;
+            }
 
             list.Select(closest);
             list.EnsureCurrentIsVisible();
@@ -609,10 +601,7 @@ public partial class PoserScreen
         ActionButton("Go to key", () => SeekPerformance(key.Time * VmdMotion.FramesPerSecond));
         ActionButton("Delete key", () => EditSequence(WithoutKey()));
 
-        PoserSequence WithoutKey()
-        {
-            return Sequence with { Keys = Sequence.Keys.Remove(key) };
-        }
+        PoserSequence WithoutKey() => Sequence with { Keys = Sequence.Keys.Remove(key) };
 
         void ChangeBlend(bool additive)
         {
@@ -626,7 +615,9 @@ public partial class PoserScreen
                 return;
             }
 
-            var poses = new Dictionary<string, Transform3D>(key.Item!.Pose.Joints.Count, StringComparer.Ordinal);
+            int jointCount = key.Item!.Pose.Joints.Count;
+            Span<CharacterSkeleton.JointPose> joints = player.Poses.Length >= jointCount ? player.Poses.AsSpan(0, jointCount) : new CharacterSkeleton.JointPose[jointCount];
+            var count = 0;
 
             foreach ((string name, Transform3D local) in key.Item.Pose.Joints)
             {
@@ -640,9 +631,16 @@ public partial class PoserScreen
                     return;
                 }
 
-                Transform3D basis = player.LayerBase(key.Track.Channel, index);
-                poses.Add(name, additive ? basis.AffineInverse() * local : basis * local);
+                joints[count++] = new CharacterSkeleton.JointPose(index, local);
             }
+
+            actor.Rig.Offsets(joints, additive ? CharacterSkeleton.OffsetMode.ToAdditive : CharacterSkeleton.OffsetMode.ToAbsolute, player.LayerBase(key.Track.Channel));
+
+            var poses = new Dictionary<string, Transform3D>(count, StringComparer.Ordinal);
+            count = 0;
+
+            foreach (string name in key.Item.Pose.Joints.Keys)
+                poses.Add(name, joints[count++].Local);
 
             PoserItem item = key.Item with { Pose = key.Item.Pose with { Joints = poses } };
             EditSequence(Sequence.Put(key with { Item = item, Blend = additive ? JointBlend.Additive : JointBlend.Override }));
@@ -674,4 +672,16 @@ public partial class PoserScreen
             EditSequence(moved);
         }
     }
+
+    private enum SequencePage
+    {
+        Scene,
+        Roles,
+        Clips,
+        Keys
+    }
+
+    private sealed record JointDraft(PoserCharacter Actor, int Index, Transform3D Initial);
+
+    private readonly record struct KeySelection(SequenceTrack Track, double Time);
 }

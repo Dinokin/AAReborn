@@ -32,21 +32,18 @@ internal static partial class CharacterModel
         // The native male initializer also hides the table's accessory subtree.
         // A mod may add meshes below it that are not in the stock name whitelist.
         bool preparedMaleConversation = context.Male && !context.Encounter && context.Conversation && !context.EditWardrobe && layer.Outfit.Style != 3 && context.BodyVariant != 0;
-        HashSet<string>? conversationAccessoryFrames = preparedMaleConversation ? new HashSet<string>(StringComparer.Ordinal) : null;
-        HashSet<string> hiddenPreviewFrames;
+        PreviewVisibility? visibility = null;
 
         if (!context.Encounter)
         {
-            bool hideAccessory = !context.Male || (bodyColors.Style != 3 && context.BodyVariant != 0);
-            // DEVIATION: original AA2Edit hides the skin cover when editing the mosaic texture (0x504AD0); now the naked preview hides it too. Reason: the overlapping skin covers the mosaic in Forward+.
-            bool showStockFemaleMosaic = !context.Male && bodyColors.Style == NakedFemaleOutfitSlot && HasStockFemaleMosaic(bodyModel);
-            IEnumerable<OriginalBodyVisibility.Branch> hiddenBranches = OriginalBodyVisibility.HiddenFrames(context.Male, hideAccessory, showStockFemaleMosaic);
-            hiddenPreviewFrames = CharacterBodyVisibility.HiddenPreviewFrames(bodyModel.Root, hiddenBranches, conversationAccessoryFrames);
+            visibility = context.Prepared?.Visibility;
+
+            if (!ReferenceEquals(visibility?.Body, bodyModel))
+                visibility = PreviewVisibility.Read(bodyModel, context.Male, bodyColors.Style, context.BodyVariant);
         }
-        else
-        {
-            hiddenPreviewFrames = [];
-        }
+
+        HashSet<string>? conversationAccessoryFrames = preparedMaleConversation ? visibility!.Accessories : null;
+        HashSet<string> hiddenPreviewFrames = visibility?.Hidden ?? [];
 
         // 50EFD0 binds row 2 to cache slot 5. 50D2F0 also unhides
         // S00_O_dan01 directly when applying conversation clip 50.
@@ -66,8 +63,7 @@ internal static partial class CharacterModel
 
         Func<string, bool> isBodyFrameVisible = ModelVisibility(bodyModel, StockBodyVisible, ReplacementBodyVisible);
         List<MeshInstance3D>? bodyMeshes = preparedMaleConversation ? new List<MeshInstance3D>() : null;
-        IReadOnlySet<string>? hiddenBodyMaterials = !context.Encounter ? OriginalBodyVisibility.TransparentMaterials(context.Male) : null;
-        AddMeshes(garmentTarget.Model, bodyModel, bodyModel.Root, Transform3D.Identity, bodyColors, BodyVisible, context.Rig, skinRig: garmentTarget.Rig, created: bodyMeshes, hiddenMaterials: hiddenBodyMaterials, skinRigidFrames: context.Poser || bodyColors.KeepHiddenMeshes, preparedMeshes: context.Prepared?.Meshes(bodyModel));
+        AddMeshes(garmentTarget.Model, bodyModel, bodyModel.Root, Transform3D.Identity, bodyColors, BodyVisible, context.Rig, skinRig: garmentTarget.Rig, created: bodyMeshes, hiddenMaterials: visibility?.Transparent, skinRigidFrames: context.Poser || bodyColors.KeepHiddenMeshes, preparedMeshes: context.Prepared?.Meshes(bodyModel));
         MeshInstance3D[]? conversationAccessoryMeshes = bodyMeshes?.Where(mesh => IsConversationAccessory(mesh.GetMeta(CreatorSourceFrameMetadata).AsString())).ToArray();
 
         if (conversationAccessoryMeshes is { Length: > 0 })
@@ -260,6 +256,21 @@ internal static partial class CharacterModel
         bool IsConversationAccessory(string name) => conversationAccessoryFrames?.Contains(name) == true || conversationAccessoryOverlay?.Name == name;
 
         bool IsBodyFrameEnabled(string name) => !hiddenPreviewFrames.Contains(name) && !bloodFramesInBody.Contains(name);
+    }
+
+    internal sealed record PreviewVisibility(XxModel Body, HashSet<string> Hidden, HashSet<string>? Accessories, HashSet<string> Transparent)
+    {
+        internal static PreviewVisibility Read(XxModel body, bool male, int style, int bodyVariant)
+        {
+            bool hideAccessory = !male || (style != 3 && bodyVariant != 0);
+            // The naked preview hides the mosaic skin cover to avoid overlapping meshes in Forward+.
+            bool showStockFemaleMosaic = !male && style == NakedFemaleOutfitSlot && HasStockFemaleMosaic(body);
+            IEnumerable<OriginalBodyVisibility.Branch> branches = OriginalBodyVisibility.HiddenFrames(male, hideAccessory, showStockFemaleMosaic);
+            HashSet<string>? accessories = male ? new HashSet<string>(StringComparer.Ordinal) : null;
+            HashSet<string> hidden = CharacterBodyVisibility.HiddenPreviewFrames(body.Root, branches, accessories);
+
+            return new PreviewVisibility(body, hidden, accessories, OriginalBodyVisibility.TransparentMaterials(male));
+        }
     }
 
     internal sealed partial class EditorOutfitMeshes : Node3D

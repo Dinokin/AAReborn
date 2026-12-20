@@ -1,20 +1,19 @@
-using AAReborn.Characters.Rendering.Shared;
 using System.Text.Json;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
 using Godot;
+using Preset = AAReborn.Characters.Rendering.Shared.NativeSequence.AvatarPreset;
 
 namespace AAReborn.Rendering.Poser;
 
 internal sealed partial class PoserMotion
 {
-    [Flags]
-    internal enum Channels { None = 0, Lips = 1, Expression = 2, Gaze = 4 }
-
-    private enum Preset { Aa, Ih, Ou, Ee, Oh, Blink, BlinkLeft, BlinkRight, Happy, Angry, Sad, Relaxed, Surprised, Neutral }
+    private static readonly string[] Fingers = ["Thumb", "Index", "Middle", "Ring", "Little"];
+    private static readonly string[] FingerNames = ["Oya", "Hito", "Naka", "Kusuri", "Ko"];
 
     private readonly Dictionary<Preset, Curve> _weights = [];
+    private NativeSequence.AvatarCurve[] _faceCurves = [];
     private Curve? _look;
-    private NativeSequence.Curve[] _faceCurves = [];
     internal bool Gaze => _look != null;
     internal bool Lips { get; private set; }
     internal bool Expression => Blinks || Brows;
@@ -34,7 +33,7 @@ internal sealed partial class PoserMotion
 
         HashSet<Joint> used = [];
 
-        if (metadata.TryGetProperty("humanoid", out var humanoid))
+        if (metadata.TryGetProperty("humanoid", out JsonElement humanoid))
         {
             Dictionary<string, Joint> roles = new(StringComparer.Ordinal);
 
@@ -76,7 +75,7 @@ internal sealed partial class PoserMotion
             }
         }
 
-        if (metadata.TryGetProperty("lookAt", out var look))
+        if (metadata.TryGetProperty("lookAt", out JsonElement look))
         {
             Joint source = Resolve(look);
 
@@ -86,8 +85,7 @@ internal sealed partial class PoserMotion
             _look = source.Rotation;
         }
 
-        if (metadata.TryGetProperty("expressions", out var expressions))
-        {
+        if (metadata.TryGetProperty("expressions", out JsonElement expressions))
             foreach (JsonProperty group in expressions.EnumerateObject())
             {
                 foreach (JsonProperty channel in group.Value.EnumerateObject())
@@ -103,6 +101,7 @@ internal sealed partial class PoserMotion
                     if (group.Name != "preset" || !Enum.TryParse(channel.Name, true, out Preset preset) || !Enum.IsDefined(preset))
                     {
                         Warn(channel.Name);
+
                         continue;
                     }
 
@@ -112,11 +111,12 @@ internal sealed partial class PoserMotion
                     Brows |= preset >= Preset.Happy;
                 }
             }
-        }
 
         foreach (Joint joint in joints)
+        {
             if (joint.Animated && !used.Contains(joint))
                 Warn(joint.Name);
+        }
 
         Joint Resolve(JsonElement mapping)
         {
@@ -189,12 +189,9 @@ internal sealed partial class PoserMotion
         };
     }
 
-    private static readonly string[] Fingers = ["Thumb", "Index", "Middle", "Ring", "Little"];
-    private static readonly string[] FingerNames = ["Oya", "Hito", "Naka", "Kusuri", "Ko"];
-
     private static string? Finger(string limb, char side)
     {
-        for (int index = 0; index < Fingers.Length; index++)
+        for (var index = 0; index < Fingers.Length; index++)
         {
             if (!limb.StartsWith(Fingers[index], StringComparison.Ordinal))
                 continue;
@@ -216,102 +213,41 @@ internal sealed partial class PoserMotion
 
     private void BindFace()
     {
-        _faceCurves = new NativeSequence.Curve[_weights.Count + (Gaze ? 1 : 0)];
-        int index = 0;
+        _faceCurves = new NativeSequence.AvatarCurve[_weights.Count];
+        var index = 0;
 
-        foreach (Curve curve in _weights.Values)
-            _faceCurves[index++] = curve.Range;
-
-        if (_look != null)
-            _faceCurves[index] = _look.Range;
+        foreach ((Preset preset, Curve curve) in _weights)
+            _faceCurves[index++] = new NativeSequence.AvatarCurve(curve.Range, preset);
     }
 
     internal unsafe PhotoFaceSettings Face(float seconds, PhotoFaceSettings face, Channels channels)
     {
-        float blink = 0, left = 0, right = 0, vowel = 0, emotion = 0;
-        var shape = face.Expression;
-
-        Span<Vector4> results = stackalloc Vector4[_faceCurves.Length];
+        CharacterFaceExpression shape = face.Expression;
+        var pose = new NativeSequence.AvatarPose(shape.PhotoGazeDegrees, face.LeftEye, face.RightEye, face.Mouth, shape.Mouth, shape.Brow);
 
         fixed (float* times = _times)
-        fixed (Vector4* samples = _samples)
-        fixed (NativeSequence.Curve* curves = _faceCurves)
-        fixed (Vector4* output = results)
         {
-            NativeSequence.Runtime->Expressions(new NativeSequence.Face
+            fixed (Vector4* samples = _samples)
             {
-                Times = times,
-                Samples = samples,
-                Curves = curves,
-                Output = output,
-                Count = _faceCurves.Length,
-                Seconds = seconds,
-                Gaze = Gaze ? _weights.Count : -1
-            });
-        }
-
-        int index = 0;
-
-        foreach (Preset preset in _weights.Keys)
-        {
-            float weight = Math.Clamp(results[index++].X, 0, 1);
-            if ((channels & (preset <= Preset.Oh ? Channels.Lips : Channels.Expression)) == 0)
-                continue;
-
-
-            switch (preset)
-            {
-                case <= Preset.Oh:
-                    if (weight <= vowel)
-                        continue;
-
-                    vowel = weight;
-                    int mouth = preset switch
-                    {
-                        Preset.Aa => 5,
-                        Preset.Ih => 14,
-                        Preset.Ou => 10,
-                        Preset.Ee => 1,
-                        Preset.Oh => 9,
-                        _ => throw new InvalidOperationException()
-                    };
-                    shape = shape with { Mouth = mouth };
-                    break;
-                case Preset.Blink:
-                    blink = weight;
-                    break;
-                case Preset.BlinkLeft:
-                    left = weight;
-                    break;
-                case Preset.BlinkRight:
-                    right = weight;
-                    break;
-                default:
-                    if (weight <= emotion)
-                        continue;
-
-                    emotion = weight;
-                    int brow = preset switch
-                    {
-                        Preset.Happy or Preset.Relaxed => 5,
-                        Preset.Angry => 3,
-                        Preset.Sad => 6,
-                        Preset.Surprised => 2,
-                        Preset.Neutral => 0,
-                        _ => throw new InvalidOperationException()
-                    };
-                    shape = shape with { Brow = brow };
-                    break;
+                fixed (NativeSequence.AvatarCurve* curves = _faceCurves)
+                {
+                    var request = new NativeSequence.Face { Times = times, Samples = samples, Curves = curves, Count = _faceCurves.Length, Seconds = seconds, Channels = channels, Look = _look?.Range ?? default, Limit = PhotoExpression.GazeLimitDegrees };
+                    NativeSequence.Runtime->Expressions(request, ref pose);
+                }
             }
         }
 
-        if ((channels & Channels.Gaze) != 0 && _look != null)
-        {
-            Vector3 angles = new Basis(ToRotation(results[^1])).GetEuler(EulerOrder.Yxz);
-            Vector2 limit = PhotoExpression.GazeLimitDegrees;
-            shape = shape with { PhotoGazeDegrees = new Vector2(Mathf.RadToDeg(angles.Y), -Mathf.RadToDeg(angles.X)).Clamp(-limit, limit) };
-        }
+        shape = shape with { Mouth = pose.Mouth, Brow = pose.Brow, PhotoGazeDegrees = pose.Gaze };
 
-        return face with { Expression = shape, LeftEye = face.LeftEye * (1 - Math.Max(blink, left)), RightEye = face.RightEye * (1 - Math.Max(blink, right)), Mouth = Lips && (channels & Channels.Lips) != 0 ? 9 * vowel : face.Mouth };
+        return face with { Expression = shape, LeftEye = pose.Left, RightEye = pose.Right, Mouth = pose.Openness };
+    }
+
+    [Flags]
+    internal enum Channels
+    {
+        None = 0,
+        Lips = 1,
+        Expression = 2,
+        Gaze = 4
     }
 }
