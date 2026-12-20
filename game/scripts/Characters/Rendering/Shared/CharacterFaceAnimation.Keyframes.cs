@@ -46,7 +46,7 @@ internal sealed partial class CharacterFaceAnimation
                     continue;
 
                 var slots = new System.Collections.Generic.Dictionary<MorphKey, int>();
-                IEnumerable<Range> blocks = track.MorphMode == CharacterMorphMode.TimedMouth ? [..track.Samples.Length] : track.ExpressionBlocks.Values;
+                IEnumerable<Range> blocks = track.MorphMode == CharacterMorphMode.TimedMouth ? [Range.All] : track.ExpressionBlocks.Values;
 
                 foreach (Range range in blocks)
                 {
