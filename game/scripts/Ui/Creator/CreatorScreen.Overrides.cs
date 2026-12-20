@@ -16,10 +16,6 @@ public partial class CreatorScreen
     {
         switch (Section)
         {
-            case CreatorSection.Sliders:
-                BuildSliders();
-
-                break;
             case CreatorSection.FileOverrides:
                 BuildAssetOverrides();
 

@@ -27,7 +27,10 @@ public partial class CreatorScreen
             Hint($"Editing {Document.StyleName(Document.StyleIndex)}");
 
         foreach (AauSliderControl control in CreatorAauSliders.Controls)
-            BuildAauSlider(control, control.ReadAmount(records));
+        {
+            if (_category == CreatorCategory.AAU || control.Category == _category)
+                BuildAauSlider(control, control.ReadAmount(records));
+        }
 
         // Rebuilding same-width rows can leave Godot's scroll range at its empty layout.
         _propertyScroll.UpdateMinimumSize();

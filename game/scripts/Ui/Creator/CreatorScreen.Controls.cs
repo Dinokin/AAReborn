@@ -158,10 +158,22 @@ public partial class CreatorScreen
 
         _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
         BuildSections();
-        _propertyScroll.FollowFocus = _category == CreatorCategory.AAU && Section == CreatorSection.Sliders;
+        bool sliders = Section == CreatorSection.Sliders;
+        _propertyScroll.FollowFocus = sliders;
         RefreshPreviewStyles();
         RefreshClothingStates();
 
+        if (sliders)
+            BuildSliders();
+        else
+            BuildCategoryProperties();
+
+        _inspectorPanel.Fit();
+        RestorePropertyScroll();
+    }
+
+    private void BuildCategoryProperties()
+    {
         switch (_category)
         {
             case CreatorCategory.Identity:
@@ -196,10 +208,9 @@ public partial class CreatorScreen
                 BuildModelEdits();
 
                 break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(_category));
         }
-
-        _inspectorPanel.Fit();
-        RestorePropertyScroll();
     }
 
     private void BuildIdentity()
