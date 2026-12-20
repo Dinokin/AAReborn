@@ -9,7 +9,6 @@ internal sealed class ShortcutBindings
     [
         new(Key.Escape, "exit", "Exit game / Back"),
         new(Key.F1, "heading", "Settings"),
-        new(Key.F2, "shortcuts", "Shortcuts"),
         new(Key.F3, "quicksave", "Quicksave"),
         new(Key.Z, "auto_pc", "Toggle Auto PC"),
         new(Key.M, "map", "Map"),

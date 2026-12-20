@@ -45,7 +45,7 @@ public partial class GameRoot
         if (shortcuts.Resolve(physical) is not { } code)
             return false;
 
-        if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit && physical is not (Key.F1 or Key.F2 or Key.Escape or Key.F11 or Key.Print))
+        if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit && physical is not (Key.F1 or Key.Escape or Key.F11 or Key.Print))
             return false;
 
         if (code is Key.Print or Key.F11)
@@ -100,10 +100,6 @@ public partial class GameRoot
                 ToggleShortcutSettings();
 
                 return true;
-            case Key.F2:
-                ShowShortcutSettings();
-
-                return true;
             case Key.A:
             case Key.S:
                 if (_creator is not null || _poser is not null || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
@@ -126,25 +122,7 @@ public partial class GameRoot
             return;
         }
 
-        FadeTo(OpenSettings, _selectSound, Colors.Black, ConfigFadeSeconds);
-    }
-
-    private void ShowShortcutSettings()
-    {
-        if (_settings is not null)
-        {
-            _settings.ShowShortcuts();
-
-            return;
-        }
-
-        FadeTo(OpenShortcutSettings, _selectSound, Colors.Black, ConfigFadeSeconds);
-    }
-
-    private void OpenShortcutSettings()
-    {
-        OpenSettings();
-        _settings!.ShowShortcuts();
+        BeginSettings(_selectSound);
     }
 
     private void SendShortcutWheel(Key key)

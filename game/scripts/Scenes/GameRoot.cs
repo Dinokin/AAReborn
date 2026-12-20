@@ -184,7 +184,7 @@ public partial class GameRoot : Control
 
                 break;
             case TitleChoice.Config:
-                FadeTo(OpenSettings, _confirmSound, Colors.Black, ConfigFadeSeconds);
+                BeginSettings(_confirmSound);
 
                 break;
             case TitleChoice.NewGame:
@@ -252,9 +252,17 @@ public partial class GameRoot : Control
         PlayClick(_cancelSound);
     }
 
+    private void BeginSettings(AudioStream? cue)
+    {
+        if (_fade.Visible)
+            return;
+
+        SetMenuActive(false);
+        FadeTo(OpenSettings, cue, Colors.Black, ConfigFadeSeconds);
+    }
+
     private void OpenSettings()
     {
-        SetMenuActive(false);
         _settingsOrigin = _submenuButton;
         _submenuButton = null;
         _settings = Instantiate<SettingsScreen>(SettingsScene);
@@ -788,7 +796,7 @@ public partial class GameRoot : Control
 
                 break;
             case MenuAction.Config:
-                FadeTo(OpenSettings, _selectSound, Colors.Black, ConfigFadeSeconds);
+                BeginSettings(_selectSound);
 
                 break;
             case MenuAction.Quit:
@@ -1102,7 +1110,8 @@ public partial class GameRoot : Control
             CompleteSceneReveal();
         }
 
-        if (input is InputEventKey { Pressed: true } pressed && GameSession.Instance.Modules is { } modules && modules.HasListeners(AauEventId.KeyPressed))
+        bool transitioning = _fade.Visible && _reveal is null;
+        if (!transitioning && _settings is null && input is InputEventKey { Pressed: true } pressed && GameSession.Instance.Modules is { } modules && modules.HasListeners(AauEventId.KeyPressed))
             modules.ReceiveKey(pressed.Keycode == Key.None ? pressed.PhysicalKeycode : pressed.Keycode, _campus?.ModuleKeyTarget);
 
         if (input is InputEventMouse mouse)
@@ -1115,7 +1124,7 @@ public partial class GameRoot : Control
             _mouseNavigation = false;
         }
 
-        if (HandleAutoPlayerShortcut(input) || (_fade.Visible && _reveal is null) || HandleQuicksave(input) || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
+        if (transitioning || (_settings is null && (HandleAutoPlayerShortcut(input) || HandleQuicksave(input))) || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
             GetViewport().SetInputAsHandled();
     }
 

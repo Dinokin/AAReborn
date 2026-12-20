@@ -52,11 +52,6 @@ public partial class SettingsScreen : Control
         _settings.ValueChanged -= RefreshBinding;
     }
 
-    internal void ShowShortcuts()
-    {
-        Navigate(Category.Shortcuts);
-    }
-
     public override void _UnhandledInput(InputEvent input)
     {
         Viewport viewport = GetViewport();
