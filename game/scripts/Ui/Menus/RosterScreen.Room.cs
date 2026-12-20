@@ -1,6 +1,7 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Class;
 using Godot;
@@ -55,6 +56,7 @@ public partial class RosterScreen
         Vector2 boardSize = new(UiLayout.Frame.X, UiLayout.Frame.Y * BoardScale);
         float center = (HeaderHeight + FooterTop) / 2f;
         backdrop.SetShaderParameter("board_size", boardSize);
+        backdrop.SetShaderParameter("classroom", Assets.Instance.Texture(OriginalCampusRooms.Artwork, "MP19_00.bmp"));
         backdrop.SetShaderParameter("strip", new Vector2(UiLayout.Frame.Y / 2 - center, center - HeaderHeight));
         background.Material = backdrop;
         background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);

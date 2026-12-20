@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://y7fgmliw2jrv"
-path="res://.godot/imported/class_gate.png-322287f12832e18bd7edb13860d3e6b7.ctex"
+uid="uid://bs3wyosgxljkb"
+path="res://.godot/imported/campus_rooms.png-3e7302dbd227b90be99e991032233018.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://game/textures/class_gate.png"
-dest_files=["res://.godot/imported/class_gate.png-322287f12832e18bd7edb13860d3e6b7.ctex"]
+source_file="res://game/textures/campus_rooms.png"
+dest_files=["res://.godot/imported/campus_rooms.png-3e7302dbd227b90be99e991032233018.ctex"]
 
 [params]
 

@@ -1,4 +1,5 @@
 using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
 using AAReborn.Formats.Original.ClassSaves;
 using Godot;
 
@@ -27,7 +28,7 @@ public partial class ClassSetupScreen : Control
         // DEVIATION: original used fixed bitmap panels. Use the shared scaled canvas for translated controls and keep the gate art separate.
         var backdrop = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/class_menu.gdshader") };
         backdrop.SetShaderParameter("header", Assets.Instance.Appearance.Header);
-        var gate = new TextureRect { Texture = GD.Load<Texture2D>("res://game/textures/class_gate.png"), Material = backdrop, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+        var gate = new TextureRect { Texture = Assets.Instance.Texture(OriginalCampusRooms.Artwork, "MP00_00.bmp"), Material = backdrop, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(gate);
         gate.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         gate.OffsetTop = RosterBars.HeaderHeight;

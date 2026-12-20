@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
@@ -12,6 +12,8 @@ namespace AAReborn.Ui.Campus;
 public partial class CampusMap : Control
 {
     private const int StarSize = 30;
+    private const int AtlasColumns = 8;
+    private static readonly Vector2 AtlasPhotoSize = new(348, 210);
     private const float MarkerPulseAmplitude = .14f;
     private const float MarkerPulseFrequency = 5;
     private static readonly Vector2 TileSize = new(116, 70);
@@ -223,7 +225,11 @@ public partial class CampusMap : Control
         back.Pressed += CancelFromButton;
 
         Dictionary<string, OriginalCampusSprite> sprites = OriginalCampusLayouts.ReadMap(Assets.Instance.ReadMember);
-        Texture2D? atlas = sprites.TryGetValue("BG", out OriginalCampusSprite? art) ? Assets.Instance.Texture(art.File) : null;
+        Texture2D? customMap = null;
+        if (sprites.TryGetValue("BG", out OriginalCampusSprite? art))
+            customMap = art.File.Equals("sp_12_00_00.bmp", StringComparison.OrdinalIgnoreCase) ? Assets.Instance.MapOverride(art.File) : Assets.Instance.Texture(art.File);
+
+        Texture2D atlas = customMap ?? GD.Load<Texture2D>("res://game/textures/campus_rooms.png");
         var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/campus_tile.gdshader") };
         material.SetShaderParameter("extent", TileSize);
 
@@ -232,7 +238,9 @@ public partial class CampusMap : Control
             var name = $"MAP_{room:00}";
             var button = new TextureButton { Name = name, FocusMode = FocusModeEnum.All, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, Material = material };
 
-            if (atlas is not null && sprites.TryGetValue(name, out OriginalCampusSprite? sprite))
+            if (customMap is null)
+                button.TextureNormal = new AtlasTexture { Atlas = atlas, Region = new Rect2(new Vector2(room % AtlasColumns, room / AtlasColumns) * AtlasPhotoSize, AtlasPhotoSize) };
+            else if (sprites.TryGetValue(name, out OriginalCampusSprite? sprite))
                 button.TextureNormal = new AtlasTexture { Atlas = atlas, Region = sprite.Bounds.Grow(-4) };
 
             Place(frame, button, new Rect2(Centers[room] - TileSize / 2, TileSize));

@@ -91,6 +91,7 @@ public partial class CreatorScreen : Control
     private bool _headView;
     private EditorInspector _inspectorPanel = null!;
 
+    private readonly ShaderMaterial _bedroomBlur = new() { Shader = GD.Load<Shader>("res://game/shaders/ui/editor_bedroom.gdshader") };
     private CharacterPreview _preview = null!;
     private TextureRect _previewBackdrop = null!;
     private GradientTexture2D _previewBackdropFallback = null!;
@@ -270,7 +271,11 @@ public partial class CreatorScreen : Control
 
         if (reset || _renderedDocument?.Gender != Document.Gender)
         {
-            _previewBackdrop.Texture = Assets.Instance.Texture("jg2e06_00_00", $"e_back_{Document.Gender:00}.bmp") ?? _previewBackdropFallback;
+            string editorArt = $"e_back_{Document.Gender:00}.bmp";
+            Texture2D? bedroom = Assets.Instance.EditorBackdrop(editorArt);
+            _previewBackdrop.Texture = bedroom ?? _previewBackdropFallback;
+            _previewBackdrop.Material = bedroom is not null && bedroom.ResourceName != editorArt ? _bedroomBlur : null;
+            _previewBackdrop.TextureFilter = _previewBackdrop.Material is null ? TextureFilterEnum.ParentNode : TextureFilterEnum.LinearWithMipmaps;
             ApplyPreviewBackdrop(_photoPanel is not null);
         }
 

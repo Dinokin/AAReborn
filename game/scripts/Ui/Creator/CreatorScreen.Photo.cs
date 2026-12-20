@@ -654,7 +654,7 @@ public partial class CreatorScreen
     {
         bool usePhotoBackdrop = photoMode && _photoBackgroundName != "Editor";
         _previewBackdrop.Visible = !usePhotoBackdrop || _photoBackgroundName != NoBackdrop;
-        _preview.SetBackdrop(usePhotoBackdrop ? _photoBackground : _previewBackdrop.Texture, true);
+        _preview.SetBackdrop(usePhotoBackdrop ? _photoBackground : _previewBackdrop.Texture, usePhotoBackdrop ? null : _previewBackdrop.Material);
     }
 
     private void ChooseImage()

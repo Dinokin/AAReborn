@@ -248,14 +248,14 @@ public partial class CharacterPreview : TextureRect
         _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
-    internal void SetBackdrop(Texture2D? texture, bool cover = false)
+    internal void SetBackdrop(Texture2D? texture, Material? material)
     {
         if (_backdrop is null)
         {
             const int backdropLayer = -1;
             var canvas = new CanvasLayer { Layer = backdropLayer };
             _viewport.AddChild(canvas);
-            _backdrop = new TextureRect { ExpandMode = ExpandModeEnum.IgnoreSize, StretchMode = StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore };
+            _backdrop = new TextureRect { ExpandMode = ExpandModeEnum.IgnoreSize, StretchMode = StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore };
             canvas.AddChild(_backdrop);
             _displayEnvironment.BackgroundCanvasMaxLayer = backdropLayer;
             _encodedBackdrop = CharacterDrawOrder.EncodeBackdrop(_camera);
@@ -264,7 +264,8 @@ public partial class CharacterPreview : TextureRect
         _viewport.TransparentBg = texture is null;
         _displayEnvironment.BackgroundMode = texture is null ? Environment.BGMode.ClearColor : Environment.BGMode.Canvas;
         _encodedBackdrop!.Visible = _backdrop.Visible = texture is not null;
-        _backdrop.StretchMode = cover ? StretchModeEnum.KeepAspectCovered : StretchModeEnum.Scale;
+        _backdrop.Material = material;
+        _backdrop.TextureFilter = material is null ? TextureFilterEnum.ParentNode : TextureFilterEnum.LinearWithMipmaps;
         _backdrop.Texture = texture;
         _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }

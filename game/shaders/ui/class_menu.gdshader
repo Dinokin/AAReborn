@@ -1,6 +1,8 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+#include "menu_room.gdshaderinc"
+
 uniform vec4 header : source_color;
 uniform vec4 accent : source_color;
 
@@ -24,11 +26,7 @@ void fragment() {
             shade = mix(accent.rgb,vec3(1.),.55);
         }
     } else {
-        // The gate illustration occupies only the middle strip of the original bitmap.
-        vec2 frame = vec2(1280.,720.);
-        float scale = max(gate_size.x / frame.x, gate_size.y / 526.);
-        vec2 gate_uv = (UV - .5) * gate_size / (scale * frame) + .5;
-        shade = mix(texture(TEXTURE,gate_uv).rgb,header.rgb,.23);
+        shade = mix(menu_room(TEXTURE, UV, gate_size), header.rgb, .23);
     }
     COLOR = vec4(shade,1.);
 }

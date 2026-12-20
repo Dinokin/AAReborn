@@ -118,6 +118,43 @@ public partial class Assets : Node
 
     public Texture2D? Texture(string name) => Texture(UiPack, name, _textures);
 
+    internal Texture2D? EditorBackdrop(string name)
+    {
+        const string editorPack = "jg2e06_00_00";
+
+        return GetAsset(_textures, $"{editorPack}/{name}", Load);
+
+        Texture2D? Load(Installation installation)
+        {
+            if (installation.ReadOverride(editorPack, name) is { } replacement)
+                return DecodeTexture(replacement, name);
+
+            string bedroom = name switch
+            {
+                "e_back_00.bmp" => "MP43_00.bmp",
+                "e_back_01.bmp" => "MP44_00.bmp",
+                _ => throw new ArgumentOutOfRangeException(nameof(name))
+            };
+            using Image? image = DecodeTextureImage(installation.Read(OriginalCampusRooms.Artwork, bedroom), bedroom);
+            if (image is null)
+                return DecodeTexture(installation.ReadPackedMember(editorPack, name), name);
+
+            image.GenerateMipmaps();
+
+            return CreateTexture(image, bedroom);
+        }
+    }
+
+    internal Texture2D? MapOverride(string name)
+    {
+        return GetAsset(_textures, $"map/{name}", Load);
+
+        Texture2D? Load(Installation installation)
+        {
+            return DecodeTexture(installation.ReadOverride(UiPack, name), name);
+        }
+    }
+
     internal Texture2D? Texture(string pack, string name) => Texture(pack, name, _textures);
 
     internal Texture2D? Texture(string pack, string name, Dictionary<string, Texture2D?> textureCache)
@@ -693,7 +730,7 @@ public partial class Assets : Node
 
         private byte[]? ReadSubtitleFile(string path) => ReadLoose(path, Array.MaxLength);
 
-        public byte[]? Read(string pack, string member)
+        private byte[]? ReadLooseMember(string pack, string member)
         {
             if (!IsLeaf(pack) || !IsLeaf(member))
                 throw new ArgumentException("Invalid AA2 archive or member name.");
@@ -712,13 +749,18 @@ public partial class Assets : Node
                     return shadowed;
             }
 
-            // The editor ships blurred 4:3 copies of the two daytime bedrooms.
-            if (pack == "jg2e06_00_00" && member is "e_back_00.bmp" or "e_back_01.bmp" && !_packed.HasBackgroundOverride(pack, member))
-            {
-                string bedroom = member == "e_back_00.bmp" ? "MP43_00.bmp" : "MP44_00.bmp";
+            return null;
+        }
 
-                return Read(OriginalCampusRooms.Artwork, bedroom) ?? ReadPackedMember(pack, member);
-            }
+        internal byte[]? ReadOverride(string pack, string member)
+        {
+            return ReadLooseMember(pack, member) ?? (_packed.HasBackgroundOverride(pack, member) ? _packed.Read(pack, member) : null);
+        }
+
+        public byte[]? Read(string pack, string member)
+        {
+            if (ReadLooseMember(pack, member) is { } loose)
+                return loose;
 
             if (pack == OriginalCampusRooms.Artwork && !_packed.HasBackgroundOverride(pack, member))
             {
