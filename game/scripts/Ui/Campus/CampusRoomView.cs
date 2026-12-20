@@ -132,7 +132,11 @@ public partial class CampusRoomView : Control
         Rect2 renderRect = camera.GetViewport().GetVisibleRect();
         Vector2 projected = camera.UnprojectPosition(worldPoint);
 
-        return renderRect.HasPoint(projected) ? (projected - renderRect.Position) / renderRect.Size * displaySize : null;
+        Vector2 centered = (projected - renderRect.GetCenter()) / renderRect.Size.Y;
+        centered.X /= _artworkFrame.ViewportWidthFactor;
+        Vector2 anchor = displaySize / 2 + centered * displaySize.Y;
+
+        return new Rect2(Vector2.Zero, displaySize).HasPoint(anchor) ? anchor : null;
     }
 
     internal CampusPointerRay? PointerRay(Vector2 position)
@@ -144,7 +148,7 @@ public partial class CampusRoomView : Control
         Vector2 normalized = (position * 2 - Size - frame.GetCenter() * 2) / frame.Size.Y;
         float halfVerticalFovRadians = Mathf.DegToRad(_roomFov) * 0.5f;
         float tangent = Mathf.Tan(halfVerticalFovRadians);
-        float cameraRayX = normalized.X * tangent;
+        float cameraRayX = normalized.X * tangent * _artworkFrame.ViewportWidthFactor;
         float cameraRayY = -normalized.Y * tangent;
         var direction = new Vector3(cameraRayX, cameraRayY, -1);
         Vector3 origin = _camera.Transform.Origin;
@@ -157,7 +161,8 @@ public partial class CampusRoomView : Control
 
     internal IReadOnlyList<Vector3> PathIntoView(Vector3 start)
     {
-        Rect2 frame = _artworkFrame.Fit(Size);
+        Vector2 canvas = Size;
+        Rect2 frame = _artworkFrame.Fit(canvas);
 
         if (_camera is not { } camera || IsInView(start) || CampusRooms.Navigation(PresentedRoom) is not { } navigation)
             return [];
@@ -179,7 +184,7 @@ public partial class CampusRoomView : Control
         {
             Vector2 screen = RoomCameraFrame.Project(camera.Transform, _roomFov, position);
 
-            screen = (screen - Vector2.One / 2) * (frame.Size.Y / FrameSize.Y) + Vector2.One / 2 + frame.GetCenter() / UiLayout.Frame;
+            screen = Vector2.One / 2 + (frame.Position + screen * frame.Size) / canvas;
 
             return screen.X is >= VisibleFrameLeft and <= VisibleFrameRight && screen.Y is >= VisibleFrameTop and <= VisibleFrameBottom;
         }
@@ -256,7 +261,7 @@ public partial class CampusRoomView : Control
 
             if (!images.TryGetValue(file, out Image? image))
             {
-                image = Assets.DecodeTextureImage(Assets.Instance.ReadMember(Artwork, file), file);
+                image = Assets.Instance.ReadTextureImage(Artwork, file);
                 images.Add(file, image);
             }
 
@@ -408,7 +413,7 @@ public partial class CampusRoomView : Control
             }
 
             var hint = new CampusIndicator { Name = "DoorHint" };
-            SubViewport viewport = AddViewport(layers);
+            SubViewport viewport = AddViewport(layers, frame);
             Camera3D camera = MakeCamera(room.Camera);
             float roomFov = camera.Fov;
             viewport.AddChild(camera);
@@ -613,15 +618,17 @@ public partial class CampusRoomView : Control
         // 4F1850 retains the live ordinary-room pass behind the scene. Sharing
         // its viewport texture keeps moving background actors live; duplicating
         // their current meshes here freezes both movement and animation.
-        if (roomId == PresentedRoom && _layers?.GetNodeOrNull<TextureRect>("RoomGeometry") is { Texture: { } liveRoom })
+        if (roomId == PresentedRoom && _layers?.GetNodeOrNull<TextureRect>("RoomGeometry") is { Texture: { } liveRoom } roomImage)
         {
-            var background = new TextureRect { Name = "LiveRoomGeometry", Texture = liveRoom, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+            var background = new TextureRect { Name = "LiveRoomGeometry", Texture = liveRoom, StretchMode = TextureRect.StretchModeEnum.Scale, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
             layers.AddChild(background);
             background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            background.OffsetLeft = roomImage.OffsetLeft;
+            background.OffsetRight = roomImage.OffsetRight;
         }
         else if (includeStaticGeometry && room.Model.Length > 0 && LoadRoomArt(new RoomArtKey(roomId, evening), room)?.Geometry is { } geometry)
         {
-            SubViewport viewport = AddViewport(layers, frame.PhotoSize);
+            SubViewport viewport = AddViewport(layers, frame, frame.PhotoSize);
             viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
             Camera3D camera = MakeCamera(room.Camera);
             viewport.AddChild(camera);
@@ -643,13 +650,50 @@ public partial class CampusRoomView : Control
         Vector2 pixels = texture.GetSize();
         Vector2 artwork = UiLayout.ArtworkSize(pixels);
 
-        if (!texture.HasMeta(Assets.ArtworkFrame))
-            return new RoomFrame(OriginalFrame.Source, artwork.X);
-
-        Rect2 source = texture.GetMeta(Assets.ArtworkFrame).AsRect2();
         Vector2 scale = artwork / pixels;
+        Rect2 overlay = texture.HasMeta(Assets.ArtworkFrame) ? ToCanvas(texture.GetMeta(Assets.ArtworkFrame).AsRect2()) : OriginalFrame.Source;
+        Rect2 projection = texture.HasMeta(Assets.BundledBackground) ? BundledProjection(texture.ResourceName) : default;
 
-        return new RoomFrame(new Rect2(source.Position * scale - artwork / 2, source.Size * scale), artwork.X);
+        return projection == default ? new RoomFrame(overlay, artwork.X) : new RoomFrame(ToCanvas(projection), artwork.X, overlay);
+
+        Rect2 ToCanvas(Rect2 bounds)
+        {
+            return new Rect2(bounds.Position * scale - artwork / 2, bounds.Size * scale);
+        }
+    }
+
+    private static Rect2 BundledProjection(ReadOnlySpan<char> file)
+    {
+        if (file.StartsWith("U_"))
+            file = file[2..];
+
+        // Camera bounds in bundled pixels, weighted toward landmarks near walking anchors and shared across lighting variants.
+        return file switch
+        {
+            "MP00_00.bmp" => new(320, -2.4f, 2421.4f, 1332.6f),
+            "MP01_00.bmp" => new(354, 0, 2384, 1328),
+            "MP02_00.bmp" => new(298.8f, -0.3f, 2403.7f, 1336.2f),
+            "MP03_00.bmp" => new(383, 91, 2315, 1233),
+            "MP04_00.bmp" => new(175.5f, 2.3f, 2433, 1348.2f),
+            "MP05_00.bmp" => new(328.9f, -0.6f, 2338.4f, 1341.7f),
+            "MP06_00.bmp" => new(335.9f, 0.7f, 2387.7f, 1343.8f),
+            "MP08_00.bmp" => new(328.5f, -0.9f, 2442.1f, 1349),
+            "MP09_00.bmp" => new(407, 80.6f, 2257.3f, 1255.1f),
+            "MP10_00.bmp" => new(360.3f, 6.2f, 2447.1f, 1340.7f),
+            "MP11_00.bmp" => new(363, -0.3f, 2401.7f, 1340.7f),
+            "MP13_00.bmp" => new(266.1f, -5.9f, 2450, 1353.2f),
+            "MP15_00.bmp" => new(292.9f, 7.9f, 2439.4f, 1339.8f),
+            "MP16_00.bmp" => new(322.3f, 21.7f, 2382.2f, 1313),
+            "MP21_00.bmp" => new(286, -6.4f, 2401.6f, 1345.8f),
+            "MP23_00.bmp" => new(353.5f, 0.4f, 2362.9f, 1339.4f),
+            "MP27_00.bmp" => new(286.9f, -1.6f, 2420.2f, 1348.8f),
+            "MP28_00.bmp" => new(161.6f, 7, 2445.6f, 1346.5f),
+            "MP30_00.bmp" => new(274.7f, -12.1f, 2346.5f, 1350.9f),
+            "MP32_00.bmp" => new(290.7f, 13.2f, 2486, 1350.8f),
+            "MP38_00.bmp" => new(372.9f, 0, 2355.8f, 1347.5f),
+            "MP39_00.bmp" => new(383.4f, 13.7f, 2402.6f, 1334.6f),
+            _ => default
+        };
     }
 
     private static RoomFrame AddBackdrop(Control parent, Backdrop backdrop, Texture2D texture, RoomFrame frame)
@@ -663,6 +707,9 @@ public partial class CampusRoomView : Control
 
             return ArtworkFrame(texture);
         }
+
+        // Preserve the artwork's own layer alignment independently of the walking projection.
+        RoomFrame overlay = new(frame.OverlaySource ?? frame.Source, frame.Width);
 
         // Wide foregrounds keep their inner edge fixed at the original overlap.
         float extra = backdrop.Bounds.Size.Y * texture.GetSize().Aspect() - backdrop.Bounds.Size.X;
@@ -681,7 +728,7 @@ public partial class CampusRoomView : Control
 
         void FitLayer()
         {
-            Rect2 fitted = frame.Fit(parent.Size);
+            Rect2 fitted = overlay.Fit(parent.Size);
             Vector2 stretch = fitted.Size / UiLayout.Frame;
             image.Position = parent.Size / 2 + fitted.Position + bounds.Position * stretch;
             image.Size = bounds.Size * stretch;
@@ -694,7 +741,7 @@ public partial class CampusRoomView : Control
         else if (backdrop.Mode == BackdropMode.Foreground && extra > 1 && (backdrop.Bounds.Position.Y == 0 || backdrop.Bounds.End.Y == FrameSize.Y))
         {
             var edges = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/foreground_edges.gdshader") };
-            edges.SetShaderParameter("height", bounds.Size.Y * frame.Source.Size.Y / FrameSize.Y);
+            edges.SetShaderParameter("height", bounds.Size.Y * overlay.Source.Size.Y / FrameSize.Y);
             edges.SetShaderParameter("extend_top", backdrop.Bounds.Position.Y == 0);
             edges.SetShaderParameter("extend_bottom", backdrop.Bounds.End.Y == FrameSize.Y);
             image.Material = edges;
@@ -716,7 +763,7 @@ public partial class CampusRoomView : Control
 
             Rect2 fitted = frame.Fit(layers.Size);
             float unitsPerPixel = nearHeight / fitted.Size.Y;
-            Vector2 offset = fitted.GetCenter() * new Vector2(-unitsPerPixel, unitsPerPixel);
+            Vector2 offset = fitted.GetCenter() * new Vector2(-unitsPerPixel * frame.ViewportWidthFactor, unitsPerPixel);
 
             if (offset == Vector2.Zero)
                 camera.SetPerspective(Mathf.RadToDeg(2 * Mathf.Atan(unitsPerPixel * layers.Size.Y / (2 * camera.Near))), camera.Near, camera.Far);
@@ -725,18 +772,30 @@ public partial class CampusRoomView : Control
         }
     }
 
-    private static SubViewport AddViewport(Control parent, Vector2I? logicalSize = null)
+    private static SubViewport AddViewport(Control parent, RoomFrame frame, Vector2I? logicalSize = null)
     {
         var viewportImage = new TextureRect { Name = "RoomGeometry", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
         parent.AddChild(viewportImage);
         viewportImage.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var viewport = new SubViewport { Size = FrameSize, OwnWorld3D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
         viewportImage.AddChild(viewport);
-        ViewportResolution.FitWindow(viewport, logicalSize);
+        ViewportResolution.FitWindow(viewport, logicalSize, widthFactor: frame.ViewportWidthFactor);
         viewportImage.Texture = viewport.GetTexture();
         viewportImage.VisibilityChanged += RefreshViewportUpdateMode;
+        viewport.SizeChanged += FitProjection;
+        parent.Resized += FitProjection;
+        FitProjection();
 
         return viewport;
+
+        void FitProjection()
+        {
+            // The render target rounds to whole pixels. Keep its projected center and horizontal scale exact.
+            float width = viewport.Size.Aspect() * parent.Size.Y / frame.ViewportWidthFactor;
+            float margin = (parent.Size.X - width) / 2;
+            viewportImage.OffsetLeft = margin;
+            viewportImage.OffsetRight = -margin;
+        }
 
         void RefreshViewportUpdateMode()
         {
@@ -873,8 +932,10 @@ public partial class CampusRoomView : Control
         }
     }
 
-    private readonly record struct RoomFrame(Rect2 Source, float Width)
+    private readonly record struct RoomFrame(Rect2 Source, float Width, Rect2? OverlaySource = null)
     {
+        // Keep the vertical FOV and fit the horizontal projection independently of the background.
+        internal float ViewportWidthFactor => UiLayout.Frame.Aspect() / Source.Size.Aspect();
         internal Vector2I PhotoSize => new(Mathf.RoundToInt(Width), FrameSize.Y);
 
         internal Rect2 Fit(Vector2 canvas)

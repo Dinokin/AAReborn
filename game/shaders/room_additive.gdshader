@@ -14,15 +14,16 @@ void fragment() {
 	vec3 room_rgb = texture(room_texture, UV).rgb;
 	vec2 overlay_size = vec2(textureSize(light_overlay, 0));
 	vec2 frame = vec2(1280.0, 720.0);
-	float scale = min(VIEWPORT_SIZE.x / frame.x, VIEWPORT_SIZE.y / frame.y);
-	vec2 center = VIEWPORT_SIZE * 0.5;
+	vec2 display_size = VIEWPORT_SIZE * vec2(overlay_scale.x / overlay_scale.y, 1.0);
+	float scale = min(display_size.x / frame.x, display_size.y / frame.y);
+	vec2 center = display_size * 0.5;
 	if (cover_aspects.x > 0.0) {
-		float width = min(VIEWPORT_SIZE.x, VIEWPORT_SIZE.y * cover_aspects.y);
-		scale = max(VIEWPORT_SIZE.y, width / cover_aspects.x) / frame.y;
+		float width = min(display_size.x, display_size.y * cover_aspects.y);
+		scale = max(display_size.y, width / cover_aspects.x) / frame.y;
 		center.y = frame.y * scale * 0.5;
 	}
 	vec2 overlay_pixels = overlay_size * overlay_scale * (scale * frame.y / overlay_size.y);
-	vec2 overlay_uv = (SCREEN_UV * VIEWPORT_SIZE - center - overlay_center * scale) / overlay_pixels + 0.5;
+	vec2 overlay_uv = (SCREEN_UV * display_size - center - overlay_center * scale) / overlay_pixels + 0.5;
 	vec3 overlay_rgb = texture(light_overlay, overlay_uv).rgb;
 	vec3 additive_source = room_rgb + overlay_rgb;
 	vec3 maximum_rgb = vec3(1.0);

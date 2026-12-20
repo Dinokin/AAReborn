@@ -25,7 +25,7 @@ internal static class ViewportResolution
         };
     }
 
-    internal static void FitWindow(SubViewport viewport, Vector2I? logicalSize, Control? surface = null)
+    internal static void FitWindow(SubViewport viewport, Vector2I? logicalSize, Control? surface = null, float widthFactor = 1)
     {
         if (viewport.IsInsideTree())
             Attach();
@@ -74,7 +74,9 @@ internal static class ViewportResolution
             void Resize()
             {
                 Vector2 canvasSize = window.GetVisibleRect().Size;
-                viewport.Size = WindowPixels(window, surface?.Size ?? logicalSize ?? canvasSize, canvasSize);
+                Vector2 extent = surface?.Size ?? logicalSize ?? canvasSize;
+                extent.X *= widthFactor;
+                viewport.Size = WindowPixels(window, extent, canvasSize);
             }
         }
     }
