@@ -10,7 +10,7 @@ namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
-    private const int IconSize = 48;
+    private const int IconSize = CampusHud.TileSize;
     private const int IconStep = 56;
     private const int IconRadius = 10;
     private const int CategoryInset = EndButtonInset + IconSize;
@@ -22,7 +22,10 @@ public partial class EncounterScreen
     private static readonly int PositionWidth = (int)CampusHud.CommandSize.X;
     private static readonly int PositionHeight = (int)CampusHud.CommandSize.Y;
     private static readonly int PositionRowStep = PositionHeight + PositionGap;
-    private static readonly int PositionRowsPerColumn = (2 * MenuHalfHeight + PositionGap) / PositionRowStep;
+    private const int MaxVisibleRows = 10;
+    private const int MaxColumns = 2;
+    // Preserve the original desktop grouping threshold independently of the visible row count.
+    private const int BaseClimaxRowLimit = 16;
     private static readonly string[] CategoryIcons = ["caress", "oral", "mutual", "vaginal", "flower", "caress", "oral", "vaginal", "flower"];
     private static readonly string[] WardrobeIcons = ["display", "skirt", "shoes", "underwear", "outfit", "outfit"];
 
@@ -31,6 +34,7 @@ public partial class EncounterScreen
     private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit", "Outfit"];
 
     private bool _controlsLooping;
+    private ScrollContainer? _positionScroll;
     private Control _positionChoices = null!;
     private double _positionChoicesRevealRemaining;
     private Action? _refreshEncounterControls;
@@ -72,7 +76,8 @@ public partial class EncounterScreen
         PositionTarget target = PositionTarget.Together;
         ShaderMaterial rowGloss = CampusHud.Gloss(CampusHud.CommandSize, CampusHud.RowRadius);
         int openCategoryIndex = -1;
-        var positionPage = 0;
+        var scrollOffsets = new int[icons.Length];
+        Control positionRows = positions;
         var drawerOpen = false;
 
         for (var categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
@@ -100,7 +105,6 @@ public partial class EncounterScreen
 
                 SelectCueRequested?.Invoke();
                 openCategoryIndex = openCategoryIndex == capturedCategoryIndex ? -1 : capturedCategoryIndex;
-                positionPage = 0;
 
                 if (openCategoryIndex >= 0)
                 {
@@ -251,6 +255,9 @@ public partial class EncounterScreen
             for (var index = 0; index < icons.Length; index++)
                 icons[index].SetPressedNoSignal(index == openCategoryIndex);
 
+            _positionScroll = null;
+            positionRows = positions;
+
             foreach (Node previousPositionNode in positions.GetChildren())
             {
                 positions.RemoveChild(previousPositionNode);
@@ -264,13 +271,10 @@ public partial class EncounterScreen
             bool grouped = HasClimaxTriplets((EncounterStyleCategory)openCategoryIndex, choices);
             int choicesPerRow = grouped ? ClimaxTripletSize : 1;
             float rightEdge = Size.X - PositionRightInset;
-            const int maxColumns = 2;
             int columnStep = PositionWidth + PositionGap;
-            int rowsPerPage = maxColumns * PositionRowsPerColumn;
-            int rowCount = choices.Count / choicesPerRow;
-            int firstRow = positionPage * rowsPerPage;
-            int endRow = Math.Min(firstRow + rowsPerPage, rowCount);
-            int visibleRows = Math.Min(endRow - firstRow, PositionRowsPerColumn);
+            int count = choices.Count / choicesPerRow;
+            int rowsPerColumn = Math.Max(MaxVisibleRows, (count + MaxColumns - 1) / MaxColumns);
+            int visibleRows = Math.Min(count, MaxVisibleRows);
 
             // 0x47E5F0 centers the compact submenu on the category and constrains it to the category strip.
             int height = visibleRows * PositionRowStep - PositionGap;
@@ -279,11 +283,19 @@ public partial class EncounterScreen
             float centeredSubmenuTop = icons[openCategoryIndex].Position.Y + IconSize / 2 - height * 0.5f;
             float top = Mathf.Clamp(centeredSubmenuTop, minimumTop, maximumTop);
 
-            for (int row = firstRow; row < endRow; row++)
+            if (rowsPerColumn > MaxVisibleRows)
             {
-                int pageRow = row - firstRow;
+                int width = MaxColumns * columnStep - PositionGap;
+                var bounds = new Rect2(rightEdge - width, top, width, height);
+                positionRows = AddPositionScroll(bounds, rowsPerColumn * PositionRowStep - PositionGap, scrollOffsets, openCategoryIndex);
+                rightEdge = width;
+                top = 0;
+            }
+
+            for (var row = 0; row < count; row++)
+            {
                 int choiceIndex = row * choicesPerRow;
-                var position = new Vector2(rightEdge + PositionGap - columnStep - pageRow / PositionRowsPerColumn * columnStep, top + pageRow % PositionRowsPerColumn * PositionRowStep);
+                var position = new Vector2(rightEdge - PositionWidth - row / rowsPerColumn * columnStep, top + row % rowsPerColumn * PositionRowStep);
 
                 EncounterStyle caption = choices[choiceIndex + choicesPerRow - 1];
                 PositionTarget color = grouped ? target : PositionColor(caption, extended);
@@ -293,12 +305,6 @@ public partial class EncounterScreen
 
             if (grouped)
                 AddTarget();
-
-            if (rowCount > rowsPerPage)
-            {
-                AddPositionPageButton(false, firstRow > 0);
-                AddPositionPageButton(true, endRow < rowCount);
-            }
         }
 
         void StyleCaption(Control control, string text)
@@ -317,7 +323,11 @@ public partial class EncounterScreen
         void AddPositionChoice(EncounterStyle style, Vector2 position, string text, PositionTarget color)
         {
             var button = new Button { Name = $"Position{style.NativeOrder}", AccessibilityName = text, Text = text, ClipText = true, Position = position };
-            positions.AddChild(button);
+
+            if (_positionScroll is not null)
+                button.MouseFilter = MouseFilterEnum.Pass;
+
+            positionRows.AddChild(button);
             StyleCaption(button, text);
             ClassSetupScreen.WhiteText(button);
 
@@ -379,40 +389,13 @@ public partial class EncounterScreen
             void CycleTarget()
             {
                 target = next;
-                RefreshSelector(button, "Target");
+                bool focused = button.HasFocus();
+                SelectCueRequested?.Invoke();
+                RefreshPositions();
+
+                if (focused)
+                    positions.GetNode<Button>("Target").GrabFocus();
             }
-        }
-
-        void AddPositionPageButton(bool next, bool available)
-        {
-            string name = next ? "NextPage" : "PreviousPage";
-            Button button = AddIcon(positions, name, next ? "Next position page" : "Previous position page", next ? "close" : "open");
-            button.Position = new Vector2(Size.X - PositionRightInset - IconSize - (next ? 0 : IconStep), EndButtonInset);
-            SetEncounterButtonEnabled(button, available && !UsesEncounterAi);
-            button.Pressed += ChangePage;
-
-            void ChangePage()
-            {
-                positionPage += next ? 1 : -1;
-                RefreshSelector(button, name, next ? "PreviousPage" : "NextPage");
-            }
-        }
-
-        void RefreshSelector(Button button, string name, string? fallback = null)
-        {
-            bool focused = button.HasFocus();
-            SelectCueRequested?.Invoke();
-            RefreshPositions();
-
-            if (!focused)
-                return;
-
-            Button replacement = positions.GetNode<Button>(name);
-
-            if (replacement.Disabled && fallback is not null)
-                replacement = positions.GetNode<Button>(fallback);
-
-            replacement.GrabFocus();
         }
 
         bool CanUseWardrobe() => _style is { Category: < (int)EncounterStyleCategory.CaressClimax } && !Session.Ending && !Session.ControlsLocked && !UsesEncounterAi;
@@ -448,6 +431,67 @@ public partial class EncounterScreen
                         button.AccessibilityName = label;
                     }
                 }
+            }
+        }
+    }
+
+    private Control AddPositionScroll(Rect2 bounds, int contentHeight, int[] offsets, int category)
+    {
+        const int fadeHeight = 32;
+        const int dragThreshold = 8;
+        float fade = fadeHeight / bounds.Size.Y;
+        var gradient = new Gradient { Offsets = [0, fade, 1 - fade, 1], Colors = [Colors.White, Colors.White, Colors.White, Colors.White] };
+        var mask = new TextureRect
+        {
+            Name = "PositionMask",
+            Position = bounds.Position,
+            Size = bounds.Size,
+            Texture = new GradientTexture2D { Gradient = gradient, Width = 1, Height = (int)bounds.Size.Y, FillTo = Vector2.Down },
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore,
+            ClipChildren = ClipChildrenMode.Only
+        };
+        _positionChoices.AddChild(mask);
+        _positionScroll = new ScrollContainer
+        {
+            Name = "PositionScroll",
+            Size = bounds.Size,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever,
+            MouseFilter = MouseFilterEnum.Stop,
+            MouseForcePassScrollEvents = false,
+            ScrollDeadzone = dragThreshold,
+            FollowFocus = true
+        };
+        mask.AddChild(_positionScroll);
+        var rows = new Control { Name = "Rows", CustomMinimumSize = new Vector2(bounds.Size.X, contentHeight), MouseFilter = MouseFilterEnum.Ignore };
+        _positionScroll.AddChild(rows);
+        VScrollBar bar = _positionScroll.GetVScrollBar();
+        bar.MaxValue = contentHeight;
+        bar.Page = bounds.Size.Y;
+        bar.Value = offsets[category];
+        double maxOffset = contentHeight - bounds.Size.Y;
+        bool atTop = true;
+        bool atBottom = true;
+        UpdateFade(bar.Value);
+        bar.ValueChanged += UpdateFade;
+
+        return rows;
+
+        void UpdateFade(double scroll)
+        {
+            offsets[category] = (int)scroll;
+
+            if (atTop != scroll <= 0)
+            {
+                atTop = scroll <= 0;
+                gradient.SetColor(0, atTop ? Colors.White : Colors.Transparent);
+            }
+
+            if (atBottom != scroll >= maxOffset)
+            {
+                atBottom = scroll >= maxOffset;
+                gradient.SetColor(3, atBottom ? Colors.White : Colors.Transparent);
             }
         }
     }
@@ -497,7 +541,7 @@ public partial class EncounterScreen
 
     private static bool HasClimaxTriplets(EncounterStyleCategory category, IReadOnlyList<EncounterStyle> choices)
     {
-        if (category is not (EncounterStyleCategory.VaginalClimax or EncounterStyleCategory.AnalClimax) || choices.Count <= PositionRowsPerColumn || choices.Count % ClimaxTripletSize != 0)
+        if (category is not (EncounterStyleCategory.VaginalClimax or EncounterStyleCategory.AnalClimax) || choices.Count <= BaseClimaxRowLimit || choices.Count % ClimaxTripletSize != 0)
             return false;
 
         // Check the full sequence so an expanded table with unrelated solo options can still use individual rows.

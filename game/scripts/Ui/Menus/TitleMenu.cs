@@ -41,13 +41,14 @@ public partial class TitleMenu : Control
     [
         [new Entry("title.start_game", "Start Game", Destination: Page.Start), new Entry("title.characters", "Characters", Destination: Page.Characters), new Entry("title.others", "Others", Destination: Page.Others), new Entry("title.exit", "Exit Game", TitleChoice.Quit)],
         [new Entry("title.new_game", "New Game", TitleChoice.NewGame), new Entry("title.load_game", "Load Game", TitleChoice.LoadGame), Back],
-        [new Entry("title.character_creator", "Character Creator", TitleChoice.Creator), new Entry("title.download", "Download", TitleChoice.Download), Back],
-        [new Entry("title.settings", "Settings", TitleChoice.Config), new Entry("title.poser", "Poser", TitleChoice.Poser), new Entry("title.hardlinker", "Hardlinker", TitleChoice.Hardlinker), Back]
+        [new Entry("title.character_creator", "Create", TitleChoice.Creator), new Entry("title.download", "Download", TitleChoice.Download), Back],
+        [new Entry("title.settings", "Settings", TitleChoice.Config), new Entry("title.poser", "Poser"), new Entry("title.hardlinker", "Hardlinker", TitleChoice.Hardlinker), Back]
     ];
 
     private readonly Button[] _buttons = new Button[Pages[(int)Page.Root].Length];
     private readonly ShaderMaterial _highlight = new();
     private readonly ShaderMaterial _normal = new();
+    private readonly ShaderMaterial _unavailable = new();
     private readonly Control[] _visuals = new Control[Pages[(int)Page.Root].Length];
     private Tween? _entrance;
     private FontVariation _font = null!;
@@ -64,7 +65,8 @@ public partial class TitleMenu : Control
     public override void _Ready()
     {
         // DEVIATION: original used a fixed bitmap row; now stack text buttons in submenus. Reason: independent translation and scaling without changing the artwork.
-        _normal.Shader = _highlight.Shader = GD.Load<Shader>("res://game/shaders/ui/title_button.gdshader");
+        _unavailable.Shader = _normal.Shader = _highlight.Shader = GD.Load<Shader>("res://game/shaders/ui/title_button.gdshader");
+        ClassSetupScreen.ApplyFillColors(_unavailable, Colors.Gray);
         _font = new FontVariation { BaseFont = GetThemeDefaultFont(), VariationEmbolden = 1.2f };
         var empty = new StyleBoxEmpty();
         float stackTop = StackCenter - (RowHeightFraction + (_buttons.Length - 1) * RowPitch) / 2;
@@ -155,11 +157,16 @@ public partial class TitleMenu : Control
             string caption = strings.Get(entry.Key, entry.Label);
             button.AccessibilityName = caption;
             Label label = _visuals[index].GetNode<Label>("Caption");
-            label.AddThemeColorOverride("font_outline_color", _normalOutline);
-            label.AddThemeColorOverride("font_shadow_color", _normalOutline);
+            Color outline = button.Disabled ? Colors.DimGray : _normalOutline;
+            label.AddThemeColorOverride("font_outline_color", outline);
+            label.AddThemeColorOverride("font_shadow_color", outline);
             label.Text = caption;
             FitCaption(label);
-            Paint(index, index == _selected);
+
+            if (button.Disabled)
+                _visuals[index].GetNode<ColorRect>("Fill").Material = _unavailable;
+            else
+                Paint(index, index == _selected);
         }
 
         RefreshLoadAvailability();

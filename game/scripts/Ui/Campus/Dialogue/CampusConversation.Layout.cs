@@ -8,7 +8,7 @@ internal sealed partial class CampusConversation
 {
     private const int CategoryTop = 104;
     private const int CategoryStride = 56;
-    private const int CategorySize = 48;
+    private const int CategorySize = CampusHud.TileSize;
     private const int EdgeInset = 14;
     private const int CategoryLeft = ConversationWidth - CategorySize - EdgeInset;
     private const int ButtonRadius = 10;

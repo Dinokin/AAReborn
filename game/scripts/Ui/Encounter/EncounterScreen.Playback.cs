@@ -69,8 +69,6 @@ public partial class EncounterScreen
             }
         }
 
-        // The original wheel state is global, including while the pointer is
-        // over a control. Do not depend on the root control receiving GUI input.
         if (HandlePlaybackMouse(inputEvent))
             GetViewport().SetInputAsHandled();
     }
@@ -232,6 +230,10 @@ public partial class EncounterScreen
     private bool HandlePlaybackMouse(InputEvent inputEvent)
     {
         if (Session.Ending || !CanAdjustPlayback || inputEvent is not InputEventMouseButton { Pressed: true } mouse)
+            return false;
+
+        // The wheel is otherwise global, including over controls and at scroll limits.
+        if (_positionScroll is not null && mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown && _positionScroll.GetGlobalRect().HasPoint(mouse.Position))
             return false;
 
         // 0x4ED5F0 and 0x4953E0 map a 120-unit wheel detent to 0.24x speed.

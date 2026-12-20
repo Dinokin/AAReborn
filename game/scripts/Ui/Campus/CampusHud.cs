@@ -18,7 +18,9 @@ public partial class CampusHud : Control
     private const int RestCommandIndex = (int)CampusAction.GroupTakeRest - (int)CampusAction.GroupStudyTogether;
     private const int Edge = 12;
     private const int TileGap = 8;
-    internal const int CommandGap = 4;
+    internal const int TileSize = 48;
+    internal const int CommandGap = 6;
+    internal const int CommandFontSize = 16;
     private const int DayWidth = 88;
     private const int NameWidth = 226;
     private const int StripHeight = 32;
@@ -28,7 +30,7 @@ public partial class CampusHud : Control
 
     private static readonly string[] CommandLabels = ["Let's study", "Let's do sports", "Let's do club stuff", "Let's have lunch", "Let's rest", "Let's have fun", "Let's go eat", "Let's go to karaoke", "Be friends with…", "Gather around", "Let's have sex"];
     private static readonly bool Mobile = OS.HasFeature("mobile");
-    internal static readonly Vector2 CommandSize = Mobile ? new Vector2(176, 34) : new Vector2(164, 30);
+    internal static readonly Vector2 CommandSize = new(176, 44);
 
     private readonly List<Button> _commandChoices = [];
     private Button _advance = null!;
@@ -46,8 +48,6 @@ public partial class CampusHud : Control
     private string _selectedTargetName = "";
     private Label _targetName = null!;
     private TextureRect _timeIcon = null!;
-    private int TileSize => Mobile ? 56 : 48;
-    internal static int CommandFontSize => Mobile ? 16 : 15;
 
     internal event Action? MapRequested;
     internal event Action? AdvanceRequested;
