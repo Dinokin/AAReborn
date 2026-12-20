@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using AAReborn.AssetLoading;
 using AAReborn.Storage.Cards;
 using Godot;
+using Environment = System.Environment;
 
 namespace AAReborn.Ui.Menus;
 
@@ -17,24 +18,23 @@ public partial class CardDownloadScreen
     private const int RequestSeconds = 20;
     private const int TransferSeconds = 180;
     private const int MaxRandomSeed = 50000;
-    private readonly record struct CachedThumbnail(string Hash, long ExpiresAt);
-    private readonly Dictionary<string, byte[]> _thumbnails = [];
-    private readonly Queue<CachedThumbnail> _thumbnailOrder = [];
-    private int _thumbnailBytes;
-    private int? _touchIndex;
-    private Vector2 _touchStart;
-    private bool _paging;
     private readonly List<string> _selectedTags = [];
+    private readonly Queue<CachedThumbnail> _thumbnailOrder = [];
+    private readonly Dictionary<string, byte[]> _thumbnails = [];
     private BepisSearch _filters = null!;
     private CancellationTokenSource? _listing;
     private CancellationTokenSource? _lookup;
     private Button? _origin;
     private int _page;
+    private bool _paging;
     private byte[]? _pending;
     private CardCover? _preview;
     private Label? _savedBadge;
     private bool _saving;
     private BepisCard? _selected;
+    private int _thumbnailBytes;
+    private int? _touchIndex;
+    private Vector2 _touchStart;
     private CancellationTokenSource? _transfer;
 
     public override void _ExitTree()
@@ -404,6 +404,7 @@ public partial class CardDownloadScreen
             if (movement.Y >= movement.X)
             {
                 _touchIndex = null;
+
                 return;
             }
 
@@ -451,7 +452,7 @@ public partial class CardDownloadScreen
             try
             {
                 BepisCard card = cards[index];
-                TrimThumbnails(System.Environment.TickCount64);
+                TrimThumbnails(Environment.TickCount64);
 
                 if (_thumbnails.TryGetValue(card.Hash, out byte[]? cached))
                 {
@@ -467,7 +468,7 @@ public partial class CardDownloadScreen
 
                     if (card.Hash.Length > 0 && _thumbnails.TryAdd(card.Hash, bytes))
                     {
-                        long now = System.Environment.TickCount64;
+                        long now = Environment.TickCount64;
                         _thumbnailOrder.Enqueue(new CachedThumbnail(card.Hash, now + ThumbnailLifetimeMs));
                         _thumbnailBytes += bytes.Length;
                         TrimThumbnails(now);
@@ -616,4 +617,6 @@ public partial class CardDownloadScreen
             }
         }
     }
+
+    private readonly record struct CachedThumbnail(string Hash, long ExpiresAt);
 }

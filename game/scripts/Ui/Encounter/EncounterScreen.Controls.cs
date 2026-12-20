@@ -18,7 +18,6 @@ public partial class EncounterScreen
     private const int PositionRightInset = CategoryInset + EndButtonInset;
     private const int PositionGap = CampusHud.CommandGap;
     private const int ClimaxTripletSize = 3;
-    private const float DisabledControlAlpha = .5f;
     private const double PositionChoicesRevealSeconds = 0.2;
     private static readonly int PositionWidth = (int)CampusHud.CommandSize.X;
     private static readonly int PositionHeight = (int)CampusHud.CommandSize.Y;
@@ -129,7 +128,6 @@ public partial class EncounterScreen
         Button drawer = AddIcon(layer, "WardrobeDrawer", "Show wardrobe controls", "open");
         Texture2D openDrawer = drawer.Icon;
         Texture2D closeDrawer = RosterBars.Icon("close", "encounter");
-        drawer.Position = new Vector2(FrameSize.X - CategoryInset, FrameSize.Y - CategoryInset);
         drawer.Pressed += ToggleDrawer;
 
         void ToggleDrawer()
@@ -172,7 +170,6 @@ public partial class EncounterScreen
         Button terminal = AddIcon(layer, "FinishOutside", "Finish outside", "finish");
         terminal.Theme = specialTheme;
         AddGradient(terminal, specialFill);
-        terminal.Position = new Vector2(FrameSize.X - CategoryInset, (FrameSize.Y - IconSize) / 2);
         terminal.Hide();
         terminal.Pressed += FinishOutside;
         _setEncounterTerminalChoice = SetTerminal;
@@ -190,6 +187,7 @@ public partial class EncounterScreen
         }
 
         _refreshEncounterControls = Refresh;
+        Resized += Refresh;
         PositionChanged += RefreshCommittedPosition;
         Refresh();
 
@@ -203,6 +201,8 @@ public partial class EncounterScreen
 
         void Refresh()
         {
+            drawer.Position = new Vector2(Size.X - CategoryInset, Size.Y - CategoryInset);
+            terminal.Position = new Vector2(Size.X - CategoryInset, (Size.Y - IconSize) / 2);
             var shown = 0;
             int categoryLimit = _controlsLooping ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
 
@@ -216,14 +216,14 @@ public partial class EncounterScreen
                     shown++;
             }
 
-            float categoryY = (FrameSize.Y - shown * IconStep + IconStep - IconSize) / 2f;
+            float categoryY = (Size.Y - shown * IconStep + IconStep - IconSize) / 2f;
 
             foreach (Button button in icons)
             {
                 if (!button.Visible)
                     continue;
 
-                button.Position = new Vector2(FrameSize.X - CategoryInset, categoryY);
+                button.Position = new Vector2(Size.X - CategoryInset, categoryY);
                 categoryY += IconStep;
             }
 
@@ -263,7 +263,7 @@ public partial class EncounterScreen
             List<EncounterStyle> choices = categoryStyles[openCategoryIndex];
             bool grouped = HasClimaxTriplets((EncounterStyleCategory)openCategoryIndex, choices);
             int choicesPerRow = grouped ? ClimaxTripletSize : 1;
-            int rightEdge = FrameSize.X - PositionRightInset;
+            float rightEdge = Size.X - PositionRightInset;
             const int maxColumns = 2;
             int columnStep = PositionWidth + PositionGap;
             int rowsPerPage = maxColumns * PositionRowsPerColumn;
@@ -274,8 +274,8 @@ public partial class EncounterScreen
 
             // 0x47E5F0 centers the compact submenu on the category and constrains it to the category strip.
             int height = visibleRows * PositionRowStep - PositionGap;
-            float minimumTop = FrameSize.Y / 2 - MenuHalfHeight;
-            float maximumTop = FrameSize.Y / 2 + MenuHalfHeight - height;
+            float minimumTop = Size.Y / 2 - MenuHalfHeight;
+            float maximumTop = Size.Y / 2 + MenuHalfHeight - height;
             float centeredSubmenuTop = icons[openCategoryIndex].Position.Y + IconSize / 2 - height * 0.5f;
             float top = Mathf.Clamp(centeredSubmenuTop, minimumTop, maximumTop);
 
@@ -372,7 +372,7 @@ public partial class EncounterScreen
                     throw new InvalidOperationException();
             }
 
-            button.Position = new Vector2(FrameSize.X - CategoryInset, EndButtonInset);
+            button.Position = new Vector2(Size.X - CategoryInset, EndButtonInset);
             SetEncounterButtonEnabled(button, !UsesEncounterAi);
             button.Pressed += CycleTarget;
 
@@ -387,7 +387,7 @@ public partial class EncounterScreen
         {
             string name = next ? "NextPage" : "PreviousPage";
             Button button = AddIcon(positions, name, next ? "Next position page" : "Previous position page", next ? "close" : "open");
-            button.Position = new Vector2(FrameSize.X - PositionRightInset - IconSize - (next ? 0 : IconStep), EndButtonInset);
+            button.Position = new Vector2(Size.X - PositionRightInset - IconSize - (next ? 0 : IconStep), EndButtonInset);
             SetEncounterButtonEnabled(button, available && !UsesEncounterAi);
             button.Pressed += ChangePage;
 
@@ -561,7 +561,6 @@ public partial class EncounterScreen
     {
         button.Disabled = !enabled;
         button.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
-        button.SelfModulate = new Color(1, 1, 1, enabled ? 1 : DisabledControlAlpha);
     }
 
     private enum PositionTarget

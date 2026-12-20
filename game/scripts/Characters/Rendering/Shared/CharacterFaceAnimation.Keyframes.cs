@@ -225,8 +225,12 @@ internal sealed partial class CharacterFaceAnimation
             internal unsafe void Accumulate(float[] weights, ReadOnlySpan<float> pose)
             {
                 fixed (NativeFace.Key* samples = _samples)
-                fixed (float* channel = pose, output = weights)
-                    NativeFace.Runtime->Accumulate(samples, channel + ChannelOffset(_channel), output);
+                {
+                    fixed (float* channel = pose, output = weights)
+                    {
+                        NativeFace.Runtime->Accumulate(samples, channel + ChannelOffset(_channel), output);
+                    }
+                }
             }
         }
     }

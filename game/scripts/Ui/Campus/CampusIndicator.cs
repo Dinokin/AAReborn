@@ -85,6 +85,7 @@ internal partial class CampusIndicator : Panel
 
     public override void _Ready()
     {
+        GetParent<Control>().Resized += PlaceCaption;
         MouseFilter = MouseFilterEnum.Ignore;
         Hide();
         AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
@@ -129,8 +130,6 @@ internal partial class CampusIndicator : Panel
                 return;
 
             _target = button;
-            Position = button.Position;
-            Size = button.Size;
             _caption.Text = name;
             float textWidth = _caption.GetThemeFont("font").GetStringSize(name, fontSize: CaptionSize).X;
             float width = Mathf.Clamp(Mathf.Ceil(textWidth) + 2 * Padding + ArrowWidth, MinimumWidth, MaximumWidth);
@@ -138,8 +137,7 @@ internal partial class CampusIndicator : Panel
             _caption.Position = new Vector2(Padding + ArrowWidth, 0);
             _caption.Size = new Vector2(width - 2 * Padding - ArrowWidth, Height);
             _gloss.SetShaderParameter("extent", _pill.Size);
-            Vector2 origin = button.GetRect().GetCenter() - _pill.Size / 2;
-            _pill.Position = origin.Clamp(Vector2.One * Margin, UiLayout.Frame - _pill.Size - Vector2.One * Margin) - Position;
+            PlaceCaption();
             Show();
         }
 
@@ -148,5 +146,16 @@ internal partial class CampusIndicator : Panel
             if (_target == button && !button.IsHovered() && !button.HasFocus(true))
                 Hide();
         }
+    }
+
+    private void PlaceCaption()
+    {
+        if (_target is null)
+            return;
+
+        Position = _target.Position;
+        Size = _target.Size;
+        Vector2 origin = _target.GetRect().GetCenter() - _pill.Size / 2;
+        _pill.Position = origin.Clamp(Vector2.One * Margin, GetParent<Control>().Size - _pill.Size - Vector2.One * Margin) - Position;
     }
 }

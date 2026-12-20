@@ -38,7 +38,7 @@ public partial class EncounterScreen
         float fovTangent = Mathf.Tan(Mathf.DegToRad(_camera.Fov) * 0.5f);
         float near = _camera.Near;
         Vector2 renderSize = _camera.GetViewport().GetVisibleRect().Size;
-        Vector2 logicalScale = FrameSize / renderSize;
+        Vector2 logicalScale = Size / renderSize;
 
         foreach (bool initiator in (ReadOnlySpan<bool>)[true, false])
         {
@@ -54,7 +54,7 @@ public partial class EncounterScreen
                 if (depth < near)
                     continue;
 
-                float radius = FrameSize.Y / (fovTangent * depth) * 0.5f;
+                float radius = Size.Y / (fovTangent * depth) * 0.5f;
 
                 if (distance <= radius && distance < nearest)
                 {
@@ -135,9 +135,9 @@ public partial class EncounterScreen
             return;
 
         float halfFov = Mathf.DegToRad(_cameraPose.Fov) * 0.5f;
-        float diameter = FrameSize.Y / (Mathf.Tan(halfFov) * _cameraPose.Dolly);
+        float diameter = Size.Y / (Mathf.Tan(halfFov) * _cameraPose.Dolly);
         marker.Size = new Vector2(diameter, diameter);
-        marker.Position = (FrameSize - marker.Size) * 0.5f;
+        marker.Position = (Size - marker.Size) * 0.5f;
         marker.Visible = _cameraMarkerActive && GameSettings.Instance.GetValue("system", "show_focus_point").AsBool();
     }
 }

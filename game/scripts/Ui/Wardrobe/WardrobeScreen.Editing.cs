@@ -25,7 +25,7 @@ public partial class WardrobeScreen
             _content.QueueFree();
         }
 
-        _content = new Control { Name = "Content" };
+        _content = new Control { Name = "Content", MouseFilter = MouseFilterEnum.Pass };
         _scroll.AddChild(_content);
 
         if (_page != Page.Outfits)
@@ -82,6 +82,7 @@ public partial class WardrobeScreen
             Caption(_content, title, new Rect2(12, top, 194, 46));
             string label = selected < options.Length ? W("piece." + options[selected].Replace(" ", ""), options[selected]) : selected.ToString();
             Button button = Command(_content, piece.ToString(), label + "    ▾", new Rect2(208, top, ColumnWidth - 218, 46));
+            button.MouseFilter = MouseFilterEnum.Pass;
             button.Pressed += Choose;
             top += RowHeight;
 
@@ -158,6 +159,7 @@ public partial class WardrobeScreen
             color.Text = "";
             Caption(color, title, new Rect2(12, 0, color.Size.X - 102, 52), 16);
             StyleBoxFlat swatch = Box(PartColor(part), 6, Edge);
+            color.MouseFilter = MouseFilterEnum.Pass;
             var sample = new Panel { MouseFilter = MouseFilterEnum.Ignore };
             sample.AddThemeStyleboxOverride("panel", swatch);
             Place(color, sample, new Rect2(color.Size.X - 82, 8, 72, 36));
@@ -229,7 +231,7 @@ public partial class WardrobeScreen
             WardrobePattern pattern = CurrentOutfit.Pattern(skirt);
             string selected = pattern.Id == 0 ? W("plain", "Plain") : $"{pattern.Id:D3}";
             string name = skirt ? "Skirt" : "Lining";
-            var frame = new Panel { Name = name + "Card" };
+            var frame = new Panel { Name = name + "Card", MouseFilter = MouseFilterEnum.Pass };
             frame.AddThemeStyleboxOverride("panel", Box(Colors.White, 10, Edge));
             Place(_content, frame, new Rect2(4, top, ColumnWidth - 8, 184));
             Button button = Command(frame, name, "", new Rect2(12, 12, 160, 160));
@@ -237,6 +239,7 @@ public partial class WardrobeScreen
             button.ExpandIcon = true;
             button.IconAlignment = HorizontalAlignment.Center;
             button.AddThemeConstantOverride("icon_max_width", 144);
+            button.MouseFilter = MouseFilterEnum.Pass;
             button.Pressed += Choose;
             Caption(frame, title, new Rect2(194, 20, ColumnWidth - 214, 34), 19);
             Caption(frame, selected, new Rect2(194, 54, ColumnWidth - 214, 32)).AddThemeColorOverride("font_color", Muted);

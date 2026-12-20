@@ -79,14 +79,14 @@ internal sealed partial class CharacterTongue : Node3D
 {
     private const int NoBone = -1;
     private CharacterAppearanceMotion.BoneAnimation _animation = null!;
-    private NativeFace.Tongue _tongue = new() { Width = 1 };
-    private CharacterSkeleton.JointPose[] _poses = [];
     private Transform3D _head;
     private TongueJoint[] _joints = [];
     private Dictionary<string, Transform3D> _locals = null!;
     private float _mouth;
+    private CharacterSkeleton.JointPose[] _poses = [];
     private CharacterSkeleton _rig = null!;
     private CharacterFaceExpression _state;
+    private NativeFace.Tongue _tongue = new() { Width = 1 };
     private int _widthBone;
 
     internal bool SupportsMotion => _widthBone >= 0;

@@ -77,6 +77,8 @@ internal sealed class EncounterMotion
 
     internal bool HasRecoveryVariations => _primary.HasRecoveryVariations;
 
+    private static unsafe EncounterApi* Runtime => (EncounterApi*)NativeAnimation.Encounter;
+
     internal static PreparingPair PreparePair(Assets assets, CharacterModel.EncounterModelRequest initiator, CharacterModel.EncounterModelRequest recipient, CancellationToken cancellation) => new(new CharacterModel.PreparingCharacter(assets, initiator, cancellation), new CharacterModel.PreparingCharacter(assets, recipient, cancellation));
 
     internal void AnimateFace(bool initiator, CharacterFaceExpression expression, float eyes, float mouth, double delta)
@@ -703,6 +705,14 @@ internal sealed class EncounterMotion
         return candidates[Random.Shared.Next(candidates.Count)];
     }
 
+    private static unsafe Transform3D Fit(Transform3D unscaled, Transform3D baseline)
+    {
+        Transform3D correction;
+        Runtime->Fit(unscaled, baseline, &correction);
+
+        return correction;
+    }
+
     internal sealed record ParticipantModel(RosterMember Member, CharacterAppearanceState Appearance, CampusFootwearMode Footwear, CharacterLightingBinding? Lighting)
     {
         internal Func<CharacterAppearanceState, CharacterAppearanceState>? InitializeAppearance { get; init; }
@@ -774,13 +784,13 @@ internal sealed class EncounterMotion
     {
         private readonly ParticipantModel _participant;
         private bool _bloodVisible;
+        private LoopClock _clock;
         private double _elapsed;
         private bool _encounterAccessoryVisible;
-        private Variation _variation;
         private int _footwearMode;
-        private LoopClock _clock;
         private MotionSet _motions = null!;
         private int _outerwearMode;
+        private Variation _variation;
         private Visual _visual = null!;
 
         internal Role(ParticipantModel participant, Motion motion, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared)
@@ -1157,8 +1167,6 @@ internal sealed class EncounterMotion
             ApplySample(primary._elapsed, primary._variation, primary._motions);
         }
 
-        private readonly record struct Variation(float Weight, float Axis, float? Frame);
-
         private void ApplySample(double elapsed, Variation variation, MotionSet timing)
         {
             _elapsed = elapsed;
@@ -1166,6 +1174,8 @@ internal sealed class EncounterMotion
             var playback = new Playback(elapsed, timing.Main.Window, timing.FirstVariation?.Window ?? default, timing.SecondVariation?.Window ?? default, variation.Weight, variation.Axis, variation.Frame ?? -1);
             _visual.Sample(_motions, playback);
         }
+
+        private readonly record struct Variation(float Weight, float Axis, float? Frame);
     }
 
     private sealed class LoopSequence(string archive, Motion initial, int voiceSlot)
@@ -1284,16 +1294,6 @@ internal sealed class EncounterMotion
         internal delegate* unmanaged[Cdecl]<in Transform3D, in Transform3D, Transform3D*, void> Fit;
         internal delegate* unmanaged[Cdecl]<PoseRequest*, int> Apply;
         internal delegate* unmanaged[Cdecl]<ref LoopClock, in Clip, double, void> Advance;
-    }
-
-    private static unsafe EncounterApi* Runtime => (EncounterApi*)NativeAnimation.Encounter;
-
-    private static unsafe Transform3D Fit(Transform3D unscaled, Transform3D baseline)
-    {
-        Transform3D correction;
-        Runtime->Fit(unscaled, baseline, &correction);
-
-        return correction;
     }
 
     private sealed class Visual
@@ -1659,34 +1659,39 @@ internal sealed class EncounterMotion
             PoseRequest request;
 
             fixed (BoundTrack* main = _tracks, first = _firstVariationTracks, second = _secondVariationTracks, outgoing = _fadingTracks)
-            fixed (TransformKeyframe* mainKeys = motions.Main.Keys, firstKeys = motions.FirstVariation?.Keys, secondKeys = motions.SecondVariation?.Keys, outgoingKeys = _fadingMotion?.Keys)
-            fixed (int* map = _outgoingByBone)
             {
-                var anatomy = _anatomyAttachment.GetValueOrDefault();
-                request = new PoseRequest
+                fixed (TransformKeyframe* mainKeys = motions.Main.Keys, firstKeys = motions.FirstVariation?.Keys, secondKeys = motions.SecondVariation?.Keys, outgoingKeys = _fadingMotion?.Keys)
                 {
-                    Rig = _rig.Handle,
-                    Timing = timing,
-                    Main = new Layer((nint)main, (nint)mainKeys, _tracks.Length),
-                    First = new Layer((nint)first, (nint)firstKeys, _firstVariationTracks.Length),
-                    Second = new Layer((nint)second, (nint)secondKeys, _secondVariationTracks.Length),
-                    Outgoing = new Layer((nint)outgoing, (nint)outgoingKeys, _fadingTracks.Length),
-                    OutgoingByBone = map,
-                    MapSize = _outgoingByBone.Length,
-                    Previous = _fadingMotion?.Window ?? default,
-                    FadeStart = _fadingFrame,
-                    FadeSeconds = _fadeSeconds,
-                    MouthOrigin = motions.Main.MouthMotionOrigin,
-                    Reset = resetPhysics ? 1 : 0,
-                    Neck = _neck,
-                    NeckInverse = _neckInverse,
-                    Anatomy = _anatomyFollowsPelvis ? anatomy.Bone : -1,
-                    Pelvis = anatomy.Pelvis,
-                    FromPelvis = anatomy.FromPelvis
-                };
+                    fixed (int* map = _outgoingByBone)
+                    {
+                        CharacterModel.EncounterAnatomyAttachment anatomy = _anatomyAttachment.GetValueOrDefault();
 
-                if (Runtime->Apply(&request) == 0)
-                    throw new InvalidOperationException("Encounter animation rig is unavailable.");
+                        request = new PoseRequest
+                        {
+                            Rig = _rig.Handle,
+                            Timing = timing,
+                            Main = new Layer((nint)main, (nint)mainKeys, _tracks.Length),
+                            First = new Layer((nint)first, (nint)firstKeys, _firstVariationTracks.Length),
+                            Second = new Layer((nint)second, (nint)secondKeys, _secondVariationTracks.Length),
+                            Outgoing = new Layer((nint)outgoing, (nint)outgoingKeys, _fadingTracks.Length),
+                            OutgoingByBone = map,
+                            MapSize = _outgoingByBone.Length,
+                            Previous = _fadingMotion?.Window ?? default,
+                            FadeStart = _fadingFrame,
+                            FadeSeconds = _fadeSeconds,
+                            MouthOrigin = motions.Main.MouthMotionOrigin,
+                            Reset = resetPhysics ? 1 : 0,
+                            Neck = _neck,
+                            NeckInverse = _neckInverse,
+                            Anatomy = _anatomyFollowsPelvis ? anatomy.Bone : -1,
+                            Pelvis = anatomy.Pelvis,
+                            FromPelvis = anatomy.FromPelvis
+                        };
+
+                        if (Runtime->Apply(&request) == 0)
+                            throw new InvalidOperationException("Encounter animation rig is unavailable.");
+                    }
+                }
             }
 
             RelativeMotionFrame = request.RelativeFrame;
@@ -1703,17 +1708,16 @@ internal sealed class EncounterMotion
         internal TransformKeyframe[] Keys { get; init; } = [];
         internal Clip Window => new(Duration, StartFrame, EndFrame, Cycles, Reverse ? 1 : 0);
 
-        internal unsafe float Frame(double elapsed)
-        {
-            return Runtime->Frame(Window, elapsed);
-        }
+        internal unsafe float Frame(double elapsed) => Runtime->Frame(Window, elapsed);
 
         internal unsafe Transform3D InitialPose(Track track)
         {
             Transform3D pose;
 
             fixed (TransformKeyframe* keys = Keys)
+            {
                 Runtime->Initial(keys, track.Keys, InitialFrame, &pose);
+            }
 
             return pose;
         }

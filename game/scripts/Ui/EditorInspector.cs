@@ -15,6 +15,22 @@ internal sealed partial class EditorInspector : Panel
     internal ScrollContainer Scroll { get; } = new() { Name = "PropertiesScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
     internal VBoxContainer Properties { get; } = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 
+    internal void ReleasePointerFocus(Control editor, InputEvent input)
+    {
+        if (input is not (InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } or InputEventScreenTouch { Pressed: false }))
+            return;
+
+        // Godot cancels the pending click if focus leaves before GUI dispatch.
+        if (editor.GetViewport().GuiGetFocusOwner() is Button button && editor.IsAncestorOf(button) && !button.HasFocus(true))
+            CallDeferred(MethodName.ReleaseClickedButton, button.GetInstanceId());
+    }
+
+    private void ReleaseClickedButton(ulong buttonId)
+    {
+        if (IsInsideTree() && GetViewport().GuiGetFocusOwner() is Button button && button.GetInstanceId() == buttonId && !button.HasFocus(true))
+            button.ReleaseFocus();
+    }
+
     public override void _Ready()
     {
         Toolbar = ToolbarRow(this);

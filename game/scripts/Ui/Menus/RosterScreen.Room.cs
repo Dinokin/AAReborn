@@ -352,7 +352,7 @@ public partial class RosterScreen
         {
             CampusRosterStatus? status = _conversationSubject is null ? ReadCampusStatus?.Invoke(index) : null;
             button.Disabled = _conversationSubject is { } eligible ? !eligible(index) : player || status is { CanTrack: false };
-            button.Modulate = button.Disabled ? new Color("9196a8") : Colors.White;
+            button.Modulate = button.Disabled ? UiAppearance.DisabledTint : Colors.White;
 
             if (status is { AtHome: true })
             {

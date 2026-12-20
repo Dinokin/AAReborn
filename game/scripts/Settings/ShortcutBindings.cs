@@ -12,7 +12,7 @@ internal sealed class ShortcutBindings
         new(Key.F2, "shortcuts", "Shortcuts"),
         new(Key.F3, "quicksave", "Quicksave"),
         new(Key.Z, "auto_pc", "Toggle Auto PC"),
-        new(Key.M, "map", "Campus map"),
+        new(Key.M, "map", "Map"),
         new(Key.Print, "screenshot", "Screenshot"),
         new(Key.F11, "screenshot_alt", "Screenshot (alternate)"),
         new(Key.A, "wheel_down", "Mouse wheel down / slow down"),

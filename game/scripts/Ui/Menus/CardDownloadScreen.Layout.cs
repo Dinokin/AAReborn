@@ -161,9 +161,6 @@ public partial class CardDownloadScreen : Control
     private readonly HBoxContainer _browser = new();
     private readonly HFlowContainer _cards = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = FlowContainer.AlignmentMode.Center, LastWrapAlignment = FlowContainer.LastWrapAlignmentMode.Begin };
     private readonly ColorRect _confirmation = new() { Visible = false, Color = new Color(0, 0, 0, .52f), FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
-    private readonly Label _notice = new() { HorizontalAlignment = HorizontalAlignment.Center };
-    private ShaderMaterial _actionFill = null!;
-    private ShaderMaterial _accentFill = null!;
     private readonly TextureRect _cover = Cover(176);
     private readonly HFlowContainer _detailTags = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
     private readonly PanelContainer _details = new() { CustomMinimumSize = new Vector2(DetailsWidth, 0) };
@@ -175,6 +172,7 @@ public partial class CardDownloadScreen : Control
     private readonly VBoxContainer _info = new() { Visible = false };
     private readonly Label _metadata = new() { ClipText = true };
     private readonly LineEdit _name = new() { PlaceholderText = "Character name", MaxLength = 100 };
+    private readonly Label _notice = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly OptionButton _order = new();
     private readonly Label _pageLabel = new() { CustomMinimumSize = new Vector2(100, 0), HorizontalAlignment = HorizontalAlignment.Center };
     private readonly OptionButton _personality = new() { FitToLongestItem = false };
@@ -187,6 +185,8 @@ public partial class CardDownloadScreen : Control
     private readonly HFlowContainer _tags = new();
     private readonly Label _title = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
     private readonly CheckBox _unmodded = new() { Text = "Unmodded only" };
+    private ShaderMaterial _accentFill = null!;
+    private ShaderMaterial _actionFill = null!;
     private Button _cancel = null!;
     private Button _download = null!;
     private Button _next = null!;
@@ -346,10 +346,7 @@ public partial class CardDownloadScreen : Control
 
     private static ScrollContainer Scroller() => new() { FollowFocus = true, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = SizeFlags.ExpandFill };
 
-    private static ImageTexture ActionIcon(string path)
-    {
-        return FieldIcon($"""<path d="{path}" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>""");
-    }
+    private static ImageTexture ActionIcon(string path) => FieldIcon($"""<path d="{path}" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>""");
 
     private Button ActionButton(Control parent, string caption, Action pressed, ShaderMaterial? fill = null)
     {
@@ -372,7 +369,7 @@ public partial class CardDownloadScreen : Control
         void Refresh()
         {
             bool highlighted = !button.Disabled && (button.IsHovered() || button.HasFocus());
-            float brightness = button.IsPressed() ? .8f : highlighted ? (gold ? 1.32f : 1.25f) : 1;
+            float brightness = button.IsPressed() ? .8f : highlighted ? gold ? 1.32f : 1.25f : 1;
             art.Modulate = new Color(brightness, brightness, brightness);
 
             if (gold)

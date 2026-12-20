@@ -512,7 +512,7 @@ public partial class RosterTransfer : ClassSetupScreen
         _show.Disabled = item is null;
         _advance.Disabled = item is null || Clubs.Count == 0;
         _advance.FocusMode = _advance.Disabled ? FocusModeEnum.None : FocusModeEnum.All;
-        _advance.Modulate = _advance.Disabled ? new Color("a4b6cdad") : Colors.White;
+        _advance.Modulate = _advance.Disabled ? UiAppearance.DisabledTint : Colors.White;
 
         if (ReferenceEquals(item, _selected))
         {

@@ -35,7 +35,7 @@ internal sealed partial class CampusConversation
     {
         _interruptionPreview = new CharacterPreview(_preview) { Name = "InterruptionCloseup", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Size = _preview.Size };
         AddChild(_interruptionPreview);
-        UiLayout.CenterFrame(_interruptionPreview);
+        _interruptionPreview.SetAnchorsAndOffsetsPreset(LayoutPreset.HcenterWide, LayoutPresetMode.KeepHeight);
     }
 
     private bool StartInterruption()

@@ -9,10 +9,7 @@ internal sealed unsafe class CharacterExpressionTransition
         NativeFace.Runtime->Select(ref _transition, expressionIndex, animationMilliseconds);
     }
 
-    public SampledChannel Sample(double animationMilliseconds)
-    {
-        return new SampledChannel(_transition.Previous, NativeFace.Runtime->Progress(ref _transition, animationMilliseconds));
-    }
+    public SampledChannel Sample(double animationMilliseconds) => new(_transition.Previous, NativeFace.Runtime->Progress(ref _transition, animationMilliseconds));
 
     internal readonly record struct SampledChannel(int PreviousExpressionIndex, float Progress);
 }

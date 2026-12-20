@@ -538,7 +538,7 @@ public partial class CreatorScreen
             string patternLabel = skirt ? "Skirt texture" : "Underwear texture";
             string patternField = skirt ? "skirtPattern" : "underwearPattern";
             var patternChoices = new List<CreatorCatalog.Choice>(patterns.Count);
-            bool available = false;
+            var available = false;
 
             foreach (WardrobePatterns.Choice choice in patterns)
             {

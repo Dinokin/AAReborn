@@ -10,12 +10,14 @@ public partial class CreatorScreen
     private Control? _creatorPopover;
     private FocusBehaviorRecursiveEnum _popoverFocusBehavior;
     private Button? _popoverTrigger;
+    private bool _popoverTriggerHadVisibleFocus;
 
     private float InspectorPopoverTop => _inspectorPanel.Position.Y + _sectionTabs.Position.Y;
 
     private VBoxContainer OpenCreatorPopover(Button trigger, Vector2 popoverSize, float? top = null)
     {
         CloseCreatorPopover(false);
+        _popoverTriggerHadVisibleFocus = trigger.HasFocus(true);
         _popoverFocusBehavior = FocusBehaviorRecursive;
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         _popoverTrigger = trigger;
@@ -29,7 +31,7 @@ public partial class CreatorScreen
         {
             if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle })
             {
-                CloseCreatorPopover(hideFocus: true);
+                CloseCreatorPopover(false);
                 GetViewport().SetInputAsHandled();
             }
         };
@@ -63,7 +65,7 @@ public partial class CreatorScreen
         return content;
     }
 
-    private void CloseCreatorPopover(bool restoreFocus = true, bool hideFocus = false)
+    private void CloseCreatorPopover(bool restoreFocus = true)
     {
         if (_creatorPopover is not { } overlay)
             return;
@@ -88,8 +90,8 @@ public partial class CreatorScreen
         {
             trigger.SetPressedNoSignal(false);
 
-            if (restoreFocus)
-                trigger.GrabFocus(hideFocus);
+            if (restoreFocus && _popoverTriggerHadVisibleFocus)
+                trigger.GrabFocus();
         }
     }
 }

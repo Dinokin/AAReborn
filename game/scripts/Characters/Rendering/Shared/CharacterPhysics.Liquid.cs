@@ -187,10 +187,7 @@ internal partial class CharacterPhysics
 
     internal readonly record struct Link(int First, int Second, Pose Parent, Pose Child, Vector3 LinearLower, Vector3 AngularLower, Vector3 LinearUpper, Vector3 AngularUpper, Vector3 LinearStiffness, Vector3 AngularStiffness, Vector3 LinearDamping, Vector3 AngularDamping)
     {
-        internal static Link Create(BpsJoint joint, ReadOnlySpan<LiquidBody> bodies, int first, int second)
-        {
-            return Create(joint, bodies[first].Rest.Transform.AffineInverse() * bodies[second].Rest.Transform, first, second);
-        }
+        internal static Link Create(BpsJoint joint, ReadOnlySpan<LiquidBody> bodies, int first, int second) => Create(joint, bodies[first].Rest.Transform.AffineInverse() * bodies[second].Rest.Transform, first, second);
 
         internal static Link Create(BpsJoint joint, Transform3D relative, int first, int second)
         {

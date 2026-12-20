@@ -207,7 +207,7 @@ public partial class TitleMenu : Control
     {
         button.Disabled = !enabled;
         button.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
-        button.Modulate = enabled ? Colors.White : Colors.Gray;
+        button.Modulate = enabled ? Colors.White : UiAppearance.DisabledTint;
     }
 
     private void Paint(int slot, bool selected)

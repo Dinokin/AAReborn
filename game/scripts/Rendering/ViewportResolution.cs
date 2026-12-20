@@ -73,7 +73,8 @@ internal static class ViewportResolution
 
             void Resize()
             {
-                viewport.Size = WindowPixels(window, surface?.Size ?? logicalSize ?? window.GetVisibleRect().Size, window.ContentScaleSize);
+                Vector2 canvasSize = window.GetVisibleRect().Size;
+                viewport.Size = WindowPixels(window, surface?.Size ?? logicalSize ?? canvasSize, canvasSize);
             }
         }
     }
@@ -81,14 +82,16 @@ internal static class ViewportResolution
     internal static Vector2I WindowPixels(Window window, Vector2 logicalSize, Vector2 layoutSize)
     {
         Vector2 scale = window.GetFinalTransform().Scale;
-        float pixelScale = Mathf.Min(scale.X, scale.Y);
+        Vector2 pixels = logicalSize * scale;
 
         if (GameSettings.Instance is { } settings && GameSettings.HasDesktopResolution && window.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen)
         {
             Vector2I resolution = settings.Resolution;
-            pixelScale = Mathf.Min(pixelScale, Mathf.Min(resolution.X / layoutSize.X, resolution.Y / layoutSize.Y));
+            // Apply the same cap to every surface, including centered conversation previews.
+            Vector2 canvasPixels = layoutSize * scale;
+            pixels *= Mathf.Min(1f, Mathf.Min(resolution.X / canvasPixels.X, resolution.Y / canvasPixels.Y));
         }
 
-        return new Vector2I(Mathf.Max(MinimumDimension, Mathf.RoundToInt(logicalSize.X * pixelScale)), Mathf.Max(MinimumDimension, Mathf.RoundToInt(logicalSize.Y * pixelScale)));
+        return new Vector2I(Mathf.Max(MinimumDimension, Mathf.RoundToInt(pixels.X)), Mathf.Max(MinimumDimension, Mathf.RoundToInt(pixels.Y)));
     }
 }

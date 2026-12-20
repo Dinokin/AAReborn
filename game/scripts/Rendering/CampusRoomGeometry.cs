@@ -1,5 +1,7 @@
+using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Formats.Original.Textures;
+using AAReborn.Ui;
 using Godot;
 using Array = Godot.Collections.Array;
 
@@ -15,6 +17,9 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
     private const int DisableAlphaDepthWriteFlag = 0x80;
     private readonly Dictionary<(int, bool, bool, bool), Material> _materials = [];
     private readonly Dictionary<string, CampusRoomTexture> _textures = new(StringComparer.OrdinalIgnoreCase);
+
+    internal Rect2 ArtworkFrame { get; init; }
+    internal float ArtworkWidth { get; init; }
 
     internal Node3D Build() => BuildBranch(model.Root, true);
 
@@ -41,6 +46,9 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
                 normals[index] = vertex.Normal.Normalized();
                 uvs[index] = vertex.Uv;
             }
+
+            if (ArtworkFrame.Size.X > OriginalCampusRooms.FrameSize.X && frame.Name == "MP12_O_00")
+                ExtendLanding(positions);
 
             arrays[(int)Mesh.ArrayType.Vertex] = positions;
             arrays[(int)Mesh.ArrayType.Normal] = normals;
@@ -74,6 +82,27 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
         }
     }
 
+    // The stair mesh stops just outside the old camera crop. Move only its perimeter.
+    private static void ExtendLanding(Span<Vector3> positions)
+    {
+        const float floorEdge = 379.3255f;
+        const float leftWall = 405.0155f;
+        const float rightWall = 471.1913f;
+        const float floorExtension = 9;
+        const float wallOverlap = 1.25f;
+
+        foreach (ref Vector3 point in positions)
+        {
+            if (Mathf.IsEqualApprox(point.X, floorEdge))
+                point.X -= floorExtension;
+
+            if (Mathf.IsEqualApprox(point.Z, leftWall))
+                point.Z -= wallOverlap;
+            else if (Mathf.IsEqualApprox(point.Z, rightWall))
+                point.Z += wallOverlap;
+        }
+    }
+
     private Material ReadMaterial(XxFrame frame, XxSurface surface)
     {
         XxMaterial native = model.Materials[surface.MaterialIndex];
@@ -102,6 +131,12 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
             var lit = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/room_additive.gdshader") };
             lit.SetShaderParameter("room_texture", texture);
             lit.SetShaderParameter("light_overlay", additive);
+
+            if (ArtworkWidth > OriginalCampusRooms.FrameSize.X)
+                lit.SetShaderParameter("cover_aspects", new Vector2(ArtworkWidth / OriginalCampusRooms.FrameSize.Y, UiLayout.MaximumCoverAspect));
+
+            lit.SetShaderParameter("overlay_center", ArtworkFrame.GetCenter());
+            lit.SetShaderParameter("overlay_scale", ArtworkFrame.Size / OriginalCampusRooms.FrameSize);
             material = lit;
         }
         else

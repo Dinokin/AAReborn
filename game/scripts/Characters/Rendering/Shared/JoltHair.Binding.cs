@@ -157,7 +157,7 @@ internal sealed partial class JoltHair
                 if (first < 0 || second < 0)
                     continue;
 
-                Link link = Link.Create(joint, anchors[joint.BodyAIndex].Inverse() * anchors[joint.BodyBIndex], first, second);
+                var link = Link.Create(joint, anchors[joint.BodyAIndex].Inverse() * anchors[joint.BodyBIndex], first, second);
 
                 // AA2Edit 0x64fa70 extracts the opposite signed angles from the relative joint basis.
                 links.Add(link with { AngularLower = -joint.AngularUpper, AngularUpper = -joint.AngularLower });

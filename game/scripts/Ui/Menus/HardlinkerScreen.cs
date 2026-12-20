@@ -10,19 +10,19 @@ internal partial class HardlinkerScreen : ColorRect
     private const string Service = "net.areab7r.aareborn.hardlinker.TransferService";
     private readonly Button _action = new() { CustomMinimumSize = new Vector2(318, 62) };
     private readonly Button _back = new() { CustomMinimumSize = new Vector2(200, 62) };
+    private readonly ImageTexture _checkIcon = ActionIcon("M2 3v5h5M2 8a7 7 0 1 1 1 5");
     private readonly Label _detail = new() { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ImageTexture _downloadIcon = ActionIcon("M9 2v10M5 8l4 4 4-4M2 12v4h14v-4");
     private readonly ProgressBar _progress = new();
     private readonly Label _status = new() { HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly ImageTexture _checkIcon = ActionIcon("M2 3v5h5M2 8a7 7 0 1 1 1 5");
-    private readonly ImageTexture _downloadIcon = ActionIcon("M9 2v10M5 8l4 4 4-4M2 12v4h14v-4");
+    private ColorRect _actionArt = null!;
     private ColorRect _backArt = null!;
     private ShaderMaterial _blue = null!;
-    private ShaderMaterial _gold = null!;
-    private ShaderMaterial _disabled = null!;
-    private ColorRect _actionArt = null!;
     private CancellationTokenSource? _cancellation;
+    private ShaderMaterial _disabled = null!;
     private HardlinkerDownload? _download;
     private double _elapsed;
+    private ShaderMaterial _gold = null!;
     private bool _quitOnBack;
     private TransferStatus _state = new(TransferPhase.Idle, "");
     internal event Action? Closed;
@@ -43,6 +43,7 @@ internal partial class HardlinkerScreen : ColorRect
         Theme.SetColor("font_disabled_color", "Button", new Color("e0e4ed"));
         Theme.SetColor("icon_disabled_color", "Button", new Color("e0e4ed"));
         var clear = new StyleBoxEmpty { ContentMarginLeft = 24, ContentMarginRight = 24 };
+
         foreach (string style in new[] { "normal", "pressed", "hover", "focus", "disabled" })
             Theme.SetStylebox(style, "Button", clear);
 
@@ -121,6 +122,7 @@ internal partial class HardlinkerScreen : ColorRect
         button.AddThemeConstantOverride("outline_size", 2);
         button.AddThemeColorOverride("font_color", ink);
         button.AddThemeColorOverride("icon_normal_color", ink);
+
         foreach (string state in new[] { "hover", "pressed", "focus", "hover_pressed" })
         {
             button.AddThemeColorOverride($"font_{state}_color", ink);

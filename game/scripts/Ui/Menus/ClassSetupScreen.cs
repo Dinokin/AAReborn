@@ -69,7 +69,7 @@ public partial class ClassSetupScreen : Control
         Theme.SetColor("font_focus_color", "Button", Ink);
         Theme.SetColor("font_pressed_color", "Button", Ink);
         Theme.SetColor("font_hover_pressed_color", "Button", Ink);
-        Theme.SetColor("font_disabled_color", "Button", Muted);
+        Theme.SetColor("font_disabled_color", "Button", new Color("354e70"));
     }
 
     protected Button ActionButton(Control parent, string name, string text, Rect2 bounds)
@@ -84,7 +84,7 @@ public partial class ClassSetupScreen : Control
         button.AddThemeStyleboxOverride("focus", empty);
         button.AddThemeFontSizeOverride("font_size", 20);
         WhiteText(button);
-        button.AddThemeColorOverride("font_disabled_color", new Color("cad6ed"));
+        button.AddThemeColorOverride("font_disabled_color", Colors.White);
         button.AddThemeColorOverride("font_shadow_color", new Color("001841"));
         button.AddThemeConstantOverride("shadow_outline_size", 3);
 
@@ -131,7 +131,7 @@ public partial class ClassSetupScreen : Control
     {
         Done.Disabled = !enabled;
         Done.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
-        Done.Modulate = enabled ? Colors.White : new Color("a4b6cdad");
+        Done.Modulate = enabled ? Colors.White : UiAppearance.DisabledTint;
     }
 
     protected Panel Card(Control parent, string title, Rect2 bounds)

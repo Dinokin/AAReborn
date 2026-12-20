@@ -18,11 +18,13 @@ public partial class CampusRoomView : Control
     private const float VisibleFrameBottom = 0.88f;
     private const float RoomCameraFar = 10000;
     private const int RecentRoomLimit = 16;
+    private static readonly RoomFrame OriginalFrame = new(new Rect2(-UiLayout.Frame / 2, UiLayout.Frame), UiLayout.Frame.X);
     private readonly Dictionary<string, Texture2D?> _backdropTextures = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RoomArtKey> _recentRooms = new(RecentRoomLimit);
     private readonly HashSet<Texture2D> _retainedBackdrops = [];
     private readonly Dictionary<RoomArtKey, RoomArt> _roomArt = [];
     private bool _artChanged;
+    private RoomFrame _artworkFrame = OriginalFrame;
     private Camera3D? _camera;
     private Door? _clickedDoor;
     private TextureButton? _clothesButton;
@@ -138,10 +140,11 @@ public partial class CampusRoomView : Control
         if (_camera is null || Size.X <= 0 || Size.Y <= 0)
             return null;
 
-        Vector2 normalized = (position * 2 - Size) / FrameSize;
+        Rect2 frame = _artworkFrame.Fit(Size);
+        Vector2 normalized = (position * 2 - Size - frame.GetCenter() * 2) / frame.Size.Y;
         float halfVerticalFovRadians = Mathf.DegToRad(_roomFov) * 0.5f;
         float tangent = Mathf.Tan(halfVerticalFovRadians);
-        float cameraRayX = normalized.X * tangent * FrameSize.X / FrameSize.Y;
+        float cameraRayX = normalized.X * tangent;
         float cameraRayY = -normalized.Y * tangent;
         var direction = new Vector3(cameraRayX, cameraRayY, -1);
         Vector3 origin = _camera.Transform.Origin;
@@ -154,6 +157,8 @@ public partial class CampusRoomView : Control
 
     internal IReadOnlyList<Vector3> PathIntoView(Vector3 start)
     {
+        Rect2 frame = _artworkFrame.Fit(Size);
+
         if (_camera is not { } camera || IsInView(start) || CampusRooms.Navigation(PresentedRoom) is not { } navigation)
             return [];
 
@@ -173,6 +178,8 @@ public partial class CampusRoomView : Control
         bool IsInView(Vector3 position)
         {
             Vector2 screen = RoomCameraFrame.Project(camera.Transform, _roomFov, position);
+
+            screen = (screen - Vector2.One / 2) * (frame.Size.Y / FrameSize.Y) + Vector2.One / 2 + frame.GetCenter() / UiLayout.Frame;
 
             return screen.X is >= VisibleFrameLeft and <= VisibleFrameRight && screen.Y is >= VisibleFrameTop and <= VisibleFrameBottom;
         }
@@ -279,10 +286,7 @@ public partial class CampusRoomView : Control
                     if (_backdropTextures.ContainsKey(textureKey))
                         continue;
 
-                    ImageTexture? texture = image is null ? null : ImageTexture.CreateFromImage(image);
-
-                    if (texture is not null)
-                        texture.ResourceName = file;
+                    ImageTexture? texture = image is null ? null : Assets.CreateTexture(image, file);
 
                     _backdropTextures.Add(textureKey, texture);
                 }
@@ -393,15 +397,14 @@ public partial class CampusRoomView : Control
                 return null;
             }
 
+            RoomFrame frame = OriginalFrame;
+
             foreach ((Backdrop backdrop, Texture2D texture) in art.Backdrops)
             {
                 if (backdrop.Mode == BackdropMode.Foreground)
                     continue;
 
-                TextureRect image = AddBackdrop(layers, backdrop, texture);
-
-                if (backdrop.Mode == BackdropMode.Additive)
-                    image.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+                frame = AddBackdrop(layers, backdrop, texture, frame);
             }
 
             var hint = new CampusIndicator { Name = "DoorHint" };
@@ -409,14 +412,7 @@ public partial class CampusRoomView : Control
             Camera3D camera = MakeCamera(room.Camera);
             float roomFov = camera.Fov;
             viewport.AddChild(camera);
-            layers.Resized += FitCamera;
-
-            void FitCamera()
-            {
-                // Match the height of the authored frame so actors stay aligned with painted room features.
-                float heightScale = layers.Size.Y / FrameSize.Y;
-                camera.Fov = heightScale <= 1 ? roomFov : Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(roomFov) / 2) * heightScale));
-            }
+            FitCamera(layers, camera, frame);
 
             if (art.Geometry is { } geometry)
                 viewport.AddChild(geometry.Duplicate());
@@ -434,12 +430,11 @@ public partial class CampusRoomView : Control
             foreach ((Backdrop backdrop, Texture2D texture) in art.Backdrops)
             {
                 if (backdrop.Mode == BackdropMode.Foreground)
-                    AddBackdrop(layers, backdrop, texture);
+                    AddBackdrop(layers, backdrop, texture, frame);
             }
 
             var hotspots = new Control { Name = "Hotspots", MouseFilter = MouseFilterEnum.Ignore };
             layers.AddChild(hotspots);
-            UiLayout.CenterFrame(hotspots);
             var specialDoors = new List<TextureButton>();
 
             foreach (Door door in room.Doors)
@@ -455,6 +450,11 @@ public partial class CampusRoomView : Control
 
             if (room.ClubChange is { } clubChange)
                 AddClubChange(hotspots, clubChange, hint);
+
+            if (frame != OriginalFrame)
+                FitHotspots(hotspots, frame);
+            else
+                UiLayout.CenterFrame(hotspots);
 
             hotspots.AddChild(hint);
 
@@ -474,6 +474,7 @@ public partial class CampusRoomView : Control
                 _layers = layers;
                 _camera = camera;
                 _roomFov = roomFov;
+                _artworkFrame = frame;
                 PresentedRoom = roomId;
 
                 if (PresentedEvening != evening)
@@ -510,6 +511,7 @@ public partial class CampusRoomView : Control
 
         var backdrops = new List<LoadedBackdrop>();
         Texture2D? additive = null;
+        RoomFrame frame = OriginalFrame;
 
         foreach (Backdrop backdrop in room.Backdrops)
         {
@@ -531,7 +533,9 @@ public partial class CampusRoomView : Control
 
             backdrops.Add(new LoadedBackdrop(backdrop, texture));
 
-            if (backdrop.Mode == BackdropMode.Additive && backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
+            if (backdrop.Mode == BackdropMode.Base && backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
+                frame = ArtworkFrame(texture);
+            else if (backdrop.Mode == BackdropMode.Additive && backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
                 additive = texture;
         }
 
@@ -539,7 +543,7 @@ public partial class CampusRoomView : Control
         XxModel? model = prepared is null ? ReadRoomModel(room, key.Evening) : prepared.Model;
 
         if (model is not null)
-            geometry = new CampusRoomGeometry(model, additive).Build();
+            geometry = new CampusRoomGeometry(model, additive) { ArtworkFrame = frame.Source, ArtworkWidth = frame.Width }.Build();
 
         art = new RoomArt(backdrops, geometry);
         _roomArt.Add(key, art);
@@ -585,21 +589,26 @@ public partial class CampusRoomView : Control
 
         if (!Rooms.TryGetValue(roomId, out Room? room))
         {
-            AddPrivateBackdrop(layers, roomId, evening);
+            RoomFrame home = AddPrivateBackdrop(layers, roomId, evening);
+
+            if (includeStaticGeometry)
+                layers.Size = home.PhotoSize;
 
             return layers;
         }
+
+        RoomFrame frame = OriginalFrame;
 
         foreach (Backdrop backdrop in room.Backdrops.Where(layer => layer.Mode != BackdropMode.Foreground))
         {
             if (LoadBackdrop(backdrop.File, evening) is not { } texture)
                 continue;
 
-            TextureRect image = AddBackdrop(layers, backdrop, texture);
-
-            if (backdrop.Mode == BackdropMode.Additive)
-                image.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+            frame = AddBackdrop(layers, backdrop, texture, frame);
         }
+
+        if (includeStaticGeometry)
+            layers.Size = frame.PhotoSize;
 
         // 4F1850 retains the live ordinary-room pass behind the scene. Sharing
         // its viewport texture keeps moving background actors live; duplicating
@@ -612,32 +621,108 @@ public partial class CampusRoomView : Control
         }
         else if (includeStaticGeometry && room.Model.Length > 0 && LoadRoomArt(new RoomArtKey(roomId, evening), room)?.Geometry is { } geometry)
         {
-            SubViewport viewport = AddViewport(layers, FrameSize);
+            SubViewport viewport = AddViewport(layers, frame.PhotoSize);
             viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
-            viewport.AddChild(MakeCamera(room.Camera));
+            Camera3D camera = MakeCamera(room.Camera);
+            viewport.AddChild(camera);
+            FitCamera(layers, camera, frame);
             viewport.AddChild(geometry.Duplicate());
         }
 
         foreach (Backdrop backdrop in room.Backdrops.Where(layer => layer.Mode == BackdropMode.Foreground))
         {
             if (LoadBackdrop(backdrop.File, evening) is { } texture)
-                AddBackdrop(layers, backdrop, texture);
+                AddBackdrop(layers, backdrop, texture, frame);
         }
 
         return layers;
     }
 
-    private static TextureRect AddBackdrop(Control parent, Backdrop backdrop, Texture2D texture)
+    private static RoomFrame ArtworkFrame(Texture2D texture)
+    {
+        Vector2 pixels = texture.GetSize();
+        Vector2 artwork = UiLayout.ArtworkSize(pixels);
+
+        if (!texture.HasMeta(Assets.ArtworkFrame))
+            return new RoomFrame(OriginalFrame.Source, artwork.X);
+
+        Rect2 source = texture.GetMeta(Assets.ArtworkFrame).AsRect2();
+        Vector2 scale = artwork / pixels;
+
+        return new RoomFrame(new Rect2(source.Position * scale - artwork / 2, source.Size * scale), artwork.X);
+    }
+
+    private static RoomFrame AddBackdrop(Control parent, Backdrop backdrop, Texture2D texture, RoomFrame frame)
     {
         var image = new TextureRect { Name = Path.GetFileNameWithoutExtension(backdrop.File), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Texture = texture, Position = backdrop.Bounds.Position, Size = backdrop.Bounds.Size, MouseFilter = MouseFilterEnum.Ignore };
         parent.AddChild(image);
 
         if (backdrop.Mode == BackdropMode.Base && backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
+        {
             UiLayout.ExtendArtwork(image);
-        else
-            UiLayout.Anchor(image, LayoutPreset.Center);
 
-        return image;
+            return ArtworkFrame(texture);
+        }
+
+        // Wide foregrounds keep their inner edge fixed at the original overlap.
+        float extra = backdrop.Bounds.Size.Y * texture.GetSize().Aspect() - backdrop.Bounds.Size.X;
+
+        if (extra > 1 && (backdrop.Bounds.Position.X == 0 || backdrop.Bounds.End.X == FrameSize.X))
+        {
+            image.Size += new Vector2(extra, 0);
+
+            if (backdrop.Bounds.Position.X == 0)
+                image.Position -= new Vector2(backdrop.Bounds.End.X == FrameSize.X ? extra / 2 : extra, 0);
+        }
+
+        Rect2 bounds = new(image.Position, image.Size);
+        parent.Resized += FitLayer;
+        FitLayer();
+
+        void FitLayer()
+        {
+            Rect2 fitted = frame.Fit(parent.Size);
+            Vector2 stretch = fitted.Size / UiLayout.Frame;
+            image.Position = parent.Size / 2 + fitted.Position + bounds.Position * stretch;
+            image.Size = bounds.Size * stretch;
+        }
+
+        if (backdrop.Mode == BackdropMode.Additive)
+        {
+            image.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+        }
+        else if (backdrop.Mode == BackdropMode.Foreground && extra > 1 && (backdrop.Bounds.Position.Y == 0 || backdrop.Bounds.End.Y == FrameSize.Y))
+        {
+            var edges = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/foreground_edges.gdshader") };
+            edges.SetShaderParameter("height", bounds.Size.Y * frame.Source.Size.Y / FrameSize.Y);
+            edges.SetShaderParameter("extend_top", backdrop.Bounds.Position.Y == 0);
+            edges.SetShaderParameter("extend_bottom", backdrop.Bounds.End.Y == FrameSize.Y);
+            image.Material = edges;
+        }
+
+        return frame;
+    }
+
+    private static void FitCamera(Control layers, Camera3D camera, RoomFrame frame)
+    {
+        float nearHeight = 2 * camera.Near * Mathf.Tan(Mathf.DegToRad(camera.Fov) / 2);
+        layers.Resized += Resize;
+        Resize();
+
+        void Resize()
+        {
+            if (layers.Size.Y <= 0)
+                return;
+
+            Rect2 fitted = frame.Fit(layers.Size);
+            float unitsPerPixel = nearHeight / fitted.Size.Y;
+            Vector2 offset = fitted.GetCenter() * new Vector2(-unitsPerPixel, unitsPerPixel);
+
+            if (offset == Vector2.Zero)
+                camera.SetPerspective(Mathf.RadToDeg(2 * Mathf.Atan(unitsPerPixel * layers.Size.Y / (2 * camera.Near))), camera.Near, camera.Far);
+            else
+                camera.SetFrustum(unitsPerPixel * layers.Size.Y, offset, camera.Near, camera.Far);
+        }
     }
 
     private static SubViewport AddViewport(Control parent, Vector2I? logicalSize = null)
@@ -667,6 +752,33 @@ public partial class CampusRoomView : Control
         camera.Transform = frame.Transform;
 
         return camera;
+    }
+
+    private static void FitHotspots(Control hotspots, RoomFrame frame)
+    {
+        hotspots.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
+        int count = hotspots.GetChildCount();
+
+        for (var index = 0; index < count; index++)
+        {
+            TextureButton button = hotspots.GetChild<TextureButton>(index);
+            Rect2 bounds = button.GetRect();
+            hotspots.Resized += Place;
+            Place();
+
+            void Place()
+            {
+                // Keep cropped exits reachable on narrower displays without changing the artwork.
+                Vector2 canvas = hotspots.Size;
+                Rect2 fitted = frame.Fit(canvas);
+                Vector2 stretch = fitted.Size / UiLayout.Frame;
+                Vector2 position = fitted.Position + bounds.Position * stretch;
+                Vector2 visibleSize = (bounds.Size * stretch).Min(canvas);
+                button.Size = visibleSize;
+                button.Position = (canvas / 2 + position).Clamp(Vector2.Zero, canvas - visibleSize);
+            }
+        }
     }
 
     private void AddDoor(Control parent, Door door, CampusIndicator hint, List<TextureButton> specialDoors)
@@ -758,6 +870,18 @@ public partial class CampusRoomView : Control
 
             hint.Hide();
             ClubChangeSelected?.Invoke();
+        }
+    }
+
+    private readonly record struct RoomFrame(Rect2 Source, float Width)
+    {
+        internal Vector2I PhotoSize => new(Mathf.RoundToInt(Width), FrameSize.Y);
+
+        internal Rect2 Fit(Vector2 canvas)
+        {
+            UiLayout.ArtworkFit fit = UiLayout.FitRoom(canvas, Width);
+
+            return new Rect2(Source.Position * fit.Zoom + fit.Offset, Source.Size * fit.Zoom);
         }
     }
 

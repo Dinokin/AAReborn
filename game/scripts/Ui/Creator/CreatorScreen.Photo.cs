@@ -621,7 +621,7 @@ public partial class CreatorScreen
             viewport.AddChild(room);
             Control layers = room.CreateEncounterBackdrop(roomId, false, true);
             room.AddChild(layers);
-            layers.Size = OriginalCampusRooms.FrameSize;
+            viewport.Size = (Vector2I)layers.Size;
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
             if (!IsInstanceValid(viewport))
@@ -654,7 +654,7 @@ public partial class CreatorScreen
     {
         bool usePhotoBackdrop = photoMode && _photoBackgroundName != "Editor";
         _previewBackdrop.Visible = !usePhotoBackdrop || _photoBackgroundName != NoBackdrop;
-        _preview.SetBackdrop(usePhotoBackdrop ? _photoBackground : _previewBackdrop.Texture, usePhotoBackdrop);
+        _preview.SetBackdrop(usePhotoBackdrop ? _photoBackground : _previewBackdrop.Texture, true);
     }
 
     private void ChooseImage()

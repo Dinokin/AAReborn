@@ -45,7 +45,6 @@ internal sealed partial class CampusConversation : Control
     private const int UnspecifiedRoom = -1;
     private const int MaximumChanceScore = 999;
     private const int ConversationLabelOutlineSize = 3;
-    private static readonly Vector2I ConversationRenderSize = new(ConversationWidth, ConversationHeight);
 
     private static readonly string[] Categories = ["Reassurance", "Suggestions", "Talk about someone", "Chat", "Invitations", "Conflict", "Romance", "Affection", "Commands"];
 
@@ -81,7 +80,7 @@ internal sealed partial class CampusConversation : Control
 
     private readonly Dictionary<CharacterPreview, LoadedConversationModel> _modulePreviews = [];
 
-    private readonly CharacterPreview _preview = new() { Name = "Closeup", RenderSize = ConversationRenderSize, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+    private readonly CharacterPreview _preview = new() { Name = "Closeup", Size = new Vector2(ConversationWidth, ConversationHeight), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
 
     private readonly AudioStreamPlayer _voice = new() { Name = "ConversationVoice" };
 
@@ -184,7 +183,7 @@ internal sealed partial class CampusConversation : Control
         if (EntryBackdrop is not null)
         {
             AddChild(EntryBackdrop);
-            UiLayout.CenterFrame(EntryBackdrop);
+            EntryBackdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         }
 
         var backdrop = new ColorRect { Color = new Color(0.02f, 0.03f, 0.11f, 0.61f), MouseFilter = MouseFilterEnum.Ignore };
@@ -199,7 +198,7 @@ internal sealed partial class CampusConversation : Control
         // 449B70: whole-model L03, or L04 only at native campus period 8.
         _preview.LightingProfile = Period == CampusPeriod.Evening ? ConversationEveningLighting : ConversationDayLighting;
         AddChild(_preview);
-        UiLayout.CenterFrame(_preview);
+        _preview.SetAnchorsAndOffsetsPreset(LayoutPreset.HcenterWide, LayoutPresetMode.KeepHeight);
 
         if (_session.InterruptedPartner.HasValue || _session.ManualIntervention is not null)
             AddInterruptionPreview();

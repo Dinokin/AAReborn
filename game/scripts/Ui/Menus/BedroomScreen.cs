@@ -1,6 +1,8 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using Godot;
 using Timer = Godot.Timer;
@@ -38,6 +40,7 @@ public partial class BedroomScreen : Control
     public override void _Ready()
     {
         _background = GetNode<TextureRect>("Background");
+        UiLayout.ExtendArtwork(_background);
         _timer = GetNode<Timer>("SavedTimer");
         _timer.Timeout += _saved.Hide;
         _bold = new FontVariation { BaseFont = GetThemeDefaultFont(), VariationEmbolden = 1.1f };
@@ -194,10 +197,20 @@ public partial class BedroomScreen : Control
     {
         GameSession saves = GameSession.Instance;
         ClassData? active = saves.ActiveDetails();
-        string room = active is not null && active.Roster.TryGetValue(active.PlayerSeat, out RosterMember? player) && player.Gender == 1 ? "MP44_00.bmp" : "MP43_00.bmp";
-        _background.Texture = Assets.Instance.Texture("jg2p08_00_00", saves.IsMorning ? room : "Y_" + room);
+        CampusRoom room = active is not null && active.Roster.TryGetValue(active.PlayerSeat, out RosterMember? player) && player.Gender == 1 ? CampusRoom.FemaleHome : CampusRoom.MaleHome;
+        LoadBackground(_background, room, saves.IsMorning);
         _hud.Visible = _background.Texture is not null;
         GetNode<Label>("MissingAssets").Visible = !_hud.Visible;
+    }
+
+    internal static void LoadBackground(TextureRect background, CampusRoom room, bool morning)
+    {
+        string file = OriginalCampusRooms.ReadPrivateBackdrops((int)room).FirstOrDefault()?.File ?? $"MP{(int)room}_00.bmp";
+        background.Texture = Assets.Instance.Texture(OriginalCampusRooms.Artwork, morning ? file : "Y_" + file);
+        bool wide = background.Texture is { } texture && texture.GetSize().Aspect() > UiLayout.Frame.Aspect();
+        background.StretchMode = wide ? TextureRect.StretchModeEnum.Scale : TextureRect.StretchModeEnum.KeepAspectCovered;
+
+        UiLayout.FitArtwork(background);
     }
 
     private void RefreshHud()
@@ -215,7 +228,7 @@ public partial class BedroomScreen : Control
         _sleep.Disabled = !saves.CanSleep;
         _depart.Disabled = !saves.CanLeaveBedroom;
         Button primary = morning ? _depart : _sleep;
-        primary.Modulate = primary.Disabled ? new Color("aeafc2cd") : Colors.White;
+        primary.Modulate = primary.Disabled ? UiAppearance.DisabledTint : Colors.White;
 
         if (morning)
         {

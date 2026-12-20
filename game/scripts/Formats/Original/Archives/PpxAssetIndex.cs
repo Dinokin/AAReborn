@@ -83,6 +83,14 @@ internal sealed class PpxAssetIndex
         }
     }
 
+    internal bool HasBackgroundOverride(string pack, string member)
+    {
+        var key = new MemberKey(NormalizePack(pack), NormalizeName(member));
+
+        // The standalone pack replaces stock PPeX artwork only. Redirects and later archives belong to mods.
+        return _directory.Aliases.ContainsKey(key) || (_directory.Members.TryGetValue(key, out Member? entry) && !entry.Chunk.ArchiveName.Equals("00_Data.ppx", StringComparison.OrdinalIgnoreCase));
+    }
+
     internal byte[]? Read(string pack, string member)
     {
         var key = new MemberKey(NormalizePack(pack), NormalizeName(member));

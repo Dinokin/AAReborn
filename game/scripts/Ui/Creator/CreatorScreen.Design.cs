@@ -51,7 +51,7 @@ public partial class CreatorScreen
         AddChild(background);
         background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _previewBackdropFallback = new GradientTexture2D { Gradient = new Gradient { Colors = [new Color("b5afb3"), new Color("928f98")] }, Width = StageGradientDimension, Height = StageGradientDimension, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = StageGradientStart, FillTo = new Vector2(1, 1) };
-        _previewBackdrop = new TextureRect { MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, Texture = _previewBackdropFallback };
+        _previewBackdrop = new TextureRect { MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, Texture = _previewBackdropFallback };
         AddChild(_previewBackdrop);
         _preview = new CharacterPreview { Name = "CreatorPreview", LightingProfile = 0, EditorInput = true, MouseFilter = MouseFilterEnum.Ignore, RenderSize = CreatorRenderSize, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale };
         AddChild(_preview);

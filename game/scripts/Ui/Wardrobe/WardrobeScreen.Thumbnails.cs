@@ -87,6 +87,7 @@ public partial class WardrobeScreen
 
     private void BuildTiles(ScrollContainer scroll, Control grid, IReadOnlyList<WardrobePatterns.Choice>? patterns = null, bool skirt = false)
     {
+        grid.MouseFilter = MouseFilterEnum.Pass;
         bool outfits = patterns is null;
         int stride = outfits ? (ColumnWidth + 6) / Columns : 144;
         int height = outfits ? OutfitHeight : PatternHeight;
@@ -123,6 +124,7 @@ public partial class WardrobeScreen
         {
             int tile = index;
             Button button = Command(grid, $"Tile{tile}", "", new Rect2(index % Columns * stride, 0, stride - 8, height - 8));
+            button.MouseFilter = MouseFilterEnum.Pass;
             button.ExpandIcon = true;
             button.IconAlignment = HorizontalAlignment.Center;
             button.VerticalIconAlignment = VerticalAlignment.Top;

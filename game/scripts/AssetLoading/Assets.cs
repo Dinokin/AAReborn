@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using AAReborn.Audio;
 using AAReborn.Characters;
@@ -11,6 +12,7 @@ using AAReborn.Storage.Hardlinker;
 using AAReborn.Storage.Installation;
 using AAReborn.Storage.Settings;
 using Godot;
+using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.AssetLoading;
 
@@ -29,6 +31,8 @@ public partial class Assets : Node
     [ThreadStatic] private static Assets? _backgroundAssets;
     [ThreadStatic] private static RosterMember? _assetCharacter;
     private static string _installationConfigurationError = "";
+
+    internal static readonly StringName ArtworkFrame = new("aa_artwork_frame");
     private readonly Lock _installationGate = new();
     private readonly List<Task> _retiringMounts = [];
     private readonly Dictionary<string, AudioStream?> _sounds = new(StringComparer.OrdinalIgnoreCase);
@@ -524,11 +528,16 @@ public partial class Assets : Node
     {
         using Image? image = DecodeTextureImage(bytes, name);
 
-        if (image is null)
-            return null;
+        return image is null ? null : CreateTexture(image, name);
+    }
 
+    internal static ImageTexture CreateTexture(Image image, string name)
+    {
         var texture = ImageTexture.CreateFromImage(image);
         texture.ResourceName = name;
+
+        if (image.HasMeta(ArtworkFrame))
+            texture.SetMeta(ArtworkFrame, image.GetMeta(ArtworkFrame));
 
         return texture;
     }
@@ -554,6 +563,9 @@ public partial class Assets : Node
             else
                 image.FixAlphaEdges();
 
+            if (extension == ".png")
+                ReadArtworkFrame(bytes, image);
+
             return image;
         }
         catch
@@ -562,6 +574,24 @@ public partial class Assets : Node
 
             throw;
         }
+    }
+
+    private static void ReadArtworkFrame(ReadOnlySpan<byte> png, Image image)
+    {
+        // Wide packs can store the original camera rectangle in pixels directly after PNG's IHDR.
+        const int firstChunk = 33;
+        const int frameLength = 8;
+        const int chunkOverhead = 12;
+
+        if (png.Length < firstChunk + chunkOverhead + frameLength || BinaryPrimitives.ReadUInt32BigEndian(png[firstChunk..]) != frameLength || !png[(firstChunk + 4)..].StartsWith("aaRf"u8))
+            return;
+
+        ReadOnlySpan<byte> bounds = png.Slice(firstChunk + 8, frameLength);
+        Rect2 frame = new(BinaryPrimitives.ReadInt16BigEndian(bounds), BinaryPrimitives.ReadInt16BigEndian(bounds[2..]), BinaryPrimitives.ReadInt16BigEndian(bounds[4..]), BinaryPrimitives.ReadInt16BigEndian(bounds[6..]));
+        Vector2 size = image.GetSize();
+
+        if (frame.HasArea() && frame.Size.X <= size.X * 2 && frame.Size.Y <= size.Y * 2 && new Rect2(Vector2.Zero, size).HasPoint(frame.GetCenter()))
+            image.SetMeta(ArtworkFrame, frame);
     }
 
     private sealed record PreparedMount(Installation Reader, byte[]? ConfirmationArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
@@ -586,6 +616,7 @@ public partial class Assets : Node
     private sealed partial class Installation : IDisposable
     {
         private readonly ArchiveFileCache _archiveFiles;
+        private readonly string _backgroundDirectory;
         private readonly bool _ownsArchiveFiles;
         private readonly PpxAssetIndex _packed;
         private readonly PpAssetIndex _retail;
@@ -601,6 +632,7 @@ public partial class Assets : Node
         private Installation(IInstallationFiles files, AssetByteCache cache, Installation? source, CancellationToken cancellation)
         {
             Files = files;
+            _backgroundDirectory = Path.Combine(files.GetRebornDirectory(), "Backgrounds");
             PatternPaths = source?.PatternPaths ?? HardlinkerMap.Load(files);
             Cache = cache;
             Log = source?.Log ?? new EngineLog(files);
@@ -678,6 +710,31 @@ public partial class Assets : Node
 
                 if (resolved is not null && ReadLoose(resolved) is { } shadowed)
                     return shadowed;
+            }
+
+            // The editor ships blurred 4:3 copies of the two daytime bedrooms.
+            if (pack == "jg2e06_00_00" && member is "e_back_00.bmp" or "e_back_01.bmp" && !_packed.HasBackgroundOverride(pack, member))
+            {
+                string bedroom = member == "e_back_00.bmp" ? "MP43_00.bmp" : "MP44_00.bmp";
+
+                return Read(OriginalCampusRooms.Artwork, bedroom) ?? ReadPackedMember(pack, member);
+            }
+
+            if (pack == OriginalCampusRooms.Artwork && !_packed.HasBackgroundOverride(pack, member))
+            {
+                string file = Path.ChangeExtension(member, ".png");
+                string? path = ResolveLoosePath(_backgroundDirectory, file);
+
+                if (path is not null && ReadLoose(path) is { } background)
+                    return background;
+
+                if (member.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase) || member.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
+                {
+                    var bundled = $"res://game/textures/backgrounds/{file}";
+
+                    if (FileAccess.FileExists(bundled))
+                        return FileAccess.GetFileAsBytes(bundled);
+                }
             }
 
             return ReadPackedMember(pack, member);

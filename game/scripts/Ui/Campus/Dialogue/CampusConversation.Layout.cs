@@ -68,9 +68,7 @@ internal sealed partial class CampusConversation
 
             CampusHud.Style(button, _actionTheme, _actionGloss, CampusHud.CommandSize);
 
-            if (button.Disabled)
-                button.Modulate = new Color("a4b6cdad");
-            else
+            if (!button.Disabled)
                 button.Pressed += () => QueueActionChoice(actionId);
         }
 

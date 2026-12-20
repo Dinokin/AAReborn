@@ -65,17 +65,18 @@ public partial class CampusRoomView
         return true;
     }
 
-    private void AddPrivateBackdrop(Control backdropParent, int destination, bool evening)
+    private RoomFrame AddPrivateBackdrop(Control backdropParent, int destination, bool evening)
     {
+        RoomFrame frame = OriginalFrame;
+
         foreach (OriginalCampusRooms.Backdrop backdrop in OriginalCampusRooms.ReadPrivateBackdrops(destination))
         {
             if (LoadBackdrop(backdrop.File, evening) is not { } texture)
                 continue;
 
-            TextureRect image = AddBackdrop(backdropParent, backdrop, texture);
-
-            if (backdrop.Mode == OriginalCampusRooms.BackdropMode.Additive)
-                image.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+            frame = AddBackdrop(backdropParent, backdrop, texture, frame);
         }
+
+        return frame;
     }
 }

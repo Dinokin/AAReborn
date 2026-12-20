@@ -96,7 +96,7 @@ public partial class EncounterScreen : Control
             throw;
         }
 
-        var screen = new EncounterScreen { Name = "EncounterScreen", _motion = motion, _styles = context.Styles, _playerSeat = actors.PlayerSeat, Session = session, _actors = actors, _lighting = lightingState };
+        var screen = new EncounterScreen { Name = "EncounterScreen", Size = FrameSize, _motion = motion, _styles = context.Styles, _playerSeat = actors.PlayerSeat, Session = session, _actors = actors, _lighting = lightingState };
         screen.TreeExiting += CloseAppearance;
         screen.AddModels(camera, backdrop);
         screen.ApplyBodyVisibility();
@@ -141,6 +141,8 @@ public partial class EncounterScreen : Control
         background.AddChild(top);
         background.AddChild(bottom);
         background.AddChild(dim);
+        UiLayout.Anchor(top, LayoutPreset.TopWide);
+        UiLayout.Anchor(bottom, LayoutPreset.BottomWide);
         dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
@@ -161,7 +163,7 @@ public partial class EncounterScreen : Control
         AddChild(viewport);
         _lightingPass = CharacterShadows.CreateLight();
         viewport.AddChild(new CharacterDrawOrder { DirectionalShadowLight = _lightingPass });
-        ViewportResolution.FitWindow(viewport, FrameSize);
+        ViewportResolution.FitWindow(viewport, null, this);
         // Native additive meshes blend against the room already in the frame.
         // A transparent intermediate instead turns their alpha into an opaque gray overlay.
         var backgroundLayer = new CanvasLayer { Name = "EncounterBackgroundLayer", Layer = BackgroundCanvasLayer };
@@ -173,6 +175,7 @@ public partial class EncounterScreen : Control
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddBackgroundPresentation(background);
         viewport.SizeChanged += ResizeBackground;
+        Resized += ResizeBackground;
         ResizeBackground();
         Environment environment = CharacterDrawOrder.CreateDisplayEnvironment();
         environment.BackgroundMode = Environment.BGMode.Canvas;
@@ -197,12 +200,12 @@ public partial class EncounterScreen : Control
         AddChild(viewportTexture);
         viewportTexture.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddCameraMarker();
+        Resized += RefreshCameraMarker;
 
         void ResizeBackground()
         {
-            float scaleX = viewport.Size.X / (float)FrameSize.X;
-            float scaleY = viewport.Size.Y / (float)FrameSize.Y;
-            backgroundLayer.Scale = new Vector2(scaleX, scaleY);
+            background.Size = Size;
+            backgroundLayer.Scale = viewport.Size / Size;
         }
     }
 
@@ -547,6 +550,7 @@ public partial class EncounterScreen : Control
     {
         _endButton = AddIcon(this, "End", "End", "end");
         _endButton.Position = new Vector2(EndButtonInset, FrameSize.Y - CategoryInset);
+        UiLayout.Anchor(_endButton, LayoutPreset.BottomLeft);
         _endButton.Pressed += EndFromPlayer;
         RefreshPlayerEndButton();
 

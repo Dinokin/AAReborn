@@ -29,7 +29,7 @@ public partial class PoserScreen : Control
     private readonly Tree _tree = new() { Name = "SceneHierarchy", HideRoot = true, AllowRmbSelect = false };
     private readonly TextureRect _view = new() { Name = "EditorView", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
     private Button _dissolveGroupAction = null!;
-    private Control _menuFocusOwner = null!;
+    private Control? _menuFocusOwner;
     private StyleBox _menuHover = null!;
     private FocusBehaviorRecursiveEnum _previousMenuFocus;
     private Button _redo = null!;
@@ -286,7 +286,7 @@ public partial class PoserScreen : Control
     private void OpenMenu(VBoxContainer choices, Vector2 globalPosition, Control focusOwner)
     {
         EndInteraction();
-        _menuFocusOwner = focusOwner;
+        _menuFocusOwner = focusOwner is Button && !focusOwner.HasFocus(true) ? null : focusOwner;
         _previousMenuFocus = FocusBehaviorRecursive;
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         _menuLayer.Show();
@@ -316,7 +316,7 @@ public partial class PoserScreen : Control
 
         _menuLayer.Hide();
         FocusBehaviorRecursive = _previousMenuFocus;
-        _menuFocusOwner.GrabFocus(true);
+        _menuFocusOwner?.GrabFocus(true);
 
         if (_facialTrackActions.Visible)
             foreach (Node button in _facialTrackActions.GetChildren())

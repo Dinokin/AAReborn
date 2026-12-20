@@ -98,7 +98,7 @@ public partial class EncounterScreen
         float spacing = PreferenceHeartSpacing / _preferenceHeartCycle.Length;
         float distance = _preferenceHeartDistance;
         Window window = GetWindow();
-        float resolutionScale = (float)window.Size.X / FrameSize.X;
+        float resolutionScale = window.Size.X / Size.X;
         float stretchScale = window.GetStretchTransform().Scale.X;
         // 48B2E0 and 613910 each apply the native width/1280 scale.
         float heartSizePixels = PreferenceHeartSize * resolutionScale * resolutionScale / stretchScale;

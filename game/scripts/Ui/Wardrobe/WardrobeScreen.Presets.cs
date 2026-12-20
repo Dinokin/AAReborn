@@ -33,6 +33,7 @@ public partial class WardrobeScreen
         }
 
         _modal = new ColorRect { Name = "Modal", Color = shade };
+        _modal.GuiInput += CloseOutside;
         AddChild(_modal);
         _modal.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         PresetCue?.Invoke(MenuSound.List);
@@ -45,6 +46,7 @@ public partial class WardrobeScreen
         Panel panel = Card(_modal!, title, bounds);
         UiLayout.Anchor(panel, inEditor ? LayoutPreset.CenterRight : LayoutPreset.Center);
         panel.Name = "Dialog";
+        panel.MouseFilter = MouseFilterEnum.Stop;
         Button cancel = Command(panel, "Cancel", TextFor("common.cancel", "Cancel"), width <= CompactWidth ? new Rect2(16, height - 54, 106, ChoiceHeight) : new Rect2(24, height - 64, 168, 46));
         cancel.Pressed += Dismiss;
         cancel.GrabFocus(true);
@@ -62,6 +64,15 @@ public partial class WardrobeScreen
             _revert = null;
             Dismiss();
         }
+    }
+
+    private void CloseOutside(InputEvent input)
+    {
+        if (input is not (InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } or InputEventScreenTouch { Pressed: true, LongPress: false }))
+            return;
+
+        _modal!.AcceptEvent();
+        Dismiss();
     }
 
     private void Dismiss()
@@ -120,7 +131,7 @@ public partial class WardrobeScreen
 
     private static Button ListButton(VBoxContainer list, string title, bool selected)
     {
-        var button = new Button { Text = title, ToggleMode = true, ButtonPressed = selected, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, CustomMinimumSize = new Vector2(0, ChoiceHeight) };
+        var button = new Button { MouseFilter = MouseFilterEnum.Pass, Text = title, ToggleMode = true, ButtonPressed = selected, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, CustomMinimumSize = new Vector2(0, ChoiceHeight) };
         list.AddChild(button);
 
         if (selected)
@@ -132,21 +143,14 @@ public partial class WardrobeScreen
     private void ChooseStyle()
     {
         BeginModal(false, Colors.Transparent);
-        _modal!.GuiInput += CloseOutside;
-        var panel = new Panel { Name = "Styles" };
+        var panel = new Panel { Name = "Styles", MouseFilter = MouseFilterEnum.Stop };
         StyleBoxFlat paper = Box(new Color("f4f9ff"), 11, Edge);
         paper.ShadowColor = new Color("081f48aa");
         paper.ShadowSize = 10;
         panel.AddThemeStyleboxOverride("panel", paper);
         int height = ListHeight(_looks.Count);
-        Place(_modal, panel, new Rect2(_style.OffsetLeft, _style.OffsetBottom + RowGap, _style.Size.X, height + 12));
+        Place(_modal!, panel, new Rect2(_style.OffsetLeft, _style.OffsetBottom + RowGap, _style.Size.X, height + 12));
         VBoxContainer list = AddList(panel, new Rect2(6, 6, panel.Size.X - 12, height));
-
-        void CloseOutside(InputEvent input)
-        {
-            if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
-                Dismiss();
-        }
 
         for (var index = 0; index < _looks.Count; index++)
         {

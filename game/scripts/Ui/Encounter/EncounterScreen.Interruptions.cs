@@ -83,15 +83,6 @@ public partial class EncounterScreen
         {
             _background.Reparent(this, false);
             MoveChild(_background, 0);
-            Resized += ResizeInterruptionBackdrop;
-            ResizeInterruptionBackdrop();
         }
-    }
-
-    private void ResizeInterruptionBackdrop()
-    {
-        float scaleX = Size.X / FrameSize.X;
-        float scaleY = Size.Y / FrameSize.Y;
-        _background.Scale = new Vector2(scaleX, scaleY);
     }
 }

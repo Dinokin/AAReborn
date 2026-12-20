@@ -200,7 +200,7 @@ public partial class WardrobeScreen : ClassSetupScreen
         _look = index;
         _style.GetNode<Label>("Selection").Text = _style.AccessibilityName = _looks[index].Name;
         _all.Disabled = index != 0;
-        _all.Modulate = _all.Disabled ? new Color("ffffff70") : Colors.White;
+        _all.Modulate = _all.Disabled ? UiAppearance.DisabledTint : Colors.White;
         int source = _looks[index].Source;
         _preview.WardrobeStyle = source > 0 ? new AauMemberAppearance(source, _sources[source].ProjectNative(Member.NativeCard!)) : null;
         int gender = _preview.WardrobeStyle is { } appearance ? RosterCard.CardGender(appearance.NativeCard) : Member.Gender;

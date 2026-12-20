@@ -4,7 +4,6 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
-using Godot;
 
 namespace AAReborn.Characters.Rendering.LowDetail;
 
@@ -119,7 +118,11 @@ internal sealed class CampusMotion
         _clock = new NativePlayback.Clock(new NativePlayback.Cursor(locomotion.Standing, clips[locomotion.Standing].InitialFrame));
     }
 
-    internal float StandingPhaseDegrees { get => _clock.Phase; set => _clock.Phase = value; }
+    internal float StandingPhaseDegrees
+    {
+        get => _clock.Phase;
+        set => _clock.Phase = value;
+    }
 
     internal OriginalCampusClips Locomotion { get; }
     internal int CurrentSlot => _clock.Current.Slot;
@@ -194,10 +197,7 @@ internal sealed class CampusMotion
         _digest = [];
     }
 
-    internal bool Select(int slot)
-    {
-        return _clock.Select(_clips, NativePlayback.Command.Campus, slot);
-    }
+    internal bool Select(int slot) => _clock.Select(_clips, NativePlayback.Command.Campus, slot);
 
     internal void KeepStandingPhase(CampusMotion previous)
     {
@@ -254,10 +254,7 @@ internal sealed class CampusMotion
         return HasBounds(clip) && clip.Duration == 0 && clip.StartFrame > 0 ? StaticPosePeriod : 0;
     }
 
-    private FrameRequest PreparePose()
-    {
-        return new FrameRequest(_rig, _clock.Current.Frame, _clock.Pending.Frame, _clock.Weight, _clock.Offset, _clock.Pending.Slot >= 0 ? 1 : 0, _clock.Held);
-    }
+    private FrameRequest PreparePose() => new(_rig, _clock.Current.Frame, _clock.Pending.Frame, _clock.Weight, _clock.Offset, _clock.Pending.Slot >= 0 ? 1 : 0, _clock.Held);
 
     internal static unsafe void Submit(ReadOnlySpan<FrameRequest> frames)
     {

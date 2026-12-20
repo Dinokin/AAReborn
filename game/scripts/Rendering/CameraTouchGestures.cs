@@ -2,7 +2,19 @@ using Godot;
 
 namespace AAReborn.Rendering;
 
-internal readonly record struct CameraTouchUpdate(Vector2 Orbit, Vector2 Pan, float Scale);
+internal readonly record struct CameraTouchUpdate(Vector2 Orbit, Vector2 Pan, float Scale)
+{
+    private const float OrbitRadiansPerUnit = .005f;
+
+    internal Vector2 Rotation => Orbit * OrbitRadiansPerUnit;
+
+    internal Vector3 PanOffset(Camera3D camera, float distance, float height)
+    {
+        float unitsPerPixel = 2 * distance * Mathf.Tan(Mathf.DegToRad(camera.Fov) * .5f) / height;
+
+        return camera.Transform.Basis * new Vector3(-Pan.X, Pan.Y, 0) * unitsPerPixel;
+    }
+}
 
 internal sealed class CameraTouchGestures
 {

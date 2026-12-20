@@ -36,14 +36,14 @@ internal sealed unsafe class CampusHairPhysics
         if (KysHairDescriptor.Decode(descriptor) is not { } decoded)
             return null;
 
-        int count = 0;
+        var count = 0;
 
         foreach (KysHairDescriptor.Chain chain in decoded.Chains)
             count += chain.Bones.Length;
 
         var bones = new Bone[count];
         var chains = new Chain[decoded.Chains.Length];
-        int offset = 0;
+        var offset = 0;
 
         for (var index = 0; index < chains.Length; index++)
         {
@@ -85,13 +85,15 @@ internal sealed unsafe class CampusHairPhysics
         var api = (HairApi*)NativeAnimation.CampusHair;
 
         fixed (Bone* bones = _bones)
-        fixed (Chain* chains = _chains)
         {
-            var hair = new Hair((nint)bones, (nint)chains, _chains.Length, _coupledRange?.First ?? 0, _coupledRange?.Last ?? -1, _coupledRange?.IncludeEnds == true ? 1 : 0);
-            int applied = milliseconds is { } duration ? api->Step(hair, duration) : api->Initialize(hair);
+            fixed (Chain* chains = _chains)
+            {
+                var hair = new Hair((nint)bones, (nint)chains, _chains.Length, _coupledRange?.First ?? 0, _coupledRange?.Last ?? -1, _coupledRange?.IncludeEnds == true ? 1 : 0);
+                int applied = milliseconds is { } duration ? api->Step(hair, duration) : api->Initialize(hair);
 
-            if (applied == 0)
-                throw new InvalidOperationException("Campus hair frame is unavailable.");
+                if (applied == 0)
+                    throw new InvalidOperationException("Campus hair frame is unavailable.");
+            }
         }
     }
 

@@ -114,6 +114,8 @@ public partial class RosterScreen
     private RecordMode _recordMode;
     private ShaderMaterial _recordNormal = null!;
     private int _recordSubjectSeat = -1;
+    private int? _recordTouch;
+    private Vector2 _recordTouchStart;
     private Tween? _seatMotion;
     private bool _statueRoster;
 
@@ -165,6 +167,52 @@ public partial class RosterScreen
             RoomSeat seat = _roomSeats[index];
             seat.Club.Visible = seat.Rule.Visible = showClubs && _draft!.Roster.ContainsKey(index);
         }
+    }
+
+    public override void _Input(InputEvent input)
+    {
+        const int swipeDistance = 72;
+
+        if (!_statueRoster || input is not (InputEventScreenTouch or InputEventScreenDrag))
+            return;
+
+        if (_recordModal is not null || _commands.Visible || !IsVisibleInTree())
+        {
+            _recordTouch = null;
+
+            return;
+        }
+
+        if (input is InputEventScreenTouch touch)
+        {
+            if (touch.Pressed && !touch.LongPress)
+            {
+                _recordTouch = _recordTouch.HasValue ? null : touch.Index;
+                _recordTouchStart = touch.Position;
+            }
+            else if (touch.Index == _recordTouch)
+            {
+                _recordTouch = null;
+            }
+
+            return;
+        }
+
+        if (input is not InputEventScreenDrag drag || drag.Index != _recordTouch)
+            return;
+
+        Vector2 delta = drag.Position - _recordTouchStart;
+
+        if (Mathf.Abs(delta.X) < swipeDistance || Mathf.Abs(delta.X) <= Mathf.Abs(delta.Y))
+            return;
+
+        _recordTouch = null;
+        PropagateNotification((int)NotificationScrollBegin);
+        GetViewport().SetInputAsHandled();
+        int next = (int)_recordMode + (delta.X < 0 ? 1 : -1);
+
+        if ((uint)next < _recordButtons.Count)
+            SetRecordMode((RecordMode)next);
     }
 
     private void SetRecordMode(RecordMode mode)

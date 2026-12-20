@@ -47,7 +47,7 @@ public partial class CreatorScreen
 
             void ChangePose()
             {
-                bool focused = button.HasFocus();
+                bool focused = button.HasFocus(true);
                 _preview.ApplyEditorPose(_preview.AdjacentEditorPose(next), false);
                 PhotoChanged();
                 RefreshPreviewPoseControls();

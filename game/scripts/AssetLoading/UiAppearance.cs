@@ -11,6 +11,7 @@ internal sealed class UiAppearance
     private const int MaximumIconDimension = 2048;
     private const int MaximumBytes = 4 * 1024 * 1024;
     internal static readonly Color DefaultPrimary = new("0874ec");
+    internal static readonly Color DisabledTint = new("c2cee4");
     internal static readonly Color Highlight = new("ffe452");
     internal static readonly Color DefaultSelection = new("f714a0");
     private static readonly Color DefaultHeader = new("0a1f52");

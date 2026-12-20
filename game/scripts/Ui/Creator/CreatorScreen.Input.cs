@@ -39,6 +39,8 @@ public partial class CreatorScreen
 
     public override void _Input(InputEvent input)
     {
+        _inspectorPanel.ReleasePointerFocus(this, input);
+
         if (_saving)
         {
             GetViewport().SetInputAsHandled();

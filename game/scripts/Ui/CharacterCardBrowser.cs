@@ -46,6 +46,10 @@ internal static class CharacterCardBrowser
     internal static CardSheet OpenSheet(Control owner, SheetOptions options, Action closed)
     {
         Control? previousFocus = owner.GetViewport().GuiGetFocusOwner();
+
+        if (previousFocus is Button && !previousFocus.HasFocus(true))
+            previousFocus = null;
+
         FocusBehaviorRecursiveEnum previousFocusBehavior = owner.FocusBehaviorRecursive;
         owner.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         owner.GetViewport().GuiReleaseFocus();

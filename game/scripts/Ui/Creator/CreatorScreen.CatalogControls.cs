@@ -378,7 +378,7 @@ public partial class CreatorScreen
             search.TextChanged += Search;
         }
 
-        Populate(true);
+        Populate(_popoverTriggerHadVisibleFocus);
     }
 
     private async void RevealCatalogSelection(ScrollContainer scroll, Button button, bool focusSelection)

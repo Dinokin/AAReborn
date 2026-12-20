@@ -375,7 +375,9 @@ public partial class CampusHud : Control
         hover.SetBorderWidthAll(2);
         var theme = new Theme();
         theme.SetStylebox("normal", "Button", normal);
-        theme.SetStylebox("disabled", "Button", normal);
+        theme.SetStylebox("disabled", "Button", Box(new Color("405676"), radius, new Color("92a8c4")));
+        theme.SetColor("font_disabled_color", "Button", Colors.White);
+        theme.SetColor("icon_disabled_color", "Button", UiAppearance.DisabledTint);
         theme.SetStylebox("hover", "Button", hover);
         theme.SetStylebox("hover_pressed", "Button", hover);
         theme.SetStylebox("pressed", "Button", Box(gradient ? new Color(0, 0, 0, .12f) : hoverColor.Darkened(.18f), radius, UiAppearance.Highlight));
@@ -422,7 +424,7 @@ public partial class CampusHud : Control
 
         button.Disabled = !enabled;
         button.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
-        button.Modulate = enabled ? Colors.White : new Color("a4b6cdad");
+        button.Modulate = enabled ? Colors.White : UiAppearance.DisabledTint;
     }
 
     private static string TextFor(string key, string fallback) => Assets.Instance.Strings.Get("campus." + key, fallback);

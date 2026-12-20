@@ -317,7 +317,7 @@ public partial class CharacterPreview : TextureRect
         }
         else
         {
-            ViewportResolution.FitWindow(_viewport, RenderSize, WardrobeEditor ? this : null);
+            ViewportResolution.FitWindow(_viewport, RenderSize, EditorInput ? null : this);
         }
 
         _viewport.AddChild(new WorldEnvironment { Environment = _displayEnvironment });
@@ -904,7 +904,7 @@ public partial class CharacterPreview : TextureRect
             }
         }
 
-        if (OS.HasFeature("android") && (EditorInput || WardrobeEditor) && HandleCameraTouch(inputEvent))
+        if (!_conversation && HandleCameraTouch(inputEvent))
             return;
 
         if (inputEvent is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
@@ -1013,13 +1013,18 @@ public partial class CharacterPreview : TextureRect
         SetCameraMarkerVisible(_cameraTouch.Active);
 
         if (gesture.Orbit != Vector2.Zero)
-            OrbitCamera(gesture.Orbit * CameraOrbitSensitivity);
+            OrbitCamera(gesture.Rotation);
 
         if (gesture.Pan != Vector2.Zero)
-            TranslateFocus(gesture.Pan * CameraTranslationSensitivity);
+        {
+            Vector3 offset = gesture.PanOffset(_camera, _distance, Size.Y);
+            Vector2 ground = new Vector2(_focus.X + offset.X, _focus.Z + offset.Z).LimitLength(EditorInput ? CreatorPanRadius : MaximumFocusRadius);
+            float height = _focus.Y + offset.Y;
+            _focus = new Vector3(ground.X, EditorInput ? Mathf.Clamp(height, CreatorMinimumFocusHeight, CreatorMaximumFocusHeight) : Mathf.Clamp(height, 0, MaximumFocusHeight), ground.Y);
+        }
 
         if (gesture.Scale != 1f)
-            _distance = Mathf.Clamp(_distance / gesture.Scale, MinimumCameraDistance, MaximumCameraDistance);
+            _distance = Mathf.Clamp(_distance / Mathf.Sqrt(gesture.Scale), MinimumCameraDistance, MaximumCameraDistance);
 
         UpdateCamera();
         AcceptEvent();

@@ -88,6 +88,8 @@ public partial class PoserScreen
 
     public override void _Input(InputEvent input)
     {
+        _inspector.ReleasePointerFocus(this, input);
+
         if (!_editorUi.Visible)
         {
             CleanViewInput(input);

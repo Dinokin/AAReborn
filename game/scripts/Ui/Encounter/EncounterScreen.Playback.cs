@@ -133,7 +133,7 @@ public partial class EncounterScreen
             return;
         }
 
-        if (OS.HasFeature("android") && HandleCameraTouch(inputEvent))
+        if (HandleCameraTouch(inputEvent))
             return;
 
         if (inputEvent is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } button)
@@ -220,15 +220,15 @@ public partial class EncounterScreen
         _cameraMarkerActive = _cameraTouch.Active && _touchMode == TouchMode.Camera;
 
         if (gesture.Orbit != Vector2.Zero)
-            RotateCamera(gesture.Orbit);
-
-        if (gesture.Pan != Vector2.Zero)
-            PanCamera(gesture.Pan);
-
-        if (gesture.Scale != 1f)
         {
-            float dolly = Mathf.Clamp(_cameraPose.Dolly / gesture.Scale, MinimumCameraDolly, MaximumCameraDolly);
-            ApplyCamera(_cameraPose with { Dolly = dolly });
+            Vector2 rotation = gesture.Rotation;
+            ApplyCamera(_cameraPose with { Angles = _cameraPose.Angles - new Vector3(rotation.Y, rotation.X, 0) });
+        }
+        else if (gesture.Pan != Vector2.Zero || gesture.Scale != 1f)
+        {
+            Vector3 offset = gesture.PanOffset(_camera, _cameraPose.Dolly, Size.Y);
+            float dolly = Mathf.Clamp(_cameraPose.Dolly / Mathf.Sqrt(gesture.Scale), MinimumCameraDolly, MaximumCameraDolly);
+            ApplyCamera(_cameraPose with { Target = _cameraPose.Target + offset, Dolly = dolly });
         }
 
         RefreshCameraMarker();

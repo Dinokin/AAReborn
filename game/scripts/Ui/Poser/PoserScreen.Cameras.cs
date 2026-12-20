@@ -28,11 +28,13 @@ public partial class PoserScreen
     private TextureRect? _previewImage;
     private bool _previewPending;
     private FocusBehaviorRecursiveEnum _previousColorFocus;
+    private bool _swatchHadVisibleFocus;
 
     private void OpenLightPicker(Button swatch, ColorPicker picker)
     {
         EndInteraction();
         _colorSwatch = swatch;
+        _swatchHadVisibleFocus = swatch.HasFocus(true);
         _previousColorFocus = FocusBehaviorRecursive;
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         var overlay = new Control { Name = "LightColorPopover", MouseFilter = MouseFilterEnum.Stop, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
@@ -63,7 +65,10 @@ public partial class PoserScreen
         overlay.Hide();
         overlay.QueueFree();
         _colorSwatch!.SetPressedNoSignal(false);
-        _colorSwatch.GrabFocus(true);
+
+        if (_swatchHadVisibleFocus)
+            _colorSwatch.GrabFocus();
+
         _colorSwatch = null;
     }
 

@@ -480,10 +480,7 @@ internal partial class CharacterConversationAnimation : Node
             _clock.Select(Clips, NativePlayback.Command.Seek, CurrentClip, frame);
         }
 
-        internal bool SelectClip(int clip, bool immediate = false)
-        {
-            return CharacterPose.IsClipIndex(clip) && _clock.Select(Clips, immediate ? NativePlayback.Command.Immediate : NativePlayback.Command.Select, clip);
-        }
+        internal bool SelectClip(int clip, bool immediate = false) => CharacterPose.IsClipIndex(clip) && _clock.Select(Clips, immediate ? NativePlayback.Command.Immediate : NativePlayback.Command.Select, clip);
 
         internal void Advance(double seconds)
         {
@@ -493,10 +490,7 @@ internal partial class CharacterConversationAnimation : Node
             _clock.Advance(Clips, seconds, NativePlayback.Mode.Conversation);
         }
 
-        internal ReadOnlySpan<Transform3D> Sample()
-        {
-            return _motion.Binding.Sample(new NativeAnimation.Playback(Frame, _clock.Pending.Slot < 0 ? -1 : _clock.Pending.Frame, _clock.Weight));
-        }
+        internal ReadOnlySpan<Transform3D> Sample() => _motion.Binding.Sample(new NativeAnimation.Playback(Frame, _clock.Pending.Slot < 0 ? -1 : _clock.Pending.Frame, _clock.Weight));
 
         private sealed class MotionSamples
         {
@@ -504,7 +498,7 @@ internal partial class CharacterConversationAnimation : Node
             {
                 for (var clipSlot = 0; clipSlot < Clips.Length; clipSlot++)
                 {
-                    CharacterPose.ClipFields native = CharacterPose.ReadClip(bytes, clipSlot);
+                    Clip native = CharacterPose.ReadClip(bytes, clipSlot);
                     (float duration, float startFrame, float endFrame) = native;
 
                     if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame) || duration < 0 || startFrame < 0 || endFrame < startFrame)

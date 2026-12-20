@@ -18,7 +18,7 @@ internal sealed partial class CampusConversation
         const int sideInset = 64;
         const int verticalInset = 12;
         UiAppearance appearance = Assets.Instance.Appearance;
-        Color ink = appearance.Header.Darkened(.65f);
+        Color ink = appearance.Header.Darkened(.65f) with { A = .86f };
         var stack = new VBoxContainer { Name = "EndingBand", Alignment = BoxContainer.AlignmentMode.End, MouseFilter = MouseFilterEnum.Ignore };
         parent.AddChild(stack);
         stack.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
