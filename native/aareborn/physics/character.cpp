@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <queue>
+#include <type_traits>
 #include <unordered_set>
 #include "../rig.h"
 #include "../transform_simd.h"
@@ -21,8 +22,9 @@
 #include "deformation.h"
 #include "garment_gpu.h"
 #include <Jolt/Core/JobSystemSingleThreaded.h>
-#include <Jolt/Physics/PhysicsStepListener.h>
+#include <Jolt/Physics/Constraints/ConstraintPart/AngleConstraintPart.h>
 #include <Jolt/Physics/Constraints/ConstraintPart/SpringPart.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>

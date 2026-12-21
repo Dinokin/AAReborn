@@ -438,15 +438,13 @@ namespace liquid
             if (!a.IsDynamic() && !b.IsDynamic())
                 return;
 
-            auto* constraint = make_joint(a, b, joint, ESwingType::Cone);
+            auto* constraint = make_joint(a, b, joint);
             shot.joints.emplace_back(constraint);
             physics.AddConstraint(constraint);
         }
 
-        static SixDOFConstraint* make_joint(Body& a, Body& b, const link& joint, ESwingType swing)
+        static void configure_joint(SixDOFConstraintSettings& settings, const link& joint, SixDOFConstraintSettings::EAxis end)
         {
-            SixDOFConstraintSettings settings;
-            settings.mSwingType = swing;
             settings.mSpace = EConstraintSpace::LocalToBodyCOM;
             settings.mPosition1 = Vec3(joint.parent.origin);
             settings.mAxisX1 = Quat(joint.parent.rotation).RotateAxisX();
@@ -455,7 +453,7 @@ namespace liquid
             settings.mAxisX2 = Quat(joint.child.rotation).RotateAxisX();
             settings.mAxisY2 = Quat(joint.child.rotation).RotateAxisY();
             using axis = SixDOFConstraintSettings::EAxis;
-            for (auto i = 0; i < axis::Num; ++i)
+            for (auto i = 0; i < end; ++i)
             {
                 float lower = Vec3(joint.lower[i / 3])[i % 3];
                 float upper = Vec3(joint.upper[i / 3])[i % 3];
@@ -472,7 +470,14 @@ namespace liquid
                 if (stiffness > 0)
                     settings.mMotorSettings[i] = MotorSettings(ESpringMode::StiffnessAndDamping, stiffness, Vec3(joint.damping[i / 3])[i % 3]);
             }
+        }
 
+        static SixDOFConstraint* make_joint(Body& a, Body& b, const link& joint)
+        {
+            using axis = SixDOFConstraintSettings::EAxis;
+            SixDOFConstraintSettings settings;
+            settings.mSwingType = ESwingType::Cone;
+            configure_joint(settings, joint, axis::Num);
             auto* constraint = static_cast<SixDOFConstraint*>(settings.Create(a, b));
             for (auto i = 0; i < axis::Num; ++i)
             {
