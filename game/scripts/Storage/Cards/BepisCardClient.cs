@@ -37,6 +37,7 @@ internal static class BepisCardClient
 {
     internal const int PageSize = 24;
     private const int MaxResponseBytes = 2 * 1024 * 1024;
+    private const int MaxThumbnailBytes = 32 * 1024 * 1024;
     private const int MaxCardBytes = 256 * 1024 * 1024;
 
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri("https://db.bepis.moe/"), DefaultRequestHeaders = { { "User-Agent", "AAReborn/1.0" } } };
@@ -149,7 +150,7 @@ internal static class BepisCardClient
     {
         using HttpResponseMessage response = await Client.GetAsync($"card/thumb/AA2_{id:D6}_thumb.webp", HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        await response.Content.LoadIntoBufferAsync(MaxResponseBytes, cancellation).ConfigureAwait(false);
+        await response.Content.LoadIntoBufferAsync(MaxThumbnailBytes, cancellation).ConfigureAwait(false);
 
         return await response.Content.ReadAsByteArrayAsync(cancellation).ConfigureAwait(false);
     }

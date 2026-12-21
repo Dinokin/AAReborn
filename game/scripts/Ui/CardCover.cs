@@ -37,11 +37,11 @@ internal partial class CardCover : TextureRect
             Texture = CharacterCardImages.PngTexture(bytes);
     }
 
-    internal void ShowWebp(byte[] bytes, ScrollContainer clip)
+    internal void ShowWebp(byte[] bytes, ScrollContainer clip, Vector2 previewSize)
     {
         _clip = clip;
 
-        if (Start(CoverAnimation.OpenWebp(bytes)))
+        if (Start(CoverAnimation.OpenWebp(bytes, previewSize)))
             return;
 
         using var image = new Image();
@@ -49,6 +49,8 @@ internal partial class CardCover : TextureRect
         if (image.LoadWebpFromBuffer(bytes) != Error.Ok)
             throw new InvalidDataException("Invalid WebP preview.");
 
+        Vector2I size = image.GetSize();
+        CoverAnimation.ResizePreview(image, size, CoverAnimation.FitPreview(size, previewSize), Image.Interpolation.Lanczos);
         Texture = ImageTexture.CreateFromImage(image);
     }
 

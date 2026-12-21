@@ -6,7 +6,7 @@ namespace AAReborn.Ui;
 
 internal sealed class CoverAnimation : IDisposable
 {
-    private const int MaxSide = 2048;
+    private const int MaxPngSide = 2048;
     private const int PngHeaderBytes = 33;
     private const int PngChunkBytes = 12;
     private const int PngHeaderCrc = PngHeaderBytes - sizeof(uint);
@@ -21,19 +21,21 @@ internal sealed class CoverAnimation : IDisposable
     private readonly uint _plays;
     private readonly int _prefix;
     private readonly byte[] _source;
+    private readonly CanvasSize _size;
     private int _cursor;
     private Frame _last;
     private uint _play = 1;
     private byte[]? _png;
     private Image? _previous;
 
-    private CoverAnimation(byte[] source, Vector2I size, int first, uint plays)
+    private CoverAnimation(byte[] source, CanvasSize size, int first, uint plays)
     {
         _source = source;
         _cursor = first;
         _first = first;
         _plays = plays;
-        Canvas = Image.CreateEmpty(size.X, size.Y, false, Image.Format.Rgba8);
+        _size = size;
+        Canvas = Image.CreateEmpty(size.Display.X, size.Display.Y, false, Image.Format.Rgba8);
         Canvas.Fill(Colors.Transparent);
 
         if (source[0] == 0x89)
@@ -76,7 +78,7 @@ internal sealed class CoverAnimation : IDisposable
 
         var size = new Vector2I(ReadInt32BigEndian(bytes.AsSpan(16)), ReadInt32BigEndian(bytes.AsSpan(20)));
 
-        if (!ValidSize(size))
+        if (size.X is <= 0 or > MaxPngSide || size.Y is <= 0 or > MaxPngSide)
             return null;
 
         uint? plays = null;
@@ -93,7 +95,7 @@ internal sealed class CoverAnimation : IDisposable
                 plays = ReadUInt32BigEndian(chunk[12..]);
 
             if (chunk[4..].StartsWith("fcTL"u8) && plays.HasValue)
-                return new CoverAnimation(bytes, size, offset, plays.Value);
+                return new CoverAnimation(bytes, new CanvasSize(size, size), offset, plays.Value);
 
             if (!plays.HasValue && chunk[4..].StartsWith("IDAT"u8))
                 return null;
@@ -104,7 +106,7 @@ internal sealed class CoverAnimation : IDisposable
         return null;
     }
 
-    internal static CoverAnimation? OpenWebp(byte[] bytes)
+    internal static CoverAnimation? OpenWebp(byte[] bytes, Vector2 previewSize)
     {
         ReadOnlySpan<byte> webp = bytes;
 
@@ -114,23 +116,15 @@ internal sealed class CoverAnimation : IDisposable
         ReadOnlySpan<byte> chunks = webp[WebpHeaderBytes..];
 
         if (!chunks.StartsWith("VP8X"u8))
-        {
-            ValidateBitstream(chunks);
-
             return null;
-        }
 
         if (chunks.Length < 18 || ReadUInt32LittleEndian(chunks[4..]) != 10)
             throw new InvalidDataException("Invalid extended WebP header.");
 
-        var size = new Vector2I(UInt24(chunks[12..]) + 1, UInt24(chunks[15..]) + 1);
-
-        if (!ValidSize(size))
-            throw new InvalidDataException("Invalid WebP dimensions.");
-
         if ((chunks[8] & AnimatedFlag) == 0)
             return null;
 
+        var size = new Vector2I(UInt24(chunks[12..]) + 1, UInt24(chunks[15..]) + 1);
         int offset = WebpHeaderBytes;
 
         while (offset < bytes.Length)
@@ -139,13 +133,33 @@ internal sealed class CoverAnimation : IDisposable
             ReadOnlySpan<byte> payload = WebpChunk(bytes, ref offset);
 
             if (webp[start..].StartsWith("ANIM"u8) && payload.Length == 6)
-                return new CoverAnimation(bytes, size, offset, ReadUInt16LittleEndian(payload[4..]));
+                return new CoverAnimation(bytes, new CanvasSize(size, FitPreview(size, previewSize)), offset, ReadUInt16LittleEndian(payload[4..]));
         }
 
         throw new InvalidDataException("Missing WebP animation header.");
     }
 
-    private static bool ValidSize(Vector2I size) => size.X is > 0 and <= MaxSide && size.Y is > 0 and <= MaxSide;
+    internal static Vector2I FitPreview(Vector2I size, Vector2 previewSize)
+    {
+        float scale = Math.Min(previewSize.X / size.X, previewSize.Y / size.Y);
+
+        if (scale >= 1)
+            return size;
+
+        return (Vector2I)((Vector2)size * scale).Round().Max(Vector2.One);
+    }
+
+    internal static void ResizePreview(Image image, Vector2I source, Vector2I target, Image.Interpolation interpolation)
+    {
+        while (source.X >= target.X * 2 && source.Y >= target.Y * 2)
+        {
+            image.ShrinkX2();
+            source /= 2;
+        }
+
+        if (source != target)
+            image.Resize(target.X, target.Y, interpolation);
+    }
 
     private static int UInt24(ReadOnlySpan<byte> bytes) => ReadUInt16LittleEndian(bytes) | (bytes[2] << 16);
 
@@ -166,37 +180,6 @@ internal sealed class CoverAnimation : IDisposable
         return chunk.Slice(WebpChunkBytes, (int)length);
     }
 
-    private static void ValidateBitstream(ReadOnlySpan<byte> chunks)
-    {
-        var offset = 0;
-
-        while (offset < chunks.Length)
-        {
-            ReadOnlySpan<byte> header = chunks[offset..];
-            ReadOnlySpan<byte> payload = WebpChunk(chunks, ref offset);
-
-            if (header.StartsWith("VP8 "u8) && payload.Length >= 10)
-            {
-                if (ValidSize(new Vector2I(ReadUInt16LittleEndian(payload[6..]) & 0x3fff, ReadUInt16LittleEndian(payload[8..]) & 0x3fff)))
-                    return;
-
-                break;
-            }
-
-            if (header.StartsWith("VP8L"u8) && payload.Length >= 5)
-            {
-                uint dimensions = ReadUInt32LittleEndian(payload[1..]);
-
-                if ((dimensions & 0x3fff) < MaxSide && ((dimensions >> 14) & 0x3fff) < MaxSide)
-                    return;
-
-                break;
-            }
-        }
-
-        throw new InvalidDataException("Invalid WebP bitstream.");
-    }
-
     internal bool Advance()
     {
         bool restart = _cursor < 0;
@@ -214,6 +197,15 @@ internal sealed class CoverAnimation : IDisposable
 
         if (!frame.Bounds.HasArea() || frame.Bounds.Size != _decoded.GetSize())
             return false;
+
+        if (_size.Source != _size.Display)
+        {
+            Vector2I start = _size.Map(frame.Bounds.Position).Min(_size.Display - Vector2I.One);
+            Vector2I end = _size.Map(frame.Bounds.End);
+            Vector2I target = (end - start).Max(Vector2I.One);
+            ResizePreview(_decoded, frame.Bounds.Size, target, Image.Interpolation.Bilinear);
+            frame = frame with { Bounds = new Rect2I(start, target) };
+        }
 
         if (restart)
             Canvas.Fill(Colors.Transparent);
@@ -260,7 +252,7 @@ internal sealed class CoverAnimation : IDisposable
         }
     }
 
-    private bool Fits(Rect2I bounds) => ValidSize(bounds.Size) && bounds.Position.X >= 0 && bounds.Position.Y >= 0 && bounds.Position.X <= Canvas.GetWidth() - bounds.Size.X && bounds.Position.Y <= Canvas.GetHeight() - bounds.Size.Y;
+    private bool Fits(Rect2I bounds) => bounds.HasArea() && bounds.Position.X >= 0 && bounds.Position.Y >= 0 && bounds.Position.X <= _size.Source.X - bounds.Size.X && bounds.Position.Y <= _size.Source.Y - bounds.Size.Y;
 
     private Frame DecodeWebp()
     {
@@ -288,7 +280,6 @@ internal sealed class CoverAnimation : IDisposable
             return default;
 
         ReadOnlySpan<byte> bitstream = frame[WebpFrameHeader..];
-        ValidateBitstream(bitstream);
 
         // Godot accepts the ALPH/VP8 subchunks of a single ANMF frame.
         if (_decoded.LoadWebpFromBuffer(bitstream) != Error.Ok)
@@ -385,6 +376,14 @@ internal sealed class CoverAnimation : IDisposable
         Keep = 0,
         Clear = 1,
         Previous = 2
+    }
+
+    private readonly record struct CanvasSize(Vector2I Source, Vector2I Display)
+    {
+        internal Vector2I Map(Vector2I point)
+        {
+            return new Vector2I((int)(((long)point.X * Display.X + Source.X / 2) / Source.X), (int)(((long)point.Y * Display.Y + Source.Y / 2) / Source.Y));
+        }
     }
 
     private readonly record struct Frame(Rect2I Bounds, double Seconds, Disposal Disposal, bool Blend);

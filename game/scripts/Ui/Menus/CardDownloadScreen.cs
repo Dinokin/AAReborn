@@ -447,6 +447,8 @@ public partial class CardDownloadScreen
 
     private async void LoadCovers(BepisCard[] cards, CardCover[] previews, int start, CancellationToken cancellation)
     {
+        Vector2 previewSize = _cover.CustomMinimumSize * GetScreenTransform().Scale.Abs().Max(Vector2.One);
+
         for (int index = start; index < cards.Length && !cancellation.IsCancellationRequested; index += ThumbnailWorkers)
         {
             try
@@ -456,7 +458,7 @@ public partial class CardDownloadScreen
 
                 if (_thumbnails.TryGetValue(card.Hash, out byte[]? cached))
                 {
-                    previews[index].ShowWebp(cached, _scroll);
+                    previews[index].ShowWebp(cached, _scroll, previewSize);
                 }
                 else
                 {
@@ -464,7 +466,7 @@ public partial class CardDownloadScreen
                     deadline.CancelAfter(TimeSpan.FromSeconds(RequestSeconds));
                     byte[] bytes = await BepisCardClient.ThumbnailAsync(card.Id, deadline.Token);
                     cancellation.ThrowIfCancellationRequested();
-                    previews[index].ShowWebp(bytes, _scroll);
+                    previews[index].ShowWebp(bytes, _scroll, previewSize);
 
                     if (card.Hash.Length > 0 && _thumbnails.TryAdd(card.Hash, bytes))
                     {
