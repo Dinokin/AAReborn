@@ -73,14 +73,13 @@ internal sealed partial class EncounterVoiceTable
         _entriesByKind = entries.ToLookup(static entry => entry.Kind);
 
         foreach (Entry entry in entries)
+        {
             if (((entry.NativeConditions ?? EncounterVoiceCondition.None) & EncounterVoiceCondition.BeingWatched) != 0)
                 _watchedVoiceKinds |= 1 << entry.Kind;
+        }
     }
 
-    internal bool UsesWatchedCondition(int voiceKind)
-    {
-        return (_watchedVoiceKinds & (1 << voiceKind)) != 0;
-    }
+    internal bool UsesWatchedCondition(int voiceKind) => (_watchedVoiceKinds & (1 << voiceKind)) != 0;
 
     internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)
     {

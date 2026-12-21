@@ -7,7 +7,11 @@ public partial class DisabledButtons : Node
     private static readonly StringName Bound = new("_disabled_button_bound");
     private static readonly StringName GrayedOut = new("_grayed_out");
     private static readonly StringName DisabledParameter = new("button_disabled");
-    private readonly ShaderMaterial _grayscale = new() { Shader = GD.Load<Shader>("res://game/shaders/ui/disabled_button.gdshader") };
+
+    private readonly ShaderMaterial _grayscale = new()
+    {
+        Shader = GD.Load<Shader>("res://game/shaders/ui/disabled_button.gdshader")
+    };
 
     public override void _Ready()
     {
@@ -54,9 +58,11 @@ public partial class DisabledButtons : Node
         SetGrayscale(item, disabled);
         int count = item.GetChildCount();
 
-        for (int index = 0; index < count; index++)
+        for (var index = 0; index < count; index++)
+        {
             if (item.GetChild(index) is CanvasItem child and not BaseButton)
                 Apply(child, disabled);
+        }
     }
 
     private void SetGrayscale(CanvasItem item, bool disabled)
