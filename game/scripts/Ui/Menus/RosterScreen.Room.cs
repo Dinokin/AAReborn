@@ -342,14 +342,6 @@ public partial class RosterScreen
 
         Place(board, button, new Rect2(new Vector2(SeatPositions[index].X, Mathf.Round(SeatPositions[index].Y * BoardScale)), seatSize));
         button.AddThemeStyleboxOverride("focus", _seatFocus);
-        button.MouseEntered += Highlight;
-        button.MouseExited += Highlight;
-
-        void Highlight()
-        {
-            button.SelfModulate = !button.Disabled && button.IsHovered() ? new Color(1.16f, 1.16f, 1.16f) : Colors.White;
-        }
-
         button.Pressed += () => ActivateSeat(index);
 
         var portrait = new TextureRect
@@ -388,7 +380,19 @@ public partial class RosterScreen
 
         outline.AddThemeStyleboxOverride("panel", selection);
         Place(button, outline, new Rect2(Vector2.Zero, seatSize).Grow(2));
-        _roomSeats.Add(new RoomSeat(button, outline, portrait, badge, family, given, club, rule, vacancy));
+        var seat = new RoomSeat(button, outline, portrait, badge, family, given, club, rule, vacancy);
+        _roomSeats.Add(seat);
+        button.MouseEntered += Highlight;
+        button.MouseExited += Highlight;
+
+        void Highlight()
+        {
+            bool hovered = button.IsHovered();
+            button.SelfModulate = !button.Disabled && hovered ? new Color(1.16f, 1.16f, 1.16f) : Colors.White;
+
+            if (seat.Removed is not null)
+                PreviewRemovedMember(seat, hovered);
+        }
 
         Label Detail(string name, int top, int size)
         {
@@ -438,27 +442,35 @@ public partial class RosterScreen
         button.FocusMode = button.Disabled ? FocusModeEnum.None : FocusModeEnum.All;
         seat.Selection.Visible = _selectPlayer ? player : index == _selected;
 
-        if (seat.RemovalMarker is not null)
-            seat.RemovalMarker.Hide();
+        if (member is null && _draft is not null && _draft.RemovedMembers.TryGetValue(index, out RemovedClassMember? removed) && ShowRemovalMarker(seat, (NoticeRemovalReason)removed.Reason))
+        {
+            seat.Removed = removed;
+            seat.Badge.Hide();
+            seat.Family.Text = removed.Identity.Family;
+            seat.Given.Text = removed.Identity.Given;
+            seat.Club.Text = (uint)removed.Club < _draft.Clubs.Count ? _draft.Clubs[removed.Club].Name : "";
+            PreviewRemovedMember(seat, button.IsHovered());
+
+            return;
+        }
+
+        if (seat.Removed is not null)
+        {
+            seat.Removed = null;
+            seat.Portrait.Visible = seat.Family.Visible = seat.Given.Visible = seat.Club.Visible = true;
+            seat.RemovalMarker!.Hide();
+        }
 
         seat.Vacancy.Visible = !_campusRoster && member is null;
         seat.Badge.Visible = seat.Rule.Visible = member is not null;
 
-        if (seat.PortraitSource != member?.Portrait)
-        {
-            seat.Portrait.Texture = member is null ? null : CharacterCardImages.PortraitTexture(member.Portrait);
-            seat.PortraitSource = member?.Portrait;
-        }
-
+        seat.SetPortrait(member?.Portrait);
         seat.Family.Text = member?.Family ?? "";
         seat.Given.Text = member?.Given ?? "";
         seat.Club.Text = member is null ? "" : _draft!.Clubs[member.Club].Name;
 
         if (member is null)
         {
-            if (_draft is not null && _draft.RemovedMembers.TryGetValue(index, out RemovedClassMember? removed) && ShowRemovalMarker(seat, (NoticeRemovalReason)removed.Reason))
-                return;
-
             button.AccessibilityName = teacher ? RoomText("teacher", "Teacher") : $"{RoomText("empty", "Empty seat")} {index + 1}";
 
             return;
@@ -468,6 +480,16 @@ public partial class RosterScreen
         seat.Badge.AddThemeStyleboxOverride("normal", player ? _playerBadge : colors.Badge);
         seat.Badge.Size = new Vector2(Math.Min(BadgeWidth, _bars.Lettering.GetStringSize(seat.Badge.Text, fontSize: BadgeFontSize).X + 16), BadgeHeight);
         button.AccessibilityName = $"{member.Given} {member.Family}".StripEdges();
+    }
+
+    private void PreviewRemovedMember(RoomSeat seat, bool hovered)
+    {
+        if (hovered)
+            seat.SetPortrait(seat.Removed!.Portrait);
+
+        seat.RemovalMarker!.Visible = !hovered;
+        seat.Portrait.Visible = seat.Family.Visible = seat.Given.Visible = hovered;
+        seat.Club.Visible = seat.Rule.Visible = hovered && (!_statueRoster || _recordMode is RecordMode.Individual or RecordMode.Pair);
     }
 
     private static bool ShowRemovalMarker(RoomSeat seat, NoticeRemovalReason reason)
@@ -514,7 +536,6 @@ public partial class RosterScreen
         }
 
         seat.RemovalMarker.Texture = Icon(icon, "roster");
-        seat.RemovalMarker.Show();
         seat.Vacancy.Hide();
         seat.Button.AccessibilityName = label;
 
@@ -527,9 +548,19 @@ public partial class RosterScreen
     {
         internal Vector2 Home { get; } = Button.Position;
         internal TextureRect? RemovalMarker { get; set; }
+        internal RemovedClassMember? Removed { get; set; }
         internal RankDisplay? Rank { get; set; }
         internal Label? Opinion { get; set; }
         internal TextureRect? Lover { get; set; }
-        internal string? PortraitSource { get; set; }
+        private string? PortraitSource { get; set; }
+
+        internal void SetPortrait(string? portrait)
+        {
+            if (PortraitSource == portrait)
+                return;
+
+            Portrait.Texture = portrait is null ? null : CharacterCardImages.PortraitTexture(portrait);
+            PortraitSource = portrait;
+        }
     }
 }
