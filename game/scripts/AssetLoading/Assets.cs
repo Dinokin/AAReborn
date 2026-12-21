@@ -12,7 +12,9 @@ using AAReborn.Storage.Hardlinker;
 using AAReborn.Storage.Installation;
 using AAReborn.Storage.Settings;
 using Godot;
+using Environment = System.Environment;
 using FileAccess = Godot.FileAccess;
+using Timer = Godot.Timer;
 
 namespace AAReborn.AssetLoading;
 
@@ -20,6 +22,7 @@ public partial class Assets : Node
 {
     private const string UiPack = "jg2p06_00_00";
     private const string AudioPack = "jg2p07_00_00";
+    private const int CacheCheckSeconds = 6;
     private const int MaximumLooseBytes = 128 * 1024 * 1024;
     private const int MaximumFaceNamesBytes = 1024 * 1024;
     private const int PatternIdDigits = 3;
@@ -39,6 +42,7 @@ public partial class Assets : Node
     private readonly Dictionary<string, AudioStream?> _sounds = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
+    private Timer? _cacheTimer;
     private Installation? _installation;
     private MountRequest? _opening;
     private bool _suppressMissingAssetLog;
@@ -216,9 +220,49 @@ public partial class Assets : Node
         return image;
     }
 
-    internal void SetAssetCacheSizeMiB(int sizeMiB)
+    internal void ConfigureAssetCache(bool automatic, int sizeMiB)
     {
-        _installation?.Cache.SetSizeMiB(sizeMiB);
+        if (_installation is null)
+            return;
+
+        _installation.Cache.Configure(automatic, sizeMiB);
+        ScheduleCacheChecks(automatic);
+    }
+
+    private void ScheduleCacheChecks(bool automatic)
+    {
+        if (!automatic)
+        {
+            _cacheTimer?.Stop();
+
+            return;
+        }
+
+        if (_cacheTimer is null)
+        {
+            _cacheTimer = new Timer
+            {
+                WaitTime = CacheCheckSeconds,
+                IgnoreTimeScale = true,
+                ProcessMode = ProcessModeEnum.Always
+            };
+
+            _cacheTimer.Timeout += CheckCacheBudget;
+            AddChild(_cacheTimer);
+        }
+
+        _cacheTimer.Start();
+    }
+
+    private void CheckCacheBudget()
+    {
+        _installation?.Cache.UpdateBudget(AssetCacheMemory.BudgetMiB(), Environment.TickCount64);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationOsMemoryWarning && _cacheTimer?.IsStopped() == false)
+            _installation?.Cache.UpdateBudget(0, Environment.TickCount64);
     }
 
     internal void ReloadHardlinker()
@@ -463,7 +507,7 @@ public partial class Assets : Node
 
         // A replacement starts caching only after the previous installation releases its budget.
         if (firstMount)
-            cache.SetSizeMiB(GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
+            cache.Configure(settings.AutomaticAssetCache, GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
 
         var reader = new Installation(files, cache, cancellation);
 
@@ -563,8 +607,10 @@ public partial class Assets : Node
             {
                 ResetClassCaches(_classVoices is not null);
                 previous.Dispose();
-                SetAssetCacheSizeMiB(GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
+                _installation.Cache.Configure(settings.AutomaticAssetCache, GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
             }
+
+            ScheduleCacheChecks(settings.AutomaticAssetCache);
 
             _textures.Add($"{UiPack}/{confirmation.ResourceName}", confirmation);
             _sounds.Add(cue.ResourceName, cue);

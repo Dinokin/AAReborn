@@ -19,10 +19,12 @@ internal sealed class OriginalSettingsFormat(Stream? source)
     private const string EncounterAiSection = "AARebornEncounterAI";
     private const string DisplaySection = "AARebornDisplay";
 
+    private static readonly Field AutomaticAssetCacheField = new("additional", GameSettings.AutomaticAssetCacheKey, "AARebornAssetCache", "Automatic", Scale.Boolean);
     private static readonly Field AssetCacheSizeField = new("additional", GameSettings.AssetCacheSizeKey, "AARebornAssetCache", "SizeMiB", Scale.Integer);
     private static readonly Field[] Fields = BuildFields();
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
     private readonly IniDocument _document = new(ReadLines(source).Lines);
+    internal bool AutomaticAssetCache => ReadField(AutomaticAssetCacheField)?.AsBool() ?? true;
     internal Variant AssetCacheSize => ReadField(AssetCacheSizeField) ?? default;
 
     private Variant? ReadField(Field field)
@@ -181,6 +183,7 @@ internal sealed class OriginalSettingsFormat(Stream? source)
         Add("additional", "AARebornSubtitles", Scale.Boolean, (GameSettings.SubtitlesEnabledKey, "Enabled"));
         Add("additional", DisplaySection, Scale.Integer, (GameSettings.ResolutionWidthKey, "Width"), (GameSettings.ResolutionHeightKey, "Height"), (GameSettings.FramerateKey, "Framerate"), (GameSettings.AntialiasingKey, "Antialiasing"), (GameSettings.ShadowResolutionKey, "ShadowResolution"));
         Add("additional", DisplaySection, Scale.Boolean, (GameSettings.FullscreenKey, "Fullscreen"), (GameSettings.VSyncKey, "VSync"));
+        fields.Add(AutomaticAssetCacheField);
         fields.Add(AssetCacheSizeField);
 
         return fields.ToArray();

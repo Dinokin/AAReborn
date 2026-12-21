@@ -62,8 +62,17 @@ public partial class SettingsScreen
         Switch("show_shadows", "Show shadows", SystemGroup);
         Switch("show_outlines", "Character outlines", SystemGroup);
         Heading("memory", "Memory");
+        Button automatic = Switch(GameSettings.AutomaticAssetCacheKey, "Automatic cache size");
         string cache = TextFor(GameSettings.AssetCacheSizeKey, "Asset cache size (MiB)");
-        Number(Row(cache), GameSettings.AssetCacheSizeKey, cache);
+        LineEdit size = Number(Row(cache), GameSettings.AssetCacheSizeKey, cache);
+        Bind(Additional, GameSettings.AutomaticAssetCacheKey, RefreshCache);
+
+        void RefreshCache()
+        {
+            bool enabled = !automatic.ButtonPressed;
+            size.Editable = enabled;
+            size.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
+        }
     }
 
     private void Resolution()

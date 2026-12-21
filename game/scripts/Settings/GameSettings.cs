@@ -26,6 +26,7 @@ public partial class GameSettings : Node
     private const int MaximumRelationshipRate = 10;
     internal const string AutoPlayerKey = "pc_auto_mode";
     internal const string SubtitlesEnabledKey = "subtitles_enabled";
+    internal const string AutomaticAssetCacheKey = "automatic_asset_cache";
     internal const string AssetCacheSizeKey = "asset_cache_mib";
     private static readonly Setting AssetCacheSizeSetting = new(AssetByteCache.DefaultSizeMiB, 0, int.MaxValue);
     internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
@@ -63,6 +64,7 @@ public partial class GameSettings : Node
         },
         ["additional"] = new Dictionary<string, Setting>
         {
+            [AutomaticAssetCacheKey] = new(true),
             [AssetCacheSizeKey] = AssetCacheSizeSetting,
             [SubtitlesEnabledKey] = new(false),
             [FramerateKey] = new(MinimumFramerate, MinimumFramerate, int.MaxValue, true),
@@ -240,8 +242,12 @@ public partial class GameSettings : Node
 
         switch (group, key)
         {
-            case ("additional", AssetCacheSizeKey):
-                Assets.Instance.SetAssetCacheSizeMiB(normalized.AsInt32());
+            case ("additional", AutomaticAssetCacheKey):
+                Assets.Instance.ConfigureAssetCache(normalized.AsBool(), GetValue(group, AssetCacheSizeKey).AsInt32());
+
+                break;
+            case ("additional", AssetCacheSizeKey) when !GetValue(group, AutomaticAssetCacheKey).AsBool():
+                Assets.Instance.ConfigureAssetCache(false, normalized.AsInt32());
 
                 break;
             case ("additional", "cursor_unlocked"):

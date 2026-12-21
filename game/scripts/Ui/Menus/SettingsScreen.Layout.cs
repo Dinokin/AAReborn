@@ -407,7 +407,7 @@ public partial class SettingsScreen
         return slider;
     }
 
-    private void Number(HBoxContainer row, string key, string caption)
+    private LineEdit Number(HBoxContainer row, string key, string caption)
     {
         var input = new LineEdit
         {
@@ -422,6 +422,8 @@ public partial class SettingsScreen
         Bind(Additional, key, Refresh);
         input.FocusExited += Commit;
         input.TextSubmitted += _ => input.ReleaseFocus();
+
+        return input;
 
         void Refresh()
         {

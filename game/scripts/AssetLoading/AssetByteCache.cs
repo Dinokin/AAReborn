@@ -4,32 +4,81 @@ internal sealed class AssetByteCache
 {
     internal const int DefaultSizeMiB = 128;
     private const long BytesPerMiB = 1024L * 1024;
+    private const int GrowthIntervalMs = 10_000;
+    private const int PressureCooldownMs = 30_000;
+    private const int GrowthDivisor = 4;
+    private const int RepeatMissThreshold = 2;
     private readonly Dictionary<Key, Entry> _entries = [];
 
     private readonly Lock _gate = new();
     private readonly Dictionary<Key, long> _recentReads = [];
     private readonly SortedSet<Entry> _resident = [];
     private readonly List<Entry> _touched = [];
+    private bool _automatic;
     private long _capacity;
     private bool _closed;
+    private long _nextGrowth;
+    private int _repeatMisses;
     private Task? _resizeTask;
     private long _retainedBytes;
     private long _sequence;
 
-    internal void SetSizeMiB(int sizeMiB)
+    internal void Configure(bool automatic, int sizeMiB)
     {
-        long capacity = sizeMiB * BytesPerMiB;
+        int initial = automatic ? Math.Min(DefaultSizeMiB, AssetCacheMemory.BudgetMiB()) : sizeMiB;
 
         lock (_gate)
         {
-            if (_closed || capacity == _capacity)
+            _automatic = automatic;
+            _repeatMisses = 0;
+            _nextGrowth = Environment.TickCount64 + GrowthIntervalMs;
+            SetCapacity(initial);
+        }
+    }
+
+    internal void UpdateBudget(int budgetMiB, long now)
+    {
+        lock (_gate)
+        {
+            if (!_automatic || _closed)
                 return;
 
-            _capacity = capacity;
+            var current = (int)(_capacity / BytesPerMiB);
 
-            if (_resizeTask is null && (capacity == 0 || _retainedBytes > capacity))
-                _resizeTask = Task.Run(Resize);
+            if (budgetMiB == 0 || budgetMiB < current)
+            {
+                _repeatMisses = 0;
+                _nextGrowth = now + PressureCooldownMs;
+                SetCapacity(budgetMiB);
+
+                return;
+            }
+
+            if (now < _nextGrowth || _resizeTask is not null)
+                return;
+
+            if (current < DefaultSizeMiB || _repeatMisses >= RepeatMissThreshold)
+            {
+                int target = Math.Max(DefaultSizeMiB, current + current / GrowthDivisor);
+                SetCapacity(Math.Min(budgetMiB, target));
+            }
+
+            _repeatMisses = 0;
+            _nextGrowth = now + GrowthIntervalMs;
         }
+    }
+
+    private void SetCapacity(int sizeMiB)
+    {
+        long capacity = sizeMiB * BytesPerMiB;
+
+        if (_closed || capacity == _capacity)
+            return;
+
+        _capacity = capacity;
+
+        if (_resizeTask is null && (capacity == 0 || _retainedBytes > capacity))
+            _resizeTask = Task.Run(Resize);
     }
 
     internal void Close()
@@ -161,12 +210,26 @@ internal sealed class AssetByteCache
                 entry = null;
             }
 
-            if (length <= 0 || length > _capacity)
+            if (length <= 0 || _capacity == 0)
                 return null;
+
+            if (length > _capacity)
+            {
+                if (_automatic)
+                {
+                    if (_recentReads.ContainsKey(key))
+                        _repeatMisses++;
+                    else
+                        RememberReads(key, 1);
+                }
+
+                return null;
+            }
 
             if (entry is null)
             {
-                _recentReads.Remove(key, out long previousReads);
+                if (_recentReads.Remove(key, out long previousReads) && _automatic)
+                    _repeatMisses++;
 
                 entry = new Entry(key, length, version)
                 {
@@ -303,11 +366,16 @@ internal sealed class AssetByteCache
     {
         _entries.Remove(entry.Key);
 
+        RememberReads(entry.Key, entry.Reads);
+    }
+
+    private void RememberReads(Key key, long reads)
+    {
         // Remember repeat misses without keeping a history of every file the game has ever read.
         if (_recentReads.Count >= Math.Max(1, _resident.Count))
             _recentReads.Clear();
 
-        _recentReads[entry.Key] = entry.Reads;
+        _recentReads[key] = reads;
     }
 
     private readonly record struct CachedRead(byte[] Bytes, bool Shared);
