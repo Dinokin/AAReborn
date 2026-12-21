@@ -7,7 +7,6 @@ internal static class AssetCacheMemory
 {
     private const int ReserveDivisor = 4;
     private const int SurplusDivisor = 4;
-    private const int MinimumReserveMiB = 512;
     private const int BytesPerKiB = 1024;
     private const int KiBPerMiB = 1024;
 
@@ -51,7 +50,7 @@ internal static class AssetCacheMemory
         if (physicalKiB <= 0)
             return 0;
 
-        long reserve = Math.Max(MinimumReserveMiB, physicalKiB / KiBPerMiB / ReserveDivisor);
+        long reserve = physicalKiB / KiBPerMiB / ReserveDivisor;
 
         return (int)Math.Max(0, (availableKiB / KiBPerMiB - reserve) / SurplusDivisor);
     }
