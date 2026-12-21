@@ -32,6 +32,7 @@ internal enum CampusCue
 
 public partial class CampusScreen : Control
 {
+    private const ulong PostConversationDelayMilliseconds = 250;
     private const int MinimumBefriendGroupSize = 3;
     private const float VolumePercentScale = 100f;
     private const float OverheardVoiceGain = 0.95f;
@@ -45,6 +46,7 @@ public partial class CampusScreen : Control
     private CampusAutonomy? _autonomy;
     private CampusAvatar? _avatar;
     private CampusConversation? _conversation;
+    private ulong _campusPressAllowedAt;
     private int _currentRoom = (int)CampusRoom.Station;
 
     private ClassData _details = null!;
@@ -325,6 +327,13 @@ public partial class CampusScreen : Control
 
         if (HandleScheduledInput(input))
             return;
+
+        if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } or InputEventScreenTouch { Pressed: true } && _conversation is null && Time.GetTicksMsec() < _campusPressAllowedAt && IsVisibleInTree())
+        {
+            GetViewport().SetInputAsHandled();
+
+            return;
+        }
 
         if (_clubPicker is not null && (input.IsActionPressed("menu_back") || (input.IsActionPressed("ui_cancel") && !MenuShortcuts.IsQuitShortcut(input))))
         {
@@ -925,6 +934,7 @@ public partial class CampusScreen : Control
         RefreshSimulationReservations();
         _hud.SetTarget("");
         _hud.Show();
+        _campusPressAllowedAt = Time.GetTicksMsec() + PostConversationDelayMilliseconds;
         completedFight?.EndConversation();
 
         if (conversation.EncounterResult is { } encounterResult && conversation.InterruptedEncounter is { } interruptedEncounter)
