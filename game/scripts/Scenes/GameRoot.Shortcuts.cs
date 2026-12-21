@@ -69,7 +69,11 @@ public partial class GameRoot
             {
                 _download.Back();
             }
-            else if (_menu.TryBack())
+            else if (_campus is not null && _settings is null && _classScreen is null && _roster?.ReadCampusStatus is not null)
+            {
+                _roster.Back();
+            }
+            else if (_campus?.TryOpenRoster() == true || _menu.TryBack())
             {
                 return true;
             }

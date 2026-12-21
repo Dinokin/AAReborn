@@ -25,6 +25,7 @@ public partial class RosterScreen
     private RoomColors _girls = null!;
     private Button _menuButton = null!;
     private StyleBoxFlat _playerBadge = null!;
+    private Button? _saveCommand;
     private StyleBoxFlat _seatFocus = null!;
     private StyleBoxFlat _teacher = null!;
     private StyleBoxFlat _vacancy = null!;
@@ -179,16 +180,25 @@ public partial class RosterScreen
             Name = "Panel"
         };
 
-        Place(_commands, panel, new Rect2(RightColumn + MenuWidth - 184, 0, 184, 194));
+        const int rowHeight = 44;
+        int offset = ReadCampusStatus is null ? 0 : rowHeight;
+        Place(_commands, panel, new Rect2(RightColumn + MenuWidth - 184, 0, 184, 194 + offset));
         UiLayout.Anchor(panel, LayoutPreset.TopRight);
-        AddCommand(MenuAction.Load, 7);
-        AddCommand(MenuAction.Config, 51);
-        AddCommand(MenuAction.Title, 99);
-        AddCommand(MenuAction.Quit, 143);
+
+        if (ReadCampusStatus is not null)
+        {
+            _saveCommand = AddCommand(MenuAction.Save, 7);
+            _saveCommand.Disabled = !CanSave;
+        }
+
+        AddCommand(MenuAction.Load, 7 + offset);
+        AddCommand(MenuAction.Config, 51 + offset);
+        AddCommand(MenuAction.Title, 99 + offset);
+        AddCommand(MenuAction.Quit, 143 + offset);
 
         BindMenuFocus(panel);
 
-        void AddCommand(MenuAction action, int top)
+        Button AddCommand(MenuAction action, int top)
         {
             var button = new Button
             {
@@ -198,13 +208,15 @@ public partial class RosterScreen
                 ExpandIcon = true
             };
 
-            Place(panel, button, new Rect2(7, top, 170, 44));
+            Place(panel, button, new Rect2(7, top, 170, rowHeight));
             button.AddThemeFontOverride("font", _bars.Lettering);
             button.AddThemeFontSizeOverride("font_size", 16);
             button.AddThemeConstantOverride("icon_max_width", 26);
             button.AddThemeConstantOverride("h_separation", 12);
             WhiteText(button);
             button.Pressed += RunCommand;
+
+            return button;
 
             void RunCommand()
             {
@@ -228,7 +240,7 @@ public partial class RosterScreen
         if (_commands.Visible)
         {
             PickerOpened?.Invoke();
-            _commands.GetNode<Button>("Panel/Load").GrabFocus(hideFocus);
+            (_saveCommand is { Disabled: false } ? _saveCommand : _commands.GetNode<Button>("Panel/Load")).GrabFocus(hideFocus);
         }
         else
         {
@@ -279,6 +291,10 @@ public partial class RosterScreen
         StyleBoxFlat normal = Box(Colors.Transparent, 7);
         StyleBoxFlat hover = Box(appearance.Primary.Darkened(.16f), 7);
         normal.ContentMarginLeft = hover.ContentMarginLeft = 12;
+
+        if (_saveCommand is not null)
+            SetCommand(MenuAction.Save, "disk", Assets.Instance.Strings.Get("bedroom.save", "Save"));
+
         SetCommand(MenuAction.Load, "folder", RoomText("load", "Load"));
         SetCommand(MenuAction.Config, "gear", RoomText("settings", "Settings"));
         SetCommand(MenuAction.Title, "home", RoomText("returnTitle", "Title"));
@@ -427,6 +443,8 @@ public partial class RosterScreen
 
             if (status is { AtHome: true })
             {
+                const int homeSize = 30;
+
                 var home = new TextureRect
                 {
                     Name = "Home",
@@ -435,7 +453,8 @@ public partial class RosterScreen
                     MouseFilter = MouseFilterEnum.Ignore
                 };
 
-                Place(button, home, new Rect2(4, 3, 30, 30));
+                button.SetMeta(DisabledButtons.KeepColor, true);
+                Place(button, home, new Rect2(seat.PortraitRight - homeSize, seat.Badge.Position.Y - homeSize, homeSize, homeSize));
             }
         }
 
@@ -546,6 +565,7 @@ public partial class RosterScreen
 
     private sealed record RoomSeat(Button Button, Panel Selection, TextureRect Portrait, Label Badge, Label Family, Label Given, Label Club, ColorRect Rule, Label Vacancy)
     {
+        internal float PortraitRight => Portrait.Position.X + Portrait.Size.X;
         internal Vector2 Home { get; } = Button.Position;
         internal TextureRect? RemovalMarker { get; set; }
         internal RemovedClassMember? Removed { get; set; }

@@ -328,6 +328,7 @@ public partial class GameRoot : Control
 
     private void OpenRoster(bool statue)
     {
+        bool canSave = !statue && _campus?.CanSaveSnapshot() == true;
         SetMenuActive(false);
         _rosterOrigin = _submenuButton;
         _submenuButton = null;
@@ -339,6 +340,7 @@ public partial class GameRoot : Control
 
             if (!statue)
             {
+                _roster.CanSave = canSave;
                 _roster.ReadCampusStatus = campus.ReadRosterStatus;
 
                 _roster.CampusTargetSelected += targetSeat =>
@@ -797,7 +799,13 @@ public partial class GameRoot : Control
 
                 break;
             case MenuAction.Save:
-                SaveBedroom();
+                if (!fromBedroom)
+                {
+                    _submenuButton = null;
+                    CloseRoster(_confirmSound);
+                }
+
+                SaveFromMenu();
 
                 break;
             case MenuAction.Sleep:

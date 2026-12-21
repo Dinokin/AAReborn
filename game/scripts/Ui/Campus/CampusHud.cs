@@ -50,6 +50,8 @@ public partial class CampusHud : Control
     private Label _targetName = null!;
     private TextureRect _timeIcon = null!;
 
+    internal bool CanOpenRoster => _roster.IsVisibleInTree() && !_roster.Disabled;
+
     internal event Action? MapRequested;
     internal event Action? AdvanceRequested;
     internal event Action? RosterRequested;
@@ -326,7 +328,7 @@ public partial class CampusHud : Control
 
     internal void RestoreRosterFocus(bool hideFocus)
     {
-        if (_roster.IsVisibleInTree() && !_roster.Disabled)
+        if (CanOpenRoster)
             _roster.GrabFocus(hideFocus);
     }
 

@@ -106,10 +106,10 @@ public partial class GameRoot
         _overwriteSave = null;
     }
 
-    private async void SaveBedroom()
+    private async void SaveFromMenu()
     {
         if (_bedroom is { } bedroom)
-            await SaveClassAsync(new SaveRequest(bedroom, null, null, SaveTrigger.BedroomButton));
+            await SaveClassAsync(new SaveRequest(bedroom, _campus, _campus?.Period, _campus is null ? SaveTrigger.BedroomButton : SaveTrigger.Quicksave));
     }
 
     private async void ConfirmSaveOverwrite()

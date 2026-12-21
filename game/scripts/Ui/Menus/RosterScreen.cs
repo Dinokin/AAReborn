@@ -30,6 +30,7 @@ public partial class RosterScreen : ClassMenuScreen
     private WardrobeScreen? _wardrobe;
     private CreatorThumbnailCache? _wardrobeThumbnails;
 
+    internal bool CanSave { get; set; }
     internal Func<int, CampusRosterStatus>? ReadCampusStatus { get; set; }
 
     public event Action<string>? OperationFailed;

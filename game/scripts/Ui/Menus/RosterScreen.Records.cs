@@ -358,8 +358,7 @@ public partial class RosterScreen
                 MouseFilter = MouseFilterEnum.Ignore
             };
 
-            float left = _campusRoster && !_statueRoster ? seat.Portrait.Position.X + seat.Portrait.Size.X - size : 0;
-            Place(seat.Button, seat.Lover, new Rect2(left, 0, size, size));
+            Place(seat.Button, seat.Lover, new Rect2(seat.PortraitRight - size, seat.Portrait.Position.Y, size, size));
         }
 
         seat.Lover.Texture = Icon("lover", "roster");
@@ -791,6 +790,7 @@ public partial class RosterScreen
             }
 
             seat.Button.MoveToFront();
+            seat.Button.SetMeta(DisabledButtons.KeepColor, true);
             seat.Button.Disabled = true;
             seat.Button.FocusMode = FocusModeEnum.None;
             seat.Button.SelfModulate = Colors.White;
@@ -849,6 +849,7 @@ public partial class RosterScreen
             }
 
             seat.Rank.Frame.Hide();
+            seat.Button.RemoveMeta(DisabledButtons.KeepColor);
             seat.Button.Disabled = false;
             seat.Button.FocusMode = FocusModeEnum.All;
             seat.Badge.Show();

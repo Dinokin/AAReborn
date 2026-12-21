@@ -351,6 +351,17 @@ public partial class CampusScreen : Control
         _hud.RestoreRosterFocus(hideFocus);
     }
 
+    internal bool TryOpenRoster()
+    {
+        if (!CanProcess() || !_hud.CanOpenRoster)
+            return false;
+
+        StopNpcVoice();
+        RosterRequested?.Invoke();
+
+        return true;
+    }
+
     private void RequestHudRoster()
     {
         StopNpcVoice();
@@ -511,10 +522,10 @@ public partial class CampusScreen : Control
     {
         bool ready = RoomAvailable && CampusSchedule.IsFreeTime(Period) && !_goingHome;
         bool forcedTravel = ForcedTravel;
-        bool manual = !AutoPlayer && !RoomProjectionPending && !forcedTravel && _autonomy?.IsPlayerSlapRecovering != true;
+        bool manual = !AutoPlayer && !RoomProjectionPending && !forcedTravel;
         CampusControlLock locks = CampusControlLock.None;
 
-        if (_encounterTerminalActive || (!ignorePeriodTransition && _periodTransition is not null) || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _groupArrivalPresentation || (_playerActivity && !forcedTravel))
+        if (_autonomy?.IsPlayerSlapRecovering == true || _terminalRequestPending || _encounterTerminalActive || (!ignorePeriodTransition && _periodTransition is not null) || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _groupArrivalPresentation || (_playerActivity && !forcedTravel))
             locks |= CampusControlLock.Event;
 
         if (_map?.Visible == true)
@@ -1861,7 +1872,7 @@ public partial class CampusScreen : Control
     private void Advance(bool manual)
     {
         bool forcedTravel = ForcedTravel;
-        bool blocked = _encounterTerminalActive || _terminalRequestPending || _periodTransition is not null || HasActiveEncounter || _goingHome || _map.Visible || _conversation is not null || _groupSubject is not null || (_playerActivity && !forcedTravel);
+        bool blocked = manual ? !ReadControlAvailability().CanAdvance : _encounterTerminalActive || _terminalRequestPending || _periodTransition is not null || HasActiveEncounter || _goingHome || _map.Visible || _conversation is not null || _groupSubject is not null || (_playerActivity && !forcedTravel);
 
         if (!CampusEvents.CanAdvance(Period, manual, blocked))
             return;

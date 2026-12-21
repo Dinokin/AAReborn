@@ -5,6 +5,7 @@ namespace AAReborn.Ui;
 public partial class DisabledButtons : Node
 {
     private static readonly StringName Bound = new("_disabled_button_bound");
+    internal static readonly StringName KeepColor = new("_keep_disabled_color");
     private static readonly StringName GrayedOut = new("_grayed_out");
     private static readonly StringName DisabledParameter = new("button_disabled");
 
@@ -46,7 +47,7 @@ public partial class DisabledButtons : Node
 
         void Refresh()
         {
-            bool disabled = button.Disabled;
+            bool disabled = button.Disabled && !button.HasMeta(KeepColor);
 
             if (disabled != button.HasMeta(GrayedOut))
                 Apply(button, disabled);
