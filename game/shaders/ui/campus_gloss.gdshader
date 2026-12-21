@@ -1,6 +1,8 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+#include "button_color.gdshaderinc"
+
 uniform vec2 extent;
 uniform float radius;
 uniform float tilt;
@@ -11,4 +13,5 @@ void fragment() {
     float height = UV.y + tilt * (UV.x - 0.5);
     float light = 0.11 - 0.19 * smoothstep(0.0, 1.0, height);
     COLOR *= vec4(vec3(step(0.0, light)), abs(light) * smoothstep(0.5, 1.5, inset));
+    COLOR.rgb = button_color(COLOR.rgb);
 }

@@ -1,6 +1,8 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+#include "button_color.gdshaderinc"
+
 uniform vec4 accent : source_color = vec4(0.031, 0.455, 0.925, 1.0);
 uniform vec4 highlight : source_color = vec4(0.0);
 uniform float half_span = 166.0;
@@ -31,4 +33,5 @@ void fragment() {
     float coverage = smoothstep(-aa, aa, distance_to_edge);
     float shadow = 0.48 * smoothstep(-6.0, 0.0, distance_to_edge) * smoothstep(-25.0, 20.0, p.y);
     COLOR = vec4(mix(vec3(0.03, 0.06, 0.2), tint, coverage), max(shadow, coverage)) * COLOR;
+    COLOR.rgb = button_color(COLOR.rgb);
 }
