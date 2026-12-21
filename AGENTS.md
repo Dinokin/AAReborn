@@ -49,7 +49,7 @@ Build the game from the repository root with `dotnet build AAReborn.sln`. The in
 
 Character animation requires the built-in module in `native/aareborn`. The module samples XA, maintains character bone hierarchies and submits changed skin transforms directly to RenderingServer. Godot builds from the unmodified submodule. The managed character physics retain ownership of bone writeback.
 
-Run `python native/build.py template` on Windows or Linux for the host x64 AVX2 release template. Windows uses MSVC and deploys Embree 4.4.0 and its notices to `build/windows` alongside the export. Linux requires the Embree 4 development package. Run `python native/build.py android` with JDK 17 and the Android SDK and NDK installed for the single ARM64 NEON release template.
+Run `python native/build.py template` on Windows or Linux for the host x64 AVX2 release template. Windows uses MSVC and deploys Embree 4.4.0 runtime DLLs to `build/windows` alongside the export. Linux requires the Embree 4 development package. Run `python native/build.py android` with JDK 17 and the Android SDK and NDK installed for the single ARM64 NEON release template.
 
 Godot loads `Assets`, `GameSettings`, `GameSession`, and `GameInstance` in that order. `GameInstance` configures access to the AA2 installation. On desktop it reads `dataPath` from `config.json` beside the executable, or uses the `data` folder beside the executable when there is no config file. Relative `dataPath` values resolve from the executable directory. On Android, the startup screen lets the player select the AA2 folder containing `data`. The installation layer persists the granted access for later launches.
 

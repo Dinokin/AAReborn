@@ -9,7 +9,6 @@ from zipfile import ZipFile
 sdk = Path(__file__).resolve().parents[1] / "build/native/embree-4.4.0"
 archive_sha256 = "d951e5e6bd295c54cdd66be9cdb44a4e8c42fb38a99f94f79305e48765fc3454"
 libraries = ("embree4.dll", "tbb12.dll", "tbbmalloc.dll")
-notices = ("LICENSE.txt", "third-party-programs.txt", "third-party-programs-TBB.txt")
 
 
 def install():
@@ -26,7 +25,6 @@ def install():
 
     files = {"lib/embree4.lib"}
     files.update("bin/" + lib for lib in libraries)
-    files.update("doc/" + notice for notice in notices)
     with ZipFile(archive) as package:
         files.update(name for name in package.namelist() if name.startswith("include/embree4/"))
         for name in files:
@@ -40,5 +38,3 @@ def deploy(directory):
         source = sdk / "bin" / lib
         if not (directory / lib).is_file() or not cmp(source, directory / lib):
             shutil.copy2(source, directory)
-    for notice in notices:
-        shutil.copy2(sdk / "doc" / notice, directory / ("Embree-" + notice))
