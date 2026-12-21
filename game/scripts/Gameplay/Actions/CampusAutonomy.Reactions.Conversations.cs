@@ -14,7 +14,10 @@ internal sealed partial class CampusAutonomy
         if (observerActivity.AiState == (int)CampusAiState.Executing || observerActivity.IsEncounterActive || _encounterParticipants.Contains(observer))
             return;
 
-        var pairs = new List<(int FirstSeat, int SecondSeat)>();
+        Span<(int FirstSeat, int SecondSeat)> pairs = stackalloc (int, int)[GameSession.SeatCount];
+        Span<uint> partners = stackalloc uint[GameSession.SeatCount];
+        partners.Clear();
+        var count = 0;
 
         foreach (int visible in pairedSeats)
         {
@@ -30,15 +33,12 @@ internal sealed partial class CampusAutonomy
             if (partnerActivity.AiState != (int)CampusAiState.Executing || partnerActivity.ActionId != visibleActivity.ActionId || partnerActivity.PartnerSeat != visible || partnerActivity.PreserveActivity || partnerActivity.InteractionLocked)
                 continue;
 
-            if (!pairs.Any(pair => (pair.FirstSeat == visible && pair.SecondSeat == partner) || (pair.FirstSeat == partner && pair.SecondSeat == visible)))
-            {
-                (int First, int Second) observedPair = (First: visible, Second: partner);
-                pairs.Add(observedPair);
-            }
+            if (RememberPair(partners, visible, partner))
+                pairs[count++] = (visible, partner);
         }
 
-        if (pairs.Count != 0)
-            _conversationReactionViews[observer] = pairs.ToArray();
+        if (count != 0)
+            _conversationReactionViews[observer] = pairs[..count].ToArray();
 
         // 553AB0's observer must be idle and perceive the initiating participant
         // while its motion is44/46/48; seeing the standing victim alone differs.

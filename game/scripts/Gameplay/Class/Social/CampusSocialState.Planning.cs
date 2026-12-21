@@ -61,6 +61,8 @@ internal sealed partial class CampusSocialState
     private readonly PlanningPreferences? _planningPreferences;
     private HashSet<CampusSocialEvent>? _agedPlanningEvents;
 
+    private Dictionary<(int OwnerSeat, int OtherSeat), CampusSocialRelation>? _planningRelationships;
+
     private CampusSocialState(CampusSocialState source, CampusSchoolDay? schoolDay, PlanningPreferences? preferences = null, IReadOnlyDictionary<int, CampusPlanningActorBaseline>? baselines = null)
     {
         _read = static (_, _) => throw new InvalidOperationException("NPC scoring requested an uncaptured resource.");
@@ -86,10 +88,22 @@ internal sealed partial class CampusSocialState
             _actors.Add(seat, new Actor(actor, _planningPreferences, baselines?.GetValueOrDefault(seat)));
         }
 
-        _relationships.EnsureCapacity(source._relationships.Count);
+        _relationships = source.PlanningRelationships();
+    }
 
-        foreach (((int OwnerSeat, int OtherSeat) pair, CampusSocialRelation relation) in source._relationships)
-            _relationships.Add(pair, relation.CaptureForPlanning());
+    private Dictionary<(int OwnerSeat, int OtherSeat), CampusSocialRelation> PlanningRelationships()
+    {
+        if (_planningRelationships is not null)
+            return _planningRelationships;
+
+        var relationships = new Dictionary<(int OwnerSeat, int OtherSeat), CampusSocialRelation>(_relationships.Count);
+
+        foreach (KeyValuePair<(int OwnerSeat, int OtherSeat), CampusSocialRelation> pair in _relationships)
+            relationships.Add(pair.Key, pair.Value.CaptureForPlanning());
+
+        _planningRelationships = relationships;
+
+        return relationships;
     }
 
     internal CampusSocialState CapturePlanningState(CampusSchoolDay? schoolDay) => new(this, schoolDay);
@@ -106,15 +120,15 @@ internal sealed partial class CampusSocialState
         {
             Actor actor = _actors[seat];
 
-            RosterMember saved = WithUpdatedCard(seat, member with
-            {
-                NativeCard = actor.Card,
-                Personality = actor.Personality
-            });
+            byte[] compact = RosterCard.CompactPlanningCard(actor.Card, actor.Personality);
 
-            roster.Add(seat, saved with
+            if (actor.Trained || actor.EncounterCardChanged || actor.CardChanged)
+                actor.UpdateCardFields(compact.AsSpan(RosterCard.PreviewLength(compact)));
+
+            roster.Add(seat, member with
             {
-                NativeCard = RosterCard.CompactPlanningCard(saved.NativeCard!, saved.Personality)
+                NativeCard = compact,
+                Personality = actor.Personality
             });
 
             activities.Add(seat, AiActivity(seat));
@@ -264,7 +278,7 @@ internal sealed partial class CampusSocialState
         {
             if (_sharesPlanningStatus)
             {
-                Status = Status.CopyForPlanning();
+                Status = Status.CopyForAging();
                 _sharesPlanningStatus = false;
             }
 
@@ -280,6 +294,18 @@ internal sealed partial class CampusSocialStatus
     internal CampusSocialStatus CaptureForPlanning()
     {
         return _planningCopy ??= CopyForPlanning();
+    }
+
+    internal CampusSocialStatus CopyForAging()
+    {
+        // Only event lists are mutated while scoring a frozen planning status.
+        var copy = (CampusSocialStatus)MemberwiseClone();
+        copy._events = new Dictionary<int, List<CampusSocialEvent>>(_events.Count);
+
+        foreach ((int kind, List<CampusSocialEvent> events) in _events)
+            copy._events.Add(kind, [.. events]);
+
+        return copy;
     }
 
     internal CampusSocialStatus CopyForPlanning()

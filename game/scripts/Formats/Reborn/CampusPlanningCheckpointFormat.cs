@@ -88,7 +88,7 @@ internal static class CampusPlanningCheckpointFormat
 
     private static void WriteFrozenClass(BinaryWriter writer, ClassData details)
     {
-        byte[] native = ClassSaveFile.Write(details, 0);
+        ReadOnlyMemory<byte> native = ClassSaveFile.Write(details, 0);
 
         if (native.Length > MaximumClassBytes)
             throw new InvalidDataException("The pending NPC planner state is too large to save.");
@@ -97,7 +97,7 @@ internal static class CampusPlanningCheckpointFormat
 
         using (var compression = new BrotliStream(output, CompressionLevel.Fastest, true))
         {
-            compression.Write(native);
+            compression.Write(native.Span);
         }
 
         writer.Write(native.Length);

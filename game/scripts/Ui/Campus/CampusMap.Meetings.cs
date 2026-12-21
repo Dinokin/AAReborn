@@ -188,7 +188,7 @@ public partial class CampusMap
 
     private Texture2D PortraitFor(int seat)
     {
-        string source = _class.Roster[seat].Portrait;
+        CardPortrait source = _class.Roster[seat].PortraitImage;
 
         if (_portraits[seat] is { } cached && cached.Source == source)
             return cached.Texture;
@@ -399,5 +399,5 @@ public partial class CampusMap
         _activeBadge = null;
     }
 
-    private sealed record Portrait(string Source, Texture2D Texture);
+    private sealed record Portrait(CardPortrait Source, Texture2D Texture);
 }

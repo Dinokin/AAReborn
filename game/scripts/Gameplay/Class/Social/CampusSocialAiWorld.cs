@@ -5,6 +5,8 @@ internal sealed partial class CampusSocialState
     // 51A500(room,1) checks the NPC reservation vectors at status1AC and1CC.
     internal bool HasRoomReservation(int ownerSeat, int room) => _actors.TryGetValue(ownerSeat, out Actor? actor) && actor.Status.HasRoomReservation(room);
 
+    internal ulong ReservedRooms(int ownerSeat) => _actors.TryGetValue(ownerSeat, out Actor? actor) ? actor.Status.ReservedRooms() : 0;
+
     internal void CollectPendingMeetings(int ownerSeat, Span<uint> seatsByRoom)
     {
         if (_actors.TryGetValue(ownerSeat, out Actor? actor))
@@ -21,7 +23,13 @@ internal sealed partial class CampusSocialState
 
     internal int PeriodConversationAcceptances(int ownerSeat, int action, bool sent)
     {
-        long acceptanceCount = _recent.Where(entry => entry.Key.Action == action && (sent ? entry.Key.Initiator == ownerSeat : entry.Key.Recipient == ownerSeat)).Sum(entry => entry.Value.Acceptances);
+        long acceptanceCount = 0;
+
+        foreach (KeyValuePair<(int Initiator, int Recipient, int Action), CampusActionRecord> entry in _recent)
+        {
+            if (entry.Key.Action == action && (sent ? entry.Key.Initiator == ownerSeat : entry.Key.Recipient == ownerSeat))
+                acceptanceCount = checked(acceptanceCount + entry.Value.Acceptances);
+        }
 
         return (int)Math.Min(int.MaxValue, acceptanceCount);
     }
@@ -29,7 +37,13 @@ internal sealed partial class CampusSocialState
     // 5852F0/5872A0 inspect status84/94, retained across periods and cleared by 519FD0.
     internal int DailyConversationAcceptances(int ownerSeat, int action, bool sent)
     {
-        long acceptanceCount = _daily.Where(entry => entry.Key.Action == action && (sent ? entry.Key.Initiator == ownerSeat : entry.Key.Recipient == ownerSeat)).Sum(entry => entry.Value.Acceptances);
+        long acceptanceCount = 0;
+
+        foreach (KeyValuePair<(int Initiator, int Recipient, int Action), CampusActionRecord> entry in _daily)
+        {
+            if (entry.Key.Action == action && (sent ? entry.Key.Initiator == ownerSeat : entry.Key.Recipient == ownerSeat))
+                acceptanceCount = checked(acceptanceCount + entry.Value.Acceptances);
+        }
 
         return (int)Math.Min(int.MaxValue, acceptanceCount);
     }
@@ -37,14 +51,26 @@ internal sealed partial class CampusSocialState
     // 5858A0 sums responses in status70; these are transient sent actions, cleared each period.
     internal int PeriodSentAttempts(int ownerSeat)
     {
-        long attemptCount = _recent.Where(entry => entry.Key.Initiator == ownerSeat).Sum(entry => entry.Value.Total);
+        long attemptCount = 0;
+
+        foreach (KeyValuePair<(int Initiator, int Recipient, int Action), CampusActionRecord> entry in _recent)
+        {
+            if (entry.Key.Initiator == ownerSeat)
+                attemptCount = checked(attemptCount + entry.Value.Total);
+        }
 
         return (int)Math.Min(int.MaxValue, attemptCount);
     }
 
     internal int PeriodSentRefusals(int ownerSeat)
     {
-        long refusalCount = _recent.Where(entry => entry.Key.Initiator == ownerSeat).Sum(entry => entry.Value.Refusals);
+        long refusalCount = 0;
+
+        foreach (KeyValuePair<(int Initiator, int Recipient, int Action), CampusActionRecord> entry in _recent)
+        {
+            if (entry.Key.Initiator == ownerSeat)
+                refusalCount = checked(refusalCount + entry.Value.Refusals);
+        }
 
         return (int)Math.Min(int.MaxValue, refusalCount);
     }
@@ -85,6 +111,24 @@ internal sealed partial class CampusSocialStatus
                 if (request.FulfillmentState == 0 && (uint)request.MeetingRoom < rooms.Length && (uint)request.CounterpartSeat < ClassData.SeatCount)
                     rooms[request.MeetingRoom] |= 1u << request.CounterpartSeat;
             }
+        }
+    }
+
+    internal ulong ReservedRooms()
+    {
+        return Mask(RoomRequestVector.ActiveSent) | Mask(RoomRequestVector.ActiveReceived);
+
+        ulong Mask(RoomRequestVector vector)
+        {
+            ulong rooms = 0;
+
+            foreach (RoomRequest request in _roomRequests[(int)vector])
+            {
+                if (request.FulfillmentState == 0 && (uint)request.MeetingRoom < sizeof(ulong) * 8)
+                    rooms |= 1UL << request.MeetingRoom;
+            }
+
+            return rooms;
         }
     }
 

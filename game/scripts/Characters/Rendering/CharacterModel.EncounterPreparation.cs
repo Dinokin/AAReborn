@@ -65,6 +65,9 @@ internal static partial class CharacterModel
             if (frame.Surfaces.Length == 0 || (frame.Bones.Length == 0 && sources.Blink is null) || sources.Rendered?.Frames.ContainsKey(frame) == true)
                 continue;
 
+            if (sources.Visibility is { } visibility && visibility.Hidden.Contains(frame.Name) && visibility.Accessories?.Contains(frame.Name) != true && frame.Name != StrapOnFrame)
+                continue;
+
             var slots = new Dictionary<int, int>(frame.Bones.Length);
             var fallback = 0;
 
@@ -84,6 +87,9 @@ internal static partial class CharacterModel
             foreach (XxSurface surface in frame.Surfaces)
             {
                 if (surface.Disabled || surface.MaterialIndex < 0 || surface.Vertices.Length == 0 || surface.Indices.Length == 0)
+                    continue;
+
+                if (sources.Visibility is { } selection && selection.Transparent.Contains(selection.Body.Materials[surface.MaterialIndex].Name))
                     continue;
 
                 ref SurfaceArrays arrays = ref CollectionsMarshal.GetValueRefOrAddDefault(surfaces, surface.Vertices, out bool preparedAlready);
@@ -131,7 +137,7 @@ internal static partial class CharacterModel
 
     internal sealed record PreparedGaze(CharacterConversationGaze? Controller, OriginalGazeRouting? Routing, CharacterGazeFormat.LookTargets EyeTargets, CharacterGazeFormat.LookTargets NeckTargets);
 
-    private readonly record struct SurfaceSources(Dictionary<string, XxVertex[]>? Blink, RenderedMeshes? Rendered);
+    private readonly record struct SurfaceSources(Dictionary<string, XxVertex[]>? Blink, RenderedMeshes? Rendered, PreviewVisibility? Visibility);
 
     internal sealed record RenderedFrame(OrderedCharacterMesh Instance, ulong Geometry, Dictionary<int, int> Slots, int BindCount);
 
@@ -185,7 +191,7 @@ internal static partial class CharacterModel
     internal sealed class PreparedEncounterModels(EncounterModelRequest request, XxModel skeleton, XxModel legs, XxModel face)
     {
         private readonly Dictionary<XxModel, Dictionary<XxFrame, PreparedFrame>> _meshes = new(ReferenceEqualityComparer.Instance);
-        private readonly List<Dictionary<string, byte[]>> _textureSources = [];
+        private readonly List<XxModel> _textureSources = [];
         internal XxModel Skeleton { get; } = skeleton;
         internal XxModel Legs { get; } = legs;
         internal CharacterLegSelection? LegSelection { get; private set; }
@@ -291,6 +297,10 @@ internal static partial class CharacterModel
 
             var bodyBones = new HashSet<string>(StringComparer.Ordinal);
             AddBoneNames(skeleton.Root, bodyBones);
+
+            if (request.Conversation)
+                result.Visibility = PreviewVisibility.Read(body.Model, male, body.Source.Slot, bodyVariant);
+
             result.PrepareModel(body.Model, bodyBones, cancellation);
 
             if (!male && bodyVariant is (int)EncounterMotion.BodyVariant.ReducedDressed or (int)EncounterMotion.BodyVariant.ReducedUnderwear)
@@ -323,8 +333,8 @@ internal static partial class CharacterModel
                     XxFrame faceRoot = CloneFace(Attachment(face, prefix + "_N_kao"));
                     byte[]? faceMotion = ReadModelBytes(Maker, Path.ChangeExtension(faceName, ".xa"), "jg2e01_", overrides);
                     byte[]? faceEdit = Assets.Instance.ReadMember(Maker, male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa");
-                    CharacterAppearanceMotion.FacePose facePose = CharacterAppearanceMotion.ApplyFace(Frames(faceRoot), faceMotion, faceEdit, fields, null);
-                    result.MorphedFace = new PreparedFace(faceRoot, facePose, faceMotion, CharacterAppearanceMotion.ReadFaceMotion(faceMotion));
+                    CharacterAppearanceMotion.FacePose facePose = CharacterAppearanceMotion.ApplyFace(Frames(faceRoot), faceMotion, faceEdit, fields, null, prepareAnimation: true);
+                    result.MorphedFace = new PreparedFace(faceRoot, facePose, faceMotion, facePose.Motion);
                 }
 
                 result.Gaze = ReadGaze(faceName, male, overrides);
@@ -362,7 +372,7 @@ internal static partial class CharacterModel
                 }
 
                 if (result.Glasses is not null)
-                    result._textureSources.Add(result.Glasses.Textures);
+                    result._textureSources.Add(result.Glasses);
             }
 
             cancellation.ThrowIfCancellationRequested();
@@ -370,7 +380,6 @@ internal static partial class CharacterModel
             if (request.Conversation)
             {
                 result.LegSelection = new CharacterLegSelection(legs.Root, male);
-                result.Visibility = PreviewVisibility.Read(body.Model, male, body.Source.Slot, bodyVariant);
                 cancellation.ThrowIfCancellationRequested();
             }
 
@@ -387,8 +396,8 @@ internal static partial class CharacterModel
 
             try
             {
-                foreach (Dictionary<string, byte[]> textures in result._textureSources)
-                    result.Textures.Prepare(textures, cancellation);
+                foreach (XxModel model in result._textureSources)
+                    result.Textures.Prepare(model, cancellation);
             }
             finally
             {
@@ -440,8 +449,9 @@ internal static partial class CharacterModel
             root ??= model.Root;
             AddBoneNames(root, bones);
             Dictionary<string, XxVertex[]>? blink = ReferenceEquals(root, MorphedFace?.Root) ? MorphedFace?.Pose.Blink : null;
-            _meshes.Add(model, PrepareSkinnedSurfaces(root, bones, cancellation, new SurfaceSources(blink, Rendered)));
-            _textureSources.Add(model.Textures);
+            PreviewVisibility? visibility = ReferenceEquals(Visibility?.Body, model) ? Visibility : null;
+            _meshes.Add(model, PrepareSkinnedSurfaces(root, bones, cancellation, new SurfaceSources(blink, Rendered, visibility)));
+            _textureSources.Add(model);
         }
 
         internal Dictionary<XxFrame, PreparedFrame>? Meshes(XxModel model) => _meshes.GetValueOrDefault(model);
@@ -556,6 +566,9 @@ internal static partial class CharacterModel
             {
                 foreach (XxMaterial material in model.Materials)
                 {
+                    if (_bytes >= MaximumBytes)
+                        return;
+
                     cancellation.ThrowIfCancellationRequested();
                     int separator = material.Name.IndexOf("_M_", StringComparison.Ordinal);
                     string part = separator >= 0 ? material.Name[(separator + 3)..] : material.Name;
@@ -612,6 +625,9 @@ internal static partial class CharacterModel
             {
                 foreach (XxMaterial material in model.Materials)
                 {
+                    if (_bytes >= MaximumBytes)
+                        return;
+
                     cancellation.ThrowIfCancellationRequested();
                     int separator = material.Name.IndexOf("_M_", StringComparison.Ordinal);
                     ReadOnlySpan<char> part = material.Name.AsSpan(separator < 0 ? 0 : separator + 3);
@@ -721,6 +737,9 @@ internal static partial class CharacterModel
             // Only resolve the archive layers used by the incoming model. Tinted layers need the live palette.
             foreach (XxMaterial material in model.Materials)
             {
+                if (_bytes >= MaximumBytes)
+                    return;
+
                 cancellation.ThrowIfCancellationRequested();
                 int separator = material.Name.IndexOf("_M_", StringComparison.Ordinal);
                 ReadOnlySpan<char> part = material.Name.AsSpan(separator < 0 ? 0 : separator + 3);
@@ -747,11 +766,15 @@ internal static partial class CharacterModel
 
         internal Image? OpenBody(string name) => _bodyTextures?.GetValueOrDefault(name)?.Open();
 
-        internal void Prepare(Dictionary<string, byte[]> source, CancellationToken cancellation)
+        internal void Prepare(XxModel model, CancellationToken cancellation)
         {
-            foreach ((string name, byte[] bytes) in source)
+            foreach (XxMaterial material in model.Materials)
             {
                 cancellation.ThrowIfCancellationRequested();
+                string name = material.Texture;
+
+                if (string.IsNullOrEmpty(name) || !model.Textures.TryGetValue(name, out byte[]? bytes))
+                    continue;
 
                 lock (_gate)
                 {
@@ -799,11 +822,11 @@ internal static partial class CharacterModel
             lock (slot)
             {
                 if (slot.TryGetTarget(out TextureData? ready))
-                    return ready;
+                    return ready.Pixels.Length <= remaining ? ready : null;
 
                 using Image? image = CharacterTextureFormat.DecodeImage(name, bytes, true);
 
-                if (image is null || image.IsEmpty())
+                if (image is null || image.IsEmpty() || image.GetDataSize() > remaining)
                     return null;
 
                 image.FixAlphaEdges();
@@ -812,10 +835,28 @@ internal static partial class CharacterModel
                 if (image.GetDataSize() > remaining)
                     return null;
 
-                var texture = new TextureData(name, image.GetSize(), image.GetFormat(), image.HasMipmaps(), image.GetData());
+                var texture = new TextureData(name, image.GetSize(), image.GetFormat(), image.HasMipmaps(), image.GetData())
+                {
+                    Identity = key
+                };
+
                 slot.SetTarget(texture);
 
                 return texture;
+            }
+        }
+
+        internal EmbeddedTexture? Identity(string name, byte[] source)
+        {
+            lock (_gate)
+            {
+                if (_textures.TryGetValue(source, out TextureData? texture) && name.Equals(texture.Name, StringComparison.OrdinalIgnoreCase))
+                    return texture.Identity with
+                    {
+                        NormalizeDds = false
+                    };
+
+                return null;
             }
         }
 
@@ -847,6 +888,8 @@ internal static partial class CharacterModel
 
         private sealed record TextureData(string Name, Vector2I Size, Image.Format Format, bool Mipmaps, byte[] Pixels)
         {
+            internal EmbeddedTexture Identity { get; init; }
+
             internal Image Open() => Image.CreateFromData(Size.X, Size.Y, Mipmaps, Format, Pixels);
         }
     }

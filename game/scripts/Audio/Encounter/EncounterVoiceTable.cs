@@ -64,13 +64,13 @@ internal sealed partial class EncounterVoiceTable
     private const int AccumulatedConditionBits = 0xFFDF;
     private const EncounterVoiceCondition NamedConditions = (EncounterVoiceCondition)(((int)EncounterVoiceCondition.FemalePair << 1) - 1);
 
-    private readonly ILookup<int, Entry> _entriesByKind;
+    private readonly Dictionary<int, Entry[]> _entriesByKind;
     private readonly int _watchedVoiceKinds;
 
     internal EncounterVoiceTable(byte[] voiceTableBytes)
     {
         IReadOnlyList<Entry> entries = OriginalEncounterVoiceCatalog.Read(voiceTableBytes);
-        _entriesByKind = entries.ToLookup(static entry => entry.Kind);
+        _entriesByKind = entries.GroupBy(static entry => entry.Kind).ToDictionary(static group => group.Key, static group => group.ToArray());
 
         foreach (Entry entry in entries)
         {
@@ -83,40 +83,71 @@ internal sealed partial class EncounterVoiceTable
 
     internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)
     {
-        List<Entry> matches = Candidates(voiceKindCode, context, played);
+        if (!_entriesByKind.TryGetValue(voiceKindCode, out Entry[]? entries))
+            return null;
 
-        if (matches.Count == 0)
+        const int stackLimit = 256;
+        Span<int> matches = entries.Length <= stackLimit ? stackalloc int[entries.Length] : new int[entries.Length];
+        int count = Collect(entries, matches, context, played);
+
+        if (count == 0)
             return null;
 
         // 49AE40 avoids the current expanded record if another candidate is available.
-        if (matches.Count > 1 && previousVoiceEntry is { SourceRecord: >= 0 })
-            matches.RemoveAll(entry => entry.SourceRecord == previousVoiceEntry.SourceRecord);
+        if (count > 1 && previousVoiceEntry is { SourceRecord: >= 0 })
+        {
+            var kept = 0;
 
-        return matches[(int)((uint)draw() % (uint)matches.Count)];
+            foreach (int index in matches[..count])
+            {
+                if (entries[index].SourceRecord != previousVoiceEntry.SourceRecord)
+                    matches[kept++] = index;
+            }
+
+            count = kept;
+        }
+
+        return entries[matches[(int)((uint)draw() % (uint)count)]];
     }
 
     internal List<Entry> Candidates(int voiceKindCode, Context context, ISet<int> played)
     {
-        var matches = new List<Entry>();
-        SelectionTier highestTier = SelectionTier.Ineligible;
+        if (!_entriesByKind.TryGetValue(voiceKindCode, out Entry[]? entries))
+            return [];
 
-        foreach (Entry entry in _entriesByKind[voiceKindCode])
+        const int stackLimit = 256;
+        Span<int> matches = entries.Length <= stackLimit ? stackalloc int[entries.Length] : new int[entries.Length];
+        int count = Collect(entries, matches, context, played);
+        var candidates = new List<Entry>(count);
+
+        foreach (int index in matches[..count])
+            candidates.Add(entries[index]);
+
+        return candidates;
+    }
+
+    private static int Collect(Entry[] entries, Span<int> matches, Context context, ISet<int> played)
+    {
+        SelectionTier highestTier = SelectionTier.Ineligible;
+        var count = 0;
+
+        for (var index = 0; index < entries.Length; index++)
         {
-            SelectionTier tier = GetTier(entry, context, played);
+            SelectionTier tier = GetTier(entries[index], context, played);
 
             if (tier == SelectionTier.Ineligible || tier < highestTier)
                 continue;
 
             if (tier > highestTier)
             {
-                matches.Clear();
+                count = 0;
                 highestTier = tier;
             }
 
-            matches.Add(entry);
+            matches[count++] = index;
         }
 
-        return matches;
+        return count;
     }
 
     internal static bool CanInterrupt(Entry nextVoice, Entry currentVoice) => nextVoice.Priority > currentVoice.Priority || (nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt);

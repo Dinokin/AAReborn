@@ -13,6 +13,8 @@ internal sealed partial class CampusAutonomy
     private readonly NpcPlanner _planner;
     private readonly List<int> _planningOrder = [];
     private readonly Dictionary<int, double> _ready = [];
+
+    private readonly HashSet<int> _scheduledBusySeats = new(GameSession.SeatCount);
     private Task? _discardedScore;
     private NpcPlanner.PlanningWork? _planning;
     private int _planningGeneration;
@@ -50,11 +52,15 @@ internal sealed partial class CampusAutonomy
         int player = _class.PlayerSeat;
         // 55BA10 shuffles the full roster on every active update, including the manual
         // player's slot, before eligibility checks. Individual timers gate new plans.
-        int[] order = _class.Roster.Keys.ToArray();
-        CampusRandom.Shuffle(order, _draw);
+        Span<int> order = stackalloc int[_class.Roster.Count];
+        var slot = 0;
+
+        foreach (int seat in _class.Roster.Keys)
+            order[slot++] = seat;
+
+        CampusRandom.ShuffleSpan(order, _draw);
         _ineligiblePlanners.Clear();
         var submittedPlan = false;
-        HashSet<int>? busy = null;
 
         if (_discardedScore is { IsCompleted: true })
             _discardedScore = null;
@@ -83,7 +89,7 @@ internal sealed partial class CampusAutonomy
 
             // A preceding handler can end a pair or cross a doorway. Later
             // actors must see those new reservations and current room IDs.
-            busy ??= new HashSet<int>(GameSession.SeatCount);
+            HashSet<int> busy = _scheduledBusySeats;
             FillReservedSeats(busy);
 
             // AA2 expires idle in 56E430 before 517C80 can extend it, after the perception pass.

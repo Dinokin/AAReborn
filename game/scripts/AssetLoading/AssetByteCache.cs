@@ -9,6 +9,7 @@ internal sealed class AssetByteCache
     private readonly Lock _gate = new();
     private readonly Dictionary<Key, long> _recentReads = [];
     private readonly SortedSet<Entry> _resident = [];
+    private readonly List<Entry> _touched = [];
     private long _capacity;
     private bool _closed;
     private Task? _resizeTask;
@@ -112,11 +113,21 @@ internal sealed class AssetByteCache
         return new CachedRead(bytes, true);
     }
 
+    internal bool CanOffer(Key key, int length)
+    {
+        lock (_gate)
+        {
+            return CanAdmit(key, length);
+        }
+    }
+
+    private bool CanAdmit(Key key, int length) => _resizeTask is null && length > 0 && length <= _capacity - _retainedBytes && !_entries.ContainsKey(key);
+
     internal void Offer(Key key, ReadOnlySpan<byte> bytes)
     {
         lock (_gate)
         {
-            if (_resizeTask is not null || bytes.IsEmpty || bytes.Length > _capacity - _retainedBytes || _entries.ContainsKey(key))
+            if (!CanAdmit(key, bytes.Length))
                 return;
 
             var entry = new Entry(key, bytes.Length, 0)
@@ -141,7 +152,10 @@ internal sealed class AssetByteCache
             if (entry is not null && (entry.Version != version || entry.Length != length))
             {
                 if (entry.Bytes is not null)
+                {
+                    RestoreOrder();
                     Evict(entry);
+                }
 
                 _entries.Remove(key);
                 entry = null;
@@ -162,14 +176,16 @@ internal sealed class AssetByteCache
                 _entries.Add(key, entry);
             }
 
-            if (entry.Bytes is not null)
+            // Several requests for the same member need one rank update before eviction.
+            if (entry.Bytes is not null && !entry.Touched && _resident.Count + _touched.Count > 1)
+            {
                 _resident.Remove(entry);
+                _touched.Add(entry);
+                entry.Touched = true;
+            }
 
             entry.Reads++;
             entry.LastRead = ++_sequence;
-
-            if (entry.Bytes is not null)
-                _resident.Add(entry);
 
             return entry;
         }
@@ -193,6 +209,7 @@ internal sealed class AssetByteCache
             }
             else
             {
+                RestoreOrder();
                 TrimTo(capacity);
 
                 // Pending loads can finish without publishing their bytes during the resize.
@@ -220,7 +237,19 @@ internal sealed class AssetByteCache
         _entries.Clear();
         _recentReads.Clear();
         _resident.Clear();
+        _touched.Clear();
         _retainedBytes = 0;
+    }
+
+    private void RestoreOrder()
+    {
+        foreach (Entry entry in _touched)
+        {
+            entry.Touched = false;
+            _resident.Add(entry);
+        }
+
+        _touched.Clear();
     }
 
     private void Admit(Entry entry, byte[] bytes)
@@ -230,6 +259,8 @@ internal sealed class AssetByteCache
 
         if (needed > 0)
         {
+            RestoreOrder();
+
             // A single cold file must not displace several more frequently used files.
             foreach (Entry resident in _resident)
             {
@@ -294,6 +325,7 @@ internal sealed class AssetByteCache
         internal volatile byte[]? Bytes;
         internal long LastRead;
         internal long Reads;
+        internal bool Touched;
         internal Key Key { get; } = key;
         internal int Length { get; } = length;
         internal long Version { get; } = version;

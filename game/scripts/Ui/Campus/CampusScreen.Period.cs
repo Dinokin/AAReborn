@@ -7,10 +7,12 @@ namespace AAReborn.Ui.Campus;
 public partial class CampusScreen
 {
     private const int MaximumCursorHue = 240;
+    private float _npcSpeed;
+
+    private CampusPeriodTiming _periodTiming;
 
     internal bool CountsPlaytime => RoomAvailable && (Visible || HasActiveEncounter) && CanProcess() && !_map.Visible && _groupSubject is null;
-
-    private static bool TimedPeriod => GameSettings.Instance.GetValue("additional", "period_length_enabled").AsBool();
+    private bool TimedPeriod => _periodTiming.Timed;
 
     internal int? CursorHue
     {
@@ -19,11 +21,19 @@ public partial class CampusScreen
             if (!CampusSchedule.IsFreeTime(Period) || _map.Visible)
                 return null;
 
-            double remaining = _periodClock.RemainingFraction(ReadPeriodTiming());
+            double remaining = _periodClock.RemainingFraction(_periodTiming);
 
             // 4E6F90/4E70A0 convert remaining capacity/time into integer HSV degrees, blue to red.
             return (int)(MaximumCursorHue * Math.Clamp(remaining, 0, 1));
         }
+    }
+
+    private void RefreshSimulationSettings()
+    {
+        GameSettings settings = GameSettings.Instance;
+        double deadline = CampusPeriodClock.SecondsPerMinute * settings.GetValue("additional", "period_minutes").AsDouble();
+        _periodTiming = new CampusPeriodTiming(settings.GetValue("additional", "period_length_enabled").AsBool(), deadline);
+        _npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool() ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
     }
 
     internal bool CanSaveSnapshot() =>
@@ -52,16 +62,8 @@ public partial class CampusScreen
 
     private bool TickPeriodClock(double delta)
     {
-        CampusPeriodTiming timing = ReadPeriodTiming();
-        bool playerEncounterActive = !timing.Timed && _autonomy?.ReadAiActivity(_details.PlayerSeat).IsEncounterActive == true;
+        bool playerEncounterActive = !_periodTiming.Timed && _autonomy?.ReadAiActivity(_details.PlayerSeat).IsEncounterActive == true;
 
-        return _periodClock.Tick(delta, timing, playerEncounterActive);
-    }
-
-    private static CampusPeriodTiming ReadPeriodTiming()
-    {
-        double deadline = CampusPeriodClock.SecondsPerMinute * GameSettings.Instance.GetValue("additional", "period_minutes").AsDouble();
-
-        return new CampusPeriodTiming(TimedPeriod, deadline);
+        return _periodClock.Tick(delta, _periodTiming, playerEncounterActive);
     }
 }

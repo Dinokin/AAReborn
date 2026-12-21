@@ -362,8 +362,8 @@ internal static partial class ClassSaveFile
         reader.SkipVector(sizeof(int));
         byte[] mood = reader.Slice(start);
 
-        var relationships = new Dictionary<int, byte[]>();
         int relationshipCount = reader.Count(Seats);
+        var relationships = new Dictionary<int, byte[]>(relationshipCount);
 
         for (var index = 0; index < relationshipCount; index++)
         {
@@ -383,8 +383,8 @@ internal static partial class ClassSaveFile
         NativeStatusLayout layout = ReadStatusLayout(ref reader, version);
         byte[] status = reader.Slice(start);
 
-        var opinions = new Dictionary<int, byte[]>();
         int opinionCount = reader.Count(Seats);
+        var opinions = new Dictionary<int, byte[]>(opinionCount);
 
         for (var index = 0; index < opinionCount; index++)
         {
@@ -446,24 +446,24 @@ internal static partial class ClassSaveFile
         return new NativeStatusLayout(actionsStart, fixedStart, historyStart, historyCount);
     }
 
-    internal static NativeClassState Validate(byte[] bytes, SaveExpectation expected)
+    internal static ClassSave Validate(ReadOnlyMemory<byte> bytes, SaveExpectation expected, string id)
     {
-        ClassSave encoded = Read(bytes, "", 0);
+        ClassSave encoded = Read(bytes, id, 0);
 
         if (encoded.Resume?.SnapshotStatus != expected.Status || encoded.Resume.Period != expected.Period || (expected.HasModules && encoded.ModuleState is null))
             throw new InvalidDataException("The encoded save is missing class resume state.");
 
-        return encoded.SavedClass.NativeState!;
+        return encoded;
     }
 
-    internal static byte[] Write(ClassData classDetails, long playtimeMs, ClassSaveTrailer? trailer = null)
+    internal static ReadOnlyMemory<byte> Write(ClassData classDetails, long playtimeMs, ClassSaveTrailer? trailer = null)
     {
         NativeClassState? native = classDetails.NativeState;
         byte[] header = HeaderForWrite(classDetails);
         int version = BinaryPrimitives.ReadInt32LittleEndian(header);
         UpdateHeader(header, classDetails, playtimeMs, version);
 
-        var retained = new Dictionary<int, NativeMemberState>();
+        var retained = new Dictionary<int, NativeMemberState>(classDetails.Roster.Count);
 
         if (native is not null)
             foreach ((int seat, NativeMemberState original) in native.Members)
@@ -473,7 +473,25 @@ internal static partial class ClassSaveFile
             }
 
         bool rosterChanged = native is null || retained.Count != classDetails.Roster.Count || retained.Count != native.Members.Count;
-        using var stream = new MemoryStream();
+        const int memberSectionCounts = 3;
+        const int finalWords = 2;
+        int memberOverhead = sizeof(byte) + (1 + memberSectionCounts) * sizeof(int);
+        long capacity = (long)header.Length + (native?.Removed.Length ?? sizeof(int)) + (finalWords + (classDetails.Progress?.NewcomerSeats.Length ?? native?.FreeSeats.Length ?? 0)) * sizeof(int) + memberOverhead * classDetails.Roster.Count;
+
+        foreach (RosterMember member in classDetails.Roster.Values)
+            capacity += member.NativeCard?.Length ?? 0;
+
+        foreach (NativeMemberState member in retained.Values)
+        {
+            capacity += member.Status.Length + member.Mood.Length + member.Lovers.Length;
+
+            foreach (byte[] relationship in member.Relationships.Values)
+                capacity += relationship.Length;
+
+            capacity += member.Opinions.Count * OpinionBytes;
+        }
+
+        using var stream = new MemoryStream(checked((int)capacity));
         using var writer = new BinaryWriter(stream);
         writer.Write(header);
 
@@ -509,7 +527,7 @@ internal static partial class ClassSaveFile
         if (trailer is not null)
             WriteTrailer(writer, trailer);
 
-        return stream.ToArray();
+        return stream.GetBuffer().AsMemory(0, (int)stream.Length);
     }
 
     private static void WriteTrailer(BinaryWriter writer, ClassSaveTrailer trailer)

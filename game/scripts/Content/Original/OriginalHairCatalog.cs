@@ -18,7 +18,7 @@ internal static class OriginalHairCatalog
     private const int HairRowCount = 256;
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
 
-    internal static byte[]? ReadStock(int kind) => Assets.Instance.ReadMember("jg2e00_00_00", FormattableString.Invariant($"jg2e_00_02_{kind:D2}_00.lst"));
+    internal static byte[]? ReadStock(int kind) => Assets.Instance.ReadSharedMember("jg2e00_00_00", FormattableString.Invariant($"jg2e_00_02_{kind:D2}_00.lst"));
 
     internal static IEnumerable<Row> Stock(byte[]? bytes)
     {

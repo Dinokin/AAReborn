@@ -123,7 +123,7 @@ public partial class PoserScreen
             foreach (SceneEntry entry in _byId.Values)
             {
                 if (entry.Visual is Light3D light)
-                    light.ShadowEnabled = shadows && (entry.PreviewSettings ?? entry.Item).CastShadows;
+                    light.ShadowEnabled = shadows && entry.Optics.CastShadows;
             }
         }
         else if ((group, key) != ("additional", GameSettings.AntialiasingKey))
@@ -156,6 +156,7 @@ public partial class PoserScreen
 
         if (_drawingPreview)
         {
+            UpdatePreview();
             _shotView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             _previewPending = false;
         }
@@ -281,7 +282,7 @@ public partial class PoserScreen
         }
     }
 
-    private static void ApplyCameraLens(Camera3D camera, PoserItem item, Node3D? pivot = null)
+    private static void ApplyCameraLens(Camera3D camera, SampledOptics item, Node3D? pivot = null)
     {
         if (pivot is not null)
             camera.GlobalTransform = pivot.GlobalTransform.Orthonormalized();
@@ -344,7 +345,7 @@ public partial class PoserScreen
         _shotView.Size = size;
         _previewImage.CustomMinimumSize = new Vector2(0, Mathf.Max(1, Mathf.RoundToInt(item.Output.Y * fitScale)));
         _shotCamera.Transform = _selected.Pivot.GlobalTransform.Orthonormalized();
-        ApplyCameraLens(_shotCamera, _selected.PreviewSettings ?? item);
+        ApplyCameraLens(_shotCamera, _selected.Optics);
         _previewPending = true;
     }
 
@@ -377,7 +378,7 @@ public partial class PoserScreen
             Current = true
         };
 
-        ApplyCameraLens(_captureCamera, _selected.PreviewSettings ?? item);
+        ApplyCameraLens(_captureCamera, _selected.Optics);
         capture.AddChild(_captureCamera);
 
         try
@@ -456,7 +457,7 @@ public partial class PoserScreen
         if (visual is Light3D light)
         {
             light.ShadowEnabled = item.CastShadows && GameSettings.ShadowsEnabled;
-            ApplyLight(light, item);
+            ApplyLight(light, SampledOptics.From(item));
         }
 
         var marker = new MeshInstance3D
@@ -482,11 +483,12 @@ public partial class PoserScreen
         return visual;
     }
 
-    private static ImmediateMesh BeamGuide(PoserLightKind kind, float fov)
+    private static ImmediateMesh BeamGuide(PoserLightKind kind, float fov, ImmediateMesh? existing = null)
     {
         const float length = 2.5f;
         const int segments = 32;
-        var mesh = new ImmediateMesh();
+        ImmediateMesh mesh = existing ?? new ImmediateMesh();
+        existing?.ClearSurfaces();
         mesh.SurfaceBegin(Mesh.PrimitiveType.Lines);
         Vector3 tip = Vector3.Forward * length;
         Line(Vector3.Zero, tip);
@@ -533,10 +535,10 @@ public partial class PoserScreen
         spot.SpotAngle = fov / 2;
 
         if (updateGuide)
-            spot.GetChild<MeshInstance3D>(0).Mesh = BeamGuide(PoserLightKind.Spot, fov);
+            BeamGuide(PoserLightKind.Spot, fov, (ImmediateMesh)spot.GetChild<MeshInstance3D>(0).Mesh);
     }
 
-    private static void ApplyLight(Light3D light, PoserItem item)
+    private static void ApplyLight(Light3D light, SampledOptics item)
     {
         light.LightColor = item.LightColor;
         light.LightNegative = item.Intensity < 0;
@@ -564,7 +566,7 @@ public partial class PoserScreen
             if (!entry.Pivot.IsVisibleInTree())
                 continue;
 
-            PoserItem settings = entry.PreviewSettings ?? entry.Item;
+            SampledOptics settings = entry.Optics;
             Color color = settings.LightColor.SrgbToLinear();
             red += (double)color.R * settings.Intensity;
             green += (double)color.G * settings.Intensity;
@@ -578,7 +580,9 @@ public partial class PoserScreen
         environment.AmbientLightEnergy = authored ? (float)Math.Min(energy, float.MaxValue) : DefaultAmbientEnergy;
         Vector3 characterAmbient = authored ? new Vector3(tint.R, tint.G, tint.B) * (float)Math.Min(energy / DefaultAmbientEnergy, float.MaxValue) : Vector3.One;
         RenderingServer.GlobalShaderParameterSet(PoserAmbientLight, characterAmbient);
-        _previewPending = true;
+
+        if (!_playing)
+            _previewPending = true;
     }
 
     private void LightInspector(PoserItem item)

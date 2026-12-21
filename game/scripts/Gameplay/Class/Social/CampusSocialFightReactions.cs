@@ -22,7 +22,8 @@ internal sealed partial class CampusSocialState
         if (table is null || observer == firstFighterSeat || observer == secondFighterSeat || firstFighterSeat == secondFighterSeat || !_actors.TryGetValue(observer, out Actor? actor) || !_actors.TryGetValue(firstFighterSeat, out Actor? firstFighter) || !_actors.TryGetValue(secondFighterSeat, out Actor? secondFighter) || !_relationships.TryGetValue(firstKey, out CampusSocialRelation? observerTowardFirst) || !_relationships.TryGetValue(secondKey, out CampusSocialRelation? observerTowardSecond))
             return new int[FightReactionColumns];
 
-        var rows = new bool[FightReactionRows];
+        Span<bool> rows = stackalloc bool[FightReactionRows];
+        rows.Clear();
 
         for (var traitId = 0; traitId < FightReactionTraitCount; traitId++)
             rows[1 + traitId] = actor.HasTrait(traitId) && (traitId != 18 || actor.Gender == 1);
@@ -76,9 +77,9 @@ internal sealed partial class CampusSocialState
         if (_reactionRelationships is null || _reactionMoods is null || _reactionMoodTraits is null)
             return false;
 
-        int[] points = _reactionRelationships[CampusFightReactionRules.RelationshipRow(reactionToken)].Select(relationshipPoint => (int)relationshipPoint).ToArray();
+        Span<int> points = stackalloc int[ReactionRelationshipColumns];
 
-        if (points.Sum() != 0)
+        if (ReadRelationshipPoints(_reactionRelationships[CampusFightReactionRules.RelationshipRow(reactionToken)], points))
             foreach (int relationshipTargetSeat in new[]
             {
                 firstTargetSeat, otherTarget

@@ -5,8 +5,13 @@ namespace AAReborn.Characters.Rendering;
 
 internal static class CharacterCardImages
 {
-    internal static ImageTexture? PortraitTexture(string encoded)
+    internal static ImageTexture? PortraitTexture(CardPortrait portrait)
     {
+        if (portrait.Png is { } png)
+            return PngTexture(png);
+
+        string encoded = portrait.Encoded;
+
         if (encoded.Length == 0)
             return null;
 

@@ -34,12 +34,14 @@ internal sealed partial class CampusSocialState
         Actor? teacher = _actors.GetValueOrDefault(GameSession.TeacherSeat);
         int teacherOutcome = -2;
 
+        Span<int> tickets = stackalloc int[AssessmentTicketCount];
+
         if (assessmentKind < 2)
         {
             // 56A470 builds and shuffles a weighted ticket vector before drawing.
             foreach (Actor actor in pupils)
             {
-                List<int> tickets = ExamTickets(actor.Grades[assessmentKind]);
+                ExamTickets(actor.Grades[assessmentKind], tickets);
                 outcomes[actor.Seat] = PickAssessmentTickets(tickets, draw);
             }
 
@@ -47,20 +49,39 @@ internal sealed partial class CampusSocialState
             // sorted by (stat, seat), both descending; equal stats therefore use seat.
             var nextRank = 0;
 
-            foreach (IGrouping<int, Actor> bucket in pupils.GroupBy(actor => outcomes[actor.Seat]).OrderByDescending(group => group.Key))
-            {
-                CampusRandom.ConsumeShuffleDraws(bucket.Count(), draw);
+            var bucket = new List<Actor>(pupils.Length);
+            const int highestOutcome = 5;
 
-                foreach (Actor actor in bucket.OrderByDescending(actor => actor.AbilityValues[assessmentKind]).ThenByDescending(actor => actor.Seat))
+            for (int outcome = highestOutcome; outcome >= 0; outcome--)
+            {
+                bucket.Clear();
+
+                foreach (Actor pupil in pupils)
+                {
+                    if (outcomes[pupil.Seat] == outcome)
+                        bucket.Add(pupil);
+                }
+
+                CampusRandom.ConsumeShuffleDraws(bucket.Count, draw);
+                bucket.Sort(CompareAbility);
+
+                foreach (Actor actor in bucket)
                 {
                     if (nextRank == 0)
                         playerRankedFirst = actor.Seat == player.Seat;
 
                     actor.Status.SetEncounterCounter(EncounterCounterKind.IntelligenceRank + assessmentKind, nextRank);
                     nextRank++;
-                    int moodRow = bucket.Key < 2 ? 7 : bucket.Key < 4 ? 6 : 5;
+                    int moodRow = outcome < 2 ? 7 : outcome < 4 ? 6 : 5;
                     rules.ApplySpecialMood(moodRow, actor, draw);
                 }
+            }
+
+            int CompareAbility(Actor left, Actor right)
+            {
+                int difference = right.AbilityValues[assessmentKind].CompareTo(left.AbilityValues[assessmentKind]);
+
+                return difference == 0 ? right.Seat.CompareTo(left.Seat) : difference;
             }
 
             if (teacher is not null && pupils.Length != 0)
@@ -99,8 +120,8 @@ internal sealed partial class CampusSocialState
                 double average = club.Average(actor => actor.Grades[2]);
                 var clubGrade = (int)Math.Round(average, MidpointRounding.AwayFromZero);
                 int clubPupilCount = club.Count();
-                List<int> clubOutcomeTickets = ClubAssessmentTickets(clubGrade, clubPupilCount);
-                int clubOutcome = PickAssessmentTickets(clubOutcomeTickets, draw);
+                ClubAssessmentTickets(clubGrade, clubPupilCount, tickets);
+                int clubOutcome = PickAssessmentTickets(tickets, draw);
                 clubResults[club.Key] = clubOutcome;
 
                 foreach (Actor actor in club)
@@ -189,145 +210,117 @@ internal sealed partial class CampusSocialState
 
     private int AssessmentClubCategory(Actor actor) => (uint)actor.Club < _clubs.Count ? _clubs[actor.Club].Category : 0;
 
-    private static List<int> ExamTickets(int grade)
+    private static void ExamTickets(int grade, Span<int> tickets)
     {
-        var tickets = new List<int>(AssessmentTicketCount);
+        const int evenSplit = AssessmentTicketCount / 2;
+        const int lowGradeSplit = 80;
+        const int highGradeSplit = AssessmentTicketCount - lowGradeSplit;
 
         switch (grade)
         {
             case 1:
-                Add(0, 80);
-                Add(1, 20);
+                tickets[..lowGradeSplit].Fill(0);
+                tickets[lowGradeSplit..].Fill(1);
 
                 break;
-            case 2:
-                Add(0, 50);
-                Add(1, 50);
-
-                break;
-            case 3:
-                Add(1, 50);
-                Add(2, 50);
-
-                break;
-            case 4:
-                Add(2, 50);
-                Add(3, 50);
-
-                break;
-            case 5:
-                Add(3, 50);
-                Add(4, 50);
-
-                break;
-            case 6:
-                Add(4, 50);
-                Add(5, 50);
+            case >= 2 and <= 6:
+                tickets[..evenSplit].Fill(grade - 2);
+                tickets[evenSplit..].Fill(grade - 1);
 
                 break;
             case 7:
-                Add(4, 20);
-                Add(5, 80);
+                tickets[..highGradeSplit].Fill(4);
+                tickets[highGradeSplit..].Fill(5);
 
                 break;
             case 8:
-                Add(5, 100);
+                tickets.Fill(5);
 
                 break;
             default:
-                Add(0, 100);
+                tickets.Clear();
 
                 break;
-        }
-
-        return tickets;
-
-        void Add(int outcome, int ticketCount)
-        {
-            IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, ticketCount);
-            tickets.AddRange(outcomeTickets);
         }
     }
 
     // Instruction-derived weights: 56A99E selects pupil-count bands <=3,4..9,>=10.
-    private static List<int> ClubAssessmentTickets(int grade, int pupilCount)
+    private static void ClubAssessmentTickets(int grade, int pupilCount, Span<int> tickets)
     {
         int band = pupilCount >= AssessmentLargeGroup ? 2 : pupilCount >= AssessmentMediumGroup ? 1 : 0;
-        var tickets = new List<int>(AssessmentTicketCount);
+        var cursor = 0;
 
         switch (grade)
         {
             case 1:
-                Add(0, [50, 0, 0]);
-                Add(1, [50, 50, 50]);
-                Add(2, [0, 50, 50]);
+                cursor += Fill(tickets[cursor..], 0, [50, 0, 0], band);
+                cursor += Fill(tickets[cursor..], 1, [50, 50, 50], band);
+                Fill(tickets[cursor..], 2, [0, 50, 50], band);
 
                 break;
             case 2:
-                Add(1, [50, 0, 0]);
-                Add(2, [50, 50, 50]);
-                Add(3, [0, 50, 50]);
+                cursor += Fill(tickets[cursor..], 1, [50, 0, 0], band);
+                cursor += Fill(tickets[cursor..], 2, [50, 50, 50], band);
+                Fill(tickets[cursor..], 3, [0, 50, 50], band);
 
                 break;
             case 3:
-                Add(2, [50, 0, 0]);
-                Add(3, [50, 50, 50]);
-                Add(4, [0, 50, 50]);
+                cursor += Fill(tickets[cursor..], 2, [50, 0, 0], band);
+                cursor += Fill(tickets[cursor..], 3, [50, 50, 50], band);
+                Fill(tickets[cursor..], 4, [0, 50, 50], band);
 
                 break;
             case 4:
-                Add(3, [50, 20, 20]);
-                Add(4, [50, 80, 80]);
+                cursor += Fill(tickets[cursor..], 3, [50, 20, 20], band);
+                Fill(tickets[cursor..], 4, [50, 80, 80], band);
 
                 break;
             case 5:
-                Add(3, [20, 0, 0]);
-                Add(4, [80, 80, 50]);
-                Add(5, [0, 20, 50]);
+                cursor += Fill(tickets[cursor..], 3, [20, 0, 0], band);
+                cursor += Fill(tickets[cursor..], 4, [80, 80, 50], band);
+                Fill(tickets[cursor..], 5, [0, 20, 50], band);
 
                 break;
             case 6:
-                Add(4, [80, 50, 20]);
-                Add(5, [20, 50, 80]);
+                cursor += Fill(tickets[cursor..], 4, [80, 50, 20], band);
+                Fill(tickets[cursor..], 5, [20, 50, 80], band);
 
                 break;
             case 7:
-                Add(4, [50, 20, 0]);
-                Add(5, [50, 80, 100]);
+                cursor += Fill(tickets[cursor..], 4, [50, 20, 0], band);
+                Fill(tickets[cursor..], 5, [50, 80, 100], band);
 
                 break;
             case 8:
-                Add(4, [20, 0, 0]);
-                Add(5, [80, 100, 100]);
+                cursor += Fill(tickets[cursor..], 4, [20, 0, 0], band);
+                Fill(tickets[cursor..], 5, [80, 100, 100], band);
 
                 break;
             default:
-                IEnumerable<int> defaultTickets = Enumerable.Repeat(0, AssessmentTicketCount);
-                tickets.AddRange(defaultTickets);
+                tickets.Clear();
 
                 break;
         }
-
-        return tickets;
-
-        void Add(int outcome, ReadOnlySpan<int> weights)
-        {
-            IEnumerable<int> outcomeTickets = Enumerable.Repeat(outcome, weights[band]);
-            tickets.AddRange(outcomeTickets);
-        }
     }
 
-    private static int PickAssessmentTickets(List<int> tickets, Func<int> draw)
+    private static int Fill(Span<int> tickets, int outcome, ReadOnlySpan<int> weights, int band)
+    {
+        tickets[..weights[band]].Fill(outcome);
+
+        return weights[band];
+    }
+
+    private static int PickAssessmentTickets(Span<int> tickets, Func<int> draw)
     {
         AssessmentShuffle(tickets, draw);
 
-        return tickets[draw() % tickets.Count];
+        return tickets[draw() % tickets.Length];
     }
 
     // 595FC0 / 56B1D0 use forward Fisher-Yates, unlike the existing reverse helper.
-    private static void AssessmentShuffle<T>(IList<T> entries, Func<int> draw)
+    private static void AssessmentShuffle<T>(Span<T> entries, Func<int> draw)
     {
-        for (var index = 1; index < entries.Count; index++)
+        for (var index = 1; index < entries.Length; index++)
         {
             int swapIndex = (draw() & AssessmentRandomMask) % (index + 1);
             (entries[index], entries[swapIndex]) = (entries[swapIndex], entries[index]);

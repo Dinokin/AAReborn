@@ -60,9 +60,7 @@ internal static class PoserSceneStore
         stream.Position = countOffset;
         writer.Write(assets.Paths.Count);
         stream.Position = metadataOffset;
-        using var metadata = new MemoryStream();
-        PoserSceneFormat.Write(metadata, packed, assets.Paths);
-        metadata.WriteTo(stream);
+        PoserSceneFormat.Write(stream, packed, assets.Paths);
         stream.Flush(true);
     }
 
@@ -140,14 +138,7 @@ internal static class PoserSceneStore
                 }
             }
 
-            long length = input.Length - input.Position;
-
-            if (length > PoserSceneFormat.MaximumSceneBytes)
-                throw new InvalidDataException("Poser scene metadata is too large.");
-
-            using var metadata = new MemoryStream(reader.ReadBytes((int)length), false);
-
-            return new LoadedPoserScene(PoserSceneFormat.Read(metadata, new PoserSceneFormat.Directories(directory?.FullName ?? CacheRoot, Assets.DataDirectory, paths)), directory);
+            return new LoadedPoserScene(PoserSceneFormat.Read(input, new PoserSceneFormat.Directories(directory?.FullName ?? CacheRoot, Assets.DataDirectory, paths)), directory);
         }
         catch
         {

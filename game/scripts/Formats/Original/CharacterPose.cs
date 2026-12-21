@@ -51,6 +51,31 @@ internal static class CharacterPose
         }
     }
 
+    internal static Track[] ReadTrackArray(byte[] animationBytes, string invalidCount)
+    {
+        using var stream = new MemoryStream(animationBytes, false);
+        using var reader = new BinaryReader(stream);
+        int trackCount = ReadTrackCount(reader, 0, invalidCount, AnimationHeaderBytes);
+        var tracks = new Track[trackCount];
+        var count = 0;
+
+        for (var index = 0; index < trackCount; index++)
+        {
+            Track track = ReadTrack(reader);
+
+            if (track.KeyCount == 0)
+                continue;
+
+            tracks[count++] = track;
+            stream.Position += track.KeyCount * (long)KeySize;
+        }
+
+        if (count != trackCount)
+            Array.Resize(ref tracks, count);
+
+        return tracks;
+    }
+
     internal static bool IsClipIndex(int clip) => clip is >= 0 and < ClipCount;
 
     internal static int LastAuthoredClip(byte[] animation)
@@ -114,7 +139,7 @@ internal static class CharacterPose
         if (!float.IsFinite(sampleFrame) || sampleFrame < 0)
             return null;
 
-        Track[] tracks = ReadTracks(animationBytes, 0, "Invalid character pose track count.").ToArray();
+        Track[] tracks = ReadTrackArray(animationBytes, "Invalid character pose track count.");
 
         return NativeAnimation.InitialPose(animationBytes, tracks, sampleFrame);
     }
@@ -139,12 +164,7 @@ internal static class CharacterPose
         if (nameLength is < 0 or > MaximumBoneNameBytes || nameLength > stream.Length - stream.Position - TrackCountFieldsBytes)
             throw new InvalidDataException("Invalid character pose bone name.");
 
-        byte[] nameBytes = reader.ReadBytes(nameLength);
-
-        for (var nameByteIndex = 0; nameByteIndex < nameBytes.Length; nameByteIndex++)
-            nameBytes[nameByteIndex] ^= byte.MaxValue;
-
-        string name = Encoding.ASCII.GetString(nameBytes.AsSpan().TrimEnd((byte)0));
+        string name = BinaryFormat.ReadInvertedName(reader, nameLength, Encoding.ASCII);
         int keys = reader.ReadInt32();
         int transformEncoding = reader.ReadInt32();
 

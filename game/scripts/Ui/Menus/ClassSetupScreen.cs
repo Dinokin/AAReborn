@@ -2,6 +2,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.ClassSaves;
 using Godot;
+using Array = Godot.Collections.Array;
 
 namespace AAReborn.Ui.Menus;
 
@@ -18,6 +19,36 @@ public partial class ClassSetupScreen : Control
     protected TextureButton Cancel { get; private set; } = null!;
     protected Color Primary => Assets.Instance.Appearance.Primary;
     protected Color Selection => Assets.Instance.Appearance.Selection;
+
+    protected static int CompareNatural(Expression comparison, Array inputs, string left, string right)
+    {
+        if (left == right && !left.StartsWith('.'))
+            return 0;
+
+        if (!left.StartsWith('.') && !right.StartsWith('.'))
+        {
+            int common = Math.Min(left.Length, right.Length);
+
+            for (var index = 0; index < common; index++)
+            {
+                char first = left[index];
+                char second = right[index];
+
+                if (!char.IsAscii(first) || !char.IsAscii(second) || char.IsAsciiDigit(first) || char.IsAsciiDigit(second) || first == 0 || second == 0)
+                    break;
+
+                int order = char.ToUpperInvariant(first).CompareTo(char.ToUpperInvariant(second));
+
+                if (order != 0)
+                    return order;
+            }
+        }
+
+        inputs[0] = left;
+        inputs[1] = right;
+
+        return comparison.Execute(inputs).AsInt32();
+    }
 
     public event Action? Closed;
 

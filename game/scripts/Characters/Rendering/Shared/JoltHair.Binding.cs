@@ -21,21 +21,36 @@ internal sealed partial class JoltHair
         return false;
     }
 
-    private static int FindBone(CharacterSkeleton rig, BpsModel model, int index, ref int[]? parents)
+    private static void ResolveBones(CharacterSkeleton rig, BpsModel model, Span<int> bones)
     {
-        BpsBody definition = model.Bodies[index];
-        int bone = rig.FindBone(definition.Name);
+        const int conflictingParent = -2;
+        var inferParents = false;
 
-        if (bone >= 0 || definition.Mass > 0)
-            return bone;
+        for (var index = 0; index < model.Bodies.Length; index++)
+        {
+            BpsBody body = model.Bodies[index];
+            bones[index] = rig.FindBone(body.Name);
+            inferParents |= bones[index] < 0 && body.Mass <= 0;
+        }
+
+        if (!inferParents)
+            return;
 
         // Some modded attachments rename the parent without updating its BPS anchor.
+        int[]? parents = null;
+        const int stackAnchorLimit = 128;
+        int count = model.Bodies.Length;
+        Span<int> inferred = count <= stackAnchorLimit ? stackalloc int[count] : new int[count];
+        inferred.Fill(-1);
+
         foreach (BpsJoint joint in model.Joints)
         {
-            if (joint.Type != SupportedJointType || joint.BodyAIndex != index)
+            int index = joint.BodyAIndex;
+
+            if (joint.Type != SupportedJointType || bones[index] >= 0 || model.Bodies[index].Mass > 0 || inferred[index] == conflictingParent)
                 continue;
 
-            int child = rig.FindBone(model.Bodies[joint.BodyBIndex].Name);
+            int child = bones[joint.BodyBIndex];
 
             if (child < 0)
                 continue;
@@ -47,14 +62,14 @@ internal sealed partial class JoltHair
             }
 
             int parent = parents[child];
-
-            if (parent < 0 || (bone >= 0 && bone != parent))
-                return -1;
-
-            bone = parent;
+            inferred[index] = parent < 0 || (inferred[index] >= 0 && inferred[index] != parent) ? conflictingParent : parent;
         }
 
-        return bone;
+        for (var index = 0; index < count; index++)
+        {
+            if (inferred[index] >= 0)
+                bones[index] = inferred[index];
+        }
     }
 
     private unsafe void Bind()
@@ -88,12 +103,12 @@ internal sealed partial class JoltHair
             BpsModel model = part.Physics;
             CharacterSkeleton rig = part.Rig;
             part.Version = rig.GetVersion();
-            int[]? parents = null;
+            ResolveBones(rig, model, indices);
 
             for (var index = 0; index < model.Bodies.Length; index++)
             {
                 BpsBody definition = model.Bodies[index];
-                int bone = FindBone(rig, model, index, ref parents);
+                int bone = indices[index];
 
                 if (bone < 0 || !SupportedShape(definition.Shape))
                 {

@@ -45,15 +45,22 @@ internal static class OriginalEncounterVoiceCatalog
     {
         var expandedEntries = new List<Entry>();
         var sourceRecord = 0;
+        Span<int> kinds = stackalloc int[Kinds.Length];
 
         foreach (string[] rowFields in OriginalTableFormat.ReadEncounterRows(voiceTableBytes).Skip(1))
         {
             if (rowFields.Length < MinimumColumnCount || !int.TryParse(rowFields[1], out int voiceRowId) || rowFields[2] is "" or "-")
                 continue;
 
-            int[] kinds = Enumerable.Range(0, Kinds.Length).Where(voiceKindIndex => rowFields[0].Contains(Kinds[voiceKindIndex], StringComparison.Ordinal)).ToArray();
+            var kindCount = 0;
 
-            if (kinds.Length == 0)
+            for (var kind = 0; kind < Kinds.Length; kind++)
+            {
+                if (rowFields[0].Contains(Kinds[kind], StringComparison.Ordinal))
+                    kinds[kindCount++] = kind;
+            }
+
+            if (kindCount == 0)
                 continue;
 
             int variants = int.TryParse(rowFields[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedVariantCount) ? parsedVariantCount : 0;
@@ -95,7 +102,7 @@ internal static class OriginalEncounterVoiceCatalog
             bool playOnce = rowFields[13] == "1";
             int expandedCount = Math.Max(1, variants);
 
-            foreach (int voiceKindCode in kinds)
+            foreach (int voiceKindCode in kinds[..kindCount])
             {
                 for (var variantIndex = 0; variantIndex < expandedCount; variantIndex++)
                 {

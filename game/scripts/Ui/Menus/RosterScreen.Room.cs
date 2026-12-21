@@ -464,7 +464,7 @@ public partial class RosterScreen
         seat.Vacancy.Visible = !_campusRoster && member is null;
         seat.Badge.Visible = seat.Rule.Visible = member is not null;
 
-        seat.SetPortrait(member?.Portrait);
+        seat.SetPortrait(member?.PortraitImage);
         seat.Family.Text = member?.Family ?? "";
         seat.Given.Text = member?.Given ?? "";
         seat.Club.Text = member is null ? "" : _draft!.Clubs[member.Club].Name;
@@ -485,7 +485,7 @@ public partial class RosterScreen
     private void PreviewRemovedMember(RoomSeat seat, bool hovered)
     {
         if (hovered)
-            seat.SetPortrait(seat.Removed!.Portrait);
+            seat.SetPortrait(new CardPortrait(seat.Removed!.Portrait));
 
         seat.RemovalMarker!.Visible = !hovered;
         seat.Portrait.Visible = seat.Family.Visible = seat.Given.Visible = hovered;
@@ -552,14 +552,14 @@ public partial class RosterScreen
         internal RankDisplay? Rank { get; set; }
         internal Label? Opinion { get; set; }
         internal TextureRect? Lover { get; set; }
-        private string? PortraitSource { get; set; }
+        private CardPortrait? PortraitSource { get; set; }
 
-        internal void SetPortrait(string? portrait)
+        internal void SetPortrait(CardPortrait? portrait)
         {
             if (PortraitSource == portrait)
                 return;
 
-            Portrait.Texture = portrait is null ? null : CharacterCardImages.PortraitTexture(portrait);
+            Portrait.Texture = portrait is null ? null : CharacterCardImages.PortraitTexture(portrait.Value);
             PortraitSource = portrait;
         }
     }

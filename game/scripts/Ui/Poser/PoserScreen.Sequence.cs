@@ -13,10 +13,12 @@ namespace AAReborn.Ui.Poser;
 public partial class PoserScreen
 {
     private static readonly SequenceChannel[] FaceChannels = [SequenceChannel.Eyes, SequenceChannel.Lips, SequenceChannel.Gaze, SequenceChannel.MouthExpression, SequenceChannel.EyeExpression, SequenceChannel.Brow, SequenceChannel.LeftEye, SequenceChannel.RightEye, SequenceChannel.HorizontalGaze, SequenceChannel.VerticalGaze, SequenceChannel.Blush, SequenceChannel.BlushLines, SequenceChannel.Tears, SequenceChannel.Shimmer];
+    private readonly List<int> _activePairs = [];
 
     private readonly Dictionary<string, VmdMotion> _bodySources = [];
     private readonly Dictionary<SequenceTrack, SequenceCurve> _curves = [];
     private readonly List<EncounterPair> _encounterPairs = [];
+    private readonly Dictionary<SequenceClip, List<int>> _encounterSlots = [];
     private readonly Dictionary<SequenceClip, PoserMotion> _motions = [];
     private readonly Dictionary<Guid, SequencePlayer> _players = [];
     private readonly Dictionary<SkySource, Sky?> _sequenceSkies = [];
@@ -27,6 +29,7 @@ public partial class PoserScreen
     private ulong[] _propBindings = [];
 
     private bool _sequenceAudio = true;
+    private bool _sequenceBound;
     private float _sequenceVolume = 1;
     private SceneEntry[] _shots = [];
     private PoserEnvironment? _skyBaseline;
@@ -58,11 +61,7 @@ public partial class PoserScreen
 
         _motions.Clear();
 
-        foreach (string path in _bodySources.Keys.ToArray())
-        {
-            if (!Sequence.Clips.Any(clip => clip.Source == path))
-                _bodySources.Remove(path);
-        }
+        var unusedBodies = new HashSet<string>(_bodySources.Keys);
 
         foreach (SequenceClip clip in Sequence.Clips)
         {
@@ -73,6 +72,8 @@ public partial class PoserScreen
             {
                 if (clip.Kind == SequenceSource.Vmd)
                 {
+                    unusedBodies.Remove(clip.Source);
+
                     if (!_bodySources.ContainsKey(clip.Source))
                         _bodySources.Add(clip.Source, PoserTrackAsset.LoadMotion(clip.Source).Motion!);
 
@@ -95,6 +96,9 @@ public partial class PoserScreen
                 Notice(error.Message);
             }
         }
+
+        foreach (string path in unusedBodies)
+            _bodySources.Remove(path);
 
         var unused = new HashSet<SkySource>(_sequenceSkies.Keys);
 
@@ -125,17 +129,50 @@ public partial class PoserScreen
         foreach (SkySource source in unused)
             _sequenceSkies.Remove(source);
 
-        foreach (IGrouping<SequenceTrack, SequenceKey> group in Sequence.Keys.GroupBy(static key => key.Track))
+        foreach (SequenceKey key in Sequence.Keys)
         {
-            if (group.Key.Channel.IsSky())
-            {
-                _curves[new SequenceTrack(Guid.Empty, group.Key.Channel)] = new SequenceCurve(group.ToArray());
+            SequenceTrack track = key.Track;
 
-                continue;
+            if (!_curves.TryGetValue(track, out SequenceCurve? curve))
+            {
+                curve = new SequenceCurve();
+                _curves.Add(track, curve);
+                _hasCuts |= track.Channel == SequenceChannel.Cut && Sequence.Roles[track.Role].Target != Guid.Empty;
             }
 
-            _curves.Add(group.Key, new SequenceCurve(group.ToArray()));
-            _hasCuts |= group.Key.Channel == SequenceChannel.Cut && Sequence.Roles[group.Key.Role].Target != Guid.Empty;
+            curve.Index++;
+        }
+
+        Dictionary<SequenceTrack, SequenceCurve>? skyTracks = null;
+
+        foreach ((SequenceTrack track, SequenceCurve curve) in _curves)
+        {
+            curve.Keys = new SequenceKey[curve.Index];
+            curve.Index = 0;
+
+            if (track.Channel.IsSky())
+            {
+                skyTracks ??= [];
+                skyTracks[new SequenceTrack(Guid.Empty, track.Channel)] = curve;
+            }
+        }
+
+        foreach (SequenceKey key in Sequence.Keys)
+        {
+            SequenceCurve curve = _curves[key.Track];
+            curve.Keys[curve.Index++] = key;
+        }
+
+        if (skyTracks is not null)
+        {
+            foreach (SequenceTrack track in _curves.Keys)
+            {
+                if (track.Channel.IsSky() && track != new SequenceTrack(Guid.Empty, track.Channel))
+                    _curves.Remove(track);
+            }
+
+            foreach ((SequenceTrack track, SequenceCurve curve) in skyTracks)
+                _curves[track] = curve;
         }
 
         _timelineKeys = new NativeSequence.Key[Sequence.Keys.Length];
@@ -162,8 +199,10 @@ public partial class PoserScreen
 
     private void BeginSequencePreview()
     {
-        if (_players.Count != 0 || Sequence.Roles.Count == 0)
+        if (_sequenceBound || Sequence.Roles.Count == 0)
             return;
+
+        _sequenceBound = true;
 
         foreach ((Guid id, SequenceRole role) in Sequence.Roles)
         {
@@ -174,18 +213,6 @@ public partial class PoserScreen
             entry.Player = player;
             _players.Add(id, player);
 
-            foreach (SequenceClip clip in Sequence.Clips)
-            {
-                if (clip.Role == id || clip.Partner == id)
-                    player.Clips.Add(clip);
-            }
-
-            foreach ((SequenceTrack track, SequenceCurve keys) in _curves)
-            {
-                if (track.Role == id && track.Channel is SequenceChannel.Pose or SequenceChannel.Joint)
-                    player.Layers.Add(new JointLayer(keys));
-            }
-
             foreach (SequenceChannel channel in FaceChannels)
             {
                 if (_curves.TryGetValue(new SequenceTrack(id, channel), out SequenceCurve? curve))
@@ -194,17 +221,45 @@ public partial class PoserScreen
 
             if (entry.Item.Kind is PoserItemKind.Light or PoserItemKind.Camera)
                 player.Optics = SceneCurves.Bind(this, id, entry.Item.Kind == PoserItemKind.Light ? LightChannels : LensChannels);
-
-            player.Layers.Sort(static (a, b) => a.Channel.CompareTo(b.Channel));
         }
 
         if (_players.Count == 0)
             return;
 
+        foreach ((SequenceTrack track, SequenceCurve curve) in _curves)
+        {
+            if (!_players.TryGetValue(track.Role, out SequencePlayer? rolePlayer))
+                continue;
+
+            if (track.Channel is SequenceChannel.Pose or SequenceChannel.Joint)
+                rolePlayer.Layers.Add(new JointLayer(curve));
+            else if (track == new SequenceTrack(track.Role, track.Channel))
+                rolePlayer.Channels[(int)track.Channel] = curve;
+        }
+
+        foreach (SequencePlayer player in _players.Values)
+            player.Layers.Sort(static (a, b) => a.Channel.CompareTo(b.Channel));
+
         foreach (SequenceClip clip in Sequence.Clips)
         {
-            if (clip.Kind == SequenceSource.Encounter)
-                _encounterPairs.Add(new EncounterPair(clip, _players.GetValueOrDefault(clip.Role), _players.GetValueOrDefault(clip.Partner)));
+            SequencePlayer? first = _players.GetValueOrDefault(clip.Role);
+            SequencePlayer? second = _players.GetValueOrDefault(clip.Partner);
+            first?.Clips.Add(clip);
+
+            if (second != first)
+                second?.Clips.Add(clip);
+
+            if (clip.Kind != SequenceSource.Encounter)
+                continue;
+
+            if (!_encounterSlots.TryGetValue(clip, out List<int>? slots))
+            {
+                slots = [];
+                _encounterSlots.Add(clip, slots);
+            }
+
+            slots.Add(_encounterPairs.Count);
+            _encounterPairs.Add(new EncounterPair(clip, first, second));
         }
 
         var cuts = new SortedDictionary<double, SceneEntry>();
@@ -271,6 +326,8 @@ public partial class PoserScreen
         if (player.Tracks.Length != player.Clips.Count)
             player.Tracks = new NativeSequence.MotionTrack[player.Clips.Count];
 
+        Dictionary<VmdMotion, MmdBodyMotion>? boundBodies = null;
+
         for (var i = 0; i < player.Clips.Count; i++)
         {
             SequenceClip clip = player.Clips[i];
@@ -279,9 +336,21 @@ public partial class PoserScreen
             try
             {
                 if (clip.Kind == SequenceSource.Vmd && entry.Visual is PoserCharacter character && _bodySources.TryGetValue(clip.Source, out VmdMotion? body))
-                    player.Bodies[clip] = BindBody(character.SequenceRig, new MmdTrackLookup(body));
+                {
+                    boundBodies ??= [];
+
+                    if (!boundBodies.TryGetValue(body, out MmdBodyMotion? binding))
+                    {
+                        binding = BindBody(character.SequenceRig, new MmdTrackLookup(body));
+                        boundBodies.Add(body, binding);
+                    }
+
+                    player.Bodies[clip] = binding;
+                }
                 else if (motion is not null)
+                {
                     player.Bindings[clip] = motion.Bind(entry.Visual);
+                }
             }
             catch (InvalidDataException error)
             {
@@ -318,7 +387,7 @@ public partial class PoserScreen
             SceneEntry entry = player.Entry;
 
             player.ReleasePoses();
-            entry.Player = null;
+
 
             if (!_byId.ContainsKey(entry.Item.Id))
                 continue;
@@ -327,13 +396,14 @@ public partial class PoserScreen
                 player.Bindings.GetValueOrDefault(previous)?.Restore();
 
             entry.PreviewSettings = null;
+            entry.PreviewOptics = null;
             entry.Pivot.Visible = !entry.Item.Hidden;
             entry.SequenceCollision = null;
             ApplyTransform(entry);
-            RebuildPropBranch(entry);
+
 
             if (entry.Visual is Light3D light)
-                ApplySequenceLight(light, entry.Item);
+                ApplySequenceLight(light, SampledOptics.From(entry.Item));
 
             if (player.Replaced)
             {
@@ -351,6 +421,29 @@ public partial class PoserScreen
             }
         }
 
+        if (_propsActive)
+            foreach (SequencePlayer player in _players.Values)
+            {
+                SceneEntry entry = player.Entry;
+
+                if (!_byId.ContainsKey(entry.Item.Id))
+                    continue;
+
+                SceneEntry? parent = _byId.GetValueOrDefault(entry.Item.ParentId);
+
+                while (parent is not null && parent.Player is null)
+                    parent = _byId.GetValueOrDefault(parent.Item.ParentId);
+
+                if (parent is null)
+                    RebuildPropBranch(entry);
+            }
+
+        foreach (SequencePlayer player in _players.Values)
+            player.Entry.Player = null;
+
+        _sequenceBound = false;
+        _encounterSlots.Clear();
+        _activePairs.Clear();
         _encounterPairs.Clear();
         _players.Clear();
         _shots = [];
@@ -389,9 +482,9 @@ public partial class PoserScreen
             bool enabled = player.Enabled;
 
             if (enabled)
-                SampleActor(id, player);
+                SampleActor(player);
 
-            bool collision = enabled && Sample(id, SequenceChannel.Collision)?.First.Amount != 0;
+            bool collision = enabled && At(player.Channels[(int)SequenceChannel.Collision])?.First.Amount != 0;
 
             if (entry.SequenceCollision != collision)
             {
@@ -437,11 +530,30 @@ public partial class PoserScreen
                 SampleOptics(player, entry);
 
             if (item.Kind == PoserItemKind.Character)
-                SampleActor(id, player);
+                SampleActor(player);
         }
 
-        foreach (EncounterPair pair in _encounterPairs)
-            SampleEncounter(pair);
+        if (_encounterPairs.Count != 0)
+        {
+            _activePairs.Clear();
+
+            foreach (SequencePlayer player in _players.Values)
+            {
+                if (player.Previous is { Kind: SequenceSource.Encounter } clip && _encounterSlots.TryGetValue(clip, out List<int>? slots))
+                    _activePairs.AddRange(slots);
+            }
+
+            _activePairs.Sort();
+            int previous = -1;
+
+            foreach (int slot in _activePairs)
+            {
+                if (slot != previous)
+                    SampleEncounter(_encounterPairs[slot]);
+
+                previous = slot;
+            }
+        }
 
         foreach (SequencePlayer player in _players.Values)
         {
@@ -457,10 +569,13 @@ public partial class PoserScreen
                 actor.SequenceRig.ResetSprings();
         }
 
-        RefreshPerformanceCamera();
+        if (_watchCamera && shot is not null && _performance?.AvoidObstructions != true)
+            PresentCameraFocusPoints();
+        else
+            RefreshPerformanceCamera();
 
         if (_watchCamera && shot is not null)
-            ApplyCameraLens(_performanceCamera, shot.PreviewSettings ?? shot.Item, shot.Pivot);
+            ApplyCameraLens(_performanceCamera, shot.Optics, shot.Pivot);
         else if (_watchCamera)
             RestoreCamera(_performanceCamera, CameraTrack is null ? _editor : null);
 
@@ -497,20 +612,20 @@ public partial class PoserScreen
             ApplySequenceVolume();
         }
 
-        if (_previewImage is not null)
-            UpdatePreview();
+        if ((seek || !_playing) && _previewImage is not null)
+            _previewPending = true;
     }
 
-    private void SampleActor(Guid id, SequencePlayer player)
+    private void SampleActor(SequencePlayer player)
     {
         SceneEntry entry = player.Entry;
         PoserItem item = entry.Item;
 
         if (entry.Visual is PoserCharacter character)
         {
-            PoserItem clothing = Sample(id, SequenceChannel.Clothing)?.First.Item ?? item;
-            WardrobeSlot outfit = Sample(id, SequenceChannel.Outfit)?.First.Item!.Outfit ?? clothing.Outfit;
-            ClothingPreviewState state = Sample(id, SequenceChannel.ClothingState)?.First.Item!.Clothing ?? clothing.Clothing;
+            PoserItem clothing = At(player.Channels[(int)SequenceChannel.Clothing])?.First.Item ?? item;
+            WardrobeSlot outfit = At(player.Channels[(int)SequenceChannel.Outfit])?.First.Item!.Outfit ?? clothing.Outfit;
+            ClothingPreviewState state = At(player.Channels[(int)SequenceChannel.ClothingState])?.First.Item!.Clothing ?? clothing.Clothing;
             PoserItem previous = entry.PreviewSettings ?? item;
 
             if (outfit != previous.Outfit || state != previous.Clothing)
@@ -534,7 +649,7 @@ public partial class PoserScreen
         if (player.Bound != entry.Visual || (entry.Visual is PoserCharacter current && (current.Rig.Handle != player.Rig || current.Rig.GetVersion() != player.Version)))
             BindSequencePlayer(player);
 
-        double time = Sample(id, SequenceChannel.Animation) is { First.Amount: 0 } frozen ? frozen.First.Time : Seconds;
+        double time = At(player.Channels[(int)SequenceChannel.Animation]) is { First.Amount: 0 } frozen ? frozen.First.Time : Seconds;
 
         var request = new NativeSequence.MotionRequest(time, Seconds, _frame >= _lastFrame ? 1 : 0, player.PreviousIndex)
         {
@@ -571,7 +686,7 @@ public partial class PoserScreen
         Span<NativeSequence.FaceOverride> overrides = stackalloc NativeSequence.FaceOverride[player.FaceCurves.Count + 1];
         var count = 0;
 
-        if (Sample(id, SequenceChannel.Face) is { } facial)
+        if (At(player.Channels[(int)SequenceChannel.Face]) is { } facial)
         {
             face = facial.First.Item!.Pose.Face;
             overrides[count++] = new NativeSequence.FaceOverride(SequenceChannel.Face, NativeSequence.FaceValue.From(face), NativeSequence.Features.From(facial.Last.Item!.Pose.Face), facial.Weight);
@@ -762,10 +877,10 @@ public partial class PoserScreen
         }
     }
 
-    private sealed class SequenceCurve(SequenceKey[] keys)
+    private sealed class SequenceCurve
     {
-        internal readonly SequenceKey[] Keys = keys;
         internal int Index;
+        internal SequenceKey[] Keys = [];
     }
 
     private readonly record struct SkySource(PoserSkyKind Kind, string Panorama, PoserCubeSources? Faces)
@@ -779,9 +894,10 @@ public partial class PoserScreen
     {
         internal readonly Dictionary<SequenceClip, PoserMotion.Binding> Bindings = [];
         internal readonly Dictionary<SequenceClip, MmdBodyMotion> Bodies = [];
+
+        internal readonly SequenceCurve?[] Channels = new SequenceCurve?[(int)SequenceChannel.MoonStrength + 1];
         internal readonly List<SequenceClip> Clips = [];
         internal readonly SceneEntry Entry = entry;
-
         internal readonly List<SequenceCurve> FaceCurves = [];
         internal readonly List<JointLayer> Layers = [];
         internal NativeSequence.Layer[] ActiveLayers = [];

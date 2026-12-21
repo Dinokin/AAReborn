@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
@@ -118,7 +119,7 @@ internal sealed partial class CampusSocialState
         int[] members = task.Participants.Prepend(task.Initiator).Distinct().Where(_actors.ContainsKey).ToArray();
         CampusRandom.Shuffle(members, draw);
         bool manualPlayer = !GameSession.EffectiveAutoPlayer;
-        var candidates = new List<GroupEncounterCandidate>();
+        var candidates = new Dictionary<int, List<GroupEncounterCandidate>>();
 
         foreach (int candidateInitiatorSeat in members)
         {
@@ -147,18 +148,22 @@ internal sealed partial class CampusSocialState
 
                 int pairRelationshipWeight = outgoing.Counts[1] + incoming.Counts[1] + GroupPairLoveRankMultiplier * (outgoing.Counts[0] + incoming.Counts[0]);
                 bool lover = _actors[candidateInitiatorSeat].HasLover(candidateRecipientSeat);
-                var candidate = new GroupEncounterCandidate(candidateInitiatorSeat, candidateRecipientSeat, pairRelationshipWeight, lover);
-                candidates.Add(candidate);
+                var candidate = new GroupEncounterCandidate(candidateInitiatorSeat, candidateRecipientSeat, lover);
+
+                if (!candidates.TryGetValue(pairRelationshipWeight, out List<GroupEncounterCandidate>? bucket))
+                    candidates.Add(pairRelationshipWeight, bucket = []);
+
+                bucket.Add(candidate);
             }
         }
 
         var pairs = new List<CampusEncounterRequest>();
         var assigned = new HashSet<int>();
 
-        foreach (IGrouping<int, GroupEncounterCandidate> ranking in candidates.GroupBy(pair => pair.RelationshipWeight).OrderByDescending(group => group.Key))
+        foreach (int weight in candidates.Keys.OrderDescending())
         {
-            GroupEncounterCandidate[] tied = ranking.ToArray();
-            CampusRandom.Shuffle(tied, draw);
+            Span<GroupEncounterCandidate> tied = CollectionsMarshal.AsSpan(candidates[weight]);
+            CampusRandom.ShuffleSpan(tied, draw);
             SortGroupEncounterTies(tied);
 
             foreach (GroupEncounterCandidate pair in tied)

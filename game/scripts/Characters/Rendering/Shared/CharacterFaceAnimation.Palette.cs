@@ -246,12 +246,14 @@ internal sealed partial class CharacterFaceAnimation
         motion.CopyTo(weights);
 
         fixed (int* slots = CollectionsMarshal.AsSpan(_paletteSlots))
-        fixed (float* eyeTimes = _eyeSamples, mouthTimes = _mouthSamples, samples = weights)
         {
-            fixed (NativeFace.PaletteBinding* bindings = CollectionsMarshal.AsSpan(_paletteBindings))
+            fixed (float* eyeTimes = _eyeSamples, mouthTimes = _mouthSamples, samples = weights)
             {
-                var input = new NativeFace.PhotoPalette((nint)eyeTimes, (nint)mouthTimes, new Vector3(face.LeftEye, face.RightEye, face.Mouth), channels, motion.Length);
-                NativeFace.Runtime->PhotoPaletteWeights(&input, new NativeFace.PaletteBatch((nint)bindings, (nint)slots, _paletteBindings.Count), samples);
+                fixed (NativeFace.PaletteBinding* bindings = CollectionsMarshal.AsSpan(_paletteBindings))
+                {
+                    var input = new NativeFace.PhotoPalette((nint)eyeTimes, (nint)mouthTimes, new Vector3(face.LeftEye, face.RightEye, face.Mouth), channels, motion.Length);
+                    NativeFace.Runtime->PhotoPaletteWeights(&input, new NativeFace.PaletteBatch((nint)bindings, (nint)slots, _paletteBindings.Count), samples);
+                }
             }
         }
     }
@@ -259,11 +261,13 @@ internal sealed partial class CharacterFaceAnimation
     internal unsafe void ApplyPalette(ReadOnlySpan<float> weights)
     {
         fixed (int* slots = CollectionsMarshal.AsSpan(_paletteSlots))
-        fixed (NativeFace.PaletteBinding* bindings = CollectionsMarshal.AsSpan(_paletteBindings))
         {
-            fixed (float* samples = weights)
+            fixed (NativeFace.PaletteBinding* bindings = CollectionsMarshal.AsSpan(_paletteBindings))
             {
-                NativeFace.Runtime->Palette(new NativeFace.PaletteBatch((nint)bindings, (nint)slots, _paletteBindings.Count), samples, weights.Length);
+                fixed (float* samples = weights)
+                {
+                    NativeFace.Runtime->Palette(new NativeFace.PaletteBatch((nint)bindings, (nint)slots, _paletteBindings.Count), samples, weights.Length);
+                }
             }
         }
     }

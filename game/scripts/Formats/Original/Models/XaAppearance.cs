@@ -173,7 +173,8 @@ internal static class XaAppearance
                 continue;
             }
 
-            var track = new Dictionary<int, BoneKey>();
+            const int initialKeyLimit = 4096;
+            var track = new Dictionary<int, BoneKey>(Math.Min(initialKeyLimit, keyCount));
 
             for (var keyIndex = 0; keyIndex < keyCount; keyIndex++)
             {
@@ -209,12 +210,8 @@ internal static class XaAppearance
     private static string ReadName(BinaryReader reader)
     {
         int nameByteCount = ReadNameLength(reader);
-        byte[] nameBytes = reader.ReadBytes(nameByteCount);
 
-        for (var i = 0; i < nameByteCount; i++)
-            nameBytes[i] ^= byte.MaxValue;
-
-        return Encoding.ASCII.GetString(nameBytes.AsSpan().TrimEnd((byte)0));
+        return BinaryFormat.ReadInvertedName(reader, nameByteCount, Encoding.ASCII);
     }
 
     private static int ReadNameLength(BinaryReader reader)

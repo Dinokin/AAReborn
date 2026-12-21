@@ -55,12 +55,17 @@ internal sealed partial class NpcPlanner
         PlanningInputs inputs = live with
         {
             Details = details,
-            Social = live.Social.CapturePlanningState(day),
-            Candidates = live.Candidates.ToArray(),
-            Subjects = live.Subjects?.ToArray()
+            Social = live.Social.CapturePlanningState(day)
         };
 
-        var preferences = new PlanningPreferences(AutoPlayer, PlanningFlags.Where(Setting).ToHashSet());
+        var preferences = new PlanningPreferences(AutoPlayer, []);
+
+        foreach (string flag in PlanningFlags)
+        {
+            if (Setting(flag))
+                preferences.Enabled.Add(flag);
+        }
+
         var draws = new PlanningDraws(draw);
         var copy = new NpcPlanner(this, day, preferences, draws.Next);
         copy.RestorePlanningRetry(live.Actor.Seat, _pendingRetries.TryGetValue(live.Actor.Seat, out byte retry) ? retry : null);
@@ -70,14 +75,24 @@ internal sealed partial class NpcPlanner
 
         return work;
 
-        Eligibility PrepareEligibility() => CaptureEligibility(live);
+        Eligibility PrepareEligibility(NpcCandidate[] targets, NpcCandidate[] available)
+        {
+            if (AutoPlayer != preferences.AutoPlayer || Setting("disable_npc_to_pc_action") != preferences.Enabled.Contains("disable_npc_to_pc_action") || Setting("disable_npc_to_npc_action") != preferences.Enabled.Contains("disable_npc_to_npc_action") || Setting("disable_auto_pc_action") != preferences.Enabled.Contains("disable_auto_pc_action"))
+            {
+                targets = OrdinaryTargets(live);
+                available = FilterPursuitTargets(targets);
+            }
+
+            return CaptureEligibility(live, targets, available);
+        }
 
         static RosterMember CaptureMember(KeyValuePair<int, RosterMember> entry)
         {
             RosterMember member = entry.Value;
 
-            return new RosterMember(member.Family, member.Given, member.Gender, member.Club, member.Portrait)
+            return new RosterMember(member.Family, member.Given, member.Gender, member.Club, "")
             {
+                PortraitImage = member.PortraitImage,
                 CharacterId = member.CharacterId
             };
         }
@@ -85,11 +100,13 @@ internal sealed partial class NpcPlanner
 
     internal static void ValidatePlanningReplay(PlanningCheckpoint checkpoint, Func<string, string, byte[]?> readMember)
     {
-        var planner = new NpcPlanner(UnexpectedDraw, readMember);
+        var tables = new Dictionary<string, OriginalPlannerTables.Table>(StringComparer.Ordinal);
+        var planner = new NpcPlanner(UnexpectedDraw, new OriginalPlannerTables(readMember, tables));
 
         try
         {
             planner.RestorePlanning(checkpoint, null, false);
+            checkpoint.ValidatedTables = tables;
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException)
         {
@@ -118,7 +135,7 @@ internal sealed partial class NpcPlanner
 
         return work;
 
-        Eligibility PrepareEligibility() => checkpoint.Progress.Eligibility;
+        Eligibility PrepareEligibility(NpcCandidate[] targets, NpcCandidate[] available) => checkpoint.Progress.Eligibility;
     }
 
     private void RestorePlanningRetry(int seat, byte? retry)
@@ -127,12 +144,10 @@ internal sealed partial class NpcPlanner
             _pendingRetries.Add(seat, initial);
     }
 
-    private Eligibility CaptureEligibility(PlanningInputs inputs)
+    private Eligibility CaptureEligibility(PlanningInputs inputs, NpcCandidate[] targets, NpcCandidate[] available)
     {
         NpcCandidate actor = inputs.Actor;
         var result = new Eligibility(CharacterAppearanceState.HasSkirt(inputs.Details.Roster[actor.Seat], schoolDay?.Outfit(actor.Seat) ?? 0));
-        NpcCandidate[] targets = OrdinaryTargets(inputs);
-        NpcCandidate[] available = FilterPursuitTargets(targets);
         uint subjects = 0;
 
         foreach (NpcCandidate subject in inputs.Subjects ?? inputs.Candidates)
@@ -202,6 +217,10 @@ internal sealed partial class NpcPlanner
     private sealed record TargetedAttempt(NpcCandidate[] Targets, IReadOnlyList<NpcCandidate> Subjects, int MoodAxis)
     {
         internal NpcCandidate[] TargetsWithoutPursuit { get; } = FilterPursuitTargets(Targets);
+        internal int RoomPeers { get; set; }
+        internal int[]? Roster { get; set; }
+        internal CoefficientRows? HistoryRows { get; set; }
+        internal NpcCandidate[]? Topics { get; set; }
         internal NpcCandidate[]? StalkTargets { get; set; }
     }
 
@@ -214,7 +233,10 @@ internal sealed partial class NpcPlanner
 
     internal sealed record PlanningProgress(int ScoreSteps, int[] Draws, byte? InitialRetry, Eligibility Eligibility);
 
-    internal sealed record PlanningCheckpoint(PlanningInputsCheckpoint Input, CampusPlanningSocialCheckpoint World, PlanningPreferences Preferences, PlanningProgress Progress);
+    internal sealed record PlanningCheckpoint(PlanningInputsCheckpoint Input, CampusPlanningSocialCheckpoint World, PlanningPreferences Preferences, PlanningProgress Progress)
+    {
+        internal Dictionary<string, OriginalPlannerTables.Table>? ValidatedTables { get; set; }
+    }
 
     internal sealed record Eligibility(bool ActorHasSkirt)
     {
@@ -269,12 +291,15 @@ internal sealed partial class NpcPlanner
         private readonly byte? _initialRetry;
         private readonly CampusSocialStatus _initialStatus;
         private readonly IEnumerator<Action> _steps;
+        private Dictionary<int, ChoiceWeight[]>? _actionWeights;
         private bool _aged;
-        private Func<Eligibility>? _prepareEligibility;
+        private Func<NpcCandidate[], NpcCandidate[], Eligibility>? _prepareEligibility;
         private HashSet<int>? _readMeetings;
+        private Dictionary<int, ChoiceWeight[]>? _recipientWeights;
         private int _scoreSteps;
+        private Dictionary<(int Action, int Recipient), ChoiceWeight[]>? _topicWeights;
 
-        internal PlanningWork(NpcPlanner copy, PlanningInputs inputs, Func<Eligibility> prepareEligibility, PlanningDraws draws)
+        internal PlanningWork(NpcPlanner copy, PlanningInputs inputs, Func<NpcCandidate[], NpcCandidate[], Eligibility> prepareEligibility, PlanningDraws draws)
         {
             _copy = copy;
             Inputs = inputs;
@@ -292,18 +317,18 @@ internal sealed partial class NpcPlanner
 
         internal Dictionary<int, ChoiceWeight[]> BranchWeights { get; } = [];
         internal bool? HasEligibleTriad { get; set; }
-        internal Dictionary<int, ChoiceWeight[]> ActionWeights { get; } = [];
-        internal Dictionary<int, ChoiceWeight[]> RecipientWeights { get; } = [];
-        internal Dictionary<(int Action, int Recipient), ChoiceWeight[]> TopicWeights { get; } = [];
+        internal Dictionary<int, ChoiceWeight[]> ActionWeights => _actionWeights ??= [];
+        internal Dictionary<int, ChoiceWeight[]> RecipientWeights => _recipientWeights ??= [];
+        internal Dictionary<(int Action, int Recipient), ChoiceWeight[]> TopicWeights => _topicWeights ??= [];
         internal int? RestoredMeeting { get; set; }
         internal bool Completed { get; private set; }
 
         internal NpcPlan? Result { get; set; }
 
-        internal void PrepareEligibility()
+        internal void PrepareEligibility(NpcCandidate[] targets, NpcCandidate[] available)
         {
             if (_prepareEligibility is { } prepare)
-                _copy._eligibility = prepare();
+                _copy._eligibility = prepare(targets, available);
 
             _prepareEligibility = null;
         }
@@ -419,10 +444,10 @@ internal sealed partial class NpcPlanner
             _aged = true;
             PassiveWeights = null;
             BranchWeights.Clear();
-            ActionWeights.Clear();
+            _actionWeights?.Clear();
             HasEligibleTriad = null;
-            RecipientWeights.Clear();
-            TopicWeights.Clear();
+            _recipientWeights?.Clear();
+            _topicWeights?.Clear();
         }
 
         internal void ReadMeeting(int recipient)

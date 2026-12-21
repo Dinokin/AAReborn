@@ -5,9 +5,9 @@ namespace AAReborn.Gameplay.Campus;
 
 // Static transcription of AA2Play.exe jsCAmbienceCtrl (00567490..00567D80).
 // The numeric flags deliberately retain native names where their full semantics are unconfirmed.
-internal sealed record CampusMusicOccupant(int Seat, int Room, int Mood, int PopularityTier, int AiState = CampusMusicRules.IdleAiState, int Action = (int)CampusAction.None, bool IsEncounterActive = false, int? FirstRelationshipKindToPlayer = null);
+internal readonly record struct CampusMusicOccupant(int Seat, int Room, int Mood, int PopularityTier, int AiState = CampusMusicRules.IdleAiState, int Action = (int)CampusAction.None, bool IsEncounterActive = false, int? FirstRelationshipKindToPlayer = null);
 
-internal sealed record CampusMusicSnapshot(int PlayerSeat, int PlayerRoom, bool PlayerFemale, IReadOnlyList<CampusMusicOccupant> Occupants)
+internal readonly record struct CampusMusicSnapshot(int PlayerSeat, int PlayerRoom, bool PlayerFemale, IReadOnlyList<CampusMusicOccupant> Occupants)
 {
     internal int PlayerAiState { get; init; }
 
@@ -47,7 +47,7 @@ internal enum CampusMusicReason
     RestartCurrent = 12
 }
 
-internal sealed record CampusMusicSelection(int Score, int Category, int TrackId, int? ImmediateTrack, bool SuppressEvaluation, CampusMusicReason Reason);
+internal readonly record struct CampusMusicSelection(int Score, int Category, int TrackId, int? ImmediateTrack, bool SuppressEvaluation, CampusMusicReason Reason);
 internal readonly record struct CampusMusicRequest(int TrackId, uint FadeMilliseconds);
 internal readonly record struct CampusMusicPlayback(int CurrentTrack, int PendingTrack, bool IsPlaying, bool TransitionPending);
 
@@ -93,7 +93,8 @@ internal static class CampusMusicRules
 
     internal static CampusMusicSelection Resolve(CampusMusicSnapshot snapshot)
     {
-        var scores = new int[MoodCount];
+        Span<int> scores = stackalloc int[MoodCount];
+        scores.Clear();
         var otherOccupantCount = 0;
         var fight = false;
         var roomHasActiveContest = false;

@@ -31,10 +31,12 @@ public partial class CampusScreen
         _autoPlayerControl = AutoPlayer;
         autonomy.SyncAutoPlayer(AutoPlayer);
         _population.SetAutoPlayerAvatar(_avatar);
-        SetMeta("auto_player", AutoPlayer);
 
         if (changed)
+        {
+            SetMeta("auto_player", _autoPlayerControl);
             RefreshHud();
+        }
     }
 
     private void RefreshModulePlayerAppearance(int seat)

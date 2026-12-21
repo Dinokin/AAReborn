@@ -175,6 +175,8 @@ public partial class PoserScreen
 
         ApplySkyLighting(settings, stageEnvironment, skyChanged);
         _environment = settings;
-        _previewPending = true;
+
+        if (!_playing || _skyBaseline is null)
+            _previewPending = true;
     }
 }

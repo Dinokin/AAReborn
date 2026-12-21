@@ -139,7 +139,9 @@ internal sealed record XlModel
                 throw new InvalidDataException("The AA2 lighting name exceeds the supported size.");
 
             var nameLength = (int)nameByteCount;
-            byte[] encoded = Take(nameLength).ToArray();
+            const int stackLimit = 256;
+            Span<byte> encoded = nameLength <= stackLimit ? stackalloc byte[nameLength] : new byte[nameLength];
+            Take(nameLength).CopyTo(encoded);
 
             for (var i = 0; i < encoded.Length; i++)
                 encoded[i] = (byte)~encoded[i];

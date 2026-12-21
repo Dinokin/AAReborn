@@ -1,3 +1,4 @@
+using System.Numerics;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions;
@@ -212,18 +213,7 @@ internal sealed partial class CampusSocialState
         if (scores[ContestPriorityScoreColumn] == top)
             return ContestPriorityScoreColumn;
 
-        int leader = -1;
-
-        for (var column = 0; column < ContestOrdinaryOutcomeCount; column++)
-        {
-            if (scores[column] != top)
-                continue;
-
-            if (leader >= 0)
-                return ContestFallbackResult;
-
-            leader = column;
-        }
+        int leader = UniqueContestLeader(scores, top);
 
         if (leader < 0)
             return ContestFallbackResult;
@@ -235,6 +225,24 @@ internal sealed partial class CampusSocialState
             2 => playerLover ? 1 : 0,
             _ => actor.HasTrait(PardonTraitIndex) ? 3 : 2
         };
+    }
+
+    private static int UniqueContestLeader<T>(ReadOnlySpan<T> scores, T top) where T : IEqualityOperators<T, T, bool>
+    {
+        int leader = -1;
+
+        for (var column = 0; column < ContestOrdinaryOutcomeCount; column++)
+        {
+            if (scores[column] != top)
+                continue;
+
+            if (leader >= 0)
+                return -1;
+
+            leader = column;
+        }
+
+        return leader;
     }
 
     private static int ContestPreferenceRow(bool firstLover, bool secondLover, int difference)

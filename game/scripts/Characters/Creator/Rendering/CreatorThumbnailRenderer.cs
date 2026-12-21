@@ -25,6 +25,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     private readonly Rid _viewport = RenderingServer.ViewportCreate();
     private readonly Action _waitForFrame;
     private PreviewBase? _base;
+    private CharacterLightingBinding? _lighting;
     private int _styleGender;
     private Dictionary<int, OriginalWardrobeCatalog.Style>? _styles;
 
@@ -55,8 +56,14 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             document.EmbeddedAssets = [embedded];
 
         RosterMember member = document.ToMember();
-        var lighting = CharacterLightingState.Load(0);
-        var binding = new CharacterLightingBinding(lighting, lighting);
+
+        if (_lighting is null)
+        {
+            var state = CharacterLightingState.Load(0);
+            _lighting = new CharacterLightingBinding(state, state);
+        }
+
+        CharacterLightingBinding binding = _lighting;
         CatalogThumbnailKind kind = request.RenderKind;
         PreviewBase preview = CatalogModel(request, member, binding);
         Node3D model = preview.Catalog.Model;
@@ -74,7 +81,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             camera = CreateCatalogCamera(model, kind);
             int shadowMapPixels = GameSettings.EnabledShadowMapSize;
             CharacterShadows? shadows = model.GetNodeOrNull<CharacterShadows>("CharacterShadows");
-            Vector3 direction = lighting.ShadowDirection;
+            Vector3 direction = binding.ShadowSource.ShadowDirection;
             shadows?.Attach(model, camera, direction, shadowMapPixels);
 
             RenderingServer.ViewportSetSize(_viewport, request.RenderSize.X, request.RenderSize.Y);

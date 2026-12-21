@@ -44,7 +44,7 @@ internal sealed partial class CharacterLighting : Node
         Binding.Actor.Changed += Refresh;
 
         if (Binding.ShadowSource != Binding.Actor)
-            Binding.ShadowSource.Changed += Refresh;
+            Binding.ShadowSource.Changed += RefreshShadow;
 
         Refresh();
     }
@@ -54,7 +54,24 @@ internal sealed partial class CharacterLighting : Node
         Binding.Actor.Changed -= Refresh;
 
         if (Binding.ShadowSource != Binding.Actor)
-            Binding.ShadowSource.Changed -= Refresh;
+            Binding.ShadowSource.Changed -= RefreshShadow;
+    }
+
+    private void RefreshShadow()
+    {
+        CollectMaterials(GetParent());
+        _visited.Clear();
+        Vector3 direction = ShadowDirection;
+        bool enabled = direction.LengthSquared() > MinimumShadowDirectionSquared && GameSettings.ShadowsEnabled;
+
+        foreach (ShaderMaterial material in _materials)
+        {
+            material.SetShaderParameter(NativeShadowDirection, direction);
+            material.SetShaderParameter(NativeShadowEnabled, enabled);
+            RefreshToonLighting(material);
+        }
+
+        _materials.Clear();
     }
 
     internal void Refresh()

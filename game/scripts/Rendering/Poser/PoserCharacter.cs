@@ -156,14 +156,7 @@ internal sealed partial class PoserCharacter : Node3D
         if (MotionRig is not null)
         {
             if (_applied?.Face != pose.Face)
-            {
-                _setFace(pose.Face.Expression with
-                {
-                    PhotoRightEye = pose.Face.RightEye
-                }, pose.Face.Tongue);
-
-                _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
-            }
+                ApplySequenceFace(pose.Face);
 
             _applied = pose;
 
@@ -204,22 +197,23 @@ internal sealed partial class PoserCharacter : Node3D
             _physics.Cloth?.Refit();
 
         if (_applied?.Face != pose.Face)
-            _setFace(pose.Face.Expression with
-            {
-                PhotoRightEye = pose.Face.RightEye
-            }, pose.Face.Tongue);
+            SelectFace(pose.Face);
 
         _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
         _applied = pose;
     }
 
-    internal void ApplySequenceFace(PhotoFaceSettings face)
+    private void SelectFace(PhotoFaceSettings face)
     {
         _setFace(face.Expression with
         {
             PhotoRightEye = face.RightEye
         }, face.Tongue);
+    }
 
+    internal void ApplySequenceFace(PhotoFaceSettings face)
+    {
+        SelectFace(face);
         _animateFace(face.LeftEye, face.Mouth, 0);
     }
 

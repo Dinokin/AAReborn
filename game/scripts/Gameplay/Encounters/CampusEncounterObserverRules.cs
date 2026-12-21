@@ -96,7 +96,7 @@ internal static class CampusEncounterObserverRules
 
     internal static int[] Evaluate(float[][] table, ReadOnlySpan<bool> rows)
     {
-        if (table.Length != TableRows || rows.Length != TableRows || table.Any(coefficientRow => coefficientRow.Length != Tokens.Length))
+        if (table.Length != TableRows || rows.Length != TableRows)
             throw new ArgumentException("Encounter observer coefficients must contain 136 rows and 12 columns.");
 
         var weights = new int[Tokens.Length];

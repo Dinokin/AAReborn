@@ -29,12 +29,15 @@ internal sealed record CampusMovementSources(Func<OriginalPersonalityCatalog> Re
 internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes routes, Func<int, IReadOnlyList<Transform3D>> spawnAnchors, CampusMovementSources movement)
 {
     private const float Spacing = 32;
+    private const int StackAnchorLimit = 256;
 
     // Public rooms from the Monday morning capture, with a classroom stop for the test.
     private static readonly int[] InitialPlacementRooms = [(int)CampusRoom.CampusRoute, (int)CampusRoom.BuildingEntrance, (int)CampusRoom.ClassroomFront, (int)CampusRoom.Classroom, (int)CampusRoom.CafeteriaFront, (int)CampusRoom.AthleticField];
     private readonly Dictionary<int, IReadOnlyList<Transform3D>> _anchors = [];
     private readonly Dictionary<int, CampusActorLocation> _locations = [];
     private readonly Dictionary<int, CampusActorMotion> _motions = [];
+
+    private readonly HashSet<string> _occupiedRoomPoints = new(StringComparer.Ordinal);
     private readonly Dictionary<int, CampusRoomPointReservation> _roomPoints = [];
     private Vector3? _preservedPlayerPosition;
     private List<ScheduledRoomChange>? _scheduledRoomChanges;
@@ -326,13 +329,28 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
     {
         // 558420 releases the previous point before 505F70 filters and shuffles the authored URO list.
         _roomPoints.Remove(seat);
-        var occupied = _roomPoints.Values.Where(reservation => reservation.Room == room).Select(reservation => reservation.Anchor).ToHashSet();
-        CampusRoomAnchor[] candidates = routes.WanderAnchors(room).Where(anchor => !occupied.Contains(anchor.Name)).ToArray();
+        _occupiedRoomPoints.Clear();
 
-        if (candidates.Length == 0)
+        foreach (CampusRoomPointReservation reservation in _roomPoints.Values)
+        {
+            if (reservation.Room == room)
+                _occupiedRoomPoints.Add(reservation.Anchor);
+        }
+
+        ReadOnlySpan<CampusRoomAnchor> anchors = routes.WanderAnchors(room);
+        Span<int> candidates = anchors.Length <= StackAnchorLimit ? stackalloc int[anchors.Length] : new int[anchors.Length];
+        var count = 0;
+
+        for (var index = 0; index < anchors.Length; index++)
+        {
+            if (!_occupiedRoomPoints.Contains(anchors[index].Name))
+                candidates[count++] = index;
+        }
+
+        if (count == 0)
             return null;
 
-        CampusRoomAnchor point = candidates[CampusRandom.FirstShuffledIndex(candidates.Length, draw)];
+        CampusRoomAnchor point = anchors[candidates[CampusRandom.FirstShuffledIndex(count, draw)]];
         _roomPoints.Add(seat, new CampusRoomPointReservation(room, point.Name));
 
         return point;
@@ -415,10 +433,17 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
         {
             // 505F70 removes occupied points and 5064E0 shuffles the remainder before choosing the first.
             // DEVIATION: original tracks authored point IDs; now compares walkable poses. Reason: the campus world stores positions and rooms.
-            Transform3D[] candidates = anchors.Where(anchor => !occupied.Contains(anchor.Origin)).ToArray();
+            Span<int> candidates = anchors.Count <= StackAnchorLimit ? stackalloc int[anchors.Count] : new int[anchors.Count];
+            var count = 0;
 
-            if (candidates.Length > 0)
-                return candidates[CampusRandom.FirstShuffledIndex(candidates.Length, draw)];
+            for (var index = 0; index < anchors.Count; index++)
+            {
+                if (!occupied.Contains(anchors[index].Origin))
+                    candidates[count++] = index;
+            }
+
+            if (count > 0)
+                return anchors[candidates[CampusRandom.FirstShuffledIndex(count, draw)]];
         }
 
         Transform3D best = anchors[0];
@@ -426,7 +451,10 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
         foreach (Transform3D anchor in anchors)
         {
-            float space = occupied.Count == 0 ? float.PositiveInfinity : occupied.Min(point => point.DistanceSquaredTo(anchor.Origin));
+            float space = float.PositiveInfinity;
+
+            foreach (Vector3 point in occupied)
+                space = Math.Min(space, point.DistanceSquaredTo(anchor.Origin));
 
             if (space <= bestSpace)
                 continue;

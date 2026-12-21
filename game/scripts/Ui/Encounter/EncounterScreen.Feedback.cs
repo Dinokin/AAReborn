@@ -33,16 +33,17 @@ public partial class EncounterScreen
     {
         _eyeOpenness = new EncounterEyeOpenness();
         byte[] voices = Assets.Instance.ReadMember("jg2p09_00_00", "H_Expression_Voice.lst")!;
-        Add(initiator, true);
-        Add(recipient, false);
+        var first = new EncounterExpressions(States(initiator), voices);
+        EncounterExpressions second = initiator.Gender == recipient.Gender ? first : new EncounterExpressions(States(recipient), []);
+        _encounterFaces.Add(new EncounterFace(true, first));
+        _encounterFaces.Add(new EncounterFace(false, second));
         RefreshEncounterFaces(EncounterExpressionState.Intro);
 
-        void Add(RosterMember member, bool isInitiator)
+        static byte[] States(RosterMember member)
         {
             string name = member.Gender == 1 ? "H_Expression_State.lst" : "H_Expression_Male.lst";
-            byte[] states = Assets.Instance.ReadMember("jg2p09_00_00", name)!;
-            var expressions = new EncounterExpressions(states, voices);
-            _encounterFaces.Add(new EncounterFace(isInitiator, expressions));
+
+            return Assets.Instance.ReadMember("jg2p09_00_00", name)!;
         }
     }
 
@@ -206,7 +207,7 @@ public partial class EncounterScreen
         if (_style is not { Category: < (int)EncounterStyleCategory.CaressClimax } style)
             return;
 
-        EncounterFace face = _encounterFaces.First(candidate => candidate.Initiator == speaker.Initiator);
+        EncounterFace face = _encounterFaces[speaker.Initiator ? 0 : 1];
         CampusEncounterSession.Participant self = face.Initiator ? Session.Initiator : Session.Recipient;
         bool primary = face.Initiator == Session.PlaybackRoles.InitiatorPrimary;
         RefreshEncounterEyeOpenness(face, EncounterExpressionState.Action, EncounterContactPain(style, primary, self), self.ExpressionActive);
@@ -216,7 +217,18 @@ public partial class EncounterScreen
     {
         foreach (EncounterFace face in _encounterFaces)
         {
-            EncounterSpeaker? speaker = _encounterSpeakers.FirstOrDefault(candidateSpeaker => candidateSpeaker.Initiator == face.Initiator);
+            EncounterSpeaker? speaker = null;
+
+            foreach (EncounterSpeaker candidate in _encounterSpeakers)
+            {
+                if (candidate.Initiator == face.Initiator)
+                {
+                    speaker = candidate;
+
+                    break;
+                }
+            }
+
             float mouth = 0;
             CharacterFaceExpression expression = face.State;
 
@@ -239,10 +251,8 @@ public partial class EncounterScreen
 
     private void SelectEncounterVoiceFace(EncounterSpeaker speaker, EncounterVoiceTable.Entry voice)
     {
-        EncounterFace? face = _encounterFaces.FirstOrDefault(candidateFace => candidateFace.Initiator == speaker.Initiator);
-
-        if (face is not null)
-            face.Voice = face.Expressions.SelectVoice(voice.Id);
+        if (_encounterFaces.Count != 0)
+            _encounterFaces[speaker.Initiator ? 0 : 1].Voice = _encounterFaces[0].Expressions.SelectVoice(voice.Id);
     }
 
     private void ApplyEncounterEffectVolumes()

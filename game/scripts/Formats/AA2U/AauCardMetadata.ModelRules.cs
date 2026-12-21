@@ -128,7 +128,7 @@ internal sealed partial class AauCardMetadata
         };
     }
 
-    internal static byte[] EditPairedModelTransform(byte[] card, int index, AauSrt transform, string counterpart)
+    internal static PairedTransformEdit EditPairedModelTransform(byte[] card, int index, AauSrt transform, string counterpart)
     {
         int preview = RosterCard.PreviewLength(card);
         ReadOnlyMemory<byte> metadata = RosterCard.AauChunkMemory(card, preview)[TagPrefixBytes..^TagBytes];
@@ -143,7 +143,7 @@ internal sealed partial class AauCardMetadata
         ModelRuleRow source = block.Rows[index];
 
         if (source.Rule.Transform == transform)
-            return card;
+            return new PairedTransformEdit(card, null);
 
         var occurrence = 0;
 
@@ -155,11 +155,16 @@ internal sealed partial class AauCardMetadata
 
         ModelRuleRow? opposite = null;
 
-        foreach (ModelRuleRow row in block.Rows)
+        int counterpartIndex = block.Rows.Count;
+
+        for (var rowIndex = 0; rowIndex < block.Rows.Count; rowIndex++)
         {
+            ModelRuleRow row = block.Rows[rowIndex];
+
             if (!Matches(row.Rule, counterpart))
                 continue;
 
+            counterpartIndex = rowIndex;
             opposite = row;
 
             if (occurrence-- == 0)
@@ -172,12 +177,14 @@ internal sealed partial class AauCardMetadata
         using var writer = new BinaryWriter(stream);
         writer.Write(metadata.Span[..block.End]);
 
+        AauModelRule mirroredRule = (opposite?.Rule ?? source.Rule) with
+        {
+            Frame = counterpart,
+            Transform = mirrored
+        };
+
         if (opposite is null)
-            WriteModelRule(writer, source.Rule with
-            {
-                Frame = counterpart,
-                Transform = mirrored
-            }, null, default);
+            WriteModelRule(writer, mirroredRule, null, default);
 
         writer.Write(metadata.Span[block.End..]);
 
@@ -195,7 +202,9 @@ internal sealed partial class AauCardMetadata
         stream.Position = source.Bytes.End - BoneTransformBytes;
         WriteTransform(writer, transform);
 
-        return ReplaceMetadata(card, preview, stream.GetBuffer().AsSpan(0, (int)stream.Length));
+        byte[] edited = ReplaceMetadata(card, preview, stream.GetBuffer().AsSpan(0, (int)stream.Length));
+
+        return new PairedTransformEdit(edited, new CounterpartChange(counterpartIndex, mirroredRule, opposite is null));
 
         bool Matches(AauModelRule rule, string frame) => rule.Kind == source.Rule.Kind && rule.Model == source.Rule.Model && rule.Frame == frame;
     }
@@ -310,6 +319,9 @@ internal sealed partial class AauCardMetadata
         WriteTransformVector(writer, transform.Rotation);
         WriteTransformVector(writer, transform.Translation);
     }
+
+    internal readonly record struct CounterpartChange(int Index, AauModelRule Rule, bool Inserted);
+    internal readonly record struct PairedTransformEdit(byte[] Card, CounterpartChange? Counterpart);
 
     private sealed record ModelRuleRow(AauModelRule Rule, TagRange Bytes, int ExtraWords = 0);
     internal readonly record struct ModelRuleEdit(byte[] Card, int Index);

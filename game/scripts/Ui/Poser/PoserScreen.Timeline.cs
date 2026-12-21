@@ -177,7 +177,7 @@ public partial class PoserScreen
 
     private void ResizeTracks()
     {
-        _marker.Position = new Vector2(TimelineX(Seconds), 0);
+        _marker.Position = new Vector2(TimelineX(Seconds, _lanes.Size.X), 0);
         _lanes.QueueRedraw();
     }
 
@@ -207,7 +207,7 @@ public partial class PoserScreen
         _lanes.QueueRedraw();
     }
 
-    private float TimelineX(double seconds) => NameWidth + (_lastFrame <= 0 ? 0 : (float)(seconds * VmdMotion.FramesPerSecond / _lastFrame) * (_lanes.Size.X - NameWidth - MarkerWidth));
+    private float TimelineX(double seconds, float width) => NameWidth + (_lastFrame <= 0 ? 0 : (float)(seconds * VmdMotion.FramesPerSecond / _lastFrame) * (width - NameWidth - MarkerWidth));
 
     private void SeekTrack(InputEvent input)
     {
@@ -257,12 +257,33 @@ public partial class PoserScreen
         float best = hitRadius;
         SequenceKey? closest = null;
 
-        foreach (SequenceKey key in Sequence.Keys)
+        float laneWidth = _lanes.Size.X;
+        var index = 0;
+        int end = Sequence.Keys.Length;
+
+        if (laneWidth > NameWidth + MarkerWidth && _lastFrame > 0)
+            while (index < end)
+            {
+                int middle = index + (end - index) / 2;
+
+                if (TimelineX(Sequence.Keys[middle].Time, laneWidth) < position.X - hitRadius)
+                    index = middle + 1;
+                else
+                    end = middle;
+            }
+
+        for (; index < Sequence.Keys.Length; index++)
         {
+            SequenceKey key = Sequence.Keys[index];
+            float x = TimelineX(key.Time, laneWidth);
+
+            if (laneWidth > NameWidth + MarkerWidth && x > position.X + hitRadius)
+                break;
+
             if (_rows[key.Track.Role] != lane)
                 continue;
 
-            float distance = Mathf.Abs(TimelineX(key.Time) - position.X);
+            float distance = Mathf.Abs(x - position.X);
 
             if (distance < best)
             {
@@ -284,6 +305,7 @@ public partial class PoserScreen
 
     private void DrawTracks()
     {
+        float laneWidth = _lanes.Size.X;
         Font font = _lanes.GetThemeDefaultFont();
         int fontSize = _lanes.GetThemeDefaultFontSize();
 
@@ -294,17 +316,17 @@ public partial class PoserScreen
             string name = role == null ? "Scene" : _byId.GetValueOrDefault(role.Target)?.Item.Name ?? role.Name;
             Color tint = role?.Target == Guid.Empty ? Colors.Gray : Colors.White;
             _lanes.DrawString(font, new Vector2(6, y + LaneHeight * .75f), name, HorizontalAlignment.Left, NameWidth - 10, fontSize, tint);
-            _lanes.DrawRect(new Rect2(NameWidth, y + 1, _lanes.Size.X - NameWidth, LaneHeight - 2), new Color("35363d"));
+            _lanes.DrawRect(new Rect2(NameWidth, y + 1, laneWidth - NameWidth, LaneHeight - 2), new Color("35363d"));
         }
 
         for (var index = 0; index < _assignments.Count; index++)
         {
             AssignmentRow row = _assignments[index];
             int y = (_rows.Count + index) * LaneHeight;
-            float start = TimelineX(row.Timing.Start);
-            float width = Mathf.Max(1, TimelineX(row.Timing.End) - start);
+            float start = TimelineX(row.Timing.Start, laneWidth);
+            float width = Mathf.Max(1, TimelineX(row.Timing.End, laneWidth) - start);
             _lanes.DrawString(font, new Vector2(6, y + LaneHeight * .75f), row.Name, HorizontalAlignment.Left, NameWidth - 10, fontSize);
-            _lanes.DrawRect(new Rect2(NameWidth, y + 1, _lanes.Size.X - NameWidth, LaneHeight - 2), new Color("35363d"));
+            _lanes.DrawRect(new Rect2(NameWidth, y + 1, laneWidth - NameWidth, LaneHeight - 2), new Color("35363d"));
             _lanes.DrawRect(new Rect2(start, y + 2, width, LaneHeight - 4), new Color("316879"));
 
             if (width > 32)
@@ -313,15 +335,20 @@ public partial class PoserScreen
 
         foreach (SequenceClip clip in Sequence.Clips)
         {
-            float start = TimelineX(clip.Start);
-            float width = Mathf.Max(1, TimelineX(clip.Start + clip.Length) - start);
-            string title = clip.Kind == SequenceSource.Encounter ? EncounterTitle(clip).Split('\n', 2)[0] : Path.GetFileName(clip.Source);
+            float start = TimelineX(clip.Start, laneWidth);
+            float width = Mathf.Max(1, TimelineX(clip.Start + clip.Length, laneWidth) - start);
+            var title = "";
 
-            if (_motions.TryGetValue(clip, out PoserMotion? motion) && motion.Takes.Length > 1)
-                title = motion.Takes[clip.Take];
+            if (width > 32)
+            {
+                title = clip.Kind == SequenceSource.Encounter ? EncounterTitle(clip).Split('\n', 2)[0] : Path.GetFileName(clip.Source);
 
-            if (clip.Repeat)
-                title = "↻ " + title;
+                if (_motions.TryGetValue(clip, out PoserMotion? motion) && motion.Takes.Length > 1)
+                    title = motion.Takes[clip.Take];
+
+                if (clip.Repeat)
+                    title = "↻ " + title;
+            }
 
             DrawClip(clip.Role);
 
@@ -342,10 +369,10 @@ public partial class PoserScreen
         var keyColor = new Color("ffd58c");
 
         foreach (SequenceKey key in Sequence.Keys)
-            _lanes.DrawCircle(new Vector2(TimelineX(key.Time), (_rows[key.Track.Role] + .5f) * LaneHeight), 3, keyColor);
+            _lanes.DrawCircle(new Vector2(TimelineX(key.Time, laneWidth), (_rows[key.Track.Role] + .5f) * LaneHeight), 3, keyColor);
 
         if (_selectedKey is { } selected && _rows.TryGetValue(selected.Track.Role, out int selectedRow))
-            _lanes.DrawCircle(new Vector2(TimelineX(selected.Time), (selectedRow + .5f) * LaneHeight), 5, Colors.White);
+            _lanes.DrawCircle(new Vector2(TimelineX(selected.Time, laneWidth), (selectedRow + .5f) * LaneHeight), 5, Colors.White);
     }
 
     private sealed record AssignmentRow(TrackSlot Slot, string Name, string File, AssignmentTiming Timing)

@@ -362,7 +362,7 @@ internal sealed partial class EncounterMotion
             if (!ending && role.ActiveLoop?.RestartAt(archive, member, motionSlot) is { } loaded)
                 return loaded;
 
-            if (Assets.Instance.ReadSharedMotion(archive, member) is not { } motionBytes)
+            if (Assets.Instance.ReadSharedMember(archive, member) is not { } motionBytes)
                 return null;
 
             var animation = new MotionFile(motionBytes, member);
@@ -1483,6 +1483,8 @@ internal sealed partial class EncounterMotion
     private readonly record struct BoundLayer(BoundTrack[] Tracks, Transform3D[] Fits)
     {
         internal static readonly BoundLayer Empty = new([], []);
+        internal bool AnimatesSkirt { get; init; }
+        internal bool AnimatesAnatomy { get; init; }
     }
 
     private readonly record struct Layer(nint Tracks, nint Keys, int Count, nint Fits = 0);
@@ -1822,6 +1824,8 @@ internal sealed partial class EncounterMotion
             List<Transform3D>? corrections = null;
             Span<FitRequest> requests = stagedRig is not null && Member.Gender == 1 ? stackalloc FitRequest[FitBatchSize] : [];
             var count = 0;
+            var animatesSkirt = false;
+            var animatesAnatomy = false;
 
             foreach (Track track in motion.Tracks)
             {
@@ -1848,6 +1852,8 @@ internal sealed partial class EncounterMotion
                 if (fitted)
                     (corrections ??= []).Add(fit);
 
+                animatesSkirt = animatesSkirt || track.Name.Contains("a01_J_SK_", StringComparison.Ordinal);
+                animatesAnatomy |= bone == _anatomyAttachment?.Bone;
                 bound.Add(new BoundTrack(track.Keys, bone, 0, fitted ? corrections!.Count : 0));
 
                 if (count == FitBatchSize)
@@ -1867,7 +1873,11 @@ internal sealed partial class EncounterMotion
                 throw new InvalidDataException(rigMismatchMessage);
             }
 
-            return new BoundLayer(bound.ToArray(), corrections?.ToArray() ?? []);
+            return new BoundLayer(bound.ToArray(), corrections?.ToArray() ?? [])
+            {
+                AnimatesSkirt = animatesSkirt,
+                AnimatesAnatomy = animatesAnatomy
+            };
         }
 
         internal unsafe void SetTracks(BoundLayer tracks, BoundLayer firstVariationTracks, BoundLayer secondVariationTracks, TrackTransition transition)
@@ -1894,36 +1904,11 @@ internal sealed partial class EncounterMotion
             BindMainTracks(tracks);
 
             if (Physics.Cloth is { } cloth)
-            {
-                var animatesSkirt = false;
-
-                foreach (ref readonly BoundTrack track in tracks.Tracks.AsSpan())
-                {
-                    if (!_rig.GetBoneName(track.Bone).Contains("a01_J_SK_", StringComparison.Ordinal))
-                        continue;
-
-                    animatesSkirt = true;
-
-                    break;
-                }
-
-                cloth.Authored = animatesSkirt;
-            }
+                cloth.Authored = tracks.AnimatesSkirt;
 
             _firstVariationTracks = firstVariationTracks;
             _secondVariationTracks = secondVariationTracks;
-            _anatomyFollowsPelvis = _anatomyAttachment is not null;
-
-            if (_anatomyAttachment is { } anatomy)
-                foreach (ref readonly BoundTrack track in tracks.Tracks.AsSpan())
-                {
-                    if (track.Bone != anatomy.Bone)
-                        continue;
-
-                    _anatomyFollowsPelvis = false;
-
-                    break;
-                }
+            _anatomyFollowsPelvis = _anatomyAttachment is not null && !tracks.AnimatesAnatomy;
 
             if (transition.Reset != PhysicsReset.Keep)
                 _pendingPhysicsReset = transition.Reset;
@@ -1982,42 +1967,44 @@ internal sealed partial class EncounterMotion
             PoseRequest request;
 
             fixed (Transform3D* mainFits = _tracks.Fits, firstFits = _firstVariationTracks.Fits, secondFits = _secondVariationTracks.Fits, outgoingFits = _fadingTracks.Fits)
-            fixed (BoundTrack* main = _tracks.Tracks, first = _firstVariationTracks.Tracks, second = _secondVariationTracks.Tracks, outgoing = _fadingTracks.Tracks)
             {
-                fixed (TransformKeyframe* mainKeys = motions.Main.Keys, firstKeys = motions.FirstVariation?.Keys, secondKeys = motions.SecondVariation?.Keys, outgoingKeys = _fadingMotion?.Keys)
+                fixed (BoundTrack* main = _tracks.Tracks, first = _firstVariationTracks.Tracks, second = _secondVariationTracks.Tracks, outgoing = _fadingTracks.Tracks)
                 {
-                    fixed (int* map = _outgoingByBone)
+                    fixed (TransformKeyframe* mainKeys = motions.Main.Keys, firstKeys = motions.FirstVariation?.Keys, secondKeys = motions.SecondVariation?.Keys, outgoingKeys = _fadingMotion?.Keys)
                     {
-                        fixed (NativeAnimation.HeadPiece* pieces = _attachments)
+                        fixed (int* map = _outgoingByBone)
                         {
-                            CharacterModel.EncounterAnatomyAttachment anatomy = _anatomyAttachment.GetValueOrDefault();
-
-                            request = new PoseRequest
+                            fixed (NativeAnimation.HeadPiece* pieces = _attachments)
                             {
-                                Rig = _rig.Handle,
-                                Timing = timing,
-                                Main = new Layer((nint)main, (nint)mainKeys, _tracks.Tracks.Length, (nint)mainFits),
-                                First = new Layer((nint)first, (nint)firstKeys, _firstVariationTracks.Tracks.Length, (nint)firstFits),
-                                Second = new Layer((nint)second, (nint)secondKeys, _secondVariationTracks.Tracks.Length, (nint)secondFits),
-                                Outgoing = new FadeSource((nint)outgoing, (nint)outgoingKeys, _fadeMatches, (nint)outgoingFits),
-                                OutgoingByBone = map,
-                                MapSize = _outgoingByBone.Length,
-                                Previous = _fadingMotion?.Window ?? default,
-                                FadeStart = _fadingFrame,
-                                FadeSeconds = _fadeSeconds,
-                                MouthOrigin = motions.Main.MouthMotionOrigin,
-                                Reset = resetPhysics ? 1 : 0,
-                                Neck = _neck,
-                                NeckInverse = _neckInverse,
-                                Anatomy = _anatomyFollowsPelvis ? anatomy.Bone : -1,
-                                Pelvis = anatomy.Pelvis,
-                                FromPelvis = anatomy.FromPelvis,
-                                Head = pieces,
-                                PieceCount = _attachments.Length
-                            };
+                                CharacterModel.EncounterAnatomyAttachment anatomy = _anatomyAttachment.GetValueOrDefault();
 
-                            if (Runtime->Apply(&request) == 0)
-                                throw new InvalidOperationException("Encounter animation rig is unavailable.");
+                                request = new PoseRequest
+                                {
+                                    Rig = _rig.Handle,
+                                    Timing = timing,
+                                    Main = new Layer((nint)main, (nint)mainKeys, _tracks.Tracks.Length, (nint)mainFits),
+                                    First = new Layer((nint)first, (nint)firstKeys, _firstVariationTracks.Tracks.Length, (nint)firstFits),
+                                    Second = new Layer((nint)second, (nint)secondKeys, _secondVariationTracks.Tracks.Length, (nint)secondFits),
+                                    Outgoing = new FadeSource((nint)outgoing, (nint)outgoingKeys, _fadeMatches, (nint)outgoingFits),
+                                    OutgoingByBone = map,
+                                    MapSize = _outgoingByBone.Length,
+                                    Previous = _fadingMotion?.Window ?? default,
+                                    FadeStart = _fadingFrame,
+                                    FadeSeconds = _fadeSeconds,
+                                    MouthOrigin = motions.Main.MouthMotionOrigin,
+                                    Reset = resetPhysics ? 1 : 0,
+                                    Neck = _neck,
+                                    NeckInverse = _neckInverse,
+                                    Anatomy = _anatomyFollowsPelvis ? anatomy.Bone : -1,
+                                    Pelvis = anatomy.Pelvis,
+                                    FromPelvis = anatomy.FromPelvis,
+                                    Head = pieces,
+                                    PieceCount = _attachments.Length
+                                };
+
+                                if (Runtime->Apply(&request) == 0)
+                                    throw new InvalidOperationException("Encounter animation rig is unavailable.");
+                            }
                         }
                     }
                 }

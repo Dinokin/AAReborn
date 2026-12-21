@@ -38,6 +38,9 @@ internal sealed partial class CampusSocialState
     private readonly HashSet<(int Seat, int Event)> _periodEventCompletions = [];
     private int[][]? _activityRelationships;
     private bool _activityRelationshipsLoaded;
+
+    // 57E960 passes [seat, low byte of popularity] records to the stable signed-byte sort at 584F30.
+    private uint? _bottomThree;
     private float[][]? _groupEncounterResponses;
     private bool _groupEncounterResponsesLoaded;
     private int[][]? _groupRelationships;
@@ -58,10 +61,43 @@ internal sealed partial class CampusSocialState
         return _periodEventCompletions.Contains(periodCompletionKey);
     }
 
-    // 57E960 passes [seat, low byte of popularity] records to the stable signed-byte sort at 584F30.
     internal bool IsIntroductionBottomThree(int seat)
     {
-        return _actors.Count >= IntroductionBottomCount && _actors.Keys.Order().OrderByDescending(candidateSeat => unchecked((sbyte)Popularity(candidateSeat))).TakeLast(IntroductionBottomCount).Contains(seat);
+        if (_actors.Count < IntroductionBottomCount || (uint)seat >= ClassData.SeatCount)
+            return false;
+
+        if (_bottomThree is not { } mask)
+        {
+            Span<int> seats = stackalloc int[_actors.Count];
+            Span<sbyte> scores = stackalloc sbyte[_actors.Count];
+            var count = 0;
+
+            foreach (int candidate in _actors.Keys)
+                seats[count++] = candidate;
+
+            seats.Sort();
+            mask = 0;
+
+            for (var index = 0; index < seats.Length; index++)
+                scores[index] = unchecked((sbyte)Popularity(seats[index]));
+
+            for (var rank = 0; rank < IntroductionBottomCount; rank++)
+            {
+                int lowest = -1;
+
+                for (var index = 0; index < seats.Length; index++)
+                {
+                    if ((mask & (1u << seats[index])) == 0 && (lowest < 0 || scores[index] <= scores[lowest]))
+                        lowest = index;
+                }
+
+                mask |= 1u << seats[lowest];
+            }
+
+            _bottomThree = mask;
+        }
+
+        return (mask & (1u << seat)) != 0;
     }
 
     partial void ClearGroupState()

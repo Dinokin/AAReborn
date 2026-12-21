@@ -121,26 +121,7 @@ internal sealed partial class CampusAutonomy
 
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
-        int initiatorSeatToFace = routine.Seat;
-        int initiatorRoom = actor.Room;
-        Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
-        _world.Move(initiatorSeatToFace, initiatorRoom, initiatorFacingPose);
-        int recipientRoom = partner.Room;
-        Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-        _world.Move(targetSeat, recipientRoom, recipientFacingPose);
-
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
-        {
-            Action = routine.Plan.Action,
-            Partner = targetSeat
-        });
-
-        _world.SetMotion(targetSeat, new CampusActorMotion(false)
-        {
-            Action = routine.Plan.Action,
-            Partner = routine.Seat
-        });
-
+        FacePublicPair(routine, targetSeat, actor, partner);
         _publicAffections[routine] = new PublicAffection(outcome, Clock);
         AdvancePublicAffectionVoice(routine);
 

@@ -12,7 +12,7 @@ internal sealed partial class NpcPlanner
 
     // 57B1E0 emits these flags once, before selecting an action column. Their
     // shipped coefficients being one does not make them action-specific rules.
-    private void EmitOrdinarySharedActionFlags(SortedSet<int> coefficientRows, int actionId, int actorSeat, int currentRoomId, CampusPeriod period, int effectiveMoodAxis, ClassData details, IReadOnlyList<NpcCandidate> population, CampusSocialState social)
+    private void EmitOrdinarySharedActionFlags(CoefficientRows coefficientRows, int actionId, int actorSeat, int currentRoomId, CampusPeriod period, int effectiveMoodAxis, ClassData details, IReadOnlyList<NpcCandidate> population, CampusSocialState social)
     {
         const int daysPerWeek = 7;
         const int firstOpinionOffset = 4;
@@ -53,7 +53,6 @@ internal sealed partial class NpcPlanner
         const int conversationContestCompetitorHistoryType = 23;
         int elapsedDays = details.CycleDay - 1;
         int week = Math.Max(elapsedDays, 0) / daysPerWeek;
-        EmitOrdinaryActionHistoryFlags(coefficientRows, actorSeat, currentRoomId, period, details, social);
         bool sundayDate = details.Weekday == DayOfWeek.Sunday && period == CampusPeriod.BeforeClass && details.Roster.Keys.Any(promisedDatePartnerSeat => social.HasDatePromise(actorSeat, promisedDatePartnerSeat));
         bool hasNoTogetherForeverOpinion = !details.Roster.Keys.Any(opinionTargetSeat => social.HasOpinionFlag(actorSeat, opinionTargetSeat, firstOpinionOffset));
 

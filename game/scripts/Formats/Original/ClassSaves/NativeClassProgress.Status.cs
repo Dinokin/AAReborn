@@ -206,8 +206,8 @@ internal static partial class NativeClassProgress
             return;
         }
 
-        IGrouping<int, ActionProgress>[] bySeat = actions.GroupBy(action => action.CounterpartSeat).ToArray();
-        writer.Write(bySeat.Length);
+        ILookup<int, ActionProgress> bySeat = actions.ToLookup(static action => action.CounterpartSeat);
+        writer.Write(bySeat.Count);
 
         foreach (IGrouping<int, ActionProgress> seat in bySeat)
         {

@@ -35,7 +35,7 @@ internal static class EncounterProps
         {
             Texture2D? secondary = native.SecondaryLayer is { } layer ? geometry.ReadTexture(layer.Name).Texture : null;
 
-            return EncounterPropMaterial.Create(frame, surface, native, texture, lighting, secondary);
+            return EncounterPropMaterial.Create(frame, surface, native, texture, null, secondary);
         }
     }
 

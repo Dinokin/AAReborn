@@ -114,6 +114,7 @@ internal sealed partial class CampusAutonomy
         {
             CampusAiActivity previousRecipientActivity = ReadAiActivity(request.RecipientSeat);
             var contact = new PublicContact(routine, request.RecipientSeat, previousRecipientActivity);
+            _contactsChanged = true;
             _publicContacts[routine] = contact;
 
             if (approach.Recipient is { } recipient)
@@ -191,6 +192,7 @@ internal sealed partial class CampusAutonomy
         foreach (GroupEncounterApproach approach in _groupEncounterApproaches.Values.ToArray())
         {
             PlayerGroupEncounterApproachCancelled?.Invoke(approach.Request);
+            _contactsChanged = true;
             _publicContacts.Remove(approach.Initiator);
             RemoveGroupEncounterApproachRoutine(approach.Initiator);
 

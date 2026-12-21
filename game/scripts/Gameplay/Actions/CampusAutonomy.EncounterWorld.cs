@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions.Dialogue;
@@ -367,7 +368,13 @@ internal sealed partial class CampusAutonomy
         if (elapsed < EncounterObservationDelaySeconds)
             return false;
 
-        List<CampusEncounterRequest>? requests = _npcEncounters.Count == 0 ? null : _npcEncounters.Values.Select(static encounter => encounter.Session.Request).ToList();
+        EncounterSnapshot snapshot = default;
+        Span<CampusEncounterRequest> requests = _npcEncounters.Count <= GameSession.SeatCount ? snapshot : new CampusEncounterRequest[_npcEncounters.Count + 1];
+        var requestCount = 0;
+
+        foreach (NpcEncounterState encounter in _npcEncounters.Values)
+            requests[requestCount++] = encounter.Session.Request;
+
         CampusEncounterRequest? manual = _observedEncounter;
         Func<bool>? manualGate = EncounterObservationAllowed;
         bool calledManualGate = manual is not null && manualGate is not null;
@@ -375,17 +382,17 @@ internal sealed partial class CampusAutonomy
         if (manual is not null && manualGate?.Invoke() == false)
             manual = null;
 
-        if (requests is null)
+        if (requestCount == 0)
             return manual is not null && CanObserveEncounterRequest(observerLocation, manual) && !RemembersEncounterPair(manual) && PlanVisiblePair(manual, calledManualGate || manual.Includes(_class.PlayerSeat));
 
         if (manual is not null)
-            requests.Add(manual);
+            requests[requestCount++] = manual;
 
         // Injected draws and player lookups can change the scene after a pair was filtered.
         bool revalidateSelection = _callbacks.Draw is not null || calledManualGate;
         var eligibleCount = 0;
 
-        for (var index = 0; index < requests.Count; index++)
+        for (var index = 0; index < requestCount; index++)
         {
             CampusEncounterRequest request = requests[index];
             revalidateSelection |= request.Includes(_class.PlayerSeat);
@@ -397,7 +404,8 @@ internal sealed partial class CampusAutonomy
         if (eligibleCount == 0)
             return false;
 
-        var used = new bool[eligibleCount];
+        Span<bool> used = eligibleCount <= GameSession.SeatCount + 1 ? stackalloc bool[eligibleCount] : new bool[eligibleCount];
+        used.Clear();
 
         for (var attempt = 0; attempt < eligibleCount; attempt++)
         {
@@ -716,6 +724,12 @@ internal sealed partial class CampusAutonomy
         EncounterInterruptionRequested?.Invoke(_activeEncounterInterruption);
 
         return true;
+    }
+
+    [InlineArray(GameSession.SeatCount + 1)]
+    private struct EncounterSnapshot
+    {
+        private CampusEncounterRequest _first;
     }
 
     private readonly record struct EncounterObserverApproach(CampusAction Action, CampusLowTalk.PublicVoiceCue Cue);

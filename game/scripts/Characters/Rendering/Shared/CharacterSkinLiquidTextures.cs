@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
@@ -12,7 +13,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     private const string TextureArchive = "jg2e03_00_00";
     private const int RgbaBytes = 4;
     private readonly List<Binding> _bindings = [];
-    private readonly Dictionary<string, Image> _layers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Layer> _layers = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Name, int Width, int Height), byte[]> _scaledLayers = [];
     private CardModelOverrides? _overrides;
     private bool _pending;
@@ -49,18 +50,6 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             Flush();
     }
 
-    public override void _Notification(int what)
-    {
-        if (what != NotificationPredelete)
-            return;
-
-        foreach (Binding binding in _bindings)
-            binding.Base.Dispose();
-
-        foreach (Image layer in _layers.Values)
-            layer.Dispose();
-    }
-
     internal ImageTexture Texture(string part, ImageTexture sourceTexture, Treatment treatment)
     {
         switch (part)
@@ -79,13 +68,14 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         if (existing is not null)
             return existing.Target;
 
-        Image image = sourceTexture.GetImage();
+        using Image image = sourceTexture.GetImage();
         image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
-        using Image composed = Compose(image, part, treatment);
+        var original = new Layer(image.GetSize(), image.GetData());
+        using Image composed = Compose(original, part, treatment);
         var composedTexture = ImageTexture.CreateFromImage(composed);
         composedTexture.ResourceName = sourceTexture.ResourceName;
-        var binding = new Binding(part, sourceTexture, image, composedTexture, treatment);
+        var binding = new Binding(part, sourceTexture, original, composedTexture, treatment);
         _bindings.Add(binding);
 
         return composedTexture;
@@ -131,11 +121,27 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         }
     }
 
-    private Image Compose(Image original, string part, Treatment treatment)
+    private Image Compose(Layer original, string part, Treatment treatment)
     {
-        int width = original.GetWidth();
-        int height = original.GetHeight();
-        byte[] pixels = original.GetData();
+        byte[] scratch = ArrayPool<byte>.Shared.Rent(original.Pixels.Length);
+
+        try
+        {
+            Span<byte> pixels = scratch.AsSpan(0, original.Pixels.Length);
+            original.Pixels.CopyTo(pixels);
+
+            return Compose(original.Size, pixels, part, treatment);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(scratch);
+        }
+    }
+
+    private Image Compose(Vector2I size, Span<byte> pixels, string part, Treatment treatment)
+    {
+        int width = size.X;
+        int height = size.Y;
 
         switch (part)
         {
@@ -174,7 +180,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         return composedImage;
     }
 
-    private void Blend(byte[] pixels, int width, int height, TextureFamily familyIndex, byte tier, int atlasSize, Treatment treatment, bool detail)
+    private void Blend(Span<byte> pixels, int width, int height, TextureFamily familyIndex, byte tier, int atlasSize, Treatment treatment, bool detail)
     {
         if (tier == 0)
             return;
@@ -186,7 +192,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
 
         string name = family.Name.Replace("%02d", tier.ToString("D2", CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
-        if (!_layers.TryGetValue(name, out Image? overlayImage))
+        if (!_layers.TryGetValue(name, out Layer? originalLayer))
         {
             AssetFile? file;
 
@@ -200,13 +206,15 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                 file = _overrides.ReadArchive(TextureArchive, name);
             }
 
-            overlayImage = file is null ? null : CharacterTextureFormat.DecodeImage(file);
+            using Image? overlayImage = file is null ? null : CharacterTextureFormat.DecodeImage(file);
 
             if (overlayImage is null)
                 throw new InvalidDataException("An original skin liquid texture could not be decoded.");
 
+            overlayImage.ClearMipmaps();
             overlayImage.Convert(Image.Format.Rgba8);
-            _layers.Add(name, overlayImage);
+            originalLayer = new Layer(overlayImage.GetSize(), overlayImage.GetData());
+            _layers.Add(name, originalLayer);
         }
 
         int targetWidth = family.Width * width / atlasSize;
@@ -217,13 +225,13 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
 
         if (!_scaledLayers.TryGetValue(geometry, out byte[]? overlay))
         {
-            if (targetWidth == overlayImage.GetWidth() && targetHeight == overlayImage.GetHeight())
+            if (targetWidth == originalLayer.Size.X && targetHeight == originalLayer.Size.Y)
             {
-                overlay = overlayImage.GetData();
+                overlay = originalLayer.Pixels;
             }
             else
             {
-                using var layer = (Image)overlayImage.Duplicate();
+                using var layer = Image.CreateFromData(originalLayer.Size.X, originalLayer.Size.Y, false, Image.Format.Rgba8, originalLayer.Pixels);
                 layer.Resize(targetWidth, targetHeight);
                 overlay = layer.GetData();
             }
@@ -271,7 +279,9 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
 
     internal readonly record struct Treatment(Color Skin, Color Shadow, float Opacity);
 
-    private sealed record Binding(string Part, ImageTexture SourceTexture, Image Base, ImageTexture Target, Treatment Treatment)
+    private sealed record Layer(Vector2I Size, byte[] Pixels);
+
+    private sealed record Binding(string Part, ImageTexture SourceTexture, Layer Base, ImageTexture Target, Treatment Treatment)
     {
         internal bool Dirty;
     }

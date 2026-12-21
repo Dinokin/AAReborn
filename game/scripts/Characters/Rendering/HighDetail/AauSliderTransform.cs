@@ -31,7 +31,7 @@ internal sealed class AauSliderTransform(Transform3D transform)
 
     internal static AauSliderTransform? ForFrame(XxFrame frame) => FrameBindings.TryGetValue(frame, out AauSliderTransform? slider) ? slider : null;
 
-    internal static AauSliderTransform? ForBone(XxBone[] bones, string name) => BoneBindings.TryGetValue(bones, out Dictionary<string, AauSliderTransform>? sliders) ? sliders.GetValueOrDefault(name) : null;
+    internal static Dictionary<string, AauSliderTransform>? ForBones(XxBone[] bones) => BoneBindings.TryGetValue(bones, out Dictionary<string, AauSliderTransform>? sliders) ? sliders : null;
 
     internal void AddFrame(CharacterSkeleton skeleton, int bone, Transform3D origin)
     {

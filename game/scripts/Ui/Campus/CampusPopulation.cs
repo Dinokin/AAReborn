@@ -14,7 +14,7 @@ internal readonly record struct CampusAnimationPresentation(CampusAvatar? Player
 public partial class CampusPopulation : Node3D
 {
     internal const int RosterAnimationPriority = 1;
-    private readonly CampusAvatar[] _animated = new CampusAvatar[GameSession.SeatCount];
+    private readonly CampusAvatar?[] _animationSeats = new CampusAvatar?[GameSession.SeatCount];
     private readonly Dictionary<int, AvatarRequest> _avatarRequests = [];
     private readonly Dictionary<int, CampusAvatar?> _avatars = [];
     private readonly CampusMotion.FrameRequest[] _frames = new CampusMotion.FrameRequest[GameSession.SeatCount];
@@ -46,6 +46,7 @@ public partial class CampusPopulation : Node3D
 
     internal void RemoveAvatar(int actorSeat)
     {
+        _animationSeats[actorSeat] = null;
         _standingPhases.Remove(actorSeat);
 
         if (_avatars.Remove(actorSeat, out CampusAvatar? avatar))
@@ -84,7 +85,7 @@ public partial class CampusPopulation : Node3D
             if (!_avatars.TryGetValue(seat, out CampusAvatar? avatar))
             {
                 avatar = BuildAvatar(seat);
-                _avatars.Add(seat, avatar);
+                RegisterAvatar(seat, avatar);
                 SyncAvatar(seat);
             }
 
@@ -120,24 +121,17 @@ public partial class CampusPopulation : Node3D
             if (AnimationAvatar(seat, presentation.PlayerAvatar) is not { } avatar)
                 continue;
 
-            _animated[count] = avatar;
             _frames[count++] = avatar.PrepareBodyMotion();
         }
 
-        try
-        {
-            CampusMotion.Submit(_frames.AsSpan(0, count), elapsedMilliseconds);
-        }
-        finally
-        {
-            // Retain the owners of the pinned clock, clips and KYS state through submission.
-            Array.Clear(_animated, 0, count);
-        }
+        CampusMotion.Submit(_frames.AsSpan(0, count), elapsedMilliseconds);
+        GC.KeepAlive(presentation.PlayerAvatar);
+        GC.KeepAlive(this);
     }
 
     private CampusAvatar? AnimationAvatar(int seat, CampusAvatar? playerAvatar)
     {
-        CampusAvatar? avatar = seat == _details.PlayerSeat ? playerAvatar : _avatars.GetValueOrDefault(seat);
+        CampusAvatar? avatar = seat == _details.PlayerSeat ? playerAvatar : _animationSeats[seat];
 
         return avatar is { InTree: true } ? avatar : null;
     }
@@ -162,6 +156,7 @@ public partial class CampusPopulation : Node3D
         }
 
         _avatars.Clear();
+        Array.Clear(_animationSeats);
         _avatarRequests.Clear();
         _standingPhases.Clear();
     }
@@ -225,6 +220,7 @@ public partial class CampusPopulation : Node3D
             _standingPhases[actorSeat] = avatar.StandingPhaseDegrees;
             avatar.QueueFree();
             _avatars.Remove(actorSeat);
+            _animationSeats[actorSeat] = null;
         }
 
         SyncAvatar(actorSeat);
@@ -243,6 +239,9 @@ public partial class CampusPopulation : Node3D
     internal bool PrepareNextAvatar(CampusAssetWorker worker, int? roomId = null)
     {
         int playerSeat = _details.PlayerSeat;
+
+        if (_avatars.Count == _details.Roster.Count - 1 && !_avatars.ContainsKey(playerSeat))
+            return false;
 
         foreach ((int seat, CampusActorLocation location) in _world.Locations)
         {
@@ -297,7 +296,7 @@ public partial class CampusPopulation : Node3D
         if (BuildAvatar(seat, prepared) is { } avatar)
         {
             _avatarRequests.Remove(seat);
-            _avatars.Add(seat, avatar);
+            RegisterAvatar(seat, avatar);
             SyncAvatar(seat);
         }
     }
@@ -324,6 +323,12 @@ public partial class CampusPopulation : Node3D
         CampusAvatar? avatar = actorSeat == _details.PlayerSeat ? _autoPlayerAvatar : _avatars.GetValueOrDefault(actorSeat);
 
         return avatar?.GestureDuration(gesture) ?? CampusAvatar.ReadGestureDuration(_details.Roster[actorSeat], gesture);
+    }
+
+    private void RegisterAvatar(int seat, CampusAvatar? avatar)
+    {
+        _avatars.Add(seat, avatar);
+        _animationSeats[seat] = avatar;
     }
 
     private void SyncAvatar(int actorSeat)
@@ -355,7 +360,7 @@ public partial class CampusPopulation : Node3D
 
             _avatarRequests.Remove(actorSeat);
             avatar = BuildAvatar(actorSeat);
-            _avatars.Add(actorSeat, avatar);
+            RegisterAvatar(actorSeat, avatar);
         }
 
         if (avatar is null)

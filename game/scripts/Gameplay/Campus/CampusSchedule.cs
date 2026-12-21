@@ -96,10 +96,14 @@ internal static class CampusSchedule
         return context.Period == CampusPeriod.BeforeClass && context.Details.Roster.Keys.Any(datePartnerSeat => social.HasDatePromise(actorSeat, datePartnerSeat)) && SundayLottery(SundayDateArrivalChance, draw);
     }
 
-    private static bool SundayLottery(int chance, Func<int> draw)
+    internal static bool SundayLottery(int chance, Func<int> draw)
     {
-        bool[] tickets = Enumerable.Range(0, SundayArrivalLotteryTickets).Select(ticketIndex => ticketIndex < chance).ToArray();
-        CampusRandom.Shuffle(tickets, draw);
+        Span<bool> tickets = stackalloc bool[SundayArrivalLotteryTickets];
+
+        for (var index = 0; index < tickets.Length; index++)
+            tickets[index] = index < chance;
+
+        CampusRandom.ShuffleSpan(tickets, draw);
 
         int ticket = draw() % SundayArrivalLotteryTickets;
 

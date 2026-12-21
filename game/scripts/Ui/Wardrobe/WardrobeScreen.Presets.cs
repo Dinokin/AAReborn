@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using AAReborn.Characters.Appearance;
+using AAReborn.Content.Original;
 using AAReborn.Formats.AA2U;
 using AAReborn.Storage.Presets;
 using Godot;
@@ -348,6 +349,21 @@ public partial class WardrobeScreen
             return;
         }
 
+        ShowPresets(presets);
+    }
+
+    internal static WardrobeOutfit? ReadCompatiblePreset(string file, int gender, List<OriginalWardrobeCatalog.Style> styles)
+    {
+        WardrobeOutfit? outfit = ClothingPresetFile.Read(file, (byte)gender);
+
+        if (outfit is null || !styles.Exists(style => style.Id == outfit.Style))
+            return null;
+
+        return WardrobePatterns.MatchAvailablePatterns(outfit.ApplyPresetCompatibility(gender));
+    }
+
+    private void ShowPresets(List<ClothingPresetFile.Preset> presets)
+    {
         if (presets.Count == 0)
         {
             Message(W("empty", "No saved presets for this character."));
@@ -361,17 +377,12 @@ public partial class WardrobeScreen
         Button delete = Command(panel, "Delete", W("delete", "Delete"), new Rect2(246, panel.Size.Y - 54, 106, ChoiceHeight));
         sort.ToggleMode = true;
         delete.ToggleMode = true;
+        var rows = new Dictionary<string, Button>(presets.Count, StringComparer.Ordinal);
         sort.Pressed += Populate;
         Populate();
 
         void Populate()
         {
-            foreach (Node child in list.GetChildren())
-            {
-                list.RemoveChild(child);
-                child.QueueFree();
-            }
-
             sort.Text = sort.ButtonPressed ? W("name", "Name") : W("date", "Date");
 
             if (sort.ButtonPressed)
@@ -379,9 +390,20 @@ public partial class WardrobeScreen
             else
                 presets.Sort(static (left, right) => right.ModifiedAt.CompareTo(left.ModifiedAt));
 
-            foreach (ClothingPresetFile.Preset preset in presets)
+            for (var index = 0; index < presets.Count; index++)
             {
-                ListButton(list, $"{preset.Name}    {preset.ModifiedAt:d}", false).Pressed += Select;
+                ClothingPresetFile.Preset preset = presets[index];
+
+                if (rows.TryGetValue(preset.FileName, out Button? row))
+                {
+                    list.MoveChild(row, index);
+
+                    continue;
+                }
+
+                row = ListButton(list, $"{preset.Name}    {preset.ModifiedAt:d}", false);
+                rows.Add(preset.FileName, row);
+                row.Pressed += Select;
 
                 void Select()
                 {
@@ -395,7 +417,8 @@ public partial class WardrobeScreen
                         try
                         {
                             ClothingPresetFile.Delete(preset.FileName);
-                            OpenPresetLoad();
+                            presets.Remove(preset);
+                            ShowPresets(presets);
                         }
                         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                         {
@@ -407,16 +430,16 @@ public partial class WardrobeScreen
                     {
                         try
                         {
-                            WardrobeOutfit? outfit = ClothingPresetFile.Read(preset.FileName, (byte)_gender);
+                            WardrobeOutfit? outfit = ReadCompatiblePreset(preset.FileName, _gender, _catalog);
 
-                            if (outfit is null || !_catalog.Exists(style => style.Id == outfit.Style))
+                            if (outfit is null)
                             {
                                 Message(W("unavailable", "This outfit is unavailable."));
 
                                 return;
                             }
 
-                            CurrentOutfit = WardrobePatterns.MatchAvailablePatterns(outfit.ApplyPresetCompatibility(_gender));
+                            CurrentOutfit = outfit;
                             Dismiss();
                             RefreshOutfit();
                             PresetCue?.Invoke(MenuSound.Confirm);

@@ -114,7 +114,7 @@ internal sealed partial class CampusAutonomy
 
     private Vector3[] ApproachPath(int room, Vector3 startPosition, Vector3 targetPosition, float clearance)
     {
-        Vector3[] points = _world.Routes.PathToClassmate(room, startPosition, targetPosition).ToArray();
+        Vector3[] points = _world.Routes.PathToClassmate(room, startPosition, targetPosition);
 
         if (points.Length == 0)
             return points;
@@ -196,15 +196,20 @@ internal sealed partial class CampusAutonomy
         routine.Stage = nextStage;
         routine.MotionAdvanced = false;
 
-        foreach (Vector3 point in points)
-            routine.Points.Enqueue(point);
+        Vector3 origin = publishMovement ? _world.Location(routine.Seat).GetValueOrDefault().Pose.Origin : default;
+        var moving = false;
+
+        for (var index = 0; index < points.Count; index++)
+        {
+            Vector3 point = points[index];
+            routine.EnqueueWaypoint(point);
+
+            if (publishMovement && !moving)
+                moving = FlatDistance(origin, point) > MovementFacingTolerance;
+        }
 
         if (publishMovement)
-        {
-            CampusActorLocation location = _world.Location(routine.Seat).GetValueOrDefault();
-            bool moving = points.Any(point => FlatDistance(location.Pose.Origin, point) > MovementFacingTolerance);
             SetMovementMotion(routine, moving);
-        }
     }
 
     private void SetMovementMotion(Routine routine, bool moving)

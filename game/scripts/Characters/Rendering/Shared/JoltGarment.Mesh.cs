@@ -74,13 +74,22 @@ internal sealed partial class JoltGarment
         var garments = new List<Replacement>();
         var sources = new List<Source>();
 
-        foreach (MeshInstance3D node in _rig.GetParent().FindChildren("*", "MeshInstance3D", true, false))
-        {
-            if (node.GetParent() is MeshInstance3D || node.Skin is not { } skin || node.GetNodeOrNull<CharacterSkeleton>(node.Skeleton) != _rig)
-                continue;
+        Collect(_rig.GetParent());
 
-            candidates.Add(new Candidate(node, skin));
-            skins.Add(new SkinGroup(skin.GetInstanceId()));
+        void Collect(Node parent)
+        {
+            foreach (Node child in parent.GetChildren())
+            {
+                if (child is MeshInstance3D node && parent is not MeshInstance3D && node.Skin is { } skin && node.GetNodeOrNull<CharacterSkeleton>(node.Skeleton) == _rig)
+                {
+                    candidates.Add(new Candidate(node, skin));
+                    skins.Add(new SkinGroup(skin.GetInstanceId()));
+                }
+
+                // Ordered mesh children are draw copies and shadow casters.
+                if (child is not OrderedCharacterMesh && child.GetChildCount() != 0)
+                    Collect(child);
+            }
         }
 
         Joint[] joints = InspectSkins(skins);

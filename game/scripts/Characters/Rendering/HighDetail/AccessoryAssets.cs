@@ -13,6 +13,7 @@ internal static class AccessoryAssets
     {
         var root = new Node3D();
         var textures = new Dictionary<string, ImageTexture?>(StringComparer.OrdinalIgnoreCase);
+        var sharedMaterials = new Dictionary<MaterialKey, StandardMaterial3D>();
         var hasMesh = false;
 
         try
@@ -45,9 +46,19 @@ internal static class AccessoryAssets
 
                     mesh ??= new ArrayMesh();
 
-                    var material = new StandardMaterial3D
+                    bool receive = frame.ShadowReceiver && surface.ShadowReceiver;
+                    var key = new MaterialKey(surface.MaterialIndex, surface.Flags, surface.AlphaCutoff, surface.TwoSided, receive);
+
+                    if (sharedMaterials.TryGetValue(key, out StandardMaterial3D? material))
                     {
-                        DisableReceiveShadows = !(frame.ShadowReceiver && surface.ShadowReceiver)
+                        AddNativeSurface(mesh, surface, Transform3D.Identity, material);
+
+                        continue;
+                    }
+
+                    material = new StandardMaterial3D
+                    {
+                        DisableReceiveShadows = !receive
                     };
 
                     if (materials.Model is { } model && surface.MaterialIndex < model.Materials.Length)
@@ -65,6 +76,7 @@ internal static class AccessoryAssets
                         materials.MissingSlots?.Add(surface.MaterialIndex);
                     }
 
+                    sharedMaterials.Add(key, material);
                     AddNativeSurface(mesh, surface, Transform3D.Identity, material);
                 }
 
@@ -155,6 +167,8 @@ internal static class AccessoryAssets
             material.AlphaScissorThreshold = surface.AlphaCutoff / (float)byte.MaxValue;
         }
     }
+
+    private readonly record struct MaterialKey(int Index, int Flags, int Cutoff, bool TwoSided, bool Receive);
 
     internal sealed record NativeMaterials(XxModel? Model)
     {

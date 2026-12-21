@@ -85,20 +85,11 @@ internal sealed partial class CampusSocialState
             RefreshRomanceOpinionOutcome(outcome);
         }
 
-        if (playerResponseOverride.HasValue)
-        {
-            Relationship(responder, asker, towardAsker, RecipientRelationshipBlock);
-            Relationship(asker, responder, towardResponder, InitiatorRelationshipBlock);
-            Mood(responder, RecipientMoodBlock);
-            Mood(asker, InitiatorMoodBlock);
-        }
-        else
-        {
-            Relationship(asker, responder, towardResponder, InitiatorRelationshipBlock);
-            Relationship(responder, asker, towardAsker, RecipientRelationshipBlock);
-            Mood(asker, InitiatorMoodBlock);
-            Mood(responder, RecipientMoodBlock);
-        }
+        ReplyOrder effects = OrderReplyEffects(playerResponseOverride.HasValue, new ReplySide(asker, towardResponder, InitiatorRelationshipBlock, InitiatorMoodBlock), new ReplySide(responder, towardAsker, RecipientRelationshipBlock, RecipientMoodBlock));
+        Relationship(effects.First.Owner, effects.Second.Owner, effects.First.Relation, effects.First.RelationshipBlock);
+        Relationship(effects.Second.Owner, effects.First.Owner, effects.Second.Relation, effects.Second.RelationshipBlock);
+        Mood(effects.First.Owner, effects.First.MoodBlock);
+        Mood(effects.Second.Owner, effects.Second.MoodBlock);
 
         if (moduleReply is not null)
         {

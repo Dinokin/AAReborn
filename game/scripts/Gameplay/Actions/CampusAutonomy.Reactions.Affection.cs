@@ -15,7 +15,10 @@ internal sealed partial class CampusAutonomy
         if (actor.AiState == (int)CampusAiState.Executing || actor.IsEncounterActive)
             return;
 
-        var pairs = new List<(int FirstSeat, int SecondSeat)>();
+        Span<(int FirstSeat, int SecondSeat)> pairs = stackalloc (int, int)[GameSession.SeatCount];
+        Span<uint> partners = stackalloc uint[GameSession.SeatCount];
+        partners.Clear();
+        var count = 0;
 
         foreach (int visible in perceived)
         {
@@ -32,16 +35,15 @@ internal sealed partial class CampusAutonomy
             //553550 records every visible orientation before553D40 pair dedup.
             _social.RecordPublicAffectionWitness(observer, partnerActivity.ActionId, visible, partner);
 
-            if (!pairs.Any(pair => (pair.FirstSeat == visible && pair.SecondSeat == partner) || (pair.FirstSeat == partner && pair.SecondSeat == visible)))
+            if (RememberPair(partners, visible, partner))
             {
-                (int First, int Second) observedPair = (First: visible, Second: partner);
-                pairs.Add(observedPair);
+                pairs[count++] = (visible, partner);
                 _social.ObserveAffectionPair(observer, visible, partner);
             }
         }
 
-        if (pairs.Count != 0)
-            _affectionReactionViews[observer] = pairs.ToArray();
+        if (count != 0)
+            _affectionReactionViews[observer] = pairs[..count].ToArray();
     }
 
     private static bool MatchesObservedAffection(CampusAiActivity visibleActivity, CampusAiActivity partnerActivity)

@@ -877,12 +877,10 @@ internal sealed class CampusSocialRules
             _ => (3, 50)
         };
 
-        var tickets = new int[TrainingTicketCount];
-        Array.Fill(tickets, high, 0, highCount);
-        int lowerOutcomeTier = high - 1;
-        int lowerTicketCount = tickets.Length - highCount;
-        Array.Fill(tickets, lowerOutcomeTier, highCount, lowerTicketCount);
-        CampusRandom.Shuffle(tickets, draw);
+        Span<int> tickets = stackalloc int[TrainingTicketCount];
+        tickets[..highCount].Fill(high);
+        tickets[highCount..].Fill(high - 1);
+        CampusRandom.ShuffleSpan(tickets, draw);
 
         return tickets[draw() % tickets.Length];
     }

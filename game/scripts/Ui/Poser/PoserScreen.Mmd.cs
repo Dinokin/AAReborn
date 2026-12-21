@@ -172,13 +172,13 @@ public partial class PoserScreen
             throw new InvalidDataException($"No supported {track.ToString().ToLowerInvariant()} tracks for this face.");
     }
 
-    private void ChangePerformance(PoserPerformance? next)
+    private void ChangePerformance(PoserPerformance? next, ImportedMotions? imported = null)
     {
         if (_performance == next)
             return;
 
         Record(new PerformanceEdit(_performance, next));
-        ApplyPerformance(next);
+        ApplyPerformance(next, imported?.Audio, imported?.Tracks);
     }
 
     private bool SyncTrack(TrackSlot slot, string source, PickedTrack? picked, Dictionary<string, PoserTrackAsset> motions)
@@ -225,20 +225,26 @@ public partial class PoserScreen
         return true;
     }
 
-    private void ApplyPerformance(PoserPerformance? next, PickedTrack? picked = null)
+    private void ApplyPerformance(PoserPerformance? next, PickedTrack? picked = null, Dictionary<string, PoserTrackAsset>? imported = null)
     {
         bool resample = next is not null && (_players.Count != 0 || _skyBaseline is not null || _watchCamera || _playing);
-        ResetSequencePreview();
         PoserPerformance? previous = _performance;
+        bool rebuild = previous is null || next is null || previous.Sequence.Keys != next.Sequence.Keys || previous.Sequence.Clips != next.Sequence.Clips || previous.Sequence.Roles != next.Sequence.Roles || previous.Performers != next.Performers || picked is not null;
+
+        if (rebuild)
+            ResetSequencePreview();
+
         _performance = next;
         _sequenceEndFrame = Sequence.End() * VmdMotion.FramesPerSecond;
-        PrepareSequence();
+
+        if (rebuild)
+            PrepareSequence();
 
         if (_cameraOnlyColliders && (next?.AvoidObstructions != true || next.CameraMotion.Length == 0))
             StopProps();
 
         _clearance.Frame = double.NaN;
-        var motions = new Dictionary<string, PoserTrackAsset>(StringComparer.Ordinal);
+        Dictionary<string, PoserTrackAsset> motions = imported ?? new Dictionary<string, PoserTrackAsset>(StringComparer.Ordinal);
 
         foreach (PoserTrackAsset asset in _tracks.Values)
         {

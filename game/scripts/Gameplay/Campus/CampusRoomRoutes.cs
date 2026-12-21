@@ -19,22 +19,20 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
 
     internal float? FloorHeight(int roomId, Vector3 position) => readNavigation(roomId) is { } navigation && navigation.TryFloorHeight(position, out float height) ? height : null;
 
-    internal IReadOnlyList<Vector3> PathToClassmate(int roomId, Vector3 start, Vector3 destination) =>
+    internal Vector3[] PathToClassmate(int roomId, Vector3 start, Vector3 destination) =>
         // 554BC0/5559E0 route to the live model position, including poses along authored exits through NO_jimen.
         readNavigation(roomId)?.PathTo(start, destination, actorGoal: true) ?? [];
 
-    internal IEnumerable<CampusRoomAnchor> WanderAnchors(int roomId) => readNavigation(roomId)?.WanderAnchors ?? [];
+    internal ReadOnlySpan<CampusRoomAnchor> WanderAnchors(int roomId) => readNavigation(roomId) is { } navigation ? navigation.WanderAnchors : [];
 
     internal IReadOnlyList<Vector3> PathToRoomPoint(int roomId, Vector3 start, CampusRoomAnchor anchor) => readNavigation(roomId)?.PathTo(start, anchor.Pose.Origin, anchor.Name) ?? [];
 
     internal bool CrossesWall(int roomId, Vector3 start, Vector3 finish) => readNavigation(roomId)?.CrossesWall(start, finish) ?? false;
 
-    internal void UpdatePath(int roomId, Vector3 start, Queue<Vector3> points)
+    internal void UpdatePath(int roomId, Vector3 start, Queue<Vector3> points, Vector3 goal)
     {
         if (points.Count < MinimumDetourPoints)
             return;
-
-        Vector3 goal = points.Last();
 
         if (CrossesWall(roomId, start, goal))
             return;
@@ -98,39 +96,49 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
         if (readRoom(origin) is not { } room || readNavigation(origin) is not { } navigation)
             return new CampusDoorPath([], exitFrame);
 
-        IEnumerable<CampusRoomDoor> doors = selected != null && selected.Destination == destination && selected.RequiresFollower == special ? [selected] : room.Doors.Where(door => door.Destination == destination && door.RequiresFollower == special);
-        IEnumerable<string> names = doors.SelectMany(door => door.Anchors).Distinct(StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<Vector3> shortest = [];
         float shortestLength = float.PositiveInfinity;
 
-        foreach (string name in names)
-        {
-            if (!navigation.TryAnchor(name, out Transform3D anchor) || (!special && Reciprocal(origin, destination, name) is null))
-                continue;
-
-            IReadOnlyList<Vector3> path = navigation.PathTo(start, anchor.Origin, name);
-
-            if (path.Count == 0)
-                continue;
-
-            float pathLength = 0;
-            Vector3 previousPoint = start;
-
-            foreach (Vector3 point in path)
+        if (selected is not null && selected.Destination == destination && selected.RequiresFollower == special)
+            Consider(selected);
+        else
+            foreach (CampusRoomDoor door in room.Doors)
             {
-                pathLength += previousPoint.DistanceTo(point);
-                previousPoint = point;
+                if (door.Destination == destination && door.RequiresFollower == special)
+                    Consider(door);
             }
-
-            if (pathLength < shortestLength)
-            {
-                shortestLength = pathLength;
-                shortest = path;
-                exitFrame = name;
-            }
-        }
 
         return new CampusDoorPath(shortest, exitFrame);
+
+        void Consider(CampusRoomDoor door)
+        {
+            foreach (string name in door.Anchors)
+            {
+                if (!navigation.TryAnchor(name, out Transform3D anchor) || (!special && Reciprocal(origin, destination, name) is null))
+                    continue;
+
+                Vector3[] path = navigation.PathTo(start, anchor.Origin, name);
+
+                if (path.Length == 0)
+                    continue;
+
+                float pathLength = 0;
+                Vector3 previousPoint = start;
+
+                foreach (Vector3 point in path)
+                {
+                    pathLength += previousPoint.DistanceTo(point);
+                    previousPoint = point;
+                }
+
+                if (pathLength < shortestLength)
+                {
+                    shortestLength = pathLength;
+                    shortest = path;
+                    exitFrame = name;
+                }
+            }
+        }
     }
 
     internal Transform3D? Crossing(int origin, int destination, string exitFrame) => Reciprocal(origin, destination, exitFrame) is { } arrival ? Upright(arrival) : null;
@@ -144,18 +152,24 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
         ReadOnlySpan<char> ordinal = exitFrame.AsSpan(ordinalOffset);
         Transform3D? fallback = null;
 
-        foreach (string name in room.Doors.Where(door => door.Destination == origin).SelectMany(door => door.Anchors))
+        foreach (CampusRoomDoor door in room.Doors)
         {
-            if (!navigation.TryAnchor(name, out Transform3D pose))
+            if (door.Destination != origin)
                 continue;
 
-            int nameOrdinalOffset = name.LastIndexOf('_') + 1;
-            ReadOnlySpan<char> nameOrdinal = name.AsSpan(nameOrdinalOffset);
+            foreach (string name in door.Anchors)
+            {
+                if (!navigation.TryAnchor(name, out Transform3D pose))
+                    continue;
 
-            if (nameOrdinal.Equals(ordinal, StringComparison.Ordinal))
-                return pose;
+                int nameOrdinalOffset = name.LastIndexOf('_') + 1;
+                ReadOnlySpan<char> nameOrdinal = name.AsSpan(nameOrdinalOffset);
 
-            fallback ??= pose;
+                if (nameOrdinal.Equals(ordinal, StringComparison.Ordinal))
+                    return pose;
+
+                fallback ??= pose;
+            }
         }
 
         return fallback;
@@ -228,5 +242,5 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
         return routes;
     }
 
-    private sealed record DoorPathRequest(int Origin, Vector3 Start, int Destination, bool Special);
+    private readonly record struct DoorPathRequest(int Origin, Vector3 Start, int Destination, bool Special);
 }

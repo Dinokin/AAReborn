@@ -4,14 +4,14 @@ namespace AAReborn.Formats.Original.Cards;
 
 public static partial class RosterCard
 {
-    private static readonly byte[] PlanningPreview = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAALSURBVBhXY2AAAgAABQABqtXIUQAAAABJRU5ErkJggg==");
+    internal static readonly byte[] CompactPreview = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAALSURBVBhXY2AAAgAABQABqtXIUQAAAABJRU5ErkJggg==");
 
     internal static byte[] CompactPlanningCard(ReadOnlySpan<byte> card, int personality)
     {
         const int nativeSize = V103HeaderSize + NativeLengthBytes;
-        var compact = new byte[PlanningPreview.Length + nativeSize];
-        PlanningPreview.CopyTo(compact, 0);
-        Span<byte> fields = compact.AsSpan(PlanningPreview.Length);
+        var compact = new byte[CompactPreview.Length + nativeSize];
+        CompactPreview.CopyTo(compact, 0);
+        Span<byte> fields = compact.AsSpan(CompactPreview.Length);
         NativeFields(card)[..V103HeaderSize].CopyTo(fields);
 
         if ((uint)personality <= byte.MaxValue)

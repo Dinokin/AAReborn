@@ -39,7 +39,8 @@ internal sealed partial class CampusSocialState
         if (!relationships.TryGetValue(secondKey, out CampusSocialRelation? toSecond))
             return new int[reactionColumns];
 
-        bool[] rows = ObserverReactionRows(actor, (firstObservedSeat, toFirst), (secondObservedSeat, toSecond));
+        Span<bool> rows = stackalloc bool[ReactionCoefficientRows];
+        ObserverReactionRows(actor, (firstObservedSeat, toFirst), (secondObservedSeat, toSecond), rows);
         rows[79] = (toFirst.Levels[0] == 0 && toSecond.Levels[3] != 2) || (toSecond.Levels[0] == 0 && toFirst.Levels[3] != 2);
         rows[80] = (toFirst.Levels[0] == 0 && toSecond.Levels[0] != 0 && RelationshipLevel(secondObservedSeat, firstObservedSeat, 0) == 0) || (toSecond.Levels[0] == 0 && toFirst.Levels[0] != 0 && RelationshipLevel(firstObservedSeat, secondObservedSeat, 0) == 0);
         rows[81] = toFirst.Levels[0] != 0 && toSecond.Levels[0] != 0;
@@ -55,7 +56,7 @@ internal sealed partial class CampusSocialState
         return CampusConversationReactionRules.Evaluate(reactionCategory, table, rows);
     }
 
-    private static bool[] ObserverReactionRows(Actor actor, (int Seat, CampusSocialRelation Relation) first, (int Seat, CampusSocialRelation Relation) second)
+    private static void ObserverReactionRows(Actor actor, (int Seat, CampusSocialRelation Relation) first, (int Seat, CampusSocialRelation Relation) second, Span<bool> rows)
     {
         const int traitCount = 39;
         const int femaleOnlyViolentTrait = 18;
@@ -70,7 +71,7 @@ internal sealed partial class CampusSocialState
         const int lovesBothRow = 63;
         const int lovesNeitherRow = 65;
 
-        var rows = new bool[ReactionCoefficientRows];
+        rows.Clear();
 
         for (var traitId = 0; traitId < traitCount; traitId++)
             rows[traitId + 1] = actor.HasTrait(traitId) && (traitId != femaleOnlyViolentTrait || actor.Gender == 1);
@@ -108,8 +109,6 @@ internal sealed partial class CampusSocialState
             rows[loveRow] = true;
 
         rows[76] = first.Relation.Dominates(0) || first.Relation.Dominates(1) || second.Relation.Dominates(0) || second.Relation.Dominates(1);
-
-        return rows;
     }
 
     // 553AB0 emits16 each observation while the initiating slap has selected

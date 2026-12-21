@@ -65,8 +65,9 @@ internal static class CharacterAppearanceMotion
 
     private static readonly AdjustmentSource[] Adjustments = [new(12, 10, OriginalCardFields.EyePosition, Move | Rotate), new(16, 14, OriginalCardFields.EyeSpacing, Move | Rotate), new(20, 18, OriginalCardFields.EyeAngle, Rotate), new(43, 41, OriginalCardFields.EyebrowAngle, Rotate), new(40, 38, OriginalCardFields.IrisWidth, Scale), new(36, 34, OriginalCardFields.IrisHeight, Scale), new(32, 30, OriginalCardFields.IrisPosition, Move)];
 
-    public static unsafe FacePose ApplyFace(IEnumerable<XxFrame> frames, byte[]? expression, byte[]? edit, ReadOnlySpan<byte> card, CharacterFaceExpression? expressionState, float? eyeOpenness = null, float? mouthOpenness = null)
+    public static unsafe FacePose ApplyFace(IEnumerable<XxFrame> frames, byte[]? expression, byte[]? edit, ReadOnlySpan<byte> card, CharacterFaceExpression? expressionState, float? eyeOpenness = null, float? mouthOpenness = null, bool prepareAnimation = false)
     {
+        CharacterFaceAnimation.Motion? motion = null;
         var blink = new Dictionary<string, XxVertex[]>(StringComparer.Ordinal);
         Transform3D? closedBrow = null;
         var byName = new Dictionary<string, XxFrame>(StringComparer.Ordinal);
@@ -105,13 +106,17 @@ internal static class CharacterAppearanceMotion
 
             if (reader is not null)
             {
-                ReadMorphs(reader, byName, card[OriginalCardFields.Eyebrow], blink, expressionState, eyeOpenness, mouthOpenness);
+                List<CharacterFaceAnimation.MorphTrack>? tracks = prepareAnimation ? [] : null;
+                ReadMorphs(reader, byName, card[OriginalCardFields.Eyebrow], blink, expressionState, eyeOpenness, mouthOpenness, tracks);
 
-                if (byName.TryGetValue(BrowBone, out XxFrame? frame))
+                if (byName.TryGetValue(BrowBone, out XxFrame? frame) || prepareAnimation)
                 {
                     Dictionary<string, Dictionary<int, BoneKey>> browTracks = ReadTracks(reader, static name => name == BrowBone);
 
-                    if (browTracks.TryGetValue(BrowBone, out Dictionary<int, BoneKey>? track))
+                    if (tracks is not null)
+                        motion = BuildMotion(tracks, browTracks);
+
+                    if (frame is not null && browTracks.TryGetValue(BrowBone, out Dictionary<int, BoneKey>? track))
                     {
                         float time = NativeFace.Runtime->BrowTime(expressionState?.Eyes ?? 0, eyeOpenness ?? MaximumOpenness, expressionState?.EyeOpenness ?? MaximumOpenness);
 
@@ -146,7 +151,10 @@ internal static class CharacterAppearanceMotion
             locals[eye] = local;
         }
 
-        return new FacePose(locals, blink, closedBrow);
+        return new FacePose(locals, blink, closedBrow)
+        {
+            Motion = motion
+        };
     }
 
     internal static CharacterFaceAnimation.Motion? ReadFaceMotion(byte[]? expression)
@@ -162,6 +170,12 @@ internal static class CharacterAppearanceMotion
         var tracks = new List<CharacterFaceAnimation.MorphTrack>();
         ReadMorphs(reader, [], 0, collect: tracks);
         Dictionary<string, Dictionary<int, BoneKey>> brows = ReadTracks(reader, static name => name == BrowBone);
+
+        return BuildMotion(tracks, brows);
+    }
+
+    private static CharacterFaceAnimation.Motion BuildMotion(List<CharacterFaceAnimation.MorphTrack> tracks, Dictionary<string, Dictionary<int, BoneKey>> brows)
+    {
         KeyValuePair<int, Vector3>[] positions = brows.TryGetValue(BrowBone, out Dictionary<int, BoneKey>? browTrack) ? browTrack.OrderBy(pair => pair.Key).Select(pair => KeyValuePair.Create(pair.Key, pair.Value.Position)).ToArray() : [];
 
         return new CharacterFaceAnimation.Motion(tracks, positions);
@@ -438,7 +452,10 @@ internal static class CharacterAppearanceMotion
 
     private readonly record struct AdjustmentSource(int FirstKeyIndex, int Last, int CardFieldOffset, NativeFace.AdjustmentMode Mode);
 
-    internal sealed record FacePose(Dictionary<string, Transform3D> Pose, Dictionary<string, XxVertex[]> Blink, Transform3D? ClosedBrow);
+    internal sealed record FacePose(Dictionary<string, Transform3D> Pose, Dictionary<string, XxVertex[]> Blink, Transform3D? ClosedBrow)
+    {
+        internal CharacterFaceAnimation.Motion? Motion { get; init; }
+    }
 
     internal sealed class BoneAnimation
     {

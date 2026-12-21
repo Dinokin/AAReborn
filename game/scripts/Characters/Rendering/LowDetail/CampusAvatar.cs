@@ -10,6 +10,7 @@ using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using Godot;
 using Godot.Collections;
+using Array = System.Array;
 using FootwearMode = AAReborn.Content.Original.CampusFootwearMode;
 
 namespace AAReborn.Characters.Rendering.LowDetail;
@@ -62,6 +63,7 @@ public partial class CampusAvatar : Node3D
     private readonly List<CampusHairPhysics> _hairPhysics = [];
     private readonly System.Collections.Generic.Dictionary<CampusRing, Node3D> _rings = [];
     private float _animationRate = 1;
+    private CampusMotion.FrameRequest _bodyMotion;
     private bool _carryingBag;
 
     private FootwearMode _footwear;
@@ -221,7 +223,7 @@ public partial class CampusAvatar : Node3D
             }
 
             string motionName = MotionAssetName(male, selection.Variant);
-            byte[]? motion = CharacterModel.ReadModelBytes(PlayPack, motionName, null, overrides);
+            byte[]? motion = overrides is null ? Assets.Instance.ReadSharedMember(PlayPack, motionName) : CharacterModel.ReadModelBytes(PlayPack, motionName, null, overrides);
 
             if (motion is null)
             {
@@ -391,6 +393,9 @@ public partial class CampusAvatar : Node3D
         foreach (CampusHairPhysics physics in _hairPhysics)
             physics.Initialize();
 
+        // The rig, head and pinned buffers stay bound for the lifetime of this avatar.
+        _bodyMotion = _motion.Request(_animationRate, _headBinding, _hairBindings);
+
         if (UsesRosterClock)
             SetProcess(false);
         else
@@ -404,7 +409,7 @@ public partial class CampusAvatar : Node3D
         GC.KeepAlive(this);
     }
 
-    internal CampusMotion.FrameRequest PrepareBodyMotion() => _motion.Request(_animationRate, _headBinding, _hairBindings);
+    internal ref readonly CampusMotion.FrameRequest PrepareBodyMotion() => ref _bodyMotion;
 
     private void AdvanceBodyMotion(uint elapsedMilliseconds)
     {
@@ -430,7 +435,7 @@ public partial class CampusAvatar : Node3D
     {
         _gait = checkpoint.Gait;
         _gesture = checkpoint.Gesture;
-        _animationRate = checkpoint.Rate;
+        SetAnimationRate(checkpoint.Rate);
         SetEyeExpression(checkpoint.Eyes);
         _motion.RestoreCheckpoint(checkpoint.Body);
         _head.GetParent<CharacterSkeleton>().PublishPose();
@@ -514,6 +519,11 @@ public partial class CampusAvatar : Node3D
     internal void SetAnimationRate(float rate)
     {
         _animationRate = rate;
+
+        _bodyMotion = _bodyMotion with
+        {
+            Rate = rate
+        };
     }
 
     internal double GestureDuration(CampusGesture gesture) => _motion.GestureDuration(gesture);
@@ -726,18 +736,14 @@ public partial class CampusAvatar : Node3D
         return mesh;
     }
 
-    private static BodyVisibility HiddenBodyFrames(BodyFrameSelection body, int socks, int shoes)
+    private static BodyVisibility[] BodyModes(BodyFrameSelection body, int socks, int[] shoes)
     {
         var hidden = body.Frames.Where(static name => name is "LP_O_karadaatari" or "LP_O_circle_murasaki").ToHashSet(StringComparer.Ordinal);
 
-        IEnumerable<int> sockGroupIds = Enumerable.Range(SockGroupStart, SockGroupCount);
+        int[] sockGroupIds = Enumerable.Range(SockGroupStart, SockGroupCount).Where(Available).ToArray();
         int requestedSockGroupId = socks + SockGroupStart;
         int sockGroup = SelectGroup(sockGroupIds, requestedSockGroupId, hidden);
-        int shoeGroup = socks == AlternateSockSelection && sockGroup == AlternateSockGroup && shoes == SocksOnlyShoeSelection && Available(AlternateShoeGroup) ? AlternateShoeGroup : ShoeGroupStart + shoes;
-        IEnumerable<int> shoeGroupIds = Enumerable.Range(ShoeGroupStart, ShoeGroupCount);
-        var hiddenShoes = new HashSet<string>(StringComparer.Ordinal);
-        bool validShoeRequest = shoes <= SocksOnlyShoeSelection;
-        int selectedShoeGroup = SelectGroup(shoeGroupIds, validShoeRequest ? shoeGroup : ShoeGroupStart, hiddenShoes);
+        int[] shoeGroups = Enumerable.Range(ShoeGroupStart, ShoeGroupCount).Where(Available).ToArray();
 
         // Native body switch 0x5484a0 applies the variant groups in the low-model part table.
         int detail = Math.Clamp(body.Detail, 0, MaximumBodyDetail);
@@ -777,14 +783,22 @@ public partial class CampusAvatar : Node3D
             }
         }
 
-        return new BodyVisibility(hidden, hiddenShoes, validShoeRequest && selectedShoeGroup == shoeGroup);
+        return Array.ConvertAll(shoes, ShoeVisibility);
+
+        BodyVisibility ShoeVisibility(int selected)
+        {
+            int shoeGroup = socks == AlternateSockSelection && sockGroup == AlternateSockGroup && selected == SocksOnlyShoeSelection && shoeGroups.Contains(AlternateShoeGroup) ? AlternateShoeGroup : ShoeGroupStart + selected;
+            var hiddenShoes = new HashSet<string>(StringComparer.Ordinal);
+            bool validShoeRequest = selected <= SocksOnlyShoeSelection;
+            int active = SelectGroup(shoeGroups, validShoeRequest ? shoeGroup : ShoeGroupStart, hiddenShoes);
+
+            return new BodyVisibility(hidden, hiddenShoes, validShoeRequest && active == shoeGroup);
+        }
 
         bool Available(int group) => body.Groups.TryGetValue(group, out string[]? names) && names.Length > 0 && names.All(body.Frames.Contains);
 
-        int SelectGroup(IEnumerable<int> groupIds, int requested, HashSet<string> hiddenFrames)
+        int SelectGroup(int[] available, int requested, HashSet<string> hiddenFrames)
         {
-            int[] available = groupIds.Where(Available).ToArray();
-
             if (available.Length == 0)
                 return -1;
 

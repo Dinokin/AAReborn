@@ -194,7 +194,7 @@ public partial class Assets
 
                 var prepared = new PreparedCharacterVoice(stream?.GetLength(), stream);
 
-                if (prepared.Duration.HasValue || !_durations.ContainsKey(key))
+                if (!_durations.TryGetValue(key, out Task<PreparedCharacterVoice>? existing) || (prepared.Duration.HasValue && (!existing.IsCompletedSuccessfully || existing.Result.Duration != prepared.Duration)))
                     _durations[key] = Task.FromResult(new PreparedCharacterVoice(prepared.Duration));
 
                 return prepared;
@@ -220,9 +220,9 @@ public partial class Assets
     {
         internal byte[]? ReadVoice(string pack, string member)
         {
-            byte[]? bytes = Read(pack, member);
+            byte[]? bytes = ReadAsset(pack, member, true).Bytes;
 
-            return bytes is null && member.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? Read(pack, Path.ChangeExtension(member, ".ogg")) : bytes;
+            return bytes is null && member.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? ReadAsset(pack, Path.ChangeExtension(member, ".ogg"), true).Bytes : bytes;
         }
     }
 }

@@ -6,20 +6,20 @@ internal sealed partial class CampusSocialState
     private const int GroupEncounterMedianNineMinimum = 42;
     private const int GroupEncounterMedianDivisor = 8;
 
-    private static void SortGroupEncounterTies(GroupEncounterCandidate[] candidates)
+    private static void SortGroupEncounterTies(Span<GroupEncounterCandidate> candidates)
     {
         // 5A2BC0 sorts reverse iterators with false < true. The physical vector therefore ends true-first.
-        Array.Reverse(candidates);
+        candidates.Reverse();
 
         if (candidates.Length <= GroupEncounterInsertionLimit)
             InsertGroupEncounterTies(candidates);
         else
             PartitionGroupEncounterTies(candidates);
 
-        Array.Reverse(candidates);
+        candidates.Reverse();
     }
 
-    private static void InsertGroupEncounterTies(GroupEncounterCandidate[] candidates)
+    private static void InsertGroupEncounterTies(Span<GroupEncounterCandidate> candidates)
     {
         for (var candidateIndex = 1; candidateIndex < candidates.Length; candidateIndex++)
         {
@@ -36,7 +36,7 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    private static void GuessGroupEncounterMedian(GroupEncounterCandidate[] candidates, int middle)
+    private static void GuessGroupEncounterMedian(Span<GroupEncounterCandidate> candidates, int middle)
     {
         int last = candidates.Length - 1;
 
@@ -59,7 +59,7 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    private static void SortGroupEncounterMedian(GroupEncounterCandidate[] candidates, int firstIndex, int middle, int last)
+    private static void SortGroupEncounterMedian(Span<GroupEncounterCandidate> candidates, int firstIndex, int middle, int last)
     {
         if (!candidates[middle].Lover && candidates[firstIndex].Lover)
             SwapGroupEncounterCandidates(candidates, middle, firstIndex);
@@ -71,7 +71,7 @@ internal sealed partial class CampusSocialState
             SwapGroupEncounterCandidates(candidates, middle, firstIndex);
     }
 
-    private static void PartitionGroupEncounterTies(GroupEncounterCandidate[] candidates)
+    private static void PartitionGroupEncounterTies(Span<GroupEncounterCandidate> candidates)
     {
         int candidateCount = candidates.Length;
         int middle = candidateCount / 2;
@@ -157,12 +157,12 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    private static void SwapGroupEncounterCandidates(GroupEncounterCandidate[] candidates, int firstIndex, int secondIndex)
+    private static void SwapGroupEncounterCandidates(Span<GroupEncounterCandidate> candidates, int firstIndex, int secondIndex)
     {
         GroupEncounterCandidate firstCandidate = candidates[firstIndex];
         candidates[firstIndex] = candidates[secondIndex];
         candidates[secondIndex] = firstCandidate;
     }
 
-    private sealed record GroupEncounterCandidate(int InitiatorSeat, int RecipientSeat, int RelationshipWeight, bool Lover);
+    private readonly record struct GroupEncounterCandidate(int InitiatorSeat, int RecipientSeat, bool Lover);
 }

@@ -132,40 +132,50 @@ public partial class CreatorScreen
 
     private void LoadShotPose(string path)
     {
+        PickCharacterPose(path, OpenChooser, ApplyShotPose, static error => error is InvalidDataException);
+
+        CardSheet OpenChooser(OptionButton picker)
+        {
+            picker.CustomMinimumSize = new Vector2(0, CreatorControlHeight);
+
+            return OpenCardSheet("Choose a character pose", PhotoPromptSize, photoPrompt: true);
+        }
+    }
+
+    internal static void PickCharacterPose(string path, Func<OptionButton, CardSheet> open, Action<AauPhotoPose> apply, Predicate<Exception> isFileError)
+    {
         AauPhotoPose.Source source = AauPhotoPose.ReadSource(path);
 
         if (source.Count == 1)
         {
-            ApplyShotPose(source.ReadCharacter(0));
+            apply(source.ReadCharacter(0));
 
             return;
         }
 
-        CardSheet sheet = OpenCardSheet("Choose a character pose", PhotoPromptSize, photoPrompt: true);
-
-        var characters = new OptionButton
+        var picker = new OptionButton
         {
             AccessibilityName = "Scene character",
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
 
-        sheet.Content.AddChild(characters);
+        CardSheet sheet = open(picker);
+        sheet.Content.AddChild(picker);
 
         for (var index = 0; index < source.Count; index++)
-            characters.AddItem($"Character {index + 1}");
+            picker.AddItem($"Character {index + 1}");
 
-        characters.Select(0);
+        picker.Select(0);
         DialogAction(sheet, "Load pose").Pressed += LoadSelected;
 
         void LoadSelected()
         {
             try
             {
-                ApplyShotPose(source.ReadCharacter(characters.Selected));
+                apply(source.ReadCharacter(picker.Selected));
                 sheet.Close();
             }
-            catch (InvalidDataException error)
+            catch (Exception error) when (isFileError(error))
             {
                 sheet.ShowError(error.Message);
             }

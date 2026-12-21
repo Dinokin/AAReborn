@@ -33,9 +33,11 @@ public partial class CardDownloadScreen
     private bool _saving;
     private BepisCard? _selected;
     private int _thumbnailBytes;
+    private int _thumbnailUploads;
     private int? _touchIndex;
     private Vector2 _touchStart;
     private CancellationTokenSource? _transfer;
+    private ulong _uploadFrame;
 
     public override void _ExitTree()
     {
@@ -346,8 +348,10 @@ public partial class CardDownloadScreen
                 first.GrabFocus();
         }
 
+        var claimed = new bool[previews.Length];
+
         for (var worker = 0; worker < Math.Min(ThumbnailWorkers, previews.Length); worker++)
-            LoadCovers(results.Cards, previews, worker, cancellation);
+            LoadCovers(results.Cards, previews, claimed, cancellation);
 
         if (badges.Length == 0)
             return;
@@ -492,12 +496,63 @@ public partial class CardDownloadScreen
         }
     }
 
-    private async void LoadCovers(BepisCard[] cards, CardCover[] previews, int start, CancellationToken cancellation)
+    private async void LoadCovers(BepisCard[] cards, CardCover[] previews, bool[] claimed, CancellationToken cancellation)
     {
         Vector2 previewSize = _cover.CustomMinimumSize * GetScreenTransform().Scale.Abs().Max(Vector2.One);
 
-        for (int index = start; index < cards.Length && !cancellation.IsCancellationRequested; index += ThumbnailWorkers)
+        async ValueTask Present(byte[] bytes, CardCover preview)
         {
+            while (_uploadFrame == Engine.GetProcessFrames() && _thumbnailUploads >= ThumbnailWorkers)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                cancellation.ThrowIfCancellationRequested();
+            }
+
+            ulong frame = Engine.GetProcessFrames();
+
+            if (_uploadFrame != frame)
+            {
+                _uploadFrame = frame;
+                _thumbnailUploads = 0;
+            }
+
+            _thumbnailUploads++;
+            preview.ShowWebp(bytes, _scroll, previewSize);
+        }
+
+        int NextCover()
+        {
+            int selected = Array.IndexOf(previews, _preview);
+
+            if (selected >= 0 && !claimed[selected])
+                return selected;
+
+            int first = Array.IndexOf(claimed, false);
+
+            if (first < 0 || _scroll.ScrollVertical == 0)
+                return first;
+
+            Rect2 viewport = _scroll.GetGlobalRect();
+
+            for (int index = first; index < previews.Length; index++)
+            {
+                if (!claimed[index] && viewport.Intersects(previews[index].GetGlobalRect()))
+                    return index;
+            }
+
+            return first;
+        }
+
+        while (!cancellation.IsCancellationRequested)
+        {
+            int index = NextCover();
+
+            if (index < 0)
+                return;
+
+            // The workers claim their next tile on the UI thread before yielding.
+            claimed[index] = true;
+
             try
             {
                 BepisCard card = cards[index];
@@ -505,7 +560,7 @@ public partial class CardDownloadScreen
 
                 if (_thumbnails.TryGetValue(card.Hash, out byte[]? cached))
                 {
-                    previews[index].ShowWebp(cached, _scroll, previewSize);
+                    await Present(cached, previews[index]);
                 }
                 else
                 {
@@ -513,7 +568,7 @@ public partial class CardDownloadScreen
                     deadline.CancelAfter(TimeSpan.FromSeconds(RequestSeconds));
                     byte[] bytes = await BepisCardClient.ThumbnailAsync(card.Id, deadline.Token);
                     cancellation.ThrowIfCancellationRequested();
-                    previews[index].ShowWebp(bytes, _scroll, previewSize);
+                    await Present(bytes, previews[index]);
 
                     if (card.Hash.Length > 0 && _thumbnails.TryAdd(card.Hash, bytes))
                     {

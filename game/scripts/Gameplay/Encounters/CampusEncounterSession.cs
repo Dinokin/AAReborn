@@ -883,15 +883,21 @@ internal sealed class CampusEncounterSession
         if (tickets.Length == 0)
             return null;
 
-        SimulationCandidate[] candidates = selection.Groups[tickets[draw() % tickets.Length]];
+        int group = tickets[draw() % tickets.Length];
+        SimulationCandidate[] candidates = selection.Groups[group];
 
-        if (candidates.Length > 1)
+        if (candidates.Length > 1 && !selection.Sorted[group])
+        {
             candidates = candidates.OrderByDescending(candidate => candidate.StaminaCost).ToArray();
+            selection.Groups[group] = candidates;
+            selection.Sorted[group] = true;
+        }
 
         float candidateBonus = candidates.Length * SimulationRankBonusRate;
         float rankBonus = Math.Max(1, candidateBonus);
         float rankStep = rankBonus / candidates.Length;
-        var weights = new float[candidates.Length];
+        const int stackWeightLimit = 256;
+        Span<float> weights = candidates.Length <= stackWeightLimit ? stackalloc float[candidates.Length] : new float[candidates.Length];
         float total = 0;
 
         for (var candidateIndex = 0; candidateIndex < candidates.Length; candidateIndex++)
@@ -904,9 +910,14 @@ internal sealed class CampusEncounterSession
         }
 
         float selectionThreshold = draw() / MaximumSimulationDraw * total;
-        int choice = Array.FindIndex(weights, cumulativeWeight => selectionThreshold < cumulativeWeight);
 
-        return candidates[choice < 0 ? 0 : choice].Style;
+        for (var choice = 0; choice < weights.Length; choice++)
+        {
+            if (selectionThreshold < weights[choice])
+                return candidates[choice].Style;
+        }
+
+        return candidates[0].Style;
     }
 
     private SimulationSelection BuildSimulationSelection(IReadOnlyList<EncounterStyle> styles, bool isFirstStyle)
@@ -975,7 +986,10 @@ internal sealed class CampusEncounterSession
 
     private readonly record struct SimulationCandidate(EncounterStyle Style, int StaminaCost);
 
-    private readonly record struct SimulationSelection(Dictionary<int, SimulationCandidate[]> Groups, int[] Tickets);
+    private readonly record struct SimulationSelection(Dictionary<int, SimulationCandidate[]> Groups, int[] Tickets)
+    {
+        internal bool[] Sorted { get; } = new bool[SimulationGroups.Length];
+    }
 
     internal readonly record struct PreferenceMatches(int Initiator, int Recipient);
 

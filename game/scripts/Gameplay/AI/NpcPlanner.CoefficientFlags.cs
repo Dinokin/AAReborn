@@ -1,3 +1,4 @@
+using System.Numerics;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 
@@ -7,7 +8,7 @@ internal sealed partial class NpcPlanner
 {
     private float ActionWeight(int action, TargetedAttempt attempt, PlanningInputs inputs, bool hasEligibleTriad)
     {
-        SortedSet<int> rows = ActionCoefficientRows(action, attempt, inputs, hasEligibleTriad);
+        CoefficientRows rows = ActionCoefficientRows(action, attempt, inputs, hasEligibleTriad);
 
         return CoefficientProduct(_actionFactors, _columns[action].ActionFactorColumn, rows);
     }
@@ -20,10 +21,10 @@ internal sealed partial class NpcPlanner
         if (!MaySelectOrdinaryCandidate(actorSeat, target.Seat, details) || social.AiActivity(target.Seat).IsLunchWithdrawn)
             return 0;
 
-        var coefficientRows = new SortedSet<int>();
+        var coefficientRows = new CoefficientRows();
         EmitRecipientFlags(coefficientRows, evaluation, inputs, attempt.MoodAxis);
         const int sameRoomLoveThreshold = 29;
-        bool aloneWithTargetAndHighLoveCount = actorRoom == target.Room && attempt.Subjects.Count(other => other.Seat != actorSeat && other.Room == actorRoom) == 1 && social.RelationshipCount(actorSeat, target.Seat, 0) > sameRoomLoveThreshold;
+        bool aloneWithTargetAndHighLoveCount = actorRoom == target.Room && attempt.RoomPeers == 1 && social.RelationshipCount(actorSeat, target.Seat, 0) > sameRoomLoveThreshold;
 
         AddCoefficientRowIf(coefficientRows, 230, aloneWithTargetAndHighLoveCount);
 
@@ -39,14 +40,14 @@ internal sealed partial class NpcPlanner
         return !(candidate == details.PlayerSeat && Setting("disable_npc_to_pc_action")) && !(!autoActor && candidate != details.PlayerSeat && Setting("disable_npc_to_npc_action")) && !(autoActor && Setting("disable_auto_pc_action"));
     }
 
-    private static void AddCoefficientRowIf(SortedSet<int> coefficientRows, int row, bool enabled)
+    private static void AddCoefficientRowIf(CoefficientRows coefficientRows, int row, bool enabled)
     {
         if (enabled)
             coefficientRows.Add(row);
     }
 
     // 57A3E0 / 57A970 consume the byte flag array in ascending row order.
-    private static float CoefficientProduct(float[][] table, int column, SortedSet<int> coefficientRows, bool stopAtZero = false)
+    private static float CoefficientProduct(float[][] table, int column, CoefficientRows coefficientRows, bool stopAtZero = false)
     {
         float weight = 1;
         var applied = false;
@@ -64,5 +65,56 @@ internal sealed partial class NpcPlanner
         }
 
         return stopAtZero && !applied ? 0 : weight;
+    }
+
+    private sealed class CoefficientRows
+    {
+        private const int BitsPerWord = sizeof(ulong) * 8;
+        private const int CommonWords = 6;
+        private ulong[] _words = new ulong[CommonWords];
+
+        internal void Add(int row)
+        {
+            int word = row / BitsPerWord;
+
+            if (word >= _words.Length)
+                Array.Resize(ref _words, word + 1);
+
+            _words[word] |= 1UL << row;
+        }
+
+        internal void Merge(CoefficientRows other)
+        {
+            if (other._words.Length > _words.Length)
+                Array.Resize(ref _words, other._words.Length);
+
+            for (var word = 0; word < other._words.Length; word++)
+                _words[word] |= other._words[word];
+        }
+
+        public Enumerator GetEnumerator() => new(_words);
+
+        internal struct Enumerator(ulong[] words)
+        {
+            private int _word = -1;
+            private ulong _remaining;
+            public int Current { get; private set; }
+
+            public bool MoveNext()
+            {
+                while (_remaining == 0)
+                {
+                    if (++_word == words.Length)
+                        return false;
+
+                    _remaining = words[_word];
+                }
+
+                Current = _word * BitsPerWord + BitOperations.TrailingZeroCount(_remaining);
+                _remaining &= _remaining - 1;
+
+                return true;
+            }
+        }
     }
 }

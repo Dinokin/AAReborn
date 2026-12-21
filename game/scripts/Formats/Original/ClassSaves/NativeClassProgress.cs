@@ -62,20 +62,20 @@ internal static partial class NativeClassProgress
             }
         }
 
-        using var moodStream = new MemoryStream();
+        using var moodStream = new MemoryStream(checked((progress.Mood.Current.Length + progress.Mood.Baseline.Length + 2) * sizeof(int)));
         using var moodWriter = new BinaryWriter(moodStream);
         WriteVector(moodWriter, progress.Mood.Current);
         WriteVector(moodWriter, progress.Mood.Baseline);
 
-        return new NativeMemberSections(moodStream.ToArray(), relationships, WriteStatus(basis, progress.Memory, version), opinions, lovers);
+        return new NativeMemberSections(moodStream.GetBuffer(), relationships, WriteStatus(basis, progress.Memory, version), opinions, lovers);
     }
 
     private static MemberProgress ReadMember(int seat, Dictionary<int, Guid> rosterSeats, NativeMemberState original)
     {
         using var moodReader = new BinaryReader(new MemoryStream(original.Mood, false));
         var mood = new MoodProgress(ReadVector(moodReader), ReadVector(moodReader));
-        var relationships = new Dictionary<Guid, RelationProgress>();
-        var opinions = new Dictionary<Guid, OpinionProgress>();
+        var relationships = new Dictionary<Guid, RelationProgress>(original.Relationships.Count);
+        var opinions = new Dictionary<Guid, OpinionProgress>(original.Opinions.Count);
         var lovers = new Dictionary<Guid, LoverProgress>();
 
         foreach ((int target, Guid identity) in rosterSeats)
@@ -122,7 +122,9 @@ internal static partial class NativeClassProgress
 
     private static byte[] WriteRelationship(int seat, RelationProgress relationship)
     {
-        using var stream = new MemoryStream();
+        const int fixedWords = 4;
+        int wordCount = checked(fixedWords + relationship.PendingPoints.Length + relationship.Tokens.Length + relationship.Counts.Length + relationship.Levels.Length + relationship.TiedAxes.Length);
+        using var stream = new MemoryStream(checked(wordCount * sizeof(int)));
         using var writer = new BinaryWriter(stream);
         writer.Write(seat);
         WriteWords(writer, relationship.PendingPoints);
@@ -132,7 +134,7 @@ internal static partial class NativeClassProgress
         WriteVector(writer, relationship.TiedAxes);
         writer.Write(relationship.MaxCount);
 
-        return stream.ToArray();
+        return stream.GetBuffer();
     }
 
     private static bool IsNeutral(RelationProgress relationship)

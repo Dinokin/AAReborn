@@ -26,9 +26,9 @@ public partial class CreatorScreen
     private int _editorPoseBeforePhoto;
     private CreatorCoverOverlay? _framedCover;
     private bool _loadingAutomaticPreviews;
-    private Texture2D? _localPhotoBackground;
+    private PhotoBackdrop? _localPhotoBackground;
     private string? _localPhotoName;
-    private Texture2D? _photoBackground;
+    private PhotoBackdrop? _photoBackground;
     private string _photoBackgroundName = "Editor";
     private int _photoBackgroundRequest;
     private Button _photoButton = null!;
@@ -143,6 +143,7 @@ public partial class CreatorScreen
         _shotFace = CharacterPreview.NeutralPhotoFace();
         _shotEyes = _shotRightEye = 9;
         _shotMouth = _shotTongue = 0;
+        _photoBackground?.ReleaseTexture();
         _photoBackground = null;
         _localPhotoBackground = null;
         _localPhotoName = null;
@@ -408,7 +409,21 @@ public partial class CreatorScreen
                 }
 
                 Variant room = background.GetItemMetadata(index);
-                Texture2D? texture = room.VariantType == Variant.Type.Int ? await RenderRoomBackdrop(room.AsInt32()) : index == 0 ? _previewBackdrop.Texture : index <= 6 ? Assets.Instance.CreatorCardArt($"sp_04_01_{index - 1:00}.bmp") : _localPhotoBackground;
+                PhotoBackdrop? texture;
+
+                if (room.VariantType == Variant.Type.Int)
+                {
+                    texture = await RenderRoomBackdrop(room.AsInt32(), request, background);
+                }
+                else if (index <= 6)
+                {
+                    Texture2D? art = index == 0 ? _previewBackdrop.Texture : Assets.Instance.CreatorCardArt($"sp_04_01_{index - 1:00}.bmp");
+                    texture = art is null ? null : new PhotoBackdrop(art);
+                }
+                else
+                {
+                    texture = _localPhotoBackground;
+                }
 
                 if (request != _photoBackgroundRequest || !IsInstanceValid(background) || !background.IsInsideTree())
                     return;
@@ -689,7 +704,7 @@ public partial class CreatorScreen
         PhotoChanged();
     }
 
-    private async Task<Texture2D?> RenderRoomBackdrop(int roomId)
+    private async Task<PhotoBackdrop?> RenderRoomBackdrop(int roomId, int request, OptionButton background)
     {
         SubViewport viewport = CampusRoomView.CreateBackdropSnapshot(this, roomId);
 
@@ -697,12 +712,10 @@ public partial class CreatorScreen
         {
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
-            if (!IsInstanceValid(viewport))
+            if (!IsInstanceValid(viewport) || request != _photoBackgroundRequest || !IsInstanceValid(background) || !background.IsInsideTree())
                 return null;
 
-            using Image image = viewport.GetTexture().GetImage();
-
-            return ImageTexture.CreateFromImage(image);
+            return new PhotoBackdrop(viewport.GetTexture().GetImage());
         }
         finally
         {
@@ -711,10 +724,13 @@ public partial class CreatorScreen
         }
     }
 
-    private void SetPhotoBackdrop(Texture2D? texture, string name)
+    private void SetPhotoBackdrop(PhotoBackdrop? texture, string name)
     {
         if (texture is null && name != NoBackdrop)
             throw new InvalidDataException("This background could not be loaded.");
+
+        if (!ReferenceEquals(texture, _photoBackground))
+            _photoBackground?.ReleaseTexture();
 
         _photoBackground = texture;
         _photoBackgroundName = name;
@@ -727,7 +743,7 @@ public partial class CreatorScreen
     {
         bool usePhotoBackdrop = photoMode && _photoBackgroundName != "Editor";
         _previewBackdrop.Visible = !usePhotoBackdrop || _photoBackgroundName != NoBackdrop;
-        _preview.SetBackdrop(usePhotoBackdrop ? _photoBackground : _previewBackdrop.Texture, usePhotoBackdrop ? null : _previewBackdrop.Material);
+        _preview.SetBackdrop(usePhotoBackdrop ? _photoBackground?.Texture : _previewBackdrop.Texture, usePhotoBackdrop ? null : _previewBackdrop.Material);
     }
 
     private void ChooseImage()
@@ -737,9 +753,9 @@ public partial class CreatorScreen
 
     private void LoadPhotoBackground(string path)
     {
-        using Image image = ReadPhotoImage(path);
+        Image image = ReadPhotoImage(path);
         _photoBackgroundRequest++;
-        _localPhotoBackground = ImageTexture.CreateFromImage(image);
+        _localPhotoBackground = new PhotoBackdrop(image);
         _localPhotoName = Path.GetFileName(path);
         SetPhotoBackdrop(_localPhotoBackground, _localPhotoName);
         BuildPhotoPanel();
@@ -755,25 +771,11 @@ public partial class CreatorScreen
 
     private void PhotoFileDialog(string title, FileDialog.FileModeEnum mode, string[] filters, Action<string> select)
     {
-        var dialog = new FileDialog
-        {
-            Title = title,
-            Access = FileDialog.AccessEnum.Filesystem,
-            FileMode = mode,
-            Filters = filters,
-            UseNativeDialog = true,
-            Exclusive = true
-        };
-
-        AddChild(dialog);
-        dialog.Canceled += dialog.QueueFree;
-        dialog.FileSelected += Selected;
-        dialog.PopupCenteredRatio(.7f);
+        FileDialog dialog = CharacterCardBrowser.CreateFileDialog(this, title, filters, mode);
+        CharacterCardBrowser.ShowFileDialog(dialog, Selected);
 
         void Selected(string path)
         {
-            dialog.QueueFree();
-
             try
             {
                 select(path);

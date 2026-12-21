@@ -20,6 +20,8 @@ internal sealed partial class CardModelOverrides
     internal const string HairHighlightDirectory = "override/hair_highlights";
     private readonly HashSet<string> _assetReferences;
     private readonly AauCardMetadata _metadata;
+    private readonly ILookup<string, AauCardMetadata.Redirect>? _redirectsByMember;
+    private readonly ILookup<string, AauCardMetadata.Rule>? _rulesByMember;
     private string? _editedHairHighlight;
 
     internal CardModelOverrides() : this(new AauCardMetadata())
@@ -29,6 +31,13 @@ internal sealed partial class CardModelOverrides
     internal CardModelOverrides(AauCardMetadata metadata)
     {
         _metadata = metadata;
+
+        if (metadata.Redirects.Count > 0)
+            _redirectsByMember = metadata.Redirects.ToLookup(static redirect => redirect.Member, StringComparer.Ordinal);
+
+        if (metadata.Rules.Count > 0)
+            _rulesByMember = metadata.Rules.ToLookup(static rule => rule.Member, StringComparer.Ordinal);
+
         _assetReferences = new HashSet<string>(metadata.AssetReferences, StringComparer.OrdinalIgnoreCase);
         ApplySliderValues(metadata.SliderRecords);
     }

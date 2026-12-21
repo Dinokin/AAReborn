@@ -16,14 +16,14 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
     internal bool SupportsObjectOverrides { get; private init; }
 
-    internal static XxModel DecodeNative(byte[] bytes, string modelName, Func<string, byte[]?>? readGlobalTexture = null)
+    internal static XxModel DecodeNative(byte[] bytes, string modelName, Func<string, byte[]?>? readGlobalTexture = null, bool skipTextures = false)
     {
         ArgumentNullException.ThrowIfNull(bytes);
 
         if (bytes.Length > MaximumBytes)
             throw new InvalidDataException("The AA2 model exceeds the supported size.");
 
-        return new Reader(bytes).ReadModel(modelName, readGlobalTexture);
+        return new Reader(bytes).ReadModel(modelName, readGlobalTexture, skipTextures);
     }
 
     internal static XxFrame DecodeReplacementFrame(byte[] bytes, string name) => Reader.ReadReplacementFrame(bytes, name);
@@ -71,7 +71,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         private int _offset;
         private int VertexBytes => _format == 1 ? 52 : 70;
 
-        public XxModel ReadModel(string modelName, Func<string, byte[]?>? readGlobalTexture)
+        public XxModel ReadModel(string modelName, Func<string, byte[]?>? readGlobalTexture, bool skipTextures)
         {
             ReadOnlySpan<byte> header = Take(HeaderBytes);
             _format = BinaryPrimitives.ReadInt32LittleEndian(header);
@@ -97,7 +97,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 ReadOnlySpan<byte> image = Take(imageByteCount);
 
                 // Some modded models repeat a texture name. Keep the first embedded image.
-                if (!textures.ContainsKey(name))
+                if (!skipTextures && !textures.ContainsKey(name))
                     textures.Add(name, readGlobalTexture?.Invoke(name) ?? image.ToArray());
             }
 

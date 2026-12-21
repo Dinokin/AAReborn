@@ -24,6 +24,17 @@ internal sealed partial class CreatorDocument
         if ((uint)index >= StyleCount)
             throw new ArgumentOutOfRangeException(nameof(index));
 
+        // Snapshots share inactive styles. Detach before exposing a mutable look.
+        if (index != 0 && index != StyleIndex)
+        {
+            CreatorStyle style = _alternateStyles[index - 1];
+
+            _alternateStyles[index - 1] = style with
+            {
+                Look = style.Look.Clone()
+            };
+        }
+
         StyleIndex = index;
     }
 

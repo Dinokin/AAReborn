@@ -119,7 +119,27 @@ public partial class Assets : Node
 
     public Texture2D? Texture(string name) => Texture(UiPack, name, _textures);
 
+    private static CacheProbe<T> Lookup<T>(Dictionary<string, T?> cache, string pack, string name) where T : Resource
+    {
+        const int stackLimit = 512;
+        int length = pack.Length + name.Length + 1;
+        Span<char> key = length <= stackLimit ? stackalloc char[length] : new char[length];
+        pack.CopyTo(key);
+        key[pack.Length] = '/';
+        name.CopyTo(key[(pack.Length + 1)..]);
+        bool found = cache.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key, out T? asset);
+
+        return new CacheProbe<T>(found, asset);
+    }
+
     internal Texture2D? EditorBackdrop(string name)
+    {
+        CacheProbe<Texture2D> cached = Lookup(_textures, "jg2e06_00_00", name);
+
+        return cached.Found ? cached.Asset : LoadEditorBackdrop(name);
+    }
+
+    private Texture2D? LoadEditorBackdrop(string name)
     {
         const string editorPack = "jg2e06_00_00";
 
@@ -150,6 +170,13 @@ public partial class Assets : Node
 
     internal Texture2D? MapOverride(string name)
     {
+        CacheProbe<Texture2D> cached = Lookup(_textures, "map", name);
+
+        return cached.Found ? cached.Asset : LoadMapOverride(name);
+    }
+
+    private Texture2D? LoadMapOverride(string name)
+    {
         return GetAsset(_textures, $"map/{name}", Load);
 
         Texture2D? Load(Installation installation) => DecodeTexture(installation.ReadOverride(UiPack, name), name);
@@ -158,6 +185,13 @@ public partial class Assets : Node
     internal Texture2D? Texture(string pack, string name) => Texture(pack, name, _textures);
 
     internal Texture2D? Texture(string pack, string name, Dictionary<string, Texture2D?> textureCache)
+    {
+        CacheProbe<Texture2D> cached = Lookup(textureCache, pack, name);
+
+        return cached.Found ? cached.Asset : LoadTexture(pack, name, textureCache);
+    }
+
+    private Texture2D? LoadTexture(string pack, string name, Dictionary<string, Texture2D?> textureCache)
     {
         var textureCacheKey = $"{pack}/{name}";
 
@@ -216,6 +250,13 @@ public partial class Assets : Node
 
     internal Texture2D? CreatorCardArt(string name)
     {
+        CacheProbe<Texture2D> cached = Lookup(_textures, "creator-card", name);
+
+        return cached.Found ? cached.Asset : LoadCardArt(name);
+    }
+
+    private Texture2D? LoadCardArt(string name)
+    {
         var cardArtCacheKey = $"creator-card/{name}";
 
         return GetAsset(_textures, cardArtCacheKey, installation =>
@@ -243,7 +284,9 @@ public partial class Assets : Node
 
     internal byte[]? ReadMember(string pack, string name) => ReadMember(pack, name, false);
 
-    internal byte[]? ReadSharedMotion(string pack, string name) => ReportIfMissing(_installation?.ReadAsset(pack, name, true).Bytes, name, pack);
+    internal byte[]? ReadSharedFile(string path, int maximumBytes) => _installation?.ReadLoose(path, maximumBytes, true);
+
+    internal byte[]? ReadSharedMember(string pack, string name, bool optional = false) => ReportIfMissing(_installation?.ReadAsset(pack, name, true).Bytes, name, pack, optional);
 
     internal byte[]? ReadOptionalMember(string pack, string name) => ReadMember(pack, name, true);
 
@@ -253,7 +296,7 @@ public partial class Assets : Node
 
     internal IEnumerable<string> PackedMemberNames(string pack, bool exact = true) => _installation?.PackedMemberNames(pack, exact) ?? [];
 
-    internal byte[]? ReadPersonalityResource(int personality, PersonalityResourceKind kind) => Personalities.Resolve(personality, kind) is { } resource ? ReadMember(resource.Pack, resource.Member) : null;
+    internal byte[]? ReadPersonalityResource(int personality, PersonalityResourceKind kind) => Personalities.Resolve(personality, kind) is { } resource ? ReadSharedMember(resource.Pack, resource.Member) : null;
 
     internal byte[]? ReadRegisteredMember(string packPrefix, string name) => ReadRegisteredMember(packPrefix, name, false);
 
@@ -317,7 +360,9 @@ public partial class Assets : Node
         }
     }
 
-    public AudioStream? Sound(string name)
+    public AudioStream? Sound(string name) => _sounds.TryGetValue(name, out AudioStream? cached) ? cached : LoadSound(name);
+
+    private AudioStream? LoadSound(string name)
     {
         return GetAsset(_sounds, name, installation =>
         {
@@ -328,6 +373,13 @@ public partial class Assets : Node
     }
 
     public AudioStream? Music(string name, bool custom)
+    {
+        CacheProbe<AudioStream> cached = Lookup(_sounds, custom ? "music/True" : "music/False", name);
+
+        return cached.Found ? cached.Asset : LoadMusic(name, custom);
+    }
+
+    private AudioStream? LoadMusic(string name, bool custom)
     {
         var key = $"music/{custom}/{name}";
 
@@ -377,6 +429,13 @@ public partial class Assets : Node
         if (_classVoices is { } voices)
             return voices.LoadClip(_installation!, new PersonalityResource(pack, member), reportMissingTo: this).Stream;
 
+        CacheProbe<AudioStream> cached = Lookup(_menuVoices, pack, member);
+
+        return cached.Found ? cached.Asset : LoadMenuVoice(pack, member);
+    }
+
+    private AudioStream? LoadMenuVoice(string pack, string member)
+    {
         return GetAsset(_menuVoices, $"{pack}/{member}", Load);
 
         AudioStream? Load(Installation installation) => installation.Decode(ReportIfMissing(installation.ReadVoice(pack, member), member, pack), member);
@@ -556,8 +615,7 @@ public partial class Assets : Node
         if (_installation is null)
             return null;
 
-        if (cache.TryGetValue(name, out T? asset))
-            return asset;
+        T? asset = null;
 
         try
         {
@@ -648,6 +706,8 @@ public partial class Assets : Node
         if (frame.HasArea() && frame.Size.X <= size.X * 2 && frame.Size.Y <= size.Y * 2 && new Rect2(Vector2.Zero, size).HasPoint(frame.GetCenter()))
             image.SetMeta(ArtworkFrame, frame);
     }
+
+    private readonly record struct CacheProbe<T>(bool Found, T? Asset) where T : Resource;
 
     private sealed record PreparedMount(Installation Reader, byte[]? ConfirmationArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
     private sealed record MountRequest(CancellationTokenSource Stop, Task<PreparedMount> Preparation, AssetByteCache Cache);
@@ -755,15 +815,18 @@ public partial class Assets : Node
             if (!IsLeaf(pack) || !IsLeaf(member))
                 throw new ArgumentException("Invalid AA2 archive or member name.");
 
-            var unpackedPath = $"{pack}/{member}";
-            byte[]? bytes = ReadDataFile(unpackedPath, shareBytes);
+            if (InvalidLooseName(pack) || InvalidLooseName(member))
+                return null;
 
-            if (bytes is not null)
-                return bytes;
+            ReadOnlySpan<string> parts = [pack, member];
+            string? path = ResolveLoosePath(DataPath, parts);
+
+            if (path is not null && ReadLoose(path, shareBytes: shareBytes) is { } unpacked)
+                return unpacked;
 
             foreach (string directory in EnabledSets())
             {
-                string? resolved = ResolveLoosePath(directory, unpackedPath);
+                string? resolved = ResolveLoosePath(directory, parts);
 
                 if (resolved is not null && ReadLoose(resolved, shareBytes: shareBytes) is { } shadowed)
                     return shadowed;
@@ -801,7 +864,7 @@ public partial class Assets : Node
             return new AssetMember(ReadPackedMember(pack, member, shareBytes));
         }
 
-        public byte[]? ReadPackedMember(string pack, string member, bool shareBytes = false) => _packed.Read(pack, member, shareBytes) ?? _retail.Read(pack, member);
+        public byte[]? ReadPackedMember(string pack, string member, bool shareBytes = false) => _packed.Read(pack, member, shareBytes) ?? _retail.Read(pack, member, shareBytes);
 
         private static bool IsLeaf(string name) => name.Length > 0 && name is not ("." or "..") && name.AsSpan().IndexOfAny('/', '\\', ':') < 0;
 
@@ -927,10 +990,11 @@ public partial class Assets : Node
 
         internal byte[]? ReadLoose(string path, int maximumBytes = MaximumLooseBytes, bool shareBytes = false)
         {
-            if (!Files.FileExists(path))
+            using FileStream? stream = Files is AndroidInstallationFiles android ? android.OpenLoose(path) : Files.FileExists(path) ? Files.OpenRead(path) : null;
+
+            if (stream is null)
                 return null;
 
-            using FileStream stream = Files.OpenRead(path);
             long length = stream.Length;
 
             if (length > maximumBytes)

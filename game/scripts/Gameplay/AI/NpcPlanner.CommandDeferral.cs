@@ -170,9 +170,15 @@ internal sealed partial class NpcPlanner
         }
     }
 
-    private static bool Allows(float[][] table, int column, SortedSet<int> coefficientRows)
+    private static bool Allows(float[][] table, int column, CoefficientRows coefficientRows)
     {
-        return coefficientRows.All(row => (uint)row >= table.Length || (uint)column >= table[row].Length || table[row][column] > 0);
+        foreach (int row in coefficientRows)
+        {
+            if ((uint)row < table.Length && (uint)column < table[row].Length && !(table[row][column] > 0))
+                return false;
+        }
+
+        return true;
     }
 
     private enum DeferralChoice

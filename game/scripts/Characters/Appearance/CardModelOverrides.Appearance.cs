@@ -21,13 +21,14 @@ internal sealed partial class CardModelOverrides
     internal ArchiveMember ResolveArchive(string pack, string member)
     {
         string archive = ArchiveName(pack);
+
+        if (_redirectsByMember is null)
+            return new ArchiveMember(archive, member);
+
         AauCardMetadata.Redirect? wildcard = null;
 
-        foreach (AauCardMetadata.Redirect redirect in _metadata.Redirects)
+        foreach (AauCardMetadata.Redirect redirect in _redirectsByMember[member])
         {
-            if (redirect.Member != member)
-                continue;
-
             if (redirect.Archive.Length == 0)
                 wildcard ??= redirect;
             else if (ArchiveName(redirect.Archive) == archive)
@@ -88,11 +89,14 @@ internal sealed partial class CardModelOverrides
 
     private AssetFile? ReadArchiveRule(string pack, string member, bool exact)
     {
+        if (_rulesByMember is null)
+            return null;
+
         string? requestedArchive = null;
 
-        foreach (AauCardMetadata.Rule rule in _metadata.Rules)
+        foreach (AauCardMetadata.Rule rule in _rulesByMember[member])
         {
-            if (rule.Member != member || exact != rule.Archive.Length > 0 || (exact && ArchiveName(rule.Archive) != (requestedArchive ??= ArchiveName(pack))))
+            if (exact != rule.Archive.Length > 0 || (exact && ArchiveName(rule.Archive) != (requestedArchive ??= ArchiveName(pack))))
                 continue;
 
             if (ReadOverride(rule.Replacement) is { } bytes)

@@ -2,7 +2,6 @@ using AAReborn.Characters;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
-using Godot;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -65,26 +64,7 @@ internal sealed partial class CampusAutonomy
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
         routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && HasRefusal(routine.Plan.Action);
         routine.Stage = RoutineStage.Acting;
-        int initiatorSeat = routine.Seat;
-        int initiatorRoom = actor.Room;
-        Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
-        _world.Move(initiatorSeat, initiatorRoom, initiatorFacingPose);
-        int recipientRoom = partner.Room;
-        Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-        _world.Move(targetSeat, recipientRoom, recipientFacingPose);
-
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
-        {
-            Action = routine.Plan.Action,
-            Partner = targetSeat
-        });
-
-        _world.SetMotion(targetSeat, new CampusActorMotion(false)
-        {
-            Action = routine.Plan.Action,
-            Partner = routine.Seat
-        });
-
+        FacePublicPair(routine, targetSeat, actor, partner);
         PlayNextLine(routine);
 
         return true;

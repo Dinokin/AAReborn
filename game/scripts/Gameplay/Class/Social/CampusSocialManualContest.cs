@@ -114,9 +114,9 @@ internal sealed partial class CampusSocialState
             if ((uint)row >= table.Length)
                 return;
 
-            int[] points = table[row].Skip(block * relationshipWidth).Take(relationshipWidth).Select(point => (int)point).ToArray();
+            Span<int> points = stackalloc int[ReactionRelationshipColumns];
 
-            if (points.Sum() != 0)
+            if (ReadRelationshipPoints(table[row].AsSpan(block * relationshipWidth, relationshipWidth), points))
             {
                 Actor ownerActor = roles[(int)owner];
                 Actor recipientActor = roles[(int)recipient];

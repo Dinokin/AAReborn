@@ -32,6 +32,7 @@ internal static partial class PoserSceneFormat
 
     internal static void Write(Stream stream, PoserScene scene, IReadOnlySet<string> embeddedFiles)
     {
+        long metadataStart = stream.Position;
         using var writer = new BinaryWriter(stream, Encoding, true);
         writer.Write(Signature);
         bool hasEnvironment = scene.Environment != PoserEnvironment.Default;
@@ -127,7 +128,7 @@ internal static partial class PoserSceneFormat
                     throw new InvalidDataException("Unknown Poser item type.");
             }
 
-            if (stream.Position > MaximumSceneBytes)
+            if (stream.Position - metadataStart > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
         }
 
@@ -135,7 +136,7 @@ internal static partial class PoserSceneFormat
         {
             WriteSky(writer, scene.Environment, embeddedFiles);
 
-            if (stream.Position > MaximumSceneBytes)
+            if (stream.Position - metadataStart > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
         }
 
@@ -168,7 +169,7 @@ internal static partial class PoserSceneFormat
 
             WriteSequence(writer, performance.Sequence, embeddedFiles);
 
-            if (stream.Position > MaximumSceneBytes)
+            if (stream.Position - metadataStart > MaximumSceneBytes)
                 throw new InvalidDataException("Poser scene is too large.");
         }
     }
@@ -304,7 +305,7 @@ internal static partial class PoserSceneFormat
 
     internal static PoserScene Read(Stream stream, Directories directories)
     {
-        if (stream.Length > MaximumSceneBytes)
+        if (stream.Length - stream.Position > MaximumSceneBytes)
             throw new InvalidDataException("Poser scene is too large.");
 
         using var reader = new BinaryReader(stream, Encoding, true);

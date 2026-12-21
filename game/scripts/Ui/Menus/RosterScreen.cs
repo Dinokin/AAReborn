@@ -184,7 +184,7 @@ public partial class RosterScreen : ClassMenuScreen
         {
             Name = "CharacterSelector",
             ProcessMode = ProcessModeEnum.Always,
-            Cards = CharacterCards.Catalog(),
+            Cards = CharacterCards.CatalogSummaries(),
             Clubs = _draft.Clubs
         };
 

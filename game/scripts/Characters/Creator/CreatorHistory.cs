@@ -98,8 +98,7 @@ internal sealed class CreatorHistory
         if (!CanUndo)
             return;
 
-        CreatorDocument redoSnapshot = Document.Clone();
-        _redo.Add(redoSnapshot);
+        _redo.Add(Document);
         Document = _undo[^1];
         int lastUndoIndex = _undo.Count - 1;
         _undo.RemoveAt(lastUndoIndex);
@@ -112,8 +111,7 @@ internal sealed class CreatorHistory
         if (!CanRedo)
             return;
 
-        CreatorDocument undoSnapshot = Document.Clone();
-        _undo.Add(undoSnapshot);
+        _undo.Add(Document);
         Document = _redo[^1];
         int lastRedoIndex = _redo.Count - 1;
         _redo.RemoveAt(lastRedoIndex);

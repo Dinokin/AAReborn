@@ -9,7 +9,7 @@ internal sealed class CreatorThumbnailCache
 {
     internal const string Recipe = "neutral-catalog-v10";
     private const int MaximumMemoryEntries = 64;
-    private readonly Dictionary<string, Texture2D> _memory = [];
+    private readonly Dictionary<string, CacheEntry> _memory = [];
     private readonly LinkedList<string> _recent = [];
 
     private static string Hash(string identityText)
@@ -54,18 +54,25 @@ internal sealed class CreatorThumbnailCache
 
     internal Texture2D? ReadMemory(string key)
     {
-        if (!_memory.TryGetValue(key, out Texture2D? texture))
+        if (!_memory.TryGetValue(key, out CacheEntry entry))
             return null;
 
-        Touch(key);
+        Touch(entry.Node);
 
-        return texture;
+        return entry.Texture;
     }
 
     internal void Remember(string key, Texture2D texture)
     {
-        Touch(key);
-        _memory[key] = texture;
+        if (_memory.TryGetValue(key, out CacheEntry entry))
+        {
+            Touch(entry.Node);
+            _memory[key] = new CacheEntry(texture, entry.Node);
+
+            return;
+        }
+
+        _memory.Add(key, new CacheEntry(texture, _recent.AddLast(key)));
 
         while (_recent.Count > MaximumMemoryEntries)
         {
@@ -81,9 +88,14 @@ internal sealed class CreatorThumbnailCache
         _recent.Clear();
     }
 
-    private void Touch(string key)
+    private void Touch(LinkedListNode<string> node)
     {
-        _recent.Remove(key);
-        _recent.AddLast(key);
+        if (_recent.Last == node)
+            return;
+
+        _recent.Remove(node);
+        _recent.AddLast(node);
     }
+
+    private readonly record struct CacheEntry(Texture2D Texture, LinkedListNode<string> Node);
 }

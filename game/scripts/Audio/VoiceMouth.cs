@@ -37,22 +37,36 @@ internal sealed class VoiceMouth
 
             double sampleCount = stream.GetLength() * _rate;
             var frameCount = checked((int)Math.Ceiling(sampleCount));
-            Vector2[] samples = playback.MixAudio(1, frameCount);
+            const int mixFrames = 8192;
+            var pcm = new byte[checked(frameCount * StereoFrameBytes)];
+            var written = 0;
 
-            _pcm = new byte[samples.Length * StereoFrameBytes];
-
-            for (var frameIndex = 0; frameIndex < samples.Length; frameIndex++)
+            while (written < frameCount)
             {
-                for (var channel = 0; channel < StereoChannels; channel++)
+                int request = Math.Min(mixFrames, frameCount - written);
+                Vector2[] samples = playback.MixAudio(1, request);
+
+                foreach (Vector2 frame in samples)
                 {
-                    int channelSampleOffset = frameIndex * StereoFrameBytes + channel * PcmSampleBytes;
-                    Span<byte> channelSampleBytes = _pcm.AsSpan(channelSampleOffset, PcmSampleBytes);
-                    var scaledSample = (int)(samples[frameIndex][channel] * PcmAmplitudeScale);
-                    var sample = (short)Math.Clamp(scaledSample, short.MinValue, short.MaxValue);
-                    BinaryPrimitives.WriteInt16LittleEndian(channelSampleBytes, sample);
+                    for (var channel = 0; channel < StereoChannels; channel++)
+                    {
+                        int channelOffset = written * StereoFrameBytes + channel * PcmSampleBytes;
+                        var scaledSample = (int)(frame[channel] * PcmAmplitudeScale);
+                        var sample = (short)Math.Clamp(scaledSample, short.MinValue, short.MaxValue);
+                        BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(channelOffset), sample);
+                    }
+
+                    written++;
                 }
+
+                if (samples.Length < request)
+                    break;
             }
 
+            if (written != frameCount)
+                Array.Resize(ref pcm, written * StereoFrameBytes);
+
+            _pcm = pcm;
             playback.Stop();
         }
     }

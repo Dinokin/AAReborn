@@ -15,6 +15,7 @@ internal sealed partial class CampusSocialState
     private const int IntrusionSociabilityCount = 5;
     private const int ReactionRelationshipRows = 25;
     private const int ReactionRelationshipColumns = 4;
+
     private const int ReactionMoodRows = 28;
     private const int ReactionMoodColumns = 9;
     private const int ReactionMoodTraitRows = 40;
@@ -24,6 +25,19 @@ internal sealed partial class CampusSocialState
     private float[][]? _reactionMoodTraits;
     private float[][]? _reactionMoods;
     private float[][]? _reactionRelationships;
+
+    private static bool ReadRelationshipPoints(ReadOnlySpan<float> row, Span<int> points)
+    {
+        var total = 0;
+
+        for (var index = 0; index < points.Length; index++)
+        {
+            points[index] = (int)row[index];
+            total = checked(total + points[index]);
+        }
+
+        return total != 0;
+    }
 
     private void LoadReactionEffects()
     {
@@ -57,7 +71,8 @@ internal sealed partial class CampusSocialState
         if (table is null || observer == observedTargetSeat || !_actors.TryGetValue(observer, out Actor? actor) || !_actors.TryGetValue(observedTargetSeat, out Actor? observedTargetActor) || !_relationships.TryGetValue(relationshipKey, out CampusSocialRelation? relation))
             return new int[reactionColumnCount];
 
-        var rows = new bool[ReactionCoefficientRows];
+        Span<bool> rows = stackalloc bool[ReactionCoefficientRows];
+        rows.Clear();
 
         for (var traitId = 0; traitId < IntrusionTraitCount; traitId++)
             rows[1 + traitId] = actor.HasTrait(traitId) && (traitId != 18 || actor.Gender == 1);
@@ -130,9 +145,9 @@ internal sealed partial class CampusSocialState
         // Categories3/7 have only one target, so the copied second block has no
         // recipient. The zero BASE sum suppresses the relationship pipeline.
         int relationshipRow = CampusIntrusionReactionRules.RelationshipRow(reactionCategory, reactionToken);
-        int[] points = _reactionRelationships[relationshipRow].Select(relationshipPoint => (int)relationshipPoint).ToArray();
+        Span<int> points = stackalloc int[ReactionRelationshipColumns];
 
-        if (points.Sum() != 0)
+        if (ReadRelationshipPoints(_reactionRelationships[relationshipRow], points))
         {
             rules.ApplyRelationshipValues(points, actor, observedTargetActor, relation, draw, requireTransformedSum: false);
             actor.RefreshContactHistory(observedTargetSeat);

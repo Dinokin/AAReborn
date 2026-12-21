@@ -118,6 +118,10 @@ public partial class CreatorScreen
             _shotTongue = state.Tongue;
             _localPhotoBackground = state.LocalImage;
             _localPhotoName = state.LocalName;
+
+            if (!ReferenceEquals(_photoBackground, state.Background))
+                _photoBackground?.ReleaseTexture();
+
             _photoBackground = state.Background;
             _photoBackgroundName = state.BackgroundName;
             _backgroundZoom = state.Zoom;
@@ -159,7 +163,26 @@ public partial class CreatorScreen
             if (previous.Portrait != state.Portrait)
                 Document.Portrait = state.Portrait;
 
-            BuildPhotoPanel();
+            if (outfitChanged ||
+                previous.Face != state.Face ||
+                previous.LeftEye != state.LeftEye ||
+                previous.RightEye != state.RightEye ||
+                previous.Mouth != state.Mouth ||
+                previous.Tongue != state.Tongue ||
+                previous.PortraitTarget != state.PortraitTarget ||
+                previous.PhysicsPaused != state.PhysicsPaused ||
+                previous.CoverStyle != state.CoverStyle ||
+                previous.LocalImage != state.LocalImage ||
+                previous.BackgroundName != state.BackgroundName ||
+                previous.Zoom != state.Zoom ||
+                previous.Pan != state.Pan ||
+                previous.Joints != state.Joints ||
+                previous.Clip != state.Clip ||
+                previous.Frame != state.Frame)
+                BuildPhotoPanel();
+            else if (previous.Cover != state.Cover || previous.Portrait != state.Portrait)
+                RefreshShotThumbnail();
+
             RefreshPreviewPoseControls();
             RefreshHistory();
         }
@@ -169,5 +192,26 @@ public partial class CreatorScreen
         }
     }
 
-    private sealed record PhotoState(CharacterFaceExpression Face, float LeftEye, float RightEye, float Mouth, float Tongue, Texture2D? Background, string BackgroundName, Texture2D? LocalImage, string? LocalName, float Zoom, Vector2 Pan, int Clip, float Frame, Dictionary<string, Transform3D> Joints, GameCameraPose Camera, bool HeadView, int Style, int Clothing, bool PortraitTarget, bool PhysicsPaused, CoverStyle CoverStyle, byte[] Cover, byte[] Portrait);
+    private sealed class PhotoBackdrop
+    {
+        private readonly Image? _source;
+        private Texture2D? _texture;
+
+        internal PhotoBackdrop(Image source) => _source = source;
+
+        internal PhotoBackdrop(Texture2D shared) => _texture = shared;
+
+        internal Texture2D Texture => _texture ??= ImageTexture.CreateFromImage(_source!);
+
+        internal void ReleaseTexture()
+        {
+            if (_source is null)
+                return;
+
+            _texture?.Dispose();
+            _texture = null;
+        }
+    }
+
+    private sealed record PhotoState(CharacterFaceExpression Face, float LeftEye, float RightEye, float Mouth, float Tongue, PhotoBackdrop? Background, string BackgroundName, PhotoBackdrop? LocalImage, string? LocalName, float Zoom, Vector2 Pan, int Clip, float Frame, Dictionary<string, Transform3D> Joints, GameCameraPose Camera, bool HeadView, int Style, int Clothing, bool PortraitTarget, bool PhysicsPaused, CoverStyle CoverStyle, byte[] Cover, byte[] Portrait);
 }

@@ -184,11 +184,19 @@ internal sealed class EncounterAiSequence
 
         EncounterStyle? Pick(EncounterStyleCategory category)
         {
-            EncounterStyle[] candidates = _styles.Where(Matches).ToArray();
+            const int stackCandidateLimit = 256;
+            Span<int> candidates = _styles.Count <= stackCandidateLimit ? stackalloc int[_styles.Count] : new int[_styles.Count];
+            var count = 0;
 
-            return candidates.Length == 0 ? null : candidates[_random.Next(candidates.Length)];
+            for (var index = 0; index < _styles.Count; index++)
+            {
+                EncounterStyle style = _styles[index];
 
-            bool Matches(EncounterStyle style) => style.Category == (int)category && canSelect(style);
+                if (style.Category == (int)category && canSelect(style))
+                    candidates[count++] = index;
+            }
+
+            return count == 0 ? null : _styles[candidates[_random.Next(count)]];
         }
     }
 

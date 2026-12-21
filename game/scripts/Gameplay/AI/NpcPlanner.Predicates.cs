@@ -21,21 +21,23 @@ internal sealed partial class NpcPlanner
     private const int PlannerPredicateRepeatCount = 2;
     private const int PlannerPredicateCampusClubLimit = 5;
     private const int PlannerPredicateUniformExceptionDay = 42;
+    private int _maximumLoveCount;
+    private int _previousLoveCount;
 
-    private static SortedSet<int> GroupCoefficientRows(PlanningInputs inputs, int actorMoodAxis, int sociability)
+    private int _rankOwner = -1;
+
+    private static CoefficientRows GroupCoefficientRows(PlanningInputs inputs, int actorMoodAxis, int sociability)
     {
         ((int actorSeat, int actorRoom), CampusPeriod period, ClassData details, CampusSocialState social) = inputs;
         // 57AF40 emits the shared sociability, mood, virtue, and trait flags in consecutive rows.
         int actorVirtue = social.Virtue(actorSeat);
         int virtue = Math.Clamp(actorVirtue, 0, PlannerPredicateMaximumOrdinal);
 
-        var coefficientRows = new SortedSet<int>
-        {
-            0,
-            1 + sociability,
-            6 + actorMoodAxis,
-            15 + virtue
-        };
+        var coefficientRows = new CoefficientRows();
+        coefficientRows.Add(0);
+        coefficientRows.Add(1 + sociability);
+        coefficientRows.Add(6 + actorMoodAxis);
+        coefficientRows.Add(15 + virtue);
 
         for (var traitIndex = 0; traitIndex < PlannerPredicateTraitCount; traitIndex++)
         {
@@ -83,11 +85,11 @@ internal sealed partial class NpcPlanner
         return coefficientRows;
     }
 
-    private SortedSet<int> ActionCoefficientRows(int action, TargetedAttempt attempt, PlanningInputs inputs, bool hasEligibleTriad)
+    private CoefficientRows ActionCoefficientRows(int action, TargetedAttempt attempt, PlanningInputs inputs, bool hasEligibleTriad)
     {
         ((int actorSeat, int actorRoom), CampusPeriod period, ClassData details, CampusSocialState social) = inputs;
         (_, IReadOnlyList<NpcCandidate> subjects, int actorMoodAxis) = attempt;
-        var coefficientRows = new SortedSet<int>();
+        var coefficientRows = new CoefficientRows();
         int currentOutfit = schoolDay?.Outfit(actorSeat) ?? (int)WardrobeSlot.Uniform;
         ClothingPreviewState clothing = schoolDay?.ClothingState(actorSeat) ?? ClothingPreviewState.Dressed;
         bool notWearingDressedSkirt = !((_eligibility?.ActorHasSkirt ?? CharacterAppearanceState.HasSkirt(details.Roster[actorSeat], currentOutfit)) && clothing == ClothingPreviewState.Dressed);
@@ -96,7 +98,7 @@ internal sealed partial class NpcPlanner
         _ = _columns[action].ActionFactorColumn;
         coefficientRows.Add(0);
         RosterMember member = details.Roster[actorSeat];
-        int[] roster = details.Roster.Keys.Where(otherSeat => otherSeat != actorSeat).ToArray();
+        int[] roster = attempt.Roster ??= details.Roster.Keys.Where(otherSeat => otherSeat != actorSeat).ToArray();
         bool ready = UniformReady(actorSeat, period, details);
         bool visited = HasVisitedClassroom(actorSeat, actorRoom);
         bool completedGroupLunch = social.HasGroupCompletion(actorSeat, (int)CampusAction.GroupHaveLunch);
@@ -104,7 +106,7 @@ internal sealed partial class NpcPlanner
         bool notBeforeClass = period != CampusPeriod.BeforeClass;
 
         AddCoefficientRowIf(coefficientRows, 5, notBeforeClass);
-        bool tooFewRoomPeers = subjects.Count(candidate => candidate.Seat != actorSeat && candidate.Room == actorRoom) < PlannerPredicateMinimumGroupPeers;
+        bool tooFewRoomPeers = attempt.RoomPeers < PlannerPredicateMinimumGroupPeers;
 
         AddCoefficientRowIf(coefficientRows, 6, tooFewRoomPeers);
         bool actorIsTeacher = actorSeat == GameSession.TeacherSeat;
@@ -371,8 +373,15 @@ internal sealed partial class NpcPlanner
         EmitFamilyActionFlags();
 
         if (CampusSocialState.IsEncounterConversation(action))
-            EmitEncounterActionFlags(coefficientRows, action, actorSeat, actorRoom, actorMoodAxis, details, subjects, social);
+            EmitEncounterActionFlags(coefficientRows, action, attempt, inputs);
 
+        if (attempt.HistoryRows is null)
+        {
+            attempt.HistoryRows = new CoefficientRows();
+            EmitOrdinaryActionHistoryFlags(attempt.HistoryRows, actorSeat, actorRoom, period, details, social);
+        }
+
+        coefficientRows.Merge(attempt.HistoryRows);
         EmitOrdinarySharedActionFlags(coefficientRows, action, actorSeat, actorRoom, period, actorMoodAxis, details, subjects, social);
         bool actorSadMood = actorMoodAxis == 4;
 
@@ -446,7 +455,7 @@ internal sealed partial class NpcPlanner
         }
     }
 
-    private void EmitRecipientFlags(SortedSet<int> coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, int actorMoodAxis)
+    private void EmitRecipientFlags(CoefficientRows coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, int actorMoodAxis)
     {
         ((int actorSeat, _), CampusPeriod period, ClassData details, CampusSocialState social) = inputs;
         (int action, NpcCandidate recipientCandidate, int? recipientOfTopic, int coefficientColumn) = evaluation;
@@ -893,26 +902,31 @@ internal sealed partial class NpcPlanner
 
     private static bool IsOwnChangingRoom(int room, int gender) => room == (int)CampusRoom.MaleLockerRoom + gender || room == (int)CampusRoom.MaleShower + gender;
 
-    private static CampusLoveRanks LoveRanks(int ownerSeat, int recipient, CampusSocialState social)
+    private CampusLoveRanks LoveRanks(int ownerSeat, int recipient, CampusSocialState social)
     {
-        int maximumLoveCount = -1;
-        int previousRecordLoveCount = -1;
-
-        for (var otherSeat = 0; otherSeat < GameSession.SeatCount; otherSeat++)
+        if (_preferences is null || _rankOwner != ownerSeat)
         {
-            int? savedCount = social.OrdinaryLoveCount(ownerSeat, otherSeat);
+            _maximumLoveCount = -1;
+            _previousLoveCount = -1;
 
-            if (otherSeat == ownerSeat || savedCount is not { } loveCount || loveCount <= maximumLoveCount)
-                continue;
+            for (var otherSeat = 0; otherSeat < GameSession.SeatCount; otherSeat++)
+            {
+                int? savedCount = social.OrdinaryLoveCount(ownerSeat, otherSeat);
 
-            previousRecordLoveCount = maximumLoveCount;
-            maximumLoveCount = loveCount;
+                if (otherSeat == ownerSeat || savedCount is not { } loveCount || loveCount <= _maximumLoveCount)
+                    continue;
+
+                _previousLoveCount = _maximumLoveCount;
+                _maximumLoveCount = loveCount;
+            }
+
+            _rankOwner = ownerSeat;
         }
 
         int recipientLoveCount = social.RelationshipCount(ownerSeat, recipient, 0);
 
-        bool matchesMaximumLoveCount = recipientLoveCount == maximumLoveCount;
-        bool matchesPreviousLoveRecord = recipientLoveCount == previousRecordLoveCount;
+        bool matchesMaximumLoveCount = recipientLoveCount == _maximumLoveCount;
+        bool matchesPreviousLoveRecord = recipientLoveCount == _previousLoveCount;
 
         return new CampusLoveRanks(matchesMaximumLoveCount, matchesPreviousLoveRecord);
     }

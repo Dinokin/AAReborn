@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.Mmd;
@@ -131,14 +132,12 @@ public partial class PoserScreen
             if (loaded.Scene.Items.Count != 0 || loaded.Scene.Performance is not { } imported || imported.Performers.Count != 0 || imported.Sequence.Roles.Values.Any(static role => role.Target != Guid.Empty))
                 throw new InvalidDataException("Choose an exported sequence.");
 
-            Dictionary<MotionSource, PoserMotion> motions = ValidateImportedMotions(imported);
+            string? conflict = _performance is { } existing ? ImportConflict(existing, imported) : null;
+            ImportedMotions motions = ValidateImportedMotions(imported, conflict);
             PoserPerformance next = imported;
 
             if (_performance is { } current)
             {
-                if ((current.Audio.Length != 0 && imported.Audio.Length != 0) || (current.CameraMotion.Length != 0 && imported.CameraMotion.Length != 0))
-                    throw new InvalidDataException("Clear the conflicting soundtrack or camera before importing.");
-
                 var roles = Sequence.Roles.ToBuilder();
                 var mapping = new Dictionary<Guid, Guid>();
 
@@ -161,27 +160,10 @@ public partial class PoserScreen
                 }
 
                 ImmutableArray<SequenceKey>.Builder keys = ImmutableArray.CreateBuilder<SequenceKey>(Sequence.Keys.Length + imported.Sequence.Keys.Length);
-                var occupied = new HashSet<SequenceChannel>();
-                var cuts = new HashSet<double>();
-
-                foreach (SequenceKey key in Sequence.Keys)
-                {
-                    if (key.Track.Role == Guid.Empty)
-                        occupied.Add(key.Track.Channel);
-                    else if (key.Track.Channel == SequenceChannel.Cut)
-                        cuts.Add(key.Time);
-                }
-
                 var index = 0;
 
                 foreach (SequenceKey key in imported.Sequence.Keys)
                 {
-                    if (key.Track.Role == Guid.Empty && occupied.Contains(key.Track.Channel))
-                        throw new InvalidDataException($"Clear the existing {key.Track.Channel} track before importing.");
-
-                    if (key.Track.Channel == SequenceChannel.Cut && cuts.Contains(key.Time))
-                        throw new InvalidDataException($"Move the existing camera cut at {key.Time:0.###}s before importing.");
-
                     while (index < Sequence.Keys.Length && Sequence.Keys[index].Time <= key.Time)
                         keys.Add(Sequence.Keys[index++]);
 
@@ -238,16 +220,53 @@ public partial class PoserScreen
         }
     }
 
-    private static Dictionary<MotionSource, PoserMotion> ValidateImportedMotions(PoserPerformance imported)
+    private string? ImportConflict(PoserPerformance current, PoserPerformance imported)
     {
-        var sources = new HashSet<string>(StringComparer.Ordinal);
-        var motions = new Dictionary<MotionSource, PoserMotion>();
+        if ((current.Audio.Length != 0 && imported.Audio.Length != 0) || (current.CameraMotion.Length != 0 && imported.CameraMotion.Length != 0))
+            return "Clear the conflicting soundtrack or camera before importing.";
 
+        var occupied = new HashSet<SequenceChannel>();
+        var cuts = new HashSet<double>();
+
+        foreach (SequenceKey key in Sequence.Keys)
+        {
+            if (key.Track.Role == Guid.Empty)
+                occupied.Add(key.Track.Channel);
+            else if (key.Track.Channel == SequenceChannel.Cut)
+                cuts.Add(key.Time);
+        }
+
+        foreach (SequenceKey key in imported.Sequence.Keys)
+        {
+            if (key.Track.Role == Guid.Empty && occupied.Contains(key.Track.Channel))
+                return $"Clear the existing {key.Track.Channel} track before importing.";
+
+            if (key.Track.Channel == SequenceChannel.Cut && cuts.Contains(key.Time))
+                return $"Move the existing camera cut at {key.Time:0.###}s before importing.";
+        }
+
+        return null;
+    }
+
+    private static ImportedMotions ValidateImportedMotions(PoserPerformance imported, string? conflict)
+    {
+        var motions = new Dictionary<MotionSource, PoserMotion>();
+        var tracks = new Dictionary<string, PoserTrackAsset>(StringComparer.Ordinal);
+        PickedTrack? audio = null;
+
+        // A malformed file takes precedence over a merge conflict. Keep only visited keys on rejected imports.
         if (imported.Audio.Length != 0)
-            PoserTrackAsset.LoadSound(imported.Audio);
+        {
+            var sound = PoserTrackAsset.LoadSound(imported.Audio);
+
+            if (conflict is null)
+                audio = new PickedTrack(AudioSlot, sound);
+            else
+                sound.Sound?.Dispose();
+        }
 
         if (imported.CameraMotion.Length != 0)
-            ValidateTrack(CameraSlot, PoserTrackAsset.LoadMotion(imported.CameraMotion));
+            ReadTrack(imported.CameraMotion, true);
 
         foreach (SequenceRole role in imported.Sequence.Roles.Values)
         {
@@ -258,8 +277,8 @@ public partial class PoserScreen
             {
                 string path = performer.Source(layer);
 
-                if (path.Length != 0 && sources.Add(path))
-                    PoserTrackAsset.LoadMotion(path);
+                if (path.Length != 0)
+                    ReadTrack(path, false);
             }
         }
 
@@ -270,25 +289,48 @@ public partial class PoserScreen
 
             if (clip.Kind == SequenceSource.Vmd)
             {
-                if (sources.Add(clip.Source))
-                    PoserTrackAsset.LoadMotion(clip.Source);
+                ReadTrack(clip.Source, false);
 
                 continue;
             }
 
             var key = new MotionSource(clip.Source, clip.Take);
 
-            if (motions.ContainsKey(key))
+            ref PoserMotion? slot = ref CollectionsMarshal.GetValueRefOrAddDefault(motions, key, out bool visited);
+
+            if (visited)
                 continue;
 
             using var source = new PoserAssetSource(clip.Source);
-            motions.Add(key, PoserMotion.Read(source.Read(), clip.Take));
+            var model = PoserMotion.Read(source.Read(), clip.Take);
+
+            if (conflict is null)
+                slot = model;
         }
 
-        return motions;
+        if (conflict is not null)
+            throw new InvalidDataException(conflict);
+
+        return new ImportedMotions(motions, tracks, audio);
+
+        void ReadTrack(string path, bool camera)
+        {
+            ref PoserTrackAsset? slot = ref CollectionsMarshal.GetValueRefOrAddDefault(tracks, path, out bool visited);
+
+            if (visited)
+                return;
+
+            var track = PoserTrackAsset.LoadMotion(path);
+
+            if (camera)
+                track = ValidateTrack(CameraSlot, track);
+
+            if (conflict is null)
+                slot = track;
+        }
     }
 
-    private void PreviewImport(PoserPerformance next, DirectoryInfo? directory, Dictionary<MotionSource, PoserMotion> motions)
+    private void PreviewImport(PoserPerformance next, DirectoryInfo? directory, ImportedMotions motions)
     {
         var dialog = new ConfirmationDialog
         {
@@ -399,7 +441,7 @@ public partial class PoserScreen
                         foreach (SequenceClip clip in next.Sequence.Clips)
                         {
                             if (clip.Role == id && clip.Kind == SequenceSource.Gltf)
-                                motions[new MotionSource(clip.Source, clip.Take)].Bind(_byId[picked].Visual ?? throw new InvalidDataException("Relink the model first."));
+                                motions.Models[new MotionSource(clip.Source, clip.Take)].Bind(_byId[picked].Visual ?? throw new InvalidDataException("Relink the model first."));
                         }
                     }
                     catch (InvalidDataException error)
@@ -443,7 +485,10 @@ public partial class PoserScreen
 
             foreach (SequenceClip clip in next.Sequence.Clips)
             {
-                if (motions.TryGetValue(new MotionSource(clip.Source, clip.Take), out PoserMotion? motion))
+                if (clip.Kind == SequenceSource.Vmd && motions.Tracks.TryGetValue(clip.Source, out PoserTrackAsset? asset))
+                    _bodySources.TryAdd(clip.Source, asset.Motion!);
+
+                if (clip.Kind == SequenceSource.Gltf && motions.Models.TryGetValue(new MotionSource(clip.Source, clip.Take), out PoserMotion? motion))
                     _motions[clip] = motion;
             }
 
@@ -460,7 +505,7 @@ public partial class PoserScreen
                 {
                     Roles = roles.ToImmutable()
                 }
-            });
+            }, motions);
         }
 
         void Cancel()
@@ -560,4 +605,6 @@ public partial class PoserScreen
             }
         }
     }
+
+    private sealed record ImportedMotions(Dictionary<MotionSource, PoserMotion> Models, Dictionary<string, PoserTrackAsset> Tracks, PickedTrack? Audio);
 }

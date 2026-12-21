@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U;
 using AAReborn.Storage.Installation;
@@ -7,6 +8,7 @@ namespace AAReborn.Storage.Modules;
 internal static class AauModuleFiles
 {
     private const int MaximumLooseModuleBytes = 16 * 1024 * 1024;
+    private static readonly ConditionalWeakTable<byte[], AauModule> Installed = new();
 
     internal static IEnumerable<string> InstalledPaths(string dataDirectory)
     {
@@ -24,7 +26,12 @@ internal static class AauModuleFiles
         {
             try
             {
-                modules.Add(Read(path));
+                byte[]? bytes = Assets.Instance.ReadSharedFile(path, MaximumLooseModuleBytes);
+
+                if (bytes is null)
+                    modules.Add(Read(path));
+                else if (bytes.Length != 0)
+                    modules.Add(Installed.GetValue(bytes, Parse));
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
             {
@@ -32,6 +39,13 @@ internal static class AauModuleFiles
         }
 
         return modules.OrderBy(module => module.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private static AauModule Parse(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes, false);
+
+        return AauModuleReader.ReadLoose(stream, bytes.Length);
     }
 
     internal static AauModule Read(string path)

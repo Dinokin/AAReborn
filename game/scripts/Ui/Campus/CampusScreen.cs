@@ -151,6 +151,7 @@ public partial class CampusScreen : Control
         session.AttachCampusClock(_periodClock, CanSaveSnapshot, CaptureSnapshot);
         session.ModuleCharacterChanged += ApplyModuleCharacter;
         TreeExiting += DisconnectModuleCharacters;
+        RefreshSimulationSettings();
         GameSettings.Instance.ValueChanged += ApplyAutoPlayerSettings;
         GameSettings.Instance.ValueChanged += ApplyEncounterBackgroundSettings;
         GameSettings.Instance.ValueChanged += ApplyVoiceSettings;
@@ -310,6 +311,9 @@ public partial class CampusScreen : Control
 
     private void ApplyAutoPlayerSettings(string group, string key)
     {
+        if (group == "additional" && key is "period_minutes" or "period_length_enabled" or "npc_speed_enabled" or "npc_speed")
+            RefreshSimulationSettings();
+
         if ((group, key) is ("additional", GameSettings.AutoPlayerKey) && RoomAvailable)
             RefreshHud();
     }
@@ -581,12 +585,12 @@ public partial class CampusScreen : Control
         if (!CanNavigate || InDoorway)
             return;
 
-        if (Travel.PlanRoute(_currentRoom, destination) is null)
+        if (Travel.PlanRoute(_currentRoom, destination) is not { } route)
             return;
 
         _autonomy?.TakeManualPlayerControl();
 
-        if (!QueueRoomRoute(destination))
+        if (!QueueRoomRoute(route))
             return;
 
         if (_map.Visible)

@@ -63,8 +63,16 @@ internal sealed partial class CreatorDocument
     {
         if (!ReferenceEquals(_irisAssetCard, ImportedCard))
         {
-            CardModelOverrides? packed = RosterCard.HasEmbeddedAssets(ImportedCard) ? CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard)) : null;
-            _importedIris = packed?.EmbeddedAssets(CharacterExternalTextures.IrisDirectory) ?? [];
+            if (_importedAssets is { IsValueCreated: true })
+            {
+                _importedIris = Array.FindAll(_importedAssets.Value, static asset => asset.Path.StartsWith(CharacterExternalTextures.IrisDirectory + "/", StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                CardModelOverrides? packed = RosterCard.HasEmbeddedAssets(ImportedCard) ? CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard)) : null;
+                _importedIris = packed?.EmbeddedAssets(CharacterExternalTextures.IrisDirectory) ?? [];
+            }
+
             _irisAssetCard = ImportedCard;
         }
 
@@ -86,10 +94,7 @@ internal sealed partial class CreatorDocument
         foreach (CharacterEmbeddedAsset asset in _importedIris)
         {
             if (!attached.ContainsKey(asset.Path))
-                result.Add(asset with
-                {
-                    Bytes = asset.Bytes.ToArray()
-                });
+                result.Add(asset);
         }
 
         foreach ((string path, byte[] bytes) in attached)

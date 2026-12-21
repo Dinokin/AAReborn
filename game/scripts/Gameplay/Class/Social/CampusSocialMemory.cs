@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
 
@@ -62,6 +63,7 @@ internal sealed class CampusSocialRelation
     {
         _activityOpinionOwner?.InvalidateActivityOpinion(_activityOpinionTarget);
         _planningCopy = null;
+        _activityOpinionOwner?.ActivityOpinionState?.InvalidateRelationships();
         _tokens.Clear();
         _tiedAxes = [];
         _maxCount = 0;
@@ -80,8 +82,11 @@ internal sealed class CampusSocialRelation
 
         bool hadChanges = Changed;
         _planningCopy = null;
+        _activityOpinionOwner?.ActivityOpinionState?.InvalidateRelationships();
         Changed = true;
-        var batch = new List<int>();
+        Span<int> earned = stackalloc int[RelationshipAxisCount];
+        earned.Clear();
+        var count = 0;
 
         for (var axis = 0; axis < RelationshipAxisCount; axis++)
         {
@@ -89,16 +94,15 @@ internal sealed class CampusSocialRelation
 
             if (total >= Threshold)
             {
-                int earnedTokenCount = total / Threshold;
-                IEnumerable<int> earnedTokens = Enumerable.Repeat(axis, earnedTokenCount);
-                batch.AddRange(earnedTokens);
+                earned[axis] = total / Threshold;
+                count += earned[axis];
                 total %= Threshold;
             }
 
             _pending[axis] = total;
         }
 
-        if (batch.Count == 0)
+        if (count == 0)
         {
             if (!hadChanges)
                 _activityOpinionOwner?.InvalidateActivityOpinion(_activityOpinionTarget);
@@ -106,7 +110,16 @@ internal sealed class CampusSocialRelation
             return;
         }
 
-        CampusRandom.Shuffle(batch, draw);
+        Span<int> batch = count <= Threshold ? stackalloc int[count] : new int[count];
+        var cursor = 0;
+
+        for (var axis = 0; axis < earned.Length; axis++)
+        {
+            batch.Slice(cursor, earned[axis]).Fill(axis);
+            cursor += earned[axis];
+        }
+
+        CampusRandom.ShuffleSpan(batch, draw);
         _tokens.AddRange(batch);
 
         foreach (int axis in batch)
@@ -140,7 +153,15 @@ internal sealed class CampusSocialRelation
         }
 
         _maxCount = Counts.Max();
-        _tiedAxes = Enumerable.Range(0, RelationshipAxisCount).Where(axis => Counts[axis] == _maxCount).ToArray();
+        var ties = 0;
+
+        for (var axis = 0; axis < RelationshipAxisCount; axis++)
+        {
+            if (Counts[axis] == _maxCount)
+                earned[ties++] = axis;
+        }
+
+        _tiedAxes = earned[..ties].ToArray();
         _activityOpinionOwner?.InvalidateActivityOpinion(_activityOpinionTarget);
     }
 
@@ -162,6 +183,7 @@ internal sealed class CampusSocialRelation
 
         Changed = changed;
         _planningCopy = null;
+        _activityOpinionOwner?.ActivityOpinionState?.InvalidateRelationships();
     }
 }
 
@@ -214,10 +236,7 @@ internal sealed class CampusSocialMood
             _baseline = new List<int>(saved.Baseline);
         }
 
-        List<int> currentTokens = _currentTokens;
-        List<int> baseline = _baseline;
-        IEnumerable<int> moods = currentTokens.Concat(baseline);
-        Mode = SelectMode(moods, CampusRandom.Draw);
+        Mode = SelectMode(_currentTokens, CampusRandom.Draw, _baseline);
     }
 
     internal CampusSocialMood(CampusSocialMood source)
@@ -277,18 +296,23 @@ internal sealed class CampusSocialMood
 
     internal int StrongestModuleMood()
     {
+        Span<int> strengths = stackalloc int[MoodAxisCount];
+        strengths.Clear();
+
+        for (var index = 0; index < _currentTokens.Count; index++)
+        {
+            int axis = _currentTokens[index];
+
+            if ((uint)axis < MoodAxisCount)
+                strengths[axis] += index < BaselineTokenCount ? 2 : 1;
+        }
+
         var strongest = 0;
-        int maximum = ModuleStrength(strongest);
 
         for (var axis = 1; axis < MoodAxisCount; axis++)
         {
-            int strength = ModuleStrength(axis);
-
-            if (strength <= maximum)
-                continue;
-
-            strongest = axis;
-            maximum = strength;
+            if (strengths[axis] > strengths[strongest])
+                strongest = axis;
         }
 
         return strongest;
@@ -296,7 +320,15 @@ internal sealed class CampusSocialMood
 
     internal int CurrentCount(int axis)
     {
-        return _currentTokens.Count(token => token == axis);
+        var count = 0;
+
+        foreach (int token in _currentTokens)
+        {
+            if (token == axis)
+                count++;
+        }
+
+        return count;
     }
 
     internal float CurrentAverage(IReadOnlyList<int> weights)
@@ -306,36 +338,39 @@ internal sealed class CampusSocialMood
 
     internal void Apply(ReadOnlySpan<int> points, Func<int> draw)
     {
-        var generated = new List<int>();
+        var count = 0;
+
+        for (var axis = 0; axis < MoodAxisCount; axis++)
+            count = checked(count + Math.Max(points[axis], 0));
+
+        if (count == 0)
+            return;
+
+        Span<int> generated = count <= RemovedTokenThreshold ? stackalloc int[count] : new int[count];
+        var cursor = 0;
 
         for (var axis = 0; axis < MoodAxisCount; axis++)
         {
-            if (points[axis] > 0)
-            {
-                IEnumerable<int> positivePointTokens = Enumerable.Repeat(axis, points[axis]);
-                generated.AddRange(positivePointTokens);
-            }
+            if (points[axis] <= 0)
+                continue;
+
+            generated.Slice(cursor, points[axis]).Fill(axis);
+            cursor += points[axis];
         }
 
-        if (generated.Count == 0)
-            return;
+        CampusRandom.ShuffleSpan(generated, draw);
+        int addedTokenCount = Math.Min(MoodAxisCount, count);
 
-        CampusRandom.Shuffle(generated, draw);
-        int addedTokenCount = Math.Min(MoodAxisCount, generated.Count);
-
-        if (generated.Count > MoodAxisCount)
+        if (count > MoodAxisCount)
         {
-            CampusRandom.Shuffle(generated, draw);
-            IEnumerable<int> overflowTokens = generated.Skip(addedTokenCount);
-            _removed.AddRange(overflowTokens);
+            CampusRandom.ShuffleSpan(generated, draw);
+            _removed.AddRange(generated[addedTokenCount..]);
         }
 
         int replaced = Math.Min(_currentTokens.Count, addedTokenCount);
-        IEnumerable<int> replacedTokens = _currentTokens.Take(replaced);
-        _removed.AddRange(replacedTokens);
+        _removed.AddRange(CollectionsMarshal.AsSpan(_currentTokens)[..replaced]);
         _currentTokens.RemoveRange(0, replaced);
-        IEnumerable<int> addedTokens = generated.Take(addedTokenCount);
-        _currentTokens.AddRange(addedTokens);
+        _currentTokens.AddRange(generated[..addedTokenCount]);
 
         if (_removed.Count >= RemovedTokenThreshold)
         {
@@ -347,15 +382,15 @@ internal sealed class CampusSocialMood
             _removed.Clear();
         }
 
-        IEnumerable<int> moods = _currentTokens.Concat(_baseline);
-        Mode = SelectMode(moods, draw);
+        Mode = SelectMode(_currentTokens, draw, _baseline);
     }
 
     internal MoodProgress Snapshot() => new(_currentTokens.ToArray(), _baseline.ToArray());
 
-    private static int SelectMode(IEnumerable<int> tokens, Func<int> draw)
+    private static int SelectMode(List<int> tokens, Func<int> draw, List<int>? baseline = null)
     {
-        var counts = new int[MoodAxisCount];
+        Span<int> counts = stackalloc int[MoodAxisCount];
+        counts.Clear();
 
         foreach (int token in tokens)
         {
@@ -363,14 +398,30 @@ internal sealed class CampusSocialMood
                 counts[token]++;
         }
 
-        int maximum = counts.Max();
+        if (baseline is not null)
+            foreach (int token in baseline)
+            {
+                if ((uint)token < MoodAxisCount)
+                    counts[token]++;
+            }
+
+        var maximum = 0;
+
+        foreach (int count in counts)
+            maximum = Math.Max(count, maximum);
 
         if (maximum == 0)
             return DefaultMoodAxis;
 
-        int[] tied = Enumerable.Range(0, MoodAxisCount).Where(axis => counts[axis] == maximum).ToArray();
+        var ties = 0;
 
-        return tied[CampusRandom.FirstShuffledIndex(tied.Length, draw)];
+        for (var axis = 0; axis < MoodAxisCount; axis++)
+        {
+            if (counts[axis] == maximum)
+                counts[ties++] = axis;
+        }
+
+        return counts[CampusRandom.FirstShuffledIndex(ties, draw)];
     }
 }
 
@@ -512,12 +563,12 @@ internal sealed partial class CampusSocialStatus
     private readonly List<SeatActions>[] _actions = [new(), new()];
     private readonly int[] _activityWords = new int[GameSession.SeatCount * ActivityWordRows];
     private readonly List<Agreement>[] _agreements = [new(), new()];
-
-    private readonly Dictionary<int, List<CampusSocialEvent>> _events = new();
     private readonly int[] _fixedCounters = new int[MemoryFixedCounterCount];
     private readonly List<int> _incomingDates = new();
     private readonly List<int> _outgoingDates = new();
     private readonly List<RoomRequest>[] _roomRequests = [new(), new(), new(), new()];
+
+    private Dictionary<int, List<CampusSocialEvent>> _events = new();
 
     internal IReadOnlyList<int> OutgoingDates => _outgoingDates;
 
@@ -534,7 +585,13 @@ internal sealed partial class CampusSocialStatus
 
     internal byte? EncounterAgreement(int vector, int seat)
     {
-        return _agreements[vector].Where(record => record.CounterpartSeat == seat).Select(record => (byte?)unchecked((byte)record.EarnedFlag)).FirstOrDefault();
+        foreach (Agreement entry in _agreements[vector])
+        {
+            if (entry.CounterpartSeat == seat)
+                return unchecked((byte)entry.EarnedFlag);
+        }
+
+        return null;
     }
 
     internal bool HasIncomingEncounterAgreement(int seat)
@@ -545,11 +602,20 @@ internal sealed partial class CampusSocialStatus
     internal bool HasUnprocessedOutgoingEncounterAgreement(int seat)
     {
         const int outgoingVector = 1;
-        List<Agreement> outgoingAgreements = _agreements[outgoingVector];
-        bool exists = outgoingAgreements.Any(entry => entry.CounterpartSeat == seat);
-        bool earned = outgoingAgreements.Any(entry => entry.CounterpartSeat == seat && unchecked((byte)entry.EarnedFlag) != 0);
+        var exists = false;
 
-        return exists && !earned;
+        foreach (Agreement entry in _agreements[outgoingVector])
+        {
+            if (entry.CounterpartSeat != seat)
+                continue;
+
+            if (unchecked((byte)entry.EarnedFlag) != 0)
+                return false;
+
+            exists = true;
+        }
+
+        return exists;
     }
 
     internal void ConsumeEncounterAgreements(int seat)

@@ -71,7 +71,7 @@ internal sealed partial class CreatorDocument
 
     internal RosterMember ToBaseMember() => ToMember(_defaultLook);
 
-    private RosterMember ToMember(CreatorLook look, string filename = "")
+    private RosterMember ToMember(CreatorLook look, string filename = "", bool preview = false)
     {
         if (look.Gender is not (0 or 1) || look.Wardrobe.Length != CharacterAppearanceState.OutfitSlotCount)
             throw new InvalidDataException("Invalid character data.");
@@ -113,8 +113,8 @@ internal sealed partial class CreatorDocument
         {
             Member = member,
             Description = Description,
-            Cover = Cover.Length > 0 ? Cover : BlankPreview(),
-            Portrait = Portrait,
+            Cover = preview ? RosterCard.CompactPreview : Cover.Length > 0 ? Cover : BlankPreview(),
+            Portrait = preview ? [] : Portrait,
             Values = values,
             ItemEdits = itemEdits,
             EyeEdits = new NativeEyeTexturePaths(look.EyeEdits?.LeftIris, look.EyeEdits?.Highlight)

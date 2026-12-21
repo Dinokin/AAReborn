@@ -89,6 +89,12 @@ public partial class EncounterScreen
         int openCategoryIndex = -1;
         var scrollOffsets = new int[icons.Length];
         Control positionRows = positions;
+        var positionButtons = new List<PositionChoice>();
+        int displayedCategory = -1;
+        PositionTarget displayedTarget = target;
+        Vector2 displayedSize = default;
+        Vector2 displayedIcon = default;
+        Button? targetButton = null;
         var drawerOpen = false;
 
         for (var categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
@@ -276,6 +282,28 @@ public partial class EncounterScreen
             for (var index = 0; index < icons.Length; index++)
                 icons[index].SetPressedNoSignal(index == openCategoryIndex);
 
+            Vector2 iconPosition = openCategoryIndex < 0 ? default : icons[openCategoryIndex].Position;
+
+            if (openCategoryIndex == displayedCategory && target == displayedTarget && Size == displayedSize && iconPosition == displayedIcon)
+            {
+                foreach (PositionChoice choice in positionButtons)
+                    RefreshChoice(choice);
+
+                if (targetButton is not null)
+                {
+                    targetButton.Position = new Vector2(CategoryLeft, _insets.Top);
+                    SetEncounterButtonEnabled(targetButton, !UsesEncounterAi);
+                }
+
+                return;
+            }
+
+            displayedCategory = openCategoryIndex;
+            displayedTarget = target;
+            displayedIcon = iconPosition;
+            displayedSize = Size;
+            targetButton = null;
+            positionButtons.Clear();
             _positionScroll = null;
             positionRows = positions;
 
@@ -372,13 +400,20 @@ public partial class EncounterScreen
             if (color == PositionTarget.Together)
                 AddGradient(button, togetherFill);
 
-            if (ReferenceEquals(style, _style))
-                button.AddThemeStyleboxOverride("normal", rowTheme.GetStylebox("hover", "Button"));
+            var choice = new PositionChoice(button, style, rowTheme);
+            positionButtons.Add(choice);
+            RefreshChoice(choice);
+            button.Pressed += () => SelectPosition(style);
+        }
 
-            SetEncounterButtonEnabled(button, !UsesEncounterAi && Session.CanSelectPosition(style));
+        void RefreshChoice(PositionChoice choice)
+        {
+            if (ReferenceEquals(choice.Style, _style))
+                choice.Button.AddThemeStyleboxOverride("normal", choice.Theme.GetStylebox("hover", "Button"));
+            else
+                choice.Button.RemoveThemeStyleboxOverride("normal");
 
-            if (!button.Disabled)
-                button.Pressed += () => SelectPosition(style);
+            SetEncounterButtonEnabled(choice.Button, !UsesEncounterAi && Session.CanSelectPosition(choice.Style));
         }
 
         void AddTarget()
@@ -412,6 +447,7 @@ public partial class EncounterScreen
 
             button.Position = new Vector2(CategoryLeft, _insets.Top);
             SetEncounterButtonEnabled(button, !UsesEncounterAi);
+            targetButton = button;
             button.Pressed += CycleTarget;
 
             void CycleTarget()
@@ -747,6 +783,8 @@ public partial class EncounterScreen
         button.Disabled = !enabled;
         button.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
     }
+
+    private readonly record struct PositionChoice(Button Button, EncounterStyle Style, Theme Theme);
 
     private enum PositionTarget
     {

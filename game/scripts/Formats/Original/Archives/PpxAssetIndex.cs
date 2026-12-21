@@ -304,8 +304,10 @@ internal sealed class PpxAssetIndex
 
                         ReadOnlySpan<byte> preset = chunk.Decoded.Bytes.Slice((int)camera.ChunkOffset, (int)camera.Size);
 
-                        if (ChecksumMatches(camera, preset))
-                            _cache.Offer(new AssetByteCache.Key(AssetByteCache.Source.ArchiveMember, chunk.ArchivePath, camera.Ordinal), preset);
+                        var key = new AssetByteCache.Key(AssetByteCache.Source.ArchiveMember, chunk.ArchivePath, camera.Ordinal);
+
+                        if (_cache.CanOffer(key, preset.Length) && ChecksumMatches(camera, preset))
+                            _cache.Offer(key, preset);
                     }
                 }
 

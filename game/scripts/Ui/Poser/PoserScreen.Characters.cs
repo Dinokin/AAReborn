@@ -402,42 +402,13 @@ public partial class PoserScreen
 
     private void LoadCharacterPose(string path)
     {
-        AauPhotoPose.Source source = AauPhotoPose.ReadSource(path);
+        CreatorScreen.PickCharacterPose(path, OpenChooser, Apply, IsFileError);
 
-        if (source.Count == 1)
+        CardSheet OpenChooser(OptionButton _)
         {
-            Apply(source.ReadCharacter(0));
+            _characterSheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Choose a character pose", new Vector2I(320, 0)), () => _characterSheet = null);
 
-            return;
-        }
-
-        CardSheet sheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Choose a character pose", new Vector2I(320, 0)), () => _characterSheet = null);
-        _characterSheet = sheet;
-
-        var picker = new OptionButton
-        {
-            AccessibilityName = "Scene character",
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
-        };
-
-        sheet.Content.AddChild(picker);
-
-        for (var index = 0; index < source.Count; index++)
-            picker.AddItem($"Character {index + 1}");
-
-        CreatorScreen.DialogAction(sheet, "Load pose").Pressed += LoadSelected;
-
-        void LoadSelected()
-        {
-            try
-            {
-                Apply(source.ReadCharacter(picker.Selected));
-                sheet.Close();
-            }
-            catch (Exception error) when (IsFileError(error))
-            {
-                sheet.ShowError(error.Message);
-            }
+            return _characterSheet;
         }
 
         void Apply(AauPhotoPose imported)

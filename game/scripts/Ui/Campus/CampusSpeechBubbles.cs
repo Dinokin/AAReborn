@@ -167,7 +167,7 @@ internal partial class CampusSpeechBubbles : Control
             Vector2 plateSize = bubble.Plate.Size;
             float left = Mathf.Clamp(head.X - plateSize.X * 0.5f, RoomMargin, Mathf.Max(RoomMargin, width - plateSize.X - RoomMargin));
             float top = Mathf.Max(RoomMargin, head.Y - plateSize.Y - HeadGap - SubtitlePlate.PointerHeight);
-            Rect2 bounds = FitBubble(new Rect2(new Vector2(left, top), plateSize));
+            Rect2 bounds = FitBubble(new Rect2(new Vector2(left, top), plateSize), width);
 
             if (bubble.Position != bounds.Position)
             {
@@ -187,7 +187,7 @@ internal partial class CampusSpeechBubbles : Control
         }
     }
 
-    private Rect2 FitBubble(Rect2 preferred)
+    private Rect2 FitBubble(Rect2 preferred, float width)
     {
         foreach (Rect2 occupied in _occupied)
         {
@@ -214,7 +214,16 @@ internal partial class CampusSpeechBubbles : Control
 
         bool Fits(Rect2 candidate)
         {
-            return candidate.Position.X >= RoomMargin && candidate.Position.Y >= RoomMargin && candidate.End.X <= Size.X - RoomMargin && !_occupied.Exists(rect => rect.Intersects(candidate));
+            if (candidate.Position.X < RoomMargin || candidate.Position.Y < RoomMargin || candidate.End.X > width - RoomMargin)
+                return false;
+
+            foreach (Rect2 earlier in _occupied)
+            {
+                if (earlier.Intersects(candidate))
+                    return false;
+            }
+
+            return true;
         }
     }
 

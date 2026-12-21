@@ -387,7 +387,7 @@ internal sealed class OriginalCampusRooms
         if (room.Navigation.Length == 0 || Assets.Instance.ReadMember(Artwork, room.Navigation) is not { } navigationBytes)
             return null;
 
-        XxModel navigationModel = Assets.Instance.ReadModel(navigationBytes);
+        XxModel navigationModel = Assets.Instance.ReadModel(navigationBytes, skipTextures: true);
 
         return new CampusRoomNavigation(ReadNavigationLayout(navigationModel, room.AnchorGroups, ReadRows(room.LocalRoutes).ToArray()));
     }
@@ -406,10 +406,17 @@ internal sealed class OriginalCampusRooms
             [groups.Seats] = default
         };
 
-        foreach (CampusRoomFrame frame in Frames(model.Root, Transform3D.Identity))
+        Visit(model.Root, Transform3D.Identity);
+
+        void Visit(XxFrame frame, Transform3D parent)
         {
-            if (poses.TryAdd(frame.Frame.Name, frame.Pose) && frames.ContainsKey(frame.Frame.Name))
-                frames[frame.Frame.Name] = frame;
+            Transform3D pose = parent * frame.Transform;
+
+            if (poses.TryAdd(frame.Name, pose) && frames.ContainsKey(frame.Name))
+                frames[frame.Name] = new CampusRoomFrame(frame, pose);
+
+            foreach (XxFrame child in frame.Children)
+                Visit(child, pose);
         }
 
         CampusRoomTriangle[] floor = Triangles(frames.GetValueOrDefault("jimen").Frame).ToArray();
@@ -455,19 +462,6 @@ internal sealed class OriginalCampusRooms
 
                 return new CampusRoomAnchor(name, pose);
             });
-    }
-
-    private static IEnumerable<CampusRoomFrame> Frames(XxFrame frame, Transform3D parentModelTransform)
-    {
-        Transform3D pose = parentModelTransform * frame.Transform;
-
-        yield return new CampusRoomFrame(frame, pose);
-
-        foreach (XxFrame childFrame in frame.Children)
-        {
-            foreach (CampusRoomFrame descendantFramePose in Frames(childFrame, pose))
-                yield return descendantFramePose;
-        }
     }
 
     private static int[][] ReadRoutes(string[][] rows, int anchorCount)

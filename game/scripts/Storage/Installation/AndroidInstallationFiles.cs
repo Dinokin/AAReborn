@@ -52,10 +52,8 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
             if (Find(directory) is not { IsDirectory: true } parent)
                 return [];
 
-            return Children(parent).Entries.Select(ToEntry).ToArray();
+            return Children(parent).List(directory);
         }
-
-        InstallationEntry ToEntry(AndroidDocument document) => new(Path.Combine(directory, document.Name), document.IsDirectory, document.Name.StartsWith('.'));
     }
 
     public bool FileExists(string path)
@@ -238,6 +236,14 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
         }
     }
 
+    internal FileStream? OpenLoose(string path)
+    {
+        lock (_sync)
+        {
+            return Find(path) is { IsDirectory: false } document ? _documents.OpenRead(document) : null;
+        }
+    }
+
     internal static AndroidInstallationFiles? Restore() => File.Exists(RememberedFolderPath) ? new AndroidInstallationFiles(File.ReadAllText(RememberedFolderPath), true) : null;
 
     internal void ResetDirectoryCache(bool classActive)
@@ -266,7 +272,7 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
         File.Move(pending, RememberedFolderPath, true);
     }
 
-    internal string? ResolveLoosePath(string root, string[] parts)
+    internal string? ResolveLoosePath(string root, ReadOnlySpan<string> parts)
     {
         lock (_sync)
         {
@@ -327,7 +333,7 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
 
     private AndroidDocument? Find(string path) => Find(_root, PathParts(path));
 
-    private AndroidDocument? Find(AndroidDocument document, string[] parts)
+    private AndroidDocument? Find(AndroidDocument document, ReadOnlySpan<string> parts)
     {
         foreach (string name in parts)
         {
@@ -364,10 +370,32 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
     private sealed class DirectorySnapshot(IReadOnlyList<AndroidDocument> entries)
     {
         private Dictionary<string, AndroidDocument>? _byLooseName;
+        private string? _directory;
+        private InstallationEntry[]? _listing;
+
         internal long ReadAt { get; } = Environment.TickCount64;
         internal IReadOnlyList<AndroidDocument> Entries { get; } = entries;
         internal Dictionary<string, AndroidDocument> ByName { get; } = Index(entries, StringComparer.Ordinal);
         internal Dictionary<string, AndroidDocument> ByLooseName => _byLooseName ??= Index(Entries, StringComparer.OrdinalIgnoreCase);
+
+        internal IReadOnlyList<InstallationEntry> List(string directory)
+        {
+            if (_directory == directory)
+                return _listing!;
+
+            var listing = new InstallationEntry[Entries.Count];
+
+            for (var index = 0; index < listing.Length; index++)
+            {
+                AndroidDocument document = Entries[index];
+                listing[index] = new InstallationEntry(Path.Combine(directory, document.Name), document.IsDirectory, document.Name.StartsWith('.'));
+            }
+
+            _directory = directory;
+            _listing = listing;
+
+            return listing;
+        }
 
         private static Dictionary<string, AndroidDocument> Index(IReadOnlyList<AndroidDocument> entries, StringComparer comparer)
         {

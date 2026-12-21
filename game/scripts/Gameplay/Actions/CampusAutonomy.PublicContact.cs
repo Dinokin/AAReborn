@@ -12,9 +12,12 @@ internal sealed partial class CampusAutonomy
     private const double PublicContactWaitLimitMilliseconds = 5000;
     private const int PublicPursuitMinimumMilliseconds = 120000;
     private const int PublicPursuitDelayChoices = 60001;
+
+    private readonly PublicContact?[] _contactsBySeat = new PublicContact?[GameSession.SeatCount];
     private readonly HashSet<int> _publicContactIdle = [];
 
     private readonly Dictionary<Routine, PublicContact> _publicContacts = [];
+    private bool _contactsChanged;
     private double _publicContactFrameMilliseconds;
 
     //579A30 emits desired3 for these ordinary/public operations. Follow Me49
@@ -129,6 +132,7 @@ internal sealed partial class CampusAutonomy
             PendingMover = previousMover
         };
 
+        _contactsChanged = true;
         _publicContacts[routine] = contact;
         ProduceGreetingStartled(targetSeat);
         ClearIdleGreetingPose(targetSeat);
@@ -183,13 +187,20 @@ internal sealed partial class CampusAutonomy
 
     private PublicContact? ContactForSeat(int actorSeat)
     {
-        foreach (PublicContact contact in _publicContacts.Values)
+        if (_contactsChanged)
         {
-            if (contact.Initiator.Seat == actorSeat || contact.Recipient == actorSeat)
-                return contact;
+            Array.Clear(_contactsBySeat);
+
+            foreach (PublicContact contact in _publicContacts.Values)
+            {
+                _contactsBySeat[contact.Initiator.Seat] ??= contact;
+                _contactsBySeat[contact.Recipient] ??= contact;
+            }
+
+            _contactsChanged = false;
         }
 
-        return null;
+        return (uint)actorSeat < _contactsBySeat.Length ? _contactsBySeat[actorSeat] : null;
     }
 
     private bool IsPublicContactIdlePending(int actorSeat) => _publicContactIdle.Contains(actorSeat) && CanApplyPublicContactIdle(actorSeat);
@@ -285,6 +296,7 @@ internal sealed partial class CampusAutonomy
 
         if (BeginActivity(contact.Initiator))
         {
+            _contactsChanged = true;
             _publicContacts.Remove(contact.Initiator);
         }
         else
@@ -330,6 +342,8 @@ internal sealed partial class CampusAutonomy
     {
         if (!_publicContacts.Remove(routine, out PublicContact? contact))
             return false;
+
+        _contactsChanged = true;
 
         CancelEncounterGroupApproach(routine);
 

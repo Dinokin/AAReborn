@@ -29,9 +29,13 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
     private readonly GarmentPart _shoePart = outdoorShoes ? GarmentPart.OutdoorShoes : GarmentPart.IndoorShoes;
     private string _faceModel = "";
+    private Image? _hosierySkin;
 
     public void Dispose()
     {
+        _hosierySkin?.Dispose();
+        _hosierySkin = null;
+
         foreach (PreparedMaterial material in _prepared.Values)
             material.TextureImage?.Dispose();
 
@@ -265,6 +269,16 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
     private Image? CreateHosierySkin(Vector2I size)
     {
+        if (_hosierySkin is not null)
+        {
+            var result = (Image)_hosierySkin.Duplicate();
+
+            if (result.GetSize() != size)
+                result.Resize(size.X, size.Y);
+
+            return result;
+        }
+
         TextureSource source = ReadTexture(LowTextureArchive, colors.Parts.Skins[0].Texture);
 
         if (source.Bytes is null || CharacterTextureFormat.DecodeImage(source.Name, source.Bytes, true) is not { } skin)
@@ -277,6 +291,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             skin.Resize(HosierySkinSize, HosierySkinSize);
 
         CharacterModel.ComposeLowSkin(skin, colors.Skin, colors.Tan, colors.TanOpacity);
+        _hosierySkin = (Image)skin.Duplicate();
 
         if (skin.GetSize() != size)
             skin.Resize(size.X, size.Y);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using AAReborn.AssetLoading;
 using AAReborn.Formats.Original;
 
 namespace AAReborn.Content.Original;
@@ -23,15 +24,16 @@ internal static partial class OriginalEncounterCatalog
 
     internal static IReadOnlyList<EncounterStyle> LoadStyles(Func<string, string, byte[]?> readMember)
     {
-        byte[] source = ReadTable("H_Style.lst", readMember);
+        TableSource table = ReadCatalogTable("H_Style.lst", readMember);
+        byte[] source = table.Bytes;
 
         lock (TableGate)
         {
-            if (_styles is not null && source.AsSpan().SequenceEqual(_styleSource))
+            if (_styles is not null && (ReferenceEquals(source, _styleSource) || source.AsSpan().SequenceEqual(_styleSource)))
                 return _styles;
 
             IReadOnlyList<EncounterStyle> styles = ParseStyles(source);
-            _styleSource = (byte[])source.Clone();
+            _styleSource = table.Shared ? source : (byte[])source.Clone();
             _styles = styles;
 
             return styles;
@@ -65,13 +67,14 @@ internal static partial class OriginalEncounterCatalog
 
     internal static int[] LoadMotionSlots(string section, Func<string, string, byte[]?> readMember)
     {
-        byte[] source = ReadTable("H_Motion.lst", readMember);
+        TableSource table = ReadCatalogTable("H_Motion.lst", readMember);
+        byte[] source = table.Bytes;
 
         lock (TableGate)
         {
-            if (_motionSource is null || !source.AsSpan().SequenceEqual(_motionSource))
+            if (!ReferenceEquals(source, _motionSource) && (_motionSource is null || !source.AsSpan().SequenceEqual(_motionSource)))
             {
-                _motionSource = (byte[])source.Clone();
+                _motionSource = table.Shared ? source : (byte[])source.Clone();
                 MotionSections.Clear();
             }
 
@@ -119,5 +122,19 @@ internal static partial class OriginalEncounterCatalog
 
     internal static IEnumerable<string[]> ReadRows(string member, Func<string, string, byte[]?> readMember) => OriginalTableFormat.ReadEncounterRows(ReadTable(member, readMember));
 
+    private static TableSource ReadCatalogTable(string member, Func<string, string, byte[]?> readMember)
+    {
+        if (readMember.Target is Assets assets && readMember == assets.ReadMember)
+        {
+            byte[] bytes = assets.ReadSharedMember(Archive, member) ?? throw new FileNotFoundException($"Original encounter table '{member}' is missing.", member);
+
+            return new TableSource(bytes, true);
+        }
+
+        return new TableSource(ReadTable(member, readMember), false);
+    }
+
     private static byte[] ReadTable(string member, Func<string, string, byte[]?> readMember) => readMember(Archive, member) ?? throw new FileNotFoundException($"Original encounter table '{member}' is missing.", member);
+
+    private readonly record struct TableSource(byte[] Bytes, bool Shared);
 }

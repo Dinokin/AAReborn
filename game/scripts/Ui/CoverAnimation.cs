@@ -218,8 +218,16 @@ internal sealed class CoverAnimation : IDisposable
 
         if (frame.Disposal == Disposal.Previous)
         {
-            _previous ??= Image.CreateEmpty(Canvas.GetWidth(), Canvas.GetHeight(), false, Image.Format.Rgba8);
-            _previous.BlitRect(Canvas, frame.Bounds, frame.Bounds.Position);
+            Vector2I capacity = _previous?.GetSize() ?? Vector2I.Zero;
+            Vector2I needed = capacity.Max(frame.Bounds.Size);
+
+            if (capacity != needed)
+            {
+                _previous?.Dispose();
+                _previous = Image.CreateEmpty(needed.X, needed.Y, false, Image.Format.Rgba8);
+            }
+
+            _previous!.BlitRect(Canvas, frame.Bounds, Vector2I.Zero);
         }
 
         if (_decoded.GetFormat() != Image.Format.Rgba8)
@@ -248,7 +256,7 @@ internal sealed class CoverAnimation : IDisposable
 
                 break;
             case Disposal.Previous:
-                Canvas.BlitRect(_previous!, _last.Bounds, _last.Bounds.Position);
+                Canvas.BlitRect(_previous!, new Rect2I(Vector2I.Zero, _last.Bounds.Size), _last.Bounds.Position);
 
                 break;
             default:

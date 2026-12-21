@@ -191,6 +191,8 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Ready()
     {
+        GameSettings.Instance.ValueChanged += OnVoiceSettingsChanged;
+
         if (!IsIntroduction)
         {
             _session.BeginTalk();
@@ -465,6 +467,8 @@ internal sealed partial class CampusConversation : Control
 
     public override void _ExitTree()
     {
+        GameSettings.Instance.ValueChanged -= OnVoiceSettingsChanged;
+
         if (_awaitingOpeningFrame)
             RenderingServer.FramePostDraw -= RevealOpeningFrame;
 
@@ -531,12 +535,6 @@ internal sealed partial class CampusConversation : Control
 
         if (AmbientWindActive)
             _wind.Advance(delta);
-
-        if (_voice.Playing)
-            RefreshConversationVoiceVolume(_voice, _voicePersonality);
-
-        if (_manualContestChallengeVoice is { Playing: true } challengeVoice)
-            RefreshConversationVoiceVolume(challengeVoice, _details.Roster[_session.InterruptedPartner!.Value].Personality);
 
         if (TickPreparedLineVoice() || TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || AdvanceGust(delta) || TickIncoming(delta) || TickNativeDialoguePlayback(delta) || TickActionChoice(delta) || _remaining <= 0)
             return;
@@ -1094,6 +1092,15 @@ internal sealed partial class CampusConversation : Control
         player.PitchScale = CharacterVoice.PitchScale(member);
         RefreshConversationVoiceVolume(player, member.Personality);
         player.Play();
+    }
+
+    private void OnVoiceSettingsChanged(string group, string key)
+    {
+        if (_voice.Playing)
+            RefreshConversationVoiceVolume(_voice, _voicePersonality);
+
+        if (_manualContestChallengeVoice is { Playing: true } challengeVoice)
+            RefreshConversationVoiceVolume(challengeVoice, _details.Roster[_session.InterruptedPartner!.Value].Personality);
     }
 
     private static void RefreshConversationVoiceVolume(AudioStreamPlayer player, int personality)

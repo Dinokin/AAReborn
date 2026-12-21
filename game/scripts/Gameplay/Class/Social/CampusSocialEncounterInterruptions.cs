@@ -56,9 +56,7 @@ internal sealed partial class CampusSocialState
         if (actionId == StopEncounterAction)
             ApplyEffects();
 
-        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
-        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Other]);
-        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Target], roles[(int)EncounterInterruptionRole.Other]);
+        RecordInterruptionContacts(roles);
 
         if (actionId == (int)CampusAction.ContestEncounter)
         {

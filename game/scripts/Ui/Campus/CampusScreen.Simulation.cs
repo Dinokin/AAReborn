@@ -139,11 +139,9 @@ public partial class CampusScreen
 
     private void TickPopulation(double delta)
     {
-        GameSettings settings = GameSettings.Instance;
-        float npcSpeed = settings.GetValue("additional", "npc_speed_enabled").AsBool() ? settings.GetValue("additional", "npc_speed").AsSingle() : 1f;
         int playerRoom = _world.PlayerLocation.Room;
         Travel.SetRate(_world.PlayerAnimationRate(GameSession.Instance.Social));
         _world.TickMorning(delta, Period, _details.Weekday, playerRoom);
-        _autonomy?.Update(delta, Period, npcSpeed, playerRoom);
+        _autonomy?.Update(delta, Period, _npcSpeed, playerRoom);
     }
 }

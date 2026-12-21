@@ -41,7 +41,8 @@ internal sealed partial class CampusSocialState
         if (!relationships.TryGetValue(secondKey, out CampusSocialRelation? toSecond))
             return new int[CampusEncounterObserverRules.Tokens.Length];
 
-        bool[] rows = ObserverReactionRows(actor, (firstObservedSeat, toFirst), (secondObservedSeat, toSecond));
+        Span<bool> rows = stackalloc bool[ReactionCoefficientRows];
+        ObserverReactionRows(actor, (firstObservedSeat, toFirst), (secondObservedSeat, toSecond), rows);
         rows[82] = !CanJoinEncounterGroup(observer, firstObservedSeat, secondObservedSeat);
 
         // 591Dxx iterates class seats strongly loved/liked by the observer. These tests

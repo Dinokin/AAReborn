@@ -13,9 +13,21 @@ internal readonly record struct OriginalGroupDialogueLine(string File, string Ca
 
 internal sealed class OriginalCampusDialogue(byte[]? table)
 {
-    private readonly string[][] _rows = OriginalTableFormat.ReadDialogueRows(table).ToArray();
+    private readonly Dictionary<int, OriginalDialogueRow> _rows = [];
 
-    internal OriginalDialogueRow? ReadRow(int rowIndex) => (uint)rowIndex < _rows.Length ? OriginalDialogueLines.ReadCampusRow(_rows[rowIndex]) : null;
+    internal OriginalDialogueRow? ReadRow(int rowIndex)
+    {
+        if (_rows.TryGetValue(rowIndex, out OriginalDialogueRow? row))
+            return row;
+
+        if (OriginalTableFormat.ReadDialogueRow(table, rowIndex) is not { } fields)
+            return null;
+
+        row = OriginalDialogueLines.ReadCampusRow(fields);
+        _rows.Add(rowIndex, row);
+
+        return row;
+    }
 }
 
 internal static class OriginalDialogueLines

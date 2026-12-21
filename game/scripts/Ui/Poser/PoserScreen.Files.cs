@@ -367,34 +367,14 @@ public partial class PoserScreen
 
     private void ShowFileDialog(FileDialog dialog, Action<string> selected)
     {
-        dialog.FileSelected += Chosen;
-        dialog.PopupCenteredRatio(0.7f);
-
-        void Chosen(string path)
-        {
-            dialog.QueueFree();
-            TryFileAction(selected, path);
-        }
+        CharacterCardBrowser.ShowFileDialog(dialog, path => TryFileAction(selected, path));
     }
 
     private FileDialog CreateFileDialog(string caption, string[] filters, FileDialog.FileModeEnum mode)
     {
         EndInteraction();
 
-        var dialog = new FileDialog
-        {
-            Title = caption,
-            Access = FileDialog.AccessEnum.Filesystem,
-            FileMode = mode,
-            Filters = filters,
-            UseNativeDialog = true,
-            Exclusive = true
-        };
-
-        AddChild(dialog);
-        dialog.Canceled += dialog.QueueFree;
-
-        return dialog;
+        return CharacterCardBrowser.CreateFileDialog(this, caption, filters, mode);
     }
 
     private void TryFileAction(Action<string> selected, string path)

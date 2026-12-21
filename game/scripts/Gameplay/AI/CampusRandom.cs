@@ -10,7 +10,7 @@ internal static class CampusRandom
 
     internal static float ToUnit(int draw) => draw * (1f / (DrawRange - 1));
 
-    internal static int DrawUntriedIndex(bool[] used, Func<int> draw)
+    internal static int DrawUntriedIndex(Span<bool> used, Func<int> draw)
     {
         // 4320E0 rebuilds and shuffles the remaining indices for each attempt.
         const int stackSeatLimit = 64;
@@ -46,6 +46,15 @@ internal static class CampusRandom
     {
         for (var index = 1; index < count; index++)
             _ = draw();
+    }
+
+    internal static void ShuffleSpan<T>(Span<T> items, Func<int> draw)
+    {
+        for (var index = 1; index < items.Length; index++)
+        {
+            int swapIndex = draw() % (index + 1);
+            (items[index], items[swapIndex]) = (items[swapIndex], items[index]);
+        }
     }
 
     internal static void Shuffle<T>(IList<T> items, Func<int> draw)

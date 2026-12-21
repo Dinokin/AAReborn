@@ -119,13 +119,15 @@ internal sealed class CreatorModelTargets
                     frameSpaces.TryAdd(frame.Name, new FrameSpace(parent, wrapped));
             }
 
+            Dictionary<string, AauSliderTransform>? sliders = rendered && frame.Bones.Length != 0 ? AauSliderTransform.ForBones(frame.Bones) : null;
+
             foreach (XxBone bone in frame.Bones)
             {
                 bones.Add(bone.Name);
 
                 if (rendered)
                 {
-                    var adjustment = AauSliderTransform.ForBone(frame.Bones, bone.Name);
+                    AauSliderTransform? adjustment = sliders?.GetValueOrDefault(bone.Name);
                     var space = new BoneSpace(bone.Bind.Basis, adjustment);
 
                     if (adjustment?.IncludesWildcard == true)

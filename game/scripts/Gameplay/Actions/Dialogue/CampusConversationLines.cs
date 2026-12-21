@@ -35,6 +35,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int PrivateDoorRefusalRow = 0x1be;
     private const int FemaleEncounterEndingRow = 449;
     private const int MaleEncounterEndingRow = 499;
+    private static readonly Dictionary<string, ConditionTable> ConditionTables = new(StringComparer.Ordinal);
     private readonly ILookup<(int Action, string Role), OriginalDialogueCondition> _conditions = DialogueConditions();
     private readonly Dictionary<int, OriginalCampusDialogue> _personalities = [];
     private CampusEncounterReplyFlags _openingEncounterFlags;
@@ -148,7 +149,18 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     private static ILookup<(int Action, string Role), OriginalDialogueCondition> DialogueConditions(string file = "TalkCondition.lst")
     {
-        return OriginalConversationTables.ReadConditions(Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember, file).ToLookup(static condition => (condition.Action, condition.Role));
+        byte[] source = Assets.Instance.ReadSharedMember(OriginalConversationTables.Pack, file, true) ?? Assets.Instance.ReadRegisteredMember("jg2p00_", file) ?? [];
+
+        lock (ConditionTables)
+        {
+            if (ConditionTables.TryGetValue(file, out ConditionTable? cached) && source.AsSpan().SequenceEqual(cached.Source))
+                return cached.Conditions;
+
+            ILookup<(int Action, string Role), OriginalDialogueCondition> conditions = OriginalConversationTables.ReadConditions(source).ToLookup(static condition => (condition.Action, condition.Role));
+            ConditionTables[file] = new ConditionTable(source, conditions);
+
+            return conditions;
+        }
     }
 
     private static CampusEncounterReplyFlags EncounterFlags(int dialogueRowIndex)
@@ -299,6 +311,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
         return clip;
     }
+
+    private sealed record ConditionTable(byte[] Source, ILookup<(int Action, string Role), OriginalDialogueCondition> Conditions);
 
     private enum EncounterReplyRow
     {

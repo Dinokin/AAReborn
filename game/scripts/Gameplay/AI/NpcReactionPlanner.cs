@@ -126,7 +126,8 @@ internal sealed class NpcReactionPlanner
 
         ReadOnlySpan<int> operationTokens = reactionCategory == (int)NpcReactionCategory.Intrusion ? [(int)NpcReactionToken.GoAway, (int)NpcReactionToken.Insult, (int)NpcReactionToken.PublicSlap, (int)NpcReactionToken.Gather, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
         Span<int> filteredWeights = stackalloc int[operationTokens.Length];
-        var used = new bool[candidates.Count];
+        Span<bool> used = candidates.Count <= GameSession.SeatCount ? stackalloc bool[candidates.Count] : new bool[candidates.Count];
+        used.Clear();
 
         for (var attempt = 0; attempt < candidates.Count; attempt++)
         {
@@ -186,7 +187,8 @@ internal sealed class NpcReactionPlanner
 
         ReadOnlySpan<int> operationTokens = reactionCategory == (int)NpcReactionCategory.Fight ? [(int)NpcReactionToken.Fight, (int)NpcReactionToken.FightIntervention, (int)NpcReactionToken.Observe, (int)NpcReactionToken.Gather, (int)NpcReactionToken.SummonTeacher, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.ContestConversation, (int)NpcReactionToken.ConversationIntervention, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
         Span<int> filteredWeights = stackalloc int[operationTokens.Length];
-        var used = new bool[candidates.Count];
+        Span<bool> used = candidates.Count <= GameSession.SeatCount ? stackalloc bool[candidates.Count] : new bool[candidates.Count];
+        used.Clear();
 
         for (var attempt = 0; attempt < candidates.Count; attempt++)
         {

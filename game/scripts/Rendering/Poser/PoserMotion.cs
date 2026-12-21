@@ -39,11 +39,18 @@ internal sealed partial class PoserMotion
             if ((uint)take >= animations.GetArrayLength())
                 throw new InvalidDataException($"Animation take {take + 1} is missing.");
 
-            JsonElement animation = animations[take];
+            JsonElement animation = default;
             var takes = new string[animations.GetArrayLength()];
+            var takeIndex = 0;
 
-            for (var index = 0; index < takes.Length; index++)
-                takes[index] = animations[index].TryGetProperty("name", out JsonElement name) ? name.GetString()! : $"Take {index + 1}";
+            foreach (JsonElement entry in animations.EnumerateArray())
+            {
+                if (takeIndex == take)
+                    animation = entry;
+
+                takes[takeIndex] = entry.TryGetProperty("name", out JsonElement name) ? name.GetString()! : $"Take {takeIndex + 1}";
+                takeIndex++;
+            }
 
             var motion = new PoserMotion
             {
@@ -89,12 +96,21 @@ internal sealed partial class PoserMotion
         JsonElement nodes = reader.Root.GetProperty("nodes");
         var joints = new Joint[nodes.GetArrayLength()];
 
-        for (var index = 0; index < joints.Length; index++)
-            joints[index] = ReadJoint(nodes[index], index);
+        var index = 0;
 
-        for (var index = 0; index < joints.Length; index++)
+        foreach (JsonElement node in nodes.EnumerateArray())
         {
-            if (!nodes[index].TryGetProperty("children", out JsonElement children))
+            joints[index] = ReadJoint(node, index);
+            index++;
+        }
+
+        index = 0;
+
+        foreach (JsonElement node in nodes.EnumerateArray())
+        {
+            Joint parent = joints[index++];
+
+            if (!node.TryGetProperty("children", out JsonElement children))
                 continue;
 
             foreach (JsonElement child in children.EnumerateArray())
@@ -104,7 +120,7 @@ internal sealed partial class PoserMotion
                 if (joint.Parent != null)
                     throw new InvalidDataException($"Multiple parents for '{joint.Name}'.");
 
-                joint.Parent = joints[index];
+                joint.Parent = parent;
             }
         }
 
@@ -193,17 +209,31 @@ internal sealed partial class PoserMotion
         internal string? Human;
         internal Joint? Parent;
         internal Curve? Position, Rotation, Scale;
+
+        private int _depth = -1;
         internal bool Animated => Position != null || Rotation != null || Scale != null;
 
         internal void ValidateHierarchy()
         {
+            const int maximumDepth = 512;
             var depth = 0;
+            Joint? ancestor = this;
 
-            for (Joint? ancestor = Parent; ancestor != null; ancestor = ancestor.Parent)
+            while (ancestor is { _depth: < 0 })
             {
-                if (++depth > 512)
+                if (depth++ > maximumDepth)
                     throw new InvalidDataException($"Cyclic or too deep motion hierarchy at '{Name}'.");
+
+                ancestor = ancestor.Parent;
             }
+
+            depth += ancestor?._depth ?? -1;
+
+            if (depth > maximumDepth)
+                throw new InvalidDataException($"Cyclic or too deep motion hierarchy at '{Name}'.");
+
+            for (Joint? joint = this; joint is { _depth: < 0 }; joint = joint.Parent)
+                joint._depth = depth--;
         }
     }
 
@@ -214,13 +244,18 @@ internal sealed partial class PoserMotion
 
         internal readonly List<float> Times = [];
         private readonly Dictionary<int, TimeRange> _timeRanges = [];
+
+        private JsonElement[]? _accessors;
         private int _remaining = MaximumSamples;
+        private JsonElement[]? _views;
         internal JsonElement Root => root;
 
-        internal float[] ReadFloats(JsonElement reference, int components)
+        private FloatSamples ReadFloats(JsonElement reference, int components)
         {
-            JsonElement accessor = root.GetProperty("accessors")[reference.GetInt32()];
-            JsonElement view = root.GetProperty("bufferViews")[accessor.GetProperty("bufferView").GetInt32()];
+            _accessors ??= root.GetProperty("accessors").EnumerateArray().ToArray();
+            _views ??= root.GetProperty("bufferViews").EnumerateArray().ToArray();
+            JsonElement accessor = _accessors[reference.GetInt32()];
+            JsonElement view = _views[accessor.GetProperty("bufferView").GetInt32()];
             int count = accessor.GetProperty("count").GetInt32();
             int width = components * sizeof(float);
             int stride = view.TryGetProperty("byteStride", out JsonElement step) ? step.GetInt32() : width;
@@ -242,22 +277,8 @@ internal sealed partial class PoserMotion
                 throw new InvalidDataException("Animation exceeds the decoded sample limit.");
 
             _remaining -= count * components;
-            var result = new float[count * components];
 
-            for (var index = 0; index < count; index++)
-            {
-                for (var component = 0; component < components; component++)
-                {
-                    float sample = BinaryPrimitives.ReadSingleLittleEndian(source[(index * stride + component * sizeof(float))..]);
-
-                    if (!float.IsFinite(sample))
-                        throw new InvalidDataException("Non-finite GLB animation sample.");
-
-                    result[index * components + component] = sample;
-                }
-            }
-
-            return result;
+            return new FloatSamples(source, stride, count);
 
             static int Offset(JsonElement element) => element.TryGetProperty("byteOffset", out JsonElement offset) ? offset.GetInt32() : 0;
         }
@@ -277,16 +298,20 @@ internal sealed partial class PoserMotion
                 return range;
             }
 
-            float[] times = ReadFloats(input, 1);
+            FloatSamples times = ReadFloats(input, 1);
+            range = new TimeRange(Times.Count, times.Count);
+            Times.EnsureCapacity(Times.Count + times.Count);
 
-            for (var index = 0; index < times.Length; index++)
+            for (var index = 0; index < times.Count; index++)
             {
-                if (times[index] < 0 || (index > 0 && times[index] <= times[index - 1]))
+                float time = times.Read(index, 0);
+
+                if (time < 0 || (index > 0 && time <= Times[^1]))
                     throw new InvalidDataException("Animation timestamps must be increasing.");
+
+                Times.Add(time);
             }
 
-            range = new TimeRange(Times.Count, times.Length);
-            Times.AddRange(times);
             _timeRanges.Add(accessor, range);
 
             return range;
@@ -306,18 +331,17 @@ internal sealed partial class PoserMotion
 
             TimeRange times = ReadTimes(sampler.GetProperty("input"));
             int width = rotation ? 4 : 3;
-            float[] samples = ReadFloats(sampler.GetProperty("output"), width);
+            FloatSamples samples = ReadFloats(sampler.GetProperty("output"), width);
 
-            if (samples.Length != checked(times.Count * width * (mode == Interpolation.Cubic ? 3 : 1)))
+            if (samples.Count != checked(times.Count * (mode == Interpolation.Cubic ? 3 : 1)))
                 throw new InvalidDataException("Animation key count mismatch.");
 
             var range = new NativeSequence.Curve(times.Start, Samples.Count, times.Count, mode);
-            Samples.EnsureCapacity(Samples.Count + samples.Length / width);
+            Samples.EnsureCapacity(Samples.Count + samples.Count);
 
-            for (var index = 0; index < samples.Length / width; index++)
+            for (var index = 0; index < samples.Count; index++)
             {
-                int start = index * width;
-                Vector4 key = new(samples[start], samples[start + 1], samples[start + 2], rotation ? samples[start + 3] : 0);
+                Vector4 key = new(samples.Read(index, 0), samples.Read(index, 1), samples.Read(index, 2), rotation ? samples.Read(index, 3) : 0);
 
                 if (rotation && (mode != Interpolation.Cubic || index % 3 == 1))
                 {
@@ -331,6 +355,22 @@ internal sealed partial class PoserMotion
             }
 
             return new Curve(range, rotation);
+        }
+
+        private readonly ref struct FloatSamples(ReadOnlySpan<byte> bytes, int stride, int count)
+        {
+            private readonly ReadOnlySpan<byte> _bytes = bytes;
+            internal int Count => count;
+
+            internal float Read(int index, int component)
+            {
+                float sample = BinaryPrimitives.ReadSingleLittleEndian(_bytes[(index * stride + component * sizeof(float))..]);
+
+                if (!float.IsFinite(sample))
+                    throw new InvalidDataException("Non-finite GLB animation sample.");
+
+                return sample;
+            }
         }
 
         private readonly record struct TimeRange(int Start, int Count);

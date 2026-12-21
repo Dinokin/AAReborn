@@ -1,4 +1,5 @@
-﻿using AAReborn.AssetLoading;
+﻿using System.Runtime.CompilerServices;
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
@@ -11,6 +12,8 @@ namespace AAReborn.Characters.Rendering;
 
 internal static partial class CharacterModel
 {
+    private static readonly ConditionalWeakTable<byte[], OriginalHairCatalog.Row?[]> StockHair = new();
+
     private static XxModel ReadModel(string name, CardModelOverrides? overrides)
     {
         AssetFile? file = ReadModelAsset(Maker, name, null, overrides);
@@ -33,6 +36,19 @@ internal static partial class CharacterModel
 
     internal static byte[]? ReadModelBytes(string pack, string name, string? registry, CardModelOverrides? overrides) => ReadModelAsset(pack, name, registry, overrides)?.Bytes;
 
+    private static bool ReportedMissingRedirect(CardModelOverrides overrides, string pack, string name)
+    {
+        ArchiveMember resolved = overrides.ResolveArchive(pack, name);
+
+        if (resolved.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase) && resolved.Member.Equals(name, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (resolved.Pack.Length != 0 && resolved.Member.Length != 0)
+            Assets.Instance.ReportMissingAsset(resolved.Member, resolved.Pack);
+
+        return true;
+    }
+
     private static AssetFile? ReadModelAsset(string pack, string name, string? registry, CardModelOverrides? overrides)
     {
         AssetFile? file = ReadModelMember(pack, name, overrides, registry is not null);
@@ -40,18 +56,8 @@ internal static partial class CharacterModel
         if (file is not null || registry is null)
             return file;
 
-        if (overrides is not null)
-        {
-            ArchiveMember resolved = overrides.ResolveArchive(pack, name);
-
-            if (!resolved.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase) || !resolved.Member.Equals(name, StringComparison.OrdinalIgnoreCase))
-            {
-                if (resolved.Pack.Length != 0 && resolved.Member.Length != 0)
-                    Assets.Instance.ReportMissingAsset(resolved.Member, resolved.Pack);
-
-                return null;
-            }
-        }
+        if (overrides is not null && ReportedMissingRedirect(overrides, pack, name))
+            return null;
 
         foreach (string candidate in Assets.Instance.MemberPacks(registry, name))
         {
@@ -112,6 +118,16 @@ internal static partial class CharacterModel
         }
     }
 
+    private static OriginalHairCatalog.Row?[] IndexStockHair(byte[] bytes)
+    {
+        var rows = new OriginalHairCatalog.Row?[byte.MaxValue + 1];
+
+        foreach (OriginalHairCatalog.Row row in OriginalHairCatalog.Stock(bytes))
+            rows[row.Id] = row;
+
+        return rows;
+    }
+
     internal static HairPart? ReadHair(HairKey key, CardModelOverrides? overrides, bool lowDetail = false)
     {
         return ReadSlot(key.Slot);
@@ -123,11 +139,8 @@ internal static partial class CharacterModel
                 if (OriginalHairCatalog.ReadStock(key.Part) is not { } stock)
                     return null;
 
-                foreach (OriginalHairCatalog.Row row in OriginalHairCatalog.Stock(stock))
-                {
-                    if (row.Id == slot && ReadPart(row.Archive, row.Model, row.Motion, slot == 0) is { } part)
-                        return part;
-                }
+                if (slot >= 0 && StockHair.GetValue(stock, IndexStockHair)[slot] is { } row && ReadPart(row.Archive, row.Model, row.Motion, slot == 0) is { } part)
+                    return part;
             }
 
             if (slot == 0)
@@ -198,10 +211,20 @@ internal static partial class CharacterModel
     {
         yield return frame;
 
-        foreach (XxFrame childFrame in frame.Children)
+        if (frame.Children.Length == 0)
+            yield break;
+
+        var pending = new Stack<XxFrame>();
+
+        while (true)
         {
-            foreach (XxFrame descendant in Frames(childFrame))
-                yield return descendant;
+            for (int index = frame.Children.Length - 1; index >= 0; index--)
+                pending.Push(frame.Children[index]);
+
+            if (!pending.TryPop(out frame!))
+                yield break;
+
+            yield return frame;
         }
     }
 
@@ -215,19 +238,42 @@ internal static partial class CharacterModel
         InstallSurface(mesh, surface, material, arrays);
     }
 
-    private static SurfaceArrays PrepareSurface(XxSurface surface, SurfacePose pose, SkinPalette palette, SurfacePose? blink = null)
+    private static SurfaceArrays PrepareSurface(XxSurface surface, SurfacePose pose, SkinPalette palette, SurfacePose? blink = null, SurfaceArrays scratch = default)
     {
         System.Collections.Generic.Dictionary<int, int>? slots = palette.Slots;
         bool animateBlink = blink.HasValue;
         SurfacePose closed = blink.GetValueOrDefault();
-        var positions = new Vector3[surface.Vertices.Length];
-        var normals = new Vector3[positions.Length];
-        var uvs = new Vector2[positions.Length];
-        int[] skinIndices = slots is null ? [] : new int[positions.Length * MaximumBoneInfluences];
-        float[] skinWeights = slots is null ? [] : new float[positions.Length * MaximumBoneInfluences];
-        Vector3[] closedPositions = animateBlink ? new Vector3[positions.Length] : [];
-        Vector3[] closedNormals = animateBlink ? new Vector3[positions.Length] : [];
-        var arrays = new SurfaceArrays(positions, normals, uvs, skinIndices, skinWeights, closedPositions, closedNormals);
+        int count = surface.Vertices.Length;
+        SurfaceArrays arrays;
+
+        if (scratch.Positions is { } positions && positions.Length >= count && scratch.SkinIndices.Length != 0 == slots is not null && scratch.ClosedPositions.Length != 0 == animateBlink)
+        {
+            arrays = scratch;
+
+            // Native skinning skips unused influences and CPU poses accumulate weighted vertices.
+            if (slots is not null)
+            {
+                arrays.SkinIndices.AsSpan(0, count * MaximumBoneInfluences).Clear();
+                arrays.SkinWeights.AsSpan(0, count * MaximumBoneInfluences).Clear();
+            }
+            else if (pose.Bones is { Count: > 0 })
+            {
+                arrays.Positions.AsSpan(0, count).Clear();
+                arrays.Normals.AsSpan(0, count).Clear();
+
+                if (animateBlink)
+                {
+                    arrays.ClosedPositions.AsSpan(0, count).Clear();
+                    arrays.ClosedNormals.AsSpan(0, count).Clear();
+                }
+            }
+        }
+        else
+        {
+            int influences = slots is null ? 0 : count * MaximumBoneInfluences;
+            arrays = new SurfaceArrays(new Vector3[count], new Vector3[count], new Vector2[count], influences == 0 ? [] : new int[influences], influences == 0 ? [] : new float[influences], animateBlink ? new Vector3[count] : [], animateBlink ? new Vector3[count] : []);
+        }
+
         PrepareVertices(surface.Vertices, pose, palette, new SurfaceOutput(arrays, closed));
 
         return arrays;
@@ -322,19 +368,20 @@ internal static partial class CharacterModel
         }
     }
 
-    private static void InstallSurface(ArrayMesh mesh, XxSurface source, Material? material, SurfaceArrays surface)
+    private static Array? InstallSurface(ArrayMesh mesh, XxSurface source, Material? material, SurfaceArrays surface, bool retainChannels = false)
     {
         using var arrays = new Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        SetChannel(arrays, Mesh.ArrayType.Vertex, surface.Positions);
-        SetChannel(arrays, Mesh.ArrayType.Normal, surface.Normals);
-        SetChannel(arrays, Mesh.ArrayType.TexUV, surface.Uvs);
+        int count = source.Vertices.Length;
+        SetChannel(arrays, Mesh.ArrayType.Vertex, surface.Positions.AsSpan(0, count));
+        SetChannel(arrays, Mesh.ArrayType.Normal, surface.Normals.AsSpan(0, count));
+        SetChannel(arrays, Mesh.ArrayType.TexUV, surface.Uvs.AsSpan(0, count));
         SetChannel(arrays, Mesh.ArrayType.Index, source.Indices);
 
         if (surface.SkinIndices.Length != 0)
         {
-            SetChannel(arrays, Mesh.ArrayType.Bones, surface.SkinIndices);
-            SetChannel(arrays, Mesh.ArrayType.Weights, surface.SkinWeights);
+            SetChannel(arrays, Mesh.ArrayType.Bones, surface.SkinIndices.AsSpan(0, count * MaximumBoneInfluences));
+            SetChannel(arrays, Mesh.ArrayType.Weights, surface.SkinWeights.AsSpan(0, count * MaximumBoneInfluences));
         }
 
         if (surface.ClosedPositions.Length == 0)
@@ -346,8 +393,8 @@ internal static partial class CharacterModel
             var shapes = new Array<Array>();
             using var shape = new Array();
             shape.Resize((int)Mesh.ArrayType.Max);
-            SetChannel(shape, Mesh.ArrayType.Vertex, surface.ClosedPositions);
-            SetChannel(shape, Mesh.ArrayType.Normal, surface.ClosedNormals);
+            SetChannel(shape, Mesh.ArrayType.Vertex, surface.ClosedPositions.AsSpan(0, count));
+            SetChannel(shape, Mesh.ArrayType.Normal, surface.ClosedNormals.AsSpan(0, count));
             shapes.Add(shape);
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
             shapes.Clear();
@@ -355,6 +402,8 @@ internal static partial class CharacterModel
 
         if (material is not null)
             mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
+
+        return retainChannels ? arrays.Duplicate() : null;
 
         // Godot retains the packed array on assignment. Release the temporary reference before the next surface.
         static void SetChannel(Array target, Mesh.ArrayType channel, Variant buffer)

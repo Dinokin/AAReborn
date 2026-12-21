@@ -39,7 +39,7 @@ public partial class GameSession
             ClassSaveResume resume = CaptureResume();
             classToSave = CaptureClass(classToSave);
             AauModuleSave? moduleState = Modules?.Capture(classToSave, resume.Snapshot is not null);
-            byte[] bytes = ClassSaveFile.Write(classToSave, (long)_elapsedMs, new ClassSaveTrailer(resume, moduleState));
+            ReadOnlyMemory<byte> bytes = ClassSaveFile.Write(classToSave, (long)_elapsedMs, new ClassSaveTrailer(resume, moduleState));
             var expected = new SaveExpectation(resume.Period, resume.Snapshot is null ? CampusSnapshotStatus.Bedroom : CampusSnapshotStatus.Complete, moduleState is not null);
             _publishing = ClassSaveStore.WriteAsync(id, bytes, expected, overwrite);
             publication = await _publishing;

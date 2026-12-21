@@ -61,6 +61,9 @@ public partial class CreatorScreen
 
         content.AddChild(accept);
         ModelTargetField active = ModelTargetField.Model;
+        TargetList? lastList = null;
+        string? lastQuery = null;
+        var displayed = new List<TargetChoice>();
         TargetChoice[] choices = [];
         TargetChoice[] frameChoices = [];
         kind.ItemSelected += ChangeKind;
@@ -110,7 +113,6 @@ public partial class CreatorScreen
         void Browse(ModelTargetField field)
         {
             active = field;
-            var names = new HashSet<string>(StringComparer.Ordinal);
             string modelName = model.Text;
             ReadOnlySpan<char> modelStem = modelName.AsSpan();
 
@@ -119,6 +121,18 @@ public partial class CreatorScreen
 
             string? frameName = field == ModelTargetField.Material ? ResolveFrame() : "";
             AauModelRuleKind ruleKind = Kind();
+            var request = new TargetList(field, field == ModelTargetField.Model ? "" : modelName, frameName, ruleKind);
+
+            if (lastList == request)
+            {
+                Filter("");
+
+                return;
+            }
+
+            lastList = request;
+            lastQuery = null;
+            var names = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (CreatorModelTargets loaded in models)
             {
@@ -174,20 +188,49 @@ public partial class CreatorScreen
 
         void Filter(string query)
         {
-            suggestions.Clear();
+            accept.Disabled = !IsMaterial() && frame.Text.Length == 0;
+
+            if (query == lastQuery)
+                return;
+
+            lastQuery = query;
+            suggestions.DeselectAll();
+            var item = 0;
 
             foreach (TargetChoice choice in choices)
             {
                 if (!choice.Caption.Contains(query, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                int item = suggestions.AddItem(choice.Caption);
+                if (item == displayed.Count)
+                {
+                    suggestions.AddItem(choice.Caption);
+                    displayed.Add(choice);
+                }
+                else if (displayed[item] == choice)
+                {
+                    item++;
+
+                    continue;
+                }
+                else
+                {
+                    suggestions.SetItemText(item, choice.Caption);
+                    displayed[item] = choice;
+                }
+
                 suggestions.SetItemMetadata(item, choice.Native);
                 suggestions.SetItemTooltip(item, choice.Caption);
+                item++;
             }
 
-            empty.Visible = suggestions.ItemCount == 0;
-            accept.Disabled = !IsMaterial() && frame.Text.Length == 0;
+            if (displayed.Count > item)
+            {
+                suggestions.ItemCount = item;
+                displayed.RemoveRange(item, displayed.Count - item);
+            }
+
+            empty.Visible = item == 0;
         }
 
         void Choose(long selected)
@@ -280,6 +323,8 @@ public partial class CreatorScreen
             CommitModelRule(index, updated);
         }
     }
+
+    private readonly record struct TargetList(ModelTargetField Field, string Model, string? Frame, AauModelRuleKind Kind);
 
     private enum ModelTargetField
     {

@@ -4,6 +4,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Formats.AA2U;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
@@ -96,6 +97,7 @@ public partial class CreatorScreen
 
         _properties.AddChild(list);
         TreeItem root = list.CreateItem();
+        var ruleRows = new List<TreeItem>(rules.Length);
         _selectedModelRule = Math.Clamp(_selectedModelRule, 0, rules.Length - 1);
         TreeItem selected = null!;
 
@@ -146,6 +148,7 @@ public partial class CreatorScreen
         TreeItem AddRuleRow(int index)
         {
             TreeItem item = list.CreateItem(root);
+            ruleRows.Add(item);
             item.SetMetadata(0, index);
             item.SetTextOverrunBehavior(0, TextServer.OverrunBehavior.TrimEllipsis);
 
@@ -168,36 +171,30 @@ public partial class CreatorScreen
             _selectedModelRule = index;
             BuildModelRuleFields(editor, rules[index], Changed);
 
-            void Changed(AauModelRule updated, bool mirrored)
+            void Changed(AauModelRule updated, AauCardMetadata.CounterpartChange? mirrored)
             {
-                if (mirrored)
-                {
-                    AauModelRule[] refreshed = Document.ModelRules().ToArray();
-                    TreeItem? item = root.GetFirstChild();
-
-                    for (var i = 0; i < refreshed.Length; i++)
-                    {
-                        item ??= AddRuleRow(i);
-
-                        if (i >= rules.Length || refreshed[i] != rules[i])
-                            DisplayModelRule(item, refreshed[i]);
-
-                        item = item.GetNext();
-                    }
-
-                    if (rules.Length != refreshed.Length)
-                    {
-                        caption.Text = $"{refreshed.Length} rules";
-                        list.CustomMinimumSize = new Vector2(0, ModelRuleRowHeight * Math.Min(VisibleModelRuleRows, refreshed.Length) + PanelVerticalMargin * 2);
-                    }
-
-                    rules = refreshed;
-
-                    return;
-                }
-
                 rules[index] = updated;
                 DisplayModelRule(row, updated);
+
+                if (mirrored is not { } change || change.Index == index)
+                    return;
+
+                if (change.Inserted)
+                {
+                    int length = rules.Length;
+                    Array.Resize(ref rules, length + 1);
+                    Array.Copy(rules, change.Index, rules, change.Index + 1, length - change.Index);
+                    AddRuleRow(length);
+
+                    for (int shifted = change.Index + 1; shifted < rules.Length; shifted++)
+                        DisplayModelRule(ruleRows[shifted], rules[shifted]);
+
+                    caption.Text = $"{rules.Length} rules";
+                    list.CustomMinimumSize = new Vector2(0, ModelRuleRowHeight * Math.Min(VisibleModelRuleRows, rules.Length) + PanelVerticalMargin * 2);
+                }
+
+                rules[change.Index] = change.Rule;
+                DisplayModelRule(ruleRows[change.Index], change.Rule);
             }
         }
     }
@@ -263,7 +260,7 @@ public partial class CreatorScreen
         }
     }
 
-    private void BuildModelRuleFields(VBoxContainer editor, AauModelRule current, Action<AauModelRule, bool> changed)
+    private void BuildModelRuleFields(VBoxContainer editor, AauModelRule current, Action<AauModelRule, AauCardMetadata.CounterpartChange?> changed)
     {
         int index = _selectedModelRule;
         string? counterpart = null;
@@ -305,6 +302,8 @@ public partial class CreatorScreen
             var inputs = new LineEdit[3, ModelRuleAxes.Length];
             AauSrt dragStart = default;
             AauSrt dragPreview = default;
+            var displayedPair = false;
+            AauSrt displayedTransform = default;
             _bindModelRuleTools = BindTools;
             _clearModelRuleTools = DisconnectTools;
             _preview.RuleDragStarted += BeginDrag;
@@ -352,6 +351,7 @@ public partial class CreatorScreen
             void BeginDrag()
             {
                 GetViewport().GuiReleaseFocus();
+                displayedPair = false;
                 dragStart = current.Transform;
                 dragPreview = dragStart;
 
@@ -361,6 +361,12 @@ public partial class CreatorScreen
 
             CreatorRuleTarget? RenderMirroredPair()
             {
+                if (displayedPair && displayedTransform == dragPreview && _renderedDocument is null)
+                    return _preview.ResolveRuleTarget(current with
+                    {
+                        Transform = dragPreview
+                    });
+
                 CreatorDocument previewDocument = Document.Clone();
 
                 AauModelRule updated = current with
@@ -378,7 +384,10 @@ public partial class CreatorScreen
                     return _preview.ResolveRuleTarget(current);
                 }
 
-                DisplayCreatorMember(previewDocument.ToMember(), false);
+                _previewMember = previewDocument.ToMember();
+                DisplayCreatorMember(_previewMember, false);
+                displayedPair = true;
+                displayedTransform = dragPreview;
                 _renderedDocument = null;
 
                 return _preview.ResolveRuleTarget(updated);
@@ -429,7 +438,19 @@ public partial class CreatorScreen
                 }
 
                 _refreshDelay = -1;
-                RefreshPreview(false);
+
+                if (_renderedDocument is null && displayedPair && displayedTransform == dragPreview && _preview.PreviewAvailable && _renderedUseCase == _useCase && _renderedClothingState == _clothingState && _renderedOutdoorShoes == _previewOutdoorShoes)
+                {
+                    _renderedDocument = Document.Clone();
+                    _bindModelRuleTools?.Invoke();
+                    RefreshPreviewPoseControls();
+                }
+                else
+                {
+                    RefreshPreview(false);
+                }
+
+                displayedPair = false;
             }
 
             void AddAxes(RuleVector channel, Vector3 native)
@@ -481,13 +502,15 @@ public partial class CreatorScreen
             if (updated == current)
                 return true;
 
+            AauCardMetadata.CounterpartChange? mirrored = null;
+
             if (numeric)
                 _history.BeginGesture();
 
             try
             {
                 if (updated.Kind is AauModelRuleKind.Frame or AauModelRuleKind.Bone)
-                    Change(document => document.EditModelTransform(index, updated, _mirrorModelRule ? counterpart : null));
+                    Change(document => mirrored = document.EditModelTransform(index, updated, _mirrorModelRule ? counterpart : null));
                 else
                     Change(document => document.EditModelRule(index, updated));
             }
@@ -500,7 +523,7 @@ public partial class CreatorScreen
             }
 
             current = updated;
-            changed(updated, _mirrorModelRule && counterpart is not null);
+            changed(updated, mirrored);
 
             return true;
         }

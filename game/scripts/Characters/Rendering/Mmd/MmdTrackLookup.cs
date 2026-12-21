@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using AAReborn.Formats.Mmd;
-using Godot;
 
 namespace AAReborn.Characters.Rendering.Mmd;
 
@@ -253,18 +252,7 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
         return finger is null ? null : finger + name[^1];
     }
 
-    internal static bool IsActive(VmdMotion.Track track)
-    {
-        foreach (VmdMotion.Key<VmdMotion.BoneKey> key in track.Keys)
-        {
-            VmdMotion.BonePose pose = key.Sample.Pose;
-
-            if (pose.Position != Vector3.Zero || pose.Rotation.X != 0 || pose.Rotation.Y != 0 || pose.Rotation.Z != 0)
-                return true;
-        }
-
-        return false;
-    }
+    internal static bool IsActive(VmdMotion.Track track) => track.HasRotation || track.HasTranslation;
 
     internal static bool IsActive(VmdMotion.MorphTrack track)
     {

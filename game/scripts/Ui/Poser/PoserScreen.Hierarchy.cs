@@ -11,6 +11,8 @@ public partial class PoserScreen
     private readonly Dictionary<Guid, SceneEntry> _byId = [];
     private readonly List<SceneEdit> _history = [];
     private readonly List<SceneEntry> _sceneCharacters = [];
+
+    private readonly Dictionary<Node, SceneEntry> _visualOwners = [];
     private string _hierarchyQuery = "";
     private int _savedStep;
     private SceneEntry? _selected;
@@ -141,6 +143,7 @@ public partial class PoserScreen
 
         if (entry.Visual is { } old)
         {
+            _visualOwners.Remove(old);
             entry.Pivot.RemoveChild(old);
             old.QueueFree();
         }
@@ -148,7 +151,7 @@ public partial class PoserScreen
         entry.Visual = null;
 
         if (entry.Item.Kind == PoserItemKind.Light)
-            entry.PreviewSettings = null;
+            entry.PreviewOptics = null;
 
         entry.Error = "";
 
@@ -169,6 +172,7 @@ public partial class PoserScreen
                 return;
 
             entry.Pivot.AddChild(entry.Visual);
+            _visualOwners.Add(entry.Visual, entry);
 
             if (entry.Visual is PoserCharacter actor)
             {
@@ -188,6 +192,7 @@ public partial class PoserScreen
         {
             if (entry.Visual is { } failed)
             {
+                _visualOwners.Remove(failed);
                 entry.Pivot.RemoveChild(failed);
                 failed.QueueFree();
                 entry.Visual = null;
@@ -288,6 +293,9 @@ public partial class PoserScreen
 
         if (entry.Item.Kind == PoserItemKind.Character)
             _sceneCharacters.Remove(entry);
+
+        if (entry.Visual is { } visual)
+            _visualOwners.Remove(visual);
 
         _byId.Remove(entry.Item.Id);
     }
@@ -467,12 +475,12 @@ public partial class PoserScreen
                 light.ShadowEnabled = item.CastShadows && GameSettings.ShadowsEnabled;
 
             if (previous.Intensity != item.Intensity || previous.LightColor != item.LightColor || previous.LightRange != item.LightRange)
-                ApplyLight(light, item);
+                ApplyLight(light, SampledOptics.From(item));
 
             if (light is SpotLight3D spot && item.Fov != previous.Fov)
             {
                 ApplyCone(spot, item.Fov);
-                entry.PreviewSettings = null;
+                entry.PreviewOptics = null;
             }
         }
         else if (item.Kind == PoserItemKind.Camera && (item.Fov != previous.Fov || previous.Output != item.Output) && entry.Visual is MeshInstance3D marker)
@@ -664,10 +672,12 @@ public partial class PoserScreen
         internal bool ExpandedForSearch;
         internal PoserItem Item = item;
         internal SequencePlayer? Player;
+        internal SampledOptics? PreviewOptics;
         internal PoserItem? PreviewSettings;
         internal StaticBody3D? PropBody;
         internal bool? SequenceCollision;
         internal Node3D? Visual;
+        internal SampledOptics Optics => PreviewOptics ?? SampledOptics.From(Item);
     }
 
     private record SceneEdit(int Index, PoserItem? Before, PoserItem? After)

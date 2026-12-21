@@ -93,6 +93,7 @@ internal sealed partial class CampusSocialState
         foreach (Actor actor in _actors.Values)
             actor.InvalidateActivityOpinionTargets();
 
+        InvalidateRelationships();
         _highestPopularityTier = checkpoint.HighestPopularityTier ?? UnknownPopularityTier;
         _mostPopularSeats.Clear();
         _mostPopularSeats.UnionWith(checkpoint.MostPopularSeats);

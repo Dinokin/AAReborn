@@ -76,7 +76,7 @@ internal static class PoserObjectLoader
         return ObjectFormat.ReplacementFrame;
     }
 
-    internal static string CollectDependencies(PoserAssetSource source, byte[] bytes, PoserAssetSource? host, Action<PoserAssetSource, string, byte[]> addSibling)
+    internal static string CollectDependencies(PoserAssetSource source, byte[] bytes, PoserAssetSource? host, Action<PoserAssetSource, string> addSibling)
     {
         ObjectFormat format = NamedFormat(source) ?? DetectFormat(bytes);
         var seen = new HashSet<string>(format == ObjectFormat.Glb ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
@@ -116,8 +116,10 @@ internal static class PoserObjectLoader
         {
             if (seen.Add(relative))
             {
-                byte[] contents = source.ReadSibling(relative) ?? throw new FileNotFoundException($"Missing GLB dependency '{relative}' in '{source.Name}'.", relative);
-                addSibling(source, relative, contents);
+                if (!source.HasSibling(relative))
+                    throw new FileNotFoundException($"Missing GLB dependency '{relative}' in '{source.Name}'.", relative);
+
+                addSibling(source, relative);
             }
         }
 
@@ -173,25 +175,33 @@ internal static class PoserObjectLoader
         byte[]? ReadMissingTexture(string name) => ReadNativeSibling(source, host, name, null);
     }
 
-    private static byte[]? ReadNativeSibling(PoserAssetSource source, PoserAssetSource? host, string name, Action<PoserAssetSource, string, byte[]>? addSibling)
+    private static byte[]? ReadNativeSibling(PoserAssetSource source, PoserAssetSource? host, string name, Action<PoserAssetSource, string>? addSibling)
     {
         string relative = name.Replace('\\', '/');
 
         if (Path.IsPathRooted(relative))
             return null;
 
-        if (source.ReadSibling(relative) is { } texture)
+        PoserAssetSource? owner = source.HasSibling(relative) ? source : host?.HasSibling(relative) == true ? host : null;
+
+        if (owner is not null)
         {
-            addSibling?.Invoke(source, relative, texture);
+            if (addSibling is not null)
+            {
+                addSibling(owner, relative);
+
+                return null;
+            }
+
+            using Stream input = owner.OpenSibling(relative);
+
+            if (input.Length > Array.MaxLength)
+                throw new IOException("The file is too large to read into memory.");
+
+            byte[] texture = GC.AllocateUninitializedArray<byte>((int)input.Length);
+            input.ReadExactly(texture);
 
             return texture;
-        }
-
-        if (host?.ReadSibling(relative) is { } hostTexture)
-        {
-            addSibling?.Invoke(host, relative, hostTexture);
-
-            return hostTexture;
         }
 
         if (addSibling is not null || source.Virtual || host?.Virtual == true)

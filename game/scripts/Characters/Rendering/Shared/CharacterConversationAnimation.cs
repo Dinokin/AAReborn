@@ -27,6 +27,7 @@ internal partial class CharacterConversationAnimation : Node
     private int _neckBone;
     private int _photoCount;
     private NativeAnimation.PhotoJoint[] _photoJoints = [];
+    private string?[] _photoNames = [];
     private CharacterPhysics _physics = null!;
     private CharacterModel.ConversationPose _pose = null!;
     private NativePlayback.ConversationState _presentation;
@@ -169,16 +170,29 @@ internal partial class CharacterConversationAnimation : Node
             _pose.SetLocal(BreathingSpineBone, _fixedSpine);
         }
 
+        if (rigChanged)
+            Array.Clear(_photoNames);
+
         if (PhotoJoints is { Count: > 0 } adjustments)
         {
             if (adjustments.Count > _photoJoints.Length)
+            {
                 _photoJoints = new NativeAnimation.PhotoJoint[adjustments.Count];
+                _photoNames = new string?[adjustments.Count];
+            }
 
             foreach ((string name, Transform3D offset) in adjustments)
             {
-                ref NativeAnimation.PhotoJoint joint = ref _photoJoints[_photoCount++];
-                joint.Bone = _rig.FindBone(name);
-                joint.Slot = _pose.Slot(name);
+                int index = _photoCount++;
+                ref NativeAnimation.PhotoJoint joint = ref _photoJoints[index];
+
+                if (_photoNames[index] != name)
+                {
+                    _photoNames[index] = name;
+                    joint.Bone = _rig.FindBone(name);
+                    joint.Slot = _pose.Slot(name);
+                }
+
                 joint.Offset = offset;
                 joint.Extra = (uint)joint.Slot >= (uint)_pose.Frames.Length ? 1 : 0;
             }
@@ -459,7 +473,7 @@ internal partial class CharacterConversationAnimation : Node
                     Clips[clipSlot] = native;
                 }
 
-                Tracks = CharacterPose.ReadTracks(bytes, 0, "Invalid conversation XA track count.").ToArray();
+                Tracks = CharacterPose.ReadTrackArray(bytes, "Invalid conversation XA track count.");
                 Binding = new NativeAnimation.Motion(bytes, Tracks);
             }
 

@@ -144,21 +144,11 @@ internal sealed partial class CampusSocialState
         if (playerResponse.HasValue)
             beforeEffects?.Invoke(outcome);
 
-        if (playerResponse.HasValue)
-        {
-            //458D70's incoming manual reply owns the recipient update first.
-            Relationship(responder, asker, towardAsker, RecipientRelationshipBlock);
-            Relationship(asker, responder, towardResponder, InitiatorRelationshipBlock);
-            Mood(responder, RecipientMoodBlock);
-            Mood(asker, InitiatorMoodBlock);
-        }
-        else
-        {
-            Relationship(asker, responder, towardResponder, InitiatorRelationshipBlock);
-            Relationship(responder, asker, towardAsker, RecipientRelationshipBlock);
-            Mood(asker, InitiatorMoodBlock);
-            Mood(responder, RecipientMoodBlock);
-        }
+        ReplyOrder effects = OrderReplyEffects(playerResponse.HasValue, new ReplySide(asker, towardResponder, InitiatorRelationshipBlock, InitiatorMoodBlock), new ReplySide(responder, towardAsker, RecipientRelationshipBlock, RecipientMoodBlock));
+        Relationship(effects.First.Owner, effects.Second.Owner, effects.First.Relation, effects.First.RelationshipBlock);
+        Relationship(effects.Second.Owner, effects.First.Owner, effects.Second.Relation, effects.Second.RelationshipBlock);
+        Mood(effects.First.Owner, effects.First.MoodBlock);
+        Mood(effects.Second.Owner, effects.Second.MoodBlock);
 
         if (moduleReply is not null)
         {

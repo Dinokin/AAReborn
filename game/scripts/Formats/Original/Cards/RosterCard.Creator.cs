@@ -43,7 +43,7 @@ public static partial class RosterCard
             },
             Description = ReadCreatorText(payload.Slice(NativeDescriptionOffset, CreatorDescriptionBytes)),
             Cover = cover.ToArray(),
-            Portrait = member.Portrait.Length == 0 ? [] : payload[V103HeaderSize..^NativeLengthBytes].ToArray(),
+            Portrait = (member.PortraitImage.Png?.Length ?? member.PortraitImage.Encoded.Length) == 0 ? [] : payload[V103HeaderSize..^NativeLengthBytes].ToArray(),
             Values = values,
             NativeEyes = ReadEyeTexturePaths(payload)
         };
@@ -94,7 +94,7 @@ public static partial class RosterCard
         return member with
         {
             Club = payload[NativeClubOffset],
-            Portrait = Convert.ToBase64String(snapshot.Portrait),
+            PortraitImage = new CardPortrait("", snapshot.Portrait),
             NativeCard = WriteCreatorCardBytes(snapshot.Cover, payload, snapshot.Portrait),
             ImportedCardData = sourceGender == member.Gender ? importedCard : null
         };

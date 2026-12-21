@@ -7,19 +7,14 @@ namespace AAReborn.Characters.Rendering;
 
 internal static partial class CharacterModel
 {
-    private static void ReplaceCreatorMeshes(Node3D generatedModel, IReadOnlyDictionary<string, MeshInstance3D> targets)
+    private static void ReplaceCreatorMeshes(List<CreatorReplacement> replacements)
     {
-        foreach (MeshInstance3D generated in generatedModel.GetChildren().OfType<MeshInstance3D>())
+        foreach (CreatorReplacement replacement in replacements)
         {
-            var generatedName = generated.Name.ToString();
+            replacement.Target.Mesh = replacement.Geometry;
 
-            if (targets.TryGetValue(generatedName, out MeshInstance3D? destinationMesh))
-            {
-                destinationMesh.Mesh = generated.Mesh;
-
-                if (generated.Skin is not null)
-                    CharacterSurface.Rebind(destinationMesh, generated.Skin);
-            }
+            if (replacement.Skin is not null)
+                CharacterSurface.Rebind(replacement.Target, replacement.Skin);
         }
     }
 
@@ -27,6 +22,8 @@ internal static partial class CharacterModel
     {
         rig.ApplyModelPose(frames, true);
     }
+
+    private readonly record struct CreatorReplacement(MeshInstance3D Target, ArrayMesh Geometry, Skin? Skin);
 
     private readonly record struct CreatorHairLayer(AauExtraHair Selection, CreatorHairPart? Part);
 

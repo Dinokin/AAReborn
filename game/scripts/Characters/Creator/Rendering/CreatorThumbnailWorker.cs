@@ -61,6 +61,7 @@ internal sealed class CreatorThumbnailWorker
     private const int NoCatalogGeneration = -1;
     private const ulong UnboundButtonInstanceId = 0;
     private static CreatorThumbnailWorker? _shared;
+    private readonly Dictionary<string, ulong> _awaitingRender = [];
     private readonly Thread _cacheThread;
     private readonly Dictionary<string, ulong> _fulfilledTargets = [];
     private readonly RenderingServer.ViewportMsaa _msaa;
@@ -146,6 +147,17 @@ internal sealed class CreatorThumbnailWorker
                 _fulfilledTargets.Clear();
             }
 
+            _awaitingRender.Clear();
+
+            if (!replaceCatalog)
+            {
+                foreach (QueuedRequest pending in _renderRequests)
+                    _awaitingRender[pending.Request.CacheKey] = pending.Request.ButtonInstanceId;
+
+                if (_activeRenderRequest is { } active && active.Revision == _revision)
+                    _awaitingRender[active.Request.CacheKey] = active.Request.ButtonInstanceId;
+            }
+
             _requests.Clear();
             _renderRequests.Clear();
             _requestedTargets.Clear();
@@ -155,7 +167,12 @@ internal sealed class CreatorThumbnailWorker
                 var queuedRequest = new QueuedRequest(request, _revision);
                 _requestedTargets[request.CacheKey] = request.ButtonInstanceId;
 
-                if (!Fulfilled(queuedRequest))
+                if (Fulfilled(queuedRequest))
+                    continue;
+
+                if (_awaitingRender.TryGetValue(request.CacheKey, out ulong button) && button == request.ButtonInstanceId)
+                    _renderRequests.Enqueue(queuedRequest);
+                else
                     _requests.Enqueue(queuedRequest);
             }
 

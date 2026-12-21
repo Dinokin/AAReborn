@@ -23,9 +23,9 @@ public partial class Assets
         return _installation?.ReadDataFile(path, true);
     }
 
-    internal XxModel ReadModel(byte[] bytes, CardModelOverrides? overrides = null, string modelName = "")
+    internal XxModel ReadModel(byte[] bytes, CardModelOverrides? overrides = null, string modelName = "", bool skipTextures = false)
     {
-        var model = XxModel.DecodeNative(bytes, modelName, ReadGlobalTexture);
+        var model = XxModel.DecodeNative(bytes, modelName, ReadGlobalTexture, skipTextures);
 
         if (model.SupportsObjectOverrides && overrides is { HasObjectOverrides: true })
             model = model with
@@ -50,6 +50,8 @@ public partial class Assets
 
     private sealed partial class Installation
     {
+        private volatile SetListing? _setListing;
+
         public IEnumerable<string> MemberNames(string packPrefix)
         {
             IEnumerable<string> roots = [DataPath, .. EnabledSets()];
@@ -101,15 +103,26 @@ public partial class Assets
 
             foreach (string part in parts)
             {
-                if (!IsLeaf(part) || part.AsSpan().IndexOfAny("\0*?\"<>|") >= 0)
+                if (!IsLeaf(part) || InvalidLooseName(part))
                     return null;
             }
 
+            return ResolveLoosePath(root, parts.AsSpan());
+        }
+
+        private static bool InvalidLooseName(string name) => name.AsSpan().IndexOfAny("\0*?\"<>|") >= 0;
+
+        private string? ResolveLoosePath(string root, ReadOnlySpan<string> parts)
+        {
             if (Files is AndroidInstallationFiles android)
                 return android.ResolveLoosePath(root, parts);
 
-            string relativePath = Path.Combine(parts);
-            string combined = Path.Combine(root, relativePath);
+            string combined = parts.Length switch
+            {
+                1 => Path.Combine(root, parts[0]),
+                2 => Path.Combine(root, parts[0], parts[1]),
+                _ => Path.Combine(root, Path.Combine(parts))
+            };
 
             if (Files.FileExists(combined) || Files.DirectoryExists(combined))
                 return combined;
@@ -135,11 +148,29 @@ public partial class Assets
             return resolvedPath;
         }
 
-        private IEnumerable<string> EnabledSets()
+        private string[] EnabledSets()
         {
             string? directory = ResolveLoosePath(DataPath, "sets");
 
-            return directory is null ? [] : Files.DirectoriesIn(directory).Where(static path => Path.GetFileName(path).StartsWith('!')).OrderBy(static path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+            if (directory is null)
+            {
+                _setListing = null;
+
+                return [];
+            }
+
+            IReadOnlyList<InstallationEntry>? snapshot = Files is AndroidInstallationFiles ? Files.List(directory) : null;
+            DateTime modified = snapshot is null ? Files.ModifiedUtc(directory) : default;
+
+            if (_setListing is { } current && current.Directory == directory && current.Modified == modified && ReferenceEquals(current.Snapshot, snapshot) && (snapshot is not null || modified > DateTime.UnixEpoch))
+                return current.Roots;
+
+            string[] roots = (snapshot ?? Files.List(directory)).Where(IsEnabled).Select(static entry => entry.Path).OrderBy(static path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase).ToArray();
+            _setListing = new SetListing(directory, modified, snapshot, roots);
+
+            return roots;
+
+            static bool IsEnabled(InstallationEntry entry) => entry.IsDirectory && Path.GetFileName(entry.Path).StartsWith('!');
         }
 
         private IEnumerable<string> LooseMemberPacks(string prefix, string name)
@@ -174,5 +205,7 @@ public partial class Assets
                 return null;
             }
         }
+
+        private sealed record SetListing(string Directory, DateTime Modified, IReadOnlyList<InstallationEntry>? Snapshot, string[] Roots);
     }
 }

@@ -115,20 +115,15 @@ internal sealed partial class CampusAutonomy
         if ((uint)actorSeat < _observedActivities.Length && (_observingSeats & (1u << actorSeat)) != 0)
             return _observedActivities[actorSeat];
 
-        CampusAiActivity activity = ReadControllerActivity(actorSeat);
+        return ProjectActivity(actorSeat, null);
+    }
+
+    private CampusAiActivity ProjectActivity(int actorSeat, ObservationParticipants? participants)
+    {
+        CampusAiActivity activity = ReadControllerActivity(actorSeat, participants);
         EncounterRoleFlags roles = _encounterRoleFlags.GetValueOrDefault(actorSeat);
         EncounterContinuation? continuation = _encounterContinuations.GetValueOrDefault(actorSeat);
-        var gatheringHeld = false;
-
-        foreach (Gathering gathering in _gatherings)
-        {
-            if (gathering.EncounterGroup is not null || !gathering.Includes(actorSeat))
-                continue;
-
-            gatheringHeld = true;
-
-            break;
-        }
+        bool gatheringHeld = participants is not null ? (participants.GatheringSeats & (1u << actorSeat)) != 0 : HeldByGathering(actorSeat);
 
         int? activityRoom = actorSeat == _class.PlayerSeat ? _callbacks.PlayerLocation().Room : _world.Location(actorSeat) is { } location ? location.Room : null;
         PromisedDateActivity? date = _promisedDateActivity;
@@ -163,7 +158,31 @@ internal sealed partial class CampusAutonomy
         };
     }
 
-    private CampusAiActivity ReadControllerActivity(int actorSeat)
+    private bool HeldByGathering(int seat)
+    {
+        foreach (Gathering gathering in _gatherings)
+        {
+            if (gathering.EncounterGroup is null && gathering.Includes(seat))
+                return true;
+        }
+
+        return false;
+    }
+
+    private NpcEncounterState? EncounterFor(int seat)
+    {
+        foreach (NpcEncounterState encounter in _npcEncounters.Values)
+        {
+            CampusEncounterRequest request = encounter.Session.Request;
+
+            if (seat == request.InitiatorSeat || seat == request.RecipientSeat)
+                return encounter;
+        }
+
+        return null;
+    }
+
+    private CampusAiActivity ReadControllerActivity(int actorSeat, ObservationParticipants? participants = null)
     {
         if (IsThreeCharacterParticipant(actorSeat) && _threeCharacterEncounter is { } three)
         {
@@ -197,13 +216,9 @@ internal sealed partial class CampusAutonomy
             return new CampusAiActivity((int)CampusAiState.Executing, observedEncounterAction, encounterPartner, encounterPartner, observedEncounterMotion, ForcedEncounterAggressor: actorIsInitiator ? forcedParticipants.Recipient : forcedParticipants.Initiator, ForcedEncounterRecipient: actorIsInitiator ? forcedParticipants.Initiator : forcedParticipants.Recipient, IsEncounterActive: true, CanBeContacted: false, HasGroupEncounterPairContext: hasGroupEncounterPairContext);
         }
 
-        foreach (NpcEncounterState encounterState in _npcEncounters.Values)
+        if ((participants is null ? EncounterFor(actorSeat) : participants.Encounters[actorSeat]) is { } encounterState)
         {
             CampusEncounterRequest request = encounterState.Session.Request;
-
-            if (actorSeat != request.InitiatorSeat && actorSeat != request.RecipientSeat)
-                continue;
-
             bool actorIsInitiator = actorSeat == request.InitiatorSeat;
             int npcPartner = actorIsInitiator ? request.RecipientSeat : request.InitiatorSeat;
             CampusEncounterForcedParticipants forcedParticipants = request.GetForcedParticipants(_class.PlayerSeat);

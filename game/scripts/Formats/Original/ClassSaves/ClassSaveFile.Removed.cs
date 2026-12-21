@@ -70,7 +70,7 @@ internal static partial class ClassSaveFile
         byte[] section = native?.Removed ?? new byte[sizeof(int)];
         var reader = new SaveReader(section);
         Dictionary<int, Range> stored = ReadRemovedRecords(ref reader);
-        Dictionary<int, byte[]>? added = null;
+        Dictionary<int, RemovedClassMember>? added = null;
 
         foreach ((int seat, RemovedClassMember removed) in classDetails.RemovedMembers)
         {
@@ -79,7 +79,7 @@ internal static partial class ClassSaveFile
                 continue;
 
             added ??= [];
-            added.Add(seat, EncodeRemovedMember(seat, removed, classDetails.Clubs[removed.Club].Name));
+            added.Add(seat, removed);
         }
 
         if (added is null)
@@ -94,16 +94,19 @@ internal static partial class ClassSaveFile
         foreach (int seat in stored.Keys.Concat(added.Keys).Order())
         {
             if (stored.TryGetValue(seat, out Range range))
+            {
                 writer.Write(section.AsSpan(range));
+            }
             else
-                writer.Write(added[seat]);
+            {
+                RemovedClassMember removed = added[seat];
+                WriteRemovedMember(writer, seat, removed, classDetails.Clubs[removed.Club].Name);
+            }
         }
     }
 
-    private static byte[] EncodeRemovedMember(int seat, RemovedClassMember removed, string clubName)
+    private static void WriteRemovedMember(BinaryWriter writer, int seat, RemovedClassMember removed, string clubName)
     {
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
         writer.Write(removed.Reason);
         writer.Write((byte)seat);
         writer.Write(removed.Club);
@@ -122,8 +125,6 @@ internal static partial class ClassSaveFile
         byte[] portrait = Convert.FromBase64String(removed.Portrait);
         writer.Write(portrait.Length);
         writer.Write(portrait);
-
-        return stream.ToArray();
     }
 
     private static void WriteRemovedName(BinaryWriter writer, string name, Span<byte> bytes)

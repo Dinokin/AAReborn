@@ -16,7 +16,10 @@ public partial class CreatorScreen
     private readonly List<CatalogThumbnail> _catalogThumbnails = [];
     private readonly List<ThumbnailPriority> _pendingThumbnails = [];
     private readonly Dictionary<string, PropertyScrollState> _propertyScrollStates = [];
+    private readonly Dictionary<ScrollContainer, ScrollBounds> _thumbnailBounds = [];
     private readonly HashSet<Button> _thumbnailButtons = [];
+    private readonly Dictionary<string, CatalogThumbnail> _thumbnailRecipients = [];
+    private readonly List<CreatorThumbnailRequest> _thumbnailRequests = [];
     private readonly HashSet<ScrollContainer> _thumbnailScrolls = [];
     private string? _builtPropertyPage;
     private bool _restoringPropertyScroll;
@@ -27,6 +30,9 @@ public partial class CreatorScreen
         _thumbnailWorker?.ReplaceRequests([]);
         _catalogThumbnails.Clear();
         _pendingThumbnails.Clear();
+        _thumbnailRequests.Clear();
+        _thumbnailRecipients.Clear();
+        _thumbnailBounds.Clear();
         _catalogScrolls.Clear();
     }
 
@@ -89,12 +95,21 @@ public partial class CreatorScreen
         int dimension = Mathf.Max(MinimumThumbnailDimension, roundedDimension);
         var renderSize = new Vector2I(dimension, dimension);
         _pendingThumbnails.Clear();
-        var boundsByScroll = new Dictionary<ScrollContainer, ScrollBounds>();
+        _thumbnailBounds.Clear();
+        _thumbnailRecipients.Clear();
 
         foreach (CatalogThumbnail thumbnail in _catalogThumbnails)
         {
             if (!ThumbnailAlive(thumbnail))
                 continue;
+
+            if (!thumbnail.Button.Visible)
+            {
+                if (thumbnail.Button.Icon is not null)
+                    thumbnail.Button.Icon = null;
+
+                continue;
+            }
 
             ScrollBounds scroll = Bounds(thumbnail.Scroll);
             Rect2 buttonBounds = thumbnail.Button.GetGlobalRect();
@@ -125,20 +140,35 @@ public partial class CreatorScreen
             if (_thumbnailCache.ReadMemory(thumbnail.CacheKey) is { } resident)
                 thumbnail.Display(resident);
             else
-                _pendingThumbnails.Add(new ThumbnailPriority(thumbnail, visible, Math.Abs(buttonBounds.GetCenter().Y - scroll.CenterY)));
+                _pendingThumbnails.Add(new ThumbnailPriority(thumbnail, visible, Math.Abs(buttonBounds.GetCenter().Y - scroll.CenterY), _pendingThumbnails.Count));
         }
 
-        var requests = new List<CreatorThumbnailRequest>(_pendingThumbnails.Count);
-        var requestedKeys = new HashSet<string>();
+        _pendingThumbnails.Sort(ComparePriority);
+        var count = 0;
+        var changed = false;
 
-        foreach (ThumbnailPriority priority in _pendingThumbnails.OrderByDescending(priority => priority.Visible).ThenBy(priority => priority.Distance))
+        foreach (ThumbnailPriority priority in _pendingThumbnails)
         {
             CatalogThumbnail thumbnail = priority.Thumbnail;
+            thumbnail.Next = _thumbnailRecipients.GetValueOrDefault(thumbnail.CacheKey);
+            _thumbnailRecipients[thumbnail.CacheKey] = thumbnail;
 
-            if (!requestedKeys.Add(thumbnail.CacheKey))
+            if (thumbnail.Next is not null)
                 continue;
 
             ulong buttonInstanceId = thumbnail.Button.GetInstanceId();
+
+            if (count < _thumbnailRequests.Count)
+            {
+                CreatorThumbnailRequest previous = _thumbnailRequests[count];
+
+                if (previous.CacheKey == thumbnail.CacheKey && previous.Generation == _thumbnailGeneration && previous.RenderSize == renderSize && previous.ButtonInstanceId == buttonInstanceId)
+                {
+                    count++;
+
+                    continue;
+                }
+            }
 
             var request = new CreatorThumbnailRequest(thumbnail.CacheKey, thumbnail.CatalogField, thumbnail.Choice.Id, thumbnail.Gender, thumbnail.Choice.FileName, _thumbnailGeneration, renderSize)
             {
@@ -149,23 +179,47 @@ public partial class CreatorScreen
                 ButtonInstanceId = buttonInstanceId
             };
 
-            requests.Add(request);
+            changed = true;
+
+            if (count == _thumbnailRequests.Count)
+                _thumbnailRequests.Add(request);
+            else
+                _thumbnailRequests[count] = request;
+
+            count++;
         }
 
-        if (requests.Count > 0)
+        if (!changed && count == _thumbnailRequests.Count)
+            return;
+
+        _thumbnailRequests.RemoveRange(count, _thumbnailRequests.Count - count);
+
+        if (count > 0)
             _thumbnailWorker ??= CreatorThumbnailWorker.ForInstallation(Assets.Instance);
 
-        _thumbnailWorker?.ReplaceRequests(requests);
+        _thumbnailWorker?.ReplaceRequests(_thumbnailRequests);
+
+        static int ComparePriority(ThumbnailPriority left, ThumbnailPriority right)
+        {
+            int visible = right.Visible.CompareTo(left.Visible);
+
+            if (visible != 0)
+                return visible;
+
+            int distance = left.Distance.CompareTo(right.Distance);
+
+            return distance != 0 ? distance : left.Order.CompareTo(right.Order);
+        }
 
         ScrollBounds Bounds(ScrollContainer container)
         {
-            if (boundsByScroll.TryGetValue(container, out ScrollBounds bounds))
+            if (_thumbnailBounds.TryGetValue(container, out ScrollBounds bounds))
                 return bounds;
 
             Rect2 rect = container.GetGlobalRect();
             float margin = container.Size.Y * NearbyThumbnailScreens;
             bounds = new ScrollBounds(rect, rect.GrowIndividual(0, margin, 0, margin), rect.GetCenter().Y);
-            boundsByScroll.Add(container, bounds);
+            _thumbnailBounds.Add(container, bounds);
 
             return bounds;
         }
@@ -184,6 +238,7 @@ public partial class CreatorScreen
 
         if (thumbnailResult.Error is { } error)
         {
+            _thumbnailRequests.Clear();
             var message = $"Could not generate creator thumbnail {request.CatalogField}/{request.ChoiceId}: {error}";
             GD.PushWarning(message);
 
@@ -193,12 +248,16 @@ public partial class CreatorScreen
         var texture = ImageTexture.CreateFromImage(image!);
         _thumbnailCache.Remember(request.CacheKey, texture);
 
-        foreach (ThumbnailPriority priority in _pendingThumbnails)
-        {
-            CatalogThumbnail thumbnail = priority.Thumbnail;
+        _thumbnailRecipients.Remove(request.CacheKey, out CatalogThumbnail? thumbnail);
 
-            if (thumbnail.CacheKey == request.CacheKey && ThumbnailAlive(thumbnail))
+        while (thumbnail is not null)
+        {
+            if (ThumbnailAlive(thumbnail))
                 thumbnail.Display(texture);
+
+            CatalogThumbnail? next = thumbnail.Next;
+            thumbnail.Next = null;
+            thumbnail = next;
         }
 
         return true;
@@ -264,6 +323,7 @@ public partial class CreatorScreen
     {
         private string? _cacheKey;
 
+        internal CatalogThumbnail? Next { get; set; }
         internal int PatternSlot { get; init; }
 
         internal string CacheKey => _cacheKey ??= CreatorThumbnailCache.Key(CatalogField, Choice, Gender, PatternSlot);
@@ -281,6 +341,6 @@ public partial class CreatorScreen
     }
 
     private readonly record struct ScrollBounds(Rect2 Visible, Rect2 Nearby, float CenterY);
-    private readonly record struct ThumbnailPriority(CatalogThumbnail Thumbnail, bool Visible, float Distance);
+    private readonly record struct ThumbnailPriority(CatalogThumbnail Thumbnail, bool Visible, float Distance, int Order);
     private sealed record PropertyScrollState(int Outer, Dictionary<string, int> Catalogs);
 }

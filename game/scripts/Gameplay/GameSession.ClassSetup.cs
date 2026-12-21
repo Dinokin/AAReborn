@@ -24,7 +24,7 @@ public partial class GameSession
         IEnumerable<int> vacantSeats = Enumerable.Range(0, SeatCount).Where(seatIndex => !roster.ContainsKey(seatIndex));
         var vacancies = new Queue<int>(vacantSeats);
         int initialSize = roster.Count;
-        List<CharacterCard> cards = CharacterCards.Catalog();
+        List<CharacterCardSummary> cards = CharacterCards.CatalogSummaries(true);
         // 0x4BD310 filters against the occupied seats before adding any new members.
         cards.RemoveAll(MatchesOccupiedSeat);
 
@@ -34,10 +34,13 @@ public partial class GameSession
             (cards[cardIndex], cards[swap]) = (cards[swap], cards[cardIndex]);
         }
 
-        foreach (CharacterCard card in cards)
+        foreach (CharacterCardSummary entry in cards)
         {
             if (vacancies.Count == 0)
                 break;
+
+            if (entry.Load() is not { } card)
+                continue;
 
             int maximumClubIndex = active.Clubs.Count - 1;
             int club = GD.RandRange(0, maximumClubIndex);
@@ -53,6 +56,6 @@ public partial class GameSession
 
         return ReplaceRoster(roster) ? RosterRandomization.Changed : RosterRandomization.InvalidRoster;
 
-        bool MatchesOccupiedSeat(CharacterCard card) => occupiedNames.Contains(RosterCard.ReadRosterName(card.Member));
+        bool MatchesOccupiedSeat(CharacterCardSummary card) => occupiedNames.Contains(card.Entry.Name);
     }
 }

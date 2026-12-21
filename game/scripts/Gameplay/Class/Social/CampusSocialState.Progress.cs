@@ -4,12 +4,12 @@ internal sealed partial class CampusSocialState
 {
     internal ClassProgress CaptureProgress(ClassData classDetails, int planningSeat = -1, CampusSocialStatus? initialStatus = null)
     {
-        var members = new Dictionary<Guid, MemberProgress>();
+        var members = new Dictionary<Guid, MemberProgress>(classDetails.Roster.Count);
         var rosterSeats = classDetails.Roster.ToDictionary(entry => entry.Key, entry => entry.Value.CharacterId);
 
         foreach ((int seat, Guid identity) in rosterSeats)
         {
-            var relationships = new Dictionary<Guid, RelationProgress>();
+            var relationships = new Dictionary<Guid, RelationProgress>(rosterSeats.Count - 1);
 
             foreach ((int target, Guid targetIdentity) in rosterSeats)
             {
@@ -27,7 +27,7 @@ internal sealed partial class CampusSocialState
     {
         internal MemberProgress Snapshot(Dictionary<Guid, RelationProgress> relationships, Dictionary<int, Guid> rosterSeats, CampusSocialStatus? initialStatus)
         {
-            var opinions = new Dictionary<Guid, OpinionProgress>();
+            var opinions = new Dictionary<Guid, OpinionProgress>(rosterSeats.Count - 1);
             var lovers = new Dictionary<Guid, LoverProgress>();
 
             foreach ((int target, Guid identity) in rosterSeats)

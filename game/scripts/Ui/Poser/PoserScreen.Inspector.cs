@@ -123,6 +123,16 @@ public partial class PoserScreen
         foreach (Node child in _properties.GetChildren())
         {
             _properties.RemoveChild(child);
+
+            if (child == _keyList)
+            {
+                if (_inspectorPanel == InspectorPanel.MmdPlayer && _sequencePage == SequencePage.Keys && !Sequence.Keys.IsEmpty)
+                    continue;
+
+                _keyList = null;
+                _keyLabels.Clear();
+            }
+
             child.QueueFree();
         }
 

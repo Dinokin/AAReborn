@@ -94,7 +94,7 @@ internal sealed unsafe class VmdMotion
         }
 
         foreach (Track track in _bones.Values)
-            track.Sort();
+            track.Prepare();
     }
 
     private void ReadMorphs(Stream stream)
@@ -378,7 +378,14 @@ internal sealed unsafe class VmdMotion
 
         internal void Add(int frame, T sample)
         {
-            _needsSort |= _keys.Count != 0 && _keys[^1].Frame >= frame;
+            if (_keys.Count != 0 && _keys[^1].Frame == frame)
+            {
+                _keys[^1] = new Key<T>(frame, sample);
+
+                return;
+            }
+
+            _needsSort |= _keys.Count != 0 && _keys[^1].Frame > frame;
             _keys.Add(new Key<T>(frame, sample));
         }
 
@@ -390,13 +397,13 @@ internal sealed unsafe class VmdMotion
             // Sorting by frame then source index keeps the last authored duplicate.
             const int FrameShift = 32;
             Span<Key<T>> keys = CollectionsMarshal.AsSpan(_keys);
-            var order = GC.AllocateUninitializedArray<ulong>(keys.Length);
+            ulong[] order = GC.AllocateUninitializedArray<ulong>(keys.Length);
 
-            for (int index = 0; index < keys.Length; index++)
+            for (var index = 0; index < keys.Length; index++)
                 order[index] = ((ulong)keys[index].Frame << FrameShift) | (uint)index;
 
             Array.Sort(order);
-            int count = 0;
+            var count = 0;
 
             foreach (ulong entry in order)
             {
@@ -408,7 +415,7 @@ internal sealed unsafe class VmdMotion
 
             _frozen = GC.AllocateUninitializedArray<Key<T>>(count, true);
 
-            for (int index = 0; index < count; index++)
+            for (var index = 0; index < count; index++)
                 _frozen[index] = keys[unchecked((int)order[index])];
 
             _keys = [];
@@ -417,6 +424,23 @@ internal sealed unsafe class VmdMotion
 
     internal sealed class Track : Timeline<BoneKey>
     {
+        internal bool HasRotation { get; private set; }
+        internal bool HasTranslation { get; private set; }
+
+        internal void Prepare()
+        {
+            Sort();
+
+            foreach (ref readonly Key<BoneKey> key in Keys)
+            {
+                BonePose pose = key.Sample.Pose;
+                HasTranslation |= pose.Position != Vector3.Zero;
+                HasRotation |= pose.Rotation.X != 0 || pose.Rotation.Y != 0 || pose.Rotation.Z != 0;
+
+                if (HasTranslation && HasRotation)
+                    break;
+            }
+        }
     }
 
     internal sealed class MorphTrack : Timeline<float>
@@ -441,24 +465,35 @@ internal sealed unsafe class VmdMotion
         internal void Prepare()
         {
             Sort();
-            var changes = new List<int>();
-            var enabled = true;
-            var initiallyEnabled = true;
-
-            foreach (Key<bool> key in Keys)
-            {
-                if (key.Frame == 0)
-                    initiallyEnabled = key.Sample;
-                else if (enabled != key.Sample)
-                    changes.Add(key.Frame);
-
-                enabled = key.Sample;
-            }
-
-            _changes = GC.AllocateUninitializedArray<int>(changes.Count + 1, true);
+            ReadOnlySpan<Key<bool>> keys = Keys;
+            bool initiallyEnabled = keys.IsEmpty || keys[0].Frame != 0 || keys[0].Sample;
+            int count = CollectChanges(keys, initiallyEnabled, []);
+            _changes = GC.AllocateUninitializedArray<int>(count + 1, true);
             _changes[0] = initiallyEnabled ? 1 : 0;
-            changes.CopyTo(_changes, 1);
-            Switches = new TrackView((nint)Unsafe.AsPointer(ref _changes[0]), changes.Count);
+
+            if (count != 0)
+                CollectChanges(keys, initiallyEnabled, _changes.AsSpan(1));
+
+            Switches = new TrackView((nint)Unsafe.AsPointer(ref _changes[0]), count);
+
+            static int CollectChanges(ReadOnlySpan<Key<bool>> keys, bool enabled, Span<int> output)
+            {
+                var count = 0;
+
+                foreach (Key<bool> key in keys)
+                {
+                    if (enabled == key.Sample)
+                        continue;
+
+                    if (!output.IsEmpty)
+                        output[count] = key.Frame;
+
+                    enabled = key.Sample;
+                    count++;
+                }
+
+                return count;
+            }
         }
 
         internal static bool Equivalent(IkTrack left, IkTrack right)

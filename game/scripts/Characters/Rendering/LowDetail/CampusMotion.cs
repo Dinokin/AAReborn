@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using AAReborn.AssetLoading;
@@ -71,6 +72,7 @@ internal sealed record CampusMotionCheckpoint(CampusMotion.Playback Current, Cam
 internal sealed class CampusMotion
 {
     private const float StaticPosePeriod = 0.001f;
+    private static readonly ConditionalWeakTable<byte[], WeakReference<MotionData>> SharedMotions = new();
 
     private readonly CharacterPose.ClipFields[] _clips;
 
@@ -80,46 +82,28 @@ internal sealed class CampusMotion
     private CharacterPose.QuaternionKey[] _keys;
     private string[] _names;
     private ulong _rig;
+    private MotionData? _source;
     private Track[] _tracks;
 
     private CampusMotion(CharacterPose.ClipFields[] clips, OriginalCampusClips locomotion, List<CharacterPose.Track> sources, byte[] bytes)
     {
         _clips = clips;
-        _tracks = new Track[sources.Count];
-        _names = new string[sources.Count];
-        var total = 0;
+        WeakReference<MotionData> slot = SharedMotions.GetValue(bytes, static _ => new WeakReference<MotionData>(null!));
 
-        for (var index = 0; index < sources.Count; index++)
+        lock (slot)
         {
-            CharacterPose.Track source = sources[index];
-            _names[index] = source.Name;
-            int count = source.SamplingKeyCount(bytes);
-            _tracks[index] = new Track(total, count);
-            total += count;
-        }
-
-        _keys = new CharacterPose.QuaternionKey[total];
-        var next = 0;
-
-        for (var track = 0; track < sources.Count; track++)
-        {
-            CharacterPose.Track source = sources[track];
-
-            for (var index = 0; index < _tracks[track].Count; index++)
+            if (!slot.TryGetTarget(out _source) || !CollectionsMarshal.AsSpan(sources).SequenceEqual(_source.Selection))
             {
-                CharacterPose.QuaternionKey key = CharacterPose.ReadQuaternionKey(bytes.AsSpan(source.KeyOffset(index)));
-
-                _keys[next++] = key with
-                {
-                    Rotation = key.Rotation.Normalized()
-                };
+                _source = Decode(sources, bytes);
+                slot.SetTarget(_source);
             }
+
+            _tracks = _source.Tracks;
+            _names = _source.Names;
+            _keys = _source.Keys;
+            _digest = _source.Digest;
         }
 
-        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        digest.AppendData(MemoryMarshal.AsBytes(_tracks.AsSpan()));
-        digest.AppendData(MemoryMarshal.AsBytes(_keys.AsSpan()));
-        _digest = digest.GetHashAndReset();
         Locomotion = locomotion;
         _clock = new NativePlayback.Clock(new NativePlayback.Cursor(locomotion.Standing, clips[locomotion.Standing].InitialFrame));
     }
@@ -134,6 +118,47 @@ internal sealed class CampusMotion
 
     internal OriginalCampusClips Locomotion { get; }
     internal int CurrentSlot => _clock.Current.Slot;
+
+    private static MotionData Decode(List<CharacterPose.Track> sources, byte[] bytes)
+    {
+        var tracks = new Track[sources.Count];
+        var names = new string[sources.Count];
+        var total = 0;
+
+        for (var index = 0; index < sources.Count; index++)
+        {
+            CharacterPose.Track source = sources[index];
+            names[index] = source.Name;
+            int count = source.SamplingKeyCount(bytes);
+            tracks[index] = new Track(total, count);
+            total += count;
+        }
+
+        var keys = new CharacterPose.QuaternionKey[total];
+        var next = 0;
+
+        for (var track = 0; track < sources.Count; track++)
+        {
+            CharacterPose.Track source = sources[track];
+
+            for (var index = 0; index < tracks[track].Count; index++)
+            {
+                CharacterPose.QuaternionKey key = CharacterPose.ReadQuaternionKey(bytes.AsSpan(source.KeyOffset(index)));
+
+                keys[next++] = key with
+                {
+                    Rotation = key.Rotation.Normalized()
+                };
+            }
+        }
+
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digest.AppendData(MemoryMarshal.AsBytes(tracks.AsSpan()));
+        digest.AppendData(MemoryMarshal.AsBytes(keys.AsSpan()));
+        byte[] digestBytes = digest.GetHashAndReset();
+
+        return new MotionData(sources.ToArray(), tracks, names, keys, digestBytes);
+    }
 
     internal static uint ElapsedMilliseconds(ref double remainder, double seconds)
     {
@@ -156,10 +181,12 @@ internal sealed class CampusMotion
         const int lastStanding = 80;
 
         for (var slot = 0; slot < clips.Length; slot++)
+        {
             clips[slot] = CharacterPose.ReadClip(animationBytes, slot) with
             {
                 StandingSway = slot is >= firstStanding and <= lastStanding
             };
+        }
 
         OriginalCampusClips requested = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
         OriginalCampusClips defaults = OriginalPersonalityCatalog.DefaultCampusClips;
@@ -215,6 +242,7 @@ internal sealed class CampusMotion
             }
         }
 
+        _source = null;
         _tracks = [];
         _keys = [];
         _names = [];
@@ -296,6 +324,8 @@ internal sealed class CampusMotion
                 throw new InvalidOperationException("Invalid campus motion binding.");
         }
     }
+
+    private sealed record MotionData(CharacterPose.Track[] Selection, Track[] Tracks, string[] Names, CharacterPose.QuaternionKey[] Keys, byte[] Digest);
 
     internal readonly record struct Playback(int Slot, float Frame, int Loops = 0);
     private readonly record struct Track(int Start, int Count);

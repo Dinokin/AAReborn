@@ -41,11 +41,13 @@ internal sealed partial class CharacterShadows : Node
     private readonly System.Collections.Generic.Dictionary<MeshInstance3D, MeshInstance3D> _casters = [];
     private readonly System.Collections.Generic.Dictionary<(ShaderMaterial Material, CasterRegion Region), ShaderMaterial> _depthMaterials = [];
     private readonly List<ShaderMaterial> _receivers = [];
+    private readonly HashSet<(ShaderMaterial Material, CasterRegion Region)> _usedDepth = [];
     private Camera3D? _lightCamera;
     private CharacterLighting? _lighting;
     private Node3D? _model;
     private Vector3 _shadowDirection = LightDirection;
     private NativeFace.ShadowPair[] _shadowPairs = [];
+    private ShaderMaterial? _skipSurface;
 
     internal void ReleaseCasters()
     {
@@ -366,7 +368,7 @@ internal sealed partial class CharacterShadows : Node
 
     private void RefreshMeshes(Node3D model, MeshInstance3D[] meshes)
     {
-        foreach (MeshInstance3D sourceMesh in _casters.Keys.ToArray())
+        foreach (MeshInstance3D sourceMesh in _casters.Keys)
         {
             if (!IsInstanceValid(sourceMesh))
             {
@@ -379,31 +381,17 @@ internal sealed partial class CharacterShadows : Node
             }
         }
 
-        var activeMaterials = new HashSet<Material>();
+        _usedDepth.Clear();
 
-        foreach (MeshInstance3D mesh in meshes)
+        if (_skipSurface is null)
         {
-            for (int surface = 0, surfaceCount = mesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
+            _skipSurface = new ShaderMaterial
             {
-                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is { } material)
-                    activeMaterials.Add(material);
-            }
+                Shader = GD.Load<Shader>("res://game/shaders/characters/character_shadow_depth.gdshader")
+            };
+
+            _skipSurface.SetShaderParameter("skip_surface", true);
         }
-
-        foreach ((ShaderMaterial Material, CasterRegion Region) depthMaterialKey in _depthMaterials.Keys.ToArray())
-        {
-            if (!activeMaterials.Contains(depthMaterialKey.Material))
-                _depthMaterials.Remove(depthMaterialKey);
-        }
-
-        Shader depthShader = GD.Load<Shader>("res://game/shaders/characters/character_shadow_depth.gdshader");
-
-        var skipSurface = new ShaderMaterial
-        {
-            Shader = depthShader
-        };
-
-        skipSurface.SetShaderParameter("skip_surface", true);
 
         foreach (MeshInstance3D sourceMesh in meshes)
         {
@@ -440,19 +428,20 @@ internal sealed partial class CharacterShadows : Node
 
                 if (material is null)
                 {
-                    caster.SetSurfaceOverrideMaterial(surface, skipSurface);
+                    caster.SetSurfaceOverrideMaterial(surface, _skipSurface);
 
                     continue;
                 }
 
                 CasterRegion region = IsTorsoSkin(material) ? CasterRegion.Torso : isHead ? CasterRegion.Head : CasterRegion.Other;
                 (ShaderMaterial material, CasterRegion region) depthMaterialKey = (material, region);
+                _usedDepth.Add(depthMaterialKey);
 
                 if (!_depthMaterials.TryGetValue(depthMaterialKey, out ShaderMaterial? depth))
                 {
                     depth = new ShaderMaterial
                     {
-                        Shader = depthShader
+                        Shader = _skipSurface.Shader
                     };
 
                     ShaderMaterial twoSidedDepthMaterial = depth;
@@ -486,6 +475,14 @@ internal sealed partial class CharacterShadows : Node
 
             caster.Visible = hasDepthSurface;
         }
+
+        foreach ((ShaderMaterial Material, CasterRegion Region) key in _depthMaterials.Keys)
+        {
+            if (!_usedDepth.Contains(key))
+                _depthMaterials.Remove(key);
+        }
+
+        _usedDepth.Clear();
 
         if (_shadowPairs.Length != _casters.Count)
             _shadowPairs = new NativeFace.ShadowPair[_casters.Count];

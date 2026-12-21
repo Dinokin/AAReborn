@@ -367,19 +367,7 @@ internal sealed unsafe partial class MmdBodyMotion
         internal int Index => index;
         internal VmdMotion.TrackView View => track!.View;
 
-        internal bool HasMotion(bool includeTranslation)
-        {
-            if (track is not null)
-                foreach (VmdMotion.Key<VmdMotion.BoneKey> key in track.Keys)
-                {
-                    VmdMotion.BonePose pose = key.Sample.Pose;
-
-                    if (pose.Rotation.X != 0f || pose.Rotation.Y != 0f || pose.Rotation.Z != 0f || (includeTranslation && pose.Position != Vector3.Zero))
-                        return true;
-                }
-
-            return false;
-        }
+        internal bool HasMotion(bool includeTranslation) => track is not null && (track.HasRotation || (includeTranslation && track.HasTranslation));
     }
 
     private readonly record struct Influence(int Index, float Weight, Vector3 CurlSplayAxis)

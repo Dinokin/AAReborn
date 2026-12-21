@@ -18,6 +18,7 @@ internal sealed class UiAppearance
     private static readonly Color DefaultSidebar = new("0e1f43");
     private static readonly Color DefaultBoard = new("153d37");
     private readonly IInstallationFiles _files;
+    private readonly Dictionary<string, IconEntry> _loadedIcons = new(StringComparer.Ordinal);
     private readonly string _preferences;
     private readonly string _root;
     private bool _dirty;
@@ -103,6 +104,7 @@ internal sealed class UiAppearance
 
                 break;
             case Pack.Icons:
+                _loadedIcons.Clear();
                 Icons = name;
 
                 break;
@@ -166,6 +168,7 @@ internal sealed class UiAppearance
     internal void Reset()
     {
         Shortcuts.Reset();
+        _loadedIcons.Clear();
         Language = Icons = Theme = "";
         Defaults();
         _dirty = true;
@@ -255,6 +258,11 @@ internal sealed class UiAppearance
             if (!png && !_files.FileExists(file))
                 return null;
 
+            DateTime revision = _files.ModifiedUtc(file);
+
+            if (revision > DateTime.UnixEpoch && _loadedIcons.TryGetValue(file, out IconEntry? cached) && cached.Revision == revision && GodotObject.IsInstanceValid(cached.Texture))
+                return cached.Texture;
+
             using FileStream stream = _files.OpenRead(file);
 
             if (stream.Length is > 0 and <= MaximumBytes)
@@ -273,7 +281,14 @@ internal sealed class UiAppearance
                 Error result = png ? image.LoadPngFromBuffer(bytes) : image.LoadSvgFromBuffer(bytes, 2);
 
                 if (result == Error.Ok && !image.IsEmpty() && image.GetWidth() <= MaximumIconDimension && image.GetHeight() <= MaximumIconDimension)
-                    return ImageTexture.CreateFromImage(image);
+                {
+                    var texture = ImageTexture.CreateFromImage(image);
+
+                    if (revision > DateTime.UnixEpoch)
+                        _loadedIcons[file] = new IconEntry(revision, texture);
+
+                    return texture;
+                }
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -330,6 +345,8 @@ internal sealed class UiAppearance
             return false;
         }
     }
+
+    private sealed record IconEntry(DateTime Revision, ImageTexture Texture);
 
     internal enum Pack
     {

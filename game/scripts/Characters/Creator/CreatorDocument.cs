@@ -321,7 +321,7 @@ internal sealed partial class CreatorDocument
             EmbeddedAssets = EmbeddedAssets,
             StyleIndex = StyleIndex,
             _defaultLook = _defaultLook.Clone(),
-            _alternateStyles = _alternateStyles.Select(CloneStyle).ToArray(),
+            _alternateStyles = CloneStyles(),
             _importedAssets = _importedAssets,
             _importedPrograms = _importedPrograms,
             _editedPrograms = _editedPrograms,
@@ -330,10 +330,25 @@ internal sealed partial class CreatorDocument
             Portrait = Portrait
         };
 
-        static CreatorStyle CloneStyle(CreatorStyle style) => style with
+        CreatorStyle[] CloneStyles()
         {
-            Look = style.Look.Clone()
-        };
+            if (_alternateStyles.Length == 0)
+                return [];
+
+            var styles = (CreatorStyle[])_alternateStyles.Clone();
+
+            if (StyleIndex > 0)
+            {
+                CreatorStyle current = styles[StyleIndex - 1];
+
+                styles[StyleIndex - 1] = current with
+                {
+                    Look = current.Look.Clone()
+                };
+            }
+
+            return styles;
+        }
     }
 
     internal static CreatorDocument New(int gender)

@@ -103,7 +103,7 @@ public partial class CreatorScreen
         string right = Document.GetEyeTextureFile(ExternalTextureKind.RightEye);
         List<CreatorCatalog.Choice> choices = CreatorCatalog.PackedFaceChoices("eyeTexture", Document.Gender);
         var embedded = Document.EmbeddedIrisTextures().ToDictionary(asset => Path.GetFileName(asset.Path), StringComparer.OrdinalIgnoreCase);
-        IEnumerable<string> files = CreatorCatalog.EyeTextures(false).Concat(embedded.Keys).Concat([left, right]).Where(file => !CharacterExternalTextures.MatchesStockIris(Document.Gender, file, embedded.GetValueOrDefault(file)?.Bytes));
+        IEnumerable<string> files = CreatorCatalog.EyeTextures(false).Concat(embedded.Keys).Concat([left, right]).Where(static file => file.Length != 0).Distinct(StringComparer.Ordinal).Where(file => !CharacterExternalTextures.MatchesStockIris(Document.Gender, file, embedded.GetValueOrDefault(file)?.Bytes));
         AddTextureChoices(choices, files, embedded);
         AddIrisField("eyeTexture", "Left iris texture", ExternalTextureKind.LeftEye, left);
         AddIrisField(CreatorCatalog.RightIrisField, "Right iris texture", ExternalTextureKind.RightEye, right.Length > 0 ? right : left);
@@ -352,7 +352,14 @@ public partial class CreatorScreen
 
         grid.AddThemeConstantOverride("h_separation", CatalogGridSeparation);
         grid.AddThemeConstantOverride("v_separation", CatalogGridSeparation);
-        scroll.AddChild(grid);
+
+        var rows = new MarginContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
+        scroll.AddChild(rows);
+        rows.AddChild(grid);
         Label? selectionLabel = null;
 
         if (!searchable)
@@ -362,19 +369,121 @@ public partial class CreatorScreen
             selectionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         }
 
-        void Populate(bool focusSelection)
-        {
-            _thumbnailGeneration++;
-            _thumbnailWorker?.ReplaceRequests([]);
-            _catalogThumbnails.RemoveAll(thumbnail => scroll.IsAncestorOf(thumbnail.Button));
+        Button? selectedButton = null;
+        var tiles = new Dictionary<int, Button>();
+        var matches = new List<int>(options.Count);
+        string[] numbers = searchable && catalogField != CreatorCatalog.HairHighlightField ? new string[options.Count] : [];
+        Label? empty = null;
+        int columns = grid.Columns;
+        int rowHeight = (largePreview ? LargeTileHeight : CatalogTileHeight) + CatalogGridSeparation;
+        int pageRows = Mathf.CeilToInt(popupSize.Y / rowHeight) + 1;
+        bool fullGrid = _popoverTriggerHadVisibleFocus || GetTree().IsAccessibilityEnabled();
+        int previousRow = -1;
+        var revision = 0;
+        var revealing = false;
 
-            foreach (Node child in grid.GetChildren())
+        void ShowRows(int row)
+        {
+            if (previousRow == row)
+                return;
+
+            previousRow = row;
+            int rowCount = (matches.Count + columns - 1) / columns;
+            int top = fullGrid ? 0 : Math.Clamp(row - pageRows, 0, Math.Max(0, rowCount - 3 * pageRows));
+            int bottom = fullGrid ? rowCount : Math.Min(rowCount, top + 3 * pageRows);
+            int first = top * columns;
+            int end = Math.Min(matches.Count, bottom * columns);
+
+            // Keep overlapping rows and their focus, captions and thumbnail requests.
+            foreach ((int index, Button tile) in tiles)
             {
-                grid.RemoveChild(child);
-                child.QueueFree();
+                if (matches.BinarySearch(first, end - first, index, null) >= 0)
+                    continue;
+
+                if (tile == selectedButton)
+                    selectedButton = null;
+
+                tiles.Remove(index);
+                grid.RemoveChild(tile);
+                tile.QueueFree();
             }
 
-            bool Matches(CreatorCatalog.Choice option)
+            rows.AddThemeConstantOverride("margin_top", top * rowHeight);
+            rows.AddThemeConstantOverride("margin_bottom", (rowCount - bottom) * rowHeight);
+
+            for (int position = first; position < end; position++)
+            {
+                int index = matches[position];
+
+                if (tiles.ContainsKey(index))
+                    continue;
+
+                AddTile(index, position - first);
+            }
+
+            ScheduleCatalogThumbnails();
+        }
+
+        void AddTile(int index, int child)
+        {
+            CreatorCatalog.Choice choice = options[index];
+            bool hasThumbnail = CatalogHasThumbnail(catalogField, choice);
+            Button button = CreateCatalogTile(choice, selected, hasThumbnail, largePreview);
+
+            if (searchable)
+                button.TooltipText = "";
+
+            grid.AddChild(button);
+            grid.MoveChild(button, child);
+            tiles.Add(index, button);
+
+            if (hasThumbnail && choice.Name is not null)
+                RegisterCatalogThumbnail(new CatalogThumbnail(button, catalogField, choice, Document.Gender, scroll)
+                {
+                    PatternSlot = patternSlot,
+                    PendingCaption = largePreview ? TileCaption.Large : TileCaption.Small
+                });
+
+            if (choice.Id == selected)
+                selectedButton = button;
+
+            button.Pressed += Select;
+
+            void Select()
+            {
+                selected = choice.Id;
+                changed(choice.Id);
+
+                if (_creatorPopover != overlay)
+                    return;
+
+                if (selectionLabel is not null)
+                    selectionLabel.Text = choice.Name;
+
+                if (selectedButton is not null)
+                    selectedButton.ThemeTypeVariation = ThumbnailTheme;
+
+                selectedButton = button;
+                button.ThemeTypeVariation = SelectedThumbnailTheme;
+            }
+        }
+
+        void Scroll(double offset)
+        {
+            if (!revealing && !fullGrid && overlay == _creatorPopover)
+                ShowRows((int)offset / rowHeight);
+        }
+
+        scroll.GetVScrollBar().ValueChanged += Scroll;
+
+        async void Populate(bool focusSelection)
+        {
+            int request = ++revision;
+            revealing = true;
+            _thumbnailGeneration++;
+            _thumbnailWorker?.ReplaceRequests([]);
+
+            bool Matches(CreatorCatalog.Choice option, int index)
             {
                 if (query.Length == 0)
                     return true;
@@ -382,65 +491,58 @@ public partial class CreatorScreen
                 if (catalogField == CreatorCatalog.HairHighlightField)
                     return option.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || option.FileName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
 
-                return option.Id.ToString("00").Contains(query, StringComparison.Ordinal) || (catalogField == "tanType" && option.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
+                return (numbers[index] ??= option.Id.ToString("00")).Contains(query, StringComparison.Ordinal) || (catalogField == "tanType" && option.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
             }
 
-            IEnumerable<CreatorCatalog.Choice> filtered = options.Where(Matches);
-            Button? selectedButton = null;
+            matches.Clear();
+            var selection = 0;
 
-            foreach (CreatorCatalog.Choice choice in filtered)
+            for (var index = 0; index < options.Count; index++)
             {
-                bool hasThumbnail = CatalogHasThumbnail(catalogField, choice);
-                Button button = CreateCatalogTile(choice, selected, hasThumbnail, largePreview);
+                CreatorCatalog.Choice choice = options[index];
 
-                if (searchable)
-                    button.TooltipText = "";
-
-                grid.AddChild(button);
-
-                if (hasThumbnail && choice.Name is not null)
-                    RegisterCatalogThumbnail(new CatalogThumbnail(button, catalogField, choice, Document.Gender, scroll)
-                    {
-                        PatternSlot = patternSlot,
-                        PendingCaption = largePreview ? TileCaption.Large : TileCaption.Small
-                    });
+                if (!Matches(choice, index))
+                    continue;
 
                 if (choice.Id == selected)
-                    selectedButton = button;
+                    selection = matches.Count;
 
-                button.Pressed += () =>
-                {
-                    selected = choice.Id;
-                    changed(choice.Id);
-
-                    if (_creatorPopover != overlay)
-                        return;
-
-                    if (selectionLabel is not null)
-                        selectionLabel.Text = choice.Name;
-
-                    if (selectedButton is not null)
-                        selectedButton.ThemeTypeVariation = ThumbnailTheme;
-
-                    selectedButton = button;
-                    button.ThemeTypeVariation = SelectedThumbnailTheme;
-                };
+                matches.Add(index);
             }
 
-            if (selectionLabel is not null)
-                selectionLabel.Text = options.Find(option => option.Id == selected).Name ?? $"Unavailable ({selected})";
+            previousRow = -1;
+            scroll.ScrollVertical = 0;
+            ShowRows(selection / columns);
 
-            if (grid.GetChildCount() == 0)
+            if (matches.Count == 0)
+                empty ??= Text(grid, "No matches");
+
+            if (empty is not null)
+                empty.Visible = matches.Count == 0;
+
+            if (matches.Count == 0)
             {
-                Text(grid, "No matches");
-            }
-            else
-            {
-                Button focus = selectedButton ?? grid.GetChild<Button>(0);
-                RevealCatalogSelection(scroll, focus, focusSelection);
+                revealing = false;
+
+                return;
             }
 
-            ScheduleCatalogThumbnails();
+            for (var frame = 0; frame < PropertyScrollRestoreFrames; frame++)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                if (_creatorPopover != overlay || request != revision || !IsInstanceValid(scroll) || !scroll.IsInsideTree())
+                    return;
+            }
+
+            Button reveal = tiles[matches[selection]];
+            scroll.EnsureControlVisible(reveal);
+
+            if (focusSelection)
+                reveal.GrabFocus();
+
+            revealing = false;
+            Scroll(scroll.ScrollVertical);
         }
 
         if (search is not null)
@@ -448,7 +550,6 @@ public partial class CreatorScreen
             void Search(string searchText)
             {
                 query = searchText.Trim();
-                scroll.ScrollVertical = 0;
                 Populate(false);
                 search.GrabFocus();
             }
@@ -456,25 +557,10 @@ public partial class CreatorScreen
             search.TextChanged += Search;
         }
 
+        if (selectionLabel is not null)
+            selectionLabel.Text = options.Find(option => option.Id == selected).Name ?? $"Unavailable ({selected})";
+
         Populate(_popoverTriggerHadVisibleFocus);
-    }
-
-    private async void RevealCatalogSelection(ScrollContainer scroll, Button button, bool focusSelection)
-    {
-        Control? overlay = _creatorPopover;
-
-        for (var frame = 0; frame < PropertyScrollRestoreFrames; frame++)
-        {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-
-            if (_creatorPopover != overlay || !IsInstanceValid(button) || !button.IsInsideTree())
-                return;
-        }
-
-        scroll.EnsureControlVisible(button);
-
-        if (focusSelection)
-            button.GrabFocus();
     }
 
     private static Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, bool hasThumbnail, bool largePreview)

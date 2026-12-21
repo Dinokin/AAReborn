@@ -1,10 +1,12 @@
+using System.Numerics;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
-using Godot;
+using AAReborn.Gameplay.Encounters;
+using Vector3 = Godot.Vector3;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -16,11 +18,12 @@ internal sealed partial class CampusAutonomy
     private const int NativePublicContactMode = 0;
     private readonly Dictionary<int, int[]> _aggregatePerceivedSeats = [];
     private readonly ObservationActor[] _observationActors = new ObservationActor[GameSession.SeatCount];
+
+    private readonly ObservationParticipants _observationParticipants = new();
     private readonly CampusAiActivity[] _observedActivities = new CampusAiActivity[GameSession.SeatCount];
     private readonly Dictionary<int, PublicReactionView> _publicReactionViews = [];
     private readonly NpcReactionPlanner _publicReactions = new();
     private ObservationFrame? _observationFrame;
-    private Task? _observationPreparation;
     private uint _observingSeats;
 
     private bool _publicReactionPromptOpened;
@@ -106,10 +109,30 @@ internal sealed partial class CampusAutonomy
     {
         var count = 0;
         uint capturedSeats = 0;
+        _observationParticipants.GatheringSeats = 0;
+        Array.Clear(_observationParticipants.Encounters);
+
+        foreach (NpcEncounterState encounter in _npcEncounters.Values)
+        {
+            CampusEncounterRequest request = encounter.Session.Request;
+            _observationParticipants.Encounters[request.InitiatorSeat] ??= encounter;
+            _observationParticipants.Encounters[request.RecipientSeat] ??= encounter;
+        }
+
+        foreach (Gathering gathering in _gatherings)
+        {
+            if (gathering.EncounterGroup is not null)
+                continue;
+
+            _observationParticipants.GatheringSeats |= 1u << gathering.Initiator;
+
+            foreach (int seat in gathering.Invitees)
+                _observationParticipants.GatheringSeats |= 1u << seat;
+        }
 
         foreach ((int seat, RosterMember member) in _class.Roster)
         {
-            CampusAiActivity activity = ReadAiActivity(seat);
+            CampusAiActivity activity = ProjectActivity(seat, _observationParticipants);
             var witnessActivity = new WitnessActivity(activity.PartnerSeat.HasValue && (activity.IsEncounterActive || activity.AiState == (int)CampusAiState.Executing), activity.GestureId == (int)CampusGesture.SoloEncounter);
             _observationActors[count++] = new ObservationActor(seat, TryTargetLocation(seat, out CampusActorLocation location) ? location : null, member.Gender, witnessActivity);
             _observedActivities[seat] = activity;
@@ -118,19 +141,8 @@ internal sealed partial class CampusAutonomy
 
         Span<ObservationActor> actors = _observationActors.AsSpan(0, count);
 
-        if (_observationPreparation is { IsCompleted: true } finished)
-        {
-            finished.GetAwaiter().GetResult();
-            _observationPreparation = null;
-        }
-
-        if (_observationFrame is null || !_observationFrame.Matches(actors))
-        {
-            _observationFrame = new ObservationFrame(actors);
-
-            if (count > 1 && _observationPreparation is null && _planning?.OutstandingScore is not { IsCompleted: false } && _discardedScore is not { IsCompleted: false })
-                _observationPreparation = Task.Run(_observationFrame.Prepare);
-        }
+        _observationFrame ??= new ObservationFrame();
+        _observationFrame.Update(actors);
 
         _publicReactionViews.Clear();
         _conversationReactionViews.Clear();
@@ -480,26 +492,7 @@ internal sealed partial class CampusAutonomy
         routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
         routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && HasRefusal(routine.Plan.Action);
         routine.Stage = RoutineStage.Acting;
-        int initiatorFacingSeat = routine.Seat;
-        int initiatorRoom = actor.Room;
-        Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
-        _world.Move(initiatorFacingSeat, initiatorRoom, initiatorFacingPose);
-        int recipientRoom = partner.Room;
-        Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
-        _world.Move(targetSeat, recipientRoom, recipientFacingPose);
-
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
-        {
-            Action = routine.Plan.Action,
-            Partner = targetSeat
-        });
-
-        _world.SetMotion(targetSeat, new CampusActorMotion(false)
-        {
-            Action = routine.Plan.Action,
-            Partner = routine.Seat
-        });
-
+        FacePublicPair(routine, targetSeat, actor, partner);
         PlayNextLine(routine);
 
         return true;
@@ -520,6 +513,23 @@ internal sealed partial class CampusAutonomy
         return true;
     }
 
+    private static bool RememberPair(Span<uint> partners, int first, int second)
+    {
+        if ((partners[first] & (1u << second)) != 0)
+            return false;
+
+        partners[first] |= 1u << second;
+        partners[second] |= 1u << first;
+
+        return true;
+    }
+
+    private sealed class ObservationParticipants
+    {
+        internal readonly NpcEncounterState?[] Encounters = new NpcEncounterState?[GameSession.SeatCount];
+        internal uint GatheringSeats;
+    }
+
     private sealed record PublicReactionView(int Others, int[] Intruders, int[] Occupants);
     private sealed record PublicPerception(int[] OtherRoomSeats, int[] PerceivedSeats);
     private readonly record struct WitnessActivity(bool HasPartnerInAction, bool HasSoloGesture);
@@ -528,86 +538,128 @@ internal sealed partial class CampusAutonomy
 
     private sealed class ObservationFrame
     {
-        private readonly ObservationActor[] _actors;
-        private readonly Dictionary<int, List<int>> _rooms = [];
-        private readonly ObservationView?[] _views;
+        private readonly ObservationActor[] _actors = new ObservationActor[GameSession.SeatCount];
+        private readonly Dictionary<int, uint> _rooms = [];
+        private readonly ObservationView?[] _views = new ObservationView?[GameSession.SeatCount];
+        private int _count;
 
-        internal ObservationFrame(ReadOnlySpan<ObservationActor> actors)
+        internal void Update(ReadOnlySpan<ObservationActor> actors)
         {
-            _actors = actors.ToArray();
-            _views = new ObservationView?[_actors.Length];
+            if (actors.SequenceEqual(_actors.AsSpan(0, _count)))
+                return;
 
-            for (var index = 0; index < _actors.Length; index++)
+            uint changed = 0;
+
+            for (var index = 0; index < _count; index++)
             {
-                if (_actors[index].Location is not { } location)
+                if (index < actors.Length && actors[index].Equals(_actors[index]))
                     continue;
 
-                if (!_rooms.TryGetValue(location.Room, out List<int>? occupants))
-                    _rooms.Add(location.Room, occupants = []);
-
-                occupants.Add(index);
+                if (_actors[index].Location is { } previous)
+                    changed |= _rooms[previous.Room];
             }
-        }
 
-        internal bool Matches(ReadOnlySpan<ObservationActor> actors) => actors.SequenceEqual(_actors);
+            _rooms.Clear();
 
-        internal void Prepare()
-        {
-            // The simulation consumes the roster forwards. Preparing from the other end lets it use each view as soon as it is available.
-            for (int index = _actors.Length - 1; index >= 0; index--)
+            for (var index = 0; index < actors.Length; index++)
             {
-                if (_actors[index].Location is { } location)
-                    Read(index, location);
+                if (actors[index].Location is { } location)
+                    _rooms[location.Room] = _rooms.GetValueOrDefault(location.Room) | (1u << index);
             }
+
+            for (var index = 0; index < actors.Length; index++)
+            {
+                if ((index >= _count || !actors[index].Equals(_actors[index])) && actors[index].Location is { } current)
+                    changed |= _rooms[current.Room];
+            }
+
+            while (changed != 0)
+            {
+                _views[BitOperations.TrailingZeroCount(changed)] = null;
+                changed &= changed - 1;
+            }
+
+            actors.CopyTo(_actors);
+            _count = actors.Length;
         }
 
         internal ObservationView Read(int index, CampusActorLocation location)
         {
-            if (Volatile.Read(ref _views[index]) is { } prepared)
+            if (_views[index] is { } prepared)
                 return prepared;
 
-            List<int> occupants = _rooms[location.Room];
-            var near = new List<int>();
-            var seen = new List<int>();
+            uint others = _rooms[location.Room] & ~(1u << index);
+            uint near = 0;
+            uint seen = 0;
 
             if (location.Room is >= 0 and < PublicActivityRoomLimit)
-                foreach (int other in occupants)
+                for (uint remaining = others; remaining != 0; remaining &= remaining - 1)
                 {
-                    if (other != index)
-                        CollectVisibleSeat(EncounterVisibility(location.Pose, _actors[other].Location!.Value.Pose), other, near, seen);
+                    int other = BitOperations.TrailingZeroCount(remaining);
+
+                    switch (EncounterVisibility(location.Pose, _actors[other].Location!.Value.Pose))
+                    {
+                        case Visibility.Near:
+                            near |= 1u << other;
+
+                            break;
+                        case Visibility.Seen:
+                            seen |= 1u << other;
+
+                            break;
+                        case Visibility.Outside:
+                            break;
+                        default:
+                            throw new InvalidOperationException();
+                    }
                 }
 
-            near.AddRange(seen);
-            var perceived = new int[near.Count];
-            List<int>? pairs = null;
-            List<int>? solo = null;
-            List<int>? intruders = null;
-            List<int>? properOccupants = null;
+            uint pairs = 0;
+            uint solo = 0;
+            uint intruders = 0;
+            uint properOccupants = 0;
             bool misplaced = CampusIntrusionReactionRules.WrongGenderRoom(location.Room, _actors[index].Gender);
 
-            for (var position = 0; position < near.Count; position++)
+            for (uint remaining = near | seen; remaining != 0; remaining &= remaining - 1)
             {
-                ref readonly ObservationActor other = ref _actors[near[position]];
-                perceived[position] = other.Seat;
+                int position = BitOperations.TrailingZeroCount(remaining);
+                ref readonly ObservationActor other = ref _actors[position];
+                uint bit = 1u << position;
 
                 if (other.Activity.HasPartnerInAction)
-                    (pairs ??= []).Add(other.Seat);
+                    pairs |= bit;
 
                 if (other.Activity.HasSoloGesture)
-                    (solo ??= []).Add(other.Seat);
+                    solo |= bit;
 
                 bool otherMisplaced = CampusIntrusionReactionRules.WrongGenderRoom(location.Room, other.Gender);
 
                 if (!misplaced && otherMisplaced)
-                    (intruders ??= []).Add(other.Seat);
+                    intruders |= bit;
                 else if (misplaced && !otherMisplaced)
-                    (properOccupants ??= []).Add(other.Seat);
+                    properOccupants |= bit;
             }
 
-            var reaction = new PublicReactionView(occupants.Count - 1, intruders?.ToArray() ?? [], properOccupants?.ToArray() ?? []);
-            var result = new ObservationView(reaction, perceived, pairs?.ToArray() ?? [], solo?.ToArray() ?? []);
+            var reaction = new PublicReactionView(BitOperations.PopCount(others), Seats(intruders), Seats(properOccupants));
 
-            return Interlocked.CompareExchange(ref _views[index], result, null) ?? result;
+            return _views[index] = new ObservationView(reaction, Seats(near | seen), Seats(pairs), Seats(solo));
+
+            int[] Seats(uint members)
+            {
+                if (members == 0)
+                    return [];
+
+                var seats = new int[BitOperations.PopCount(members)];
+                var cursor = 0;
+
+                for (uint remaining = members & near; remaining != 0; remaining &= remaining - 1)
+                    seats[cursor++] = _actors[BitOperations.TrailingZeroCount(remaining)].Seat;
+
+                for (uint remaining = members & seen; remaining != 0; remaining &= remaining - 1)
+                    seats[cursor++] = _actors[BitOperations.TrailingZeroCount(remaining)].Seat;
+
+                return seats;
+            }
         }
     }
 }

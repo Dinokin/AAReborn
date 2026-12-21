@@ -10,7 +10,7 @@ internal sealed partial class NpcPlanner
 {
     private OrdinaryRosterPartners? _ordinaryRosterPartners;
 
-    private void EmitOrdinaryActionHistoryFlags(SortedSet<int> coefficientRows, int actorSeat, int actorRoom, CampusPeriod period, ClassData details, CampusSocialState social)
+    private void EmitOrdinaryActionHistoryFlags(CoefficientRows coefficientRows, int actorSeat, int actorRoom, CampusPeriod period, ClassData details, CampusSocialState social)
     {
         const int dangerousCycleRisk = 2;
         const int outingAbsenceHistoryType = 44;

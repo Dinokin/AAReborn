@@ -12,6 +12,17 @@ internal sealed partial class CardModelOverrides
             return;
 
         string stem = Path.GetFileNameWithoutExtension(model.Name);
+        IReadOnlyList<AauCardMetadata.SubmeshOutlineRule> outlines = _metadata.SubmeshOutlines;
+        IReadOnlyList<AauCardMetadata.SubmeshShadowRule> shadows = _metadata.SubmeshShadows;
+
+        if (outlines.Count > 0)
+            outlines = outlines.Where(rule => MatchesModel(rule.Selector)).ToArray();
+
+        if (shadows.Count > 0)
+            shadows = shadows.Where(rule => MatchesModel(rule.Selector)).ToArray();
+
+        if (_metadata.OutlineColor is null && outlines.Count == 0 && shadows.Count == 0)
+            return;
 
         foreach (XxFrame frame in CharacterModel.Frames(model.Root))
         {
@@ -35,7 +46,7 @@ internal sealed partial class CardModelOverrides
                         }
                         : original;
 
-                    foreach (AauCardMetadata.SubmeshOutlineRule rule in _metadata.SubmeshOutlines)
+                    foreach (AauCardMetadata.SubmeshOutlineRule rule in outlines)
                     {
                         if (!Matches(rule.Selector, frame.Name, materialName))
                             continue;
@@ -54,7 +65,7 @@ internal sealed partial class CardModelOverrides
                         };
                 }
 
-                foreach (AauCardMetadata.SubmeshShadowRule rule in _metadata.SubmeshShadows)
+                foreach (AauCardMetadata.SubmeshShadowRule rule in shadows)
                 {
                     if (!Matches(rule.Selector, frame.Name, materialName))
                         continue;
@@ -71,6 +82,8 @@ internal sealed partial class CardModelOverrides
                 frame.Surfaces[i] = surface;
             }
         }
+
+        bool MatchesModel(AauCardMetadata.SubmeshSelector selector) => selector.Model.Length == 0 || selector.Model == stem || selector.Model == model.Name;
 
         bool Matches(AauCardMetadata.SubmeshSelector selector, string frame, string material) =>
             // DEVIATION: original AAU compares model stems; now also accept full filenames. Reason: existing Reborn rules can use the .xx extension.

@@ -232,6 +232,7 @@ internal sealed partial class CampusAutonomy
         _publicFightObservations.Clear();
         Routine[] routines = checkpoint.Routines.Select(RestoreRoutine).ToArray();
 
+        _contactsChanged = true;
         _publicContacts.Clear();
 
         foreach (CampusPublicContactCheckpoint contact in checkpoint.PublicContacts)
@@ -387,7 +388,7 @@ internal sealed partial class CampusAutonomy
         };
 
         foreach (Vector3 point in checkpoint.Points)
-            routine.Points.Enqueue(point);
+            routine.EnqueueWaypoint(point);
 
         if (checkpoint.Active)
             _routines.Add(routine.Seat, routine);

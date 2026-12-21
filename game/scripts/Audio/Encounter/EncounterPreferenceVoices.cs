@@ -25,24 +25,34 @@ internal sealed class EncounterPreferenceVoices
     // The owner queues the two records only if both are present (49AE40).
     internal VoicePair? Select(Context context, Func<int> draw)
     {
-        Entry[] firstCandidates = _leaders.Where(candidateEntry => Matches(candidateEntry, context)).ToArray();
+        const int stackLimit = 256;
+        Span<int> leaders = _leaders.Length <= stackLimit ? stackalloc int[_leaders.Length] : new int[_leaders.Length];
+        var count = 0;
 
-        if (firstCandidates.Length == 0)
-            return null;
-
-        Entry firstEntry = firstCandidates[(int)((uint)draw() % (uint)firstCandidates.Length)];
-        var linked = new List<Entry>(firstEntry.Links.Length);
-
-        foreach (string key in firstEntry.Links)
+        for (var index = 0; index < _leaders.Length; index++)
         {
-            if (_byKey.TryGetValue(key, out Entry? entry) && Matches(entry, context))
-                linked.Add(entry);
+            if (Matches(_leaders[index], context))
+                leaders[count++] = index;
         }
 
-        if (linked.Count == 0)
+        if (count == 0)
             return null;
 
-        Entry secondEntry = linked[(int)((uint)draw() % (uint)linked.Count)];
+        Entry firstEntry = _leaders[leaders[(int)((uint)draw() % (uint)count)]];
+        string[] links = firstEntry.Links;
+        Span<int> linked = links.Length <= stackLimit ? stackalloc int[links.Length] : new int[links.Length];
+        count = 0;
+
+        for (var index = 0; index < links.Length; index++)
+        {
+            if (_byKey.TryGetValue(links[index], out Entry? entry) && Matches(entry, context))
+                linked[count++] = index;
+        }
+
+        if (count == 0)
+            return null;
+
+        Entry secondEntry = _byKey[links[linked[(int)((uint)draw() % (uint)count)]]];
 
         return new VoicePair(firstEntry, secondEntry);
     }

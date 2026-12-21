@@ -11,7 +11,7 @@ internal static class CampusFightReactionRules
 
     internal static int[] Evaluate(float[][] table, ReadOnlySpan<bool> rows)
     {
-        if (table.Length != TableRows || rows.Length != TableRows || table.Any(coefficientRow => coefficientRow.Length != TableColumns))
+        if (table.Length != TableRows || rows.Length != TableRows)
             throw new ArgumentException("Fight reactions require136 rows and seven native columns.");
 
         var reactionWeights = new int[TableColumns];

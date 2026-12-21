@@ -14,6 +14,7 @@ public partial class PoserScreen
     private const double DefaultDuration = 10;
     private static readonly NumberRange SecondsRange = new(0, 86400, .001);
     private static readonly NumberRange SpeedRange = new(.1, 4, .05);
+    private readonly List<KeyLabel> _keyLabels = [];
 
     private readonly HSlider _rangeIn = new()
     {
@@ -37,6 +38,8 @@ public partial class PoserScreen
     private bool _additiveKeys;
     private SequenceChannel _itemChannel;
     private JointDraft? _jointDraft;
+
+    private ItemList? _keyList;
     private SequenceChannel _sceneChannel = SequenceChannel.Sky;
     private KeySelection? _selectedKey;
 
@@ -705,7 +708,12 @@ public partial class PoserScreen
         const int listHeight = 180;
         ImmutableArray<SequenceKey> keys = Sequence.Keys;
 
-        var list = new ItemList
+        if (_keyLabels.Count > keys.Length)
+            _keyLabels.RemoveRange(keys.Length, _keyLabels.Count - keys.Length);
+
+        var owners = new Dictionary<Guid, string>();
+
+        ItemList list = _keyList ??= new ItemList
         {
             AccessibilityName = "Sequence keys",
             CustomMinimumSize = new Vector2(0, listHeight),
@@ -713,6 +721,7 @@ public partial class PoserScreen
         };
 
         _properties.AddChild(list);
+        list.ItemCount = keys.Length;
         var nearest = 0;
         int selected = -1;
         double seconds = Seconds;
@@ -720,7 +729,24 @@ public partial class PoserScreen
         for (var index = 0; index < keys.Length; index++)
         {
             SequenceKey key = keys[index];
-            list.AddItem($"{key.Time:0.###}s  ·  {key.Track.Channel}  ·  {KeyOwner(key)} {key.Track.Joint}");
+
+            if (!owners.TryGetValue(key.Track.Role, out string? owner))
+            {
+                owner = KeyOwner(key);
+                owners.Add(key.Track.Role, owner);
+            }
+
+            if (index == _keyLabels.Count)
+                _keyLabels.Add(default);
+
+            KeyLabel cached = _keyLabels[index];
+
+            if (cached.Track != key.Track || cached.Time != key.Time || cached.Owner != owner)
+            {
+                var label = $"{key.Time:0.###}s  ·  {key.Track.Channel}  ·  {owner} {key.Track.Joint}";
+                _keyLabels[index] = new KeyLabel(key.Track, key.Time, owner);
+                list.SetItemText(index, label);
+            }
 
             if (_selectedKey is { } focus && key.Track == focus.Track && Math.Abs(key.Time - focus.Time) <= PoserSequence.TimeTolerance)
                 selected = index;
@@ -740,6 +766,15 @@ public partial class PoserScreen
 
         _properties.AddChild(nearestButton);
         int detailStart = _properties.GetChildCount();
+        list.TreeExiting += Disconnect;
+
+        void Disconnect()
+        {
+            list.TreeExiting -= Disconnect;
+            list.ItemSelected -= Choose;
+            list.ItemActivated -= Jump;
+        }
+
         list.ItemSelected += Choose;
         list.ItemActivated += Jump;
         nearestButton.Pressed += Nearest;
@@ -893,6 +928,8 @@ public partial class PoserScreen
             EditSequence(moved);
         }
     }
+
+    private readonly record struct KeyLabel(SequenceTrack Track, double Time, string Owner);
 
     private readonly record struct PlaybackRange(double Start, double End, bool Loop);
 

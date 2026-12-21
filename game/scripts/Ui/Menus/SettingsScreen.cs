@@ -11,6 +11,7 @@ public partial class SettingsScreen : Control
     private const string SystemGroup = "system";
     private const int NoPreviewPersonality = -1;
     private static readonly string[] PreviewVoiceSuffixes = ["_k0_000_14_00", "_k0_001_00_00"];
+    private readonly List<AudioStream> _auditions = new(PreviewVoiceSuffixes.Length + 1);
     private readonly ShaderMaterial _backdrop = new();
     private readonly Dictionary<(string Group, string Key), List<Action>> _bindings = new();
     private readonly AudioStreamPlayer _cue = new();
@@ -32,6 +33,8 @@ public partial class SettingsScreen : Control
 
     private readonly Dictionary<Category, Button> _tabs = [];
     private UiAppearance _appearance = null!;
+    private int _auditionGeneration;
+    private int _auditionPersonality = NoPreviewPersonality;
     private Category _category;
     private bool _customResolution;
     private MarginContainer _inset = null!;
@@ -245,30 +248,32 @@ public partial class SettingsScreen : Control
 
         if (sound.PersonalityId != NoPreviewPersonality)
         {
-            var candidates = new List<AudioStream>();
-
-            if (assets.VoicePreview(sound.PersonalityId) is { } audition)
-                candidates.Add(audition);
-
-            foreach (string suffix in PreviewVoiceSuffixes)
+            if (_auditions.Count == 0 || _auditionPersonality != sound.PersonalityId || _auditionGeneration != assets.ClassCacheGeneration)
             {
-                if (CharacterVoice.LoadLine(assets, sound.PersonalityId, suffix) is { } voice)
-                    candidates.Add(voice);
+                _auditions.Clear();
+                _auditionPersonality = sound.PersonalityId;
+                _auditionGeneration = assets.ClassCacheGeneration;
+
+                if (assets.VoicePreview(sound.PersonalityId) is { } audition)
+                    _auditions.Add(audition);
+
+                foreach (string suffix in PreviewVoiceSuffixes)
+                {
+                    if (CharacterVoice.LoadLine(assets, sound.PersonalityId, suffix) is { } voice)
+                        _auditions.Add(voice);
+                }
             }
 
-            if (candidates.Count == 0)
+            if (_auditions.Count == 0)
             {
                 StopPreview();
 
                 return;
             }
 
-            if (candidates.Count > 1 && _preview.Stream is { } stream)
-                candidates.Remove(stream);
-
-            int maximumIndex = candidates.Count - 1;
-            int candidateIndex = GD.RandRange(0, maximumIndex);
-            previewStream = candidates[candidateIndex];
+            int skip = _auditions.Count > 1 && _preview.Stream is { } stream ? _auditions.IndexOf(stream) : -1;
+            int candidate = GD.RandRange(0, _auditions.Count - (skip >= 0 ? 2 : 1));
+            previewStream = _auditions[skip >= 0 && candidate >= skip ? candidate + 1 : candidate];
         }
         else
         {
@@ -298,6 +303,7 @@ public partial class SettingsScreen : Control
     private void StopPreview()
     {
         _pendingPreview = null;
+        _auditions.Clear();
         _preview.Stop();
         _previewKey = "";
         _previewPersonalityId = NoPreviewPersonality;

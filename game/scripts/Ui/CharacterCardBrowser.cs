@@ -25,6 +25,36 @@ internal static class CharacterCardBrowser
     private static readonly Vector2I GalleryPortraitSize = new(70, 84);
     private static readonly Vector2I LoadCharacterDialogSize = new(610, 412);
 
+    internal static FileDialog CreateFileDialog(Node parent, string caption, string[] filters, FileDialog.FileModeEnum mode)
+    {
+        var dialog = new FileDialog
+        {
+            Title = caption,
+            Access = FileDialog.AccessEnum.Filesystem,
+            FileMode = mode,
+            Filters = filters,
+            UseNativeDialog = true,
+            Exclusive = true
+        };
+
+        parent.AddChild(dialog);
+        dialog.Canceled += dialog.QueueFree;
+
+        return dialog;
+    }
+
+    internal static void ShowFileDialog(FileDialog dialog, Action<string> select)
+    {
+        dialog.FileSelected += Selected;
+        dialog.PopupCenteredRatio(0.7f);
+
+        void Selected(string path)
+        {
+            dialog.QueueFree();
+            select(path);
+        }
+    }
+
     internal static void Open(Func<string, Vector2I, CardSheet> openSheet, Action<CharacterCard> select)
     {
         CardSheet sheet = openSheet("Load character", LoadCharacterDialogSize);
@@ -161,13 +191,13 @@ internal static class CharacterCardBrowser
     private static void BuildCardBrowser(CardSheet sheet, Button load, Action<CharacterCard> select)
     {
         OriginalPersonalityCatalog personalities = Assets.Instance.Personalities;
-        List<CharacterCard> catalog = CharacterCards.Catalog();
+        List<CharacterCardSummary> catalog = CharacterCards.CatalogSummaries();
         var cards = new List<BrowserCard>(catalog.Count);
 
-        foreach (CharacterCard card in catalog)
+        foreach (CharacterCardSummary card in catalog)
         {
-            string name = $"{card.Member.Family} {card.Member.Given}".Trim();
-            cards.Add(new BrowserCard(card, name, Path.GetFileName(card.Path), personalities.DisplayName(card.Member.Personality)));
+            string name = $"{card.Family} {card.Given}".Trim();
+            cards.Add(new BrowserCard(card, name, Path.GetFileName(card.Path), personalities.DisplayName(card.Personality)));
         }
 
         var columns = new GridContainer
@@ -282,7 +312,13 @@ internal static class CharacterCardBrowser
         actions.AddChild(direction);
         Label count = Text(actions, "");
         count.Modulate = Muted;
-        var portraits = new Dictionary<string, ImageTexture?>(StringComparer.Ordinal);
+        var portraits = new Dictionary<int, ImageTexture?>();
+        using var transparent = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+        transparent.Fill(Colors.Transparent);
+        var placeholder = ImageTexture.CreateFromImage(transparent);
+        VScrollBar scrollbar = gallery.GetVScrollBar();
+        var refreshing = false;
+        StringComparer comparer = null!;
         var results = new List<BrowserCard>(cards.Count);
         BrowserCard? selected = null;
         CardSort orderBy = CardSort.Filename;
@@ -316,6 +352,9 @@ internal static class CharacterCardBrowser
             filter.Pressed += () => SelectGender(gender);
         }
 
+        scrollbar.ValueChanged += _ => RefreshPortraits();
+        scrollbar.Changed += RefreshPortraits;
+        gallery.Resized += RefreshPortraits;
         SortCards();
         search.TextChanged += _ => Populate();
         sort.ItemSelected += ChangeSort;
@@ -351,14 +390,13 @@ internal static class CharacterCardBrowser
         void SortCards()
         {
             direction.Text = descending ? "↓" : "↑";
+            comparer = StringComparer.CurrentCultureIgnoreCase;
             cards.Sort(CompareCards);
             Populate();
         }
 
         int CompareCards(BrowserCard first, BrowserCard second)
         {
-            StringComparer comparer = StringComparer.CurrentCultureIgnoreCase;
-
             int comparison = orderBy switch
             {
                 CardSort.Personality => comparer.Compare(first.Personality, second.Personality),
@@ -376,37 +414,48 @@ internal static class CharacterCardBrowser
 
         void Populate()
         {
-            gallery.Clear();
+            refreshing = true;
+            portraits.Clear();
             results.Clear();
             var selection = 0;
             string query = search.Text.Trim();
 
             foreach (BrowserCard card in cards)
             {
-                if (selectedGender != CardGender.All && (CardGender)card.Card.Member.Gender != selectedGender)
+                if (selectedGender != CardGender.All && (CardGender)card.Card.Gender != selectedGender)
                     continue;
 
                 if (!card.Name.Contains(query, StringComparison.OrdinalIgnoreCase) && !card.Filename.Contains(query, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                if (!portraits.TryGetValue(card.Card.Path, out ImageTexture? portrait))
+                int index = results.Count;
+                string label = card.Name.Length == 0 ? card.Filename : card.Name;
+
+                if (index < gallery.ItemCount)
                 {
-                    portrait = CharacterCardImages.PortraitTexture(card.Card.Member.Portrait);
-                    portraits.Add(card.Card.Path, portrait);
+                    gallery.SetItemText(index, label);
+                    gallery.SetItemIcon(index, placeholder);
+                }
+                else
+                {
+                    gallery.AddItem(label, placeholder);
+                    gallery.SetItemTooltipEnabled(index, false);
                 }
 
-                int index = gallery.AddItem(card.Name.Length == 0 ? card.Filename : card.Name, portrait);
-                gallery.SetItemTooltipEnabled(index, false);
                 results.Add(card);
 
                 if (ReferenceEquals(selected, card))
                     selection = index;
             }
 
+            gallery.ItemCount = results.Count;
+            gallery.ForceUpdateListSize();
+            refreshing = false;
+            RefreshPortraits();
             count.Text = results.Count == 1 ? "1 card" : $"{results.Count} cards";
             empty.Visible = results.Count == 0;
             details.Visible = results.Count > 0;
-            load.Disabled = results.Count == 0;
+            load.Disabled = results.Count == 0 || (ReferenceEquals(selected, results[selection]) && load.Disabled);
 
             if (results.Count == 0)
             {
@@ -421,6 +470,64 @@ internal static class CharacterCardBrowser
             SelectCard(selection);
         }
 
+        void RefreshPortraits()
+        {
+            if (refreshing || results.Count == 0 || !gallery.IsInsideTree())
+                return;
+
+            refreshing = true;
+            float top = (float)scrollbar.Value - GalleryPortraitSize.Y;
+            float bottom = (float)scrollbar.Value + gallery.Size.Y + GalleryPortraitSize.Y;
+            var first = 0;
+            int end = results.Count;
+
+            while (first < end)
+            {
+                int middle = first + (end - first) / 2;
+
+                if (gallery.GetItemRect(middle).End.Y < top)
+                    first = middle + 1;
+                else
+                    end = middle;
+            }
+
+            while (end < results.Count)
+            {
+                Rect2 rect = gallery.GetItemRect(end);
+
+                if (rect.Size.Y <= 0 || rect.Position.Y > bottom)
+                    break;
+
+                Portrait(end);
+                end++;
+            }
+
+            foreach (int index in portraits.Keys)
+            {
+                if (index >= first && index < end)
+                    continue;
+
+                gallery.SetItemIcon(index, placeholder);
+                portraits.Remove(index);
+            }
+
+            refreshing = false;
+        }
+
+        ImageTexture? Portrait(int index)
+        {
+            if (!portraits.TryGetValue(index, out ImageTexture? texture))
+            {
+                texture = CharacterCardImages.PngTexture(results[index].Card.Portrait);
+                portraits.Add(index, texture);
+
+                if (texture is not null)
+                    gallery.SetItemIcon(index, texture);
+            }
+
+            return texture;
+        }
+
         void SelectCard(long index)
         {
             BrowserCard card = results[(int)index];
@@ -429,8 +536,16 @@ internal static class CharacterCardBrowser
                 return;
 
             selected = card;
-            cover.ShowPng(card.Card.Member.NativeCard);
-            cover.Texture ??= portraits[card.Card.Path];
+            CharacterCard? loaded = card.Card.Load();
+            load.Disabled = loaded is null;
+            cover.ShowPng(loaded?.Member.NativeCard);
+            cover.Texture ??= Portrait((int)index);
+
+            if (loaded is null)
+                sheet.ShowError("This card changed or was removed. Reopen the card list.");
+            else
+                sheet.Error.Hide();
+
             characterName.Text = card.Name;
             personality.Text = card.Personality;
             filename.Text = card.Filename;
@@ -450,7 +565,14 @@ internal static class CharacterCardBrowser
 
             try
             {
-                select(selected.Card);
+                if (selected.Card.Load() is not { } card)
+                {
+                    sheet.ShowError("This card changed or was removed. Reopen the card list.");
+
+                    return;
+                }
+
+                select(card);
                 sheet.Close();
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
@@ -477,5 +599,5 @@ internal static class CharacterCardBrowser
         LastModified
     }
 
-    private sealed record BrowserCard(CharacterCard Card, string Name, string Filename, string Personality);
+    private sealed record BrowserCard(CharacterCardSummary Card, string Name, string Filename, string Personality);
 }

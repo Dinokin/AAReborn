@@ -20,7 +20,10 @@ internal sealed partial class CampusAutonomy
         if (observerActivity.AiState == (int)CampusAiState.Executing || observerActivity.IsEncounterActive)
             return;
 
-        var pairs = new List<(int FirstSeat, int SecondSeat)>();
+        Span<(int FirstSeat, int SecondSeat)> pairs = stackalloc (int, int)[GameSession.SeatCount];
+        Span<uint> partners = stackalloc uint[GameSession.SeatCount];
+        partners.Clear();
+        var count = 0;
 
         foreach (int visible in perceived)
         {
@@ -38,15 +41,12 @@ internal sealed partial class CampusAutonomy
             //vector deduplicates the unordered pair independently afterwards.
             _social.RecordPublicFightWitness(observer, visible, partner);
 
-            if (!pairs.Any(pair => (pair.FirstSeat == visible && pair.SecondSeat == partner) || (pair.FirstSeat == partner && pair.SecondSeat == visible)))
-            {
-                (int First, int Second) observedPair = (First: visible, Second: partner);
-                pairs.Add(observedPair);
-            }
+            if (RememberPair(partners, visible, partner))
+                pairs[count++] = (visible, partner);
         }
 
-        if (pairs.Count != 0)
-            _fightReactionViews[observer] = pairs.ToArray();
+        if (count != 0)
+            _fightReactionViews[observer] = pairs[..count].ToArray();
     }
 
     private bool IsFightRoomTarget(int observer, int targetSeat, bool resolving)

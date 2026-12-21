@@ -147,9 +147,27 @@ internal sealed record PoserSequence
         return end;
     }
 
+    private int FirstKeyNear(double time)
+    {
+        var low = 0;
+        int high = Keys.Length;
+
+        while (low < high)
+        {
+            int middle = low + (high - low) / 2;
+
+            if (time - Keys[middle].Time > TimeTolerance)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+
+        return low;
+    }
+
     internal PoserSequence Put(SequenceKey key)
     {
-        var index = 0;
+        int index = FirstKeyNear(key.Time);
 
         while (index < Keys.Length && Keys[index].Time <= key.Time + TimeTolerance)
         {

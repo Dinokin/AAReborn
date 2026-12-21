@@ -6,7 +6,7 @@ internal readonly record struct CampusLoveRanks(bool Highest, bool MatchesPrevio
 
 internal sealed partial class NpcPlanner
 {
-    private void EmitConfessionActionFlags(SortedSet<int> coefficientRows, int actorSeat, int[] roster, CampusSocialState social)
+    private void EmitConfessionActionFlags(CoefficientRows coefficientRows, int actorSeat, int[] roster, CampusSocialState social)
     {
         const int conversationContestCompetitorHistoryType = 23;
         const int loverCountThreshold = 9;

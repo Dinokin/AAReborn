@@ -19,6 +19,7 @@ internal sealed partial class CharacterDrawOrder : Node
     private static readonly Lazy<ImageTexture> DisplayColorCorrection = new(CreateDisplayColorCorrection);
     private readonly List<DrawBranch> _branches = [];
     private readonly DrawQueue _frames = new();
+    private readonly HashSet<Node> _indexedParents = [];
     private readonly Dictionary<Node, int> _indices = [];
     private readonly List<NativeFace.DrawTransform> _transforms = [];
     private ulong _indexedRevision;
@@ -32,7 +33,6 @@ internal sealed partial class CharacterDrawOrder : Node
     public override void _EnterTree()
     {
         _viewport = GetViewport();
-        GetTree().TreeChanged += InvalidateBranches;
         RenderingServer.FramePreDraw += UpdateOrder;
     }
 
@@ -45,7 +45,7 @@ internal sealed partial class CharacterDrawOrder : Node
     public override void _ExitTree()
     {
         RenderingServer.FramePreDraw -= UpdateOrder;
-        GetTree().TreeChanged -= InvalidateBranches;
+        UnsubscribeParents();
         InvalidateBranches();
         _branches.Clear();
         _transforms.Clear();
@@ -112,6 +112,9 @@ internal sealed partial class CharacterDrawOrder : Node
         if ((SortingCamera is null && _viewport is SubViewport { RenderTargetUpdateMode: SubViewport.UpdateMode.Disabled }) || (SortingCamera?.Invoke() ?? _viewport.GetCamera3D()) is not { } camera)
             return;
 
+        if (_indexedRevision != OrderedCharacterMesh.TreeRevision)
+            _treeChanged = true;
+
         if (_treeChanged)
         {
             if (_branches.Count == 0 || _indexedRevision != OrderedCharacterMesh.TreeRevision || BranchOrderChanged())
@@ -158,8 +161,20 @@ internal sealed partial class CharacterDrawOrder : Node
         return false;
     }
 
+    private void UnsubscribeParents()
+    {
+        foreach (Node parent in _indexedParents)
+        {
+            if (IsInstanceValid(parent))
+                parent.ChildOrderChanged -= InvalidateBranches;
+        }
+
+        _indexedParents.Clear();
+    }
+
     private void IndexViewport()
     {
+        UnsubscribeParents();
         _indexedRevision = OrderedCharacterMesh.TreeRevision;
         _branches.Clear();
         _transforms.Clear();
@@ -192,6 +207,9 @@ internal sealed partial class CharacterDrawOrder : Node
 
         if (parentIndex < 0 || parent is OrderedCharacterMesh || (parent == _viewport && node is not Node3D))
             return -1;
+
+        if (_indexedParents.Add(parent))
+            parent.ChildOrderChanged += InvalidateBranches;
 
         int index = _branches.Count;
         int bounds = node is OrderedCharacterMesh mesh ? _frames.IndexBounds(mesh, Transform3D.Identity, index) : -1;

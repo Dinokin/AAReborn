@@ -17,6 +17,7 @@ internal static class CharacterFigure
         var frames = new Dictionary<string, XxFrame>(StringComparer.Ordinal);
         var bindings = new Dictionary<XxFrame, XxBone[]>(ReferenceEqualityComparer.Instance);
         var allSectionsMatched = true;
+        CardModelOverrides.BoneModifiers? modifiers = null;
         Register(model.Root);
 
         foreach (SviFigureFormat.Section section in SviFigureFormat.ReadSections(carrier))
@@ -43,8 +44,13 @@ internal static class CharacterFigure
                 };
             }
 
-            if (section.Bones is not null)
-                bindings[frame] = overrides?.ApplyBoneTransforms(section.Bones, model.Name) ?? section.Bones;
+            if (section.Bones is { } bones)
+            {
+                if (bones.Length > 0 && overrides is not null)
+                    modifiers ??= overrides.ReadBoneModifiers(model.Name);
+
+                bindings[frame] = modifiers?.Apply(bones) ?? bones;
+            }
         }
 
         if (bindings.Count > 0)
@@ -65,10 +71,30 @@ internal static class CharacterFigure
 
         XxFrame Rebind(XxFrame frame)
         {
+            XxFrame[] children = frame.Children;
+
+            for (var index = 0; index < children.Length; index++)
+            {
+                XxFrame child = Rebind(children[index]);
+
+                if (ReferenceEquals(child, children[index]))
+                    continue;
+
+                if (ReferenceEquals(children, frame.Children))
+                    children = (XxFrame[])children.Clone();
+
+                children[index] = child;
+            }
+
+            XxBone[] bones = bindings.GetValueOrDefault(frame, frame.Bones);
+
+            if (ReferenceEquals(children, frame.Children) && ReferenceEquals(bones, frame.Bones))
+                return frame;
+
             XxFrame rebound = frame with
             {
-                Bones = bindings.GetValueOrDefault(frame, frame.Bones),
-                Children = Array.ConvertAll(frame.Children, Rebind)
+                Bones = bones,
+                Children = children
             };
 
             if (AauSliderTransform.ForFrame(frame) is { } slider)

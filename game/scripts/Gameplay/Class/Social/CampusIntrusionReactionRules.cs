@@ -89,7 +89,7 @@ internal static class CampusIntrusionReactionRules
             _ => throw new ArgumentOutOfRangeException(nameof(reactionCategory))
         };
 
-        if (table.Length != TableRows || rows.Length != TableRows || table.Any(coefficientRow => coefficientRow.Length != reactionColumnCount))
+        if (table.Length != TableRows || rows.Length != TableRows)
             throw new ArgumentException("Intrusion reaction coefficients must contain 136 rows and the native column count.");
 
         var weights = new int[reactionColumnCount];

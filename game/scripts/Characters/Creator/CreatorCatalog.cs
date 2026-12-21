@@ -243,8 +243,25 @@ internal static class CreatorCatalog
         {
             var file = $"{prefix}_{slot:00}_{bodyType:00}_{(int)state:00}.xx";
 
-            if (Assets.Instance.ReadMember("jg2p01_00_00", file, true) is not null || Assets.Instance.ReadRegisteredMember("jg2p01_", file, true) is not null)
-                clothingStates.Add(new Choice((int)state, label));
+            Assets assets = Assets.Instance;
+            const string stock = "jg2p01_00_00";
+
+            if (assets.ReadSharedMember(stock, file, true) is null)
+            {
+                foreach (string pack in assets.MemberPacks("jg2p01_", file))
+                {
+                    if (pack.Equals(stock, StringComparison.OrdinalIgnoreCase) || assets.ReadSharedMember(pack, file, true) is null)
+                        continue;
+
+                    clothingStates.Add(new Choice((int)state, label));
+
+                    break;
+                }
+
+                return;
+            }
+
+            clothingStates.Add(new Choice((int)state, label));
         }
     }
 

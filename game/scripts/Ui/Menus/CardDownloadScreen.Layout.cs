@@ -515,34 +515,9 @@ public partial class CardDownloadScreen : Control
         button.Pressed += pressed;
         parent.AddChild(button);
 
-        var art = new ColorRect
-        {
-            Material = fill ?? _actionFill,
-            MouseFilter = MouseFilterEnum.Ignore,
-            ShowBehindParent = true,
-            PivotOffsetRatio = Vector2.One / 2
-        };
-
-        button.AddChild(art);
-        art.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        button.MouseEntered += Refresh;
-        button.MouseExited += Refresh;
-        button.FocusEntered += Refresh;
-        button.FocusExited += Refresh;
-        button.ButtonDown += Refresh;
-        button.ButtonUp += Refresh;
+        HardlinkerScreen.AddFeedback(button, fill ?? _actionFill, gold ? 1.32f : 1.25f, gold ? 1.07f : 1);
 
         return button;
-
-        void Refresh()
-        {
-            bool highlighted = !button.Disabled && (button.IsHovered() || button.HasFocus());
-            float brightness = button.IsPressed() ? .8f : highlighted ? gold ? 1.32f : 1.25f : 1;
-            art.Modulate = new Color(brightness, brightness, brightness);
-
-            if (gold)
-                art.Scale = highlighted ? Vector2.One * 1.07f : Vector2.One;
-        }
     }
 
     private static Button TagButton(Control parent, string caption, Action pressed)

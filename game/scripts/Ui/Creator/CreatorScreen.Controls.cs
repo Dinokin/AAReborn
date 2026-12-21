@@ -248,7 +248,14 @@ public partial class CreatorScreen
         };
 
         _properties.AddChild(description);
-        description.TextChanged += () => Change(d => d.Description = description.Text.Length <= CreatorDescriptionMaximumCharacters ? description.Text : description.Text[..CreatorDescriptionMaximumCharacters]);
+        description.TextChanged += StoreDescription;
+
+        void StoreDescription()
+        {
+            string text = description.Text;
+            _history.Change(document => document.Description = text.Length <= CreatorDescriptionMaximumCharacters ? text : text[..CreatorDescriptionMaximumCharacters]);
+            RefreshHistory();
+        }
     }
 
     private void BuildFace()

@@ -70,7 +70,7 @@ internal sealed partial class NpcPlanner
 
     // Remaining directly represented history/reservation predicates in57E960.
     // These flags are independent of the selected05_03 coefficient column.
-    private CampusLoveRanks EmitOrdinaryHistoryFlags(SortedSet<int> coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, RecipientAffection affection)
+    private CampusLoveRanks EmitOrdinaryHistoryFlags(CoefficientRows coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, RecipientAffection affection)
     {
         ((int actorSeat, _), CampusPeriod period, ClassData details, CampusSocialState social) = inputs;
         (int action, NpcCandidate target, int? listener, _) = evaluation;

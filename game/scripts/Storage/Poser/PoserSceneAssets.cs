@@ -185,7 +185,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
     private string WriteModel(string group, PoserAssetSource model, PoserAssetSource? host)
     {
         byte[] bytes = model.Read();
-        var siblings = new Dictionary<SiblingPath, byte[]>();
+        var siblings = new Dictionary<SiblingPath, SiblingSource>();
         var depth = 0;
         string extension = PoserObjectLoader.CollectDependencies(model, bytes, host, Collect);
         // Give parent-relative texture references room inside this model's private directory.
@@ -199,13 +199,21 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
         string path = directories[depth] + filename;
         WriteBytes(path, bytes);
 
-        foreach (KeyValuePair<SiblingPath, byte[]> sibling in siblings)
-            WriteBytes(directories[depth - sibling.Key.ParentLevels] + sibling.Key.Name, sibling.Value);
+        foreach ((SiblingPath sibling, SiblingSource source) in siblings)
+        {
+            using Stream input = source.Owner.OpenSibling(source.Relative);
+
+            if (input.Length > Array.MaxLength)
+                throw new IOException("The file is too large to read into memory.");
+
+            WriteStream(directories[depth - sibling.ParentLevels] + sibling.Name, input);
+        }
 
         return path;
 
-        void Collect(PoserAssetSource owner, string relative, byte[] content)
+        void Collect(PoserAssetSource owner, string relative)
         {
+            var source = new SiblingSource(owner, relative);
             relative = relative.Replace('\\', '/');
             List<string> parts = [];
             var parents = 0;
@@ -232,7 +240,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             }
 
             depth = Math.Max(depth, parents);
-            siblings.TryAdd(new SiblingPath(parents, string.Join('/', parts)), content);
+            siblings.TryAdd(new SiblingPath(parents, string.Join('/', parts)), source);
         }
     }
 
@@ -324,5 +332,6 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
     }
 
     private readonly record struct AssetKey(string Source, AssetKind Kind, string Host);
+    private readonly record struct SiblingSource(PoserAssetSource Owner, string Relative);
     private readonly record struct SiblingPath(int ParentLevels, string Name);
 }

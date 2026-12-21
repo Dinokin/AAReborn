@@ -4,18 +4,29 @@ namespace AAReborn.Content.Original;
 
 internal readonly record struct OriginalActionColumns(int ActionFactorColumn, int Recipient, int? About, int? AboutSelf);
 
-internal static class OriginalPlannerTables
+internal readonly record struct OriginalPlannerTables(Func<string, string, byte[]?> ReadMember, Dictionary<string, OriginalPlannerTables.Table>? Validated = null)
 {
     private const int PlannerTargetColumnCount = 109;
     private const int PlannerColumnMinimumFields = 3;
     private const int PlannerColumnDataStart = 2;
     private const string CoefficientArchive = "jg2p00_00_00";
 
-    internal static float[][] Read(string suffix, Func<string, string, byte[]?> readMember)
+    internal float[][] Read(string suffix)
     {
-        byte[]? bytes = readMember(CoefficientArchive, $"jg2_01_{suffix}.lst");
+        byte[]? bytes = ReadMember(CoefficientArchive, $"jg2_01_{suffix}.lst");
 
-        return bytes is null ? [] : OriginalTableFormat.ReadPlannerFactors(bytes);
+        if (bytes is null)
+            return [];
+
+        if (Validated is not null && Validated.TryGetValue(suffix, out Table? table) && bytes.AsSpan().SequenceEqual(table.Source))
+            return table.Rows;
+
+        float[][] rows = OriginalTableFormat.ReadPlannerFactors(bytes);
+
+        if (Validated is not null)
+            Validated[suffix] = new Table(bytes, rows);
+
+        return rows;
     }
 
     internal static Dictionary<int, OriginalActionColumns> ReadActionColumns(float[][] rows, Func<int, bool> isOrdinary, bool preferLast = false)
@@ -52,4 +63,6 @@ internal static class OriginalPlannerTables
 
         return columns;
     }
+
+    internal sealed record Table(byte[] Source, float[][] Rows);
 }

@@ -108,12 +108,7 @@ internal static class SviFigureFormat
         if (nameByteCount > MaximumNameBytes)
             throw new InvalidDataException("An SVI name exceeds the supported length.");
 
-        byte[] nameBytes = reader.ReadBytes(nameByteCount);
-
-        for (var byteIndex = 0; byteIndex < nameByteCount; byteIndex++)
-            nameBytes[byteIndex] ^= byte.MaxValue;
-
-        return Encoding.ASCII.GetString(nameBytes.AsSpan().TrimEnd((byte)0));
+        return BinaryFormat.ReadInvertedName(reader, nameByteCount, Encoding.ASCII);
     }
 
     private static XxBone ReadBone(BinaryReader reader)

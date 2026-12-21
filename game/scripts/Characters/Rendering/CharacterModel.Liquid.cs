@@ -16,7 +16,7 @@ internal static partial class CharacterModel
         var rig = new CharacterRig(root, "LiquidRig");
         rig.AddFrames(liquidModel.Root, transforms);
 
-        Node3D geometry = new CampusRoomGeometry(liquidModel, null, (frame, surface, native, texture) =>
+        var geometry = new CampusRoomGeometry(liquidModel, null, (frame, surface, native, texture) =>
         {
             if (texture is not null && (surface.Flags & LiquidNoMipmapsFlag) != 0)
             {
@@ -26,12 +26,7 @@ internal static partial class CharacterModel
             }
 
             return lighting is null ? EncounterPropMaterial.Create(surface, native, texture, null) : EncounterPropMaterial.Create(frame, surface, native, texture, lighting);
-        }).Build();
-
-        var materials = geometry.FindChildren("*", "MeshInstance3D", owned: false).Cast<MeshInstance3D>().ToDictionary(mesh => mesh.Name.ToString(), StringComparer.Ordinal);
-
-        if (geometry is MeshInstance3D rootMesh)
-            materials[rootMesh.Name] = rootMesh;
+        });
 
         const int batchSize = 32;
         Span<NativeAnimation.RestBind> bindings = stackalloc NativeAnimation.RestBind[batchSize];
@@ -66,8 +61,12 @@ internal static partial class CharacterModel
 
             for (var surfaceIndex = 0; surfaceIndex < frame.Surfaces.Length; surfaceIndex++)
             {
-                Material material = materials[frame.Name].Mesh.SurfaceGetMaterial(surfaceIndex);
                 XxSurface surface = frame.Surfaces[surfaceIndex];
+
+                if (surface.Vertices.Length == 0 || surface.Indices.Length == 0 || surface.MaterialIndex < 0)
+                    continue;
+
+                Material material = geometry.ReadMaterial(frame, surface);
                 Transform3D pose = transforms[frame.Name];
                 AddSurface(mesh, surface, bones, pose, material, slots, fallback, null, null, pose);
             }
@@ -83,8 +82,6 @@ internal static partial class CharacterModel
 
             root.AddChild(instance);
         }
-
-        geometry.Free();
 
         return rig;
     }

@@ -2,6 +2,7 @@ using System.Globalization;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
 using AAReborn.Storage.Presets;
+using AAReborn.Ui.Wardrobe;
 using Godot;
 
 namespace AAReborn.Ui.Creator;
@@ -82,16 +83,14 @@ public partial class CreatorScreen
 
             try
             {
-                outfit = ClothingPresetFile.Read(presets[choices.Selected].FileName, (byte)Document.Gender);
+                outfit = WardrobeScreen.ReadCompatiblePreset(presets[choices.Selected].FileName, Document.Gender, styles);
 
-                if (outfit is null || !styles.Exists(style => style.Id == outfit.Style))
+                if (outfit is null)
                 {
                     sheet.ShowError("This outfit is unavailable.");
 
                     return;
                 }
-
-                outfit = WardrobePatterns.MatchAvailablePatterns(outfit.ApplyPresetCompatibility(Document.Gender));
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {

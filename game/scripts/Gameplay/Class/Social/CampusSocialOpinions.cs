@@ -114,6 +114,9 @@ internal sealed partial class CampusSocialState
 
     private readonly HashSet<int> _mostPopularSeats = [];
     private int _highestPopularityTier = UnknownPopularityTier;
+    private bool _popularityDirty = true;
+
+    private int[]? _popularityTiers;
 
     private CampusSocialRelation? OpinionRelationship(Actor owner, int targetSeat)
     {
@@ -357,8 +360,21 @@ internal sealed partial class CampusSocialState
         return Enumerable.Range(0, GameSession.SeatCount).Any(seat => OrdinaryMatrixLevel(ownerSeat, seat, LoveRelationshipAxis) == StrongOpinionLevel && OrdinaryMatrixLevel(targetSeat, seat, LoveRelationshipAxis) == StrongOpinionLevel);
     }
 
+    internal void InvalidateRelationships()
+    {
+        _popularityDirty = true;
+        _planningRelationships = null;
+        _bottomThree = null;
+    }
+
     internal void UpdatePopularityCache()
     {
+        if (!_popularityDirty)
+            return;
+
+
+        _popularityTiers ??= new int[ClassData.SeatCount];
+        Array.Clear(_popularityTiers);
         int highestScore = UnknownPopularityTier;
         _highestPopularityTier = UnknownPopularityTier;
         _mostPopularSeats.Clear();
@@ -384,6 +400,8 @@ internal sealed partial class CampusSocialState
             // Signed counts from an imported save can make checked addition sensitive to owner order.
             int score = (signedContributions & (1u << seat)) != 0 ? Popularity(seat) : checked((int)scores[seat]);
 
+            _popularityTiers[seat] = PopularityTierFromScore(score);
+
             if (score > highestScore)
             {
                 highestScore = score;
@@ -396,6 +414,8 @@ internal sealed partial class CampusSocialState
                 _mostPopularSeats.Add(seat);
             }
         }
+
+        _popularityDirty = false;
     }
 
     internal bool IsHighestRelationship(int ownerSeat, int targetSeat, int axis)

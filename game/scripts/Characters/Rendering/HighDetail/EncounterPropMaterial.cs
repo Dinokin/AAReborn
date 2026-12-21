@@ -15,12 +15,14 @@ internal static class EncounterPropMaterial
     private const float MinimumSpecularPower = 0.001f;
     private const float MaximumAlphaByte = 255f;
 
-    internal static Material Create(XxFrame frame, XxSurface surface, XxMaterial native, Texture2D? texture, CharacterLightingBinding lighting, Texture2D? secondary = null)
+    internal static Material Create(XxFrame frame, XxSurface surface, XxMaterial native, Texture2D? texture, CharacterLightingBinding? lighting, Texture2D? secondary = null)
     {
         ShaderMaterial material = Create(surface, native, texture, secondary);
         bool receiveShadow = frame.ShadowReceiver && surface.ShadowReceiver && GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
         material.SetShaderParameter("receive_native_shadow", receiveShadow);
-        CharacterLighting.ApplyTo([material], lighting);
+
+        if (lighting is not null)
+            CharacterLighting.ApplyTo([material], lighting);
 
         return material;
     }

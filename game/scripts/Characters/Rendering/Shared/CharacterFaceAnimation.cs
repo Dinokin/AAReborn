@@ -58,12 +58,28 @@ internal sealed partial class CharacterFaceAnimation
 
     internal CharacterFaceAnimation(IEnumerable<XxFrame> frames, Motion motion, int browStyle, CharacterFaceExpression expression)
     {
-        _sourceSurfacesByMesh = frames.GroupBy(frame => frame.Name, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().Surfaces.Select(surface => surface with
-        {
-            Vertices = (XxVertex[])surface.Vertices.Clone()
-        }).ToArray(), StringComparer.Ordinal);
-
         _tracksByMesh = motion.Tracks.GroupBy(track => track.Mesh, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+        _sourceSurfacesByMesh = new System.Collections.Generic.Dictionary<string, XxSurface[]>(_tracksByMesh.Count, StringComparer.Ordinal);
+
+        foreach (XxFrame frame in frames)
+        {
+            if (!_tracksByMesh.ContainsKey(frame.Name) || _sourceSurfacesByMesh.ContainsKey(frame.Name))
+                continue;
+
+            _sourceSurfacesByMesh.Add(frame.Name, frame.Surfaces is [XxSurface source]
+                ?
+                [
+                    source with
+                    {
+                        Vertices = (XxVertex[])source.Vertices.Clone()
+                    }
+                ]
+                : []);
+
+            if (_sourceSurfacesByMesh.Count == _tracksByMesh.Count)
+                break;
+        }
+
         _brows = motion.Brows;
         _browStyle = browStyle;
         SelectSamples(expression, true);
@@ -124,7 +140,9 @@ internal sealed partial class CharacterFaceAnimation
         }
     }
 
-    public unsafe void Attach(MeshInstance3D instance, XxFrame frame, System.Collections.Generic.Dictionary<int, Transform3D> bones, Transform3D openFrame)
+    internal bool NeedsChannels(XxFrame frame) => frame.Surfaces.Length == 1 && _sourceSurfacesByMesh.TryGetValue(frame.Name, out XxSurface[]? sources) && sources.Length == 1;
+
+    public unsafe void Attach(MeshInstance3D instance, XxFrame frame, System.Collections.Generic.Dictionary<int, Transform3D> bones, Transform3D openFrame, Godot.Collections.Array? channels)
     {
         if (instance.Mesh is not ArrayMesh original || !_sourceSurfacesByMesh.TryGetValue(frame.Name, out XxSurface[]? surfaces) || surfaces.Length != 1 || original.GetSurfaceCount() != 1)
             return;
@@ -135,7 +153,7 @@ internal sealed partial class CharacterFaceAnimation
         {
             if (tracks.Length > 0)
             {
-                var surface = new SkinnedSurface(instance, original, surfaces[0], tracks);
+                var surface = new SkinnedSurface(instance, original, surfaces[0], tracks, channels);
 
                 if (Palette is { } palette)
                 {
@@ -196,11 +214,15 @@ internal sealed partial class CharacterFaceAnimation
 
         var input = new NativeFace.SurfaceInput
         {
-            Open = new NativeFace.Geometry { Frame = openFrame },
+            Open = new NativeFace.Geometry
+            {
+                Frame = openFrame
+            },
             Slots = slots,
             Bones = transforms,
             Count = count
         };
+
         NativeFace.MorphVertex[] vertices = ArrayPool<NativeFace.MorphVertex>.Shared.Rent(checked(count * capacity));
 
         try
@@ -755,14 +777,18 @@ internal sealed partial class CharacterFaceAnimation
         var normals = new Vector3[vertices.Length];
 
         fixed (XxVertex* attributes = source)
-        fixed (NativeFace.MorphVertex* sampled = vertices)
-        fixed (Vector3* points = positions, directions = normals)
         {
-            input.Open.Vertices = attributes;
-            input.Open.Positions = points;
-            input.Open.Normals = directions;
-            input.Sampled = sampled;
-            NativeFace.Runtime->PrepareSurface(input);
+            fixed (NativeFace.MorphVertex* sampled = vertices)
+            {
+                fixed (Vector3* points = positions, directions = normals)
+                {
+                    input.Open.Vertices = attributes;
+                    input.Open.Positions = points;
+                    input.Open.Normals = directions;
+                    input.Sampled = sampled;
+                    NativeFace.Runtime->PrepareSurface(input);
+                }
+            }
         }
 
         return new BakedVertices(positions, normals);
@@ -888,7 +914,7 @@ internal sealed partial class CharacterFaceAnimation
 
     private sealed class SkinnedSurface
     {
-        internal SkinnedSurface(MeshInstance3D instance, ArrayMesh original, XxSurface source, MorphTrack[] tracks)
+        internal SkinnedSurface(MeshInstance3D instance, ArrayMesh original, XxSurface source, MorphTrack[] tracks, Godot.Collections.Array? channels)
         {
             Instance = instance;
             Original = original;
@@ -897,9 +923,11 @@ internal sealed partial class CharacterFaceAnimation
             BakedVertices geometry = VertexGeometry(source.Vertices);
             Positions = geometry.Positions;
             Normals = geometry.Normals;
-            Arrays = original.SurfaceGetArrays(0);
-            Arrays[(int)Mesh.ArrayType.Vertex] = Positions;
-            Arrays[(int)Mesh.ArrayType.Normal] = Normals;
+            Arrays = channels ?? original.SurfaceGetArrays(0);
+            using Variant positions = Positions;
+            using Variant normals = Normals;
+            Arrays[(int)Mesh.ArrayType.Vertex] = positions;
+            Arrays[(int)Mesh.ArrayType.Normal] = normals;
             MorphTrack[] ordinaryTracks = tracks.Where(track => track.MorphMode != CharacterMorphMode.TimedMouth).ToArray();
             Ordinary = new MorphLayout(ordinaryTracks, source.Vertices.Length);
             Timed = tracks.Any(track => track.MorphMode is CharacterMorphMode.Mouth or CharacterMorphMode.TimedMouth) ? new MorphLayout(tracks.Where(track => track.MorphMode != CharacterMorphMode.Mouth).ToArray(), source.Vertices.Length) : Ordinary;

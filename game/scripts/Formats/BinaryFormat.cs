@@ -6,6 +6,18 @@ namespace AAReborn.Formats;
 
 internal static class BinaryFormat
 {
+    internal static string ReadInvertedName(BinaryReader reader, int length, Encoding encoding)
+    {
+        const int stackLimit = 256;
+        Span<byte> bytes = length <= stackLimit ? stackalloc byte[length] : new byte[length];
+        reader.BaseStream.ReadExactly(bytes);
+
+        for (var index = 0; index < bytes.Length; index++)
+            bytes[index] ^= byte.MaxValue;
+
+        return encoding.GetString(bytes.TrimEnd((byte)0));
+    }
+
     internal static MemoryStream Open(ReadOnlyMemory<byte> bytes)
     {
         if (MemoryMarshal.TryGetArray(bytes, out ArraySegment<byte> segment) && segment.Array is { } array)

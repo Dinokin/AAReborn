@@ -182,9 +182,9 @@ internal sealed partial class CampusSocialState
             _ => throw new ArgumentOutOfRangeException(nameof(reactionCategory))
         };
 
-        int[] points = _reactionRelationships[observationRelationshipRow].Select(relationshipPoint => (int)relationshipPoint).ToArray();
+        Span<int> points = stackalloc int[ReactionRelationshipColumns];
 
-        if (points.Sum() != 0)
+        if (ReadRelationshipPoints(_reactionRelationships[observationRelationshipRow], points))
             foreach (Actor? observedTargetActor in new[]
             {
                 firstTargetActor, secondTargetActor

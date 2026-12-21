@@ -1,9 +1,9 @@
 using System.Buffers.Binary;
 using System.Text;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
 using Godot;
-using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Formats.AA2U;
 
@@ -134,9 +134,9 @@ internal sealed partial class AauCardMetadata
 
         byte[] Decode()
         {
-            byte[] decoded = compressed.ToArray().Decompress(decodedSize, FileAccess.CompressionMode.Zstd);
+            byte[] decoded = GC.AllocateUninitializedArray<byte>(decodedSize);
 
-            return decoded.Length == decodedSize ? decoded : [];
+            return NativeAnimation.DecodeZstd(compressed.Span, decoded) ? decoded : [];
         }
     }
 

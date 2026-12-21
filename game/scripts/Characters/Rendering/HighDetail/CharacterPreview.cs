@@ -100,7 +100,7 @@ public partial class CharacterPreview : TextureRect
     private Action<AauSliderValue[]>? _updateAauSliders;
     private Action<RosterMember>? _updateEyeTextures;
     private Action<byte[], AauTanEdits>? _updatePalette;
-    private Action<byte[], RosterMember>? _updateShape;
+    private Func<byte[], RosterMember, bool>? _updateShape;
     private AudioStreamPlayer? _voice;
     private VoiceMouth? _voiceMouth;
     private CharacterModel.WardrobeActions? _wardrobeActions;
@@ -671,11 +671,8 @@ public partial class CharacterPreview : TextureRect
         if (update.Changes.Palette)
             _updatePalette?.Invoke(update.AppearanceFields, update.Member.EditedTan);
 
-        if (update.Changes.Shape)
-        {
-            _updateShape?.Invoke(update.AppearanceFields, update.Member);
+        if (update.Changes.Shape && _updateShape?.Invoke(update.AppearanceFields, update.Member) == true)
             RefreshEditorMeshes();
-        }
     }
 
     internal void UpdateAauSliders(AauSliderValue[] records)

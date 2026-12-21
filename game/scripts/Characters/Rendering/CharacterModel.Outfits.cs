@@ -189,7 +189,8 @@ internal static partial class CharacterModel
                 {
                     UseCase = bodyColors.UseCase,
                     MosaicAnimation = bodyColors.MosaicAnimation,
-                    KeepHiddenMeshes = bodyColors.KeepHiddenMeshes
+                    KeepHiddenMeshes = bodyColors.KeepHiddenMeshes,
+                    TrackPalette = bodyColors.TrackPalette
                 }, []);
 
                 choice.Colors.SkinLiquid = bodyColors.SkinLiquid;
@@ -203,6 +204,13 @@ internal static partial class CharacterModel
             if (result.VisibleLegs is { } previousLegChoice)
                 foreach (MeshInstance3D mesh in previousLegChoice.Meshes)
                     mesh.Hide();
+
+            if (choice.PalettePending)
+            {
+                choice.Colors.RefreshPalette(context.CardFields!, choice.TanPending);
+                choice.PalettePending = false;
+                choice.TanPending = false;
+            }
 
             for (var part = 0; part < WardrobeOutfit.PaletteColorCount; part++)
                 choice.Colors.RefreshPart(selectedOutfit, part);
@@ -342,5 +350,10 @@ internal static partial class CharacterModel
     }
 
     private readonly record struct LegChoice(int Socks, int Shoes, bool Outdoor);
-    private sealed record EditableLegs(Appearance Colors, List<MeshInstance3D> Meshes);
+
+    private sealed record EditableLegs(Appearance Colors, List<MeshInstance3D> Meshes)
+    {
+        internal bool PalettePending { get; set; }
+        internal bool TanPending { get; set; }
+    }
 }

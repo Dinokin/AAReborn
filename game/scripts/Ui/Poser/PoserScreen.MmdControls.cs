@@ -198,7 +198,7 @@ public partial class PoserScreen
         _scrubber.SetValueNoSignal(_frame);
 
         if (_overview.Visible)
-            _marker.Position = new Vector2(TimelineX(Seconds), 0);
+            _marker.Position = new Vector2(TimelineX(Seconds, _lanes.Size.X), 0);
 
         if (_timeInput is not null && !_timeInput.GetLineEdit().HasFocus())
             _timeInput.SetValueNoSignal(Seconds);

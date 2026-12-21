@@ -96,6 +96,7 @@ internal static partial class AauTriggerInterpreter
         private AauAction? _precedingAction;
         private IReadOnlyDictionary<string, int> _slots = null!;
         private AauTrigger _trigger = null!;
+        private HashSet<string>? _written;
         internal AauBindingFailure Failure { get; private set; }
         internal string Detail { get; private set; } = "";
 
@@ -106,7 +107,9 @@ internal static partial class AauTriggerInterpreter
             _trigger = trigger;
             _slots = slots;
             _precedingAction = null;
-            _hasJump = ContainsJump(trigger.Actions);
+            _hasJump = false;
+            _written?.Clear();
+            InspectControlFlow(trigger.Actions);
 
             foreach (AauEventBinding binding in trigger.Events)
                 CheckOperation(new AauOperationKey(AauOperationKind.Event, AauValueKind.Invalid, binding.Id), binding.Parameters);
@@ -277,7 +280,7 @@ internal static partial class AauTriggerInterpreter
             {
                 if (!_hasJump && _precedingAction is { Id: (int)AauActionOpcode.Assign, Parameters: [var assigned, var assignment], Children.Count: 0 } && assigned.Variable == definition.Variable)
                     definition = CallHead(assignment);
-                else if (!WritesVariable(_trigger.Actions, definition.Variable))
+                else if (_written?.Contains(definition.Variable) != true)
                     definition = CallHead(_trigger.Locals[slot].Default);
             }
 
@@ -292,26 +295,19 @@ internal static partial class AauTriggerInterpreter
             return definition;
         }
 
-        private static bool ContainsJump(IReadOnlyList<AauAction> actions)
+        private void InspectControlFlow(IReadOnlyList<AauAction> actions)
         {
             foreach (AauAction action in actions)
             {
-                if (action.Id == (int)AauActionOpcode.JumpIf || ContainsJump(action.Children))
-                    return true;
+                if (action.Id == (int)AauActionOpcode.JumpIf)
+                    _hasJump = true;
+
+                if ((AauActionOpcode)action.Id is AauActionOpcode.Assign or AauActionOpcode.For && action.Parameters.Count > 0)
+                    (_written ??= new HashSet<string>(StringComparer.Ordinal)).Add(action.Parameters[0].Variable);
+
+                if (action.Children.Count != 0)
+                    InspectControlFlow(action.Children);
             }
-
-            return false;
-        }
-
-        private static bool WritesVariable(IReadOnlyList<AauAction> actions, string name)
-        {
-            foreach (AauAction action in actions)
-            {
-                if (((AauActionOpcode)action.Id is AauActionOpcode.Assign or AauActionOpcode.For && action.Parameters.Count > 0 && action.Parameters[0].Variable == name) || WritesVariable(action.Children, name))
-                    return true;
-            }
-
-            return false;
         }
 
         private void Reject(AauBindingFailure reason, string detail)
@@ -326,7 +322,9 @@ internal static partial class AauTriggerInterpreter
 
     private sealed class Frame(AauBoundTrigger bound, AauInvocation invocation)
     {
-        private readonly AauValue[] _locals = new AauValue[bound.Trigger.Locals.Count];
+        private readonly AauValue[] _locals = bound.Trigger.Locals.Count == 0 ? [] : new AauValue[bound.Trigger.Locals.Count];
+        private AauValue[][] _arguments = [];
+        private int _depth;
 
         internal void Run()
         {
@@ -379,7 +377,7 @@ internal static partial class AauTriggerInterpreter
 
         private void Assign(string variable, AauValue assigned)
         {
-            if (bound.Globals.ContainsKey(variable))
+            if (bound.Globals.Count != 0 && bound.Globals.ContainsKey(variable))
                 bound.Globals[variable] = assigned;
             else if (assigned.Type != AauValueKind.Invalid)
                 _locals[bound.LocalSlots[variable]] = assigned;
@@ -394,7 +392,7 @@ internal static partial class AauTriggerInterpreter
                 case AauStructuralExpression.Constant:
                     return expression.Constant;
                 case AauStructuralExpression.Variable:
-                    return bound.Globals.TryGetValue(expression.Variable, out AauValue global) ? global : _locals[bound.LocalSlots[expression.Variable]];
+                    return bound.Globals.Count != 0 && bound.Globals.TryGetValue(expression.Variable, out AauValue global) ? global : _locals[bound.LocalSlots[expression.Variable]];
                 case AauStructuralExpression.NamedConstant:
                     return AauOperationCatalog.NamedConstant(expression.Type, expression.Selector);
             }
@@ -424,12 +422,20 @@ internal static partial class AauTriggerInterpreter
             if (expressions.Count == 0)
                 return [];
 
-            var operands = new AauValue[expressions.Count];
+            if (_depth == _arguments.Length)
+                Array.Resize(ref _arguments, Math.Max(2, _depth * 2));
+
+            AauValue[] operands = _arguments[_depth];
+
+            if (operands is null || operands.Length != expressions.Count)
+                _arguments[_depth] = operands = new AauValue[expressions.Count];
 
             for (var index = 0; index < operands.Length; index++)
             {
                 AauExpression expression = expressions[index];
+                _depth++;
                 AauValue result = Evaluate(expression);
+                _depth--;
 
                 if (result.Type == AauValueKind.Invalid)
                     return null;

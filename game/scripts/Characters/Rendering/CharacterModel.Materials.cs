@@ -60,6 +60,7 @@ internal static partial class CharacterModel
     private readonly record struct MaterialOptions(bool Toon, XxOutline? Outline, Transform3D GlossFrame, CharacterDrawPass DrawPass)
     {
         internal bool Track { get; init; } = true;
+        internal ShaderMaterial? RefreshTarget { get; init; }
     }
 
     internal readonly record struct EmbeddedTexture(string Name, Vector256<byte> Digest, bool NormalizeDds)
@@ -191,8 +192,6 @@ internal static partial class CharacterModel
 
         private const string UnusedBitmapAlpha = "unused_bitmap_alpha";
         private static readonly string[] MoleNames = ["hokuroLU", "hokuroRU", "hokuroLS", "hokuroRS"];
-        private static readonly string[] HairUniforms = ["hair_mask", "sharp_hair_mask", "use_sharp_hair_mask", "card_tint", "two_sided"];
-        private static readonly string[] DecalUniforms = ["decal", "tint"];
         private static readonly int[] SockRampSlots = [0, 1, 3, 2, 4];
 
         internal static readonly int[] PaletteOffsets = [OriginalCardFields.SkinColor, OriginalCardFields.HairColor, OriginalCardFields.GlassesColor, OriginalCardFields.EyebrowColor, OriginalCardFields.LeftEyeColor, OriginalCardFields.RightEyeColor];
@@ -324,6 +323,7 @@ internal static partial class CharacterModel
 
         internal CharacterMosaicAnimation? MosaicAnimation { get; init; }
 
+        internal bool TrackPalette { get; init; }
         internal bool KeepHiddenMeshes { get; init; }
 
         internal bool KeepMouthLiquid { get; init; }
@@ -567,7 +567,7 @@ internal static partial class CharacterModel
                 ShaderMaterial detail = BodyDetailMaterial(native, textures, surface, detailTextureName, selectedDetailTint, hair);
                 CharacterStencil.ApplyCharacterPass(detail, stencil, drawPass);
 
-                if (track)
+                if (track && TrackPalette)
                 {
                     XxSurface properties = surface with
                     {
@@ -579,13 +579,7 @@ internal static partial class CharacterModel
                     {
                         string name = hair ? _bodyHairTexture : _bodyDetailTexture;
                         Color detailTint = hair ? _bodyHairTint : new Color(1, 1, 1, _bodyDetailOpacity);
-                        using ShaderMaterial fresh = BodyDetailMaterial(native, textures, properties, name, detailTint, hair);
-
-                        foreach (string uniform in hair ? HairUniforms : DecalUniforms)
-                        {
-                            using StringName parameter = uniform;
-                            detail.SetShaderParameter(parameter, fresh.GetShaderParameter(parameter));
-                        }
+                        BodyDetailMaterial(native, textures, properties, name, detailTint, hair, detail);
 
                         OrderedCharacterMesh.InvalidatePasses();
                     });
@@ -724,11 +718,13 @@ internal static partial class CharacterModel
                 A = native.Color.A * garmentOpacity
             };
 
-            Material material = layered ?? (toon && part != "kutibil" && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver || native.ToonRamp is { Length: > 0 }) ? ToonMaterial(native, texture, tint, tights ? Palette.Tights : layer.Palette, garment, surface, textureCutoff, pattern, textures, glossFrame, track) : UnlitMaterial());
+            ShaderMaterial? refreshTarget = native.SecondaryLayer is null ? options.RefreshTarget : null;
+            Material material = layered ?? (toon && part != "kutibil" && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver || native.ToonRamp is { Length: > 0 }) ? ToonMaterial(native, texture, tint, tights ? Palette.Tights : layer.Palette, garment, surface, textureCutoff, pattern, textures, glossFrame, track, refreshTarget) : UnlitMaterial());
 
-            CharacterStencil.ApplyCharacterPass(material, stencil, drawPass);
+            if (refreshTarget is null)
+                CharacterStencil.ApplyCharacterPass(material, stencil, drawPass);
 
-            if (StageLighting && material is ShaderMaterial stageMaterial)
+            if (refreshTarget is null && StageLighting && material is ShaderMaterial stageMaterial)
                 stageMaterial.SetShaderParameter("poser_response", PoserResponse(part, layer.Palette, garment));
 
             if (outline is { } edge && native.Color.A == 1f && (edge.Rate > 0 || edge.Limits.X > 0))
@@ -850,6 +846,14 @@ internal static partial class CharacterModel
                 bool sharp = part is "meL" or "meR" or "mehi" or "meref" || (GarmentPart)garment == GarmentPart.Socks;
                 Color color = part == "kutibil" ? new Color(1, 1, 1, _lipOpacity) : albedo;
 
+                if (refreshTarget is not null)
+                {
+                    refreshTarget.SetShaderParameter(sharp ? "sharp_decal" : "decal", texture is null ? default(Variant) : texture);
+                    refreshTarget.SetShaderParameter("tint", new Vector4(color.R, color.G, color.B, color.A));
+
+                    return refreshTarget;
+                }
+
                 return OrderedUnlitMaterial(native.Name, texture, color, new UnlitOptions(mode, sharp, surface.TwoSided, cutoff));
             }
         }
@@ -926,19 +930,30 @@ internal static partial class CharacterModel
 
         private void RefreshMaterial(Material currentMaterial, XxMaterial native, MaterialSource source, MaterialOptions options)
         {
-            using Material updated = Material(native, source, options with
+            Material updated = Material(native, source, options with
             {
-                Track = false
+                Track = false,
+                RefreshTarget = currentMaterial as ShaderMaterial
             });
 
-            if (currentMaterial is ShaderMaterial shader && updated is ShaderMaterial replacement)
-                foreach (StringName parameter in GarmentShaderParameters)
-                    shader.SetShaderParameter(parameter, replacement.GetShaderParameter(parameter));
+            if (ReferenceEquals(updated, currentMaterial))
+            {
+                OrderedCharacterMesh.InvalidatePasses();
 
-            OrderedCharacterMesh.SetOutline(currentMaterial, OrderedCharacterMesh.Outline(updated));
+                return;
+            }
+
+            using (updated)
+            {
+                if (currentMaterial is ShaderMaterial shader && updated is ShaderMaterial replacement)
+                    foreach (StringName parameter in GarmentShaderParameters)
+                        shader.SetShaderParameter(parameter, replacement.GetShaderParameter(parameter));
+
+                OrderedCharacterMesh.SetOutline(currentMaterial, OrderedCharacterMesh.Outline(updated));
+            }
         }
 
-        private ShaderMaterial BodyDetailMaterial(XxMaterial native, Dictionary<string, byte[]> textures, XxSurface surface, string name, Color tint, bool hair)
+        private ShaderMaterial BodyDetailMaterial(XxMaterial native, Dictionary<string, byte[]> textures, XxSurface surface, string name, Color tint, bool hair, ShaderMaterial? existing = null)
         {
             ImageTexture? texture = ArchiveTexture(MakerTextures, name, Palette.None, Colors.White);
 
@@ -952,17 +967,16 @@ internal static partial class CharacterModel
 
             if (hair)
             {
-                var material = new ShaderMaterial
-                {
-                    ResourceName = native.Name,
-                    Shader = GD.Load<Shader>("res://game/shaders/characters/character_body_hair.gdshader")
-                };
+                ShaderMaterial material = existing ??
+                    new ShaderMaterial
+                    {
+                        ResourceName = native.Name,
+                        Shader = GD.Load<Shader>("res://game/shaders/characters/character_body_hair.gdshader")
+                    };
 
-                if (texture is not null)
-                {
-                    material.SetShaderParameter("hair_mask", texture);
-                    material.SetShaderParameter("sharp_hair_mask", texture);
-                }
+                using Variant hairMask = texture is null ? default(Variant) : texture;
+                material.SetShaderParameter("hair_mask", hairMask);
+                material.SetShaderParameter("sharp_hair_mask", hairMask);
 
                 material.SetShaderParameter("use_sharp_hair_mask", (surface.Flags & 0x02) != 0);
                 var cardTint = new Vector4(tint.R, tint.G, tint.B, tint.A);
@@ -991,6 +1005,15 @@ internal static partial class CharacterModel
                 {
                     A = 1
                 };
+            }
+
+            if (existing is not null)
+            {
+                Color decalTint = texture is null ? Colors.Transparent : tint;
+                existing.SetShaderParameter("decal", texture is null ? default(Variant) : texture);
+                existing.SetShaderParameter("tint", new Vector4(decalTint.R, decalTint.G, decalTint.B, decalTint.A));
+
+                return existing;
             }
 
             return OrderedUnlitMaterial(native.Name, texture, texture is null ? Colors.Transparent : tint, new UnlitOptions(UnlitDrawMode.Alpha, false, surface.TwoSided, 0f));
@@ -1058,7 +1081,7 @@ internal static partial class CharacterModel
             return textures.TryGetValue(name, out byte[]? embedded) ? Decode(name, embedded) : null;
         }
 
-        private ShaderMaterial ToonMaterial(XxMaterial native, ImageTexture? texture, Color tint, Palette palette, int garment, XxSurface surface, float cutoff, Pattern? pattern, Dictionary<string, byte[]> textures, Transform3D glossFrame, bool applyGloss)
+        private ShaderMaterial ToonMaterial(XxMaterial native, ImageTexture? texture, Color tint, Palette palette, int garment, XxSurface surface, float cutoff, Pattern? pattern, Dictionary<string, byte[]> textures, Transform3D glossFrame, bool applyGloss, ShaderMaterial? refreshTarget)
         {
             string shaderPath = (surface.Flags & SurfaceBlendMask) switch
             {
@@ -1070,11 +1093,12 @@ internal static partial class CharacterModel
                 _ => CharacterLighting.ToonShader
             };
 
-            var material = new ShaderMaterial
-            {
-                ResourceName = native.Name,
-                Shader = GD.Load<Shader>(shaderPath)
-            };
+            ShaderMaterial material = refreshTarget ??
+                new ShaderMaterial
+                {
+                    ResourceName = native.Name,
+                    Shader = GD.Load<Shader>(shaderPath)
+                };
 
             if (shaderPath != CharacterLighting.ToonShader)
                 material.SetShaderParameter("opacity", garment >= 0 ? native.Color.A * tint.A : native.Color.A);
@@ -1122,8 +1146,8 @@ internal static partial class CharacterModel
             if (ramp is null && native.ToonRamp is { Length: > 0 } authoredRamp)
                 ramp = ModelTexture(authoredRamp, textures);
 
-            if (ramp is not null)
-                material.SetShaderParameter("toon_ramp", ramp);
+            if (ramp is not null || refreshTarget is not null)
+                material.SetShaderParameter("toon_ramp", ramp is null ? default(Variant) : ramp);
 
             StringName baseColorParameter = "base_color";
             Color baseColor = tint == Colors.White && texture is null ? native.Color : tint;
@@ -1131,13 +1155,19 @@ internal static partial class CharacterModel
             material.SetShaderParameter(baseColorParameter, baseColorRgb);
             bool sharpDecal = pattern is not null || (GarmentPart)garment == GarmentPart.Socks;
 
-            if (texture is not null)
-            {
-                StringName decalParameter = sharpDecal ? "sharp_decal" : "decal";
-                material.SetShaderParameter(decalParameter, texture);
-            }
+            if (texture is not null || refreshTarget is not null)
+                material.SetShaderParameter(sharpDecal ? "sharp_decal" : "decal", texture is null ? default(Variant) : texture);
 
             material.SetShaderParameter("use_sharp_decal", sharpDecal);
+
+            if (refreshTarget is not null)
+            {
+                material.SetShaderParameter(sharpDecal ? "decal" : "sharp_decal", default);
+                material.SetShaderParameter("alpha_cutoff", cutoff);
+
+                return material;
+            }
+
             StringName diffuseParameter = "diffuse";
             Variant diffuseRgb = Rgb(native.Color);
             material.SetShaderParameter(diffuseParameter, diffuseRgb);
@@ -1624,15 +1654,8 @@ internal static partial class CharacterModel
                 if (file is not null)
                     return file;
 
-                ArchiveMember resolved = overrides.ResolveArchive(pack, name);
-
-                if (!resolved.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase) || !resolved.Member.Equals(name, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (resolved.Pack.Length != 0 && resolved.Member.Length != 0)
-                        Assets.Instance.ReportMissingAsset(resolved.Member, resolved.Pack);
-
+                if (ReportedMissingRedirect(overrides, pack, name))
                     return null;
-                }
 
                 textureBytes = null;
             }
@@ -1819,7 +1842,7 @@ internal static partial class CharacterModel
 
         private ImageTexture? Decode(string name, byte[] textureBytes)
         {
-            var key = EmbeddedTexture.Identify(name, textureBytes, false);
+            EmbeddedTexture key = PredecodedTextures?.Identity(name, textureBytes) ?? EmbeddedTexture.Identify(name, textureBytes, false);
 
             if (key.Find() is { } shared)
                 return shared;
@@ -1958,10 +1981,11 @@ internal static partial class CharacterModel
             // The same detail/coverage bytes recur across large atlases. Evaluate the
             // exact native palette equation once for each byte pair, not for every pixel.
             byte[] lookup = PaletteLookup(palette, color, shadow);
+            int alphaStride = lookup.Length == AlphaLookupStride ? 0 : AlphaLookupStride;
 
             for (var pixelByteOffset = 0; pixelByteOffset < pixels.Length; pixelByteOffset += RgbaBytes)
             {
-                int alpha = pixels[pixelByteOffset + 3] * 768;
+                int alpha = pixels[pixelByteOffset + 3] * alphaStride;
                 pixels[pixelByteOffset] = lookup[alpha + pixels[pixelByteOffset] * 3];
                 pixels[pixelByteOffset + 1] = lookup[alpha + pixels[pixelByteOffset + 1] * 3 + 1];
                 pixels[pixelByteOffset + 2] = lookup[alpha + pixels[pixelByteOffset + 2] * 3 + 2];
@@ -1980,9 +2004,10 @@ internal static partial class CharacterModel
             if (PaletteLookups.TryGetValue(paletteCacheKey, out byte[]? cached))
                 return cached;
 
-            var channelLookup = new byte[ByteValues * ByteValues * RgbChannels];
+            int rows = palette is Palette.Iris or Palette.Ramp ? 1 : ByteValues;
+            var channelLookup = new byte[rows * AlphaLookupStride];
 
-            for (var alpha = 0; alpha < ByteValues; alpha++)
+            for (var alpha = 0; alpha < rows; alpha++)
             {
                 for (var channel = 0; channel < RgbChannels; channel++)
                 {

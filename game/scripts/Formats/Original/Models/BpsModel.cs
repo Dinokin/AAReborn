@@ -259,12 +259,8 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
     private static string ReadName(BinaryReader reader)
     {
         int nameByteCount = Count(reader, 1);
-        byte[] name = Read(reader, nameByteCount);
 
-        for (var i = 0; i < name.Length; i++)
-            name[i] ^= byte.MaxValue;
-
-        return Encoding.Latin1.GetString(name.AsSpan().TrimEnd((byte)0));
+        return BinaryFormat.ReadInvertedName(reader, nameByteCount, Encoding.Latin1);
     }
 }
 

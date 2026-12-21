@@ -232,9 +232,13 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
         long[]? copies = null;
 
-        for (int surface = 0, surfaceCount = source.GetSurfaceCount(); surface < surfaceCount; surface++)
+        int surfaceCount = source.GetSurfaceCount();
+        // Keep Godot's packed vertices, skin and blend shapes intact across split draws.
+        using Array? packed = surfaceCount > 1 ? source._Surfaces : null;
+
+        for (var surface = 0; surface < surfaceCount; surface++)
         {
-            ArrayMesh geometry = DrawGeometry(source, surface);
+            ArrayMesh geometry = packed is null ? source : DrawGeometry(source, packed, surface);
             Material material = source.SurfaceGetMaterial(surface);
             MeshInstance3D color = CreateDraw(geometry);
             MeshInstance3D? outline = Outline(material) is null ? null : CreateDraw(geometry);
@@ -266,11 +270,8 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         SetNotifyTransform(false);
     }
 
-    private static ArrayMesh DrawGeometry(ArrayMesh source, int surface)
+    private static ArrayMesh DrawGeometry(ArrayMesh source, Array packed, int surface)
     {
-        if (source.GetSurfaceCount() == 1)
-            return source;
-
         var geometry = new ArrayMesh
         {
             BlendShapeMode = source.BlendShapeMode
@@ -279,9 +280,15 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         for (int shape = 0, blendShapeCount = source.GetBlendShapeCount(); shape < blendShapeCount; shape++)
             geometry.AddBlendShape(source.GetBlendShapeName(shape));
 
-        using Array arrays = source.SurfaceGetArrays(surface);
-        Mesh.ArrayFormat skinFormat = source.SurfaceGetFormat(surface) & (Mesh.ArrayFormat.FlagUse8BoneWeights | Mesh.ArrayFormat.FlagUseDynamicUpdate);
-        geometry.AddSurfaceFromArrays(source.SurfaceGetPrimitiveType(surface), arrays, source.SurfaceGetBlendShapeArrays(surface), flags: skinFormat);
+        using Variant entry = packed[surface];
+
+        using var single = new Array
+        {
+            entry
+        };
+
+        geometry._Surfaces = single;
+        geometry.SurfaceSetMaterial(0, null);
 
         return geometry;
     }

@@ -18,7 +18,7 @@ internal sealed partial class NpcPlanner
 
     // These 57E960 flags are shared by every recipient/about column. Keep their
     // conditions separate from execution eligibility and the shipped coefficients.
-    private void EmitOrdinarySharedRecipientFlags(SortedSet<int> coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, RecipientAffection affection)
+    private void EmitOrdinarySharedRecipientFlags(CoefficientRows coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, RecipientAffection affection)
     {
         ((int actorSeat, _), CampusPeriod period, ClassData details, CampusSocialState social) = inputs;
         (int actionId, NpcCandidate evaluatedCandidate, int? listener, _) = evaluation;

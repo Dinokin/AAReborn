@@ -159,6 +159,7 @@ public partial class WardrobeScreen
     private void BuildColors()
     {
         const int spacing = 63;
+        var swatches = new StyleBoxFlat?[Parts.Length];
         int mask = _catalog.Find(style => style.Id == CurrentOutfit.Style)?.EditableParts ?? 0;
         var count = 0;
 
@@ -176,6 +177,7 @@ public partial class WardrobeScreen
             color.Text = "";
             Caption(color, title, new Rect2(12, 0, color.Size.X - 102, 52), 16);
             StyleBoxFlat swatch = Box(PartColor(part), 6, Edge);
+            swatches[part] = swatch;
             color.MouseFilter = MouseFilterEnum.Pass;
 
             var sample = new Panel
@@ -198,12 +200,28 @@ public partial class WardrobeScreen
 
         void Reset()
         {
-            CurrentOutfit = CurrentOutfit.ResetPalette(palette!.Value);
+            WardrobeOutfit previous = CurrentOutfit;
+            WardrobeOutfit resetOutfit = previous.ResetPalette(palette!.Value);
+            CurrentOutfit = resetOutfit;
 
             for (var part = 0; part < Parts.Length; part++)
+            {
+                bool pattern = part switch
+                {
+                    (int)GarmentPart.Skirt => previous.SkirtPattern != resetOutfit.SkirtPattern,
+                    (int)GarmentPart.Underwear => previous.UnderwearPattern != resetOutfit.UnderwearPattern,
+                    _ => false
+                };
+
+                if (!pattern && previous.Palette[part] == resetOutfit.Palette[part])
+                    continue;
+
                 _preview.OutfitPartChanged(part);
 
-            RefreshPage();
+                if (swatches[part] is { } swatch)
+                    swatch.BgColor = PartColor(part);
+            }
+
             SelectionChanged?.Invoke();
         }
     }

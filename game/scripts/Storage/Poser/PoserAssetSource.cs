@@ -1,3 +1,4 @@
+using System.Buffers;
 using AAReborn.AssetLoading;
 using AAReborn.Poser;
 using AAReborn.Storage.Installation;
@@ -73,29 +74,72 @@ internal sealed class PoserAssetSource : IDisposable
                 return bytes;
             }
 
-            using var buffer = new MemoryStream();
-            input.CopyTo(buffer);
-
-            return buffer.ToArray();
+            return ReadUnseekable(input);
         }
 
         return _installationPath is null ? File.ReadAllBytes(Reference) : _installation!.ReadAllBytes(_installationPath);
     }
 
-    internal byte[]? ReadSibling(string relative)
+    private static byte[] ReadUnseekable(Stream input)
     {
-        if (!Virtual)
+        const int blockSize = 64 * 1024;
+        var blocks = new List<byte[]>();
+        var length = 0;
+
+        try
         {
-            PoserSceneStore.CheckEmbeddedSibling(Reference, relative);
-            string local = Path.Combine(Path.GetDirectoryName(Reference)!, relative);
+            while (true)
+            {
+                byte[] block = ArrayPool<byte>.Shared.Rent(blockSize);
+                blocks.Add(block);
+                int read = input.ReadAtLeast(block.AsSpan(0, blockSize), blockSize, false);
 
-            return File.Exists(local) ? File.ReadAllBytes(local) : null;
+                if (read > Array.MaxLength - length)
+                    throw new InvalidDataException("The document is too large to read.");
+
+                length += read;
+
+                if (read < blockSize)
+                    break;
+            }
+
+            byte[] result = GC.AllocateUninitializedArray<byte>(length);
+            var offset = 0;
+
+            foreach (byte[] block in blocks)
+            {
+                int count = Math.Min(length - offset, blockSize);
+                block.AsSpan(0, count).CopyTo(result.AsSpan(offset));
+                offset += count;
+            }
+
+            return result;
         }
+        finally
+        {
+            foreach (byte[] block in blocks)
+                ArrayPool<byte>.Shared.Return(block);
+        }
+    }
 
-        if (SiblingPath(relative) is not { } path || !_installation!.FileExists(path))
-            return null;
+    internal bool HasSibling(string relative)
+    {
+        if (Virtual)
+            return SiblingPath(relative) is { } path && _installation!.FileExists(path);
 
-        return _installation.ReadAllBytes(path);
+        PoserSceneStore.CheckEmbeddedSibling(Reference, relative);
+
+        return File.Exists(Path.Combine(Path.GetDirectoryName(Reference)!, relative));
+    }
+
+    internal Stream OpenSibling(string relative)
+    {
+        if (Virtual)
+            return _installation!.OpenRead(SiblingPath(relative) ?? throw new FileNotFoundException(relative));
+
+        PoserSceneStore.CheckEmbeddedSibling(Reference, relative);
+
+        return File.OpenRead(Path.Combine(Path.GetDirectoryName(Reference)!, relative));
     }
 
     internal string ResolveGlbDependency(string relative)

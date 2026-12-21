@@ -8,12 +8,14 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
 using Godot;
+using Environment = System.Environment;
 
 namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
     private const int MaxPreparedActions = 3;
+    private const int MissingVoiceRetryMilliseconds = 1000;
     private const int VoicePreClimaxPhase = 0;
     private const int VoiceClimaxPhase = 1;
     private const int VoiceRecoveryStartPhase = 3;
@@ -313,6 +315,10 @@ public partial class EncounterScreen
 
     private void StopEncounterVoice(EncounterSpeaker speaker)
     {
+        if (speaker.Stopped)
+            return;
+
+        speaker.Stopped = true;
         speaker.Player.Stop();
         _subtitles.Clear(speaker.Player);
     }
@@ -365,13 +371,13 @@ public partial class EncounterScreen
         AudioStream? stream = replay ? speaker.Player.Stream : prepared?.Stream;
 
         // Unvoiced personalities can request the same breathing clip on every frame.
-        if (stream is null && speaker.MissingClips?.Contains(voiceEntry.Stem) != true)
+        if (stream is null && !speaker.IsMissing(voiceEntry.Stem))
         {
             using var assetContext = new Assets.CharacterAssetContext(speaker.Member);
             stream = CharacterVoice.LoadLine(Assets.Instance, speaker.Member.Personality, "_" + voiceEntry.Stem);
 
-            if (stream is null && speaker.Member.Gender == MaleVoiceGender)
-                (speaker.MissingClips ??= []).Add(voiceEntry.Stem);
+            if (stream is null)
+                speaker.RememberMissing(voiceEntry.Stem);
         }
 
         if (stream is null)
@@ -401,6 +407,7 @@ public partial class EncounterScreen
         AudioStreamPlayer player = speaker.Player;
         player.PitchScale = CharacterVoice.PitchScale(speaker.Member);
         ApplyEncounterVoiceVolume(speaker);
+        speaker.Stopped = false;
         speaker.Player.Play();
 
         if (voiceEntry.Kind is (int)EncounterVoiceKind.Insertion or (int)EncounterVoiceKind.Action)
@@ -434,7 +441,7 @@ public partial class EncounterScreen
             if (speaker.Actions.Count == MaxPreparedActions)
                 break;
 
-            if (candidate.Stem == speaker.Current?.Stem || speaker.Actions.ContainsKey(candidate.Stem) || speaker.MissingClips?.Contains(candidate.Stem) == true)
+            if (candidate.Stem == speaker.Current?.Stem || speaker.Actions.ContainsKey(candidate.Stem) || speaker.IsMissing(candidate.Stem))
                 continue;
 
             if (CharacterVoice.ResolveLine(Assets.Instance, speaker.Member.Personality, "_" + candidate.Stem) is not { } resource)
@@ -539,10 +546,26 @@ public partial class EncounterScreen
         internal readonly AudioStreamPlayer Player = player;
         internal readonly Queue<QueuedEncounterVoice> Queued = [];
         internal EncounterVoiceTable.Entry? Current;
-        internal HashSet<string>? MissingClips;
+
         internal VoiceMouth? Mouth;
+        internal bool Stopped;
         internal bool UsesPreClimaxVariantTiming;
         internal string VoiceName = "";
+        private Dictionary<string, long>? _missingClips;
+        private int _missingGeneration;
+
+        internal bool IsMissing(string stem) => _missingGeneration == Assets.Instance.ClassCacheGeneration && _missingClips is not null && _missingClips.TryGetValue(stem, out long retryAt) && Environment.TickCount64 < retryAt;
+
+        internal void RememberMissing(string stem)
+        {
+            if (_missingGeneration != Assets.Instance.ClassCacheGeneration)
+            {
+                _missingClips?.Clear();
+                _missingGeneration = Assets.Instance.ClassCacheGeneration;
+            }
+
+            (_missingClips ??= [])[stem] = Environment.TickCount64 + MissingVoiceRetryMilliseconds;
+        }
     }
 
     private readonly record struct QueuedEncounterVoice(EncounterVoiceTable.Entry Entry, QueuedDialogueVoice? Preparation);

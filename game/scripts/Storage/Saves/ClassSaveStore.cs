@@ -71,9 +71,7 @@ internal static class ClassSaveStore
                     if (!_catalog.TryGetValue(path, out CatalogEntry? entry) || !digest.SequenceEqual(entry.Digest))
                     {
                         ClassSave record = ClassSaveFile.Read(bytes, Path.GetFileNameWithoutExtension(path), savedAt);
-                        ClassData details = record.SavedClass;
-                        int girls = details.Roster.Values.Count(static member => member.Gender == 1);
-                        entry = new CatalogEntry(digest.ToArray(), new ClassSaveSummary(record.Id, savedAt, record.PlaytimeMs, details.University, details.Year, details.ClassNumber, details.Roster.Count - girls, girls));
+                        entry = Summarize(record, digest.ToArray());
                     }
                     else if (entry.Summary.SavedAt != savedAt)
                     {
@@ -98,6 +96,14 @@ internal static class ClassSaveStore
 
             return records;
         }
+    }
+
+    private static CatalogEntry Summarize(ClassSave record, byte[] digest)
+    {
+        ClassData details = record.SavedClass;
+        int girls = details.Roster.Values.Count(static member => member.Gender == 1);
+
+        return new CatalogEntry(digest, new ClassSaveSummary(record.Id, record.SavedAt, record.PlaytimeMs, details.University, details.Year, details.ClassNumber, details.Roster.Count - girls, girls));
     }
 
     internal static ClassSave? Read(string id)
@@ -134,7 +140,7 @@ internal static class ClassSaveStore
         }
     }
 
-    internal static Task<Publication> WriteAsync(string id, byte[] snapshot, SaveExpectation expected, bool overwrite)
+    internal static Task<Publication> WriteAsync(string id, ReadOnlyMemory<byte> snapshot, SaveExpectation expected, bool overwrite)
     {
         if (!ValidName(id))
             return Task.FromResult(new Publication(Error.InvalidData));
@@ -153,7 +159,7 @@ internal static class ClassSaveStore
 
                 if (files.FileExists(path))
                 {
-                    if (ReadPath(files, path, id) is null)
+                    if (!ValidExisting(files, path, id))
                         return new Publication(Error.FileCorrupt);
 
                     if (!overwrite)
@@ -170,10 +176,13 @@ internal static class ClassSaveStore
             }
 
             NativeClassState state;
+            CatalogEntry published;
 
             try
             {
-                state = ClassSaveFile.Validate(snapshot, expected);
+                ClassSave verified = ClassSaveFile.Validate(snapshot, expected, Path.GetFileNameWithoutExtension(path));
+                state = verified.SavedClass.NativeState!;
+                published = Summarize(verified, SHA256.HashData(snapshot.Span));
             }
             catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
             {
@@ -185,8 +194,13 @@ internal static class ClassSaveStore
             try
             {
                 files.CreateDirectory(Path.GetDirectoryName(path)!);
-                files.WriteNewFile(pending, snapshot);
+                files.WriteNewFile(pending, snapshot.Span);
                 files.MoveFile(pending, path, overwrite);
+
+                lock (CatalogGate)
+                {
+                    _catalog[path] = published;
+                }
 
                 return new Publication(Error.Ok, state);
             }
@@ -238,6 +252,38 @@ internal static class ClassSaveStore
     internal static bool ValidName(string id)
     {
         return id.Length > 0 && id is not ("." or "..") && id.AsSpan().IndexOfAny("/\\:*?\"<>|") < 0 && id.All(character => !char.IsControl(character));
+    }
+
+    private static bool ValidExisting(IInstallationFiles files, string path, string id)
+    {
+        CatalogEntry? known;
+
+        lock (CatalogGate)
+        {
+            known = _catalog.GetValueOrDefault(path);
+        }
+
+        if (known is null)
+            return ReadPath(files, path, id) is not null;
+
+        try
+        {
+            if (files.IsLink(path))
+                return false;
+
+            using FileStream stream = files.OpenRead(path);
+            Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+            SHA256.HashData(stream, digest);
+
+            if (digest.SequenceEqual(known.Digest))
+                return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+        {
+            return false;
+        }
+
+        return ReadPath(files, path, id) is not null;
     }
 
     private static ClassSave? ReadPath(IInstallationFiles files, string path, string id)

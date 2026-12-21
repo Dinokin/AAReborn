@@ -207,6 +207,11 @@ internal partial class HardlinkerScreen : ColorRect
             button.AddThemeColorOverride($"icon_{state}_color", ink);
         }
 
+        return AddFeedback(button, fill, 1.25f, 1.05f);
+    }
+
+    internal static ColorRect AddFeedback(Button button, ShaderMaterial fill, float highlight, float scale)
+    {
         var art = new ColorRect
         {
             Material = fill,
@@ -229,9 +234,11 @@ internal partial class HardlinkerScreen : ColorRect
         void Refresh()
         {
             bool highlighted = !button.Disabled && (button.IsHovered() || button.HasFocus());
-            float brightness = button.IsPressed() ? .8f : highlighted ? 1.25f : 1;
+            float brightness = button.IsPressed() ? .8f : highlighted ? highlight : 1;
             art.Modulate = new Color(brightness, brightness, brightness);
-            art.Scale = highlighted ? Vector2.One * 1.05f : Vector2.One;
+
+            if (scale != 1)
+                art.Scale = highlighted ? Vector2.One * scale : Vector2.One;
         }
     }
 

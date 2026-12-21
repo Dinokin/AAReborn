@@ -753,12 +753,11 @@ public partial class PoserScreen
             }
         }
 
-        if (nearestMesh is not null)
-            foreach (SceneEntry entry in _byId.Values)
-            {
-                if (entry.Visual == nearestMesh || entry.Visual?.IsAncestorOf(nearestMesh) == true)
-                    return entry;
-            }
+        for (Node? ancestor = nearestMesh; ancestor is not null; ancestor = ancestor.GetParent())
+        {
+            if (_visualOwners.TryGetValue(ancestor, out SceneEntry? owner))
+                return owner;
+        }
 
         return marker;
     }

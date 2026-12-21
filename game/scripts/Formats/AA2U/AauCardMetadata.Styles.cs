@@ -307,6 +307,17 @@ internal sealed record AauCardStyle(string Name)
     internal int End { get; init; }
     internal int PackedStart { get; init; } = -1;
 
+    internal byte[] ProjectAppearance(byte[] card)
+    {
+        if (NativeData.Length == 0)
+            return card;
+
+        byte[] projection = RosterCard.CompactPlanningCard(card, -1);
+        ProjectFields(projection.AsSpan(RosterCard.CompactPreview.Length));
+
+        return projection;
+    }
+
     internal byte[] ProjectNative(byte[] card)
     {
         if (NativeData.Length == 0)

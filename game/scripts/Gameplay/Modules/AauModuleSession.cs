@@ -52,6 +52,7 @@ internal sealed partial class AauModuleSession
     private readonly Dictionary<string, AauStoredValue> _classStorage;
     private readonly AauModuleCompatibility _compatibility;
     private readonly string _dataDirectory;
+    private readonly Dictionary<AauEventId, Subscription[]> _dispatchSnapshots = [];
     private readonly GameSession _game;
     private readonly Dictionary<string, AauModule?> _looseModules = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<int> _memberOrder = [];
@@ -284,6 +285,7 @@ internal sealed partial class AauModuleSession
                 _subscriptions.Add(eventId, listeners = []);
 
             listeners.Add(subscription);
+            _dispatchSnapshots.Remove(eventId);
         }
     }
 
@@ -336,8 +338,11 @@ internal sealed partial class AauModuleSession
         _members.Remove(seat);
         _memberOrder.Remove(seat);
 
-        foreach (List<Subscription> listeners in _subscriptions.Values)
-            listeners.RemoveAll(subscription => subscription.Member == state);
+        foreach ((AauEventId eventId, List<Subscription> listeners) in _subscriptions)
+        {
+            if (listeners.RemoveAll(subscription => subscription.Member == state) != 0)
+                _dispatchSnapshots.Remove(eventId);
+        }
 
         _highDetailAppearance.RemoveAll(WasRenderedMember);
 
@@ -358,7 +363,10 @@ internal sealed partial class AauModuleSession
 
         try
         {
-            foreach (Subscription subscription in subscribers.ToArray())
+            if (!_dispatchSnapshots.TryGetValue(signal.Id, out Subscription[]? snapshot))
+                _dispatchSnapshots.Add(signal.Id, snapshot = subscribers.ToArray());
+
+            foreach (Subscription subscription in snapshot)
             {
                 if (IsClosed || subscription.Attachment.Faulted || _members.GetValueOrDefault(subscription.Seat) != subscription.Member)
                     continue;
@@ -432,6 +440,7 @@ internal sealed partial class AauModuleSession
         CloseWorld();
         _members.Clear();
         _memberOrder.Clear();
+        _dispatchSnapshots.Clear();
         _subscriptions.Clear();
         _restoring.Clear();
         _openingRoster.Clear();

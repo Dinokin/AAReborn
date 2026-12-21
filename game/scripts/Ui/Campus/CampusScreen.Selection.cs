@@ -46,17 +46,27 @@ public partial class CampusScreen
 
         // 4EB0C0 keeps the roster order and skips classmates asleep at their desks.
         return _details.Roster.Keys.Where(IsRoomClassmate).ToArray();
-
-        bool IsRoomClassmate(int seat) => seat != _details.PlayerSeat && _autonomy?.IsLunchWithdrawn(seat) != true && _world.Location(seat) is { } location && location.Room == _currentRoom && _population.IsVisibleClassmate(seat);
     }
+
+    private bool IsRoomClassmate(int seat) => seat != _details.PlayerSeat && _autonomy?.IsLunchWithdrawn(seat) != true && _world.Location(seat) is { } location && location.Room == _currentRoom && _population.IsVisibleClassmate(seat);
 
     private int? SelectedRoomClassmate()
     {
         if (_selectedRoomSeat is { } seat && _world.Location(seat) is { } location && !CampusRoomId.IsPrivateRoom(location.Room))
             return seat;
 
-        int[] candidates = RoomClassmates();
-        _selectedRoomSeat = candidates.Length == 0 ? null : candidates[0];
+        _selectedRoomSeat = null;
+
+        if (!CampusRoomId.IsPrivateRoom(_currentRoom))
+            foreach (int candidate in _details.Roster.Keys)
+            {
+                if (IsRoomClassmate(candidate))
+                {
+                    _selectedRoomSeat = candidate;
+
+                    break;
+                }
+            }
 
         return _selectedRoomSeat;
     }

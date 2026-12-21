@@ -92,10 +92,12 @@ internal static class PoserSky
                 }
             }
 
+            float[]? linear = null;
+
             foreach (Image image in layers)
             {
                 if (format != Image.Format.Rgba8 && image.GetFormat() < Image.Format.Rf)
-                    LinearizeFace(image);
+                    LinearizeFace(image, linear ??= GC.AllocateUninitializedArray<float>(checked(faceSize * faceSize * 3)));
 
                 image.Convert(format);
             }
@@ -153,12 +155,12 @@ internal static class PoserSky
         }
     }
 
-    private static void LinearizeFace(Image image)
+    private static void LinearizeFace(Image image, float[] linear)
     {
         // Float cubemaps are sampled linearly. Decode an sRGB face before mixing it with HDR neighbors.
+        image.ClearMipmaps();
         image.Convert(Image.Format.Rgb8);
         byte[] encoded = image.GetData();
-        var linear = new float[encoded.Length];
         Span<float> transfer = stackalloc float[256];
 
         for (var channel = 0; channel < transfer.Length; channel++)

@@ -63,7 +63,7 @@ internal sealed partial class CreatorDocument
 
     internal CreatorPreviewUpdate PreparePreviewUpdate(CreatorPreviewChanges changes)
     {
-        RosterMember member = ToMember();
+        RosterMember member = ToMember(CurrentLook, preview: true);
         byte[] fields = changes.Palette || changes.Shape ? RosterCard.NativeFields(member.NativeCard!)[..RosterCard.NativePortraitLengthOffset].ToArray() : [];
 
         return new CreatorPreviewUpdate(member, changes, fields);

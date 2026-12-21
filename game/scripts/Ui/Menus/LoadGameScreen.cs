@@ -235,15 +235,9 @@ public partial class LoadGameScreen : ClassSetupScreen
             int order;
 
             if (_sortByDate)
-            {
                 order = first.Save.SavedAt.CompareTo(second.Save.SavedAt);
-            }
             else
-            {
-                names![0] = first.Title;
-                names[1] = second.Title;
-                order = _compareNames.Execute(names).AsInt32();
-            }
+                order = CompareNatural(_compareNames, names!, first.Title, second.Title);
 
             if (order == 0)
                 order = string.CompareOrdinal(first.Save.Id, second.Save.Id);

@@ -136,15 +136,11 @@ internal sealed partial class CampusSocialState
             };
 
             ApplyMood((int)EncounterInterruptionRole.Other, otherMoodRow);
-            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
-            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Other]);
-            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Target], roles[(int)EncounterInterruptionRole.Other]);
+            RecordInterruptionContacts(roles);
         }
         else
         {
-            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
-            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Other]);
-            RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Target], roles[(int)EncounterInterruptionRole.Other]);
+            RecordInterruptionContacts(roles);
 
             //43CF30..3E/5882E0: response owner is role2 (+24). Preserve the
             //native roles even though the subsequent Ans voice belongs to1.
@@ -207,9 +203,9 @@ internal sealed partial class CampusSocialState
 
             float[] relationshipRow = table[effectRow];
             int relationshipBlockOffset = block * relationshipWidth;
-            int[] points = relationshipRow.Skip(relationshipBlockOffset).Take(relationshipWidth).Select(relationshipPoint => (int)relationshipPoint).ToArray();
+            Span<int> points = stackalloc int[ReactionRelationshipColumns];
 
-            if (points.Sum() != 0)
+            if (ReadRelationshipPoints(relationshipRow.AsSpan(relationshipBlockOffset, relationshipWidth), points))
             {
                 Actor ownerActor = roles[ownerRole];
                 Actor recipientActor = roles[recipient];
@@ -417,18 +413,7 @@ internal sealed partial class CampusSocialState
         if (scores[ContestPriorityScoreColumn] == top)
             return (int)CampusConversationContestResult.Unresolved;
 
-        int leader = -1;
-
-        for (var column = 0; column < ContestOrdinaryOutcomeCount; column++)
-        {
-            if (scores[column] != top)
-                continue;
-
-            if (leader >= 0)
-                return ContestFallbackResult;
-
-            leader = column;
-        }
+        int leader = UniqueContestLeader(scores, top);
 
         if (leader < 0 || leader == unresolvedLeaderColumn)
             return ContestFallbackResult;
@@ -441,6 +426,13 @@ internal sealed partial class CampusSocialState
         };
 
         bool IsRecentIgnoreRequest(CampusSocialEvent entry) => entry.Class < maximumHistoryClassExclusive && entry.Payload == 1 && (entry.Matches(-1, otherSeat, observer) || entry.Matches(-1, otherSeat, selected));
+    }
+
+    private void RecordInterruptionContacts(Actor[] roles)
+    {
+        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
+        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Other]);
+        RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Target], roles[(int)EncounterInterruptionRole.Other]);
     }
 
     private readonly record struct LoadedInterruptionEffect(float[][]? Rows);

@@ -10,6 +10,8 @@ using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Settings;
 using Godot;
+using Godot.Collections;
+using Array = System.Array;
 
 namespace AAReborn.Characters.Rendering;
 
@@ -86,7 +88,7 @@ internal static partial class CharacterModel
             return;
 
         XxFrame root = Attachment(hair.Model, "AS00_N_kami");
-        Dictionary<string, Transform3D>? pose = CharacterAppearanceMotion.BindHair(Frames(root), hair.Motion)?.Sample(fields[OriginalCardFields.HairAdjust0 + part]);
+        System.Collections.Generic.Dictionary<string, Transform3D>? pose = CharacterAppearanceMotion.BindHair(Frames(root), hair.Motion)?.Sample(fields[OriginalCardFields.HairAdjust0 + part]);
         AddMeshes(model, hair.Model, root, CatalogHeadTransform, CatalogAppearance(member, fields), static name => name.StartsWith("A00_O_kami", StringComparison.Ordinal), pose: pose);
     }
 
@@ -118,7 +120,7 @@ internal static partial class CharacterModel
             byte[]? faceEdit = Assets.Instance.ReadMember(Maker, faceEditName);
             var variableFrames = new HashSet<string>(StringComparer.Ordinal);
             Action<int>? applyBrows = field == "eyebrow" ? CharacterAppearanceMotion.PrepareCatalogBrows(faceMotion, Frames(faceRoot), variableFrames) : null;
-            var frameOrder = new Dictionary<string, int>(StringComparer.Ordinal);
+            var frameOrder = new System.Collections.Generic.Dictionary<string, int>(StringComparer.Ordinal);
 
             if (field is not ("hair" or "glasses" or "face"))
             {
@@ -136,9 +138,9 @@ internal static partial class CharacterModel
                 }
             }
 
-            Dictionary<string, Transform3D> facePose = CharacterAppearanceMotion.ApplyFace(Frames(faceRoot), faceMotion, faceEdit, cardFields, null).Pose;
+            System.Collections.Generic.Dictionary<string, Transform3D> facePose = CharacterAppearanceMotion.ApplyFace(Frames(faceRoot), faceMotion, faceEdit, cardFields, null).Pose;
             var fixedMeshes = new List<MeshInstance3D>();
-            Dictionary<string, Transform3D> anchors = AddMeshes(model, face, faceRoot, CatalogHeadTransform, colors, IsFixedFrame, pose: facePose, created: fixedMeshes);
+            System.Collections.Generic.Dictionary<string, Transform3D> anchors = AddMeshes(model, face, faceRoot, CatalogHeadTransform, colors, IsFixedFrame, pose: facePose, created: fixedMeshes);
 
             var light = new CharacterLighting
             {
@@ -262,7 +264,7 @@ internal static partial class CharacterModel
 
         bool photoPosing = creatorPreview.HasValue;
         bool staged = wardrobeMode == WardrobePreviewMode.Poser;
-        Action<Action<byte[], RosterMember>>? bindShape = creatorPreview?.BindShape;
+        Action<Func<byte[], RosterMember, bool>>? bindShape = creatorPreview?.BindShape;
         bool liveSliders = bindShape is not null;
         List<CreatorModelTargets>? ruleTargets = liveSliders ? new List<CreatorModelTargets>() : null;
 
@@ -286,14 +288,14 @@ internal static partial class CharacterModel
         FormattableString skeletonNameFormat = $"{prefix}_00_{height:D2}_00h.xx";
         string skeletonName = FormattableString.Invariant(skeletonNameFormat);
         XxModel skeleton = prepared?.Skeleton ?? ReadModel(skeletonName, overrides);
-        Dictionary<string, Transform3D>? restPose = null;
+        System.Collections.Generic.Dictionary<string, Transform3D>? restPose = null;
 
-        Dictionary<string, Transform3D> RestPose()
+        System.Collections.Generic.Dictionary<string, Transform3D> RestPose()
         {
             if (restPose is not null)
                 return restPose;
 
-            restPose = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
+            restPose = new System.Collections.Generic.Dictionary<string, Transform3D>(StringComparer.Ordinal);
 
             foreach (XxFrame frame in Frames(skeleton.Root))
                 restPose.TryAdd(frame.Name, frame.Transform);
@@ -324,7 +326,7 @@ internal static partial class CharacterModel
         int editingClip = male ? 1 : editable ? PreviewClip(personality, true) : openingClip;
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip : dialoguePoses is not null ? PreviewClip(personality, conversation: true) : motionPalette is not null ? CreatorReferenceClip : photoPosing ? editorClip : wardrobeMode is WardrobePreviewMode.KeepEditPose or WardrobePreviewMode.Catalog && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
-        Dictionary<string, Transform3D> rig = ReadPreviewRig(initialClip);
+        System.Collections.Generic.Dictionary<string, Transform3D> rig = ReadPreviewRig(initialClip);
 
         var model = new Node3D
         {
@@ -339,10 +341,10 @@ internal static partial class CharacterModel
                 Model = model
             };
 
-        Dictionary<string, Transform3D> ReadPreviewRig(int clip)
+        System.Collections.Generic.Dictionary<string, Transform3D> ReadPreviewRig(int clip)
         {
             byte[]? motion = dialoguePoses ?? poseBytes;
-            Dictionary<string, Transform3D>? pose = encounter != null ? new Dictionary<string, Transform3D>(encounter.Pose, StringComparer.Ordinal) : motion is null ? null : CharacterPose.Read(motion, clip);
+            System.Collections.Generic.Dictionary<string, Transform3D>? pose = encounter != null ? new System.Collections.Generic.Dictionary<string, Transform3D>(encounter.Pose, StringComparer.Ordinal) : motion is null ? null : CharacterPose.Read(motion, clip);
 
             if (cardPose is not null && pose is null)
             {
@@ -353,12 +355,12 @@ internal static partial class CharacterModel
 
             if (!male && figure < FigureCount)
             {
-                Dictionary<string, Transform3D> chestAdjustedPose = pose ??= new Dictionary<string, Transform3D>(StringComparer.Ordinal);
+                System.Collections.Generic.Dictionary<string, Transform3D> chestAdjustedPose = pose ??= new System.Collections.Generic.Dictionary<string, Transform3D>(StringComparer.Ordinal);
                 ApplyChestSize(RestPose(), chestAdjustedPose, figure, chest);
                 ribbons?.Apply(RestPose(), chestAdjustedPose);
             }
 
-            Dictionary<string, Transform3D> frames = FrameTransforms(skeleton.Root, Transform3D.Identity, pose: pose);
+            System.Collections.Generic.Dictionary<string, Transform3D> frames = FrameTransforms(skeleton.Root, Transform3D.Identity, pose: pose);
             ApplyWaist(frames, male, figure, waist);
 
             return frames;
@@ -479,6 +481,7 @@ internal static partial class CharacterModel
                     MosaicAnimation = mosaic,
                     PredecodedTextures = prepared?.Textures,
                     KeepHiddenMeshes = bindShape is not null,
+                    TrackPalette = bindPalette is not null,
                     RuleTargets = ruleTargets,
                     CreatorTextureNames = creatorPreview?.TextureNames,
                     IncludeStrapOn = !male && encounter?.IncludeStrapOn == true,
@@ -634,11 +637,21 @@ internal static partial class CharacterModel
                 colors.RefreshPalette(updatedCardFields, tanChanged);
 
                 if (context.CardFields is not null)
-                    context.CardFields = updatedCardFields.ToArray();
+                    context.CardFields = SnapshotFields(context.CardFields, updatedCardFields);
 
                 if (geometry?.LegChoices is { } choices)
                     foreach (EditableLegs choice in choices.Values)
-                        choice.Colors.RefreshPalette(updatedCardFields, tanChanged);
+                    {
+                        if (ReferenceEquals(choice, geometry.VisibleLegs))
+                        {
+                            choice.Colors.RefreshPalette(updatedCardFields, tanChanged);
+                        }
+                        else
+                        {
+                            choice.PalettePending = true;
+                            choice.TanPending |= tanChanged;
+                        }
+                    }
 
                 foreach (CharacterShadows shadows in model.GetChildren().OfType<CharacterShadows>())
                     shadows.RefreshAppearance();
@@ -651,6 +664,25 @@ internal static partial class CharacterModel
                 throw new InvalidDataException("Character skeleton is missing its head attachment.");
 
             int headAttachmentStart = model.GetChildCount();
+
+            Node3D[] HeadAttachments()
+            {
+                Array<Node> children = model.GetChildren();
+                var attachments = new Node3D[Math.Max(0, children.Count - headAttachmentStart)];
+                var count = 0;
+
+                for (int index = headAttachmentStart; index < children.Count; index++)
+                {
+                    if (children[index] is Node3D attachment)
+                        attachments[count++] = attachment;
+                }
+
+                if (count < attachments.Length)
+                    Array.Resize(ref attachments, count);
+
+                return attachments;
+            }
+
             head = NativeAnimation.FitHead(head, appearance[OriginalCardFields.HeadSize], appearance[OriginalCardFields.HeadLength]);
             FormattableString faceNameFormat = $"{prefix}_10_{faceSlot:D2}_00.xx";
             string faceName = FormattableString.Invariant(faceNameFormat);
@@ -692,7 +724,7 @@ internal static partial class CharacterModel
             }
 
             FaceBuild builtFace = BuildFace(model, face, appearance, cardPose?.Face, faceMeshes);
-            Dictionary<string, Transform3D> faceRig = builtFace.Rig;
+            System.Collections.Generic.Dictionary<string, Transform3D> faceRig = builtFace.Rig;
             CharacterFaceAnimation? activeFaceAnimation = builtFace.Animation;
             CharacterFaceExpression? lastPhotoExpression = null;
             float editorEyes = MaximumOpenness;
@@ -722,7 +754,7 @@ internal static partial class CharacterModel
             if (cardPose != null)
                 faceController?.SelectCardEyes(cardPose.Face);
 
-            var creatorHairParts = new Dictionary<int, CreatorHairPart>();
+            var creatorHairParts = new System.Collections.Generic.Dictionary<int, CreatorHairPart>();
             CreatorHairLayer[][]? creatorHairLayers = liveSliders ? new CreatorHairLayer[HairPartCount][] : null;
 
             for (var hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
@@ -733,7 +765,7 @@ internal static partial class CharacterModel
                     SelectHairLayers(hairPartIndex);
             }
 
-            var creatorGlasses = new Dictionary<byte, List<MeshInstance3D>>();
+            var creatorGlasses = new System.Collections.Generic.Dictionary<byte, List<MeshInstance3D>>();
             CreatorModelTargets? glassesTargets = null;
             SelectGlasses(appearance[OriginalCardFields.Glasses], true);
             member.ModuleVisuals.Bind(model, ApplyModuleFaceVisibility);
@@ -741,17 +773,17 @@ internal static partial class CharacterModel
             if (!Meshes(model).Any())
                 throw new InvalidDataException("No drawable character meshes were found.");
 
-            Dictionary<string, Transform3D>? fittedChestPose = null;
+            System.Collections.Generic.Dictionary<string, Transform3D>? fittedChestPose = null;
             int fittedChestSize = default;
 
-            Dictionary<string, Transform3D>? FittedChest()
+            System.Collections.Generic.Dictionary<string, Transform3D>? FittedChest()
             {
                 if (male || figure >= FigureCount)
                     return null;
 
                 if (fittedChestPose is null || fittedChestSize != chest)
                 {
-                    fittedChestPose ??= new Dictionary<string, Transform3D>(StringComparer.Ordinal);
+                    fittedChestPose ??= new System.Collections.Generic.Dictionary<string, Transform3D>(StringComparer.Ordinal);
                     fittedChestPose.Clear();
                     ApplyChestSize(RestPose(), fittedChestPose, figure, chest);
                     fittedChestSize = chest;
@@ -789,7 +821,7 @@ internal static partial class CharacterModel
 
             if (poseBytes is not null && (photoPosing || fixedPreview))
             {
-                Node3D[] headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
+                Node3D[] headAttachments = HeadAttachments();
                 var playback = new CharacterConversationAnimation.Playback(poseBytes, initialClip, BindConversationPose(), photoPosing ? CharacterConversationAnimation.PlaybackMode.Editor : CharacterConversationAnimation.PlaybackMode.FixedPreview);
                 var animation = CharacterConversationAnimation.Create(model, new CharacterConversationAnimation.PoseRig(bodyRig, headAttachments, rig["a01_J_Neck_03"], physics), playback, faceController);
 
@@ -928,13 +960,13 @@ internal static partial class CharacterModel
 
             if (bindShape is null && (conversationClip.HasValue || encounter is not null) && faceMeshes is not null)
             {
-                playbackAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
+                playbackAttachments = HeadAttachments();
                 originalNeck = rig["a01_J_Neck_03"];
                 BindPlayback(bindFaceAnimation);
             }
             else if (bindShape is null && cardPose is null && wardrobeActions is { } actions && editable)
             {
-                Node3D[] headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
+                Node3D[] headAttachments = HeadAttachments();
 
                 wardrobeActions = actions with
                 {
@@ -966,7 +998,7 @@ internal static partial class CharacterModel
                 byte[] currentShape = appearance.ToArray();
                 var faceTargets = creatorFaceMeshes!.ToDictionary(static faceMesh => faceMesh.Name.ToString());
                 var bodyNames = Frames(bodyModel.Root).Select(frame => frame.Name).ToHashSet(StringComparer.Ordinal);
-                var bodyTargets = new Dictionary<string, MeshInstance3D>(StringComparer.Ordinal);
+                var bodyTargets = new System.Collections.Generic.Dictionary<string, MeshInstance3D>(StringComparer.Ordinal);
 
                 foreach (MeshInstance3D bodyMesh in model.GetNode<EditorOutfitMeshes>(EditorOutfitMeshes.NodeName).GetChildren().OfType<MeshInstance3D>())
                 {
@@ -1016,10 +1048,9 @@ internal static partial class CharacterModel
                         ruleTargets!.Remove(geometry!.BodyRuleTargets!);
                         ruleTargets.Add(geometry!.BodyRuleTargets = CreatorModelTargets.Defer(updated, bodyRig));
 
-                        using var temporary = new Node3D();
-                        AddMeshes(temporary, updated, updated.Root, Transform3D.Identity, colors, bodyTargets.ContainsKey, rig, skinRig: bodyRig, materialSources: bodyTargets, skinRigidFrames: liveSliders);
-                        ReplaceCreatorMeshes(temporary, bodyTargets);
-                        temporary.Free();
+                        var replacements = new List<CreatorReplacement>(bodyTargets.Count);
+                        AddMeshes(model, updated, updated.Root, Transform3D.Identity, colors, bodyTargets.ContainsKey, rig, skinRig: bodyRig, materialSources: bodyTargets, skinRigidFrames: liveSliders, replacements: replacements);
+                        ReplaceCreatorMeshes(replacements);
                     }
 
                     bool proportionsChanged = changes.Waist || changes.ChestSize || (ribbons.HasValue && updatedCardFields[OriginalCardFields.ChestHeight] != currentShape[OriginalCardFields.ChestHeight]);
@@ -1094,8 +1125,13 @@ internal static partial class CharacterModel
                     if (!catalog && !male && figure < FigureCount && changes.ChestFit)
                         FitSprings(updatedCardFields);
 
-                    physics.Refit();
-                    currentShape = updatedCardFields.ToArray();
+                    if (rigChanged || changes.Face || changes.Glasses || changes.ChestFit || changes.BodyDetailSize)
+                        physics.Refit();
+
+                    bool geometryChanged = changes.FaceLayers || changes.Face || changes.Glasses || hairPartsChanged || hairLayersChanged || (!male && (changes.ChestSize || changes.BodyDetailSize));
+                    currentShape = SnapshotFields(currentShape, updatedCardFields);
+
+                    return geometryChanged;
                 });
 
                 void RebuildEditorFace(byte[] cardFields)
@@ -1103,13 +1139,13 @@ internal static partial class CharacterModel
                     using var temporary = new Node3D();
                     var temporaryRig = new CharacterRig(temporary, "FaceRig");
                     XxModel faceModel = ParseModelAsset(faceName, faceFile, overrides);
-                    FaceBuild updatedFace = BuildFace(temporary, faceModel, cardFields, null, null, temporaryRig, faceTargets);
-                    var meshes = temporary.GetChildren().OfType<MeshInstance3D>().ToDictionary(static mesh => mesh.Name, static mesh => mesh.Mesh);
+                    var generated = new List<MeshInstance3D>(faceTargets.Count);
+                    FaceBuild updatedFace = BuildFace(temporary, faceModel, cardFields, null, generated, temporaryRig, faceTargets);
 
-                    foreach (MeshInstance3D mesh in creatorFaceMeshes!)
+                    foreach (MeshInstance3D mesh in generated)
                     {
-                        if (meshes.TryGetValue(mesh.Name, out Mesh? replacement))
-                            mesh.Mesh = replacement;
+                        if (faceTargets.TryGetValue(mesh.Name, out MeshInstance3D? target))
+                            target.Mesh = mesh.Mesh;
                     }
 
                     if (faceRenderRig is not null)
@@ -1131,7 +1167,7 @@ internal static partial class CharacterModel
 
                 void RefreshEditorAttachments()
                 {
-                    Node3D[] attachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
+                    Node3D[] attachments = HeadAttachments();
 
                     if (editorAnimation is not null)
                         editorAnimation.RefreshAttachments(attachments, creatorHeadDelta);
@@ -1162,7 +1198,7 @@ internal static partial class CharacterModel
                             return;
                         }
 
-                        Node3D[] attachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
+                        Node3D[] attachments = HeadAttachments();
                         int headBone = bodyRig.Find("a01_J_Neck_03");
                         var origin = new NativeAnimation.HeadOrigin(rig["a01_J_Neck_03"], bodyRig.Skeleton.Handle, headBone);
                         NativeAnimation.PlaceHead(BindHead(attachments), creatorHeadDelta, rigChanged, origin);
@@ -1463,7 +1499,7 @@ internal static partial class CharacterModel
                     XxFrame glassesFrameRoot = Attachment(glasses, GlassesAnchorName);
                     var meshes = new List<MeshInstance3D>();
                     Func<string, bool> glassesVisibility = ModelVisibility(glasses, static name => name.Contains("_O_", StringComparison.Ordinal));
-                    Dictionary<string, Transform3D> frames = AddMeshes(model, glasses, glassesFrameRoot, glassesAnchor, colors, glassesVisibility, created: meshes);
+                    System.Collections.Generic.Dictionary<string, Transform3D> frames = AddMeshes(model, glasses, glassesFrameRoot, glassesAnchor, colors, glassesVisibility, created: meshes);
                     ruleTargets?.Add(glassesTargets = CreatorModelTargets.Defer(glasses, null, glassesFrameRoot, meshes.Count == 0 ? null : new CreatorModelTargets.BakedPose(meshes[0], frames)));
                     creatorGlasses.Add(slot, meshes);
                     Transform3D offset = UpdateGlassesOffset(meshes);
@@ -1504,7 +1540,7 @@ internal static partial class CharacterModel
 
                 XxFrame hairRoot = Attachment(hair.Model, "AS00_N_kami");
                 CharacterAppearanceMotion.HairLength? length = CharacterAppearanceMotion.BindHair(Frames(hairRoot), hair.Motion);
-                Dictionary<string, Transform3D>? hairPose = length?.Sample(adjustment);
+                System.Collections.Generic.Dictionary<string, Transform3D>? hairPose = length?.Sample(adjustment);
 
                 if (bindShape is null)
                     length = null;
@@ -1539,7 +1575,7 @@ internal static partial class CharacterModel
 
                     if (!reset)
                     {
-                        Dictionary<string, Transform3D>? adjusted = length?.Sample(updatedHairLength);
+                        System.Collections.Generic.Dictionary<string, Transform3D>? adjusted = length?.Sample(updatedHairLength);
                         UpdateCreatorRest(hairSkeleton, FrameTransforms(hairRoot, head, pose: adjusted));
                         adjustment = updatedHairLength;
                     }
@@ -1754,11 +1790,11 @@ internal static partial class CharacterModel
                 if (partner is not null)
                     partner.MorphedFace = preparedFace ?? new PreparedFace(root, facePose, faceMotion, faceAnimationMotion);
 
-                Dictionary<string, XxVertex[]> blink = facePose.Blink;
+                System.Collections.Generic.Dictionary<string, XxVertex[]> blink = facePose.Blink;
                 Transform3D? brow = facePose.ClosedBrow;
 
-                Dictionary<string, Transform3D>? closedPose = brow is { } closedBrow
-                    ? new Dictionary<string, Transform3D>(facePose.Pose, StringComparer.Ordinal)
+                System.Collections.Generic.Dictionary<string, Transform3D>? closedPose = brow is { } closedBrow
+                    ? new System.Collections.Generic.Dictionary<string, Transform3D>(facePose.Pose, StringComparer.Ordinal)
                     {
                         [CharacterAppearanceMotion.BrowBone] = closedBrow
                     }
@@ -1767,7 +1803,7 @@ internal static partial class CharacterModel
                 Func<string, bool> isFaceFrameVisible = FaceVisibility(faceModel, bindShape is not null);
                 IReadOnlyDictionary<string, Transform3D> faceLocalPose = facePose.Pose;
                 CharacterRig? faceSkinRig = temporaryRig ?? faceRenderRig;
-                Dictionary<string, Transform3D> rig = AddMeshes(meshParent, faceModel, preparedFace?.Root ?? root, head, colors, isFaceFrameVisible, pose: faceLocalPose, skinRig: faceSkinRig, blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: photoPosing || motionPalette is not null || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel));
+                System.Collections.Generic.Dictionary<string, Transform3D> rig = AddMeshes(meshParent, faceModel, preparedFace?.Root ?? root, head, colors, isFaceFrameVisible, pose: faceLocalPose, skinRig: faceSkinRig, blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: photoPosing || motionPalette is not null || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel));
 
                 if (bindShape is not null)
                     foreach (MeshInstance3D mesh in meshParent.GetChildren().OfType<MeshInstance3D>())
@@ -1853,7 +1889,7 @@ internal static partial class CharacterModel
         return pieces.ToArray();
     }
 
-    private static void ApplyChestSize(Dictionary<string, Transform3D> frames, Dictionary<string, Transform3D> pose, int figure, int chestSize)
+    private static void ApplyChestSize(System.Collections.Generic.Dictionary<string, Transform3D> frames, System.Collections.Generic.Dictionary<string, Transform3D> pose, int figure, int chestSize)
     {
         // The dressed rig interpolates the TTY endpoints on either side of the neutral setting.
         string suffix = figure switch
@@ -1914,17 +1950,32 @@ internal static partial class CharacterModel
         }
     }
 
+    private static byte[] SnapshotFields(byte[] previous, byte[] fields)
+    {
+        if (previous.Length != fields.Length)
+            return fields.ToArray();
+
+        fields.AsSpan().CopyTo(previous);
+
+        return previous;
+    }
+
     private static XxModel ApplyBodyFigures(XxModel model, BodyModelKey key, BodyFit fit, CardModelOverrides? overrides)
     {
-        IEnumerable<FigureCarrier> carriers = BodyFigureCarriers(key.Variant == 0 ? NakedFemaleOutfitSlot : key.Slot, key.Variant);
+        int slot = key.Variant == 0 ? NakedFemaleOutfitSlot : key.Slot;
+        using IEnumerator<FigureCarrier> carriers = BodyFigureCarriers(slot, key.Variant).GetEnumerator();
         string suffix = BodyFigureSuffix(fit.Figure);
         byte[]? body = null;
         byte[]? smallChest = null;
         byte[]? largeChest = null;
         bool needsSmallChest = fit.Chest <= SizeMidpoint;
 
-        foreach (FigureCarrier carrier in carriers)
+        List<FigureCarrier>? visited = suffix.Length > 0 && slot > 3 ? [] : null;
+
+        while (carriers.MoveNext())
         {
+            FigureCarrier carrier = carriers.Current;
+            visited?.Add(carrier);
             // A mod can supply each surface from a different pack. Keep the first match for each.
             string stem = carrier.Stem + suffix;
             body ??= ReadModelBytes(carrier.Pack, stem + ".sviex", null, overrides);
@@ -1943,7 +1994,7 @@ internal static partial class CharacterModel
 
         // 0x52C8C0 retries the standard fit when any section of the selected fit fails to match.
         if (!application.AllSectionsMatched && suffix.Length > 0)
-            foreach (FigureCarrier carrier in carriers)
+            foreach (FigureCarrier carrier in StandardCarriers())
             {
                 if (ReadModelBytes(carrier.Pack, carrier.Stem + ".sviex", null, overrides) is not { } standardBody)
                     continue;
@@ -1956,6 +2007,23 @@ internal static partial class CharacterModel
         CharacterFigure.ApplyChestSurface(fitted, smallChest, largeChest, fit.Chest);
 
         return fitted;
+
+        IEnumerable<FigureCarrier> StandardCarriers()
+        {
+            if (visited is null)
+                return BodyFigureCarriers(slot, key.Variant);
+
+            return ContinueSearch(visited);
+        }
+
+        IEnumerable<FigureCarrier> ContinueSearch(List<FigureCarrier> prior)
+        {
+            foreach (FigureCarrier carrier in prior)
+                yield return carrier;
+
+            while (carriers.MoveNext())
+                yield return carriers.Current;
+        }
     }
 
     private static IEnumerable<FigureCarrier> BodyFigureCarriers(int slot, int bodyVariant)
@@ -2048,7 +2116,7 @@ internal static partial class CharacterModel
         return selectedClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip : (conversation ? DefaultConversationClip : editing ? 0 : 1) + editingClipOffset;
     }
 
-    internal static void ApplyWaist(Dictionary<string, Transform3D> frames, bool male, int figure, int waistSize)
+    internal static void ApplyWaist(System.Collections.Generic.Dictionary<string, Transform3D> frames, bool male, int figure, int waistSize)
     {
         if (frames.TryGetValue(WaistBone, out Transform3D frame))
             frames[WaistBone] = FitWaist(frame, male, figure, waistSize);
@@ -2133,10 +2201,10 @@ internal static partial class CharacterModel
 
     private static Transform3D LocalTransform(XxFrame frame, IReadOnlyDictionary<string, Transform3D>? pose) => pose is not null && pose.TryGetValue(frame.Name, out Transform3D animated) ? animated : AauSliderTransform.ForFrame(frame)?.Transform ?? frame.Transform;
 
-    private static Dictionary<string, Transform3D> FrameTransforms(XxFrame root, Transform3D origin, IReadOnlyDictionary<string, Transform3D>? shared = null, IReadOnlyDictionary<string, Transform3D>? pose = null)
+    private static System.Collections.Generic.Dictionary<string, Transform3D> FrameTransforms(XxFrame root, Transform3D origin, IReadOnlyDictionary<string, Transform3D>? shared = null, IReadOnlyDictionary<string, Transform3D>? pose = null)
     {
         using var hierarchy = new FrameHierarchy(root, origin, new FrameTransformSources(shared, pose));
-        var frames = new Dictionary<string, Transform3D>(hierarchy.Count, StringComparer.Ordinal);
+        var frames = new System.Collections.Generic.Dictionary<string, Transform3D>(hierarchy.Count, StringComparer.Ordinal);
         hierarchy.CopyTo(root, frames);
 
         return frames;
@@ -2144,12 +2212,12 @@ internal static partial class CharacterModel
 
     private static Func<string, bool> ModelVisibility(XxModel source, Func<string, bool> stock, Func<string, bool>? replacement = null)
     {
-        Dictionary<string, bool>? authored = null;
+        System.Collections.Generic.Dictionary<string, bool>? authored = null;
 
         foreach (XxFrame frame in Frames(source.Root))
         {
             if ((source.IsReplacement || frame.IsObjectReplacement) && frame.Surfaces.Length != 0)
-                (authored ??= new Dictionary<string, bool>(StringComparer.Ordinal)).TryAdd(frame.Name, !frame.Hidden);
+                (authored ??= new System.Collections.Generic.Dictionary<string, bool>(StringComparer.Ordinal)).TryAdd(frame.Name, !frame.Hidden);
         }
 
         if (authored is null)
@@ -2158,19 +2226,20 @@ internal static partial class CharacterModel
         return name => authored.TryGetValue(name, out bool visible) ? visible && (replacement?.Invoke(name) ?? true) : stock(name);
     }
 
-    private static Dictionary<string, Transform3D> AddMeshes(
+    private static System.Collections.Generic.Dictionary<string, Transform3D> AddMeshes(
         Node3D model, XxModel sourceModel, XxFrame rootFrame, Transform3D origin, Appearance appearance, Func<string, bool> visible, IReadOnlyDictionary<string, Transform3D>? shared = null, IReadOnlyDictionary<string, Transform3D>? pose = null, CharacterRig? skinRig = null, IReadOnlyDictionary<string, XxVertex[]>? blink = null, IReadOnlyDictionary<string, Transform3D>? closedPose = null, List<MeshInstance3D>? created = null, CharacterFaceAnimation? faceAnimation = null,
-        IReadOnlyDictionary<string, MeshInstance3D>? materialSources = null, IReadOnlySet<string>? hiddenMaterials = null, bool skinRigidFrames = false, Dictionary<XxFrame, PreparedFrame>? preparedMeshes = null, Dictionary<string, Transform3D>? positionedFrames = null)
+        IReadOnlyDictionary<string, MeshInstance3D>? materialSources = null, IReadOnlySet<string>? hiddenMaterials = null, bool skinRigidFrames = false, System.Collections.Generic.Dictionary<XxFrame, PreparedFrame>? preparedMeshes = null, System.Collections.Generic.Dictionary<string, Transform3D>? positionedFrames = null, List<CreatorReplacement>? replacements = null)
     {
         const int batchSize = 32;
         Span<NativeAnimation.SkinBind> bindings = stackalloc NativeAnimation.SkinBind[batchSize];
         appearance.CreatorTextureNames?.UnionWith(sourceModel.Textures.Keys);
-        Dictionary<string, Transform3D> frames = positionedFrames ?? FrameTransforms(rootFrame, origin, shared, pose);
-        Dictionary<string, Transform3D>? closedFrames = closedPose is null ? null : FrameTransforms(rootFrame, origin, shared, closedPose);
+        System.Collections.Generic.Dictionary<string, Transform3D> frames = positionedFrames ?? FrameTransforms(rootFrame, origin, shared, pose);
+        System.Collections.Generic.Dictionary<string, Transform3D>? closedFrames = closedPose is null ? null : FrameTransforms(rootFrame, origin, shared, closedPose);
         using NodePath? skeletonPath = skinRig is null ? null : new NodePath(model is EditorOutfitMeshes ? $"../../{skinRig.Skeleton.Name}" : $"../{skinRig.Skeleton.Name}");
         skinRig?.AddFrames(rootFrame, frames, origin);
-        var materials = new Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, XxMeshStencil, bool, SurfaceShadowMaterialKey, CharacterDrawPass), Material>();
+        var materials = new System.Collections.Generic.Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, XxMeshStencil, bool, SurfaceShadowMaterialKey, CharacterDrawPass), Material>();
         HashSet<XxFrame>? genitalAccessoryFrames = null;
+        SurfaceArrays scratch = default;
 
         foreach (XxFrame frame in Frames(rootFrame))
         {
@@ -2186,14 +2255,15 @@ internal static partial class CharacterModel
             XxVertex[]? closed = blink?.GetValueOrDefault(frame.Name);
             Transform3D openFrame = frames[frame.Name];
             Transform3D closedFrame = closedFrames?.GetValueOrDefault(frame.Name, openFrame) ?? openFrame;
-            Dictionary<int, Transform3D>? bones = null;
-            Dictionary<int, Transform3D>? closedBones = null;
-            var slots = new Dictionary<int, int>(skinRig is null ? 0 : frame.Bones.Length);
+            System.Collections.Generic.Dictionary<int, Transform3D>? bones = null;
+            System.Collections.Generic.Dictionary<int, Transform3D>? closedBones = null;
+            var slots = new System.Collections.Generic.Dictionary<int, int>(skinRig is null ? 0 : frame.Bones.Length);
             Skin? skin = skinRig is not null && (frame.Bones.Length != 0 || faceAnimation is not null || skinRigidFrames) ? new Skin() : null;
 
             bool needsPoses = faceAnimation is not null || closedFrames is not null;
             var bindIndex = 0;
             int frameBoneIndex = -1;
+            System.Collections.Generic.Dictionary<string, AauSliderTransform>? sliders = frame.Bones.Length == 0 ? null : AauSliderTransform.ForBones(frame.Bones);
 
             for (var start = 0; start < frame.Bones.Length; start += batchSize)
             {
@@ -2202,7 +2272,7 @@ internal static partial class CharacterModel
                 for (var i = 0; i < count; i++)
                 {
                     XxBone bone = frame.Bones[start + i];
-                    var slider = AauSliderTransform.ForBone(frame.Bones, bone.Name);
+                    AauSliderTransform? slider = sliders?.GetValueOrDefault(bone.Name);
                     ref NativeAnimation.SkinBind binding = ref bindings[i];
                     binding.Bind = bone.Bind;
                     binding.Modified = slider is null ? 0 : 1;
@@ -2255,7 +2325,7 @@ internal static partial class CharacterModel
                         continue;
 
                     int index = frame.Bones[start + i].VertexBoneIndex;
-                    (bones ??= new Dictionary<int, Transform3D>(frame.Bones.Length))[index] = binding.Open;
+                    (bones ??= new System.Collections.Generic.Dictionary<int, Transform3D>(frame.Bones.Length))[index] = binding.Open;
 
                     if (binding.HasClosed != 0)
                         (closedBones ??= [])[index] = binding.Closed;
@@ -2271,7 +2341,8 @@ internal static partial class CharacterModel
                 NativeAnimation.BindRest(skin, [new NativeAnimation.RestBind(Transform3D.Identity, frameBoneIndex)]);
             }
 
-            Dictionary<XxVertex[], SurfaceArrays>? preparedSurfaces = null;
+            Godot.Collections.Array? faceChannels = null;
+            System.Collections.Generic.Dictionary<XxVertex[], SurfaceArrays>? preparedSurfaces = null;
             bool animateBlink = closed is not null || closedBones is not null || closedFrame != openFrame;
 
             RenderedMeshes? rendered = skin is not null && !animateBlink && materialSources is null ? appearance.EncounterTextures?.Building : null;
@@ -2372,24 +2443,34 @@ internal static partial class CharacterModel
 
                 XxSurface sourceSurface = surface;
                 Material surfaceMaterial = material;
-                Dictionary<int, int>? skinBindSlots = skin is null ? null : slots;
+                System.Collections.Generic.Dictionary<int, int>? skinBindSlots = skin is null ? null : slots;
                 int fallbackBindSlot = skin is null ? 0 : bindIndex;
 
                 if (preparedSurfaces?.TryGetValue(sourceSurface.Vertices, out SurfaceArrays arrays) == true)
                 {
                     if (animateBlink && arrays.ClosedPositions.Length == 0)
                         arrays = PrepareSkinnedBlink(arrays, closed);
-
-                    InstallSurface(mesh, sourceSurface, surfaceMaterial, arrays);
                 }
                 else
                 {
-                    AddSurface(mesh, sourceSurface, bones, openFrame, surfaceMaterial, skinBindSlots, fallbackBindSlot, closed, closedBones, closedFrame);
+                    SurfacePose? blinkPose = animateBlink ? new SurfacePose(closedBones, closedFrame, closed) : null;
+                    scratch = PrepareSurface(sourceSurface, new SurfacePose(bones, openFrame), new SkinPalette(skinBindSlots, fallbackBindSlot), blinkPose, scratch);
+                    arrays = scratch;
                 }
+
+                bool retainChannels = skin is not null && faceAnimation?.NeedsChannels(frame) == true;
+                faceChannels = InstallSurface(mesh, sourceSurface, surfaceMaterial, arrays, retainChannels);
             }
 
             if (mesh.GetSurfaceCount() > 0)
             {
+                if (replacements is not null)
+                {
+                    replacements.Add(new CreatorReplacement(materialSources![frame.Name], mesh, skin));
+
+                    continue;
+                }
+
                 OrderedCharacterMesh instance = reused ??
                     new OrderedCharacterMesh
                     {
@@ -2440,7 +2521,7 @@ internal static partial class CharacterModel
                 instance.SetMeta(CreatorSourceFrameMetadata, frame.Name);
                 model.AddChild(instance);
                 created?.Add(instance);
-                faceAnimation?.Attach(instance, frame, bones ?? [], openFrame);
+                faceAnimation?.Attach(instance, frame, bones ?? [], openFrame, faceChannels);
 
                 if (rendered is not null && instance.Mesh == mesh)
                     rendered.Frames.TryAdd(frame, new RenderedFrame(instance, mesh.GetInstanceId(), slots, bindIndex + 1));
@@ -2576,7 +2657,7 @@ internal static partial class CharacterModel
 
     private static SkirtFrames GetSkirtFrames(XxFrame root)
     {
-        Dictionary<string, XxFrame> frames = CharacterBodyVisibility.FirstFramesByName(root);
+        System.Collections.Generic.Dictionary<string, XxFrame> frames = CharacterBodyVisibility.FirstFramesByName(root);
         var branches = new HashSet<string>[SkirtBranchNames.Length];
         var controlled = new HashSet<string>(StringComparer.Ordinal);
 
@@ -2693,7 +2774,7 @@ internal static partial class CharacterModel
             return next;
         }
 
-        internal int CopyTo(XxFrame frame, Dictionary<string, Transform3D> frames, int index = 1)
+        internal int CopyTo(XxFrame frame, System.Collections.Generic.Dictionary<string, Transform3D> frames, int index = 1)
         {
             frames.TryAdd(frame.Name, _frames[index++].Pose);
 
@@ -2730,7 +2811,7 @@ internal static partial class CharacterModel
     {
         internal static RibbonFit Create(int figure, ReadOnlySpan<byte> fields) => NativeAnimation.FitRibbons(figure, fields[OriginalCardFields.ChestSize], fields[OriginalCardFields.ChestHeight]);
 
-        internal void Apply(Dictionary<string, Transform3D> rest, Dictionary<string, Transform3D> pose)
+        internal void Apply(System.Collections.Generic.Dictionary<string, Transform3D> rest, System.Collections.Generic.Dictionary<string, Transform3D> pose)
         {
             Rotate(RibbonBone, Regular);
             Rotate(AlternateRibbonBone, Alternate);
@@ -2761,7 +2842,7 @@ internal static partial class CharacterModel
         internal Action<RosterMember>? DressCatalogModel { get; init; }
     }
 
-    internal readonly record struct CreatorPreviewBinding(Action<Action<byte[], RosterMember>>? BindShape, int PoseNumber, HashSet<string>? TextureNames)
+    internal readonly record struct CreatorPreviewBinding(Action<Func<byte[], RosterMember, bool>>? BindShape, int PoseNumber, HashSet<string>? TextureNames)
     {
         internal bool SequencePlayback { get; init; }
         internal PhotoFaceSettings? PerformanceFace { get; init; }
@@ -2791,7 +2872,7 @@ internal static partial class CharacterModel
         internal byte[]? Kys { get; init; }
     }
 
-    private sealed record FaceBuild(Dictionary<string, Transform3D> Rig, CharacterFaceAnimation? Animation);
+    private sealed record FaceBuild(System.Collections.Generic.Dictionary<string, Transform3D> Rig, CharacterFaceAnimation? Animation);
 
     internal sealed record WardrobeActions(Action<int> UpdateMaterial, Action<bool> UpdateLegs, Action UpdateSkirt, Action<bool>? UpdatePose = null);
 
@@ -2869,13 +2950,13 @@ internal static partial class CharacterModel
     private readonly record struct FigureCarrier(string Pack, string Stem);
 
 
-    internal sealed class ConversationPose(XxFrame root, Func<Dictionary<string, Transform3D>?> fittedChest)
+    internal sealed class ConversationPose(XxFrame root, Func<System.Collections.Generic.Dictionary<string, Transform3D>?> fittedChest)
     {
-        private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
+        private readonly System.Collections.Generic.Dictionary<string, int> _indices = new(StringComparer.Ordinal);
         private readonly List<SliderFrame> _sliders = [];
         private int _alternateRibbon;
         private Transform3D _authoredWaist;
-        private Dictionary<string, Transform3D>? _chest;
+        private System.Collections.Generic.Dictionary<string, Transform3D>? _chest;
         private bool _firstSample;
         private NativeAnimation.LocalSlot[] _locals = [];
         private int _ribbon;

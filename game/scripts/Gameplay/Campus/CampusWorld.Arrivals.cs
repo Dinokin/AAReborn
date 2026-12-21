@@ -52,16 +52,9 @@ internal sealed partial class CampusWorld
             var absent = false;
 
             if (social.HasTrait(seat, MorningAbsentmindedTrait))
-            {
-                bool[] lottery = Enumerable.Range(0, ArrivalLotteryTickets).Select(ticketIndex => ticketIndex > LastMorningPresentTicket).ToArray();
-                CampusRandom.Shuffle(lottery, draw);
-                int ticket = draw() % ArrivalLotteryTickets;
-                absent = lottery[ticket];
-            }
+                absent = !CampusSchedule.SundayLottery(LastMorningPresentTicket + 1, draw);
             else
-            {
                 CampusRandom.ConsumeShuffleDraws(ArrivalLotteryTickets, draw);
-            }
 
             MorningArrivalKind arrivalKind = absent ? MorningArrivalKind.Absent : details.Clubs[clubIndex].Category < PhysicalClubCategoryCount ? MorningArrivalKind.Club : seat == GameSession.TeacherSeat ? MorningArrivalKind.Teacher : social.HasTrait(seat, MorningSeriousTrait) ? MorningArrivalKind.Classroom : social.RelationshipLevel(seat, details.PlayerSeat, MorningLoveAxis) == MorningStrongLoveLevel ? MorningArrivalKind.Station : MorningArrivalKind.Late;
 
@@ -99,7 +92,13 @@ internal sealed partial class CampusWorld
         if (delta <= 0 || (sunday ? period is not (CampusPeriod.BeforeClass or CampusPeriod.Evening) : period != CampusPeriod.BeforeClass))
             return;
 
-        foreach (int pendingArrivalSeat in _morningArrivals.Keys.ToArray())
+        Span<int> seats = stackalloc int[_morningArrivals.Count];
+        var count = 0;
+
+        foreach (int seat in _morningArrivals.Keys)
+            seats[count++] = seat;
+
+        foreach (int pendingArrivalSeat in seats)
         {
             _morningArrivals[pendingArrivalSeat] -= delta;
 

@@ -23,8 +23,9 @@ internal sealed partial class NpcPlanner
         };
     }
 
-    private void EmitEncounterActionFlags(SortedSet<int> coefficientRows, int action, int actorSeat, int actorRoom, int actorMoodAxis, ClassData details, IReadOnlyList<NpcCandidate> subjects, CampusSocialState social)
+    private void EmitEncounterActionFlags(CoefficientRows coefficientRows, int action, TargetedAttempt attempt, PlanningInputs inputs)
     {
+        ((int actorSeat, _), _, ClassData details, CampusSocialState social) = inputs;
         const int recentAliasCount = 3;
         const int requestKissAction = 70;
         const int announceCheatingAction = 89;
@@ -32,7 +33,7 @@ internal sealed partial class NpcPlanner
         const int encounterReactionHistoryType = 53;
         const int dangerousCycleRisk = 2;
         // The remaining stock 05_02 factors for these four actions are emitted by 0x57B1E0.
-        int[] roster = details.Roster.Keys.Where(other => other != actorSeat).ToArray();
+        int[] roster = attempt.Roster!;
         int virtue = social.Virtue(actorSeat);
         bool actorIsExploitable = social.HasTrait(actorSeat, 35);
 
@@ -67,9 +68,7 @@ internal sealed partial class NpcPlanner
         bool hasPeriodAcceptedTouchWithPeer = roster.Any(other => AcceptedRecently(other, (int)CampusAction.Touch));
 
         AddCoefficientRowIf(coefficientRows, 168, hasPeriodAcceptedTouchWithPeer);
-        bool hasExactlyOneOtherSubjectInCurrentRoom = subjects.Count(roomCandidate => roomCandidate.Seat != actorSeat && roomCandidate.Room == actorRoom) == 1;
-
-        AddCoefficientRowIf(coefficientRows, 170, hasExactlyOneOtherSubjectInCurrentRoom);
+        AddCoefficientRowIf(coefficientRows, 170, attempt.RoomPeers == 1);
         AddCoefficientRowIf(coefficientRows, 204, strongLove);
         bool matrixHasModerateLove = Enumerable.Range(0, GameSession.SeatCount).Any(other => social.OrdinaryMatrixLevel(actorSeat, other, 0) == 1);
 
@@ -114,14 +113,14 @@ internal sealed partial class NpcPlanner
         bool tsundereActorHasNoStrongMatrixLove = social.HasTrait(actorSeat, 5) && !strongLove;
 
         AddCoefficientRowIf(coefficientRows, 237, tsundereActorHasNoStrongMatrixLove);
-        bool actorIsNotAroused = actorMoodAxis != PlannerArousedMoodAxis;
+        bool actorIsNotAroused = attempt.MoodAxis != PlannerArousedMoodAxis;
 
         AddCoefficientRowIf(coefficientRows, 255, actorIsNotAroused);
 
         bool AcceptedRecently(int counterpartSeat, int actionId) => social.RecentAcceptances(actorSeat, counterpartSeat, actionId) != 0 || social.RecentAcceptances(counterpartSeat, actorSeat, actionId) != 0;
     }
 
-    private void EmitEncounterRecipientFlags(SortedSet<int> coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, RecipientAffection affection)
+    private void EmitEncounterRecipientFlags(CoefficientRows coefficientRows, RecipientEvaluation evaluation, PlanningInputs inputs, RecipientAffection affection)
     {
         ((int actorSeat, _), _, ClassData details, CampusSocialState social) = inputs;
         (int action, NpcCandidate recipientCandidate, _, _) = evaluation;

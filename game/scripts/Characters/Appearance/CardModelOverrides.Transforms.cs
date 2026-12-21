@@ -15,9 +15,10 @@ internal sealed partial class CardModelOverrides
     private const int MaximumBodyType = 9;
     private const char HairModelPrefix = 'S';
     private const char SkeletonModelSuffix = 'h';
-    private readonly List<SliderValue> _sliderValues = [];
     private ModifierBatch? _liveModifiers;
     private Dictionary<ModelTransform, Dictionary<string, AauSliderTransform>>? _liveSliderTransforms;
+    private List<SliderValue> _previousSliders = [];
+    private List<SliderValue> _sliderValues = [];
     internal bool HasLiveSliders => _liveSliderTransforms is not null;
 
     internal void EnableLiveSliders()
@@ -27,11 +28,29 @@ internal sealed partial class CardModelOverrides
 
     internal bool UpdateLiveSliders(AauSliderValue[] records)
     {
+        (_sliderValues, _previousSliders) = (_previousSliders, _sliderValues);
         ApplySliderValues(records);
+        var changedGroups = 0;
+
+        for (var index = 0; index < Math.Max(_previousSliders.Count, _sliderValues.Count); index++)
+        {
+            if (index < _previousSliders.Count && index < _sliderValues.Count && _previousSliders[index] == _sliderValues[index])
+                continue;
+
+            if (index < _previousSliders.Count)
+                changedGroups |= 1 << (int)_previousSliders[index].Group;
+
+            if (index < _sliderValues.Count)
+                changedGroups |= 1 << (int)_sliderValues[index].Group;
+        }
+
         var rigChanged = false;
 
         foreach ((ModelTransform target, Dictionary<string, AauSliderTransform> transforms) in _liveSliderTransforms!)
         {
+            if ((changedGroups & (1 << (int)target.Group)) == 0)
+                continue;
+
             _liveModifiers ??= new ModifierBatch();
             EvaluateModifiers(target, _liveModifiers);
 
@@ -235,16 +254,16 @@ internal sealed partial class CardModelOverrides
         }
     }
 
-    internal XxBone[] ApplyBoneTransforms(XxBone[] bones, string modelName)
+    internal BoneModifiers ReadBoneModifiers(string modelName)
     {
-        if (bones.Length == 0 || (_liveSliderTransforms is null && _metadata.BoneTransformRules.Count == 0 && _sliderValues.Count == 0))
-            return bones;
+        if (_liveSliderTransforms is null && _metadata.BoneTransformRules.Count == 0 && _sliderValues.Count == 0)
+            return default;
 
         string model = Path.GetFileNameWithoutExtension(modelName);
         var target = new ModelTransform(model, ModelGroup(model), AauTransformTarget.Bone, true);
         Dictionary<string, Transform3D> modifiers = GetModifiers(target);
 
-        return TransformBinds(bones, modifiers, GetLiveTransforms(target, modifiers));
+        return new BoneModifiers(modifiers, GetLiveTransforms(target, modifiers));
     }
 
     private static XxBone[] TransformBinds(XxBone[] bones, Dictionary<string, Transform3D> modifiers, Dictionary<string, AauSliderTransform>? sliders)
@@ -253,12 +272,20 @@ internal sealed partial class CardModelOverrides
             return bones;
 
         XxBone[] transformed = bones;
+        var hasBindings = false;
 
         for (var index = 0; index < bones.Length; index++)
         {
             XxBone bone = bones[index];
 
-            if (sliders?.ContainsKey(bone.Name) == true || !modifiers.TryGetValue(bone.Name, out Transform3D modifier))
+            if (sliders?.ContainsKey(bone.Name) == true)
+            {
+                hasBindings = true;
+
+                continue;
+            }
+
+            if (!modifiers.TryGetValue(bone.Name, out Transform3D modifier))
                 continue;
 
             if (ReferenceEquals(transformed, bones))
@@ -271,12 +298,12 @@ internal sealed partial class CardModelOverrides
             };
         }
 
-        if (sliders is { Count: > 0 })
+        if (hasBindings)
         {
             if (ReferenceEquals(transformed, bones))
                 transformed = (XxBone[])bones.Clone();
 
-            AauSliderTransform.BindBones(transformed, sliders);
+            AauSliderTransform.BindBones(transformed, sliders!);
         }
 
         return transformed;
@@ -369,6 +396,11 @@ internal sealed partial class CardModelOverrides
             2 when bodyType == 0 => AauModelGroup.Skirt,
             _ => AauModelGroup.Invalid
         };
+    }
+
+    internal readonly record struct BoneModifiers(Dictionary<string, Transform3D>? Modifiers, Dictionary<string, AauSliderTransform>? Sliders)
+    {
+        internal XxBone[] Apply(XxBone[] bones) => Modifiers is null ? bones : TransformBinds(bones, Modifiers, Sliders);
     }
 
     private sealed class ModifierBatch

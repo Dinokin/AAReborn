@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using AAReborn.AssetLoading;
 
@@ -12,15 +13,27 @@ internal static class OriginalBodyVisibility
     private const int BodyEffectCount = 6;
     private const int BloodOverlayColumn = 4;
 
+    private static readonly ConditionalWeakTable<byte[], string[][]> Parsed = new();
+
+    private static string[][] Rows(byte[] bytes)
+    {
+        return Parsed.GetValue(bytes, Parse);
+
+        static string[][] Parse(byte[] source)
+        {
+            string[] lines = Encoding.ASCII.GetString(source).Split('\n');
+
+            return Array.ConvertAll(lines, static line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        }
+    }
+
     internal static IEnumerable<string> BloodFrames()
     {
-        if (Assets.Instance.ReadMember("jg2e00_00_00", "jg2p_00_01_00_00.lst") is not { } frameTableBytes)
+        if (Assets.Instance.ReadSharedMember("jg2e00_00_00", "jg2p_00_01_00_00.lst") is not { } frameTableBytes)
             yield break;
 
-        foreach (string line in Encoding.ASCII.GetString(frameTableBytes).Split('\n'))
+        foreach (string[] columns in Rows(frameTableBytes))
         {
-            string[] columns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-
             if (columns.Length <= BloodOverlayColumn || !int.TryParse(columns[0], out int frameRowId) || frameRowId != (int)PreviewFrameRow.FemaleOverlay)
                 continue;
 
@@ -37,11 +50,9 @@ internal static class OriginalBodyVisibility
 
         // 50EFD0 binds row2 to materialcache5/6; 511B70 calls516110(0),
         // setting both overlay material alphas to zero in an ordinary preview.
-        if (Assets.Instance.ReadMember("jg2e00_00_00", "jg2p_00_01_00_01.lst") is { } materialTableBytes)
-            foreach (string line in Encoding.ASCII.GetString(materialTableBytes).Split('\n'))
+        if (Assets.Instance.ReadSharedMember("jg2e00_00_00", "jg2p_00_01_00_01.lst") is { } materialTableBytes)
+            foreach (string[] columns in Rows(materialTableBytes))
             {
-                string[] columns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-
                 if (columns.Length > OverlayMaterialCount && columns[0] == OverlayMaterialRow)
                     foreach (string name in columns.Skip(1).Take(OverlayMaterialCount))
                         names.Add(name);
@@ -54,15 +65,13 @@ internal static class OriginalBodyVisibility
     {
         string table = male ? "jg2p_00_00_00_00.lst" : "jg2p_00_01_00_00.lst";
 
-        if (Assets.Instance.ReadMember("jg2e00_00_00", table) is not { } frameTableBytes)
+        if (Assets.Instance.ReadSharedMember("jg2e00_00_00", table) is not { } frameTableBytes)
             yield break;
 
         // Native initialization 509670 calls 50D2F0(1) for the accessory subtree
         // and 50D450(0) for the six body effect layers. 609C10 propagates hiding.
-        foreach (string line in Encoding.ASCII.GetString(frameTableBytes).Split('\n'))
+        foreach (string[] columns in Rows(frameTableBytes))
         {
-            string[] columns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-
             if (columns.Length < 2 || !int.TryParse(columns[0], out int frameRowId))
                 continue;
 

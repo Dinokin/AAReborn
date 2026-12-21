@@ -42,6 +42,7 @@ public partial class EncounterScreen
             }
         };
 
+        _preferenceHeartLayer.Draw += DrawPreferenceHearts;
         AddChild(_preferenceHeartLayer);
         _preferenceHeartLayer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         RefreshPreferenceHearts();
@@ -113,7 +114,6 @@ public partial class EncounterScreen
         // 48B2E0 and 613910 each apply the native width/1280 scale.
         float heartSizePixels = PreferenceHeartSize * resolutionScale * resolutionScale / stretchScale;
         Vector2 heartSize = Vector2.One * heartSizePixels;
-        Vector2 center = heartSize / 2;
 
         while (distance < pathLength)
         {
@@ -128,22 +128,8 @@ public partial class EncounterScreen
                 float speedDraw = Random.Shared.NextSingle();
                 float speed = Mathf.Lerp(minimumSpeed, maximumSpeed, speedDraw);
 
-                var image = new TextureRect
-                {
-                    Name = player ? "PlayerHeart" : "PartnerHeart",
-                    Texture = texture,
-                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                    Position = pathStart + direction * distance - center,
-                    Size = heartSize,
-                    PivotOffset = center,
-                    MouseFilter = MouseFilterEnum.Ignore,
-                    UseParentMaterial = true
-                };
-
-                _preferenceHeartLayer.AddChild(image);
                 Vector2 velocity = Vector2.FromAngle(angle) * speed;
-                var heart = new PreferenceHeart(image, velocity);
-                _preferenceHearts.Add(heart);
+                _preferenceHearts.Add(new PreferenceHeart(texture, pathStart + direction * distance, heartSize, velocity));
             }
 
             _preferenceHeartIndex = (_preferenceHeartIndex + 1) % _preferenceHeartCycle.Length;
@@ -151,37 +137,55 @@ public partial class EncounterScreen
         }
 
         _preferenceHeartDistance = distance - pathLength;
+        _preferenceHeartLayer.QueueRedraw();
     }
 
     private void TickPreferenceHearts(double delta)
     {
         var seconds = (float)Math.Max(0, delta);
 
-        for (int heartIndex = _preferenceHearts.Count - 1; heartIndex >= 0; heartIndex--)
+        if (_preferenceHearts.Count == 0)
+            return;
+
+        var expired = 0;
+
+        for (var index = 0; index < _preferenceHearts.Count; index++)
         {
-            PreferenceHeart heart = _preferenceHearts[heartIndex];
-            // 48B420 uses the prior age for movement/appearance, then advances
-            // age and damps velocity. These UI effects continue while playback is paused.
-            heart.Image.Position += heart.Velocity * seconds;
-            heart.Image.Scale = Vector2.One * (1 + PreferenceHeartScaleRate * heart.Age);
-            float alpha = 1 - heart.Age;
-            heart.Image.Modulate = new Color(1, 1, 1, alpha);
+            PreferenceHeart heart = _preferenceHearts[index];
+            heart.Position += heart.Velocity * seconds;
+            heart.DisplayAge = heart.Age;
             heart.Age += seconds;
-            float damping = 1 - heart.Age * PreferenceHeartDamping;
-            heart.Velocity *= Math.Max(0, damping);
+            heart.Velocity *= Math.Max(0, 1 - heart.Age * PreferenceHeartDamping);
 
             if (heart.Age > PreferenceHeartLifetime)
-            {
-                heart.Image.QueueFree();
-                _preferenceHearts.RemoveAt(heartIndex);
-            }
+                expired++;
+            else
+                _preferenceHearts[index - expired] = heart;
+        }
+
+        if (expired != 0)
+            _preferenceHearts.RemoveRange(_preferenceHearts.Count - expired, expired);
+
+        _preferenceHeartLayer!.QueueRedraw();
+    }
+
+    private void DrawPreferenceHearts()
+    {
+        foreach (PreferenceHeart heart in _preferenceHearts)
+        {
+            Vector2 size = heart.Size * (1 + PreferenceHeartScaleRate * heart.DisplayAge);
+            var bounds = new Rect2(heart.Position - size / 2, size);
+            _preferenceHeartLayer!.DrawTextureRect(heart.Texture, bounds, false, new Color(1, 1, 1, 1 - heart.DisplayAge));
         }
     }
 
-    private sealed class PreferenceHeart(TextureRect image, Vector2 velocity)
+    private struct PreferenceHeart(Texture2D texture, Vector2 position, Vector2 size, Vector2 velocity)
     {
-        internal readonly TextureRect Image = image;
-        internal float Age;
+        internal readonly Texture2D Texture = texture;
+        internal readonly Vector2 Size = size;
+        internal Vector2 Position = position;
         internal Vector2 Velocity = velocity;
+        internal float Age;
+        internal float DisplayAge;
     }
 }

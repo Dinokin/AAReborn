@@ -31,6 +31,7 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     private readonly Queue<Vector3> _waypoints = [];
     private Vector3? _approachGoal;
     private string? _exitFrame;
+    private Vector3 _goal;
     private double _pursuitRefresh;
 
     internal int? DismissalDestination { get; private set; }
@@ -45,6 +46,7 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
 
     internal int? NextRoom => _rooms.TryPeek(out int room) ? room : null;
     internal int? DestinationRoom => _rooms.Count == 0 ? null : _rooms.Last();
+
     internal bool Walking => _waypoints.Count > 0;
     internal bool HasRoute => _rooms.Count > 0;
     internal bool AdvanceRequested { get; private set; }
@@ -56,6 +58,12 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     internal CampusControllerMotion ManualMotion { get; private set; } = StationaryMotion;
 
     internal bool FinalDoorwaySegment => _exitFrame is not null && _waypoints.Count == 1;
+
+    private void EnqueueWaypoint(Vector3 point)
+    {
+        _goal = point;
+        _waypoints.Enqueue(point);
+    }
 
     internal bool StartDismissal(int destination, Func<int, bool> queueRoute)
     {
@@ -114,7 +122,7 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
         _waypoints.Clear();
 
         foreach (Vector3 waypoint in checkpoint.Waypoints)
-            _waypoints.Enqueue(waypoint);
+            EnqueueWaypoint(waypoint);
 
         _exitFrame = checkpoint.ExitFrame;
         _approachGoal = checkpoint.ApproachGoal;
@@ -279,14 +287,14 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     internal void QueueWaypoints(IReadOnlyList<Vector3> points)
     {
         foreach (Vector3 point in points)
-            _waypoints.Enqueue(point);
+            EnqueueWaypoint(point);
 
         SetRunning(points.Count > 0);
     }
 
     internal void RecheckPath(CampusActorLocation player)
     {
-        routes.UpdatePath(player.Room, player.Pose.Origin, _waypoints);
+        routes.UpdatePath(player.Room, player.Pose.Origin, _waypoints, _goal);
     }
 
     internal CampusTravelStep? Step(CampusActorLocation player, float distance)

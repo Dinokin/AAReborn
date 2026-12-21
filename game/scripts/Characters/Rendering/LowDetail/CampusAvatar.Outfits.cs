@@ -52,6 +52,7 @@ public partial class CampusAvatar
             rig.AddCampusFrames(frames[..pending]);
 
         Span<NativeAnimation.RestBind> bindings = stackalloc NativeAnimation.RestBind[batchSize];
+        MeshInstance3D? outdoorFoot = null;
 
         foreach (BodyMesh mesh in body.Source.Meshes)
         {
@@ -71,8 +72,19 @@ public partial class CampusAvatar
                 };
 
                 rig.AddChild(mount);
-                mount.AddChild(Mesh(body.Source.Model, frame, palette));
+                MeshInstance3D rigid = outdoorFoot is null ? Mesh(body.Source.Model, frame, palette) : IndoorFoot(frame, outdoorFoot);
+                mount.AddChild(rigid);
+                outdoorFoot = visibility.OutdoorShoePalette == true ? rigid : null;
                 instance = mount;
+            }
+            else if (outdoorFoot is not null)
+            {
+                MeshInstance3D indoor = IndoorFoot(frame, outdoorFoot);
+                indoor.Skin = outdoorFoot.Skin;
+                indoor.Skeleton = outdoorFoot.Skeleton;
+                rig.AddChild(indoor);
+                instance = indoor;
+                outdoorFoot = null;
             }
             else
             {
@@ -107,6 +119,7 @@ public partial class CampusAvatar
                 skinned.Skeleton = new NodePath("..");
                 rig.AddChild(skinned);
                 instance = skinned;
+                outdoorFoot = visibility.OutdoorShoePalette == true ? skinned : null;
             }
 
             CampusRing ring = Ring(frame.Name);
@@ -124,6 +137,28 @@ public partial class CampusAvatar
             {
                 _outfitFootwear.Meshes.Add(new FootwearMesh(instance, visibility));
             }
+        }
+
+        MeshInstance3D IndoorFoot(XxFrame frame, MeshInstance3D outdoor)
+        {
+            var indoor = new CharacterSurface
+            {
+                Name = frame.Name,
+                Mesh = outdoor.Mesh
+            };
+
+            var index = 0;
+
+            foreach (XxSurface surface in frame.Surfaces)
+            {
+                if (surface.MaterialIndex < 0 || surface.Vertices.Length == 0 || surface.Indices.Length == 0)
+                    continue;
+
+                Material material = body.Palette.Get(body.Source.Model, body.Source.Model.Materials[surface.MaterialIndex], surface);
+                indoor.SetSurfaceOverrideMaterial(index++, material);
+            }
+
+            return indoor;
         }
 
         void AddBones(XxFrame frame, int parent, bool modelRoot, Span<CharacterSkeleton.CampusFrame> batch)
@@ -212,7 +247,10 @@ public partial class CampusAvatar
 
             bool naked = _state.Clothing == ClothingPreviewState.Naked;
             int socks = naked ? 0 : outfit.Socks;
-            BodyVisibility[] modes = [HiddenBodyFrames(selection, socks, naked ? 0 : outfit.IndoorShoes), HiddenBodyFrames(selection, socks, naked ? 0 : outfit.OutdoorShoes), HiddenBodyFrames(selection, socks, naked ? 0 : SocksOnlyShoeSelection), HiddenBodyFrames(selection, 0, 0)];
+            int indoor = naked ? 0 : outfit.IndoorShoes;
+            int outdoor = naked ? 0 : outfit.OutdoorShoes;
+            int socksOnly = naked ? 0 : SocksOnlyShoeSelection;
+            BodyVisibility[] modes = socks == 0 ? BodyModes(selection, socks, [indoor, outdoor, socksOnly, 0]) : [.. BodyModes(selection, socks, [indoor, outdoor, socksOnly]), BodyModes(selection, 0, [0])[0]];
             var supportedModes = 0;
 
             for (var mode = 0; mode < modes.Length; mode++)

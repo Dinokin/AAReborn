@@ -403,7 +403,7 @@ internal sealed partial class CampusSocialState
 
     internal int MoodAxis(int seat) => _actors.TryGetValue(seat, out Actor? actor) ? actor.Mood.Mode : SocialDefaultMoodAxis;
 
-    internal int PopularityTier(int seat) => PopularityTierFromScore(Popularity(seat));
+    internal int PopularityTier(int seat) => !_popularityDirty && _popularityTiers is not null && (uint)seat < _popularityTiers.Length ? _popularityTiers[seat] : PopularityTierFromScore(Popularity(seat));
 
     internal int? LeadingRelationshipAxis(int ownerSeat, int otherSeat)
     {
@@ -502,12 +502,27 @@ internal sealed partial class CampusSocialState
 
     internal bool HasDailyAcceptedSent(int ownerSeat, int action)
     {
-        return _daily.Any(dailyAction => dailyAction.Key.Initiator == ownerSeat && dailyAction.Key.Action == action && dailyAction.Value.Acceptances != 0);
+        foreach (KeyValuePair<(int Initiator, int Recipient, int Action), CampusActionRecord> entry in _daily)
+        {
+            if (entry.Key.Initiator == ownerSeat && entry.Key.Action == action && entry.Value.Acceptances != 0)
+                return true;
+        }
+
+        return false;
     }
 
     internal bool HasDailyReceived(int ownerSeat, int action, int? sender = null, bool acceptedOnly = false)
     {
-        return _daily.Any(dailyAction => dailyAction.Key.Recipient == ownerSeat && dailyAction.Key.Action == action && (sender is null || dailyAction.Key.Initiator == sender) && (!acceptedOnly || dailyAction.Value.Acceptances != 0));
+        if (sender.HasValue)
+            return _daily.TryGetValue((sender.Value, ownerSeat, action), out CampusActionRecord record) && (!acceptedOnly || record.Acceptances != 0);
+
+        foreach (KeyValuePair<(int Initiator, int Recipient, int Action), CampusActionRecord> entry in _daily)
+        {
+            if (entry.Key.Recipient == ownerSeat && entry.Key.Action == action && (!acceptedOnly || entry.Value.Acceptances != 0))
+                return true;
+        }
+
+        return false;
     }
 
     internal bool HasStatusSeatFlag(int ownerSeat, int flaggedSeat) => _actors.TryGetValue(ownerSeat, out Actor? actor) && actor.Status.HasSeatFlag(flaggedSeat);
@@ -628,6 +643,7 @@ internal sealed partial class CampusSocialState
         ClearSpecialNotices();
         _actors.Clear();
         _relationships.Clear();
+        InvalidateRelationships();
         _daily.Clear();
         BeginPeriod();
         LoadDayState(classData);
@@ -644,6 +660,7 @@ internal sealed partial class CampusSocialState
 
         foreach (int removedSeat in _actors.Keys.Where(seat => !classData.Roster.TryGetValue(seat, out RosterMember? member) || _actors[seat].CharacterId != member.CharacterId).ToArray())
         {
+            InvalidateRelationships();
             _actors.Remove(removedSeat);
             _mostPopularSeats.Remove(removedSeat);
             _newcomerSeats.Remove(removedSeat);
@@ -692,6 +709,7 @@ internal sealed partial class CampusSocialState
                 ActivityOpinionState = this
             };
 
+            InvalidateRelationships();
             _actors.Add(seat, newActor);
 
             foreach (Actor observer in _actors.Values)
@@ -932,19 +950,31 @@ internal sealed partial class CampusSocialState
         internal RosterMember WithUpdatedCard(RosterMember member)
         {
             // Wardrobe edits can replace the style metadata while this actor remains active.
-            var updated = (byte[])member.NativeCard!.Clone();
-            int previewLength = RosterCard.PreviewLength(updated);
-            Span<byte> cardFields = updated.AsSpan(previewLength);
+            byte[] original = member.NativeCard!;
+            int previewLength = RosterCard.PreviewLength(original);
+            ReadOnlySpan<byte> fields = original.AsSpan(previewLength, RosterCard.V103HeaderSize);
+            Span<byte> updated = stackalloc byte[RosterCard.V103HeaderSize];
+            fields.CopyTo(updated);
+            UpdateCardFields(updated);
 
-            if (Trained || CardChanged)
-                RosterCard.WriteCampusAbilities(cardFields, _abilityTiers, Grades, AbilityValues);
+            if (updated.SequenceEqual(fields))
+                return member;
 
-            WriteEncounterCardFields(cardFields);
+            var card = (byte[])original.Clone();
+            updated.CopyTo(card.AsSpan(previewLength));
 
             return member with
             {
-                NativeCard = updated
+                NativeCard = card
             };
+        }
+
+        internal void UpdateCardFields(Span<byte> fields)
+        {
+            if (Trained || CardChanged)
+                RosterCard.WriteCampusAbilities(fields, _abilityTiers, Grades, AbilityValues);
+
+            WriteEncounterCardFields(fields);
         }
 
         private static byte AbilityTier(int abilityValue)

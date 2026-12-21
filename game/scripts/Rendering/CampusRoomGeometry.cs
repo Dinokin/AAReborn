@@ -50,10 +50,14 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
             if (ArtworkFrame.Size.X > OriginalCampusRooms.FrameSize.X && frame.Name == "MP12_O_00")
                 ExtendLanding(positions);
 
-            arrays[(int)Mesh.ArrayType.Vertex] = positions;
-            arrays[(int)Mesh.ArrayType.Normal] = normals;
-            arrays[(int)Mesh.ArrayType.TexUV] = uvs;
-            arrays[(int)Mesh.ArrayType.Index] = surface.Indices;
+            using Variant vertices = positions;
+            using Variant directions = normals;
+            using Variant coordinates = uvs;
+            using Variant indices = surface.Indices;
+            arrays[(int)Mesh.ArrayType.Vertex] = vertices;
+            arrays[(int)Mesh.ArrayType.Normal] = directions;
+            arrays[(int)Mesh.ArrayType.TexUV] = coordinates;
+            arrays[(int)Mesh.ArrayType.Index] = indices;
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
             int surfaceIndex = mesh.GetSurfaceCount() - 1;
             Material material = ReadMaterial(frame, surface);
@@ -109,7 +113,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
         }
     }
 
-    private Material ReadMaterial(XxFrame frame, XxSurface surface)
+    internal Material ReadMaterial(XxFrame frame, XxSurface surface)
     {
         XxMaterial native = model.Materials[surface.MaterialIndex];
 

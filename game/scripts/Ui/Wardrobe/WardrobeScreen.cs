@@ -70,7 +70,7 @@ public partial class WardrobeScreen : ClassSetupScreen
         for (var index = 1; index < _sources.Count; index++)
         {
             AauCardStyle style = _sources[index];
-            ReadOnlySpan<byte> fields = RosterCard.NativeFields(style.ProjectNative(Member.NativeCard!));
+            ReadOnlySpan<byte> fields = RosterCard.NativeFields(style.ProjectAppearance(Member.NativeCard!));
             _looks.Add(new WardrobeStyle(style.Name, index, WardrobeFile.Decode(fields.Slice(WardrobeFile.Offset, WardrobeFile.Size))));
         }
 

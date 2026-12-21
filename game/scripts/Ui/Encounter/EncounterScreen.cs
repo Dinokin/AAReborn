@@ -452,7 +452,7 @@ public partial class EncounterScreen : Control
         UpdateEndingSequence(delta);
         TickEncounterQueuedAudio();
 
-        if (!Session.Ending && GameSession.Instance.StartRenderedEncounter(Session, ApplyModuleRoleSwap))
+        if (!Session.Ending && !Session.RenderedStarted && GameSession.Instance.StartRenderedEncounter(Session, ApplyModuleRoleSwap))
             SynchronizeEncounterAi();
 
         if (_appliedInputMode != EncounterInputMode.Manual)

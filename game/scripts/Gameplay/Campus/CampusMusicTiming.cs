@@ -4,7 +4,7 @@ using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Campus;
 
-internal sealed record CampusAmbienceObservation(int PlayerSeat, int PlayerRoom, int PlayerGender)
+internal readonly record struct CampusAmbienceObservation(int PlayerSeat, int PlayerRoom, int PlayerGender)
 {
     internal int? ConversationPartner { get; init; }
     internal int? ConversationAction { get; init; }
@@ -38,8 +38,9 @@ internal sealed class CampusMusicTiming
     private const float ModerateMusicDelayScale = 0.3f;
     private const int ImmediateMusicFadeMilliseconds = 300;
     private const int RegularMusicFadeMilliseconds = 1500;
-
     private readonly Func<int> _draw;
+
+    private readonly List<CampusMusicOccupant> _occupants = new(GameSession.SeatCount);
     private bool _initialized;
     private double _millisecondFraction;
     private bool _resampleAfterOverride;
@@ -105,13 +106,15 @@ internal sealed class CampusMusicTiming
         var elapsedMilliseconds = (uint)Math.Min(milliseconds, uint.MaxValue);
         _millisecondFraction = milliseconds - elapsedMilliseconds;
 
-        return Tick(Observe(world, social, observed), elapsedMilliseconds);
+        _occupants.Clear();
+
+        return Tick(Observe(world, social, observed, _occupants), elapsedMilliseconds);
     }
 
-    internal static CampusMusicSnapshot Observe(CampusWorld world, CampusSocialState social, CampusAmbienceObservation observed)
-    {
-        var occupants = new List<CampusMusicOccupant>();
+    internal static CampusMusicSnapshot Observe(CampusWorld world, CampusSocialState social, CampusAmbienceObservation observed) => Observe(world, social, observed, new List<CampusMusicOccupant>());
 
+    private static CampusMusicSnapshot Observe(CampusWorld world, CampusSocialState social, CampusAmbienceObservation observed, List<CampusMusicOccupant> occupants)
+    {
         foreach ((int seat, CampusActorLocation location) in world.Locations)
         {
             if (seat == observed.PlayerSeat || location.Room != observed.PlayerRoom)

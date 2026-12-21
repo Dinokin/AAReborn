@@ -130,10 +130,21 @@ internal static class CharacterBitmap
             return Error.Ok;
         }
 
-        var indices = new byte[width * height];
-
         if (signedHeight < 0)
             return Error.FileCorrupt;
+
+        var decoded = new byte[width * height * RgbChannels];
+        Span<byte> repeated = stackalloc byte[byte.MaxValue];
+        var firstColor = (int)palette;
+
+        // Delta commands and early termination leave skipped pixels at palette index zero.
+        if (bitmapBytes[firstColor] != 0 || bitmapBytes[firstColor + 1] != 0 || bitmapBytes[firstColor + 2] != 0)
+            for (var offset = 0; offset < decoded.Length; offset += RgbChannels)
+            {
+                decoded[offset] = bitmapBytes[firstColor + 2];
+                decoded[offset + 1] = bitmapBytes[firstColor + 1];
+                decoded[offset + 2] = bitmapBytes[firstColor];
+            }
 
         var pixelX = 0;
         var bottomUpRow = 0;
@@ -153,7 +164,9 @@ internal static class CharacterBitmap
 
                         continue;
                     case RleEscape.EndOfBitmap:
-                        return ExpandPalette();
+                        image.SetData(width, height, false, Image.Format.Rgb8, decoded);
+
+                        return Error.Ok;
                     case RleEscape.Delta:
                         if (!MoveCursor())
                             return Error.FileCorrupt;
@@ -172,17 +185,12 @@ internal static class CharacterBitmap
                 return Error.FileCorrupt;
 
             int rowOffset = (height - 1 - bottomUpRow) * width + pixelX;
-            Span<byte> indexRun = indices.AsSpan(rowOffset, runLength);
 
-            if (literal)
-            {
-                bitmapBytes.AsSpan(pixelDataCursor, runLength).CopyTo(indexRun);
-            }
-            else
-            {
-                var repeatedIndex = (byte)runValue;
-                indexRun.Fill(repeatedIndex);
-            }
+            if (!literal)
+                repeated[..runLength].Fill((byte)runValue);
+
+            if (!Expand(literal ? bitmapBytes.AsSpan(pixelDataCursor, runLength) : repeated[..runLength], decoded.AsSpan(rowOffset * RgbChannels)))
+                return Error.FileCorrupt;
 
             pixelX += runLength;
             pixelDataCursor += literalBytes;
@@ -229,18 +237,6 @@ internal static class CharacterBitmap
             }
 
             return true;
-        }
-
-        Error ExpandPalette()
-        {
-            var rgb = new byte[indices.Length * RgbChannels];
-
-            if (!Expand(indices, rgb))
-                return Error.FileCorrupt;
-
-            image.SetData(width, height, false, Image.Format.Rgb8, rgb);
-
-            return Error.Ok;
         }
     }
 

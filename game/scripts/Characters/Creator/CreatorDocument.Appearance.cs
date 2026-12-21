@@ -111,7 +111,15 @@ internal sealed partial class CreatorDocument
                 AddMask($"{folder}/{name}/{Path.GetFileName(file)}", null);
         }
 
-        if (RosterCard.HasEmbeddedAssets(ImportedCard))
+        if (_importedAssets is { IsValueCreated: true })
+        {
+            foreach (CharacterEmbeddedAsset asset in _importedAssets.Value)
+            {
+                if (asset.Path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase) && MissingTanMask(asset.Path))
+                    AddMask(asset.Path, asset);
+            }
+        }
+        else if (RosterCard.HasEmbeddedAssets(ImportedCard))
         {
             var metadata = AauCardMetadata.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard), false);
 
@@ -213,9 +221,19 @@ internal sealed partial class CreatorDocument
         return edit.Index;
     }
 
-    internal void EditModelTransform(int index, AauModelRule updated, string? counterpart)
+    internal AauCardMetadata.CounterpartChange? EditModelTransform(int index, AauModelRule updated, string? counterpart)
     {
-        CurrentLook.Card = counterpart is null ? AauCardMetadata.EditModelRule(AppearanceCard, index, updated).Card : AauCardMetadata.EditPairedModelTransform(AppearanceCard, index, updated.Transform, counterpart);
+        if (counterpart is null)
+        {
+            EditModelRule(index, updated);
+
+            return null;
+        }
+
+        AauCardMetadata.PairedTransformEdit edit = AauCardMetadata.EditPairedModelTransform(AppearanceCard, index, updated.Transform, counterpart);
+        CurrentLook.Card = edit.Card;
+
+        return edit.Counterpart;
     }
 
     internal void ValidateOverrideFile(AauFileOverride rule)

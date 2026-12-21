@@ -1,3 +1,4 @@
+using System.IO.Hashing;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
@@ -7,6 +8,17 @@ using Godot;
 namespace AAReborn.Storage.Cards;
 
 internal sealed record CharacterCard(RosterMember Member, string Path, ulong Modified);
+
+internal sealed record CharacterCardSummary(RosterCard.CatalogEntry Entry, string Path, ulong Modified, UInt128 Revision)
+{
+    internal string Family => Entry.Name.Family;
+    internal string Given => Entry.Name.Given;
+    internal int Gender => Entry.Name.Gender;
+    internal int Personality => Entry.Personality;
+    internal byte[] Portrait => Entry.Portrait;
+
+    internal CharacterCard? Load() => CharacterCards.Read(Path, Revision);
+}
 
 internal enum CardImportResult
 {
@@ -57,25 +69,33 @@ internal static class CharacterCards
         return CardImportResult.Saved;
     }
 
-    internal static List<CharacterCard> Catalog()
+    internal static List<CharacterCardSummary> CatalogSummaries(bool rosterOnly = false)
     {
-        var cards = new List<CharacterCard>();
+        var summaries = new List<CharacterCardSummary>();
 
-        foreach (string directory in new[]
+        foreach (string path in CatalogPaths())
         {
-            "Male", "Female"
-        })
-        {
-            string path = Path.Combine(SaveDirectory, directory);
-
-            foreach (string cardPath in CardPaths(path))
+            try
             {
-                if (Read(cardPath) is { } card)
-                    cards.Add(card);
+                byte[] bytes = CreatorCardFile.ReadBytes(path);
+                RosterCard.CatalogEntry entry = RosterCard.ReadCatalogEntry(bytes, path.GetFile(), rosterOnly);
+                summaries.Add(new CharacterCardSummary(entry, path, Modified(path), XxHash128.HashToUInt128(bytes)));
+            }
+            catch (Exception error) when (IsCardError(error))
+            {
             }
         }
 
-        return cards;
+        return summaries;
+    }
+
+    private static IEnumerable<string> CatalogPaths()
+    {
+        foreach (string path in CardPaths(SaveDirectoryForGender(0)))
+            yield return path;
+
+        foreach (string path in CardPaths(SaveDirectoryForGender(1)))
+            yield return path;
     }
 
     private static IEnumerable<string> CardPaths(string directory)
@@ -99,32 +119,37 @@ internal static class CharacterCards
                 continue;
             }
 
-            foreach (InstallationEntry entry in entries.OrderBy(static entry => entry.Path, StringComparer.Ordinal))
+            foreach (InstallationEntry entry in entries.Where(IsCandidate).OrderBy(static entry => entry.Path, StringComparer.Ordinal))
             {
-                if (entry.IsHidden || entry.IsLink)
-                    continue;
-
                 if (entry.IsDirectory)
                     directories.Enqueue(entry.Path);
-                else if (Path.GetExtension(entry.Path).Equals(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase))
+                else
                     yield return entry.Path;
             }
         }
     }
 
-    private static CharacterCard? Read(string path)
+    private static bool IsCandidate(InstallationEntry entry) => !entry.IsHidden && !entry.IsLink && (entry.IsDirectory || Path.GetExtension(entry.Path.AsSpan()).Equals(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase));
+
+    private static ulong Modified(string path) => (ulong)new DateTimeOffset(Assets.Files.ModifiedUtc(path)).ToUnixTimeSeconds();
+
+    private static bool IsCardError(Exception error) => error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException;
+
+    internal static CharacterCard? Read(string path, UInt128? revision = null)
     {
         try
         {
             byte[] bytes = CreatorCardFile.ReadBytes(path);
+
+            if (revision.HasValue && XxHash128.HashToUInt128(bytes) != revision.Value)
+                return null;
+
             string filename = path.GetFile();
             RosterMember member = RosterCard.ReadNative(bytes, filename);
 
-            var modifiedAt = (ulong)new DateTimeOffset(Assets.Files.ModifiedUtc(path)).ToUnixTimeSeconds();
-
-            return new CharacterCard(member, path, modifiedAt);
+            return new CharacterCard(member, path, Modified(path));
         }
-        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (IsCardError(error))
         {
             return null;
         }

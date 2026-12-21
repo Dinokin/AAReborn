@@ -1,6 +1,7 @@
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
@@ -116,7 +117,11 @@ internal sealed partial class CampusAutonomy
         _conversations = new CampusConversationActions(social);
         _social.ActiveAutonomy = this;
         _social.AiActivitySource = ReadAiActivity;
-        _planner = new NpcPlanner(_draw, callbacks.ReadMember, world.SchoolDay, () => PublicSlapPrompt is not null);
+        NpcPlanner.PlanningCheckpoint? planning = callbacks.Checkpoint?.Planning;
+        _planner = new NpcPlanner(_draw, new OriginalPlannerTables(callbacks.ReadMember, planning?.ValidatedTables), world.SchoolDay, () => PublicSlapPrompt is not null);
+
+        if (planning is not null)
+            planning.ValidatedTables = null;
 
         if (callbacks.Checkpoint is { } checkpoint)
         {
@@ -156,9 +161,38 @@ internal sealed partial class CampusAutonomy
 
     internal bool IsLunchWithdrawn(int seat) => _lunchWithdrawn.Contains(seat);
 
+    private void FacePublicPair(Routine routine, int targetSeat, CampusActorLocation actor, CampusActorLocation partner)
+    {
+        int initiatorSeat = routine.Seat;
+        int initiatorRoom = actor.Room;
+        Transform3D initiatorFacingPose = Face(actor.Pose, partner.Pose.Origin);
+        _world.Move(initiatorSeat, initiatorRoom, initiatorFacingPose);
+        int recipientRoom = partner.Room;
+        Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
+        _world.Move(targetSeat, recipientRoom, recipientFacingPose);
+
+        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat
+        });
+
+        _world.SetMotion(targetSeat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = routine.Seat
+        });
+    }
+
     private Routine? ActiveConversation(int participantSeat)
     {
-        return _routines.Values.FirstOrDefault(routine => routine is { Stage: RoutineStage.Acting, Plan.TargetSeat: { } partner } && (routine.Seat == participantSeat || partner == participantSeat || (routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == participantSeat)));
+        foreach (Routine routine in _routines.Values)
+        {
+            if (routine is { Stage: RoutineStage.Acting, Plan.TargetSeat: { } partner } && (routine.Seat == participantSeat || partner == participantSeat || (routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == participantSeat)))
+                return routine;
+        }
+
+        return null;
     }
 
     internal bool HasConversationPartner(int participantSeat) => ActiveConversation(participantSeat) is not null;
@@ -293,6 +327,7 @@ internal sealed partial class CampusAutonomy
         }
 
         _commandDeferrals.Clear();
+        _contactsChanged = true;
         _publicContacts.Clear();
         _publicContactIdle.Clear();
         _publicContactFrameMilliseconds = 0;
@@ -320,9 +355,6 @@ internal sealed partial class CampusAutonomy
     {
         busy.Clear();
 
-        foreach (int seat in _routines.Keys)
-            busy.Add(seat);
-
         busy.UnionWith(_manualInteractionSeats);
         busy.UnionWith(_encounterParticipants);
 
@@ -334,6 +366,8 @@ internal sealed partial class CampusAutonomy
 
         foreach (Routine routine in _routines.Values)
         {
+            busy.Add(routine.Seat);
+
             if (routine is { FollowingPlayer: false, ObservingFight: false } && !IsOrdinaryLink(routine) && routine.Plan.TargetSeat is { } targetSeat)
                 busy.Add(targetSeat);
 
@@ -814,7 +848,7 @@ internal sealed partial class CampusAutonomy
                 routine.Points.Clear();
 
                 foreach (Vector3 point in points)
-                    routine.Points.Enqueue(point);
+                    routine.EnqueueWaypoint(point);
             }
         }
 
@@ -862,7 +896,7 @@ internal sealed partial class CampusAutonomy
 
     private bool Move(Routine routine, int room, Transform3D pose, float budget)
     {
-        _world.Routes.UpdatePath(room, pose.Origin, routine.Points);
+        _world.Routes.UpdatePath(room, pose.Origin, routine.Points, routine.PathGoal);
 
         while (routine.Points.TryPeek(out Vector3 point))
         {
@@ -1352,10 +1386,17 @@ internal sealed partial class CampusAutonomy
         internal bool TravelOnly;
         internal double Until;
         internal int VoiceVariant;
+        internal Vector3 PathGoal { get; private set; }
 
         internal bool FollowsActivityLeader => Plan.TargetSeat.HasValue && (Gathering is { Group: null } || UsesGroupRoomPlacement(Gathering) || (Gathering is { } gathering && CampusGroupRules.IsOuting(gathering.ActionId)) || TravelOnly);
 
         internal bool TracksLeader => FollowingPlayer || FollowsActivityLeader;
+
+        internal void EnqueueWaypoint(Vector3 point)
+        {
+            PathGoal = point;
+            Points.Enqueue(point);
+        }
     }
 
     private sealed record PlanExecution(NpcCandidate Actor, CampusPeriod Period, List<NpcCandidate> Candidates, HashSet<int> ReservedSeats);

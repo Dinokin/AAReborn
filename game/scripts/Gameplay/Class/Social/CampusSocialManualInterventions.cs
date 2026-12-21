@@ -133,9 +133,9 @@ internal sealed partial class CampusSocialState
 
                 float[] relationshipRowValues = _conversationInterruptRelations[relationshipEffectRow];
                 int relationshipBlockOffset = block * ManualInterventionRelationshipWidth;
-                int[] points = relationshipRowValues.Skip(relationshipBlockOffset).Take(ManualInterventionRelationshipWidth).Select(relationshipPoint => (int)relationshipPoint).ToArray();
+                Span<int> points = stackalloc int[ReactionRelationshipColumns];
 
-                if (points.Sum() != 0)
+                if (ReadRelationshipPoints(relationshipRowValues.AsSpan(relationshipBlockOffset, ManualInterventionRelationshipWidth), points))
                 {
                     Actor ownerActor = roles[(int)relationshipOwnerRole];
                     Actor recipientActor = roles[(int)recipient];

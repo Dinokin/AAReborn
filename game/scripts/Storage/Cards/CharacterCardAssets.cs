@@ -98,19 +98,23 @@ internal static class CharacterCardAssets
 
     private static void InstallFiles(string directory, AauCardMetadata? packed, CharacterEmbeddedAsset[] assets)
     {
+        Dictionary<string, Dictionary<string, string>>? folders = OperatingSystem.IsWindows() ? null : new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+
         if (packed is not null)
             foreach (AauCardMetadata.Blob blob in packed.Blobs.Values)
-                AssetPath(directory, blob.Path);
+                AssetPath(directory, blob.Path, folders);
 
         foreach (CharacterEmbeddedAsset asset in assets)
-            AssetPath(directory, asset.Path);
+            AssetPath(directory, asset.Path, folders);
+
+        folders?.Clear();
 
         if (packed?.DecodedAssets is { Length: > 0 } decoded)
             foreach (AauCardMetadata.Blob blob in packed.Blobs.Values)
-                InstallFile(AssetPath(directory, blob.Path), decoded.AsSpan(blob.DecodedOffset, blob.Length));
+                InstallFile(AssetPath(directory, blob.Path, folders), decoded.AsSpan(blob.DecodedOffset, blob.Length));
 
         foreach (CharacterEmbeddedAsset asset in assets)
-            InstallFile(AssetPath(directory, asset.Path), asset.Bytes);
+            InstallFile(AssetPath(directory, asset.Path, folders), asset.Bytes);
     }
 
     private static void InstallFile(string path, ReadOnlySpan<byte> bytes)
@@ -133,7 +137,7 @@ internal static class CharacterCardAssets
         }
     }
 
-    internal static string AssetPath(string directory, string relative)
+    internal static string AssetPath(string directory, string relative, Dictionary<string, Dictionary<string, string>>? folders = null)
     {
         string normalized = AauCardMetadata.NormalizeAssetPath(relative);
         string resolvedPath = directory;
@@ -145,8 +149,34 @@ internal static class CharacterCardAssets
 
             string nextPath = Path.Combine(resolvedPath, part);
 
-            if (!OperatingSystem.IsWindows() && Assets.Files.DirectoryExists(resolvedPath))
-                nextPath = Assets.Files.List(resolvedPath).Select(entry => entry.Path).FirstOrDefault(entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase)) ?? nextPath;
+            if (folders is not null)
+            {
+                if (!folders.TryGetValue(resolvedPath, out Dictionary<string, string>? children))
+                {
+                    children = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                    if (Assets.Files.DirectoryExists(resolvedPath))
+                        foreach (InstallationEntry entry in Assets.Files.List(resolvedPath))
+                            children.TryAdd(Path.GetFileName(entry.Path), entry.Path);
+
+                    folders.Add(resolvedPath, children);
+                }
+
+                if (!children.TryAdd(part, nextPath))
+                    nextPath = children[part];
+            }
+            else if (!OperatingSystem.IsWindows() && Assets.Files.DirectoryExists(resolvedPath))
+            {
+                foreach (InstallationEntry entry in Assets.Files.List(resolvedPath))
+                {
+                    if (!Path.GetFileName(entry.Path).Equals(part, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    nextPath = entry.Path;
+
+                    break;
+                }
+            }
 
             resolvedPath = nextPath;
         }

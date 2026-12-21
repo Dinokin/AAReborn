@@ -57,7 +57,7 @@ internal sealed class PpAssetIndex
         }
     }
 
-    internal byte[]? Read(string pack, string member)
+    internal byte[]? Read(string pack, string member, bool shareBytes = false)
     {
         if (!pack.EndsWith(".pp", StringComparison.OrdinalIgnoreCase))
             pack += ".pp";
@@ -74,7 +74,7 @@ internal sealed class PpAssetIndex
 
             var key = new AssetByteCache.Key(AssetByteCache.Source.ArchiveMember, source.Path, entry.ArchiveOffset);
 
-            return _cache.Read(key, (int)entry.Size, ReadMember);
+            return shareBytes ? _cache.ReadShared(key, (int)entry.Size, ReadMember) : _cache.Read(key, (int)entry.Size, ReadMember);
 
             byte[] ReadMember()
             {

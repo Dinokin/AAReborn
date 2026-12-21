@@ -14,7 +14,7 @@ internal static class CampusConversationReactionRules
         if ((NpcReactionCategory)reactionCategory is not (NpcReactionCategory.Conversation or NpcReactionCategory.Affection))
             throw new ArgumentOutOfRangeException(nameof(reactionCategory));
 
-        if (table.Length != TableRows || rows.Length != TableRows || table.Any(coefficientRow => coefficientRow.Length != TableColumns))
+        if (table.Length != TableRows || rows.Length != TableRows)
             throw new ArgumentException("Conversation reactions require136 rows and four native columns.");
 
         var weights = new int[TableColumns];

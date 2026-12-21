@@ -14,7 +14,7 @@ internal sealed record OriginalLowTalkRow(string Role, string[] Conditions, stri
 
 internal static class OriginalConversationTables
 {
-    private const string Pack = "jg2p00_00_00";
+    internal const string Pack = "jg2p00_00_00";
     private const string VoiceCueFile = "jg2_05_00_000.lst";
     internal const int AnyReactionResponse = -1;
 
@@ -39,9 +39,9 @@ internal static class OriginalConversationTables
         }
     }
 
-    internal static IEnumerable<OriginalDialogueCondition> ReadConditions(Func<string, string, byte[]?> readMember, Func<string, string, byte[]?> readRegistered, string file = "TalkCondition.lst")
+    internal static IEnumerable<OriginalDialogueCondition> ReadConditions(byte[]? bytes)
     {
-        foreach (string[] columns in OriginalTableFormat.ReadDialogueRows(readMember(Pack, file) ?? readRegistered("jg2p00_", file)))
+        foreach (string[] columns in OriginalTableFormat.ReadDialogueRows(bytes))
         {
             if (columns.Length <= (int)ConditionColumn.Row || !int.TryParse(columns[(int)ConditionColumn.Action], out int action) || !int.TryParse(columns[(int)ConditionColumn.Row], out int row))
                 continue;
