@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -15,6 +15,9 @@ public partial class RosterTransfer : ClassSetupScreen
     private const int BadgeSize = 14;
     private const int Columns = 2;
     private const int RowPitch = 84;
+    private const int RowInset = 4;
+    private const int BufferedRows = Rows + 1;
+    private const int GridHeight = Rows * RowPitch;
     private const int CatalogWidth = 794;
     private const int CompactWidth = 568;
     private const int GridInset = 30;
@@ -42,6 +45,12 @@ public partial class RosterTransfer : ClassSetupScreen
         Name = "Choices"
     };
 
+    private readonly Control _content = new()
+    {
+        Name = "Cards",
+        MouseFilter = MouseFilterEnum.Pass
+    };
+
     private readonly CardCover _cover = new()
     {
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
@@ -54,6 +63,15 @@ public partial class RosterTransfer : ClassSetupScreen
         Name = "Direction"
     };
 
+    private readonly ScrollContainer _grid = new()
+    {
+        Name = "Grid",
+        HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        FollowFocus = true,
+        ScrollDeadzone = 8,
+        ScrollVerticalCustomStep = RowPitch
+    };
+
     private readonly List<Entry> _matches = [];
 
     private readonly Node2D _modelLayer = new()
@@ -62,7 +80,7 @@ public partial class RosterTransfer : ClassSetupScreen
     };
 
     private readonly Expression _naturalCompare = new();
-    private readonly Texture2D?[] _portraits = new Texture2D?[Rows * Columns];
+    private readonly Texture2D?[] _portraits = new Texture2D?[BufferedRows * Columns];
 
     private readonly TextureButton _previous = new()
     {
@@ -70,15 +88,7 @@ public partial class RosterTransfer : ClassSetupScreen
         IgnoreTextureSize = true
     };
 
-    private readonly Row[] _rows = new Row[Rows * Columns];
-
-    private readonly VScrollBar _scroll = new()
-    {
-        Name = "Scroll",
-        Step = 1,
-        CustomStep = 1,
-        Page = Rows
-    };
+    private readonly Row[] _rows = new Row[BufferedRows * Columns];
 
     private readonly Button _show = new()
     {
@@ -126,17 +136,15 @@ public partial class RosterTransfer : ClassSetupScreen
     private int _club;
     private Panel _clubs = null!;
     private Label _empty = null!;
+    private int _firstRow;
     private CardGender _gender = CardGender.Girl;
     private Label _name = null!;
     private CharacterPreview? _preview;
     private bool _returnToClubs;
-    private float _scrollPosition;
+    private VScrollBar _scroll = null!;
     private LineEdit _search = null!;
     private Entry? _selected;
     private SortColumn _sortColumn;
-    private bool _swiping;
-    private int? _touchIndex;
-    private float _touchY;
     private Label _trait = null!;
     private int ColumnCount => _stage.Visible ? 1 : Columns;
 
@@ -282,11 +290,13 @@ public partial class RosterTransfer : ClassSetupScreen
         Place(_tools, _direction, new Rect2(0, 9, 44, 42));
         _direction.AddThemeFontSizeOverride("font_size", 22);
         _direction.Pressed += ReverseOrder;
+        Place(_browser, _grid, new Rect2(0, 67, CatalogWidth - 8, GridHeight));
+        _grid.AddChild(_content);
+        _scroll = _grid.GetVScrollBar();
         _scroll.AddThemeStyleboxOverride("scroll", Box(Edge, 6));
         _scroll.AddThemeStyleboxOverride("grabber", Box(Primary, 6));
         _scroll.AddThemeStyleboxOverride("grabber_highlight", Box(UiAppearance.Highlight, 6));
-        _scroll.ValueChanged += _ => RefreshRows();
-        Place(_browser, _scroll, new Rect2(0, 71, 12, 410));
+        _scroll.ValueChanged += ScrollRows;
         _empty = Caption(_browser, TextFor("transfer.empty", "No matching cards"), new Rect2(12, 233, CatalogWidth - 24, 48));
         _empty.HorizontalAlignment = HorizontalAlignment.Center;
 
@@ -315,10 +325,11 @@ public partial class RosterTransfer : ClassSetupScreen
         var button = new Button
         {
             Name = $"CardRow{index}",
+            MouseFilter = MouseFilterEnum.Pass,
             ToggleMode = true
         };
 
-        _browser.AddChild(button);
+        _content.AddChild(button);
         TextureRect portrait = Picture();
         portrait.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
         Place(button, portrait, new Rect2(7, 7, 62, 62));
@@ -332,7 +343,7 @@ public partial class RosterTransfer : ClassSetupScreen
 
         void SelectRow()
         {
-            SelectCard((int)_scroll.Value * ColumnCount + index);
+            SelectCard(_rows[index].Item!);
         }
     }
 
@@ -346,15 +357,15 @@ public partial class RosterTransfer : ClassSetupScreen
         _search.Size = new Vector2(width - 398, 42);
         _sort.Position = new Vector2(width - 220, 9);
         _direction.Position = new Vector2(width - 60, 9);
-        _scroll.Position = new Vector2(width - 20, 71);
+        _grid.Size = new Vector2(width - 8, GridHeight);
         _empty.Size = new Vector2(width - 24, 48);
         int pitch = (width - GridInset) / columns;
 
         for (var index = 0; index < _rows.Length; index++)
         {
             Row row = _rows[index];
-            row.Button.Position = new Vector2(12 + index % columns * pitch, 71 + index / columns * RowPitch);
-            row.Button.Size = new Vector2(pitch - 8, 76);
+            row.Button.Position = new Vector2(12 + index % columns * pitch, RowInset);
+            row.Button.Size = new Vector2(pitch - 8, RowPitch - RowInset * 2);
             row.Name.Size = new Vector2(pitch - RowTextInset, 32);
         }
     }
@@ -589,37 +600,52 @@ public partial class RosterTransfer : ClassSetupScreen
     {
         int columns = ColumnCount;
         int count = (_matches.Count + columns - 1) / columns;
-        _scroll.MaxValue = Math.Max(Rows, count);
-        _scroll.Visible = count > Rows;
-        _scroll.SetValueNoSignal(index / columns);
+        int height = count * RowPitch;
+        _content.CustomMinimumSize = new Vector2(0, height);
+        // Selection needs the new range before the container's next layout pass.
+        _grid.GetMinimumSize();
+        _scroll.Page = GridHeight;
+        _scroll.MaxValue = height;
+        _grid.ScrollVertical = index / columns * RowPitch;
+    }
+
+    private void ScrollRows(double offset)
+    {
+        if ((int)offset / RowPitch != _firstRow)
+            RefreshRows();
     }
 
     private void RefreshRows()
     {
         int columns = ColumnCount;
-        int first = (int)_scroll.Value * columns;
-        int visible = Math.Min(Rows * columns, _matches.Count - first);
+        _firstRow = _grid.ScrollVertical / RowPitch;
+        int first = _firstRow * columns;
+        int capacity = BufferedRows * columns;
+        int visible = Math.Min(capacity, _matches.Count - first);
 
-        // Reuse portraits still on screen during scrolling without retaining the whole catalog's decoded images.
+        // Keep each card in the same slot as it moves through the viewport, including partially visible rows.
         for (var index = 0; index < visible; index++)
         {
             Entry item = _matches[first + index];
+            int slot = (first + index) % capacity;
 
-            if (ReferenceEquals(_rows[index].Item, item))
+            if (ReferenceEquals(_rows[slot].Item, item))
                 continue;
 
-            _portraits[index] = PortraitFor(item);
+            _portraits[slot] = PortraitFor(item);
         }
 
         for (var index = 0; index < _rows.Length; index++)
         {
-            Row row = _rows[index];
+            int slot = index < capacity ? (first + index) % capacity : index;
+            Row row = _rows[slot];
             row.Button.Visible = index < visible;
 
-            if (!row.Button.Visible)
+            if (index >= visible)
                 continue;
 
             Entry item = _matches[first + index];
+            row.Button.Position = new Vector2(row.Button.Position.X, RowInset + (first + index) / columns * RowPitch);
             row.Button.SetPressedNoSignal(ReferenceEquals(item, _selected));
 
             if (ReferenceEquals(row.Item, item))
@@ -628,8 +654,8 @@ public partial class RosterTransfer : ClassSetupScreen
             row.Item = item;
             row.Name.Text = item.Name;
             row.Button.AccessibilityName = $"{item.Name} · {item.Personality}";
-            row.Portrait.Texture = _portraits[index];
-            _portraits[index] = null;
+            row.Portrait.Texture = _portraits[slot];
+            _portraits[slot] = null;
             row.Badge.Text = item.Personality;
             float textWidth = row.Badge.GetThemeFont("font").GetStringSize(item.Personality, fontSize: BadgeSize).X;
             row.Badge.Size = new Vector2(Math.Min(MaximumBadgeWidth, textWidth + 24), 26);
@@ -647,9 +673,9 @@ public partial class RosterTransfer : ClassSetupScreen
         return CharacterCardImages.PortraitTexture(item.Card.Member.Portrait);
     }
 
-    private void SelectCard(int index)
+    private void SelectCard(Entry item)
     {
-        SetSelection(_matches[index]);
+        SetSelection(item);
         ListAction?.Invoke();
     }
 
@@ -684,8 +710,9 @@ public partial class RosterTransfer : ClassSetupScreen
     private void StepCard(int delta)
     {
         int index = (_matches.IndexOf(_selected!) + delta + _matches.Count) % _matches.Count;
-        _scroll.SetValueNoSignal(Math.Clamp((int)_scroll.Value, Math.Max(0, index - Rows + 1), index));
-        SelectCard(index);
+        int top = index * RowPitch;
+        _grid.ScrollVertical = Math.Clamp(_grid.ScrollVertical, Math.Max(0, top + RowPitch - GridHeight), top);
+        SelectCard(_matches[index]);
     }
 
     public override void _ExitTree()
@@ -842,14 +869,6 @@ public partial class RosterTransfer : ClassSetupScreen
 
     public override void _Input(InputEvent input)
     {
-        if (input is InputEventScreenTouch { Pressed: false } release)
-        {
-            if (release.Index == _touchIndex)
-                _touchIndex = null;
-
-            return;
-        }
-
         if (_sortOverlay.Visible)
         {
             if (input.IsActionPressed("ui_cancel"))
@@ -864,65 +883,14 @@ public partial class RosterTransfer : ClassSetupScreen
         if (!_browser.Visible)
             return;
 
-        if (input is InputEventScreenTouch or InputEventScreenDrag)
-        {
-            HandleGridTouch(input);
-
-            return;
-        }
-
         if (input is not InputEventMouseButton { Pressed: true } mouse || mouse.ButtonIndex is not (MouseButton.WheelUp or MouseButton.WheelDown))
             return;
 
         if (MakeInputLocal(mouse) is InputEventMouseButton local && _browser.GetRect().HasPoint(local.Position))
         {
-            _scroll.Value += mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
+            _grid.ScrollVertical += mouse.ButtonIndex == MouseButton.WheelUp ? -RowPitch : RowPitch;
             GetViewport().SetInputAsHandled();
         }
-    }
-
-    private void HandleGridTouch(InputEvent input)
-    {
-        const int swipeDeadzone = 12;
-
-        if (input is InputEventScreenTouch touch)
-        {
-            if (touch.LongPress || _touchIndex.HasValue || !_scroll.Visible)
-                return;
-
-            Vector2 position = _browser.GetGlobalTransformWithCanvas().AffineInverse() * touch.Position;
-            Rect2 grid = _scroll.GetRect();
-
-            if (position.X >= 0 && position.X < grid.Position.X && position.Y >= grid.Position.Y && position.Y < grid.End.Y)
-            {
-                _touchIndex = touch.Index;
-                _touchY = position.Y;
-                _swiping = false;
-            }
-
-            return;
-        }
-
-        if (input is not InputEventScreenDrag drag || drag.Index != _touchIndex)
-            return;
-
-        float y = (_browser.GetGlobalTransformWithCanvas().AffineInverse() * drag.Position).Y;
-        float distance = _touchY - y;
-
-        if (!_swiping)
-        {
-            if (Mathf.Abs(distance) <= swipeDeadzone)
-                return;
-
-            _browser.PropagateNotification((int)NotificationScrollBegin);
-            _swiping = true;
-            _scrollPosition = (float)_scroll.Value;
-        }
-
-        _touchY = y;
-        _scrollPosition = Mathf.Clamp(_scrollPosition + distance / RowPitch, 0, (float)(_scroll.MaxValue - Rows));
-        _scroll.Value = Mathf.RoundToInt(_scrollPosition);
-        GetViewport().SetInputAsHandled();
     }
 
     private enum SortColumn
