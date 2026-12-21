@@ -21,7 +21,7 @@ namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen : Control
 {
-    private const int EndButtonInset = 12;
+    private UiLayout.ControlInsets _insets;
     private const float CameraFarDistance = 200;
     private const float BackgroundBarHeightRatio = 96f / 720;
     private const float BackgroundBlueChannel = 25f / 255;
@@ -127,6 +127,7 @@ public partial class EncounterScreen : Control
         screen.ApplyBodyVisibility();
         string? prop = OriginalEncounterCatalog.IntroProp(request.EncounterRoom, motion.IntroMotionSlot, Assets.Instance.ReadMember);
         screen.SetProp(prop);
+        screen._insets = UiLayout.GameplayInsets(game.GetWindow());
         screen.AddEndButton();
         screen.AddEncounterControls(context.Styles);
         screen.AddEncounterSubtitles();
@@ -594,7 +595,7 @@ public partial class EncounterScreen : Control
     private void AddEndButton()
     {
         _endButton = AddIcon(this, "End", "End", "end");
-        _endButton.Position = new Vector2(EndButtonInset, FrameSize.Y - CategoryInset);
+        _endButton.Position = new Vector2(_insets.Left, FrameSize.Y - _insets.Bottom - IconSize);
         UiLayout.Anchor(_endButton, LayoutPreset.BottomLeft);
         _endButton.Pressed += EndFromPlayer;
         RefreshPlayerEndButton();

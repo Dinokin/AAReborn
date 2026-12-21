@@ -9,17 +9,18 @@ internal sealed partial class CampusConversation
     private const int CategoryTop = 104;
     private const int CategoryStride = 56;
     private const int CategorySize = CampusHud.TileSize;
-    private const int EdgeInset = 14;
-    private const int CategoryLeft = ConversationWidth - CategorySize - EdgeInset;
+    private const int DesktopEdgeInset = 14;
     private const int ButtonRadius = 10;
     private static readonly float ActionStride = CampusHud.CommandSize.Y + CampusHud.CommandGap;
     private static readonly Color[] CategoryColors = [new("26c8ee"), new("ff9235"), new("6588c9"), new("7cce3d"), new("bb88ee"), new("ff813f"), new("ff799a"), new("f591dd"), new("1865ae")];
+    private float _categoryLeft;
     private ShaderMaterial _actionGloss = null!;
 
     private Theme _actionTheme = null!;
 
     private void CreateCategoryButtons()
     {
+        _categoryLeft = ConversationWidth - CategorySize - UiLayout.GameplayInsets(GetWindow(), DesktopEdgeInset).Right;
         UiAppearance appearance = Assets.Instance.Appearance;
         Vector2 size = new(CategorySize, CategorySize);
         ShaderMaterial gloss = CampusHud.Gloss(size, ButtonRadius);
@@ -31,7 +32,7 @@ internal sealed partial class CampusConversation
             var category = (ConversationCategory)index;
             string icon = category.ToString().ToLowerInvariant();
             string label = Assets.Instance.Strings.Get($"conversation.category.{icon}", Categories[index]);
-            var button = new Button { Name = $"Category{index}", AccessibilityName = label, Position = new Vector2(CategoryLeft, CategoryTop + index * CategoryStride), Size = size, ToggleMode = true, Icon = RosterBars.Icon(icon, "conversation"), ExpandIcon = true, IconAlignment = HorizontalAlignment.Center };
+            var button = new Button { Name = $"Category{index}", AccessibilityName = label, Position = new Vector2(_categoryLeft, CategoryTop + index * CategoryStride), Size = size, ToggleMode = true, Icon = RosterBars.Icon(icon, "conversation"), ExpandIcon = true, IconAlignment = HorizontalAlignment.Center };
             _categories.AddChild(button);
             CampusHud.Style(button, CampusHud.ButtonTheme(CategoryColors[index], ButtonRadius), gloss);
             button.AddThemeConstantOverride("icon_max_width", CategorySize - 8);
@@ -53,7 +54,7 @@ internal sealed partial class CampusConversation
                 continue;
 
             string text = Assets.Instance.Strings.Get($"conversation.action.{actionId}", Actions[categoryIndex][index]);
-            var button = new Button { Name = $"Action{actionId}", Text = text, AccessibilityName = text, Position = new Vector2(CategoryLeft - CampusHud.CommandSize.X - 12, row * ActionStride), ClipText = true, Disabled = !ActionAvailable(actionId) };
+            var button = new Button { Name = $"Action{actionId}", Text = text, AccessibilityName = text, Position = new Vector2(_categoryLeft - CampusHud.CommandSize.X - 12, row * ActionStride), ClipText = true, Disabled = !ActionAvailable(actionId) };
             row++;
             _actions.AddChild(button);
             ClassSetupScreen.WhiteText(button);

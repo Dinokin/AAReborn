@@ -16,7 +16,7 @@ public partial class CampusHud : Control
     private const int MinimumBefriendClassSize = 3;
     private const int LunchCommandIndex = (int)CampusAction.GroupHaveLunch - (int)CampusAction.GroupStudyTogether;
     private const int RestCommandIndex = (int)CampusAction.GroupTakeRest - (int)CampusAction.GroupStudyTogether;
-    private const int Edge = 12;
+    private const int CommandListGap = 12;
     private const int TileGap = 8;
     internal const int TileSize = 48;
     internal const int CommandGap = 6;
@@ -33,6 +33,7 @@ public partial class CampusHud : Control
     internal static readonly Vector2 CommandSize = new(176, 44);
 
     private readonly List<Button> _commandChoices = [];
+    private UiLayout.ControlInsets _insets;
     private Button _advance = null!;
     private Label _advanceCaption = null!;
     private string _autoLabel = "";
@@ -83,6 +84,7 @@ public partial class CampusHud : Control
 
         _timeIcon = AddWeekday(this);
 
+        _insets = UiLayout.GameplayInsets(GetWindow());
         ShaderMaterial tileGloss = Gloss(new Vector2(TileSize, TileSize), TileRadius, .45f);
         _commands = Tile("Commands", 0, appearance.Primary, tileGloss);
         _commands.ToggleMode = true;
@@ -96,7 +98,7 @@ public partial class CampusHud : Control
         _advance = new Button { Name = "AdvancePeriod" };
         Place(this, _advance, new Rect2(Vector2.Zero, advanceSize));
         _advance.SetAnchorsPreset(LayoutPreset.BottomRight);
-        _advance.Position = Size - advanceSize - Vector2.One * Edge;
+        _advance.Position = Size - advanceSize - new Vector2(_insets.Right, _insets.Bottom);
         Style(_advance, ButtonTheme(new Color("ffbf30"), RowRadius), Gloss(advanceSize, RowRadius));
         const int skipWidth = 22;
         const int skipInset = 10;
@@ -110,7 +112,7 @@ public partial class CampusHud : Control
         _commandList = new Control { Name = "CommandList", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
         AddChild(_commandList);
         _commandList.SetAnchorsPreset(LayoutPreset.TopRight);
-        _commandList.Position = new Vector2(Size.X - Edge * 2 - TileSize - CommandSize.X, Edge);
+        _commandList.Position = new Vector2(Size.X - _insets.Right - CommandListGap - TileSize - CommandSize.X, _insets.Top);
         Theme rowTheme = ButtonTheme(appearance.Primary.Darkened(.14f), RowRadius);
         ShaderMaterial rowGloss = Gloss(CommandSize, RowRadius);
 
@@ -344,7 +346,7 @@ public partial class CampusHud : Control
         var button = new Button { Name = name, AccessibilityName = TextFor(id, name) };
         Place(this, button, new Rect2(0, 0, TileSize, TileSize));
         button.SetAnchorsPreset(LayoutPreset.TopRight);
-        button.Position = new Vector2(Size.X - Edge - TileSize, Edge + row * (TileSize + TileGap));
+        button.Position = new Vector2(Size.X - _insets.Right - TileSize, _insets.Top + row * (TileSize + TileGap));
         Style(button, ButtonTheme(accent, TileRadius), gloss);
         var icon = new TextureRect { Name = "Icon", Texture = RosterBars.Icon(id, "campus"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
         const int inset = 5;

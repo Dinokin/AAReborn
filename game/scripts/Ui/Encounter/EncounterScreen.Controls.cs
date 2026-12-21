@@ -13,9 +13,8 @@ public partial class EncounterScreen
     private const int IconSize = CampusHud.TileSize;
     private const int IconStep = 56;
     private const int IconRadius = 10;
-    private const int CategoryInset = EndButtonInset + IconSize;
     private const int MenuHalfHeight = 272;
-    private const int PositionRightInset = CategoryInset + EndButtonInset;
+    private const int PositionMenuGap = 12;
     private const int PositionGap = CampusHud.CommandGap;
     private const int ClimaxTripletSize = 3;
     private const double PositionChoicesRevealSeconds = 0.2;
@@ -33,6 +32,7 @@ public partial class EncounterScreen
 
     private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit", "Outfit"];
 
+    private float CategoryLeft => Size.X - _insets.Right - IconSize;
     private ColorRect? _speedHint;
     private int _litChevrons;
     private bool _speedHighlighted;
@@ -128,7 +128,7 @@ public partial class EncounterScreen
         }
 
         Button swap = AddIcon(layer, "SwapRoles", "Swap roles", "swap");
-        swap.Position = new Vector2(EndButtonInset, EndButtonInset);
+        swap.Position = new Vector2(_insets.Left, _insets.Top);
         swap.Pressed += SwapRoles;
 
         void SwapRoles()
@@ -213,8 +213,8 @@ public partial class EncounterScreen
 
         void Refresh()
         {
-            drawer.Position = new Vector2(Size.X - CategoryInset, Size.Y - CategoryInset);
-            terminal.Position = new Vector2(Size.X - CategoryInset, (Size.Y - IconSize) / 2);
+            drawer.Position = new Vector2(CategoryLeft, Size.Y - _insets.Bottom - IconSize);
+            terminal.Position = new Vector2(CategoryLeft, (Size.Y - IconSize) / 2);
             var shown = 0;
             int categoryLimit = _controlsLooping ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
 
@@ -235,7 +235,7 @@ public partial class EncounterScreen
                 if (!button.Visible)
                     continue;
 
-                button.Position = new Vector2(Size.X - CategoryInset, categoryY);
+                button.Position = new Vector2(CategoryLeft, categoryY);
                 categoryY += IconStep;
             }
 
@@ -278,7 +278,7 @@ public partial class EncounterScreen
             List<EncounterStyle> choices = categoryStyles[openCategoryIndex];
             bool grouped = HasClimaxTriplets((EncounterStyleCategory)openCategoryIndex, choices);
             int choicesPerRow = grouped ? ClimaxTripletSize : 1;
-            float rightEdge = Size.X - PositionRightInset;
+            float rightEdge = CategoryLeft - PositionMenuGap;
             int columnStep = PositionWidth + PositionGap;
             int count = choices.Count / choicesPerRow;
             int rowsPerColumn = Math.Max(MaxVisibleRows, (count + MaxColumns - 1) / MaxColumns);
@@ -390,7 +390,7 @@ public partial class EncounterScreen
                     throw new InvalidOperationException();
             }
 
-            button.Position = new Vector2(Size.X - CategoryInset, EndButtonInset);
+            button.Position = new Vector2(CategoryLeft, _insets.Top);
             SetEncounterButtonEnabled(button, !UsesEncounterAi);
             button.Pressed += CycleTarget;
 
@@ -576,7 +576,7 @@ public partial class EncounterScreen
             MouseFilter = MouseFilterEnum.Ignore,
             Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/encounter_speed.gdshader") },
             Size = new Vector2(width, height),
-            Position = new Vector2(EndButtonInset + (IconSize - width) / 2, (FrameSize.Y - height) / 2),
+            Position = new Vector2(_insets.Left + (IconSize - width) / 2, (FrameSize.Y - height) / 2),
             Visible = false
         };
         layer.AddChild(_speedHint);
