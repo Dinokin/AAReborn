@@ -97,10 +97,11 @@ def build(target, jobs, clean):
         hardlinker = native.parent / "android/hardlinker"
         subprocess.run([gradle, "--init-script", hardlinker / "hardlinker.gradle", "generateGodotMonoTemplates", "--quiet"], cwd=java, check=True)
         library = Path("libs/release/godot-lib.template_release.aar")
-        installed = native.parent / "android/custom-4.8/build" / library
+        project = native.parent / "build/android/build"
+        installed = project / library
         if installed.is_file():
             shutil.copyfile(java / "app" / library, installed)
-            shutil.copytree(hardlinker / "src/mono", native.parent / "android/custom-4.8/build/src/mono", dirs_exist_ok=True)
+            shutil.copytree(hardlinker / "src/mono", project / "src/mono", dirs_exist_ok=True)
         return
 
     if windows:

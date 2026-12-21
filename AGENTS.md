@@ -1,13 +1,29 @@
-# Reverse engineering
+# AAReborn
 
-## Naming
+## What the project is
+
+AAReborn is a 64-bit remake of Artificial Academy 2 (AA2) for Windows, Linux and Android. The goal is to keep the original game playable on modern hardware and preserve the community's character cards, class saves and mods.
+
+Players use their existing AA2 installation. It supplies the original models, animations, audio and gameplay tables. AAReborn supplies the game executable, its own interface and artwork, and the code that interprets those files. The same application includes Creator for editing character cards and Poser for staging and animating scenes.
+
+## How it was made
+
+AAReborn was built by reverse engineering AA2 and reimplementing its behavior in Godot. The work combined disassembly and decompilation of the original executables with inspection of the archives, tables and files the game reads and writes. The AA2Unlimited (AA2U) source code provided a separate reference for its extensions. AI assisted with both the investigation and the implementation.
+
+## Reverse-engineering rules
+
+Use AA2 as the reference for original behavior and AA2U for the extensions it adds. When the purpose of a field or file is unclear, verify how the corresponding game or extension reads and uses it. Distinguish what you verified from what you inferred.
+
+### Naming
+
 - Infer meaning actively. Work out what a value is from how it is read, written, compared, and passed around, then give it a real descriptive name. Do not wait for certainty.
 - If you are fairly sure, just use the name. If you are guessing, use your best name and add a short `// guess:` comment with the evidence.
 - Use an origin-based placeholder (`unknownFlagAtOffset0x58`) only when you have no evidence at all.
 - When later code reveals a better meaning, rename it everywhere and replace raw numbers with an enum or named constant.
 - Do not stop to ask about naming. Pick a name and list your guesses in the final message.
 
-## Algorithms
+### Algorithms
+
 - If you can identify a known algorithm or format (codec, compression, hash, checksum, crypto, RNG), look for an established third-party library that implements it and use that instead of writing your own.
 - A library must reproduce the original's output where that matters. Check variants, versions, parameters, and edge cases (frame sizes, padding, byte order, seeding) against known output from the original.
   If the library differs, either configure it to match or write a custom implementation.
@@ -15,7 +31,8 @@
 - Adding a dependency for this is allowed without asking. Choose a well-maintained one with a compatible license, and name it in the final message.
 - Use the standard library for everything that doesn't need to match the original bit for bit.
 
-## Fidelity
+### Fidelity
+
 Default: match the original's observable behavior. Style rules apply to how the code is written, never to what it does. Where a style rule would change behavior, behavior wins.
 
 - You may fix bugs and improve bad design without asking, as long as every change is documented at the change site: `// DEVIATION: original <what it did>; now <what it does>. Reason: <why>`
@@ -24,124 +41,184 @@ Default: match the original's observable behavior. Style rules apply to how the 
 - Keep guards, evaluation order, side effects, and integer width, signedness, and overflow unless you are making a documented deviation.
 - Do not ask for permission mid-task. Decide, document, and report at the end.
 
-## Final message
+### Final message
+
 - List: guessed names, deviations (what it was and what it is now), quirks kept on purpose, and any libraries added with the algorithm they replace.
 
-# Repository layout and ownership
+## How to build and run
 
-AAReborn is a Godot .NET recreation of Artificial Academy 2 that uses the original AA2 game data. The repository contains the game code and Godot resources.
+### Requirements
 
-## Project layout
+Install Git, Git LFS, the .NET 10 SDK and Python. Python 3.12 or newer is recommended. Run commands from the repository root. If using a Python virtual environment, activate it before installing SCons so the build uses the same interpreter.
+
+```sh
+python -m pip install SCons==4.11.1
+```
+
+| Target | Additional requirements |
+| --- | --- |
+| Windows | Visual Studio 2022 or newer, or its Build Tools, with the Desktop development with C++ workload and Windows SDK. |
+| Linux | GCC or Clang, the standard C++ development tools, `pkg-config` and the Embree 4 development package. |
+| Android | JDK 17, Android SDK Platform 36, Build Tools 36.1.0 and NDK 29.0.14206865. Set `JAVA_HOME` and `ANDROID_HOME` to the JDK and SDK roots. On Windows the script also recognizes the default SDK location under `%LOCALAPPDATA%\Android\Sdk`. |
+
+The first build needs network access. The script initializes the Godot submodule and fetches libopus, Embree on Windows and Swappy for Android. Android uses the Gradle wrapper included with Godot. Fetch the artwork with `git lfs pull` if the checkout contains LFS pointers.
+
+Keep build paths relative to the repository. Discover installed tools through `PATH`, standard environment variables or the platform's toolchain discovery.
+
+### Local development
+
+1. Run `python native/build.py editor` to build the custom Godot 4.8 .NET editor and GodotSharp assemblies.
+2. Run `dotnet build AAReborn.sln` to build the managed game.
+3. Open `project.godot` with the editor in `native/godot/bin` and run the project.
+
+For C# changes, the managed build is sufficient to check compilation. After changes under `native/aareborn`, rebuild the editor for local testing and the relevant template for each export.
+
+### Release builds
+
+Build the template for the target platform, then export the matching preset with the custom editor. The template contains the engine and native module. The export bundles them with the game and its resources.
+
+| Target | Template command | Export preset | Output |
+| --- | --- | --- | --- |
+| Windows x64 AVX2 | `python native/build.py template` on Windows | `Windows` | `build/windows/AAReborn.exe` |
+| Linux x64 AVX2 | `python native/build.py template` on Linux | `Linux` | `build/linux/AAReborn.x86_64` |
+| Android ARM64 NEON | `python native/build.py android` | `Android` | `build/android/AAReborn.apk` |
+
+For command-line exports, pass `--headless --path . --export-release "Windows"` to the custom editor, replacing `Windows` with the desired preset. Keep the desktop executable with its accompanying files.
+
+For Android, configure the JDK and SDK paths in Godot's editor settings. The signed release preset also requires a release keystore and credentials. Building the Android template alone requires no signing key.
+
+### Pointing the game at AA2
+
+- On desktop, `dataPath` in `config.json` points to the AA2 **data folder**. The config file lives beside the executable and relative paths resolve from that directory. If the file is absent, the game looks for `data` beside the executable.
+- On Android, the player selects the **AA2 folder containing data**. The installation layer retains permission to access that folder through Android's document provider.
+
+## Who owns what
+
+**C#** in `game/scripts` owns game logic, UI, scene transitions, character assembly, asset loading and persistence. It chooses which motions to play, binds models to skeletons and controls when simulation runs.
+
+**C++** in `native/aareborn` maintains skeleton hierarchies, samples and blends animations, simulates character physics and publishes the resulting bone transforms to Godot. It also decodes Opus audio.
+
+**Godot** runs the scene tree, delivers input and renders the scene. The project defines its scenes, materials and visual effects in `game/scenes`, `game/scripts` and `game/shaders`.
+
+### Project files
 
 | Path | Responsibility |
 | --- | --- |
-| `AAReborn.sln` and `AAReborn.csproj` | The game targets .NET 10 and uses Godot.NET.Sdk 4.8.0. The project compiles `game/scripts/**/*.cs` and includes the Concentus and M PLUS 1p notices when publishing. |
-| `project.godot` | Godot entry scene, autoload order, viewport, input actions, and rendering defaults. The entry point is `game/scenes/Startup.tscn`. |
-| `export_presets.cfg` | Windows x64, Linux x64, and Android ARM64 presets. Outputs go under `build/`. The presets use custom templates under `native/godot/bin/`. Android uses a Gradle build under `android/custom-4.8/`. |
-| `game/scenes` | Godot scene resources for startup, title, class setup, roster, bedroom, campus, save selection, and settings. Scene scripts resolve through `game/scripts`. |
-| `game/shaders` | Character materials and effects, encounter props, room blending, and shared lighting and color includes. |
-| `game/themes`, `game/icon.png`, and `game/icon.ico` | Shared UI themes, the Godot project icon, and the native Windows icon. |
-| `LICENSE` and `licenses` | Project license and third-party notices for Concentus and M PLUS 1p. |
-| `README.md` and `AGENTS.md` | Player and contributor introduction, and repository-specific engineering guidance. |
-| `.editorconfig` and `.gitignore` | Source formatting and local workspace exclusions. |
+| `AAReborn.sln` and `AAReborn.csproj` | Solution structure, managed build settings, dependencies and embedded resources. |
+| `project.godot` | Godot project settings, entry scene, autoloads, input actions and rendering defaults. |
+| `game/scenes` | Godot scene resources defining node hierarchies, initial properties and script bindings. |
+| `game/scripts` | Game and editor behavior, including UI and scene elements constructed at runtime. |
+| `game/textures` | Artwork and textures shipped with AAReborn. |
+| `game/themes` | Shared styles for Godot controls. |
+| `game/shaders` | GPU programs and shared shader code for materials, lighting and visual effects. |
+| `native/aareborn` | AAReborn's C++ module and its interface to Godot. |
+| `native/godot` | Unmodified Godot engine source pinned by the Git submodule. |
+| `native/build.py` and `native/release.py` | Native build automation and selection of engine modules for release builds. |
+| `android/hardlinker` | Android background service and Gradle integration for Hardlinker, the clothing texture updater. |
+| `export_presets.cfg` | Platform-specific export settings, template selection and output paths. |
+| `LICENSE` and `licenses` | Project license and third-party notices. |
 
-Build the game from the repository root with `dotnet build AAReborn.sln`. The independent `native/godot` submodule pins Godot 4.8 stable. Use Python 3.11+ with SCons 4.11.1 and the platform build tools. Run `python native/build.py editor` to build the .NET editor and GodotSharp assemblies, then open `project.godot` with the editor in `native/godot/bin`.
-
-Character animation requires the built-in module in `native/aareborn`. The module samples XA, maintains character bone hierarchies and submits changed skin transforms directly to RenderingServer. Godot builds from the unmodified submodule. The managed character physics retain ownership of bone writeback.
-
-Run `python native/build.py template` on Windows or Linux for the host x64 AVX2 release template. Windows uses MSVC and deploys Embree 4.4.0 runtime DLLs to `build/windows` alongside the export. Linux requires the Embree 4 development package. Run `python native/build.py android` with JDK 17 and the Android SDK and NDK installed for the single ARM64 NEON release template.
-
-Godot loads `Assets`, `GameSettings`, `GameSession`, and `GameInstance` in that order. `GameInstance` configures access to the AA2 installation. On desktop it reads `dataPath` from `config.json` beside the executable, or uses the `data` folder beside the executable when there is no config file. Relative `dataPath` values resolve from the executable directory. On Android, the startup screen lets the player select the AA2 folder containing `data`. The installation layer persists the granted access for later launches.
-
-The startup screen checks the installation and opens `Title.tscn`, which attaches `GameRoot`.
-
-## Script organization
-
-`game/scripts` is the root `AAReborn` namespace. Each folder adds the matching namespace segment with the same spelling and capitalization. For example, `game/scripts/Gameplay/Campus/CampusWorld.cs` declares `AAReborn.Gameplay.Campus`. Keep partial files with their type in the owning folder. When moving a Godot script or shader, move its `.uid` sidecar with it and update affected scene bindings, autoload paths, and shader includes.
-
-### Application, interface, and rendering
+### Application, interface and rendering
 
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
-| `Scenes` | `GameInstance` configures installation access. `GameRoot` composes screens, handles scene transitions and global shortcuts, and coordinates music, save prompts, and encounter presentation. |
-| `Ui` | Shared menu controls and input helpers, sounds, modal handling, and the notification queue. |
-| `Ui/Menus` | Startup and title menus, class setup, club and roster screens, load and settings screens, and the bedroom interface. |
-| `Ui/Campus` | Campus input, HUD, map, room and population views, and presentation of travel, scheduled periods, and activities. |
-| `Ui/Campus/Dialogue` | Campus conversation panels, lines, choices, actor presentation, and scheduled dialogue. |
-| `Ui/Encounter` | Encounter controls, camera and animation playback, voice and effects, and interruption presentation. The screen supplies readiness and hit observations to the encounter session. |
-| `Ui/Creator` | Character editing controls, catalog, and preview and save interaction. |
-| `Ui/Wardrobe` | Outfit editor, preview interaction, preset selection, and apply and cancel controls. |
-| `Rendering` | Shared room geometry rendering, viewport resolution, camera commands, and display shortcut mapping. |
+| `Scenes` | Application startup, screen composition, transitions and coordination between the UI and the active game session. |
+| `Ui` | Shared controls, layout, input handling, sounds, dialogs and notifications. |
+| `Ui/Menus` | Menu screens, navigation and screen-specific interactions. |
+| `Ui/Campus` | Presentation of the campus world and player interaction with its rooms, characters and activities. |
+| `Ui/Campus/Dialogue` | Conversation presentation, speech playback and player responses. |
+| `Ui/Encounter` | Encounter controls, audiovisual playback and feedback to the encounter simulation. |
+| `Ui/Creator` | Character editing controls and interactive previews. |
+| `Ui/Wardrobe` | Outfit editing controls and preview interactions. |
+| `Rendering` | Shared room rendering, viewport sizing and camera controls. |
 
 ### Gameplay
 
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
-| `Gameplay` | `GameSession` owns the active class and selected player, the bedroom and campus lifecycle, period checkpoints, gameplay handoffs, and adoption of saved class state. |
-| `Gameplay/Campus` | `CampusWorld` owns actor locations, placement, and motion. The period clock, school-day state, schedule, navigation, player travel, and campus music rules live here. |
-| `Gameplay/Actions` | `CampusAutonomy` executes NPC routines and manages reservations and interactions. The conversation session, player activities, groups, and action routing own eligibility, participants, and command results. |
-| `Gameplay/Actions/Dialogue` | Selects lines, speaker roles, and speech sequences for gameplay actions using authored dialogue data. |
-| `Gameplay/AI` | NPC planning, reactions, idle behavior, and simulation math and random helpers. |
-| `Gameplay/Class` | Class and club data, roster and selected-player identity, and snapshots of class progress. |
-| `Gameplay/Class/Social` | Live actor stats, relationships, memories, opinions, activity state, and the rules for conversations, conflicts, romance, group actions, aftermath, and day and period settlement. |
-| `Gameplay/Encounters` | Encounter requests, routes and positions, the live session, AI sequencing, phase and role changes, observer reactions, and interruption and hit outcomes. |
-| `Gameplay/Events` | Campus period events, scheduled results and announcements, and calendar and terminal outcome coordination. |
-| `Gameplay/Modules` | `AauModuleSession` runs AA2Unlimited module programs, dispatches events, and owns live module state. |
-| `Gameplay/Modules/Compatibility` | Compatibility procedures for module calls involving encounter and relationship snapshots, investigations, and roster returns. |
+| `Gameplay` | Active game session, player selection, transitions between phases of play and coordination of save and resume. |
+| `Gameplay/Campus` | Campus time, schedules, actor placement, navigation and movement. |
+| `Gameplay/Actions` | Eligibility, participant coordination and execution of player and NPC actions. |
+| `Gameplay/Actions/Dialogue` | Selection and sequencing of dialogue for gameplay actions. |
+| `Gameplay/AI` | NPC decision-making, planning and reactions. |
+| `Gameplay/Class` | Class composition, roster identity, club membership and class progress. |
+| `Gameplay/Class/Social` | Character statistics, relationships and rules for how interactions change them over time. |
+| `Gameplay/Encounters` | Encounter state, participant behavior, progression and outcomes. |
+| `Gameplay/Events` | Scheduled events and their effects on the class and calendar. |
+| `Gameplay/Modules` | AA2U module execution, event dispatch and runtime state. |
+| `Gameplay/Modules/Compatibility` | Adaptation of AA2U module operations to AAReborn's gameplay systems. |
 
 ### Characters
 
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
-| `Characters` | `RosterMember` represents a character card and its identity as used across the game. |
-| `Characters/Appearance` | Outfit and wardrobe rules, appearance state, and interpretation and application of card overrides. |
-| `Characters/Creator` | The editable character document, catalog choices, undo and redo, and composition of card data and its required assets. |
-| `Characters/Creator/Rendering` | Creator card images, preview thumbnail rendering, background thumbnail work, and thumbnail cache keys and dependencies. |
-| `Characters/Personalities` | Creator-facing presentation of personality choices. The authored personality catalog lives in `Content/Original`. |
-| `Characters/Rendering` | Shared character model assembly and card image rendering. |
-| `Characters/Rendering/HighDetail` | Detailed previews and encounter visuals, including motion, expressions, eyes, lighting, props, and wardrobe presentation. |
-| `Characters/Rendering/LowDetail` | Campus avatars, materials, motion playback, and low-detail hair physics. |
-| `Characters/Rendering/Shared` | Reusable rigging, figure and face animation, gaze, mesh visibility, materials, lighting, textures, and physics. |
+| `Characters` | Character identity and card data shared across the game and editors. |
+| `Characters/Appearance` | Appearance state, outfit rules and application of card overrides. |
+| `Characters/Creator` | Editable character data, edit history and preparation of cards and their assets for saving. |
+| `Characters/Creator/Rendering` | Generation of card portraits and catalog previews, including thumbnail cache invalidation. |
+| `Characters/Personalities` | Presentation of personality choices in Creator. |
+| `Characters/Rendering` | Character model assembly and rendering shared across scenes. |
+| `Characters/Rendering/HighDetail` | Detailed actor rendering and animation setup for close-up views. |
+| `Characters/Rendering/LowDetail` | Lightweight avatar rendering and motion playback for the campus simulation. |
+| `Characters/Rendering/Shared` | Common rigging, materials, visibility rules and bindings to native animation and physics. |
+| `Characters/Rendering/Mmd` | Adaptation of imported MikuMikuDance (MMD) motion to character rigs and cameras. |
 
-### Assets, audio, and settings
+### Poser
 
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
-| `AssetLoading` | `Assets` uses the installation file layer to locate archives and loose files, resolve and cache asset reads, and coordinate model overrides and background preparation. |
-| `Audio` | Decodes audio, resolves character voices, selects karaoke tracks, and supplies mouth animation and music transition helpers. |
-| `Audio/Encounter` | Selects encounter voice and preference cues from authored data and live playback context. |
-| `Settings` | Preference schema and live values for display, sound, controls, encounter AI, and extended saves. |
+| `Poser` | Editable scene data, object hierarchy, environment, poses and animation sequences. |
+| `Ui/Poser` | Scene editing interactions, timeline editing and playback controls. |
+| `Rendering/Poser` | Scene construction, motion playback and object physics. |
+| `Storage/Poser` | Scene file storage and management of embedded and external assets. |
+
+### Assets, audio and settings
+
+| Folder under `game/scripts` | Responsibility |
+| --- | --- |
+| `AssetLoading` | Resolution, loading and caching of game assets across archives, loose files and overrides. |
+| `Audio` | Audio stream preparation, character voice selection and playback synchronization. |
+| `Audio/Encounter` | Selection and timing of encounter voice cues. |
+| `Settings` | Definitions and active values of player preferences. |
 
 ### Original content and file formats
 
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
-| `Content/Original` | Gives names and meaning to original resource rows and catalogs. It supplies campus layouts, paths and anchors, dialogue and activity results, social and planner tables, personalities, hair, wardrobe, and encounter content. |
-| `Formats` | Shared binary format helpers and subtitle file parsing. |
-| `Formats/Original` | Common AA2 settings, table, wardrobe, pose, gaze, and camera formats. |
-| `Formats/Original/Archives` | PP and PPX archive indexes and entry decoding. |
-| `Formats/Original/Cards` | Original PNG card envelope, native fields, recorded abilities and appearance, and Creator presets. |
-| `Formats/Original/ClassSaves` | Native class-save records and progress, including status, relationship data, and removed-member records. `ClassSaveFile` also reads and writes the trailer that carries Reborn state. |
-| `Formats/Original/Models` | XX meshes and rigs, XL lighting, XA animation, BPS physics, SVI figure data, KYS hair descriptors, and TTY chest presets. |
-| `Formats/Original/Textures` | Native BMP and DDS decoding and texture normalization. |
-| `Formats/AA2U` | AA2Unlimited card appearance metadata, bundled assets, saved card styles, and module program encoding and decoding. |
-| `Formats/Reborn` | Reborn clothing presets and binary class-save payloads for campus snapshots and AA2Unlimited module state. |
+| `Content/Original` | Interpretation of AA2 resource tables as game rules, catalogs and world data. |
+| `Formats` | Shared binary I/O helpers and subtitle parsing. |
+| `Formats/Original` | Readers and writers for AA2 data formats. |
+| `Formats/Original/Archives` | Archive indexes and decoding of packed entries. |
+| `Formats/Original/Cards` | Encoding and decoding of AA2 character cards and Creator presets. |
+| `Formats/Original/ClassSaves` | AA2 class records and the layout of the appended AAReborn save data. |
+| `Formats/Original/Models` | Decoding of models, skeletons, animation, lighting and physics data. |
+| `Formats/Original/Textures` | Texture decoding and pixel format conversion. |
+| `Formats/AA2U` | AA2U extensions to cards and saves, bundled assets and module program formats. |
+| `Formats/Mmd` | Decoding of imported MMD motion files. |
+| `Formats/Reborn` | AAReborn's own file formats and binary extensions to saved game state. |
 
 ### Storage
 
 | Folder under `game/scripts` | Responsibility |
 | --- | --- |
-| `Storage/Cards` | Lists, imports, transfers, and publishes cards. It installs loose character assets and owns Creator thumbnail files and manifests. |
-| `Storage/Installation` | File access to the AA2 installation on desktop and through Android's document provider, including persisted folder permissions. |
-| `Storage/Modules` | Finds loose AA2Unlimited modules under `data/override/module` and loads them through the format reader. |
-| `Storage/Presets` | Locates and writes clothing preset files. |
-| `Storage/Saves` | Lists, reads, writes, and deletes class saves. It handles original AA2 and AA2Unlimited saves and Reborn resume data through the format layer. |
-| `Storage/Screenshots` | Writes PNG screenshots to `AAReborn/screenshots` alongside `AAReborn/subtitles` in the selected AA2 installation. |
-| `Storage/Settings` | Reads and writes the installation's `setting.ini`. |
+| `Storage` | File management for game data, user content and engine logs. |
+| `Storage/Cards` | Local card management, BepisDB downloads, bundled asset installation and thumbnail storage. |
+| `Storage/Hardlinker` | Clothing texture updates and management of the mapping between slots and texture folders. |
+| `Storage/Installation` | Platform-specific file access and permissions for the AA2 installation. |
+| `Storage/Modules` | Discovery and loading of installed AA2U modules. |
+| `Storage/Presets` | Clothing preset storage and retrieval. |
+| `Storage/Saves` | Class save discovery, loading, writing and deletion. |
+| `Storage/Screenshots` | Screenshot encoding and file storage. |
+| `Storage/Settings` | Reading and writing player preferences in the AA2 installation. |
 
-## Ownership across features
+### Native module
 
-- `GameRoot` connects the active screens to `GameSession`. UI sends commands from input and reports fade, asset, animation, and playback milestones. Gameplay validates and commits player handoffs, room changes, dialogue results, period settlement, and encounter outcomes.
-- `Storage/Installation` handles platform-specific file access. `AssetLoading` supplies bytes from the installation. `Formats` handles physical encoding and decoding. `Content/Original` turns authored values into typed data. Gameplay, character rendering, and Audio apply that data in their own contexts. For example, Gameplay chooses the campus music context and timing, while the audio and scene code handle stream playback.
-- Character or class state is captured by its runtime owner. The format and storage layers encode and publish it. `GameSession` adopts the returned native save state after a successful write. `CreatorDocument` composes a card and its loose assets for Storage to publish together.
-- `Gameplay/Modules` runs decoded AA2Unlimited programs. Module runtime state is stored as generic nested key-value data in the Reborn binary class save.
+| Path under `native/aareborn` | Responsibility |
+| --- | --- |
+| `register_types.cpp` | Registers the `AARemakeAnimation` singleton, exposes the native API and implements XA sampling. |
+| `rig.cpp` and `hierarchy.h` | Maintain the bone hierarchy, apply pose changes and publish attachment and skin transforms to Godot. |
+| `playback.cpp`, `face.cpp` and `encounter.cpp` | Evaluate character motion, facial animation and encounter playback. |
+| `mmd.cpp` and `sequence.cpp` | Evaluate imported motion and timed sequence tracks. |
+| `physics` | Character physics, collision handling and deformation of hair, clothing and the body. |
+| `campus_hair.cpp` | Hair simulation for campus avatars. |
+| `audio.cpp` | Native Opus decoding using libopus. |
