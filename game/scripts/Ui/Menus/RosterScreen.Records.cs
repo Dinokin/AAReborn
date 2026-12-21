@@ -329,6 +329,43 @@ public partial class RosterScreen
             }
     }
 
+    private void RefreshPlayerLovers()
+    {
+        CampusSocialState social = GameSession.Instance.Social;
+        int player = _draft?.PlayerSeat ?? -1;
+
+        for (var owner = 0; owner < _roomSeats.Count; owner++)
+        {
+            RoomSeat seat = _roomSeats[owner];
+
+            if (owner != player && social.HasLover(owner, player))
+                ShowLover(seat);
+            else
+                seat.Lover?.Hide();
+        }
+    }
+
+    private void ShowLover(RoomSeat seat)
+    {
+        if (seat.Lover is null)
+        {
+            const int size = 34;
+
+            seat.Lover = new TextureRect
+            {
+                Name = "Lover",
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
+            float left = _campusRoster && !_statueRoster ? seat.Portrait.Position.X + seat.Portrait.Size.X - size : 0;
+            Place(seat.Button, seat.Lover, new Rect2(left, 0, size, size));
+        }
+
+        seat.Lover.Texture = Icon("lover", "roster");
+        seat.Lover.Show();
+    }
+
     private void ShowOpinions(int subject)
     {
         CampusSocialState social = GameSession.Instance.Social;
@@ -353,8 +390,6 @@ public partial class RosterScreen
             if (!roster.TryGetValue(owner, out RosterMember? member))
                 continue;
 
-            bool lover = social.HasLover(owner, subject);
-
             if (opinions[owner] is { } index)
             {
                 seat.Opinion ??= MakeBubble(seat.Button);
@@ -373,23 +408,8 @@ public partial class RosterScreen
                 bubble.Show();
             }
 
-            if (lover)
-            {
-                if (seat.Lover is null)
-                {
-                    seat.Lover = new TextureRect
-                    {
-                        Name = "Lover",
-                        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                        MouseFilter = MouseFilterEnum.Ignore
-                    };
-
-                    Place(seat.Button, seat.Lover, new Rect2(0, 0, 34, 34));
-                }
-
-                seat.Lover.Texture = Icon("lover", "roster");
-                seat.Lover.Show();
-            }
+            if (social.HasLover(owner, subject))
+                ShowLover(seat);
         }
     }
 

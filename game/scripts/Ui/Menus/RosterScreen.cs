@@ -63,6 +63,9 @@ public partial class RosterScreen : ClassMenuScreen
         for (var index = 0; index < _roomSeats.Count; index++)
             RefreshRoomSeat(index);
 
+        if (!_statueRoster && _conversationSubject is null)
+            RefreshPlayerLovers();
+
         if (_campusRoster || _selectPlayer)
             return;
 
@@ -101,6 +104,7 @@ public partial class RosterScreen : ClassMenuScreen
                     RefreshRoomSeat(oldSeat);
 
                 RefreshRoomSeat(seatIndex);
+                RefreshPlayerLovers();
             }
 
             SeatClicked?.Invoke();
