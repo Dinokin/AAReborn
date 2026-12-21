@@ -242,8 +242,21 @@ public partial class GameRoot : Control
         SetMenuActive(false);
         _download = Instantiate<CardDownloadScreen>("res://game/scenes/CardDownloadScreen.tscn");
         _download.Closed += CloseDownload;
-        _download.Downloaded += _notifications.ShowNotice;
+        _download.Cue += PlayDownloadCue;
+        _download.NoticeRequested += _notifications.ShowNotice;
         AddChild(_download);
+    }
+
+    private void PlayDownloadCue(MenuSound cue)
+    {
+        PlayClick(cue switch
+        {
+            MenuSound.List => _listSound,
+            MenuSound.Select => _selectSound,
+            MenuSound.Confirm => _confirmSound,
+            MenuSound.Cancel => _cancelSound,
+            _ => throw new ArgumentOutOfRangeException(nameof(cue))
+        });
     }
 
     private void CloseDownload()

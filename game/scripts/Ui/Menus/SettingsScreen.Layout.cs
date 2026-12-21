@@ -63,7 +63,7 @@ public partial class SettingsScreen
         _bars.Refresh(TextFor("heading", "Settings"));
 
         Button reset = ActionButton("Reset", TextFor("reset", "Reset all settings"));
-        reset.Icon = Svg("""<svg width="24" height="24" xmlns="http://www.w3.org/2000/svg"><path d="M4 10A8 8 0 1 1 5 17 M4 4V10H10" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>""", 3);
+        reset.Icon = RosterBars.Icon("reset", "settings");
         reset.ExpandIcon = true;
         reset.AddThemeConstantOverride("icon_max_width", 21);
         reset.AddThemeConstantOverride("h_separation", 10);
@@ -138,7 +138,7 @@ public partial class SettingsScreen
             Text = TextFor(id, name),
             ToggleMode = true,
             Alignment = HorizontalAlignment.Left,
-            Icon = CategoryIcon(category, id),
+            Icon = RosterBars.Icon(id, "settings"),
             ExpandIcon = true,
             ClipText = true,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
@@ -287,47 +287,10 @@ public partial class SettingsScreen
         theme.SetStylebox("slider", "HSlider", track);
         theme.SetStylebox("grabber_area", "HSlider", Box(new Color("27baff"), 4));
         theme.SetStylebox("grabber_area_highlight", "HSlider", Box(new Color("a4efff"), 4));
-        theme.SetIcon("checked", "CheckButton", SwitchIcon(true));
-        theme.SetIcon("unchecked", "CheckButton", SwitchIcon(false));
+        theme.SetIcon("checked", "CheckButton", RosterBars.Icon("switch-on", "settings"));
+        theme.SetIcon("unchecked", "CheckButton", RosterBars.Icon("switch-off", "settings"));
 
         return theme;
-    }
-
-    private static ImageTexture SwitchIcon(bool enabled)
-    {
-        string top = enabled ? "#34cbff" : "#536d72";
-        string bottom = enabled ? "#0064bd" : "#223f46";
-        int x = enabled ? 44 : 16;
-
-        return Svg($"""<svg width="60" height="32" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="track" x2="0%" y2="100%"><stop stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient></defs><rect x="1" y="1" width="58" height="30" rx="15" fill="url(#track)" stroke="#b7e5f1"/><circle cx="{x}" cy="17" r="12" fill="#06335a"/><circle cx="{x}" cy="15" r="11" fill="white"/></svg>""", 1);
-    }
-
-    private static ImageTexture Svg(string source, float scale)
-    {
-        using var image = new Image();
-        image.LoadSvgFromString(source, scale);
-
-        return ImageTexture.CreateFromImage(image);
-    }
-
-    private ImageTexture CategoryIcon(Category category, string id)
-    {
-        if (_appearance.Icon(id) is { } custom)
-            return custom;
-
-        string path = category switch
-        {
-            Category.Graphics => "M2 4H22V17H2Z M8 21H16M12 17V21",
-            Category.Audio => "M3 9H7L12 4V20L7 15H3Z M16 8Q20 12 16 16 M19 5Q26 12 19 19",
-            Category.Gameplay => "M7 6H17Q20 6 21 11L22 17Q21 21 17 17L15 15H9L7 17Q3 21 2 17L3 11Q4 6 7 6ZM6 11H10M8 9V13M15 12H15.1M18 10H18.1",
-            Category.Camera => "M2 7H7L9 4H15L17 7H22V20H2ZM16 13A4 4 0 1 1 8 13A4 4 0 1 1 16 13",
-            Category.Interactions => "M3 4H21V17H10L5 21V17H3ZM7 9H17M7 13H13",
-            Category.Appearance => "M12 2A10 10 0 1 0 12 22Q16 22 14 18Q12 14 17 14Q23 14 22 10Q21 3 12 2ZM7 9H8M12 6H13M16 9H17M6 14H7",
-            Category.Shortcuts => "M2 5H22V19H2ZM5 9H6M9 9H10M13 9H14M17 9H18M5 12H6M9 12H10M13 12H14M17 12H18M8 16H16",
-            _ => throw new ArgumentOutOfRangeException(nameof(category))
-        };
-
-        return Svg($"""<svg width="24" height="24" xmlns="http://www.w3.org/2000/svg"><path d="{path}" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>""", 3);
     }
 
     private void Heading(string id, string title)

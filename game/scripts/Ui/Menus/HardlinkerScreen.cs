@@ -1,4 +1,4 @@
-﻿using AAReborn.AssetLoading;
+using AAReborn.AssetLoading;
 using AAReborn.Storage.Hardlinker;
 using Godot;
 
@@ -19,8 +19,6 @@ internal partial class HardlinkerScreen : ColorRect
         CustomMinimumSize = new Vector2(200, 62)
     };
 
-    private readonly ImageTexture _checkIcon = ActionIcon("M2 3v5h5M2 8a7 7 0 1 1 1 5");
-
     private readonly Label _detail = new()
     {
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -28,7 +26,6 @@ internal partial class HardlinkerScreen : ColorRect
         VerticalAlignment = VerticalAlignment.Center
     };
 
-    private readonly ImageTexture _downloadIcon = ActionIcon("M9 2v10M5 8l4 4 4-4M2 12v4h14v-4");
     private readonly ProgressBar _progress = new();
 
     private readonly Label _status = new()
@@ -169,14 +166,6 @@ internal partial class HardlinkerScreen : ColorRect
             Display(saved);
         else
             Display(_state);
-    }
-
-    private static ImageTexture ActionIcon(string path)
-    {
-        using var image = new Image();
-        image.LoadSvgFromString($"""<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><path d="{path}" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>""", 1.5f);
-
-        return ImageTexture.CreateFromImage(image);
     }
 
     private static StyleBoxFlat Track(Color fill)
@@ -408,7 +397,7 @@ internal partial class HardlinkerScreen : ColorRect
 
         if (!next.Active)
         {
-            _action.Icon = next.Phase == TransferPhase.Available ? _downloadIcon : _checkIcon;
+            _action.Icon = RosterBars.Icon(next.Phase == TransferPhase.Available ? "download" : "refresh", "downloader");
             _action.Text = next.Phase == TransferPhase.Available ? "Download Updates" : "Check for Updates";
             _action.GrabFocus();
         }

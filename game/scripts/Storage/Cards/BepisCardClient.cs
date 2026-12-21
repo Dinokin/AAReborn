@@ -167,7 +167,7 @@ internal static class BepisCardClient
         return await response.Content.ReadAsByteArrayAsync(cancellation).ConfigureAwait(false);
     }
 
-    internal static async Task<byte[]> DownloadAsync(BepisCard card, CancellationToken cancellation)
+    internal static async Task<byte[]> DownloadAsync(BepisCard card, IProgress<int> progress, CancellationToken cancellation)
     {
         if (card.FileSize is <= 0 or > MaxCardBytes)
             throw new InvalidDataException("Invalid card size or larger than 256 MiB.");
@@ -180,7 +180,25 @@ internal static class BepisCardClient
 
         using Stream stream = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
         byte[] bytes = GC.AllocateUninitializedArray<byte>((int)card.FileSize);
-        await stream.ReadExactlyAsync(bytes, cancellation).ConfigureAwait(false);
+        var received = 0;
+        var percent = 0;
+
+        while (received < bytes.Length)
+        {
+            int count = await stream.ReadAsync(bytes.AsMemory(received), cancellation).ConfigureAwait(false);
+
+            if (count == 0)
+                throw new EndOfStreamException();
+
+            received += count;
+            int next = Math.Min(99, (int)(100L * received / bytes.Length));
+
+            if (next > percent)
+            {
+                percent = next;
+                progress.Report(percent);
+            }
+        }
 
         if (await stream.ReadAsync(new byte[1], cancellation).ConfigureAwait(false) != 0 || Convert.ToBase64String(SHA256.HashData(bytes)) != card.Hash)
             throw new InvalidDataException("Card verification failed. Refresh the search.");

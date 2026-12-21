@@ -10,6 +10,7 @@ public partial class CardDownloadScreen : Control
     private const int DetailsWidth = 360;
     private const int ScrollbarRadius = 7;
     private const int ActionGap = 12;
+    private const int ActionIconSize = 18;
 
     private static readonly Dictionary<int, string> Personalities = new()
     {
@@ -175,6 +176,7 @@ public partial class CardDownloadScreen : Control
     };
 
     private readonly TextureRect _cover = Cover(176);
+    private readonly CardBadge _detailBadge = new();
 
     private readonly HFlowContainer _detailTags = new()
     {
@@ -224,6 +226,7 @@ public partial class CardDownloadScreen : Control
 
     private readonly Label _notice = new()
     {
+        Text = "Overwrite existing card?",
         HorizontalAlignment = HorizontalAlignment.Center
     };
 
@@ -281,16 +284,17 @@ public partial class CardDownloadScreen : Control
     private ShaderMaterial _accentFill = null!;
     private ShaderMaterial _actionFill = null!;
     private Button _cancel = null!;
+    private Button _cancelTransfer = null!;
     private Button _download = null!;
     private Button _next = null!;
     private Button _openFilters = null!;
-    private Button _overwrite = null!;
     private Button _previous = null!;
     private Button _retry = null!;
     private Button _search = null!;
 
     internal event Action? Closed;
-    internal event Action<string>? Downloaded;
+    internal event Action<MenuSound>? Cue;
+    internal event Action<string, bool>? NoticeRequested;
 
     public override void _Ready()
     {
@@ -316,9 +320,9 @@ public partial class CardDownloadScreen : Control
         Theme.SetStylebox("panel", "TooltipPanel", field);
         Theme.SetStylebox("focus", "ScrollContainer", new StyleBoxEmpty());
 
-        ImageTexture check = FieldIcon($"""<rect width="18" height="18" rx="5" fill="#{UiAppearance.Highlight.ToHtml(false)}"/><path d="M4 9l3.5 3.5L14 5" fill="none" stroke="#0a1f52" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>""");
+        Texture2D check = RosterBars.Icon("checked", "downloader");
         Theme.SetIcon("checked", "CheckBox", check);
-        Theme.SetIcon("unchecked", "CheckBox", FieldIcon("""<rect x="1" y="1" width="16" height="16" rx="4" fill="none" stroke="#cce6ff" stroke-width="2"/>"""));
+        Theme.SetIcon("unchecked", "CheckBox", RosterBars.Icon("unchecked", "downloader"));
         Theme.SetConstant("h_separation", "CheckBox", 8);
         Theme.SetStylebox("focus", "CheckBox", focus);
         Theme.SetStylebox("hover_pressed", "CheckBox", hover);
@@ -327,7 +331,7 @@ public partial class CardDownloadScreen : Control
         Theme.SetColor("caret_color", "LineEdit", UiAppearance.Highlight);
         Theme.SetColor("selection_color", "LineEdit", colors.Primary);
         Theme.SetColor("font_placeholder_color", "LineEdit", new Color("bad0ed"));
-        Theme.SetIcon("arrow", "OptionButton", FieldIcon("""<path d="M3 6l6 6 6-6" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>"""));
+        Theme.SetIcon("arrow", "OptionButton", RosterBars.Icon("dropdown", "downloader"));
         Theme.SetStylebox("normal", "OptionButton", field);
         Theme.SetStylebox("hover", "OptionButton", hover);
         Theme.SetStylebox("pressed", "OptionButton", active);
@@ -335,7 +339,7 @@ public partial class CardDownloadScreen : Control
         Theme.SetStylebox("focus", "OptionButton", focus);
         Theme.SetConstant("arrow_margin", "OptionButton", 10);
         Theme.SetIcon("radio_checked", "PopupMenu", check);
-        Theme.SetIcon("radio_unchecked", "PopupMenu", FieldIcon(""));
+        Theme.SetIcon("radio_unchecked", "PopupMenu", GD.Load<Texture2D>("res://game/textures/downloader/empty.svg"));
         Theme.SetStylebox("panel", "PopupMenu", Box(colors.Sidebar));
         Theme.SetStylebox("hover", "PopupMenu", hover);
         Theme.SetColor("font_color", "PopupMenu", Colors.White);
@@ -374,8 +378,6 @@ public partial class CardDownloadScreen : Control
         Theme.SetStylebox("focus", "CardTile", tileFocus);
         Theme.SetTypeVariation("CardCaption", "Label");
         Theme.SetColor("font_color", "CardCaption", new Color("0c2755"));
-        Theme.SetTypeVariation("SavedBadge", "Label");
-        Theme.SetStylebox("normal", "SavedBadge", Box(colors.Header));
 
         _actionFill = RosterBars.FooterFill(colors.Primary);
         _accentFill = ClassSetupScreen.Fill(new Color("ffba27"));
@@ -450,14 +452,6 @@ public partial class CardDownloadScreen : Control
         Search();
     }
 
-    private static ImageTexture FieldIcon(string shapes)
-    {
-        using var image = new Image();
-        image.LoadSvgFromString($"""<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18">{shapes}</svg>""");
-
-        return ImageTexture.CreateFromImage(image);
-    }
-
     private static StyleBoxFlat ScrollThumb(Color color)
     {
         const int minimumHeight = 24;
@@ -498,8 +492,6 @@ public partial class CardDownloadScreen : Control
         HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         SizeFlagsVertical = SizeFlags.ExpandFill
     };
-
-    private static ImageTexture ActionIcon(string path) => FieldIcon($"""<path d="{path}" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>""");
 
     private Button ActionButton(Control parent, string caption, Action pressed, ShaderMaterial? fill = null)
     {
@@ -616,6 +608,11 @@ public partial class CardDownloadScreen : Control
         foreach (KeyValuePair<int, string> personality in Personalities)
             _personality.AddItem(personality.Value, personality.Key);
 
+        _gender.ItemSelected += _ => SelectFilter();
+        _personality.ItemSelected += _ => SelectFilter();
+        _unmodded.Pressed += SelectFilter;
+        _featured.Pressed += SelectFilter;
+        _hidden.Pressed += SelectFilter;
         fields.AddChild(_unmodded);
         fields.AddChild(_featured);
         fields.AddChild(_hidden);
@@ -623,11 +620,17 @@ public partial class CardDownloadScreen : Control
         actions.AddThemeConstantOverride("separation", ActionGap);
         column.AddChild(actions);
         _search = ActionButton(actions, "Search", Search, _accentFill);
-        _search.Icon = ActionIcon("M11 11l5 5M13 7.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 1 1 11 0");
+        _search.Icon = RosterBars.Icon("search", "downloader");
         _search.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         Button reset = ActionButton(actions, "Reset", () => Reset(null));
-        reset.Icon = ActionIcon("M2 3v5h5M2 8a7 7 0 1 1 1 5");
+        reset.Icon = RosterBars.Icon("refresh", "downloader");
+        reset.AddThemeConstantOverride("icon_max_width", ActionIconSize);
         reset.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+    }
+
+    private void SelectFilter()
+    {
+        Cue?.Invoke(MenuSound.Select);
     }
 
     private void BuildResults()
@@ -648,7 +651,7 @@ public partial class CardDownloadScreen : Control
         results.AddChild(toolbar);
         toolbar.AddThemeConstantOverride("separation", 14);
         _openFilters = ActionButton(toolbar, "Filters", OpenFilters);
-        _openFilters.Icon = ActionIcon("M2 3h14l-5.5 6v5l-3 2V9Z");
+        _openFilters.Icon = RosterBars.Icon("filter", "downloader");
         _openFilters.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         toolbar.AddChild(_summary);
         _retry = ActionButton(toolbar, "Retry", Retry);
@@ -677,10 +680,10 @@ public partial class CardDownloadScreen : Control
         ActionButton(_footer, "Back", Back).Icon = RosterBars.Icon("return", "roster");
         _footer.AddSpacer(false);
         _previous = ActionButton(_footer, "Previous", () => LoadPage(_page - 1));
-        _previous.Icon = ActionIcon("M12 3L6 9l6 6");
+        _previous.Icon = RosterBars.Icon("previous", "downloader");
         _footer.AddChild(_pageLabel);
         _next = ActionButton(_footer, "Next", () => LoadPage(_page + 1));
-        _next.Icon = ActionIcon("M6 3l6 6-6 6");
+        _next.Icon = RosterBars.Icon("next", "downloader");
         _next.IconAlignment = HorizontalAlignment.Right;
         _footer.AddSpacer(false);
 
@@ -702,6 +705,7 @@ public partial class CardDownloadScreen : Control
         _info.AddThemeConstantOverride("separation", 8);
         _cover.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         _info.AddChild(_cover);
+        _detailBadge.Attach(_cover);
         _title.AddThemeFontSizeOverride("font_size", 23);
         _title.MaxLinesVisible = 2;
         _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -716,9 +720,14 @@ public partial class CardDownloadScreen : Control
         _info.AddChild(_tagScroll);
         _tagScroll.AddChild(_detailTags);
         _download = ActionButton(_info, "Download", Download, _accentFill);
-        _download.Icon = ActionIcon("M9 2v10M5 8l4 4 4-4M2 12v4h14v-4");
-        _download.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-        _download.CustomMinimumSize = new Vector2(158, 54);
+        _download.Icon = RosterBars.Icon("download", "downloader");
+        _download.AddThemeConstantOverride("icon_max_width", ActionIconSize);
+        _cancelTransfer = ActionButton(_info, "Cancel", Back);
+        _cancelTransfer.MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Enabled;
+        _cancelTransfer.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled;
+        _cancelTransfer.Hide();
+        _download.SizeFlagsHorizontal = _cancelTransfer.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        _download.CustomMinimumSize = _cancelTransfer.CustomMinimumSize = new Vector2(158, 54);
     }
 
     private void BuildConfirmation()
@@ -749,9 +758,9 @@ public partial class CardDownloadScreen : Control
         actions.AddThemeConstantOverride("separation", ActionGap);
         ClassSetupScreen.Place(panel, actions, new Rect2(36, 166, 508, 64));
         _cancel = ActionButton(actions, "Cancel", Back);
-        _overwrite = ActionButton(actions, "Overwrite", Overwrite, _accentFill);
-        _cancel.CustomMinimumSize = _overwrite.CustomMinimumSize = new Vector2(190, 62);
+        Button overwrite = ActionButton(actions, "Overwrite", Overwrite, _accentFill);
+        _cancel.CustomMinimumSize = overwrite.CustomMinimumSize = new Vector2(190, 62);
         _cancel.AddThemeFontSizeOverride("font_size", 22);
-        _overwrite.AddThemeFontSizeOverride("font_size", 22);
+        overwrite.AddThemeFontSizeOverride("font_size", 22);
     }
 }

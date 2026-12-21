@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AAReborn.AssetLoading;
@@ -29,7 +30,7 @@ public partial class CardDownloadScreen
     private bool _paging;
     private byte[]? _pending;
     private CardCover? _preview;
-    private Label? _savedBadge;
+    private CardBadge? _savedBadge;
     private bool _saving;
     private BepisCard? _selected;
     private int _thumbnailBytes;
@@ -63,7 +64,7 @@ public partial class CardDownloadScreen
         }
         else if (GetViewport().GuiGetFocusOwner() is null && (input.IsActionPressed("ui_focus_next") || input.IsActionPressed("ui_up") || input.IsActionPressed("ui_down") || input.IsActionPressed("ui_left") || input.IsActionPressed("ui_right")))
         {
-            Button target = _drawer.Visible ? _search : _confirmation.Visible ? _cancel : _origin ?? _openFilters;
+            Button target = _transfer is not null ? _cancelTransfer : _drawer.Visible ? _search : _confirmation.Visible ? _cancel : _origin ?? _openFilters;
             target.GrabFocus();
             GetViewport().SetInputAsHandled();
         }
@@ -74,13 +75,18 @@ public partial class CardDownloadScreen
         if (_saving)
             return;
 
-        if (_drawer.Visible)
+        if (_transfer is not null)
+        {
+            Cue?.Invoke(MenuSound.Cancel);
+            _transfer.Cancel();
+        }
+        else if (_drawer.Visible)
         {
             CloseFilters();
         }
         else if (_confirmation.Visible)
         {
-            Stop(ref _transfer);
+            Cue?.Invoke(MenuSound.Cancel);
             _pending = null;
             CloseConfirmation();
         }
@@ -95,11 +101,12 @@ public partial class CardDownloadScreen
     {
         _confirmation.Hide();
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Inherited;
-        (_download.Disabled ? _origin! : _download).GrabFocus();
+        _download.GrabFocus();
     }
 
     private void OpenFilters()
     {
+        Cue?.Invoke(MenuSound.Select);
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         _drawer.Show();
         _name.GrabFocus();
@@ -115,6 +122,12 @@ public partial class CardDownloadScreen
     }
 
     private void CloseFilters()
+    {
+        Cue?.Invoke(MenuSound.Cancel);
+        HideFilters();
+    }
+
+    private void HideFilters()
     {
         ClearLookup();
         _drawer.Hide();
@@ -193,6 +206,9 @@ public partial class CardDownloadScreen
         if (_selectedTags.Contains(tag))
             return;
 
+        if (_drawer.Visible)
+            Cue?.Invoke(MenuSound.List);
+
         _selectedTags.Add(tag);
 
         var chip = new Button
@@ -209,6 +225,7 @@ public partial class CardDownloadScreen
 
         void RemoveTag()
         {
+            Cue?.Invoke(MenuSound.Cancel);
             _selectedTags.Remove(tag);
             chip.QueueFree();
             _tag.GrabFocus();
@@ -240,7 +257,7 @@ public partial class CardDownloadScreen
             SubmitTag(_tag.Text);
 
         if (_drawer.Visible)
-            CloseFilters();
+            HideFilters();
 
         int personality = _personality.Selected == 0 ? AnyPersonality : _personality.GetSelectedId();
         _filters = new BepisSearch(_name.Text.Trim(), _selectedTags.ToArray(), (BepisGender)_gender.Selected, personality, _unmodded.ButtonPressed, _featured.ButtonPressed, _hidden.ButtonPressed, (BepisOrder)_order.Selected, Random.Shared.Next(MaxRandomSeed + 1));
@@ -271,6 +288,9 @@ public partial class CardDownloadScreen
 
     private async void LoadPage(int page)
     {
+        if (_listing is not null)
+            Cue?.Invoke(MenuSound.List);
+
         _touchIndex = null;
         bool focusResults = _previous.HasFocus() || _next.HasFocus() || _retry.HasFocus();
 
@@ -323,18 +343,11 @@ public partial class CardDownloadScreen
         SetActionDisabled(_next, page >= pages);
         _pageLabel.Text = pages > 0 ? $"{page} / {pages}" : "";
         var previews = new CardCover[results.Cards.Length];
-        var badges = new Label[results.Cards.Length];
+        var badges = new CardBadge[results.Cards.Length];
 
         for (var index = 0; index < previews.Length; index++)
         {
-            var badge = new Label
-            {
-                ThemeTypeVariation = "SavedBadge",
-                Text = "Saved",
-                Visible = false,
-                MouseFilter = MouseFilterEnum.Ignore
-            };
-
+            var badge = new CardBadge();
             badges[index] = badge;
             previews[index] = AddCard(results.Cards[index], badge);
         }
@@ -364,7 +377,7 @@ public partial class CardDownloadScreen
             for (var index = 0; index < saved.Length; index++)
             {
                 if (saved[index])
-                    badges[index].Show();
+                    MarkSaved(badges[index]);
             }
         }
         catch (Exception error) when (error is OperationCanceledException or IOException or UnauthorizedAccessException)
@@ -441,7 +454,7 @@ public partial class CardDownloadScreen
         _scroll.AcceptEvent();
     }
 
-    private CardCover AddCard(BepisCard card, Label badge)
+    private CardCover AddCard(BepisCard card, CardBadge badge)
     {
         const int width = 124;
 
@@ -467,9 +480,7 @@ public partial class CardDownloadScreen
         tile.AddChild(column);
         CardCover preview = Cover(width);
         column.AddChild(preview);
-        preview.AddChild(badge);
-        badge.AddThemeFontSizeOverride("font_size", 12);
-        badge.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
+        badge.Attach(preview);
 
         var label = new Label
         {
@@ -481,7 +492,13 @@ public partial class CardDownloadScreen
 
         label.AddThemeFontSizeOverride("font_size", 14);
         column.AddChild(label);
-        tile.Pressed += () => ShowDetails(card, tile, preview, badge);
+        tile.Pressed += SelectCard;
+
+        void SelectCard()
+        {
+            Cue?.Invoke(MenuSound.List);
+            ShowDetails(card, tile, preview, badge);
+        }
 
         return preview;
     }
@@ -599,7 +616,7 @@ public partial class CardDownloadScreen
 
     private static string FileSize(BepisCard card) => $"{card.FileSize / (1024d * 1024):0.00} MiB";
 
-    private void ShowDetails(BepisCard card, Button origin, CardCover preview, Label badge)
+    private void ShowDetails(BepisCard card, Button origin, CardCover preview, CardBadge badge)
     {
         if (_origin == origin)
         {
@@ -615,6 +632,7 @@ public partial class CardDownloadScreen
         _preview = preview;
         preview.InDetails = true;
         _savedBadge = badge;
+        _detailBadge.SetSaved(badge.Saved);
         _cover.Texture = preview.Texture;
         _title.Text = card.Name;
         string gender = card.Gender == BepisGender.Any ? "" : $"{card.Gender}  ·  ";
@@ -657,6 +675,14 @@ public partial class CardDownloadScreen
         _info.Hide();
     }
 
+    private void MarkSaved(CardBadge badge)
+    {
+        badge.SetSaved(true);
+
+        if (badge == _savedBadge)
+            _detailBadge.SetSaved(true);
+    }
+
     private void Download()
     {
         Save(_selected!, null);
@@ -664,31 +690,51 @@ public partial class CardDownloadScreen
 
     private void Overwrite()
     {
+        _confirmation.Hide();
         Save(_selected!, _pending!);
+    }
+
+    private void SetProgress(int? percent)
+    {
+        _savedBadge!.SetProgress(percent);
+        _detailBadge.SetProgress(percent);
+    }
+
+    private void SetTransferring(bool active)
+    {
+        _browser.MouseBehaviorRecursive = _footer.MouseBehaviorRecursive = active ? MouseBehaviorRecursiveEnum.Disabled : MouseBehaviorRecursiveEnum.Inherited;
+        FocusBehaviorRecursive = active || _confirmation.Visible ? FocusBehaviorRecursiveEnum.Disabled : FocusBehaviorRecursiveEnum.Inherited;
+        _download.Visible = !active;
+        _cancelTransfer.Visible = active;
     }
 
     private async void Save(BepisCard card, byte[]? confirmed)
     {
         _pending = null;
-        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
-        _confirmation.Show();
-        _overwrite.Hide();
-        _cancel.Text = "Cancel";
-        _cancel.GrabFocus();
-        _notice.Text = "Downloading and verifying…";
-        _status.Text = card.Name;
         _transfer = new CancellationTokenSource();
         CancellationToken cancellation = _transfer.Token;
+        Cue?.Invoke(MenuSound.Select);
+        SetTransferring(true);
+        _cancelTransfer.GrabFocus();
+        SetProgress(confirmed is null ? 0 : 99);
+        var installed = false;
+
+        void ReportProgress(int percent)
+        {
+            if (!cancellation.IsCancellationRequested && !_saving)
+                SetProgress(percent);
+        }
 
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             deadline.CancelAfter(TimeSpan.FromSeconds(TransferSeconds));
-            byte[] bytes = confirmed ?? await BepisCardClient.DownloadAsync(card, deadline.Token);
+            byte[] bytes = confirmed ?? await BepisCardClient.DownloadAsync(card, new Progress<int>(ReportProgress), deadline.Token);
             cancellation.ThrowIfCancellationRequested();
             _saving = true;
-            SetActionDisabled(_cancel, true);
-            _notice.Text = "Saving…";
+            SetProgress(99);
+            _cancelTransfer.Text = "Saving…";
+            SetActionDisabled(_cancelTransfer, true);
             CardImportResult result = await Task.Run(Import, cancellation);
             cancellation.ThrowIfCancellationRequested();
 
@@ -697,38 +743,109 @@ public partial class CardDownloadScreen
             if (result == CardImportResult.NeedsConfirmation)
             {
                 _pending = bytes;
-                _notice.Text = "Overwrite existing card?";
                 _status.Text = $"{card.Filename} already exists.\nReplacing it will discard local edits.";
-                _overwrite.Show();
+                _confirmation.Show();
             }
             else
             {
-                _savedBadge!.Show();
-                SetActionDisabled(_download, true);
-                CloseConfirmation();
-                Downloaded?.Invoke(confirmed is null ? $"Downloaded {card.Name} ({card.Filename})." : $"Replaced {card.Name} ({card.Filename}).");
+                MarkSaved(_savedBadge!);
+                installed = true;
             }
         }
         catch (Exception error) when (RequestFailed(error))
         {
             if (!cancellation.IsCancellationRequested)
             {
-                _notice.Text = "Download failed";
-                _cancel.Text = "OK";
-                _status.Text = error is InvalidDataException ? error.Message : "Check your connection and storage, then retry.";
+                string reason = error switch
+                {
+                    OperationCanceledException => "The download timed out.",
+                    HttpRequestException { StatusCode: HttpStatusCode.NotFound } => "The card is no longer available on BepisDB.",
+                    HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => "BepisDB is limiting downloads. Try again later.",
+                    HttpRequestException { StatusCode: { } status } => $"BepisDB returned HTTP {(int)status}.",
+                    HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => "Could not resolve the BepisDB address.",
+                    HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError } => "Could not connect to BepisDB.",
+                    EndOfStreamException or HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded } when !_saving => "The connection closed before the card finished downloading.",
+                    UnauthorizedAccessException => "Permission to save the card was denied.",
+                    _ => error.Message
+                };
+
+                NoticeRequested?.Invoke($"Download failed for {card.Name}. {reason}", true);
             }
         }
         finally
         {
-            if (!cancellation.IsCancellationRequested)
+            if (_transfer is not null)
             {
-                _saving = false;
-                SetActionDisabled(_cancel, false);
                 Stop(ref _transfer);
+                _saving = false;
+                SetProgress(null);
+                SetTransferring(false);
+                _cancelTransfer.Text = "Cancel";
+                SetActionDisabled(_cancelTransfer, false);
+                SetActionDisabled(_download, installed);
 
                 if (_confirmation.Visible)
                     _cancel.GrabFocus();
+                else
+                    (installed ? _origin! : _download).GrabFocus();
             }
+        }
+    }
+
+    private partial class CardBadge : Control
+    {
+        private int? _percent;
+        internal bool Saved { get; private set; }
+
+        internal void Attach(TextureRect cover)
+        {
+            MouseFilter = MouseFilterEnum.Ignore;
+            Visible = false;
+            cover.AddChild(this);
+            SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        }
+
+        internal void SetSaved(bool saved)
+        {
+            Saved = saved;
+            Visible = saved || _percent.HasValue;
+        }
+
+        internal void SetProgress(int? percent)
+        {
+            _percent = percent;
+            Visible = Saved || percent.HasValue;
+            QueueRedraw();
+        }
+
+        public override void _Draw()
+        {
+            float radius = Size.X * (_percent.HasValue ? .205f : .12f);
+            Vector2 center = Size - Vector2.One * (radius + Size.X * .06f);
+
+            if (_percent is not int percent)
+            {
+                DrawCircle(center, radius + 2, Colors.White, antialiased: true);
+                DrawCircle(center, radius, new Color("087c60"), antialiased: true);
+                Vector2 corner = center + new Vector2(-.19f, .35f) * radius;
+                DrawLine(center + new Vector2(-.54f, 0) * radius, corner, Colors.White, radius * .25f, true);
+                DrawLine(corner, center + new Vector2(.55f, -.48f) * radius, Colors.White, radius * .25f, true);
+
+                return;
+            }
+
+            const float start = -Mathf.Pi / 2;
+            float stroke = radius * .14f;
+            DrawCircle(center, radius, new Color("081c44ed"), antialiased: true);
+            DrawCircle(center, radius - stroke, new Color("ffffff38"), false, stroke, true);
+
+            if (percent > 0)
+                DrawArc(center, radius - stroke, start, start + Mathf.Tau * percent / 100, 64, new Color("ffca41"), stroke, true);
+
+            Font font = GetThemeDefaultFont();
+            int fontSize = Mathf.RoundToInt(radius * .58f);
+            float baseline = (font.GetAscent(fontSize) - font.GetDescent(fontSize)) / 2;
+            DrawString(font, center + new Vector2(-radius, baseline), $"{percent}%", HorizontalAlignment.Center, radius * 2, fontSize, Colors.White);
         }
     }
 
