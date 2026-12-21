@@ -65,7 +65,7 @@ public partial class GameSettings : Node
         {
             [AssetCacheSizeKey] = AssetCacheSizeSetting,
             [SubtitlesEnabledKey] = new(false),
-            [FramerateKey] = new(MinimumFramerate, MinimumFramerate, int.MaxValue),
+            [FramerateKey] = new(MinimumFramerate, MinimumFramerate, int.MaxValue, true),
             [VSyncKey] = new(false),
             [AntialiasingKey] = new((int)DefaultAntialiasing, (int)AntialiasingMode.Off, (int)AntialiasingMode.Smaa),
             [ShadowResolutionKey] = new((int)DefaultShadowResolution, (int)ShadowResolution.Off, (int)ShadowResolution.Pixels8192),
@@ -374,7 +374,7 @@ public partial class GameSettings : Node
         }
     }
 
-    private readonly record struct Setting(Variant Default, double Minimum = 0, double Maximum = 0)
+    private readonly record struct Setting(Variant Default, double Minimum = 0, double Maximum = 0, bool AllowZero = false)
     {
         public Variant Normalize(Variant settingInput)
         {
@@ -389,7 +389,7 @@ public partial class GameSettings : Node
             if (!double.IsFinite(number))
                 return default;
 
-            double bounded = Math.Clamp(number, Minimum, Maximum);
+            double bounded = AllowZero && number == 0 ? 0 : Math.Clamp(number, Minimum, Maximum);
 
             if (Default.VariantType == Variant.Type.Int)
             {

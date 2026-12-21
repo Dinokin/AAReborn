@@ -124,11 +124,13 @@ public partial class SettingsScreen
         OptionButton picker = Picker(GameSettings.FramerateKey, "Frame rate");
         ReadOnlySpan<int> rates = [30, 60, 90, 120, 144, 165, 240];
 
+        picker.AddItem(TextFor("no_limit", "No Limit"), 0);
+
         foreach (int rate in rates)
             picker.AddItem($"{rate} FPS", rate);
 
         int custom = picker.ItemCount;
-        picker.AddItem(TextFor("custom", "Custom"), 0);
+        picker.AddItem(TextFor("custom", "Custom"));
         string label = TextFor("custom_fps", "Custom frame rate (FPS)");
         HBoxContainer row = Row(label);
         Number(row, GameSettings.FramerateKey, label);
