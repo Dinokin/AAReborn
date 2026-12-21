@@ -629,6 +629,11 @@ internal sealed partial class CampusConversation : Control
 
         if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
         {
+            AcceptEvent();
+
+            if (HasPendingLineVoice)
+                return;
+
             if (InitialReply?.Encounter is not null)
             {
                 Closed?.Invoke();
@@ -642,8 +647,6 @@ internal sealed partial class CampusConversation : Control
                 ClearActions();
                 CueRequested?.Invoke(CampusCue.Open);
             }
-
-            AcceptEvent();
         }
     }
 
