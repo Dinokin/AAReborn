@@ -6,6 +6,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed partial class JoltGarment
 {
     private IList<MeshInstance3D> _skirt = [];
+    private bool _raised;
 
     internal bool HoldFront
     {
@@ -20,14 +21,16 @@ internal sealed partial class JoltGarment
         }
     }
 
-    internal void SetSkirt(IList<MeshInstance3D> meshes)
+    internal void SetSkirt(IList<MeshInstance3D> meshes, bool raised = false)
     {
         _skirt = meshes;
+        _raised = raised;
         Refit();
     }
 
-    private string? FindPrefix(Skin skin)
+    private string? FindPrefix(Skin skin, bool skirt)
     {
+        bool useFallback = skirt && !_raised;
         int count = _rig.GetBoneCount();
         int binds = skin.GetBindCount();
 
@@ -43,9 +46,13 @@ internal sealed partial class JoltGarment
 
             if (start >= 0 && Row(name) >= 3)
                 return name[..(start + Marker.Length)];
+
+            if (skirt && !useFallback && IsSkirt(name))
+                useFallback = true;
         }
 
-        return null;
+        // Raised panels without skirt bones follow the authored waist and spine weights.
+        return useFallback ? "" : null;
     }
 
     private unsafe void Bind()
@@ -79,14 +86,13 @@ internal sealed partial class JoltGarment
             if (node.GetParent() is MeshInstance3D || node.Skin is not { } skin || node.GetNodeOrNull<CharacterSkeleton>(node.Skeleton) != _rig)
                 continue;
 
-            string? prefix = FindPrefix(skin);
-
-            if (prefix is null && _skirt.Contains(node))
-                prefix = "";
+            bool skirt = _skirt.Contains(node);
+            string? prefix = FindPrefix(skin, skirt);
 
             if (prefix is null)
             {
-                body.Add(node);
+                if (!skirt)
+                    body.Add(node);
 
                 continue;
             }

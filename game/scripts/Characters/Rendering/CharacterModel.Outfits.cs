@@ -225,14 +225,12 @@ internal static partial class CharacterModel
         {
             XxModel skirtModel = layer.Skirt!;
             SkirtFrames skirtFrames = skirtBranches ??= GetSkirtFrames(skirtModel.Root);
-            HashSet<string> selected = skirtFrames.ByLength[branch < 0 ? Math.Min(result.Outfit.SkirtLength, (byte)MaximumSkirtLength) : branch];
+            int length = branch < 0 ? Math.Min(result.Outfit.SkirtLength, (byte)MaximumSkirtLength) : branch;
+            HashSet<string> selected = skirtFrames.ByLength[length];
             var meshes = new List<MeshInstance3D>();
             AddMeshes(target.Model, skirtModel, skirtModel.Root, Transform3D.Identity, bodyColors, ModelVisibility(skirtModel, SelectedSkirtFrame, SelectedReplacement), context.Rig, skinRig: target.Rig, created: meshes, preparedMeshes: context.Prepared?.Meshes(skirtModel));
 
-            if (meshes.Count == 0)
-                return new EncounterClothing.Garment([]);
-
-            return new EncounterClothing.Garment(meshes.ToArray());
+            return new EncounterClothing.Garment(meshes.ToArray(), length == MaximumSkirtLength);
 
             bool SelectedSkirtFrame(string name) => skirtFrames.VisibleAtLength(name, selected);
 

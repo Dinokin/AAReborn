@@ -48,7 +48,7 @@ internal sealed partial class EncounterClothing : Node
         _legs.Add(_active.Legs, BuildLegs(target, _active.Legs));
         Garment skirt = _active.Skirt == HiddenSkirt ? new Garment([]) : BuildSkirt(target, _active.Skirt);
         _skirts.Add(_active.Skirt, skirt);
-        physics.Cloth?.SetSkirt(skirt.Meshes);
+        physics.Cloth?.SetSkirt(skirt.Meshes, skirt.Raised);
     }
 
     internal Change Prepare(CharacterModel.EncounterOutfit outfit)
@@ -103,7 +103,7 @@ internal sealed partial class EncounterClothing : Node
             _skirts[change.Selection.Skirt] = change.Skirt;
 
             physics.Secondary.Refit();
-            physics.Cloth?.SetSkirt(change.Skirt.Meshes);
+            physics.Cloth?.SetSkirt(change.Skirt.Meshes, change.Skirt.Raised);
         }
 
         _active = change.Selection;
@@ -142,7 +142,8 @@ internal sealed partial class EncounterClothing : Node
         next.Rig = Rig;
         physics.Secondary.Refit();
         physics.Hair.Refit();
-        physics.Cloth?.SetSkirt(next._skirts[next._active.Skirt].Meshes);
+        Garment skirt = next._skirts[next._active.Skirt];
+        physics.Cloth?.SetSkirt(skirt.Meshes, skirt.Raised);
 
         foreach (Node node in next.BodyNodes)
         {
@@ -154,7 +155,7 @@ internal sealed partial class EncounterClothing : Node
         model.MoveChild(next, bodyIndex++);
         Garment legs = next._legs[next._active.Legs];
         Install(legs, model, bodyIndex);
-        Install(next._skirts[next._active.Skirt], model, bodyIndex + legs.Meshes.Length);
+        Install(skirt, model, bodyIndex + legs.Meshes.Length);
         model.SetMeta("encounter_skirt_available", next.HasSkirt);
         ReleaseBodyAssets?.Invoke();
         Free();
@@ -181,7 +182,7 @@ internal sealed partial class EncounterClothing : Node
 
     internal readonly record struct Target(Node3D Model, CharacterRig Rig);
 
-    internal sealed record Garment(MeshInstance3D[] Meshes);
+    internal sealed record Garment(MeshInstance3D[] Meshes, bool Raised = false);
 
     internal readonly record struct Selection(Footwear Legs, int Skirt);
 
