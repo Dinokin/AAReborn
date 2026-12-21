@@ -612,16 +612,10 @@ public partial class CreatorScreen
 
     private async Task<Texture2D?> RenderRoomBackdrop(int roomId)
     {
-        var viewport = new SubViewport { Size = OriginalCampusRooms.FrameSize, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, OwnWorld3D = true };
-        AddChild(viewport);
+        SubViewport viewport = CampusRoomView.CreateBackdropSnapshot(this, roomId);
 
         try
         {
-            var room = new CampusRoomView { Size = OriginalCampusRooms.FrameSize };
-            viewport.AddChild(room);
-            Control layers = room.CreateEncounterBackdrop(roomId, false, true);
-            room.AddChild(layers);
-            viewport.Size = (Vector2I)layers.Size;
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
             if (!IsInstanceValid(viewport))

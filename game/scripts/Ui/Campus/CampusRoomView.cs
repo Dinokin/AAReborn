@@ -633,6 +633,30 @@ public partial class CampusRoomView : Control
         return assets.Texture(Artwork, file, _backdropTextures);
     }
 
+    internal static SubViewport CreateBackdropSnapshot(Node parent, int roomId)
+    {
+        var viewport = new SubViewport { Size = FrameSize, RenderTargetUpdateMode = SubViewport.UpdateMode.Once, OwnWorld3D = true };
+        parent.AddChild(viewport);
+
+        try
+        {
+            var room = new CampusRoomView { Size = FrameSize };
+            viewport.AddChild(room);
+            Control layers = room.CreateEncounterBackdrop(roomId, false, true);
+            room.AddChild(layers);
+            viewport.Size = (Vector2I)layers.Size;
+            // Keep the rendered texture without retaining the room model or its nested viewport.
+            RenderingServer.Singleton.Connect(RenderingServer.SignalName.FramePostDraw, new Callable(room, MethodName.QueueFree), (uint)ConnectFlags.OneShot);
+
+            return viewport;
+        }
+        catch
+        {
+            viewport.QueueFree();
+            throw;
+        }
+    }
+
     internal Control CreateEncounterBackdrop(int roomId, bool evening, bool includeStaticGeometry = false)
     {
         var layers = new Control { Name = "CampusBackdrop", MouseFilter = MouseFilterEnum.Ignore };
