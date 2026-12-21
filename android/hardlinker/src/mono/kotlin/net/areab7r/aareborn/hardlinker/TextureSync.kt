@@ -20,6 +20,10 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.TreeMap
 import java.util.TreeSet
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 internal class TextureSync(private val transfer: TransferService.Transfer) {
     private companion object {
@@ -27,6 +31,9 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         const val MIB = 1024L * 1024
         const val LIST_LIMIT = 16 * MIB
         const val TIMEOUT_MS = 15000
+        const val MAX_WORKERS = 4
+        const val VERIFICATION_BATCH_SIZE = 32
+        const val BUFFER_SIZE = 65536
         const val MAX_RETRIES = 5
         const val PART = ".aareborn-part"
         const val BACKUP = ".aareborn-backup"
@@ -40,8 +47,20 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
 
     private val resolver = transfer.owner.contentResolver
     private val tree = Uri.parse(transfer.tree)
-    private val buffer = ByteArray(65536)
-    private val digest = MessageDigest.getInstance("MD5")
+    private class Worker {
+        val buffer = ByteArray(BUFFER_SIZE)
+        val digest = MessageDigest.getInstance("MD5")
+    }
+
+    private val workers = List(MAX_WORKERS) { Worker() }
+
+    @Volatile
+    private var failure: Exception? = null
+
+    private fun checkDownload() {
+        transfer.check()
+        failure?.let { throw it }
+    }
 
     private class Entry(val uri: Uri, val size: Long)
 
@@ -141,7 +160,7 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
     }
 
     private fun manifest(): JSONArray {
-        val files = JSONObject(download("filelist.json", LIST_LIMIT)!!.decodeToString()).getJSONArray("files")
+        val files = JSONObject(workers.first().download("filelist.json", LIST_LIMIT)!!.decodeToString()).getJSONArray("files")
         if (files.length() == 0)
             throw IOException("Empty file list.")
 
@@ -155,38 +174,77 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         val folders = TreeMap<String, Folder>(String.CASE_INSENSITIVE_ORDER)
         val seen = TreeSet<String>(String.CASE_INSENSITIVE_ORDER)
         val updates = Updates(files.length())
-        for (index in 0 until updates.count) {
-            transfer.check()
-            val row = files.getJSONObject(index)
-            val path = row.getString("path")
-            if (!texturePath.matches(path) || !seen.add(path))
-                throw IOException("Invalid texture path.")
+        val batch = ArrayList<Texture>(VERIFICATION_BATCH_SIZE)
+        val originals = arrayOfNulls<Entry>(VERIFICATION_BATCH_SIZE)
+        val verified = BooleanArray(VERIFICATION_BATCH_SIZE)
+        val next = AtomicInteger()
 
-            val slash = path.indexOf('/')
-            val folder = path.substring(0, slash)
-            val name = path.substring(slash + 1)
-            val texture = Texture(row, path, folder, name)
-            var directory = folders[folder]
-            if (directory == null && pack != null) {
-                directory = pack.existing(folder)
-                if (directory != null)
-                    folders[folder] = directory
+        class Verifier(private val worker: Worker) : Callable<Unit> {
+            override fun call() {
+                while (true) {
+                    val index = next.getAndIncrement()
+                    if (index >= batch.size)
+                        return
+
+                    transfer.check()
+                    verified[index] = worker.matches(batch[index], originals[index])
+                }
             }
+        }
 
-            if (!matches(texture, directory?.children?.get(name))) {
-                updates.required = Math.addExact(updates.required, texture.size)
-                updates.missing.add(texture)
-            }
+        val verifiers = workers.map(::Verifier)
+        val pool = Executors.newFixedThreadPool(MAX_WORKERS)
+        try {
+            for (index in 0 until updates.count) {
+                transfer.check()
+                val row = files.getJSONObject(index)
+                val path = row.getString("path")
+                if (!texturePath.matches(path) || !seen.add(path))
+                    throw IOException("Invalid texture path.")
 
-            if (index % 32 == 0)
+                val slash = path.indexOf('/')
+                val folder = path.substring(0, slash)
+                val name = path.substring(slash + 1)
+                val texture = Texture(row, path, folder, name)
+                var directory = folders[folder]
+                if (directory == null && pack != null) {
+                    directory = pack.existing(folder)
+                    if (directory != null)
+                        folders[folder] = directory
+                }
+
+                originals[batch.size] = directory?.children?.get(name)
+                batch.add(texture)
+                if (batch.size < VERIFICATION_BATCH_SIZE && index + 1 < updates.count)
+                    continue
+
+                next.set(0)
+                for (result in pool.invokeAll(verifiers))
+                    result.get()
+
+                for (slot in batch.indices) {
+                    if (verified[slot])
+                        continue
+
+                    val missing = batch[slot]
+                    updates.required = Math.addExact(updates.required, missing.size)
+                    updates.missing.add(missing)
+                }
+
+                batch.clear()
                 transfer.report(Phase.CHECKING, "${index + 1} of ${updates.count} textures", (index + 1) * 100 / updates.count)
+            }
+        } catch (error: ExecutionException) {
+            throw error.cause ?: error
+        } finally {
+            pool.shutdown()
         }
 
         return updates
     }
 
     fun sync(updates: Updates): String {
-        val mapping = download(MAP, MIB)!!
+        val mapping = workers.first().download(MAP, MIB)!!
         val slots = JSONArray(mapping.decodeToString())
         if (slots.length() == 0)
             throw IOException("Empty path map.")
@@ -203,9 +261,16 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         val folders = TreeMap<String, Folder>(String.CASE_INSENSITIVE_ORDER)
         var received = 0L
         var installed = updates.count - updates.missing.size
-        for (texture in updates.missing) {
+        val next = AtomicInteger()
+
+        fun reportProgress() {
             transfer.report(Phase.DOWNLOADING, "$installed / ${updates.count} textures • ${received / MIB} / ${updates.required / MIB} MiB", (received * 100 / updates.required).toInt())
-            val directory = folders.getOrPut(texture.folder) { textures.directory(texture.folder) }
+        }
+
+        fun Worker.install(texture: Texture) {
+            val directory = synchronized(folders) {
+                folders.getOrPut(texture.folder) { textures.directory(texture.folder) }
+            }
             val original = directory.recover(texture.name)
             val part = directory.create("application/octet-stream", texture.name + PART)
             try {
@@ -213,15 +278,51 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
                 if (!matchesHash(texture))
                     throw IOException("Checksum failed for ${texture.name}")
 
-                transfer.check()
+                checkDownload()
                 directory.publish(texture.name, original, part)
             } catch (error: Exception) {
                 delete(part)
                 throw error
             }
 
-            received += texture.size
-            installed++
+            synchronized(transfer) {
+                received += texture.size
+                installed++
+                reportProgress()
+            }
+        }
+
+        class Downloader(private val worker: Worker) : Callable<Unit> {
+            override fun call() {
+                try {
+                    while (true) {
+                        checkDownload()
+                        val index = next.getAndIncrement()
+                        if (index >= updates.missing.size)
+                            return
+
+                        worker.install(updates.missing[index])
+                    }
+                } catch (error: Exception) {
+                    failure = error
+                    throw error
+                }
+            }
+        }
+
+        if (updates.missing.isNotEmpty()) {
+            reportProgress()
+            val count = minOf(MAX_WORKERS, updates.missing.size)
+            val pool = Executors.newFixedThreadPool(count)
+            try {
+                val downloads = List(count) { Downloader(workers[it]) }
+                for (result in pool.invokeAll(downloads))
+                    result.get()
+            } catch (error: ExecutionException) {
+                throw error.cause ?: error
+            } finally {
+                pool.shutdown()
+            }
         }
 
         transfer.check()
@@ -235,7 +336,7 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         return "$installed textures installed"
     }
 
-    private fun matches(texture: Texture, original: Entry?): Boolean {
+    private fun Worker.matches(texture: Texture, original: Entry?): Boolean {
         if (original == null || original.size != texture.size)
             return false
 
@@ -255,7 +356,7 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         return matchesHash(texture)
     }
 
-    private fun matchesHash(texture: Texture): Boolean {
+    private fun Worker.matchesHash(texture: Texture): Boolean {
         val bytes = digest.digest()
         for (index in bytes.indices) {
             val high = texture.hash[index * 2].digitToInt(16)
@@ -271,11 +372,11 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         return resolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot write temporary file.")
     }
 
-    private fun download(path: String, limit: Long, destination: Uri? = null): ByteArray? {
+    private fun Worker.download(path: String, limit: Long, destination: Uri? = null): ByteArray? {
         val url = URL(CDN + Uri.encode(path, "/"))
         var attempt = 0
         while (true) {
-            transfer.check()
+            checkDownload()
             val connection = url.openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = false
             connection.connectTimeout = TIMEOUT_MS
@@ -299,7 +400,7 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
                             if (count == -1)
                                 break
 
-                            transfer.check()
+                            checkDownload()
                             size += count
                             if (size > limit)
                                 throw IOException("Unexpected file size.")
@@ -331,10 +432,13 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         if (transfer.owner !is Service)
             throw error
 
-        transfer.report(Phase.WAITING, "Waiting for connection…")
+        synchronized(transfer) {
+            transfer.report(Phase.WAITING, "Waiting for connection…")
+        }
+
         val network = transfer.owner.getSystemService(ConnectivityManager::class.java) ?: throw error
         while (network.activeNetwork == null) {
-            transfer.check()
+            checkDownload()
             Thread.sleep(500)
         }
 
@@ -342,7 +446,7 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
             throw error
 
         repeat(10 shl attempt) {
-            transfer.check()
+            checkDownload()
             Thread.sleep(100)
         }
     }

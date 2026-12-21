@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+﻿using System.Buffers;
+using System.Security.Cryptography;
 using System.Text.Json;
 using AAReborn.Storage.Installation;
 
@@ -25,6 +26,8 @@ internal sealed record TransferStatus(TransferPhase Phase, string Message, int P
 internal sealed class HardlinkerDownload(IInstallationFiles files)
 {
     private const double BytesPerMiB = 1024 * 1024;
+    private const int MaxWorkers = 4;
+    private const int VerificationBatchSize = 128;
     private const int BufferSize = 65536;
     private const int MaxListBytes = 16 * 1024 * 1024;
 
@@ -54,8 +57,22 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
 
         string root = Path.Combine(files.DataDirectory, "texture", "harderlinker");
         HashSet<string> seen = new(_count, StringComparer.OrdinalIgnoreCase);
-        Span<byte> checksum = stackalloc byte[MD5.HashSizeInBytes];
+
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = MaxWorkers,
+            CancellationToken = cancellation
+        };
+
+        var batch = new Texture[VerificationBatchSize];
+        var matches = new bool[VerificationBatchSize];
         var checkedCount = 0;
+        var pending = 0;
+
+        void Verify(int index)
+        {
+            matches[index] = Matches(batch[index]);
+        }
 
         foreach (JsonElement row in rows.EnumerateArray())
         {
@@ -65,16 +82,25 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
             if (!seen.Add(texture.Relative))
                 throw new InvalidDataException("Duplicate texture path.");
 
-            if (!Matches(texture, checksum))
+            batch[pending++] = texture;
+
+            if (pending < VerificationBatchSize && checkedCount + pending < _count)
+                continue;
+
+            Parallel.For(0, pending, options, Verify);
+
+            for (var index = 0; index < pending; index++)
             {
-                _updates.Add(texture);
-                _required = checked(_required + texture.Size);
+                if (matches[index])
+                    continue;
+
+                _updates.Add(batch[index]);
+                _required = checked(_required + batch[index].Size);
             }
 
-            checkedCount++;
-
-            if (checkedCount % 128 == 0)
-                _status = new TransferStatus(TransferPhase.Checking, $"{checkedCount:N0} of {_count:N0} textures", 100 * checkedCount / _count);
+            checkedCount += pending;
+            pending = 0;
+            _status = new TransferStatus(TransferPhase.Checking, $"{checkedCount:N0} of {_count:N0} textures", 100 * checkedCount / _count);
         }
 
         cancellation.ThrowIfCancellationRequested();
@@ -117,24 +143,54 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
             HashSet<string> folders = new(StringComparer.Ordinal);
             int installed = _count - _updates.Count;
             long received = 0;
-            var buffer = new byte[BufferSize];
 
-            foreach (Texture texture in _updates)
+            var options = new ParallelOptions
             {
-                cancellation.ThrowIfCancellationRequested();
-                string folder = Path.GetDirectoryName(texture.Path)!;
+                MaxDegreeOfParallelism = MaxWorkers,
+                CancellationToken = cancellation
+            };
 
-                if (folders.Add(folder))
-                    DirectoryUnder(root, Path.GetFileName(folder));
-
-                CheckLink(texture.Path);
+            void ReportProgress()
+            {
                 var percent = (int)(100d * received / _required);
                 _status = new TransferStatus(TransferPhase.Downloading, $"{installed:N0} / {_count:N0} textures  •  {received / BytesPerMiB:N1} / {_required / BytesPerMiB:N1} MiB", percent);
-                await Download(texture, buffer, cancellation);
-                received += texture.Size;
-                installed++;
             }
 
+            async ValueTask Install(Texture texture, CancellationToken token)
+            {
+                string folder = Path.GetDirectoryName(texture.Path)!;
+
+                lock (folders)
+                {
+                    if (!folders.Contains(folder))
+                    {
+                        DirectoryUnder(root, Path.GetFileName(folder));
+                        folders.Add(folder);
+                    }
+                }
+
+                CheckLink(texture.Path);
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+
+                try
+                {
+                    await Download(texture, buffer, token);
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
+
+                lock (folders)
+                {
+                    received += texture.Size;
+                    installed++;
+                    ReportProgress();
+                }
+            }
+
+            ReportProgress();
+            await Parallel.ForEachAsync(_updates, options, Install);
             cancellation.ThrowIfCancellationRequested();
             string reborn = files.GetRebornDirectory();
             CheckLink(reborn);
@@ -199,7 +255,7 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
         return new Texture(relative, Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)), size, hash);
     }
 
-    private bool Matches(Texture texture, Span<byte> checksum)
+    private bool Matches(Texture texture)
     {
         if (!files.FileExists(texture.Path))
             return false;
@@ -209,6 +265,7 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
         if (stream.Length != texture.Size)
             return false;
 
+        Span<byte> checksum = stackalloc byte[MD5.HashSizeInBytes];
         MD5.HashData(stream, checksum);
 
         return IsExpectedHash(checksum, texture.Hash);
